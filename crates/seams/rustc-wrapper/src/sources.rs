@@ -12,6 +12,9 @@ pub const RESOLVED_ENV: &str = "LVPA_ROOT_RESOLVED";
 
 pub const DECLARATION_RELATIVE: &str = "scripts/absorbed-sources.json";
 
+/// The host manifest the members are written in: one list for the two trees, at the workspace root.
+pub const HOST_MANIFEST: &str = "Cargo.toml";
+
 /// The one file a run leaves beside the binary it is: a compiler this binary starts reaches that
 /// directory through its own executable, so the root is read there and nowhere a compiler of the
 /// registry could lose it. The file states the root the run was resolved against.
@@ -453,6 +456,118 @@ pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
         return root.to_path_buf();
     }
     repository.join(root)
+}
+
+/// The members the host manifest states, read off the one card cargo resolves a graph by: a member
+/// is written once there, so a member list read here is the list the build reads. The list is the
+/// first `members = [` the card opens; a line closing it names no member, and a member is the one
+/// quoted path such a line carries.
+fn host_members(text: &str) -> Vec<String> {
+    let mut members = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !inside {
+            if members_opened(trimmed) {
+                inside = true;
+            }
+            continue;
+        }
+        if trimmed.starts_with(']') {
+            break;
+        }
+        if let Some(name) = trimmed.split('"').nth(1) {
+            members.push(name.to_string());
+        }
+    }
+    members
+}
+
+/// The members a tree's own root card lists, read where the take keeps that card: the card the strip
+/// leaves in the tree is the host's, so it names the host's members rather than the tree's, and the
+/// copy the take wrote beside the declaration is the tree's own word about them.
+pub fn taken_members(repository: &Path, tree: &SourceTree) -> Vec<String> {
+    let text = match std::fs::read_to_string(snapshot_of(repository, tree)) {
+        Ok(held) => held,
+        Err(error) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: the card the take keeps of {} did not read ({error}), so the members that tree hands \
+                 in stand nowhere and the host manifest names one member this pass cannot find. Nothing is rewritten.",
+                tree.id
+            );
+            std::process::exit(97);
+        }
+    };
+    members_of(&text)
+}
+
+/// The card the take keeps of a tree: the entry that names the tree names the file, and the file
+/// stands beside the declaration.
+fn snapshot_of(repository: &Path, tree: &SourceTree) -> PathBuf {
+    let declaration = locate()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    let mut inside = false;
+    for line in declaration.lines() {
+        let trimmed = line.trim();
+        if trimmed == format!("\"id\": \"{}\",", tree.id) {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("\"snapshotFile\": \"") {
+            if let Some(path) = rest.split('"').next() {
+                return repository.join(path);
+            }
+        }
+        if trimmed.starts_with('}') {
+            inside = false;
+        }
+    }
+    eprintln!(
+        "[lvpa-wrapper] FATAL: no entry of the declaration names a `snapshotFile` for {}, so the card the take keeps of that \
+         tree stands nowhere. Nothing is rewritten.",
+        tree.id
+    );
+    std::process::exit(97);
+}
+
+/// The members of the taken trees as the host manifest carries them, each at its path from the
+/// repository root: the manifest writes a tree's member under the tree's root, which is where the
+/// tree holds it once the take has written it there. A member belongs to no tree when its path
+/// stands under no tree's root; the trees are one workspace, so no member is read twice.
+pub fn mirrored_members(repository: &Path, trees: &[SourceTree]) -> Vec<String> {
+    let manifest = repository.join(HOST_MANIFEST);
+    let text = match std::fs::read_to_string(&manifest) {
+        Ok(held) => held,
+        Err(error) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} did not read ({error}), so the members the mirror carries stand nowhere and \
+                 no series landed in one of their cards can be told from one landed nowhere. Nothing is rewritten.",
+                manifest.display()
+            );
+            std::process::exit(97);
+        }
+    };
+    let roots: Vec<String> = trees
+        .iter()
+        .map(|tree| Path::new(&tree.root).to_string_lossy().replace('\\', "/").trim_matches('/').to_string())
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for member in host_members(&text) {
+        let at = member.replace('\\', "/");
+        let at = at.trim_start_matches("./").trim_end_matches('/').to_string();
+        let under = roots
+            .iter()
+            .any(|root| root.is_empty() || at == *root || at.starts_with(&format!("{root}/")));
+        if !under || out.contains(&at) {
+            continue;
+        }
+        out.push(at);
+    }
+    out
 }
 
 const VERBATIM_PREFIX: &str = r"\\?\";

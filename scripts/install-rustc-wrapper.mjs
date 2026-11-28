@@ -43,30 +43,53 @@ export function panoramaBinary() {
 
 /// The graph is read before cargo starts a compiler, so the pass that reads it hands the wrapper
 /// no source to rewrite: the cards are landed by a pass of their own over the same root, and the
-/// reading then starts from cards standing at the windows this repository lands them at.
-export function landTheCards(root) {
-  const status = spawnSync(wrapperBinary(), [LAND], {
-    cwd: root,
-    env: wrapperEnvironment({ ...process.env, CARGO_TARGET_DIR: targetDir() }),
-    stdio: "inherit",
-  });
-  if (status.status !== 0) {
+/// reading then starts from cards standing at the windows this repository lands them at. The pass
+/// runs here once for every reading of the graph there is -- the chain's launcher and the mirror's
+/// own member sync both read one -- so the landing and the putting back are stated in one place and
+/// no caller spells them a second time.
+export function resolveGraph({ command, cwd = repository, environment = process.env, offline = false, noDeps = false, quiet = false }) {
+  const binary = wrapperBinary();
+  if (!existsSync(binary)) {
+    fail(`${binary} is not on disk, so the graph would be read from the trees' own cards`);
+  }
+  const read = spawnSync(binary, [LAND], { cwd, env: environment, encoding: "utf8" });
+  if (read.status !== 0) {
+    putBackTheCards({ command, cwd, environment });
+    fail(`${binary} ${LAND} could not land the edges the cards state: ${(read.stderr ?? "").trim()}`);
+  }
+  if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
+  const args = ["metadata", "--format-version", "1"];
+  if (offline) args.push("--offline");
+  if (noDeps) args.push("--no-deps");
+  let settled;
+  try {
+    settled = spawnSync("cargo", args, { cwd, env: environment, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
+  } finally {
+    putBackTheCards({ command, cwd, environment });
+  }
+  if (settled.error) {
+    fail(`${command}: cargo could not start: ${settled.error.message}`);
+  }
+  if (settled.status !== 0) {
+    const named = /failed to select a version for `([^`]+)`/.exec(settled.stderr ?? "")?.[1];
     fail(
-      `the landing pass over ${root} did not succeed, so no graph is read from cards standing in the trees' own windows`,
+      `${command}: the graph does not resolve` +
+        (named === undefined ? "" : ` (${named} stands at two series that both hold \`links\`)`) +
+        `: ${(settled.stderr ?? "").trim()}`,
     );
   }
+  return settled.stdout;
 }
 
 /// The cards go back the way their trees wrote them whether the reading answered or stopped: a
 /// landing that stood in a tree after the reading is a tree this repository wrote in.
-export function putBackTheCards(root) {
-  const status = spawnSync(wrapperBinary(), [PUT_BACK], {
-    cwd: root,
-    env: wrapperEnvironment({ ...process.env, CARGO_TARGET_DIR: targetDir() }),
-    stdio: "inherit",
-  });
-  if (status.status !== 0) {
-    fail(`the pass that puts the cards back over ${root} did not succeed, so a tree may still stand at a landed series`);
+function putBackTheCards({ command, cwd, environment }) {
+  const returned = spawnSync(wrapperBinary(), [PUT_BACK], { cwd, env: environment, encoding: "utf8" });
+  if (returned.status !== 0) {
+    fail(
+      `${command}: ${wrapperBinary()} ${PUT_BACK} could not put the cards back as their trees wrote them: ` +
+        `${(returned.stderr ?? "").trim() || (returned.stdout ?? "").trim()}`,
+    );
   }
 }
 

@@ -98,6 +98,13 @@ license = "AGPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
+# [upstream-sync] own workspace data (generated; do not edit by hand)
+# crates/seams/windows-future
+windows-core = "0.62"
+windows-future = "0.3"
+# The entries this repository's own crates read through `workspace = true`.
+# They stand outside every absorbed segment: a key written here is a key no take rewrites.
+# [upstream-sync] own workspace data end
 # [upstream-sync] absorbed workspace data (generated; do not edit by hand)
 # Dependency entries the absorbed crates resolve through `workspace = true`.
 # Only keys the host root does not already define are listed, and one key stands once:
@@ -200,7 +207,7 @@ oxc-parse = { package = "oxc", version = "0.138.0", default-features = false }
 sqlx = { version = "0.8", default-features = false }
 rusqlite = { version = "0.32", default-features = false }
 tauri = { version = "2.11" }
-wry = { version = "0.57.3", default-features = false }
+wry = { version = "0.56.0", default-features = false }
 tauri-plugin-opener = "2.5"
 tauri-plugin-dialog = "2.7"
 tauri-plugin-fs = "2.5"
@@ -229,9 +236,8 @@ objc2-app-kit = { version = "0.3", default-features = false }
 objc2-vision = { version = "0.3.2", default-features = false }
 objc2-web-kit = { version = "0.3", default-features = false }
 tempfile = "3"
-webview2-com = "^0.39"
-windows = "0.62"
-windows-core = "^0.62"
+webview2-com = "0.38"
+windows = "0.61"
 windows-version = "0.1"
 glib = "0.18"
 gtk = "0.18"
@@ -269,7 +275,6 @@ russh-sftp = "2.1"
 russh-keys = "0.45"
 shellexpand = "3"
 rustls = { version = "0.23", default-features = false }
-windows-future = "^0.3"
 # [upstream-sync] absorbed workspace data end
 
 syn = { version = "2", features = ["full", "parsing", "printing"] }
@@ -285,6 +290,7 @@ unused_lifetimes = "warn"
 # [upstream-sync] absorbed patches: obf (generated; do not edit by hand)
 # [upstream-sync] absorbed patches: obf end
 # [upstream-sync] absorbed patches: openalgo-desktop (generated; do not edit by hand)
+genai = { path = "openalgo-desktop/src-tauri/vendor/genai-0.7.1" }
 # [upstream-sync] absorbed patches: openalgo-desktop end
 
 # [upstream-sync] absorbed profiles (generated; do not edit by hand)

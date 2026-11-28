@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contentOf, lineTerminator, readStringArray, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
-import { OWN_CRATES } from './own-crates.mjs';
+import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
 import {
   TREE_MANIFEST,
   absorbedProjects,
@@ -19,11 +18,11 @@ import {
   stripRules,
   strippedAbsence,
 } from './absorbed-sources.mjs';
+import { resolveGraph, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
 const HOST_MANIFEST = join(HOST_ROOT, 'Cargo.toml');
-const HOST_LOCK = join(HOST_ROOT, 'Cargo.lock');
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
 const CONVERGENCE = join(__dirname, 'single-instance.toml');
 const LANDING_IDENTITY = join(__dirname, 'landing-identity.toml');
@@ -36,7 +35,7 @@ function convergenceDeclaration() {
     throw new Error(`[sync-absorbed-members] the single-instance declaration is missing: ${CONVERGENCE}`);
   }
   const text = readFileSync(CONVERGENCE, 'utf8');
-  const declared = { converged: new Map(), pathHeld: new Set() };
+  const declared = { pathHeld: new Set() };
   const read = (name) => {
     const header = `[[${name}]]`;
     const entries = [];
@@ -64,23 +63,6 @@ function convergenceDeclaration() {
     }
     return entries;
   };
-  for (const entry of read('converged')) {
-    for (const key of ['crate', 'into', 'holds', 'why']) {
-      if (typeof entry[key] !== 'string' || entry[key] === '') {
-        throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: a [[converged]] entry carries no \`${key}\``);
-      }
-    }
-    if (!['sole', 'subtree'].includes(entry.holds)) {
-      throw new Error(
-        `[sync-absorbed-members] ${CONVERGENCE}: \`${entry.crate}\` holds ${JSON.stringify(entry.holds)}, and a converged ` +
-          'crate is either sole in the graph or alone but for the major versions another crate carries as its own',
-      );
-    }
-    if (declared.converged.has(entry.crate)) {
-      throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: \`${entry.crate}\` is converged twice, and one crate resolves once`);
-    }
-    declared.converged.set(entry.crate, { into: entry.into, holds: entry.holds });
-  }
   for (const entry of read('path_held')) {
     for (const key of ['crate', 'why']) {
       if (typeof entry[key] !== 'string' || entry[key] === '') {
@@ -90,16 +72,10 @@ function convergenceDeclaration() {
     if (declared.pathHeld.has(entry.crate)) {
       throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: \`${entry.crate}\` is named twice in [[path_held]], and an edge is one key`);
     }
-    if (declared.converged.has(entry.crate)) {
-      throw new Error(
-        `[sync-absorbed-members] ${CONVERGENCE}: \`${entry.crate}\` is converged and named as path-held, and a crate whose one ` +
-          'instance is a path cannot also be one the generated entry states',
-      );
-    }
     declared.pathHeld.add(entry.crate);
   }
-  if (declared.converged.size === 0 || declared.pathHeld.size === 0) {
-    throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: the declaration carries ${declared.converged.size} converged crate(s) and ${declared.pathHeld.size} path-held crate(s), and one of the two says nothing`);
+  if (declared.pathHeld.size === 0) {
+    throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: the declaration names no path-held crate, and a table that names none says nothing`);
   }
   return declared;
 }
@@ -271,25 +247,6 @@ function patchKey(line) {
   return match === null ? null : match[1];
 }
 
-function convergedDependency(entries, declaration) {
-  const written = entries.map((entry) => {
-    const held = declaration.converged.get(entry.key);
-    if (held === undefined) return entry;
-    const { rest } = dependencyValue(entry);
-    const value = held.holds === 'subtree' ? held.range : held.into;
-    return rest === ''
-      ? { ...entry, value: `"${value}"`, lines: [`${entry.indent}${entry.key} = "${value}"`] }
-      : { ...entry, value: `{ version = "${value}", ${rest} }`, lines: [`${entry.indent}${entry.key} = { version = "${value}", ${rest} }`] };
-  });
-  const listed = new Set(written.map((entry) => entry.key));
-  for (const [key, held] of declaration.converged) {
-    if (listed.has(key)) continue;
-    const value = held.holds === 'subtree' ? held.range : held.into;
-    written.push({ key, indent: '', value: `"${value}"`, lines: [`${key} = "${value}"`] });
-  }
-  return written;
-}
-
 function closesSegment(line) {
   return line.endsWith(' end') && sentinelStem(line)?.kind === 'end';
 }
@@ -343,56 +300,11 @@ function patchGroupsOf(lines, snapshotName) {
   return groups;
 }
 
-function pendingRequirement(graph, project, key) {
-  const root = `${HOST_ROOT.replace(/\\/g, '/')}/${project.root}`;
-  const said = graph?.pending.get(`${root}\u0000${key}`);
-  return said === undefined ? null : said;
-}
-
-function convergedElements(declaration, graph, project) {
-  const held = new Map();
-  for (const [key, value] of declaration.converged) {
-    const demanded = pendingRequirement(graph, project, key);
-    if (demanded === null) continue;
-    held.set(key, { snapshotName: project.snapshotFile, version: demanded, range: statedRange(demanded) });
-  }
-  return { converged: held, pathHeld: declaration.pathHeld };
-}
-
-function convergedShared(declaration, statements) {
-  const converged = new Map();
-  for (const statement of statements) {
-    for (const [key, value] of statement.converged) {
-      const held = converged.get(key);
-      converged.set(key, held === undefined ? [value] : [...held, value]);
-    }
-  }
-  const declared = declaration.converged;
-  const shared = new Map();
-  for (const [key, value] of declared) {
-    const stated = converged.get(key);
-    if (stated === undefined) continue;
-    if (value.holds === 'sole') {
-      if (stated.length !== 1) {
-        throw new Error(
-          `[sync-absorbed-members] ${CONVERGENCE} holds \`${key}\` sole, and ` +
-            `${stated.map((each) => each.snapshotName).join(' and ')} both name it: \`sole\` says one tree names the crate ` +
-            'and the other does not, so a crate both trees name is converged by the one range both name or not at all',
-        );
-      }
-      shared.set(key, { ...value, into: stated[0].version });
-      continue;
-    }
-    shared.set(key, { ...value, range: sharedRange(key, stated) });
-  }
-  return { converged: shared, pathHeld: declaration.pathHeld };
-}
-
-function assertConvergenceCarried(declaration, expected, graph) {
+function assertConvergenceCarried(declaration, expected) {
   const kept = new Set();
   for (const { project, segments } of expected) {
-    for (const group of segments.patches ?? []) {
-      kept.add(`${project.snapshotFile}\u0000${group.key}`);
+    for (const key of segments.patchKeys ?? []) {
+      kept.add(`${project.snapshotFile}\u0000${key}`);
     }
   }
   const carried = [];
@@ -421,22 +333,6 @@ function assertConvergenceCarried(declaration, expected, graph) {
       );
     }
   }
-  const unseen = [];
-  for (const key of declaration.converged.keys()) {
-    const demanding = expected.filter(({ project }) => requiresInGraph(graph, project, key));
-    if (demanding.length === 0) continue;
-    const held = demanding.some(({ segments }) => (segments.dependencies ?? []).some((entry) => entry.key === key));
-    if (!held) unseen.push(`${key} (${demanding.length} tree(s) demand it and no generated entry carries it)`);
-  }
-  if (unseen.length !== 0) {
-    throw new Error(
-      `[sync-absorbed-members] ${CONVERGENCE} converges ${unseen.join(', ')}, so the converged value would reach nothing.`,
-    );
-  }
-}
-
-function requiresInGraph(graph, project, key) {
-  return pendingRequirement(graph, project, key) !== null;
 }
 
 function snapshotDeclaresWorkspaceText(text) {
@@ -451,10 +347,28 @@ function seamMemberLines() {
   ];
 }
 
+/// The host's own side of `[workspace.dependencies]`: one entry per key an own crate resolves
+/// through `workspace = true`, written from `OWN_DEPENDENCIES` rather than from a crate's card.
+/// Every line stands inside the segment's own markers: a note left outside them would read back
+/// as the host's own word about this table.
+function ownDependencyLines() {
+  const rows = [];
+  for (const [crate, entries] of OWN_DEPENDENCIES) {
+    rows.push(`# ${crate}`);
+    for (const [key, value] of entries) rows.push(`${key} = ${value}`);
+  }
+  return [
+    ...rows,
+    '# The entries this repository\'s own crates read through `workspace = true`.',
+    '# They stand outside every absorbed segment: a key written here is a key no take rewrites.',
+  ];
+}
+
 const REGIONS = [
   { key: 'absorbed members', file: 'manifest', holder: 'tree', table: 'workspace', array: 'members', padding: 0 },
   { key: 'seam members', file: 'manifest', holder: 'none', table: 'workspace', array: 'members', padding: 0 },
   { key: 'absorbed excludes', file: 'manifest', holder: 'all', table: 'workspace', array: 'exclude', padding: 0 },
+  { key: 'own workspace data', file: 'manifest', holder: 'none', table: 'workspace.dependencies', array: null, padding: 0 },
   { key: 'absorbed workspace data', file: 'manifest', holder: 'all', table: 'workspace.dependencies', array: null, padding: 0 },
   { key: 'absorbed patches', file: 'manifest', holder: 'tree', table: 'patch.crates-io', array: null, padding: 0 },
   { key: 'absorbed profiles', file: 'manifest', holder: 'all', table: null, array: null, padding: 0 },
@@ -469,22 +383,31 @@ function regionStem(key, holder) {
   return `${key}${holder === '' ? '' : `: ${holder}`}`;
 }
 
-function holderOf(region, stem, declared, treeIds) {
+function holdersOf(region, stem, declared, treeIds) {
+  const holders = [];
   for (const holder of declared) {
-    if (stem === regionStem(region.key, holder)) return holder;
+    if (stem === regionStem(region.key, holder)) holders.push(holder);
   }
-  if (stem === region.key && declared.has('')) return '';
+  if (stem === region.key && declared.has('')) holders.push('');
   if (region.holder === 'tree') {
     for (const treeId of treeIds) {
-      if (stem === `${region.key} ${treeId}` || stem === `${region.key}: ${treeId}`) return treeId;
+      if (stem === `${region.key} ${treeId}` || stem === `${region.key}: ${treeId}`) holders.push(treeId);
     }
-    return undefined;
+    return holders;
   }
-  if (region.holder === 'all' && stem === region.key) return '';
+  if (region.holder === 'all' && stem === region.key) holders.push('');
   for (const treeId of treeIds) {
-    if (stem === `${region.key} ${treeId}` || stem === `${region.key}: ${treeId}`) return '';
+    if (stem === `${region.key} ${treeId}` || stem === `${region.key}: ${treeId}`) holders.push('');
   }
-  return undefined;
+  return holders;
+}
+
+/// One span answers one region of the two that write the same table: the first region the table
+/// is declared for takes the lines standing before any span the second region claims, so a host
+/// segment and a generated one are told apart by their markers rather than by where they stand.
+function holderOf(region, stem, declared, treeIds, seen) {
+  const taken = seen === undefined ? [] : [...seen.values()];
+  return holdersOf(region, stem, declared, treeIds).find((holder) => !taken.includes(holder));
 }
 
 function markerName(key, holder) {
@@ -567,11 +490,12 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   }
   const claimed = new Set();
   const found = new Map();
+  const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
+  const seen = new Map();
   for (const region of REGIONS) {
-    const file = files.get(region.file);
-    for (const span of spansFor(file.lines.map(contentOf))) {
+    for (const span of spans.get(region.file)) {
       if (claimed.has(`${region.file}\u0000${span.stem}`)) continue;
-      const holder = holderOf(region, span.stem, namesOf.get(region.key), treeIds);
+      const holder = holderOf(region, span.stem, namesOf.get(region.key), treeIds, seen.get(`${region.file}\u0000${span.stem}`));
       if (holder === undefined) continue;
       const at = `${region.file}\u0000${regionStem(region.key, holder)}`;
       if (region.holder === 'all' && found.has(at)) {
@@ -582,6 +506,8 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
         throw new Error(`host manifest: ${regionStem(region.key, holder)} stands more than once in ${region.file}, and one region stands once`);
       }
       claimed.add(`${region.file}\u0000${span.stem}`);
+      const taken = seen.get(`${region.file}\u0000${span.stem}`) ?? [];
+      seen.set(`${region.file}\u0000${span.stem}`, [...taken, holder]);
       found.set(at, { region, span, holder });
     }
   }
@@ -589,18 +515,19 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     const span = found.get(`${file}\u0000${regionStem(region.key, holder)}`);
     return span === undefined ? Number.MAX_SAFE_INTEGER : span.span.from;
   };
-  const located = { manifest: [], attributes: [] };
+  const located = { manifest: new Map(), attributes: new Map() };
   for (const [name, entry] of found) {
     const [file] = name.split('\u0000');
-    located[file].push(entry);
+    const at = entry.region.key;
+    if (!located[file].has(at)) located[file].set(at, []);
+    located[file].get(at).push(entry);
   }
   const all = [...found.values()];
   const plans = [];
   for (const [name, file] of files) {
-    const spans = [...located[name]].sort((left, right) => left.span.from - right.span.from);
     let cursor = 0;
     for (const region of REGIONS.filter((entry) => entry.file === name)) {
-      const held = spans.filter((entry) => entry.region.key === region.key);
+      const held = [...(located[name].get(region.key) ?? [])].sort((left, right) => left.span.from - right.span.from);
       const owned = sections
         .filter((entry) => entry.key === region.key)
         .sort((left, right) => rank(name, region, left.holder) - rank(name, region, right.holder));
@@ -880,9 +807,20 @@ function crateTargets(project) {
   return entries;
 }
 
+/// A tree's `[patch.crates-io]` reaches the mirror only when the mirror carries that tree's crate as a
+/// member: a patch table is the tree's own answer about its own card, and a crate whose card the mirror
+/// does not carry answers nothing here. A tree carried as a frontend payload has no such crate, so its
+/// table is read and stated rather than carried.
 function buildPatchLines(absorbedText, sourceName, project) {
+  const stated = mechanism(project) === 'cargo-workspace' || project.sync?.backendPackage !== undefined;
+  if (!stated && !/^[ \t]*\[patch\.crates-io\]/m.test(absorbedText)) return null;
+  if (!stated) {
+    throw new Error(
+      `${sourceName}: [patch.crates-io] states edges and ${project.id} reaches the mirror as a frontend payload alone, so no member ` +
+        "of the mirror is that table's crate: an edge written here would answer for a card the workspace does not carry",
+    );
+  }
   const rows = tableLines(absorbedText, 'patch.crates-io');
-  if (rows.every((line) => line.trim() === '' || line.trim().startsWith('#'))) return null;
   const base = crateBase(project);
   const rerooted = [];
   const open = [];
@@ -1139,7 +1077,7 @@ function buildProfileLines(collected) {
 }
 
 function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
-  if (!/^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)) return [];
+  if (!/^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)) return { entries: [], declared: false, hostOwn };
   const declared = tableEntries(absorbedText, 'workspace.dependencies').filter((entry) => !hostOwn.has(entry.key));
   const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
@@ -1151,7 +1089,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         'declares it',
     );
   }
-  return reached;
+  return { entries: reached, declared: true, hostOwn };
 }
 
 function renamedPackage(value) {
@@ -1247,21 +1185,28 @@ function renderDependencyRows(merged) {
   return rows;
 }
 
+/// The mirror's graph is read through the one pass every reading of a graph in this repository
+/// shares: the cards are landed at the series the edge table states, cargo reads the graph off
+/// them, and the cards go back the way their trees wrote them whatever that reading answered. A
+/// graph read off the trees' own cards is not the graph this repository builds from.
 function resolveMirrorGraph() {
-  const result = spawnSync('cargo', ['metadata', '--offline', '--format-version', '1'], {
-    cwd: HOST_ROOT,
-    encoding: 'utf8',
-    maxBuffer: 512 * 1024 * 1024,
-    env: process.env,
-  });
-  if (result.status !== 0) {
-    const said = `${result.stderr ?? ''}${result.stdout ?? ''}`.trim().split('\n').slice(0, 8).join('\n');
+  let stdout;
+  try {
+    stdout = resolveGraph({
+      command: 'sync-absorbed-members',
+      cwd: HOST_ROOT,
+      environment: wrapperEnvironment(),
+      offline: true,
+      noDeps: false,
+      quiet: true,
+    });
+  } catch (error) {
     throw new Error(
       `[sync-absorbed-members] the mirror graph does not resolve, so this step cannot tell whether the two trees ` +
-        `share one answer:\n${said}`,
+        `share one answer: ${error.message}`,
     );
   }
-  const meta = JSON.parse(result.stdout);
+  const meta = JSON.parse(stdout);
   const versionOf = new Map();
   const holders = new Map();
   const manifestOf = new Map();
@@ -1290,42 +1235,14 @@ function resolveMirrorGraph() {
     }
   }
   const pending = new Map();
-  for (const pkg of meta.packages) {
-    for (const dep of pkg.dependencies ?? []) {
-      if (!versionOf.has(dep.name)) continue;
-      const path = resolve(String(pkg.manifest_path ?? '').replace(/\\/g, '/'), '..').replace(/\\/g, '/');
-      for (const root of roots) {
-        const prefix = root.path.replace(/\/$/, '');
-        if (path !== prefix && !path.startsWith(`${prefix}/`)) continue;
-        pending.set(`${prefix}\u0000${dep.name}`, dep.req ?? '');
-      }
+  for (const [name, from] of holders) {
+    for (const demand of from) {
+      if (demand.tree === null) continue;
+      const root = roots.find((candidate) => candidate.id === demand.tree);
+      pending.set(`${root.path.replace(/\/$/, '')}\u0000${name}`, demand.req);
     }
   }
   return { versionOf, holders, manifestOf, pending };
-}
-
-function sharedRange(key, stated) {
-  const admitted = stated.filter((entry) => entry.range !== null);
-  const unknown = stated.filter((entry) => entry.range === null);
-  if (unknown.length !== 0) {
-    throw new Error(
-      `[sync-absorbed-members] \`${key}\` is named by ${stated.map((entry) => entry.snapshotName).join(' and ')}, and ` +
-        `${unknown.map((entry) => `${entry.snapshotName} states ${JSON.stringify(entry.version)}`).join(', ')}, which this step ` +
-        'cannot read as one set of versions',
-    );
-  }
-  let landed = admitted[0].range;
-  for (const entry of admitted.slice(1)) {
-    landed = overlapOf(landed, entry.range);
-    if (landed === null) {
-      throw new Error(
-        `[sync-absorbed-members] \`${key}\` is named by ` +
-          `${stated.map((each) => `${each.snapshotName} as ${JSON.stringify(each.version)}`).join(' and ')}, and no one set of ` +
-          'versions is what both name, so no one range can stand for the two',
-      );
-    }
-  }
-  return rangeText(landed, stated);
 }
 
 function declaredRanges(collected, key) {
@@ -1362,54 +1279,10 @@ function rangesOver(collected, key, versions, holders) {
   return ranges;
 }
 
-const SINGLE_INSTANCE_CRATES = new Set([
-  'tauri',
-  'tauri-runtime',
-  'tauri-runtime-wry',
-  'tauri-utils',
-  'tauri-build',
-  'wry',
-  'webview2-com',
-  'webview2-com-sys',
-  'windows',
-  'windows-core',
-  'libsqlite3-sys',
-]);
-
-function convergedLands(declaration, versionOf, key) {
-  const held = declaration.converged.get(key);
-  if (held === undefined) return;
-  const versions = versionOf.get(key);
-  if (versions === undefined) {
-    throw new Error(`[sync-absorbed-members] ${CONVERGENCE} converges \`${key}\`, and the mirror graph carries no such crate to converge`);
-  }
-  const landed = [...versions].filter((version) => caretAllows(caretRange(held.into), version));
-  if (landed.length !== 1) {
-    throw new Error(
-      `[sync-absorbed-members] ${CONVERGENCE} converges \`${key}\` into ${JSON.stringify(held.into)}, and the mirror graph ` +
-        `holds ${[...versions].sort().join(', ')}: ${landed.length === 0 ? 'none of them' : 'more than one of them'} ` +
-        'answers to that value, so the value written is not the one resolved',
-    );
-  }
-  const reached = `${caretRange(held.into).major}`;
-  const foreign = [...versions].filter((version) => `${caretRange(version).major}` !== reached);
-  if (held.holds === 'sole' && foreign.length !== 0) {
-    throw new Error(
-      `[sync-absorbed-members] ${CONVERGENCE} holds \`${key}\` sole in the graph, and it also resolves to ` +
-        `${foreign.sort().join(', ')}: a crate that must stand once stands once`,
-    );
-  }
-}
-
 function assertOneAnswerPerCrate(collected, declaration, graph) {
   const { versionOf, holders } = graph;
-  const converged = new Set();
-  for (const key of SINGLE_INSTANCE_CRATES) {
-    convergedLands(declaration, versionOf, key);
-    if (declaration.converged.has(key)) converged.add(key);
-  }
   const failures = [];
-  for (const key of SINGLE_INSTANCE_CRATES) {
+  for (const key of [...declaration.pathHeld]) {
     const versions = versionOf.get(key);
     if (versions === undefined || versions.size < 2) continue;
     const ranges = rangesOver(collected, key, versions, holders.get(key));
@@ -1429,7 +1302,6 @@ function assertOneAnswerPerCrate(collected, declaration, graph) {
       const landed = admitted(demand.req);
       if (landed === null) continue;
       if (held.has(landed)) continue;
-      if (converged.has(key)) continue;
       beyond.push({ from: demand.from, req: demand.req, landsOn: landed });
     }
     if (beyond.length === 0) continue;
@@ -1477,41 +1349,6 @@ function caretAllows(range, version) {
   if (other.minor !== range.minor) return false;
   if (range.patch === null || other.patch === null) return true;
   return range.patch <= other.patch;
-}
-
-function inserts(range) {
-  return range.minor === null ? null : { minor: range.minor, patch: range.patch ?? 0 };
-}
-
-function overlapOf(left, right) {
-  if (left.major !== right.major) return null;
-  const a = inserts(left);
-  const b = inserts(right);
-  if (a === null || b === null) return null;
-  if (a.minor !== b.minor) return null;
-  return { major: left.major, minor: a.minor, patch: Math.max(a.patch, b.patch), pre: null };
-}
-
-function statedRange(text) {
-  const plain = String(text).trim();
-  if (plain.startsWith('=')) {
-    const exact = caretRange(plain.slice(1));
-    if (exact === null || exact.minor === null || exact.patch === null) return null;
-    return { major: exact.major, minor: exact.minor, patch: exact.patch, pre: exact.pre };
-  }
-  if (plain.startsWith('~')) {
-    const tilde = caretRange(plain.slice(1));
-    if (tilde === null || tilde.minor === null) return null;
-    return { major: tilde.major, minor: tilde.minor, patch: tilde.patch ?? 0, pre: tilde.pre };
-  }
-  if (plain.startsWith('^')) return caretRange(plain.slice(1));
-  return caretRange(plain);
-}
-
-function rangeText(range, stated) {
-  const head = `${range.major}.${range.minor}`;
-  if (stated.every((entry) => entry.range.patch === null)) return head;
-  return `${head}.${range.patch}`;
 }
 
 function mergeDependencyVersions(key, held, incoming) {
@@ -1585,21 +1422,31 @@ function buildDependencyLines(collected) {
   return merged;
 }
 
-function hostLinesOutsideSegments(text, table) {
-  const keys = new Set();
-  let inside = false;
-  for (const line of tableLines(text, table)) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith(SENTINEL_PREFIX) && !trimmed.endsWith('end')) {
-      inside = true;
+/// The keys the host root answers for itself: every key `OWN_DEPENDENCIES` states, and every key
+/// `[workspace.dependencies]` carries outside each segment this step writes. A key inside a generated
+/// segment is that segment's word, so reading it as the host's would leave a second entry behind once
+/// the segment stops stating it.
+function hostOwnedKeys(text) {
+  const keys = new Set(OWN_DEPENDENCIES.values().flatMap((entries) => entries.map(([key]) => key)));
+  const content = splitLines(text).map(contentOf);
+  const opened = content.findIndex((line) => line.trim() === '[workspace.dependencies]');
+  if (opened === -1) {
+    throw new Error(
+      '[sync-absorbed-members] Cargo.toml carries no [workspace.dependencies], and the keys the host root answers for ' +
+        'itself stand in that table',
+    );
+  }
+  const close = nextHeader(content, opened + 1);
+  for (let at = opened + 1; at < close; at += 1) {
+    const stem = sentinelStem(content[at]);
+    if (stem?.kind === 'open') {
+      const shut = content.findIndex((line, index) => index > at && contentOf(line) === `# [upstream-sync] ${stem.stem} end`);
+      if (shut === -1) throw new Error(`host manifest: end sentinel not found for ${content[at]}`);
+      at = shut;
       continue;
     }
-    if (inside) {
-      if (trimmed.startsWith(SENTINEL_PREFIX) && trimmed.endsWith('end')) inside = false;
-      continue;
-    }
-    const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*=/);
-    if (match) keys.add(match[1]);
+    const key = content[at].match(/^\s*([A-Za-z0-9_-]+)\s*=/);
+    if (key !== null) keys.add(key[1]);
   }
   return keys;
 }
@@ -1676,25 +1523,24 @@ function assertNoEntryReachesShell(project, members) {
   }
 }
 
-function buildExpectedSegments(project, declaration, graph, snapshotMemberTextValue) {
+function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = project.snapshotFile;
   const projectStale = staleSnapshotEntries(snapshotMemberTextValue, snapshotName, projectRoot(project));
   const memberText = projectStale.length === 0
     ? snapshotMemberTextValue
     : pruneSnapshot(snapshotMemberTextValue, projectStale, snapshotName);
   const commands = mechanism(project) === 'cargo-workspace';
-  const depended = (crateRoot) => convergedDependency(
-    ownDependencyEntries(
-      memberText,
-      new Set(hostLinesOutsideSegments(readFileSync(HOST_MANIFEST, 'utf8'), 'workspace.dependencies')),
-      snapshotName,
-    ),
-    convergedShared(declaration, [convergedElements(declaration, graph, project)]),
-  );
+  const depended = ownDependencyEntries(
+    memberText,
+    hostOwnedKeys(readFileSync(HOST_MANIFEST, 'utf8')),
+    snapshotName,
+  ).entries;
   const patched = () => {
     const lines = buildPatchLines(memberText, snapshotName, project);
     return lines === null ? null : patchGroupsOf(lines, snapshotName);
   };
+  const patchRows = (groups) => (groups ?? []).flatMap((group) => group.lines);
+  const patchKeys = (groups) => (groups ?? []).map((group) => group.key);
 
   if (commands) {
     if (!snapshotDeclaresWorkspaceText(memberText)) {
@@ -1715,8 +1561,9 @@ function buildExpectedSegments(project, declaration, graph, snapshotMemberTextVa
       members: [...note, ...members.map((entry) => `"${project.root}/${entry}",`)],
       excludes: [...note, ...upstreamExcludes.map((entry) => `"${project.root}/${entry}",`)],
       data: null,
-      dependencies: depended(project.root),
-      patches: patched() ?? [],
+      dependencies: depended,
+      patchKeys: patchKeys(patched()),
+      patches: patchRows(patched()),
       profiles: profileTables(memberText),
       attributes: buildByteFidelityLines(project),
       upstreamCount: members.length,
@@ -1774,21 +1621,13 @@ function buildExpectedSegments(project, declaration, graph, snapshotMemberTextVa
     members: [...note, `"${crateRoot}",`],
     excludes: [...note],
     data: null,
-    dependencies: depended(crateRoot),
-    patches: patched() ?? [],
+    dependencies: depended,
+    patchKeys: patchKeys(patched()),
+    patches: patchRows(patched()),
     profiles: profileTables(memberText),
     attributes: buildByteFidelityLines(project),
     upstreamCount: 1,
   };
-}
-
-function withinRange(range, version) {
-  const other = caretRange(version);
-  if (range === null || other === null) return false;
-  return caretAllows(
-    { major: range.major, minor: range.minor, patch: range.patch, pre: null },
-    `${other.major}.${other.minor}.${other.patch}`,
-  );
 }
 
 function lockSections(text) {
@@ -1814,24 +1653,14 @@ function lockFields(section) {
   return fields;
 }
 
-function settledVersions(sections, name) {
-  const held = new Set();
-  for (const section of sections) {
-    if (section.header !== '[[package]]') continue;
-    const fields = lockFields(section);
-    if (fields.name === name && fields.version !== undefined) held.add(fields.version);
-  }
-  return held;
-}
-
 export function releaseLockVersions(text, settledAt) {
   const { head, sections } = lockSections(text);
   const kept = [];
   const dropped = [];
   for (const section of sections) {
     const fields = lockFields(section);
-    const convergedAt = fields.name === undefined ? undefined : settledAt(fields.name);
-    if (convergedAt !== undefined && fields.version !== convergedAt) {
+    const settled = fields.name === undefined ? undefined : settledAt(fields.name);
+    if (settled !== undefined && fields.version !== settled) {
       dropped.push(`${fields.name} ${fields.version}`);
       continue;
     }
@@ -1840,52 +1669,15 @@ export function releaseLockVersions(text, settledAt) {
   return { text: [...head, ...kept.flatMap((section) => [...section.lines, ''])].join('\n'), dropped };
 }
 
-function assertOneLockCarriesTheMergedResolution(declaration) {
-  const { sections } = lockSections(readFileSync(HOST_LOCK, 'utf8'));
-  const absent = [];
-  for (const [name, held] of declaration.converged) {
-    const versions = settledVersions(sections, name);
-    if (versions.size === 0) continue;
-    const landed = [...versions].filter((version) => caretAllows(statedRange(held.into), version));
-    if (landed.length === 0) {
-      absent.push(
-        `\`${name}\` stands at ${[...versions].sort().join(', ')} in ${HOST_LOCK}, and ${CONVERGENCE} settles it at ` +
-          `${JSON.stringify(held.into)}, which none of them answers to: the one lock carries the merged resolution, and a ` +
-          'version that leaves it takes the merge with it',
-      );
-    }
-  }
-  if (absent.length !== 0) {
-    throw new Error(
-      `[sync-absorbed-members] ${HOST_LOCK} no longer carries the merged resolution the two trees settle:\n` +
-        `${absent.join('\n')}\n` +
-        'One lock carries the merged result, and a version that leaves it takes the merge with it.',
-    );
-  }
-}
-
 function assertMirrorGraph(declaration, graph) {
-  for (const [name, held] of declaration.converged) {
-    const versions = graph.versionOf.get(name);
-    if (versions === undefined) {
-      throw new Error(
-        `[sync-absorbed-members] ${CONVERGENCE} converges \`${name}\`, and the mirror graph carries no such crate to converge`,
-      );
-    }
-    if (![...versions].some((version) => withinRange(caretRange(held.into), version))) {
-      throw new Error(
-        `[sync-absorbed-members] ${CONVERGENCE} holds \`${name}\` at ${JSON.stringify(held.into)}, and the mirror graph resolves ` +
-          `${[...versions].sort().join(', ')}: the range the generated entry names admits none of them`,
-      );
-    }
-  }
   assertOneAnswerPerCrate([], declaration, graph);
   return graph;
 }
 
-export function syncAbsorbedMembers({ check = false, quiet = false } = {}) {
+export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot = null } = {}) {
   const declared = absorbedProjects();
   const declaration = convergenceDeclaration();
+  const settledRoot = (project) => (settleRoot === null ? projectRoot(project) : settleRoot(project));
 
   const stale = [];
   const expected = [];
@@ -1894,7 +1686,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false } = {}) {
   for (const project of declared) {
     const sourceName = project.snapshotFile;
     const memberText = snapshotMemberText(project);
-    const projectStale = staleSnapshotEntries(memberText, sourceName, projectRoot(project));
+    const projectStale = staleSnapshotEntries(memberText, sourceName, settledRoot(project));
     stale.push(...projectStale);
     if (projectStale.length > 0 && check) {
       const named = projectStale.map(({ array, entry }) => `  ${array}: "${entry}"`).join('\n');
@@ -1911,13 +1703,13 @@ export function syncAbsorbedMembers({ check = false, quiet = false } = {}) {
           `${projectStale.length === 1 ? 'y' : 'ies'} of ${project.id} from the host manifest: ${projectStale.map(({ entry }) => entry).join(', ')}`,
       );
     }
-    const segments = buildExpectedSegments(project, declaration, graph, memberText);
+    const segments = buildExpectedSegments(project, memberText);
     expected.push({ project, segments });
     upstreamCount += segments.upstreamCount;
   }
 
-  const noted = (lines) => (lines ?? []).filter((line) => !line.startsWith('#')).length;
-  assertConvergenceCarried(declaration, expected, graph);
+  const noted = (lines) => (lines ?? []).filter((line) => typeof line === 'string' && !line.startsWith('#')).length;
+  assertConvergenceCarried(declaration, expected);
 
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     snapshotName: project.snapshotFile,
@@ -1937,6 +1729,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false } = {}) {
   const once = {
     'seam members': seamMemberLines(),
     'absorbed excludes': expected[0].segments.excludes,
+    'own workspace data': ownDependencyLines(),
     'absorbed workspace data': dataRows,
     'absorbed profiles': profiles,
   };
@@ -1969,14 +1762,23 @@ export function syncAbsorbedMembers({ check = false, quiet = false } = {}) {
     });
   }
   const ordered = sections.map(({ region, holder }) => written.get(`${region.key}\u0000${holder}`));
-  const unseen = expected.length - ordered.filter((entry) => entry.key === 'absorbed patches' && entry.body !== null).length;
-  if (unseen !== 0) {
-    throw new Error(
-      `host manifest: ${unseen} of ${expected.length} absorbed tree(s) carries no absorbed patches segment, and an edge ` +
-        'no tree speaks for stands in no table the mirror reads',
-    );
+  const declaredPatches = new Map();
+  for (const name of readdirSync(join(HOST_ROOT, 'patches')).filter((file) => file.endsWith('.patch.json'))) {
+    const face = JSON.parse(readFileSync(join(HOST_ROOT, 'patches', name), 'utf8'));
+    if (typeof face?.landed !== 'string' || !face.landed.includes(':')) {
+      throw new Error(`patches/${name} carries no \`landed\` head, so nothing says which tree it lands in`);
+    }
+    const tree = face.landed.slice(0, face.landed.indexOf(':'));
+    declaredPatches.set(tree, (declaredPatches.get(tree) ?? 0) + 1);
   }
-  const hostAttributesText = readFileSync(HOST_ATTRIBUTES, 'utf8');
+  for (const { project, segments } of expected) {
+    const declaredHere = declaredPatches.get(project.id) ?? 0;
+    if ((segments.patches.length === 0) !== (declaredHere === 0)) continue;
+    throw new Error(
+      `host manifest: ${project.id} carries ${segments.patches.length} line(s) of [patch.crates-io] and ${declaredHere} ` +
+        'declaration(s) under patches/ land in it: a patch edge reaches the mirror through the table and through nothing else',
+    );
+  }  const hostAttributesText = readFileSync(HOST_ATTRIBUTES, 'utf8');
   const previous = declared.map((project) => project.id);
   const rewritten = writeRegions(hostText, hostAttributesText, ordered, previous);
   const updatedText = rewritten.manifest;
@@ -2004,9 +1806,9 @@ export function syncAbsorbedMembers({ check = false, quiet = false } = {}) {
 
   if (!changed) {
     if (!quiet) console.log(`[sync-absorbed-members] up to date: ${summary}`);
-    assertOneAnswerPerCrate(graphInput, declaration, graph);
-    assertMirrorGraph(declaration, graph);
-    assertOneLockCarriesTheMergedResolution(declaration);
+    const checked = resolveMirrorGraph();
+    assertOneAnswerPerCrate(graphInput, declaration, checked);
+    assertMirrorGraph(declaration, checked);
     return { ...counts, upstreamCount, changed: stale.length > 0, stale };
   }
 
@@ -2023,7 +1825,6 @@ export function syncAbsorbedMembers({ check = false, quiet = false } = {}) {
     console.log(`[sync-absorbed-members] rewrote host manifest: ${summary}`);
   }
   assertMirrorGraph(declaration, graph);
-  assertOneLockCarriesTheMergedResolution(declaration);
   return { ...counts, upstreamCount, changed: true, stale };
 }
 

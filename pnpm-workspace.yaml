@@ -12,4 +12,5 @@ packages:
 allowBuilds:
   '@openuidev/lang-core': false
   '@parcel/watcher': false
+  es5-ext: false
   esbuild: true

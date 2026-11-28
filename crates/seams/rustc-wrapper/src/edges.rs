@@ -120,6 +120,26 @@ impl Written {
         }
     }
 
+    /// The key the card writes the landed line under: a card states the edge by the name the graph
+    /// reads it as, which is the package with its hyphens stood as underscores. The landing writes
+    /// that one key whatever name the row carries beside it, so the card is read by the resolver and
+    /// by no second spelling of the same crate.
+    pub fn landed_name(&self) -> &'static str {
+        Box::leak(self.package.replace('-', "_").into_boxed_str())
+    }
+
+    /// The package the table lands: the row's own word, which is the name the graph reads the crate
+    /// by, and not the key the card writes it under.
+    pub fn package_str(&self) -> &'static str {
+        Box::leak(self.package.clone().into_boxed_str())
+    }
+
+    /// The table the landed line stands in: the one the row names, opened in the card that states the
+    /// key under no table of its own. A row that names none stands in the card's own dependency table.
+    pub fn scope_str(&self) -> &'static str {
+        Box::leak(self.scope.clone().unwrap_or_else(|| "dependencies".to_string()).into_boxed_str())
+    }
+
     /// The features the landed line carries: the table's where it states them, and the card's own
     /// where it states none. A line landed without the features its tree wrote selects another
     /// crate of the same name - `libsqlite3-sys` without `bundled` carries no sqlite of its own,
@@ -130,6 +150,48 @@ impl Written {
         }
         written_features(card, &self.name, &self.package)
     }
+}
+
+/// One crate under the two spellings a card and a table give it: cargo reads `openbitfun-relay-service`
+/// and `openbitfun_relay_service` as one name, and a row of the table matched against a card's package
+/// byte for byte would reach no card at all. Every comparison between a card's name and a row's crate
+/// is made here, so the two are never normalised side by side in a second place.
+pub fn same_crate(card_name: &str, table_name: &str) -> bool {
+    card_name.replace('-', "_") == table_name.replace('-', "_")
+}
+
+/// Whether the card states the key under the table a row of this table names. A scope is a path of
+/// tables, and cargo reads the last segment of it as the key when it is not a table of its own: the
+/// row `dependencies.libsqlite3-sys` says the key stands in `[dependencies]`, which is where a card
+/// writes it. The scope is read as the one place the landed line stands, so a row naming a table the
+/// card does not open for that key lands nowhere rather than into another table's list.
+pub fn landed_in(card: &Path, table: &str, key: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(card) else {
+        return false;
+    };
+    // a scope whose last segment is the key names the table above it, and one naming a table alone
+    // names that table; either way the header looked for is the one the key stands under
+    let segments: Vec<&str> = table.split('.').collect();
+    let header = match segments.last() {
+        Some(last) if same_crate(last, key) => segments[..segments.len() - 1].join("."),
+        _ => table.to_string(),
+    };
+    let mut inside = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        if trimmed.starts_with('[') {
+            let stated = trimmed.trim_matches(|one| one == '[' || one == ']').trim();
+            inside = stated == header;
+            continue;
+        }
+        if !inside || !trimmed.contains('=') {
+            continue;
+        }
+        if edge_key_of(trimmed).is_some_and(|held| same_crate(held, key)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The edges a crate states in its own card are landed by the card's own landing, and no line is
@@ -292,6 +354,47 @@ pub fn single_line(key: &str, version: &str, carried: &[(String, String)], featu
     }
     format!("{key} = {{ {} }}", fields.join(", "))
 }
+
+/// One card landed at one row of the table, read where the card stands: the line the card states
+/// for the row's package is put on the row's series with the row's features, and every key the card
+/// wrote beside them is carried as the tree wrote it. `optional` is the one such key a landing
+/// cannot drop: a crate a card builds only when a feature asks for it, landed without that word,
+/// stands in every graph the card is read in, and cargo refuses the card outright because a feature
+/// of the crate then names a dependency that is no longer optional. A card stating no line for the
+/// package is a landing that would stand over no line, and the caller stops on it.
+pub fn land_one_edge(text: &str, key: &str, version: &str, features: &[String], manifest: &Path) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut standing = false;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let at_key = !trimmed.starts_with(['#', '['])
+            && edge_key_of(line).is_some_and(|held| same_crate(held, key))
+            && !trimmed.contains("path =");
+        if !at_key {
+            out.push_str(line);
+            continue;
+        }
+        if standing {
+            out.push_str(line);
+            continue;
+        }
+        standing = true;
+        // the key the card wrote is the key the landed line stands under: a card states
+        // `libsqlite3-sys` and the graph reads it as `libsqlite3_sys`, and the landing writes the
+        // line under the one spelling the card already carries so the key is stated once
+        let written = edge_key_of(line).unwrap_or(key);
+        let carried = rest_of(line);
+        let ending = if line.ends_with('\n') { "\n" } else { "" };
+        out.push_str(&format!("{}{ending}", single_line(written, version, &carried, features)));
+    }
+    if !standing {
+        return Err(format!(
+            "{} carries no `{key}` edge, and the series {version} lands for it would stand over no line",
+            manifest.display()
+        ));
+    }
+    Ok(out)
+}
 /// One pass's landing: every card the table names is rewritten at the series the table names, and
 /// what the trees wrote is kept beside the cards until the pass that closes the reading puts it
 /// back. A graph cargo reads off these cards resolves the one instance of every `links` name; a
@@ -300,9 +403,8 @@ pub fn single_line(key: &str, version: &str, carried: &[(String, String)], featu
 /// taken from and not to a row this repository would have had to write down.
 pub fn keep() {
     let mut footprint = Footprint::default();
-    keep_the_trees_own("take");
+    keep_the_trees_own();
     land_every_card(&mut footprint);
-    keep_the_trees_own("keep");
     footprint.forget();
 }
 
@@ -338,9 +440,12 @@ fn bytes_again(held: &str) -> Vec<u8> {
     out
 }
 
-fn keep_the_trees_own(which: &str) {
+/// The bytes every card holds before the landing stands in it: written beside the edge table, so
+/// the pass that closes the reading puts back what the tree wrote rather than a row this repository
+/// would have had to remember. One file answers one reading of a graph.
+fn keep_the_trees_own() {
     let root = sources::repository_root();
-    let held = root.join(TABLE).with_extension(format!("{which}.json"));
+    let held = root.join(TABLE).with_extension("take.json");
     let mut kept = serde_json::Map::new();
     for card in crate::rules::relay_service::cards_to_keep() {
         let at = card.to_string_lossy().to_string();
@@ -366,9 +471,13 @@ fn keep_the_trees_own(which: &str) {
     }
 }
 
+/// The pass that closes the reading: every card the landing wrote goes back to the bytes its tree
+/// held before the landing stood in it. The bytes put back are the ones taken before the landing
+/// ran, so a card is restored to what the tree wrote and never to what this repository landed there;
+/// the file kept beside the table is gone once every card is back.
 pub fn put_back() {
     let root = sources::repository_root();
-    let held = root.join(TABLE).with_extension("keep.json");
+    let held = root.join(TABLE).with_extension("take.json");
     let Ok(text) = std::fs::read_to_string(&held) else {
         return;
     };
@@ -384,10 +493,16 @@ pub fn put_back() {
         let Some(body) = body.as_str() else {
             continue;
         };
-        let _ = std::fs::write(&at, bytes_again(body));
+        if let Err(error) = std::fs::write(&at, bytes_again(body)) {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {at} cannot be put back as its tree wrote it ({error}), so a tree stands at the \
+                 series this repository landed"
+            );
+            std::process::exit(97);
+        }
     }
     let _ = std::fs::remove_file(&held);
-    let _ = std::fs::remove_file(root.join(TABLE).with_extension("take.json"));
+    let _ = std::fs::remove_file(root.join(TABLE).with_extension("keep.json"));
 }
 
 /// Every card the table names, each landed at its own crate's edges and every other crate's

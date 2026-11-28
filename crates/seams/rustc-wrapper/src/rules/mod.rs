@@ -33,8 +33,7 @@ macro_rules! specs {
 specs!(
     openbitfun_computer_use,
     openbitfun_desktop,
-    openalgo_backend,
-    relay_service
+    openalgo_backend
 );
 
 pub const DECLARATION: &str = "scripts/absorbed-sources.json";
@@ -708,15 +707,14 @@ pub struct Specs(&'static [&'static CrateSpec]);
 pub const DECLARATIONS: Specs = Specs(DECLARED_LIST);
 
 /// The card one crate states its own edges in: the manifest of its source tree's member that
-/// calls itself by that package. A tree's members are read out of the manifest the take keeps of
-/// it -- the tree's own card from before the strip -- because the card standing in the tree after
-/// the take is the host's, and a member list read there names the host's members.
+/// calls itself by that package. A tree's members are read out of the card the take keeps of it --
+/// the tree's own card from before the strip -- because the card standing in the tree after the take
+/// is the host's, and a member list read there names the host's members.
 pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
     let root = crate::sources::resolve_root(tree, &repository);
-    let text = std::fs::read_to_string(snapshot_of(&repository, tree)).ok()?;
-    for member in crate::sources::members_of(&text) {
+    for member in crate::sources::taken_members(&repository, tree) {
         let card = root.join(&member).join("Cargo.toml");
         let Ok(body) = std::fs::read_to_string(&card) else {
             continue;
@@ -728,33 +726,6 @@ pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     None
 }
 
-/// The manifest a tree's members are read out of: the take keeps the tree's own card beside the
-/// declaration, and the entry that names the tree names the file.
-fn snapshot_of(repository: &Path, tree: &crate::sources::SourceTree) -> std::path::PathBuf {
-    let declaration = crate::sources::locate()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-    let mut inside = false;
-    for line in declaration.lines() {
-        let trimmed = line.trim();
-        if trimmed == format!("\"id\": \"{}\",", tree.id) {
-            inside = true;
-            continue;
-        }
-        if inside {
-            if let Some(rest) = trimmed.strip_prefix("\"snapshotFile\": \"") {
-                if let Some(path) = rest.split('"').next() {
-                    return repository.join(path);
-                }
-            }
-            if trimmed.starts_with('}') {
-                inside = false;
-            }
-        }
-    }
-    repository.join(&tree.root).join("Cargo.toml")
-}
-
 pub fn registered() -> Vec<&'static CrateSpec> {
     decl::declared()
         .registered
@@ -763,18 +734,15 @@ pub fn registered() -> Vec<&'static CrateSpec> {
         .collect()
 }
 
-/// The card one absorbed tree's member states a given key in, read out of the tree's
-/// members as the tree's own root lists them. A key more than one member states is a key
-/// this pass cannot settle in one card, and it stops here.
+/// The card one absorbed tree's member states a given key in, read out of the members that tree hands
+/// in as the take keeps them. A key more than one member states is a key this pass cannot settle in
+/// one card, and it stops here.
 pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let mut standing = Vec::new();
     for tree in &trees {
         let root = crate::sources::resolve_root(tree, &repository);
-        let Ok(text) = std::fs::read_to_string(root.join("Cargo.toml")) else {
-            continue;
-        };
-        for name in crate::sources::members_of(&text) {
+        for name in crate::sources::taken_members(&repository, tree) {
             let card = root.join(&name).join("Cargo.toml");
             let Ok(body) = std::fs::read_to_string(&card) else {
                 continue;
