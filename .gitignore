@@ -12,7 +12,6 @@ crates/seams/rustc-wrapper/bin/
 .lvpa-seam-run/
 
 # 运行时与临时
-.openlvpa/
 *.log
 *.tmp
 .openbitfun/

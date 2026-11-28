@@ -92,11 +92,11 @@ impl Step {
             },
             Step::Dev => Guarantee {
                 on_disk: &["own-crates", "trees-carry-no-artifact"],
-                leaves: &["work-dir"],
+                leaves: &["run"],
             },
             Step::Build => Guarantee {
                 on_disk: &["own-crates", "trees-carry-no-artifact"],
-                leaves: &["work-dir", "bundle"],
+                leaves: &["bundle"],
             },
         }
     }

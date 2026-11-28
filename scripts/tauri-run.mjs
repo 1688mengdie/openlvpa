@@ -1,15 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
-import {
-  APP_ROOT,
-  REPO_ROOT,
-  TAURI_CONF,
-  appRoot,
-  knownTreeArtifacts,
-  rootConfigPath,
-  tauriCli,
-  treeArtifacts,
-} from './desktop-config.mjs';
+import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { REPO_ROOT, knownTreeArtifacts, rootConfigPath, tauriCli, treeArtifacts } from './desktop-config.mjs';
 import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
@@ -17,6 +9,12 @@ export const ARTIFACTS_BEFORE = knownTreeArtifacts();
 
 export function treeDidNotGrow() {
   return treeArtifacts(ARTIFACTS_BEFORE);
+}
+
+/// The one place this chain says where tauri's application stands: it is the directory the card it
+/// is handed stands in, so a run that hands tauri one path and starts it at another cannot exist.
+export function appRoot() {
+  return dirname(rootConfigPath());
 }
 
 export function tauriEnvironment() {
@@ -27,22 +25,10 @@ export function tauriEnvironment() {
     TAURI_FRONTEND_PATH: REPO_ROOT,
   };
 }
-
+/// The compiler's own words, read as it wrote them: a run that fails is reported by the run that failed,
+/// so what is handed back here is the whole of what it said and nothing this chain selected out of it.
 export function firstCompilerError(lines) {
-  const isCode = (line) => /^error\[E\d+\]:/.test(line.trim());
-  const isBare = (line) => /^error:/.test(line.trim());
-  const codeLine = lines.findIndex(isCode);
-  const from = codeLine !== -1 ? codeLine : lines.findIndex(isBare);
-  if (from === -1) return null;
-  const block = [];
-  for (let i = from; i < lines.length && block.length < 8; i += 1) {
-    const line = lines[i].trimEnd();
-    if (i > from && (isCode(line) || isBare(line))) break;
-    block.push(line);
-  }
-  const cause = lines.find((line) => /^error: could not compile/.test(line.trim()));
-  const head = block.join('\n').trim();
-  return cause === undefined || head.includes(cause.trim()) ? head : `${head}\n${cause.trim()}`;
+  return lines.some((line) => /^error(\[E\d+\])?:/.test(line.trim())) ? lines.join('\n').trim() : null;
 }
 
 export function probeCompiler(packageName, carrier, { cwd = REPO_ROOT } = {}) {
@@ -57,7 +43,7 @@ export function probeCompiler(packageName, carrier, { cwd = REPO_ROOT } = {}) {
 }
 
 export function removeRootConfig() {
-  rmSync(APP_ROOT, { recursive: true, force: true });
+  rmSync(appRoot(), { recursive: true, force: true });
 }
 
 export function tauriArgv(command, configPath, carrier) {
@@ -87,10 +73,12 @@ export function runTauri(command, configPath, carrier) {
     if (child.pid) {
       spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: true });
     }
+    removeRootConfig();
     process.exit(130);
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
+  child.on('exit', removeRootConfig);
   return { child, collected, path: configPath };
 }
 

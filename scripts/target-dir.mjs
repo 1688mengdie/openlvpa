@@ -1,6 +1,9 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export const TARGET_DIR = 'G:/openlvpa-target';
+const REPOSITORY_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+export const TARGET_DIR = join(REPOSITORY_ROOT, '.lvpa');
 
 export function targetDir() {
   return process.env.CARGO_TARGET_DIR || TARGET_DIR;

@@ -1,0 +1,67 @@
+{
+  "_comment": "The one card of the shell face this repository states for itself. `crate` names the crate the shell is compiled from and leaves the name and the series to the card the mirror carries, which is the tree's own word: a value written here overrules that word. Every other key is the window this repository starts, and every path in it is relative to the repository root.",
+  "crate": {
+    "name": null,
+    "version": null
+  },
+  "frame": {
+    "openbitfun": "src/apps/desktop/tauri.conf.json",
+    "openalgo-desktop": "src-tauri/tauri.conf.json"
+  },
+  "productName": "OpenLVPA",
+  "identifier": "com.openlvpa.desktop",
+  "build": {
+    "bench": "obf/src/web-ui",
+    "devUrl": "http://localhost:1422"
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "1688mengdie",
+    "icon": [
+      "obf/OpenBitFun-Installer/src-tauri/icons/openbitfun-app-icon.icns",
+      "obf/OpenBitFun-Installer/src-tauri/icons/openbitfun-app-icon.ico",
+      "obf/OpenBitFun-Installer/src-tauri/icons/openbitfun-app-icon.png"
+    ],
+    "resources": {
+      "obf/src/mobile-web/dist": "mobile-web/dist",
+      "obf/src/apps/extension-host/dist/extension-host.js": "resources/ext-host/extension-host.js",
+      "obf/src/apps/desktop/resources/worker_host.js": "resources/worker_host.js",
+      "obf/THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "obf/src/crates/services/services-integrations/assets/models-dev.LICENSE.txt": "third-party/models.dev/LICENSE.txt",
+      "obf/src/crates/services/services-integrations/assets/models-dev.provenance.json": "third-party/models.dev/provenance.json"
+    },
+    "macOS": {
+      "entitlements": "obf/src/apps/desktop/Entitlements.plist",
+      "dmg": {
+        "background": "obf/src/apps/desktop/dmg/background.png",
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 170
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 170
+        }
+      }
+    }
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    },
+    "macOSPrivateApi": true,
+    "withGlobalTauri": true
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [],
+      "pubkey": ""
+    }
+  }
+}

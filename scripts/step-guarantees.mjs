@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { bundleDir, REPO_ROOT, WORK_DIR } from './desktop-config.mjs';
+import { dirname, isAbsolute, join } from 'node:path';
+import { REPO_ROOT, bundleDir } from './desktop-config.mjs';
 import { treeDidNotGrow } from './tauri-run.mjs';
 import { chainGuaranteesOf } from './chain-order.mjs';
 import {
@@ -15,6 +15,14 @@ import { resolveLanding, payloadDeclaration } from './miniapp-entry.mjs';
 import { panoramaBinary, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { parseToml } from './sync-absorbed-members.mjs';
 import { targetDir } from './target-dir.mjs';
+
+export const PNPM_STORE_DIR = 'lvpa-pnpm-store';
+
+export const STORE_VIRTUAL_DIR = 'virtual';
+
+export const MODULES_DIR = 'lvpa-node-modules';
+
+export const PNPM_HOME_DIR = 'lvpa-pnpm-home';
 
 export const SEAM_RUN_RECORD_DIR = 'lvpa-seam-run';
 
@@ -182,9 +190,6 @@ const READS = new Map([
   ['capability-panorama', () => (existsSync(panoramaBinary())
     ? null
     : `${panoramaBinary()} stands nowhere, so no wrapper build has landed`)],
-  ['work-dir', () => (existsSync(WORK_DIR)
-    ? null
-    : `${WORK_DIR} stands nowhere, and this step reads the work directory every pass writes into`)],
   ['rustc-wrapper-build-dir', () => (existsSync(join(targetDir(), 'debug'))
     ? null
     : `${join(targetDir(), 'debug')} stands nowhere, so no wrapper build has landed`)],
@@ -219,7 +224,7 @@ const READS = new Map([
       ? `${path} names no absorbed tree, and this step reads the tree the take lands`
       : READS.get('upstream')(project.id);
   }],
-  ['target', (path) => (existsSync(join(targetDir(), ...path.split('/')))
+  ['target', (path) => (existsSync(targetWithin(path))
     ? null
     : `${path} stands nowhere under ${targetDir()}, and this step reads what the build leaves there`)],
   ['member', (path) => {
@@ -241,6 +246,14 @@ const READS = new Map([
   }],
 ]);
 
+/// Every path a stand is read at is an absolute one inside the work root: the root is joined here and
+/// nowhere else, so a path that already names a place of its own is never given a second root.
+const targetWithin = (path) => (isAbsolute(path) ? path : join(targetDir(), ...path.split('/').filter((part) => part !== '')));
+
+export function bundleWithin() {
+  return targetWithin(bundleDir());
+}
+
 const STANDS = new Map([
   ['root', (path) => (path.endsWith('/')
     ? treeAt(join(REPO_ROOT, ...path.split('/').filter((part) => part !== '')))
@@ -258,8 +271,8 @@ const STANDS = new Map([
       ? `no run has taken ${project.root}, and this step reads the tree the take lands`
       : null;
   }],
-  ['target', (path) => (existsSync(join(targetDir(), ...path.split('/')))
-    ? treeAt(join(targetDir(), ...path.split('/')))
+  ['target', (path) => (existsSync(targetWithin(path))
+    ? treeAt(targetWithin(path))
     : null)],
   ['target-file', (path) => (existsSync(path) ? `${path}:${statSync(path).size}` : null)],
   ['trees-carry-no-artifact', () => null],
@@ -289,9 +302,7 @@ const STANDS = new Map([
       return `unreadable: ${error.message}`;
     }
   }],
-  ['work-dir', () => (existsSync(WORK_DIR) ? digestOf(readdirSync(WORK_DIR)) : null)],
-  ['bundle-dir', () => (existsSync(bundleDir()) ? digestOf(readdirSync(bundleDir())) : null)],
-  ['parent-of-work-dir', () => (existsSync(WORK_DIR) ? `${dirname(WORK_DIR)}:${readdirSync(dirname(WORK_DIR)).length}` : null)],
+  ['bundle-dir', () => (existsSync(bundleWithin()) ? digestOf(readdirSync(bundleWithin())) : null)],
 ]);
 const READ_KINDS = new Set(['report', 'root-file', ...STANDS.keys()]);
 const READERS = new Map([
@@ -312,14 +323,13 @@ const READERS = new Map([
   ['capability-panorama', [() => panoramaBinary(), 'target-file']],
   ['rustc-wrapper-build-dir', ['debug', 'target-dir-entry']],
   ['trees-carry-no-artifact', ['', 'trees-carry-no-artifact']],
-  ['work-dir', ['', 'work-dir']],
   ['openalgo-desktop-backend', ['openalgo-desktop', 'member']],
   ['seam-run-record', ['seam-record', 'record']],
   ['step-record', ['step-record', 'record']],
   ['miniapp-payload', ['', 'miniapp']],
-  ['bundle', ['', 'bundle-dir']],
+  ['bundle', ['bundle', 'bundle-dir']],
+  ['run', ['run', 'target-dir-entry']],
 ]);
-
 function readersOver(stepName, declared) {
   return declared.map((id) => {
     const reader = READERS.get(id);
@@ -433,13 +443,13 @@ function manifestSegmentStand(path) {
   return digestOf([...segments(readFileSync(file, 'utf8')).keys()].sort());
 }
 
+/// What a step leaves under the work root is read whether it is a file or a directory: a run writes
+/// `.lvpa/run/<tree>`, a directory, and a reading that counted files alone would find nothing there.
 function targetDirEntryStand(path) {
   const directory = join(targetDir(), path);
-  const left = existsSync(directory)
-    ? readdirSync(directory, { withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => `${entry.name}:${statSync(join(directory, entry.name)).size}`)
-    : [];
+  if (!existsSync(directory)) return null;
+  const left = readdirSync(directory, { withFileTypes: true })
+    .map((entry) => `${entry.name}:${entry.isDirectory() ? digestOf(readdirSync(join(directory, entry.name))) ?? 'empty' : statSync(join(directory, entry.name)).size}`);
   return left.length === 0 ? null : digestOf(left);
 }
 

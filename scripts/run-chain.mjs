@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { REPO_ROOT, TAURI_CONF, bundleDir, rootConfigPath, shellConfig, tauriCli } from './desktop-config.mjs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { REPO_ROOT, bundleDir, layWebUiBench, rootConfigPath, shellConfig, tauriCli } from './desktop-config.mjs';
 import {
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
+  buildConfigFiles,
+  frontendRoots,
   projectRoot,
+  shellFace,
   snapshotSections,
 } from './absorbed-sources.mjs';
 import { ENTRANCES, chainOrder, shapeSteps } from './chain-order.mjs';
@@ -22,9 +25,15 @@ import {
   settleTrees,
   stepRan,
 } from './step-guarantees.mjs';
-import { buildWrapper, panoramaBinary, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { buildWrapper, panoramaBinary, resolveGraph, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { probeCompiler, removeRootConfig, runTauriToExit, treeDidNotGrow } from './tauri-run.mjs';
 import { targetDir } from './target-dir.mjs';
+import {
+  MODULES_DIR,
+  PNPM_HOME_DIR,
+  PNPM_STORE_DIR,
+  STORE_VIRTUAL_DIR,
+} from './step-guarantees.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -48,8 +57,13 @@ function run(command, args, step, environment = process.env) {
 }
 
 function wrapper() {
-  buildWrapper();
+  process.stdout.write(`[run-chain] wrapper: settling the edges the trees state before ${wrapperBinary()} is read\n`);
   const binary = wrapperBinary();
+  if (!existsSync(binary)) {
+    fail('wrapper', `${binary} stands nowhere, so the edges the trees state in their cards would stand unlifted`);
+  }
+  settleEdges(binary);
+  buildWrapper();
   if (!existsSync(binary) || statSync(binary).size === 0) {
     fail('wrapper', `${binary} is not on disk after the install`);
   }
@@ -57,13 +71,12 @@ function wrapper() {
   if (!existsSync(beside)) {
     fail('wrapper', `the install left no ${beside}`);
   }
-  settleEdges(binary);
   process.stdout.write(`[run-chain] wrapper: ${binary} is in place beside ${beside}\n`);
 }
 
-/// The edges the two trees state in cards of their own are landed before the graph is read,
-/// and the pass that lands them puts every card back before it returns: the trees keep their
-/// own words, and the graph this chain resolves is the graph the mirror builds from.
+/// The edges the two trees state in cards of their own are landed before this file is built, so a
+/// build this file reads their cards as the trees wrote them and puts every one of them back before
+/// it returns: a graph cargo resolves here is the graph the mirror builds from.
 function settleEdges(binary) {
   const landed = spawnSync(binary, ['--settle-member-edges'], {
     cwd: REPO_ROOT,
@@ -143,38 +156,38 @@ function seam() {
   writeFileSync(join(recordDir, 'refused.json'), 'no covered crate compiled as upstream on this pass\n', 'utf8');
 }
 
+/// The layer a shell is packed with, produced on a bench: an entry is produced by the command the package
+/// itself states, run from that package's directory on the bench, so the command this chain starts and the
+/// command the tree states cannot part. The layer is read beside the bench and never written inside the
+/// tree. An entry whose own card states no command is the one this repository states for it, and the
+/// preludes an entry needs before its build runs are the ones beside it, in the order listed.
 const RELEASE_ARTIFACTS = [
   {
     name: 'mobile-web',
-    package: 'obf/src/mobile-web',
-    producer: ['run', 'build'],
+    directory: 'src/mobile-web',
+    producer: 'build',
     produces: 'dist',
+    preludes: ['../design-system:build:packages'],
   },
   {
     name: 'extension-host',
-    package: 'obf/src/apps/extension-host',
-    producer: ['run', 'build'],
+    directory: 'src/apps/extension-host',
+    producer: 'build',
     produces: 'dist/extension-host.js',
   },
   {
     name: 'ppt-live',
-    package: 'obf/src/crates/contracts/product-domains/src/miniapp/builtin/assets/ppt-live',
-    producer: ['exec', 'build-openbitfun.mjs'],
+    directory: 'src/crates/contracts/product-domains/src/miniapp/builtin/assets/ppt-live',
+    producer: 'node:build-openbitfun.mjs',
     produces: 'dist/ui.bundle.js',
   },
 ];
 
-function pnpmStore() {
-  const store = join(targetDir(), 'lvpa-pnpm-store');
-  mkdirSync(store, { recursive: true });
-  return store;
-}
-
 const ESBUILD_HOOK = `
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-const STORE = '${join(pnpmStore(), 'virtual').split('\\').join('/')}';
-const MODULES = '${join(REPO_ROOT, 'node_modules').split('\\').join('/')}';
+const STORE = '${join(targetDir(), PNPM_STORE_DIR, STORE_VIRTUAL_DIR).split('\\').join('/')}';
+const MODULES = '${join(targetDir(), MODULES_DIR).split('\\').join('/')}';
 const LOCKS = '${join(REPO_ROOT, 'pnpm-lock.yaml').split('\\').join('/')}';
 function lockedVersion() {
   if (!existsSync(LOCKS)) return null;
@@ -210,6 +223,260 @@ function esbuildRegister() {
 
 const BUILD_BENCH = 'lvpa-build-bench';
 
+/// One absorbed tree, laid out on a bench of its own: the tree reaches the bench whole, because what it
+/// carries is the source its producers build, and the cards the take kept are laid over it from the
+/// snapshot, because the mirror keeps those and nothing else. The dependency directories the tree carries
+/// are left off the bench, because the step resolves them through the repository's one closure and the bench
+/// is the second reading of that resolution this leaves behind. Every directory a card on the bench reaches
+/// through a `workspace:` spec is a member of the bench, and the bench is the workspace root its members
+/// stand under: the members are the cards that stand there, read off the bench rather than listed a second
+/// time, and the dependency configuration the strip takes out of a taken tree is the card's, written beside them.
+function benchFor(project, manifests, card) {
+  const root = projectRoot(project);
+  const bench = join(targetDir(), BUILD_BENCH, project.id);
+  rmSync(bench, { recursive: true, force: true });
+  copyTree(root, bench);
+  for (const name of moduleDirs(bench)) {
+    rmSync(join(bench, ...name.split('/')), { recursive: true, force: true });
+  }
+  for (const [at, text] of manifests) {
+    if (!at.startsWith(`${root}${sep}`)) continue;
+    const destination = join(bench, at.slice(root.length + 1));
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, text, 'utf8');
+  }
+  const carded = new Set(cardsOn(bench).map(({ at }) => benchMember(bench, at)));
+  const declared = new Set(frontendRoots(project).map((where) => benchMember(bench, where)));
+  const reached = workspaceSpecs(bench, carded, declared).map(({ where }) => where);
+  const members = [...new Set([...carded, ...reached, ...declared])].sort().map((where) => `  - ${JSON.stringify(where)}\n`).join('');
+  writeFileSync(join(bench, 'pnpm-workspace.yaml'), `packages:\n${members}${benchConfig(project, JSON.parse(card), bench)}`, 'utf8');
+  return { bench, card: JSON.parse(card), members };
+}
+
+/// The member a place on a bench is listed by: a directory is named relative to the bench root with `/`
+/// between its segments, and the root itself is `.`, which is the one spelling a member at the root has.
+/// The root's own card stands at `<bench>/package.json`, one segment above every member, so a slice of a
+/// card's path taken from the root has nothing left to name there, and a declared root is written `"."`
+/// by the declaration itself: both are spelled here, once, so a member at the root is never listed twice
+/// and never listed as an empty string.
+function benchMember(bench, at) {
+  const relative = at.startsWith(`${bench}${sep}`) ? at.slice(bench.length + 1) : at;
+  const directory = relative.endsWith(TREE_PACKAGE_MANIFEST) ? dirname(relative) : relative;
+  const named = directory.split(sep).join('/');
+  return named === '' || named === '.' ? '.' : named;
+}
+
+/// The `workspace:` specs the cards on a bench state, each with the one member of the bench it names. A
+/// member is named by its card's own `name` and stands at the directory that card stands in, wherever the
+/// tree put it; a spec no card on the bench answers stands nowhere, and a directory this bench has to make
+/// up is one no card states. A declared frontend root states no card of its own when the take kept none
+/// at it, and a root without a card states no spec: only a card that stands on the bench is read.
+function workspaceSpecs(bench, carded, declared) {
+  const members = new Map();
+  for (const where of carded) {
+    const name = JSON.parse(readFileSync(join(bench, ...where.split('/'), TREE_PACKAGE_MANIFEST), 'utf8')).name;
+    if (typeof name === 'string' && name !== '') members.set(name, where);
+  }
+  const specs = new Map();
+  for (const where of [...carded, ...declared]) {
+    const at = join(bench, ...where.split('/'), TREE_PACKAGE_MANIFEST);
+    if (!existsSync(at)) continue;
+    const card = JSON.parse(readFileSync(at, 'utf8'));
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+      for (const [spec, version] of Object.entries(card[field] ?? {})) {
+        if (typeof version !== 'string' || !version.startsWith('workspace:')) continue;
+        const stands = members.get(spec) ?? null;
+        if (specs.has(spec) && specs.get(spec) !== stands) {
+          fail('install', `\`${spec}\` is a \`workspace:\` member reachable at ${specs.get(spec)} and at ${stands}, and one member stands at one depth`);
+        }
+        specs.set(spec, stands);
+      }
+    }
+  }
+  return [...specs]
+    .filter(([, where]) => where !== null)
+    .map(([spec, where]) => ({ where, spec }));
+}
+
+/// The command a card on a bench states, by the name this chain gave it: the card the tree was taken with stands
+/// on the bench, so a spelling that parts from the tree stops here rather than running something the tree never
+/// stated.
+function treeCommand(card, name, where) {
+  const stated = card.scripts?.[name];
+  if (typeof stated !== 'string' || stated === '') {
+    fail('install', `${where} states no \`${name}\`, and a package whose command this chain cannot read is one it does not run`);
+  }
+  return stated;
+}
+
+/// The preludes an entry declares, run at the surface they are read from: a prelude is the command of a
+/// package of that tree, and the package is where it runs, so what it produces lands where the build that
+/// reads it looks. That package is the one a failure names, with the command it states: a prelude that
+/// exits is reported where it ran, not as the entry that reads it.
+function preludes(artifact, built, environment) {
+  for (const prelude of artifact.preludes ?? []) {
+    const parted = prelude.indexOf(':');
+    const where = parted === -1 ? prelude : prelude.slice(0, parted);
+    const name = parted === -1 ? '' : prelude.slice(parted + 1);
+    const beside = resolve(dirname(built), where);
+    const surface = existsSync(join(beside, TREE_PACKAGE_MANIFEST)) ? beside : treeOf(built);
+    const at = join(surface, TREE_PACKAGE_MANIFEST);
+    if (!existsSync(at)) {
+      fail('install', `${artifact.name} names ${where} as the surface its build reads, and no package stands at ${surface}`);
+    }
+    const card = JSON.parse(readFileSync(at, 'utf8'));
+    const stated = treeCommand(card, name, `${artifact.name} names \`${name}\` as the surface its build reads, and ${surface}`);
+    const ran = spawnSync(pnpmCommand(), ['-C', surface, 'run', name], {
+      cwd: surface,
+      stdio: 'inherit',
+      shell: pnpmCommand().endsWith('.cmd'),
+      env: environment,
+    });
+    if (ran.status !== 0) {
+      fail('install', `${card.name} states \`${name}\`: \`${stated}\`, run over ${surface}, exited ${ran.status}`);
+    }
+  }
+}
+
+/// The root of the tree a directory on a bench belongs to: a prelude runs in the tree it produces for rather
+/// than in the directory it lands in, and the tree is the rooted bench that directory stands under.
+function treeOf(built) {
+  const root = join(targetDir(), BUILD_BENCH);
+  const [first] = resolve(built).slice(root.length + 1).split(sep);
+  return join(root, first);
+}
+
+function pnpmCommand() {
+  return process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+}
+
+function copyTree(from, to) {
+  cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+}
+
+/// What pnpm reads at a bench and no card of the tree states once the strip has taken the dependency
+/// configuration out of a taken tree. The values are the ones this repository's own `pnpm-workspace.yaml`
+/// states, which is the merged workspace the trees were resolved into: it is the one place `allowBuilds` is
+/// answered, and a bench reading a second answer would resolve builds the mirror does not. A tree that
+/// patches a dependency states it in `patchedDependencies`, which is `pnpm-workspace.yaml`'s key and answers
+/// relative to the bench root; one that states a patch file this repository does not carry stops here rather
+/// than resolving the series it means to patch.
+function benchConfig(project, card, bench) {
+  const lines = [];
+  const allow = hostAllowBuilds();
+  if (allow.size > 0) {
+    lines.push('allowBuilds:', ...[...allow].map(([name, build]) => `  ${JSON.stringify(name)}: ${build}`));
+  }
+  const patched = Object.entries(card.pnpm?.patchedDependencies ?? {});
+  if (patched.length > 0) {
+    lines.push('patchedDependencies:');
+    for (const [name, file] of patched) {
+      if (!existsSync(join(bench, ...String(file).split('/')))) {
+        fail('install', `${project.id} patches \`${name}\` with ${file}, and ${join(bench, ...String(file).split('/'))} stands nowhere`);
+      }
+      lines.push(`  ${JSON.stringify(name)}: ${JSON.stringify(file)}`);
+    }
+  }
+  return lines.length === 0 ? '' : `${lines.join('\n')}\n`;
+}
+
+/// The allow list the repository root states, as the pairs it states them in: the block runs from its own
+/// key to the first line that starts another one, and every entry under it is a name and the word that
+/// decides it. A value that is neither `true` nor `false` stops the step here, holding the line that states
+/// it: a build is allowed or refused, and a bench given a third word resolves builds the mirror does not.
+/// pnpm injects this block from the workspace manifest alone and from nowhere else, so the pairs stated here
+/// and the pairs a pass resolves builds by are one list, and no package states a second answer beside it.
+function hostAllowBuilds() {
+  const path = join(REPO_ROOT, 'pnpm-workspace.yaml');
+  const lines = readFileSync(path, 'utf8').split(/\r?\n/);
+  const held = new Map();
+  const start = lines.findIndex((line) => line.trim() === 'allowBuilds:');
+  if (start === -1) return held;
+  for (const [at, line] of lines.slice(start + 1, lines.length).entries()) {
+    if (/^\S/.test(line) && line.trim() !== '') break;
+    const entry = /^\s+(.+?):\s*(.+?)\s*$/.exec(line);
+    if (entry === null) continue;
+    const name = entry[1].replace(/^'|'$/g, '');
+    const value = entry[2].replace(/^'|'$/g, '');
+    if (value !== 'true' && value !== 'false') {
+      fail('install', `${path}:${start + at + 2} states \`${name}\` as ${JSON.stringify(value)}, and a build is allowed or refused and nothing else`);
+    }
+    held.set(name, value === 'true');
+  }
+  return held;
+}
+
+/// Every bench laid beside the tree it mirrors is read through a resolution of its own at the bench root: the
+/// bench states its workspace card there, so the install under that root is the one its cards resolve through,
+/// and the lock beside it is the one that install writes and the frozen pass replays. `node-linker=hoisted` is
+/// what lets a card on a bench read it: a hoisted store is a directory of packages reached through the card's own
+/// `node_modules`, so a member resolves there the package its closure resolved, and the directories that stand are
+/// the ones the install left rather than the ones a tree happened to carry. A bench that carries a lock already
+/// states its closure through it, and one that carries none states it through the first pass alone.
+function resolveBench(environment, shell) {
+  const benches = join(targetDir(), BUILD_BENCH);
+  const linked = ['--config.node-linker=hoisted'];
+  const laid = [shell, ...readdirSync(benches, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(benches, entry.name))];
+  for (const bench of laid) {
+    const frozen = existsSync(join(bench, 'pnpm-lock.yaml')) ? '--frozen-lockfile' : '--lockfile-only';
+    run(pnpmCommand(), ['-C', bench, 'install', frozen, ...linked], 'install', environment);
+    run(pnpmCommand(), ['-C', bench, 'install', '--frozen-lockfile', ...linked], 'install', environment);
+    if (!existsSync(join(bench, 'node_modules'))) {
+      fail('install', `${bench} carries no node_modules after the frozen install, and a card on it is read through that directory`);
+    }
+  }
+  return laid;
+}
+
+/// The commands a producer runs through are the ones the resolution put in its `bin`: a card of the tree names
+/// a command, and the executable that command names stands in the `bin` directory of the resolution the card
+/// reads, so the search is widened by those directories and by nothing else on the machine.
+function executablePath(laid, environment) {
+  const bins = laid.map((directory) => join(directory, '.bin')).filter((directory) => existsSync(directory));
+  const path = [...bins, environment.PATH ?? environment.Path ?? '']
+    .filter((part) => part !== '')
+    .join(process.platform === 'win32' ? ';' : ':');
+  return { ...environment, PATH: path, Path: path };
+}
+
+/// The cards a bench carries, at every depth: a package the tree states itself in is one place a package is
+/// resolved from, and every one of them is read rather than the tree's root card alone.
+function cardsOn(bench) {
+  const cards = [];
+  const walk = (dir) => {
+    const at = join(dir, TREE_PACKAGE_MANIFEST);
+    if (existsSync(at)) cards.push({ at });
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === 'node_modules') continue;
+      walk(join(dir, entry.name));
+    }
+  };
+  if (existsSync(bench)) walk(bench);
+  return cards;
+}
+
+/// Every dependency directory a tree carries, at every depth: the tree reaches a bench whole, and the
+/// directories that resolution wrote stand beside its cards rather than being the source its producers build.
+function moduleDirs(tree) {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const nested = join(dir, entry.name);
+      if (entry.name === 'node_modules') {
+        found.push(nested.slice(tree.length + 1));
+        continue;
+      }
+      walk(nested);
+    }
+  };
+  if (existsSync(tree)) walk(tree);
+  return found.map((name) => name.split(sep).join('/'));
+}
+
+/// The bench's second reading of a tree is a resolution of its own, so the host resolution is settled before
+/// a bench copies the tree: a copy taken while the host install writes the trees would be a bench of a tree
+/// another pass is filling, and the class `buildConfigFiles` names would reach it half written.
 function install() {
   const projects = absorbedProjects();
   const manifests = new Map();
@@ -220,8 +487,8 @@ function install() {
         if (!held.has(name)) {
           fail(
             'install',
-            `${project.snapshotFile} carries no segment for ${project.id}/${name}, and a package.json stands inside an absorbed ` +
-              'tree, so the take strips it and the snapshot is the one copy this step can write a bench from',
+            `${project.snapshotFile} carries no segment for ${name}, and the take keeps that card out of the snapshot alone: ` +
+              `${project.id} states the path it stands at among its build config files and the tree it lands carries no copy of it`,
           );
         }
         manifests.set(join(projectRoot(project), ...name.split('/')), held.get(name).text);
@@ -233,88 +500,126 @@ function install() {
       }
     }
   }
-  const store = pnpmStore();
-  const modules = join(targetDir(), 'lvpa-node-modules');
-  const pnpmHome = join(targetDir(), 'lvpa-pnpm-home');
+  const store = join(targetDir(), PNPM_STORE_DIR);
+  mkdirSync(store, { recursive: true });
+  const modules = join(targetDir(), MODULES_DIR);
+  const home = join(targetDir(), PNPM_HOME_DIR);
   mkdirSync(modules, { recursive: true });
-  mkdirSync(pnpmHome, { recursive: true });
+  mkdirSync(home, { recursive: true });
   const environment = {
     ...process.env,
     npm_config_store_dir: store,
     npm_config_virtual_store_dir: modules,
-    npm_config_global_dir: pnpmHome,
-    PNPM_HOME: pnpmHome,
+    npm_config_global_dir: home,
+    PNPM_HOME: home,
   };
-  run(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['install', '--frozen-lockfile'], 'install', environment);
-  const bench = join(targetDir(), BUILD_BENCH);
-  rmSync(bench, { recursive: true, force: true });
-  const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-  for (const artifact of RELEASE_ARTIFACTS) {
-    const built = join(bench, ...artifact.package.split('/'));
-    const spared = join(REPO_ROOT, ...artifact.package.split('/'), ...artifact.produces.split('/'));
-    const wasSpared = existsSync(spared) ? digestOfTree(spared) : null;
-    rmSync(built, { recursive: true, force: true });
-    mkdirSync(built, { recursive: true });
-    for (const [at, text] of manifests) {
-      if (!at.startsWith(`${built}${sep}`)) continue;
-      const destination = join(built, at.slice(built.length + 1));
-      mkdirSync(dirname(destination), { recursive: true });
-      writeFileSync(destination, text, 'utf8');
-    }
-    const [kind, target] = artifact.producer;
-    const ran = kind === 'run'
-      ? spawnSync(command, ['-C', built, 'run', target], {
-        cwd: REPO_ROOT,
-        stdio: 'inherit',
-        shell: command.endsWith('.cmd'),
-        env: environment,
-      })
-      : spawnSync(process.execPath, ['--import', esbuildRegister(), join(built, ...target.split('/'))], {
-        cwd: built,
-        stdio: 'inherit',
-        shell: false,
-        env: environment,
-      });
-    if (ran.status !== 0) {
-      fail(
-        'install',
-        `${artifact.name} produced no ${artifact.produces}, and its producer ${kind === 'run' ? `pnpm run ${target}` : target} ` +
-          `exited ${ran.status} over ${built}; nothing is built inside an absorbed tree, so this step reads only the bench`,
-      );
-    }
-    const produced = join(built, ...artifact.produces.split('/'));
-    if (!existsSync(produced)) {
-      fail(
-        'install',
-        `${artifact.name} ran its producer over ${built} and ${artifact.produces} stands nowhere there, so the release ` +
-          'layer this build reads is not on disk',
-      );
-    }
-    const nowSpared = existsSync(spared) ? digestOfTree(spared) : null;
-    if (nowSpared !== wasSpared) {
-      fail(
-        'install',
-        `${artifact.name} ran its producer and ${spared} changed under it: this step writes that layer at ${built} and leaves ` +
-          'the tree one alone, and a tree that gains it carries an artifact where a source input stood',
-      );
+  const shellBench = layWebUiBench();
+  run(pnpmCommand(), ['install', '--frozen-lockfile'], 'install', environment);
+  const benches = new Map(
+    projects.map((project) => [
+      project.id,
+      benchFor(project, manifests, manifests.get(join(projectRoot(project), TREE_PACKAGE_MANIFEST))),
+    ]),
+  );
+  const commands = executablePath(resolveBench(environment, resolve(shellBench.bench, '..', '..')), environment);
+  let produced = 0;
+  for (const project of projects) {
+    for (const artifact of RELEASE_ARTIFACTS) {
+      const bench = benches.get(project.id).bench;
+      const built = join(bench, ...artifact.directory.split('/'));
+      if (!existsSync(built)) continue;
+      buildArtifact(artifact, built, JSON.parse(readFileSync(join(bench, TREE_PACKAGE_MANIFEST), 'utf8')), commands);
+      produced += 1;
     }
   }
+  const missing = RELEASE_ARTIFACTS.filter(
+    (artifact) => !projects.some((project) => existsSync(join(benches.get(project.id).bench, ...artifact.directory.split('/')))),
+  );
+  if (missing.length > 0) {
+    fail('install', `${missing.map((artifact) => artifact.name).join(', ')} stands in no tree this repository takes, so the layer it carries stands produced nowhere`);
+  }
+  if (produced !== RELEASE_ARTIFACTS.length) {
+    fail('install', `${produced} of ${RELEASE_ARTIFACTS.length} layers were produced, and every one of them is read by a shell`);
+  }
+  if (!existsSync(join(shellBench.bench, 'node_modules'))) {
+    fail('install', `${shellBench.bench} carries no node_modules after the frozen install, and its build reads its commands through that directory`);
+  }
+  buildShell(shellBench, commands);
   const left = treeDidNotGrow();
   if (left.length > 0) {
     fail(
       'install',
-      `${left.join(', ')} stands inside an absorbed tree and stood nowhere before this pass, and this step writes every artifact at ` +
-        `${bench}`,
+      `${left.join(', ')} stands inside an absorbed tree and stood nowhere before this pass: this step resolves the dependency on a ` +
+        `bench under ${join(targetDir(), BUILD_BENCH)} and lays none of it in the tree`,
     );
   }
 }
 
-function digestOfTree(path) {
-  const read = (at) => {
-    if (!statSync(at).isDirectory()) return `${at}:${statSync(at).size}`;
-    return readdirSync(at).sort().map((name) => read(join(at, name))).join('|');
-  };
-  return read(path);
+function buildArtifact(artifact, built, card, commands) {
+  rmSync(join(built, ...artifact.produces.split('/')), { recursive: true, force: true });
+  preludes(artifact, built, commands);
+  const ran = artifact.producer.startsWith('node:')
+    ? spawnSync(process.execPath, ['--import', esbuildRegister(), join(built, ...artifact.producer.slice('node:'.length).split('/'))], {
+      cwd: built,
+      stdio: 'inherit',
+      env: commands,
+    })
+    : spawnSync(pnpmCommand(), ['-C', built, 'run', artifact.producer], {
+      cwd: built,
+      stdio: 'inherit',
+      shell: pnpmCommand().endsWith('.cmd'),
+      env: commands,
+    });
+  if (ran.status !== 0) {
+    const started = artifact.producer.startsWith('node:')
+      ? artifact.producer
+      : `\`${treeCommand(card, artifact.producer, treeOf(built))}\``;
+    fail(
+      'install',
+      `${artifact.name} produced no ${artifact.produces}, and ${started} exited ${ran.status} over ${built}; nothing is built inside an ` +
+        'absorbed tree, so this step reads only the bench',
+    );
+  }
+  verifyProduced(artifact, built);
+}
+
+/// A layer this step produced stands on the bench: the producer writes there, and the tree it was laid over
+/// keeps the source alone.
+function verifyProduced(artifact, built) {
+  const produced = join(built, ...artifact.produces.split('/'));
+  if (!existsSync(produced)) {
+    fail(
+      'install',
+      `${artifact.name} ran its producer over ${built} and ${artifact.produces} stands nowhere there, so the release layer this ` +
+        'build reads is not on disk',
+    );
+  }
+}
+
+/// The page the shell reads is the one the card hands tauri as its build command: the command this step runs
+/// is the string that card states, read back out of the config this chain writes, so the build of the shell's
+/// frontend stands written once and no second spelling of it stands beside the card's. The panel the command
+/// leaves is the one the same card states as `frontendDist`, and a shell whose page stands nowhere is a shell
+/// tauri starts over an empty directory.
+function buildShell(shellBench, commands) {
+  const { config, dist } = shellConfig();
+  const command = config.build.beforeBuildCommand;
+  const ran = spawnSync(command, {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+    shell: true,
+    env: commands,
+  });
+  if (ran.status !== 0) {
+    fail('install', `the shell's page stands produced nowhere, and \`${command}\` exited ${ran.status} over ${REPO_ROOT}`);
+  }
+  if (!existsSync(join(dist, 'index.html'))) {
+    fail(
+      'install',
+      `\`${command}\` ran over ${REPO_ROOT} and ${join(dist, 'index.html')} stands nowhere, so the panel ${shellBench.bench} is built ` +
+        `into holds no page for the shell to read`,
+    );
+  }
 }
 
 function frontend() {
@@ -324,47 +629,19 @@ function frontend() {
 /// The graph the launcher reads is selected from the cards that stand when cargo reads them, and
 /// the launcher does not compile: cargo's own wrapper pass only runs where a crate is handed to the
 /// compiler, so the cards are put at the series this repository lands by a read that stops at the
-/// graph. The edges land before the selection and stand until it is done.
+/// graph. The landing and the putting back are the one pass every reading of the graph shares, so
+/// this step names the reading and no second spawn sequence.
 function resolveTheGraph(command) {
-  const binary = wrapperBinary();
-  if (!existsSync(binary)) {
-    fail(command, `${binary} is not on disk, so the graph would be read from the trees' own cards`);
-  }
-  const read = spawnSync(binary, ['--land-card-edges'], {
-    cwd: REPO_ROOT,
-    env: wrapperEnvironment(),
-    encoding: 'utf8',
-  });
-  if (read.status !== 0) {
-    fail(
-      command,
-      `${binary} --land-card-edges could not land the edges the cards state: ${(read.stderr ?? '').trim()}`,
-    );
-  }
-  const settled = spawnSync('cargo', ['metadata', '--format-version', '1'], {
-    cwd: REPO_ROOT,
-    env: wrapperEnvironment(),
-    encoding: 'utf8',
-    shell: true,
-  });
-  if (settled.error) {
-    fail(command, `cargo could not start: ${settled.error.message}`);
-  }
-  if (settled.status !== 0) {
-    const named = /failed to select a version for `([^`]+)`/.exec(settled.stderr ?? '')?.[1];
-    fail(
-      command,
-      `the graph the launcher reads does not resolve` + (named === undefined ? '' : `: ${named} stands at two series that both hold \`links\``),
-    );
-  }
+  process.stdout.write(`[run-chain] ${command}: reading the graph the launcher selects\n`);
+  resolveGraph({ command, cwd: REPO_ROOT, environment: wrapperEnvironment(), offline: false, noDeps: false });
   process.stdout.write(`[run-chain] ${command}: the graph the launcher reads resolves as the cards stand\n`);
 }
 
+/// The card this chain starts is written in the shell face, so the face is read here before any tree
+/// is taken: a chain that has taken no tree still starts the shell it starts.
 function shell() {
   const cli = tauriCli();
-  if (!existsSync(TAURI_CONF)) {
-    fail('dev', `${TAURI_CONF} is not on disk, so the take has landed no shell face and there is none to start`);
-  }
+  shellFace();
   return cli;
 }
 function stated(step) {
@@ -375,7 +652,7 @@ function stated(step) {
   }
 }
 
-function readingFor(entranceName, stepName) {
+function readingFor(entranceName) {
   const path = chainOrder(entranceName);
   const stood = reportsOf(path);
   return {
@@ -566,13 +843,14 @@ const STATED = new Set(['take', 'absorb', 'merge', 'frontend']);
 
 async function runStep(name, entranceName) {
   entrance();
-  const reading = readingFor(entranceName, name);
+  const reading = readingFor(entranceName);
   stated(name);
   guard(name, reading);
   const was = before(name, leavesOf(name).leaves);
   const ahead = STATED.has(name) ? held() : null;
   await recipe(name)();
   for (const project of absorbedProjects()) settleTrees(project.id);
+  if (name === 'merge') rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
   stepRan(name, `${name}:${Date.now()}`);
   const changed = landed(name, was);
   const spokenHere = ahead === null ? null : spoken(name, ahead);

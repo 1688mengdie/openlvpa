@@ -1,13 +1,22 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import {
+  REPO_ROOT,
+  TREE_PACKAGE_MANIFEST,
+  absorbedProjects,
+  projectRoot,
+  shellFace,
+  shellFrame,
+  snapshotMemberText,
+  snapshotSections,
+} from './absorbed-sources.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 
-export const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-export const SHELL_CRATE = join(REPO_ROOT, 'obf', 'src', 'apps', 'desktop');
-export const TAURI_CONF = join(SHELL_CRATE, 'tauri.conf.json');
-export const WORK_DIR = join(REPO_ROOT, '.openlvpa', 'run');
+export { REPO_ROOT };
+
+export const WORK_DIR = targetPath('run');
 export const APP_ROOT = join(WORK_DIR, 'app');
+export const BENCH_ROOT = WORK_DIR;
 export const BUNDLE_PATH = 'release/bundle';
 
 const TREE_GENERATED = ['gen', 'target', '.tauri', 'dist'];
@@ -37,8 +46,7 @@ export function knownTreeArtifacts() {
       walk(nested);
     }
   };
-  walk(join(REPO_ROOT, 'obf'));
-  walk(join(REPO_ROOT, 'openalgo-desktop'));
+  for (const project of absorbedProjects()) walk(projectRoot(project));
   return found;
 }
 
@@ -49,7 +57,8 @@ export function treeArtifacts(before) {
 }
 
 export function assertOutsideTrees(path, what) {
-  for (const tree of [join(REPO_ROOT, 'obf'), join(REPO_ROOT, 'openalgo-desktop')]) {
+  for (const project of absorbedProjects()) {
+    const tree = projectRoot(project);
     if (inside(tree, path)) {
       throw new Error(
         `[desktop-config] ${what} is ${path}, which stands inside ${tree}: an absorbed tree is no build root, so nothing tauri ` +
@@ -63,9 +72,6 @@ export function assertOutsideTrees(path, what) {
 export function bundleDir() {
   return targetPath(...BUNDLE_PATH.split('/'));
 }
-
-export const PRODUCT_NAME = 'OpenLVPA';
-export const IDENTIFIER = 'com.openlvpa.desktop';
 
 const CLI = '@tauri-apps/cli';
 
@@ -120,8 +126,8 @@ function launcher(directory) {
 export function tauriCli() {
   const version = resolvedTauriVersion();
   const held = [
-    join(targetDir(), 'lvpa-node-modules', ...CLI.split('/')),
-    join(targetDir(), 'lvpa-node-modules', '.pnpm', `${CLI.replace('/', '+')}@${version}`, 'node_modules', ...CLI.split('/')),
+    join(targetDir(), MODULES_DIR, ...CLI.split('/')),
+    join(targetDir(), MODULES_DIR, '.pnpm', `${CLI.replace('/', '+')}@${version}`, 'node_modules', ...CLI.split('/')),
   ];
   for (const directory of held) {
     const named = launcher(directory);
@@ -133,29 +139,55 @@ export function tauriCli() {
   );
 }
 
-export function shellPackage() {
-  const manifest = readFileSync(join(SHELL_CRATE, 'Cargo.toml'), 'utf8');
-  const name = manifest.match(/^name\s*=\s*"([^"]+)"/m)?.[1];
-  if (name === undefined) {
-    throw new Error(`[desktop-config] ${join(SHELL_CRATE, 'Cargo.toml')} declares no package name`);
+/// The crate the shell is compiled from, named by `tauri-face.json`: the crate whose directory the tree's
+/// own workspace card lists, with the name and the series its card writes. The strip takes that card out of
+/// the tree, so it is read out of the copy the take kept, and the workspace's own series answers for a
+/// crate that inherits one. `tauri.conf.json` keeps the name `mainBinaryName` carries, so only the series is
+/// read here.
+function crateSeries() {
+  const declared = absorbedProjects()[0];
+  const { crate: named } = shellFace().card;
+  const frame = shellFrame(declared).split('/').slice(0, -1).join('/');
+  const workspace = snapshotMemberText(declared);
+  const listed = [...workspace.matchAll(/^\s*"([^"]+)"\s*,?\s*$/gmu)].map((found) => found[1]);
+  if (!listed.includes(frame)) {
+    throw new Error(`[desktop-config] the workspace card ${declared.id} carries lists no ${frame}, so the shell crate stands stated nowhere`);
   }
-  const literal = manifest.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-  const inherited = /^version\.workspace\s*=\s*true/m.test(manifest);
-  const version = literal ?? (inherited
-    ? readFileSync(join(REPO_ROOT, 'Cargo.toml'), 'utf8')
-      .match(/\[workspace\.package\]([\s\S]*?)(?=\n\[|$)/)?.[1]
-      ?.match(/^version\s*=\s*"([^"]+)"/m)?.[1]
-    : undefined);
-  if (version === undefined) {
-    throw new Error(`[desktop-config] ${name} declares a version this chain cannot resolve`);
+  const card = snapshotSections(declared).get(`${frame}/Cargo.toml`)?.text;
+  if (card === undefined) {
+    throw new Error(`[desktop-config] ${declared.snapshotFile} keeps no card for ${frame}/Cargo.toml, so the shell crate stands stated nowhere`);
   }
-  return { name, version };
+  const name = assigned(card, 'name');
+  const inherited = /^version\.workspace\s*=\s*true/m.test(card);
+  const series = assigned(card, 'version') ?? (inherited ? assigned(readFileSync(join(REPO_ROOT, 'Cargo.toml'), 'utf8'), 'version') : undefined);
+  if (name === undefined || series === undefined) {
+    throw new Error(`[desktop-config] the card of ${frame} states no package name and series, so no shell is started`);
+  }
+  if (typeof named.name === 'string' && named.name !== name) {
+    throw new Error(`[desktop-config] tauri-face.json names the shell crate ${named.name} and the card of ${frame} names itself ${name}`);
+  }
+  return typeof named.version === 'string' ? named.version : series;
 }
 
-function absoluteResources(resources, from) {
+function assigned(card, key) {
+  return card.match(new RegExp(`^\\s*${key}\\s*=\\s*"([^"]+)"`, 'm'))?.[1];
+}
+
+/// Every resource the card states is read where the build that reads it leaves it, which is the bench of the
+/// tree that produced it: tauri answers a resource against the directory its build script stands in, and that
+/// is not where the card is written, so the key is the place from the application root the card is served at.
+function benchResources(resources, trees) {
   const named = {};
   for (const [source, target] of Object.entries(resources)) {
-    named[resolve(from, source)] = target;
+    const [root, ...rest] = source.split('/');
+    const tree = trees.get(root);
+    if (rest.length === 0 || tree === undefined) {
+      throw new Error(
+        `[desktop-config] the card names ${source} as a bundle resource, and ${root} is no absorbed tree this repository takes: ` +
+          'a resource is read where the build that produces it leaves it',
+      );
+    }
+    named[place(join(tree, ...rest))] = target;
   }
   return named;
 }
@@ -166,81 +198,449 @@ export function rootConfigPath() {
   return join(APP_ROOT, ROOT_CONFIG_NAME);
 }
 
-const SKIPPED_IN_PLACE = new Set(['target', 'node_modules', '.git', 'gen', '.tauri']);
+function place(path) {
+  return relative(APP_ROOT, path).split('\\').join('/');
+}
 
-function copyTree(from, into) {
+/// Every path the card carries is this repository's own, so it is carried to the application root at the
+/// place it is written by: tauri answers an icon, an entitlements file and a dmg background against the
+/// directory the card stands in, so the card states those relative and stands served by a copy beside it.
+function anchored(config) {
+  const carried = {
+    'bundle.macOS.entitlements': false,
+    'bundle.icon': true,
+    'bundle.macOS.dmg.background': false,
+  };
+  for (const [path, listed] of Object.entries(carried)) {
+    const held = readByPath(config, path);
+    if (held === undefined) continue;
+    const written = (listed ? held : [held]).map((name) => carry(name));
+    setByPath(config, path, listed ? written : written[0]);
+  }
+  return config;
+}
+
+/// One path the card states, copied out of the tree it names to the place the card resolves it from, and
+/// answered by that place: a card standing under the application root leaves every tree at the repository
+/// root, so a path it carried unchanged would resolve to nothing, and an absolute one would stop meaning
+/// anything off the machine it was written on.
+function carry(name) {
+  const from = join(REPO_ROOT, ...name.split('/'));
+  if (!existsSync(from)) {
+    throw new Error(`[desktop-config] ${name} is written where the shell's card stands and ${from} stands nowhere to carry it from`);
+  }
+  const to = join(APP_ROOT, ...name.split('/'));
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileSync(to, readFileSync(from));
+  return name;
+}
+
+function holderOf(config, path) {
+  const keys = path.split('.');
+  const last = keys.pop();
+  return { holder: keys.reduce((held, key) => (held[key] ??= {}), config), last };
+}
+
+function readByPath(config, path) {
+  return path.split('.').reduce((held, key) => held?.[key], config);
+}
+
+function setByPath(config, path, value) {
+  const { holder, last } = holderOf(config, path);
+  holder[last] = value;
+}
+
+const BENCH_NEIGHBOURS = ['design-system', 'scripts'];
+
+const BENCH_ARTIFACTS = ['node_modules', '.git'];
+
+const BUILD_BENCH = 'lvpa-build-bench';
+
+function buildBench(project) {
+  return join(targetDir(), BUILD_BENCH, project.id);
+}
+
+function copyTree(from, into, skip = BENCH_ARTIFACTS, held = new Set()) {
+  if (!existsSync(from)) return;
   mkdirSync(into, { recursive: true });
   for (const entry of readdirSync(from, { withFileTypes: true })) {
-    if (SKIPPED_IN_PLACE.has(entry.name)) continue;
+    if (skip.includes(entry.name)) continue;
     const source = join(from, entry.name);
     const destination = join(into, entry.name);
-    if (entry.isDirectory()) copyTree(source, destination);
-    else if (entry.isFile()) writeFileSync(destination, readFileSync(source));
+    if (entry.isDirectory()) {
+      copyTree(source, destination, held.has(source) ? BENCH_ARTIFACTS : skip, held);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    writeFileSync(destination, readFileSync(source));
   }
 }
 
-export function appRoot() {
-  assertOutsideTrees(APP_ROOT, 'the tauri application root');
-  if (!existsSync(APP_ROOT)) copyTree(SHELL_CRATE, APP_ROOT);
-  return APP_ROOT;
+const HOST_MANIFEST = 'package.json';
+
+const BENCH_REACHES = ['design-system', 'scripts', 'third_party'];
+
+/// The directory a card on the bench resolves its `../..` against, which is the host root: the segments the tree
+/// holds the card at, less its last two, because a member is carried by the place a card standing at its own root
+/// reaches it from and every card on the bench stands at least that deep.
+function hostBase(segments) {
+  return segments.slice(0, -2);
 }
 
-export function rebuildAppRoot() {
-  assertOutsideTrees(APP_ROOT, 'the tauri application root');
-  rmTree(APP_ROOT);
-  copyTree(SHELL_CRATE, APP_ROOT);
-  return APP_ROOT;
-}
-
-function rmTree(path) {
-  if (!existsSync(path)) return;
-  for (const entry of readdirSync(path, { withFileTypes: true })) {
-    const nested = join(path, entry.name);
-    if (entry.isDirectory()) rmTree(nested);
-    else rmSync(nested, { force: true });
+/// The members this repository's workspace holds under the tree, each by the place it stands at from the tree root
+/// and the segments the tree holds it at. The tree is the root every place in this listing is stated from, so a
+/// segment list of one element is the tree's own top directory and the deeper lists are walked from it.
+function treeDirectories(tree) {
+  const top = new Map();
+  for (const entry of readdirSync(tree, { withFileTypes: true })) {
+    if (!entry.isDirectory() || BENCH_ARTIFACTS.includes(entry.name)) continue;
+    top.set(entry.name, [entry.name]);
   }
-  rmSync(path, { recursive: true, force: true });
+  return top;
 }
 
-const WEB_UI = ['obf', 'src', 'web-ui'];
+/// The members this repository's workspace lists, each by the place it stands at from the tree root and the
+/// segments the tree holds it at. The card states every one of them against the repository root, which is two
+/// levels above the tree the bench carries, so the tree's own prefix is read off each entry there: the place a
+/// member is carried to and listed by is what that root leaves, and the segments are that same place walked from
+/// the tree root. A listed path outside the tree is one no copy beside the frontend answers to and is not a member
+/// of the bench, and a member the tree carries no card at is one the bench would list and resolve nowhere.
+function listedMembers(tree) {
+  const root = relative(REPO_ROOT, tree).split(sep).join('/');
+  const held = new Map();
+  for (const entry of readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/)) {
+    const where = /^\s*-\s*"([^"]+)"\s*$/u.exec(entry)?.[1];
+    if (where === undefined) continue;
+    if (!where.startsWith(`${root}/`)) continue;
+    const place = where.slice(root.length + 1);
+    const segments = place.split('/');
+    if (!existsSync(join(tree, ...segments, TREE_PACKAGE_MANIFEST))) {
+      throw new Error(
+        `[desktop-config] this repository's workspace lists ${where}, and ${join(tree, ...segments)} carries no card, so the member the` +
+          ' bench would list stands nowhere',
+      );
+    }
+    held.set(place, segments);
+  }
+  return held;
+}
 
+/// The members one tree's own workspace card states, each by the place it stands at from that card's root: a card
+/// lists a member either by the one path it stands at or by a pattern whose star names the directories matching it,
+/// and a directory matching the pattern is a member exactly as a named one is.
+function treeMembers(card) {
+  const root = dirname(card);
+  const held = new Map();
+  for (const entry of readFileSync(card, 'utf8').split(/\r?\n/)) {
+    const where = /^\s*-\s*"([^"]+)"\s*$/u.exec(entry)?.[1];
+    if (where === undefined) continue;
+    const star = where.indexOf('*');
+    if (star === -1) {
+      held.set(where, where.split('/'));
+      continue;
+    }
+    const prefix = where.slice(0, where.lastIndexOf('/', star) + 1);
+    const at = join(root, ...prefix.split('/').filter(Boolean));
+    if (!existsSync(at)) continue;
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      if (!entry.isDirectory() || BENCH_ARTIFACTS.includes(entry.name)) continue;
+      const place = `${prefix}${entry.name}`;
+      if (!existsSync(join(root, ...place.split('/'), TREE_PACKAGE_MANIFEST))) continue;
+      held.set(place, place.split('/'));
+    }
+  }
+  return held;
+}
+
+/// Every package card a directory carries, and the directory it stands in, at every depth below it.
+function cardsBelow(at) {
+  const cards = [];
+  if (existsSync(join(at, TREE_PACKAGE_MANIFEST))) cards.push(at);
+  if (!existsSync(at)) return cards;
+  for (const entry of readdirSync(at, { withFileTypes: true })) {
+    if (!entry.isDirectory() || BENCH_ARTIFACTS.includes(entry.name)) continue;
+    cards.push(...cardsBelow(join(at, entry.name)));
+  }
+  return cards;
+}
+
+/// The members the bench carries beside its own frontend, each a place from the tree root, the paths the tree holds
+/// it at, and the place the frontend itself is laid at, which is the one place no copy is laid beside it.
+/// A card on the bench reaches the rest of the tree by a relative path, and a relative path from a card is answered
+/// against where that card stands: a card is laid at the place the tree holds it from the root the frontend's own
+/// resolution stops at, so the whole subtree of that root is walked, the cards under it are listed as members, and
+/// every file beside them is carried along whether it stands in a member or not. A listed member outside that
+/// subtree is answered at its own place from the tree root, which is where its card reaches its own neighbours from.
+/// How deep a member stands in the tree decides nothing about where a card reaches it; the root a card resolves
+/// against decides it. A listed member the tree does not carry is one no copy can be taken from, and the chain stops
+/// there.
+function neighbours(frontend, workspace, tree) {
+  const frontendDir = workspace.get(relative(REPO_ROOT, frontend).split(sep).join('/'));
+  const base = frontendDir === undefined ? [] : hostBase(frontendDir);
+  const within = (segments) => base.every((segment, at) => segments[at] === segment);
+  const carried = new Map();
+  for (const [place, segments] of workspace) {
+    if (segments === frontendDir) continue;
+    if (!existsSync(join(tree, ...segments))) {
+      throw new Error(
+        `[desktop-config] the workspace lists ${place}, and ${join(tree, ...segments)} stands nowhere for the bench to carry it from`,
+      );
+    }
+    carried.set(within(segments) ? segments.join('/') : place, segments);
+  }
+  for (const [place, segments] of reachedCards(join(tree, ...base), base, workspace)) {
+    if (carried.has(place)) continue;
+    carried.set(place, segments);
+  }
+  return { carried, frontend: frontendDir === undefined ? undefined : frontendDir.join('/'), base };
+}
+
+/// The cards the tree holds under one subtree, each with the place it is carried to from the host root: a card the
+/// listing already answers to is one the workspace roots of the bench stands over and is skipped, and the rest are
+/// the members the tree keeps beside the frontend on packages of its own. The directory the walk starts at is the
+/// host root itself, and a card standing there is listed as the dot that root's own card is listed by.
+function reachedCards(at, base, workspace) {
+  const listed = new Set([...workspace.values()].map((segments) => segments.join('/')));
+  return cardsBelow(at)
+    .map((card) => relative(at, card).split(sep).filter(Boolean))
+    .filter((segments) => !listed.has([...base, ...segments].join('/')))
+    .map((segments) => {
+      const place = [...base, ...segments];
+      return [place.join('/') === '' ? '.' : place.join('/'), place];
+    });
+}
+
+/// A member the bench carries beside its own frontend, laid under the bench root at the place the listing names
+/// it by, because a card on the bench reaches it two levels above itself: the tree root joined to the segments is
+/// where the tree holds it, and the place is stated from that same root.
+function neighbour(host, tree, [place, segments]) {
+  copyTree(join(tree, ...segments), join(host, ...place.split('/')));
+}
+
+/// The card a workspace with no card of its own carries: a name for the root and nothing else, so a member it
+/// stands over is resolved through the closure rather than through a card the tree never wrote for that root.
+function hostCard(tree) {
+  const named = JSON.parse(readFileSync(join(tree, HOST_MANIFEST), 'utf8')).name;
+  return `${JSON.stringify({ name: typeof named === 'string' && named !== '' ? named : 'shell-bench', private: true }, null, 2)}\n`;
+}
+
+/// The bench the shell's frontend is built on: the tree's frontend mirrored whole under the work root, the
+/// neighbours its cards reach laid beside the work root, and its own workspace card and lock written beside
+/// them, so a build run on the bench writes outside every absorbed tree. The `dist` is the directory the card's
+/// own build states, which is two levels above the bench root. Nothing is laid here: this is where the bench
+/// stands, and the step that lays it is the one that clears it first.
 export function webUiBench() {
-  const bench = join(targetDir(), 'lvpa-web-ui');
-  const from = join(REPO_ROOT, ...WEB_UI);
+  const tree = projectRoot(absorbedProjects()[0]);
+  const { card, bench: named } = shellFace();
+  if (typeof named !== 'string' || named === '') {
+    throw new Error('[desktop-config] the shell face names no bench, so nothing says where its frontend is built');
+  }
+  const bench = join(BENCH_ROOT, ...named.split('/'));
+  const host = resolve(bench, '..', '..');
+  const dist = resolve(bench, '..', '..', 'dist');
+  const from = join(REPO_ROOT, ...named.split('/'));
   if (!existsSync(from)) {
     throw new Error(`[desktop-config] ${from} stands nowhere, so the shell face has no frontend to build`);
   }
-  rmTree(bench);
-  copyTree(from, bench);
-  return bench;
+  return { bench, dist, card, host, tree, from };
+}
+
+/// The bench laid over what stood there before it: the work root is cleared so the bench holds the members
+/// this pass states and nothing a pass before it left, and the next install reads its cards off it. A reader
+/// of the bench names where it stands and lays nothing, so a build that has already run on it stands.
+export function layWebUiBench() {
+  const { bench, dist, card, host, tree, from } = webUiBench();
+  writeMembers(host, bench, tree, from, listedMembers(tree));
+  return { bench, dist, card };
+}
+
+/// The block this repository's workspace card states under one key, as the lines it states it in and ending at the
+/// close of the file: a key the card does not state is one it answers nowhere, and is left unanswered here rather
+/// than answered with a word of this script's own.
+function workspaceBlock(key) {
+  const lines = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trim().startsWith(`${key}:`));
+  if (start === -1) return '';
+  const end = lines.findIndex((line, at) => at > start && /^\S/.test(line));
+  return `${lines.slice(start, end === -1 ? lines.length : end).join('\n')}\n`;
+}
+
+/// The build scripts the bench's own closure holds that this repository's card answers no word for, each with the
+/// reason the refusal stands: a no-op `preinstall`, a postinstall that only warns, an accelerator whose consumer
+/// already carries a fallback, a native module that loads a prebuilt platform package instead of compiling one, a
+/// driver download no card of the bench reaches, and a helper `chmod` that finds no file on this platform. A package
+/// whose script none of these answers is one the bench states no word for either, and the chain stops rather than
+/// writing a word beside it: a build either runs or does not, and a key nothing decides is one pnpm fills with a
+/// placeholder of its own.
+const BENCH_BUILDS_REFUSED = new Map([
+  ['@deepseek-ai/dsh-subprocess-local', 'its postinstall chmods node-pty\'s prebuilt helper, which no Windows prebuild carries'],
+  ['@google/genai', 'its preinstall is an echo no-op'],
+  ['edgedriver', 'a driver download reached through @wdio/utils, which no card of the bench resolves'],
+  ['geckodriver', 'a driver download reached through @wdio/utils, which no card of the bench resolves'],
+  ['koffi', 'it loads the prebuilt @koromix/koffi-<platform> package and ships no compiled addon of its own'],
+  ['msgpackr-extract', 'msgpackr carries it as an optional accelerator and falls back to pure javascript'],
+  ['node-pty', 'it ships the prebuilt win32-x64 pty.node it loads'],
+  ['protobufjs', 'its postinstall returns before doing anything when the package states no version scheme'],
+]);
+
+/// The names a card states as its dependencies, across every channel a resolver reads: the closure a bench resolves
+/// is the one its cards state, and a name stated in any of these is one the install tries to place.
+const DEPENDENCY_KEYS = ['dependencies', 'devDependencies', 'optionalDependencies'];
+
+/// The root one package is resolved from, as the lock states it: a member's own directory, and for every package
+/// beside it the directory its card stands in. A workspace link stays inside the bench and a registry package stays
+/// under the modules directory, which is where the packages a bench resolves actually stand.
+const MODULES = 'node_modules';
+
+/// The cards the bench states, each the directory it stands in: the members its workspace card lists, which is the
+/// only word about what the bench is made of.
+function benchCards(host, members) {
+  return members.map((where) => join(host, ...where.split('/'))).filter((at) => existsSync(join(at, TREE_PACKAGE_MANIFEST)));
+}
+
+/// The card a package is read from, resolved the way a resolver walks: from the directory asking, up each directory,
+/// taking the first place the name stands at, and inside that place the name's own directory. Every directory asked
+/// is the one it really stands in, because a package the install placed is a link into the modules directory and its
+/// own dependencies stand beside the resolved directory rather than beside the link: a walk that never leaves the
+/// link reaches no package the install placed beside it. A name nothing resolves is one the install places nowhere,
+/// and says nothing about a build.
+function resolvedCard(from, name, host) {
+  const start = existsSync(from) ? realpathSync(from) : from;
+  for (let at = start; ; at = dirname(at)) {
+    const held = join(at, MODULES, ...name.split('/'));
+    if (existsSync(join(held, TREE_PACKAGE_MANIFEST))) return realpathSync(held);
+    if (at === dirname(at)) return undefined;
+  }
+  return undefined;
+}
+
+/// Every package the bench's closure reaches that states a build script, by name: the members' cards are opened, the
+/// names they state are resolved to the cards the install placed, and each of those cards is opened in turn, so the
+/// walk covers the closure the bench actually resolves rather than the packages one install happened to refuse. A
+/// package stating `install`, `preinstall` or `postinstall` is one holding a script the bench resolves a word about,
+/// and a package the bench places nowhere is one no script of it runs here.
+function buildScriptPackages(host, members) {
+  const found = new Set();
+  const seen = new Set();
+  const queue = benchCards(host, members);
+  while (queue.length > 0) {
+    const at = queue.shift();
+    if (seen.has(at)) continue;
+    seen.add(at);
+    let card;
+    try {
+      card = JSON.parse(readFileSync(join(at, TREE_PACKAGE_MANIFEST), 'utf8'));
+    } catch {
+      continue;
+    }
+    const scripts = card?.scripts ?? {};
+    if (typeof card?.name === 'string' && ['install', 'preinstall', 'postinstall'].some((key) => typeof scripts[key] === 'string')) {
+      found.add(card.name);
+    }
+    for (const key of DEPENDENCY_KEYS) {
+      for (const name of Object.keys(card?.[key] ?? {})) {
+        const resolved = resolvedCard(at, name, host);
+        if (resolved !== undefined && !seen.has(resolved)) queue.push(resolved);
+      }
+    }
+  }
+  return [...found];
+}
+
+/// The allow list the bench states: every package the bench's own closure reaches that holds a build script,
+/// answered once each. A package this repository's card answers is answered as that card states it, and one it does
+/// not answer is refused with the reason above. A package the bench holds a script under and neither answers stops
+/// here, because a bench resolving builds on a word nobody wrote is a bench pnpm writes a placeholder into.
+function benchAllowBuilds(packages) {
+  const stated = new Map(
+    [...workspaceBlock('allowBuilds').split(/\r?\n/).map((line) => /^\s+(.+?):\s*(.+?)\s*$/.exec(line)).filter(Boolean)]
+      .map((found) => [found[1].replace(/^'|'$/g, ''), found[2]]),
+  );
+  const answered = new Map([...stated]);
+  for (const name of packages) {
+    if (answered.has(name)) continue;
+    const why = BENCH_BUILDS_REFUSED.get(name);
+    if (why === undefined) {
+      throw new Error(
+        `[desktop-config] the bench's closure holds a build script under ${name}, and neither this repository's card nor this script answers it, ` +
+          'so the install that follows resolves a build nobody decided',
+      );
+    }
+    answered.set(name, false);
+  }
+  return answered;
+}
+
+/// The bench laid: the work root cleared of the pass before it, the members the frontend's cards reach laid
+/// beside it, the frontend mirrored on it, and the workspace card and lock written beside them, so one reading of
+/// the bench stands here and the build that runs on it reads its members out of a workspace of its own. A member
+/// is listed by the place it stands at from that root, which is where it was carried to and not the deeper place
+/// the tree keeps it at, the frontend by the place it is mirrored to, and no place the bench carries no card at is
+/// listed: a member the listing cannot resolve is one no workspace of the bench stands over.
+function writeMembers(host, bench, tree, from, listed) {
+  const { carried, frontend, base } = neighbours(from, listed, tree);
+  const roots = new Set([...carried.values(), ...(frontend === undefined ? [] : [frontend])]);
+  const members = [...new Set([...listed.keys(), ...(frontend === undefined || frontend.length === 0 ? [] : [frontend.join('/')])])].filter(
+    (where) => existsSync(join(host, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
+  );
+  const inner = members
+    .map((where) => [where, join(tree, ...where.split('/'), 'pnpm-workspace.yaml')])
+    .filter(([, card]) => existsSync(card))
+    .flatMap(([where, card]) => [...treeMembers(card)].map(([place]) => `${where}/${place}`));
+  const benchMembers = [...new Set([...members, ...inner])].filter((where) =>
+    existsSync(join(host, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
+  );
+  const builds = benchAllowBuilds(buildScriptPackages(host, benchMembers));
+  rmSync(host, { recursive: true, force: true });
+  for (const entry of carried) {
+    neighbour(host, tree, entry);
+  }
+  copyTree(join(tree, ...base), join(host, ...base), BENCH_ARTIFACTS, roots);
+  writeFileSync(join(host, HOST_MANIFEST), hostCard(tree));
+  writeFileSync(
+    join(host, 'pnpm-workspace.yaml'),
+    `packages:\n${benchMembers.map((where) => `  - ${JSON.stringify(where)}\n`).join('')}allowBuilds:\n${[...builds]
+      .map(([name, build]) => `  ${JSON.stringify(name)}: ${build}\n`)
+      .join('')}`,
+  );
+}
+
+function devUrlOf() {
+  const ports = join(projectRoot(absorbedProjects()[0]), 'scripts', 'dev-server-ports.mjs');
+  if (!existsSync(ports)) {
+    throw new Error(`[desktop-config] ${ports} stands nowhere, so nothing says which port the shell's page answers on`);
+  }
+  const named = readFileSync(ports, 'utf8').match(/OPENBITFUN_DEV_PORT\s*\|\|\s*(\d+)/u)?.[1];
+  if (named === undefined) {
+    throw new Error(`[desktop-config] ${ports} names no development port, so the shell's url answers nothing`);
+  }
+  return `http://localhost:${named}`;
 }
 
 export function shellConfig() {
-  const stripped = JSON.parse(readFileSync(TAURI_CONF, 'utf8'));
-  const pkg = shellPackage();
-  const root = rebuildAppRoot();
-  const assets = resolve(root, stripped.build.frontendDist);
-  const webUi = relative(REPO_ROOT, webUiBench()).split('\\').join('/');
-  const config = {
-    ...stripped,
-    productName: PRODUCT_NAME,
-    identifier: IDENTIFIER,
-    version: pkg.version,
-    mainBinaryName: pkg.name,
+  const { card, bench, dist } = webUiBench();
+  assertOutsideTrees(APP_ROOT, 'the tauri application root');
+  rmSync(APP_ROOT, { recursive: true, force: true });
+  mkdirSync(APP_ROOT, { recursive: true });
+  const path = rootConfigPath();
+  const config = anchored({
+    ...card,
+    $schema: 'https://schema.tauri.app/config/2',
+    version: crateSeries(),
+    mainBinaryName: shellFace().card.crate?.name ?? null,
     build: {
-      ...stripped.build,
-      beforeDevCommand: `pnpm --dir ${webUi} run dev`,
-      beforeBuildCommand: `pnpm --dir ${webUi} run build:desktop`,
-      frontendDist: relative(root, assets).split('\\').join('/'),
+      ...card.build,
+      devUrl: devUrlOf(),
+      beforeDevCommand: `pnpm --dir ${relative(REPO_ROOT, bench).split('\\').join('/')} run dev`,
+      beforeBuildCommand: `pnpm --dir ${relative(REPO_ROOT, bench).split('\\').join('/')} run build:desktop`,
+      frontendDist: place(dist),
     },
     bundle: {
-      ...stripped.bundle,
-      publisher: '1688mengdie',
-      outDir: relative(assets, bundleDir()).split('\\').join('/'),
-      resources: absoluteResources(stripped.bundle.resources, SHELL_CRATE),
+      ...card.bundle,
+      outDir: place(bundleDir()),
+      resources: benchResources(card.bundle?.resources ?? {}, new Map(absorbedProjects().map((project) => [project.root, buildBench(project)]))),
     },
-  };
-  const path = rootConfigPath();
+  });
   writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
-  return { path, config };
+  return { path, config, dist };
 }
