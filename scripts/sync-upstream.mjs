@@ -1,59 +1,32 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DECLARATION_PATH,
   REPO_ROOT,
   absorbedProjects,
   buildConfigFiles,
-  deshellBlockFiles,
+  carriedNames,
+  deshellFace,
   lockFiles,
-  mechanism,
-  packageDirectoryPath,
   projectRoot,
-  snapshotCardOf,
-  snapshotMemberOf,
-  snapshotPath,
-  snapshotSections,
-  snapshotSkip,
+  settleRoot,
+  settleTaken,
+  settleTreesRoot,
+  shellFace,
+  shellFrame,
   snapshotStrippedAbsence,
-  stripManifestPath,
   stripRules,
+  takeRoot,
 } from './absorbed-sources.mjs';
-import { convergenceDeclaration, parseToml, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { targetDir } from './target-dir.mjs';
 
 const NOTICE = join(REPO_ROOT, 'NOTICE');
-
-const TREE_MANIFEST = 'Cargo.toml';
-
-const TREE_PACKAGE_MANIFEST = 'package.json';
-
-const TREE_MANIFESTS = new Set([TREE_MANIFEST, TREE_PACKAGE_MANIFEST]);
-
-const SNAPSHOT_SKIP = new Set(['node_modules', 'target', '.git']);
-
-const MISSED_CARD_TAG = '[sync-upstream] missed-cards:';
-
-/// The snapshot is the tree's own words kept in one file, and every `where` in it is the
-/// tree's own path: the take writes the tree whole, so the snapshot names what stands in
-/// it, never what stands in the mirror. A card below the tree's root that the mirror
-/// carries as a member reaches the mirror at that member's path, which is the one reading
-/// `absorbed-sources.mjs` applies to the same line.
-function treeWhere(project, where) {
-  const prefix = `${project.root}/`;
-  return where.startsWith(prefix) ? where.slice(prefix.length) : where;
-}
-
-function projectOf(id) {
-  const project = absorbedProjects().find((entry) => entry.id === id);
-  if (project === undefined) fail(`${id} names no absorbed tree this repository takes`);
-  return project;
-}
 
 function fail(message) {
   process.stderr.write(`[sync-upstream] FATAL: ${message}\n`);
@@ -70,15 +43,13 @@ function copyTree(from, to) {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 }
 
-function takenRoot(project) {
-  const at = join(targetDir(), 'take', project.id);
-  return at;
-}
-
 /// A tree is taken whole, so a copy that stands is set aside and taken again: a tree is
 /// taken and never written into, and what stands there is the copy before this run.
 function landTree(project) {
-  const at = takenRoot(project);
+  const at = takeRoot(project);
+  if (existsSync(at)) {
+    console.log(`[sync-upstream] ${project.id}: ${at} stands from an earlier run and is replaced whole, so nothing it carries reaches the mirror`);
+  }
   rmSync(at, { recursive: true, force: true });
   mkdirSync(dirname(at), { recursive: true });
   const cloned = run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT);
@@ -88,156 +59,28 @@ function landTree(project) {
   return at;
 }
 
-/// The cards the mirror will not read are the ones the strip takes out, and the snapshot
-/// keeps every one of them: a card the strip removes and the snapshot omits reaches the
-/// merge as a file that is not there.
-function assertEveryCardIsKept(project, landing, documents) {
-  const capture = buildConfigFiles(project).filter((name) => name.split('/').pop() === TREE_MANIFEST);
-  const kept = new Set(documents.map((document) => document.where));
-  const missed = capture.filter((name) => !kept.has(name));
-  if (missed.length === 0) return;
-  throw new Error(`${MISSED_CARD_TAG} ${missed.join(', ')}`);
-}
-
-/// The trees are carried into the repository as the take landed them, and a card whose
-/// content this repository rewrites does not leave them: the merge reads the card the
-/// snapshot keeps, so the tree and the mirror read one copy of every word in it.
-function refuseAnEditedTree(project, landing) {
-  const face = stripRules(project);
-  const treeRoot = projectRoot(project);
-  if (!existsSync(treeRoot)) return;
-  const out = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      const named = `${where}${entry.name}`;
-      const edited = face.within(entry.name) && !face.spares(entry, treeRoot);
-      if (edited) out.push(named);
-      if (entry.isDirectory() && !edited) walk(full, `${named}/`);
-    }
-  };
-  walk(treeRoot, '');
-  if (out.length > 0) {
-    console.log(`[sync-upstream] ${project.id}: setting aside a copy this run replaces, and it carries ${out.length} entry(ies) the strip removes`);
+/// The one card a tree states its window in is laid over with the window this repository states for
+/// itself, and it is composed here rather than taken as the tree wrote it: the deshell step takes that
+/// card out of the tree the mirror reads, so the face the mirror fills answers with is drawn where the
+/// tree left it and nowhere else.
+function writeDerivedFace(project, tree) {
+  const frame = shellFrame(project);
+  const named = buildConfigFiles(project).filter((name) => name === frame);
+  if (named.length !== 1) {
+    fail(`${project.id} carries no ${frame} among its build config files, and ${frame} is the card its window is drawn from`);
   }
-}
-
-function relativeFrom(root, target) {
-  return relative(root, target).split(sep).join('/');
-}
-
-function readToml(path, project, landing) {
-  const text = readFileSync(path, 'utf8');
-  try {
-    parseToml(text);
-  } catch (error) {
-    fail(`${relativeFrom(landing, path)} does not read as TOML (${error.message}), so the take of ${project.id} is not that tree's own manifest`);
-  }
-  return text;
-}
-
-function readJson(path, project, landing) {
-  const text = readFileSync(path, 'utf8');
-  try {
-    JSON.parse(text);
-  } catch (error) {
-    fail(`${relativeFrom(landing, path)} does not read as JSON (${error.message}), so the take of ${project.id} is not that tree's own manifest`);
-  }
-  return text;
-}
-
-function snapshotManifest(project, landing) {
-  const documents = [];
-  const absence = snapshotStrippedAbsence(project);
-  const buildInputs = new Set(
-    absence === null
-      ? []
-      : buildConfigFiles(project).filter((name) => !TREE_MANIFESTS.has(name.split('/').pop()) && deshellBlockFiles().includes(name)),
-  );
-  const buildDeclared = new Set(buildConfigFiles(project));
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        if (!SNAPSHOT_SKIP.has(entry.name) && !snapshotSkip(project, entry.name)) walk(join(dir, entry.name));
-        continue;
-      }
-      const path = join(dir, entry.name);
-      const where = relativeFrom(landing, path);
-      const buildInput = buildDeclared.has(where);
-      const strippedCard = absence !== null && absence.removes.includes(where);
-      if (TREE_MANIFESTS.has(entry.name) || buildInput || strippedCard) {
-        documents.push(entry.name === TREE_MANIFEST || strippedCard || buildInput
-          ? { where, kind: 'toml', text: readToml(path, project, landing) }
-          : { where, kind: 'json', text: readJson(path, project, landing) });
-        continue;
-      }
-      if (!buildInputs.has(where)) continue;
-      documents.push({ where, kind: 'toml', text: readToml(path, project, landing) });
-    }
-  };
-  walk(landing);
-  try {
-    assertEveryCardIsKept(project, landing, documents);
-  } catch (error) {
-    if (!String(error.message).startsWith(MISSED_CARD_TAG)) throw error;
-    fail(
-      `${project.id}: ${String(error.message).slice(MISSED_CARD_TAG.length).trim()} is a card the strip removes and the ` +
-        'snapshot does not keep, so the merge would read a file that stands nowhere after the strip',
-    );
-  }
-  const body = snapshotDocument(project, documents, absence, landing);
-  writeFileSync(snapshotPath(project), body, 'utf8');
-  const card = snapshotCardOf(project);
-  if (snapshotSections(project).get(card.split('/').pop())?.text === undefined) {
-    fail(`the take wrote ${snapshotPath(project)} and it carries no ${card}, so the card the mirror reads stands nowhere`);
-  }
-  return documents;
-}
-
-/// The snapshot is the tree's own words kept in one file: a declaration segment stating
-/// the remote, branch and root the entry was read from, then one segment per manifest the
-/// strip removes, each in where order. It carries no count of anything the tree states,
-/// because a count here would be a second answer to what the manifests already say.
-function snapshotDocument(project, documents, absence, landing) {
-  const rows = [
-    '# >>> lvpa-snapshot declaration snapshot',
-    `remote ${project.url}`,
-    `branch ${project.branch}`,
-    `root ${project.root}`,
-    '# <<< lvpa-snapshot snapshot',
-  ];
-  for (const document of [...documents].sort((left, right) => (left.where < right.where ? -1 : left.where > right.where ? 1 : 0))) {
-    const where = treeWhere(project, document.where);
-    rows.push(`# >>> lvpa-snapshot ${document.kind} ${where}`);
-    rows.push(...document.text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n'));
-    rows.push(`# <<< lvpa-snapshot ${where}`);
-  }
-  return `${rows.join('\n')}\n`;
+  const at = join(tree, ...frame.split('/'));
+  if (!existsSync(at)) fail(`${at} stands nowhere in ${project.id}, so the window this repository states stands nowhere`);
+  const stated = JSON.parse(readFileSync(at, 'utf8'));
+  const { frame: frames, crate, ...window } = shellFace().card;
+  writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
 }
 
 function strip(projects) {
   for (const project of projects) {
     const root = projectRoot(project);
     if (!existsSync(root)) continue;
-    const face = stripRules(project);
-    const removed = [];
-    const walk = (dir, where) => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = join(dir, entry.name);
-        const named = `${where}${entry.name}`;
-        if (face.spares(entry, root)) {
-          walk(full, `${named}/`);
-          continue;
-        }
-        if (face.within(entry.name)) {
-          rmSync(full, { recursive: true, force: true });
-          removed.push(named);
-          continue;
-        }
-        if (entry.isDirectory()) walk(full, `${named}/`);
-      }
-    };
-    walk(root, '');
+    const removed = stripFace(project, root);
     if (removed.length > 0) {
       console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
     }
@@ -249,14 +92,100 @@ function strip(projects) {
   }
 }
 
-function deshell(projects) {
+/// The one rule face the strip applies, whatever directory it is pointed at: the taken copy and
+/// the copy the mirror reads are filtered by the same walk, so neither keeps a build root of its own.
+function stripFace(project, root) {
+  const face = stripRules(project);
+  const shell = new Set(carriedNames(project, root));
+  const removed = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      const named = `${where}${entry.name}`;
+      if (shell.has(entry.name)) continue;
+      if (face.spares(entry, root)) {
+        walk(full, `${named}/`);
+        continue;
+      }
+      if (face.within(entry.name)) {
+        rmSync(full, { recursive: true, force: true });
+        removed.push(named);
+        continue;
+      }
+      if (entry.isDirectory()) walk(full, `${named}/`);
+    }
+  };
+  walk(root, '');
+  return removed;
+}
+
+/// The window one tree was built around leaves the tree the mirror reads: the entries that face names
+/// leave the crate directory whole, and the crate that stays a member keeps none of them. The build
+/// input those entries are stated in loses the block the face names, so the crate compiles as the
+/// backend it is rather than as the shell it was drawn for.
+function deshell(projects, rootOf) {
   for (const project of projects) {
+    const face = deshellFace(project);
     const absence = snapshotStrippedAbsence(project);
-    if (absence === null) continue;
-    const root = projectRoot(project);
-    const within = join(root, ...absence.directories[0].split('/').filter((part) => part !== ''));
-    if (existsSync(within)) rmSync(within, { recursive: true, force: true });
+    const within = absence === null
+      ? dirname(join(rootOf(project), ...shellFrame(project).split('/')))
+      : join(rootOf(project), ...absence.directories[0].split('/').filter((part) => part !== ''));
+    for (const name of face.names) {
+      const at = join(within, ...name.split('/'));
+      if (existsSync(at)) rmSync(at, { recursive: true, force: true });
+    }
+    const byFile = new Map();
+    for (const block of face.blocks) {
+      if (!byFile.has(block.file)) byFile.set(block.file, []);
+      byFile.get(block.file).push(block);
+    }
+    for (const [file, blocks] of byFile) {
+      const at = join(rootOf(project), ...file.split('/'));
+      if (!existsSync(at)) fail(`${project.id} states a block face in ${file} and ${at} stands nowhere`);
+      const text = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
+      for (const kept of [...new Set(blocks.flatMap((block) => block.retains))]) {
+        if (!text.includes(kept)) {
+          fail(`${project.id}: ${file} carries no \`${kept}\`, and that line is the boundary the crate stays a member on`);
+        }
+      }
+      const cuts = [];
+      for (const block of blocks) {
+        const opens = text.indexOf(block.opens);
+        if (opens === -1) {
+          fail(`${project.id}: ${file} carries no block opening \`${block.opens.split('\n')[0].trim()}\`, so the window block this face names stands nowhere`);
+        }
+        const end = blockEnd(text, opens);
+        if (end === -1) fail(`${project.id}: the block in ${file} closes nowhere, so the face cannot be cut by brace depth`);
+        cuts.push([opens, end]);
+      }
+      let left = text;
+      for (const [opens, end] of [...cuts].sort((one, other) => other[0] - one[0])) {
+        left = `${left.slice(0, opens)}${left.slice(end)}`;
+      }
+      writeFileSync(at, left, 'utf8');
+    }
   }
+}
+
+/// The block a face names ends at the `}` that closes the function it opens inside: the depth is counted
+/// from the brace that opens that function, which is the farthest one the opening text reaches back to,
+/// or the one its own first line opens where the opening text begins at the function itself.
+function blockEnd(text, from) {
+  let at = from - 1;
+  while (at >= 0 && text[at] !== '{') at -= 1;
+  if (at < 0) {
+    at = text.indexOf('{', from);
+    if (at < 0) return -1;
+  }
+  let depth = 0;
+  for (; at < text.length; at += 1) {
+    if (text[at] === '{') depth += 1;
+    else if (text[at] === '}') {
+      depth -= 1;
+      if (depth === 0) return at + 1;
+    }
+  }
+  return -1;
 }
 
 function patches(projects) {
@@ -280,10 +209,6 @@ function patches(projects) {
   console.log(`[sync-upstream] patches: ${files.length} declaration(s) stand under patches/`);
 }
 
-function landCards(project, landing) {
-  return landing;
-}
-
 /// The one lock a tree carries is taken down where the take meets it: a tree is a heap of static
 /// source, and a lock resolved by that tree answers which versions that tree read rather than
 /// which versions the merged graph resolves. The files are named by the strip face rather than
@@ -296,43 +221,69 @@ function dropLocks(project, root) {
   return dropped;
 }
 
-/// The tree the take writes is the stripped tree: what the strip, the deshell face and the one
-/// lock rule remove leaves before the copy reaches the mirror, and the copy is made from the tree
-/// as it stands after them. A tree that lost its whole root to those rules is a tree the mirror
-/// reads a member out of nowhere, so the take stops here.
-function writeTree(project, landing) {
-  const destination = projectRoot(project);
-  rmSync(destination, { recursive: true, force: true });
-  mkdirSync(dirname(destination), { recursive: true });
-  copyTree(landing, destination);
-  strip([project]);
-  deshell([project]);
-  const locks = dropLocks(project, destination);
-  if (!existsSync(destination)) {
-    fail(`${project.id}: the strip left no directory at ${destination}, and a tree is stripped rather than deleted`);
-  }
+/// The taken copy is filtered by the strip, the window this repository states is drawn into it, and the
+/// face the tree gives up is taken out, before anything is read out of it: a block face is cut from the
+/// same copy the strip already walked, so the file the mirror reads is the file that was cut. Every entry
+/// that copy is about to lose is copied out before the first removal, so the merge reads the tree as it
+/// was taken and not the copies already stripped.
+function stripTaken(project) {
+  const source = takeRoot(project);
+  const settled = settleTaken(project);
+  writeDerivedFace(project, source);
+  stripFace(project, source);
+  deshell([project], takeRoot);
+  const locks = dropLocks(project, source);
+  console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) the strip removes stand at ${settleRoot(project)}`);
   if (locks.length > 0) {
     console.log(`[sync-upstream] ${project.id}: ${locks.length} lock(s) taken down with the strip`);
   }
 }
 
+/// The tree the take writes is the taken copy as the strip left it: whatever stood where the mirror
+/// reads first is set aside whole, so a build root that stood in it, tracked or copied in by hand,
+/// reaches nothing this run writes. A tree whose root names no directory of its own is the taken copy
+/// itself, and the strip already ran on it: nothing is copied a second time.
+function writeTree(project) {
+  const source = takeRoot(project);
+  const destination = projectRoot(project);
+  if (resolve(source) === resolve(destination)) return;
+  if (existsSync(destination)) {
+    console.log(`[sync-upstream] ${project.id}: ${destination} stands from an earlier run and is replaced whole, so nothing it carries reaches the mirror`);
+  }
+  rmSync(destination, { recursive: true, force: true });
+  mkdirSync(dirname(destination), { recursive: true });
+  copyTree(source, destination);
+  if (!existsSync(destination)) {
+    fail(`${project.id}: the strip left no directory at ${destination}, and a tree is stripped rather than deleted`);
+  }
+}
+
+/// Every tree is taken, filtered and written before the first card is read out of any of them, and
+/// nothing is read out of its settled copy before all of them stand: the merge is the last reader of those
+/// copies, so the taken copies leave here and the settled ones stay until it has read them.
 function take(projects) {
-  const landed = projects.map((project) => ({ project, landing: landTree(project) }));
-  for (const { project, landing } of landed) refuseAnEditedTree(project, landing);
-  for (const { project, landing } of landed) dropLocks(project, landing);
-  for (const { project, landing } of landed) snapshotManifest(project, landing);
-  for (const { project, landing } of landed) writeTree(project, landCards(project, landing));
-  for (const { landing } of landed) rmSync(landing, { recursive: true, force: true });
+  for (const project of projects) {
+    landTree(project);
+    stripTaken(project);
+    writeTree(project);
+  }
+  rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
   return { projects };
 }
 
+/// The merge reads every tree's own manifest out of the copy the take settled, which is the tree before the
+/// strip removed what it removes, and both copies leave once every tree has been read: a run of this step
+/// alone reads the copies an earlier take left, and carrying them past it would be a reading of this
+/// repository's own stripped trees.
 function merge(projects) {
-  const members = syncAbsorbedMembers({ check: false });
+  const members = syncAbsorbedMembers({ check: false, settleRoot });
   syncAbsorbedFrontend({ check: false });
   process.stdout.write(
-    `[sync-upstream] merge: ${projects.map((project) => project.id).join(', ')} speak from the repository root alone\n`,
+    `[sync-upstream] merge: ${projects.map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
+      `face stands at ${shellFace().where}\n`,
   );
   if (members.pending !== undefined) return { pending: members.pending };
+  rmSync(settleTreesRoot(), { recursive: true, force: true });
   return { merged: true };
 }
 
@@ -358,7 +309,7 @@ const STEPS = new Map([
   ['absorb', (projects) => { compareWithNotice(projects); }],
   ['merge', (projects) => merge(projects)],
   ['strip', (projects) => strip(projects)],
-  ['deshell', (projects) => deshell(projects)],
+  ['deshell', (projects) => deshell(projects, projectRoot)],
   ['patches', (projects) => patches(projects)],
 ]);
 

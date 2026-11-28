@@ -1,8 +1,8 @@
 {
-  "_reads": "A taken tree keeps no build root and no package-manager root at any depth: `Cargo.toml`, `Cargo.lock`, `package.json` and every lock or workspace file beside them leave the tree as the take lands it, and the take snapshots each of them whole first, so the merge reads every one of them from the snapshot and the tree keeps none.",
-  "_comment": "The single rule face every taken tree is filtered by on the way in, however many trees are declared. No entry has an exception and no entry has a depth limit: a rule that matched only at the top would leave a second answer further down, and a second answer is the same thing as a second graph wherever it sits.",
-  "_predicate": "A taken tree carries static source and nothing that can speak for itself. What speaks for itself is a version-control entry point, a build root, a package-manager root, or a generated artifact. A crate's `Cargo.toml` and a package's `package.json` are build roots and package-manager roots, so they are stripped at every depth and under no exception: `vendor/` is descended into and its identity cards are stripped there too. The take snapshots each one whole before it strips it, so the merge reads every one of them from the snapshot and the tree keeps none.",
-  "_identityCardDirs": "A declared directory that is also a directory the static source reads through is not removed whole: a vendored crate under `vendor/` is source. Those directories are named here and are descended into, and the declared file names and prefixes and suffixes are stripped inside them like anywhere else, so a `Cargo.toml` under `vendor/` leaves with the rest.",
+  "_reads": "A taken tree keeps no generated artifact, no build output and no dependency artifact at any depth: a lock, a package-manager root, a build directory, a generated directory, a version-control entry point and a Tauri build root leave the tree as the take lands it, and every tree is filtered by this one face. What a crate or a package states itself in -- `Cargo.toml`, `package.json` and the workspace roots beside them -- is source, so it stays: the host `Cargo.toml`'s `members` and the host `pnpm-workspace.yaml` read the tree through those cards, and a tree without them is a tree no workspace resolves. The window each tree was built around is not a strip rule: `deshell-manifest.json` names it per tree, so that a tree built around a window reaches the mirror as the backend it is and that window is no entry point a shell can be started from.",
+  "_comment": "The single rule face every taken tree is filtered by on the way in, however many trees are declared. No entry has a depth limit: a rule that matched only at the top would leave a second answer further down, and a second answer is the same thing as a second graph wherever it sits. One exception stands, stated here and nowhere else: a directory whose name is in `readBySourceNames` and that the tree's own source names in an `include_str!` or an `include_bytes!` is that source's compile-time input rather than an output any process produced, so it stays; a directory of that name no source names is an artifact and leaves.",
+  "_predicate": "A taken tree carries static source plus the cards that source states itself in, and nothing a build or a dependency manager produces. What leaves is an artifact: a lock, `.npmrc`, a `target/`, a `build/`, a `node_modules/`, a `.git/`, a `.tauri/` that holds only the updater key a release signs its manifest with, and their kind, plus a `dist/` that no source under the same tree reads. What stays is source: every `Cargo.toml`, every `package.json`, `pnpm-workspace.yaml`, the workspace roots beside them, and a `dist/` the tree's own `include_str!` reads. Two kinds are exempt and each is answered in one place: `identityCardDirs` says the walk descends into a directory of that name at every depth, and `readBySourceNames` says a directory of that name stays when a source reads it. The window a tree gives up is not answered here at all: `deshell-manifest.json` names it per tree, and a name written in both faces would be one rule stated twice.",
+  "_identityCardDirs": "A declared directory whose name is here is descended into instead of being removed whole even when a directory name `excludedDirNames` lists also applies to it. That is what keeps a tree's own vendored source, which is read at compile time, from leaving with the artifact of the same name.",
   "_readBySourceNames": "A declared name under a directory named here stays when the tree's own source reads it at compile time: a `dist/` some `include_str!` names is that source's input, not an artifact the compiler produced, and removing it breaks an implementation that already stands. Every other directory of that name is removed as an artifact. A `dist/` spared this way is a source input and never a build output as well: the release layer it carries is rebuilt on the bench, and the install step stops the pass if that producer changes the tree's copy.",
   "tables": [],
   "workspaceTables": [
@@ -12,10 +12,7 @@
   "workspaceTablePattern": "^\\s*\\[workspace(\\]|\\.)",
   "workspaceKeyPattern": "^\\s*\"workspaces\"\\s*:\\s*[\\[{]",
   "excludedFileNames": [
-    "Cargo.toml",
-    "package.json",
     "Cargo.lock",
-    "pnpm-workspace.yaml",
     "pnpm-lock.yaml",
     "pnpm-lock.yml",
     "package-lock.json",
@@ -40,6 +37,7 @@
     ".gitmodules",
     ".github",
     ".cargo",
+    ".tauri",
     "node_modules",
     ".pnpm-store",
     "dist",
