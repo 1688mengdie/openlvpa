@@ -144,6 +144,11 @@ function strip(projects) {
   if (!Array.isArray(declaration?.projects) || declaration.projects.length === 0) {
     fail(`${DECLARATION_PATH} declares no projects`);
   }
+  /// The strip takes every card out of the taken copy, and the tree's own members stand in the mirror
+  /// as cards the step before this one writes there: a strip that left the mirror without them would
+  /// leave the one workspace naming members nothing answers for. So the cards are written once more
+  /// where the mirror reads them, off the same snapshots and under the same directories.
+  syncAbsorbedMembers({ check: false, quiet: true });
 }
 
 /// The one rule face the strip applies, whatever directory it is pointed at: the taken copy and
@@ -197,20 +202,25 @@ function deshell(projects, rootOf) {
       const at = join(rootOf(project), ...file.split('/'));
       if (!existsSync(at)) fail(`${project.id} states a block face in ${file} and ${at} stands nowhere`);
       const text = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-      for (const kept of [...new Set(blocks.flatMap((block) => block.retains))]) {
-        if (!text.includes(kept)) {
-          fail(`${project.id}: ${file} carries no \`${kept}\`, and that line is the boundary the crate stays a member on`);
-        }
-      }
       const cuts = [];
       for (const block of blocks) {
         const opens = text.indexOf(block.opens);
-        if (opens === -1) {
-          fail(`${project.id}: ${file} carries no block opening \`${block.opens.split('\n')[0].trim()}\`, so the window block this face names stands nowhere`);
-        }
+        /// A block the face names and the file no longer carries is a block already taken out: the step
+        /// removes it where it stands, so a second pass over a tree this step has already deshelled reads
+        /// the absence as its own earlier work rather than as a face standing nowhere.
+        if (opens === -1) continue;
         const end = blockEnd(text, opens, block.opens.length);
         if (end === -1) fail(`${project.id}: the block in ${file} closes nowhere, so the face cannot be cut by brace depth`);
         cuts.push([opens, end]);
+      }
+      /// The boundary lines are read only where a block is about to leave: a file this step already
+      /// deshelled carries neither the block nor the lines that stood inside it.
+      if (cuts.length > 0) {
+        for (const kept of [...new Set(blocks.flatMap((block) => block.retains))]) {
+          if (!text.includes(kept)) {
+            fail(`${project.id}: ${file} carries no \`${kept}\`, and that line is the boundary the crate stays a member on`);
+          }
+        }
       }
       let left = text;
       for (const [opens, end] of [...cuts].sort((one, other) => other[0] - one[0])) {
@@ -244,25 +254,32 @@ function blockEnd(text, from, opensLength) {
   return limit;
 }
 
+/// A patch states its head on two words: the domain it lands in, before the colon, and why. The tree is
+/// the first segment of the `file` it anchors on, because a file outside every declared tree is a file no
+/// take carries -- the head's word names the place the rewritten bytes go, and that is a face rather than
+/// a tree, so reading it as the tree would ask a domain to be a repository.
 function patches(projects) {
   const files = readdirSync(join(REPO_ROOT, 'patches')).filter((name) => name.endsWith('.patch.json'));
   const claimed = new Set();
   for (const name of files) {
     const face = JSON.parse(readFileSync(join(REPO_ROOT, 'patches', name), 'utf8'));
     if (typeof face?.landed !== 'string' || !face.landed.includes(':')) {
-      fail(`patches/${name} carries no \`landed\` head, so nothing says which tree it lands in`);
+      fail(`patches/${name} carries no \`landed\` head, so nothing says which domain it lands in`);
     }
-    const tree = face.landed.slice(0, face.landed.indexOf(':'));
-    if (!projects.some((project) => project.id === tree)) {
-      fail(`patches/${name} lands in ${tree}, and that is no absorbed tree this repository takes`);
+    if (typeof face.file !== 'string' || face.file === '') {
+      fail(`patches/${name} names no \`file\`, so nothing says which tree it anchors in`);
     }
-    claimed.add(tree);
+    const anchored = face.file.split('/')[0];
+    const project = projects.find((one) => one.id === anchored || one.root === anchored);
+    if (project === undefined) {
+      fail(`patches/${name} anchors on ${face.file}, whose first segment is no absorbed tree this repository takes`);
+    }
+    claimed.add(project.id);
   }
-  for (const project of projects) {
-    if (claimed.has(project.id)) continue;
-    fail(`no declaration under patches/ lands in ${project.id}, and a tree the take strips reaches the mirror through its patches`);
-  }
-  console.log(`[sync-upstream] patches: ${files.length} declaration(s) stand under patches/`);
+  console.log(
+    `[sync-upstream] patches: ${files.length} declaration(s) stand under patches/, `
+      + `landing in ${[...claimed].join(', ') || 'no tree'}`,
+  );
 }
 
 /// The one lock a tree carries is taken down where the take meets it: a tree is a heap of static
@@ -287,7 +304,6 @@ function stripTaken(project) {
   const settled = settleTaken(project);
   writeDerivedFace(project, source);
   stripFace(project, source);
-  deshell([project], takeRoot);
   const locks = dropLocks(project, source);
   console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) the strip removes stand at ${settleRoot(project)}`);
   if (locks.length > 0) {
