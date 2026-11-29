@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contentOf, lineTerminator, readStringArray, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
@@ -1281,6 +1281,13 @@ function renderDependencyRows(merged) {
   }
   const rows = [];
   for (const [key, entry] of merged) {
+    if (entry.cardStood && entry.cards.length !== 0) {
+      console.log(
+        `[sync-absorbed-members] \`${key}\` is stated by ${entry.cards.join(' and ')} as a member's own edge and by the ` +
+          `[workspace.dependencies] table: the host manifests are written from the tables alone, so the member cards keep ` +
+          `the words ${JSON.stringify(entry.version)} that the mirror's graph resolves`,
+      );
+    }
     if (entry.trees.length > 1) {
       rows.push(
         `# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ` +
@@ -1492,6 +1499,37 @@ function landedSeries(key) {
   return null;
 }
 
+/// Every edge the one table names, read as the table states it: a row stands for the crate the graph
+/// resolves once, and the key it lands on a card is the package it names.
+function landedEdges() {
+  if (!existsSync(LANDED_EDGES)) return [];
+  const table = JSON.parse(readFileSync(LANDED_EDGES, 'utf8'));
+  const edges = [];
+  for (const [at, rows] of Object.entries(table)) {
+    if (at.startsWith('_')) continue;
+    for (const row of rows) {
+      if (typeof row?.package !== 'string' || typeof row.version !== 'string') continue;
+      edges.push(row);
+    }
+  }
+  return edges;
+}
+
+/// The row the one table states for a crate the graph resolves once, whose features are the ones that
+/// series carries: the table's word about features stands over a card's, since a card asking for a name
+/// its own series predates asks for a feature that series does not have.
+function landedEdge(packageName) {
+  return landedEdges().find((edge) => edge.package === packageName) ?? null;
+}
+
+function edgeRest(edge) {
+  const rest = [];
+  if (Array.isArray(edge.features) && edge.features.length !== 0) {
+    rest.push(`features = [${edge.features.map((name) => JSON.stringify(name)).join(', ')}]`);
+  }
+  return rest.join(', ');
+}
+
 function mergeDependencyVersions(key, held, incoming) {
   const landed = landedSeries(key);
   if (landed !== null) return { version: landed, by: `the series ${LANDED_EDGES.split(/[\\/]/).pop()} lands` };
@@ -1569,6 +1607,18 @@ function stricterRest(held, incoming) {
 function buildDependencyLines(collected) {
   const merged = new Map();
   const landed = new Map();
+  for (const edge of landedEdges()) {
+    merged.set(edge.package, {
+      kind: 'table',
+      version: edge.version,
+      rest: edgeRest(edge),
+      from: 'scripts/extended-dependencies.json',
+      trees: [],
+      lines: [],
+      rewritten: true,
+      seeded: true,
+    });
+  }
   for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
       const incoming = { ...dependencyValue(entry), from: entry.from ?? snapshotName, lines: entry.lines };
@@ -1600,10 +1650,29 @@ function buildDependencyLines(collected) {
       }
       const held = merged.get(entry.key);
       if (held === undefined) {
-        merged.set(entry.key, { ...incoming, trees: [snapshotName] });
+        const one = landedSeries(entry.key);
+        merged.set(entry.key, {
+          ...incoming,
+          ...(one === null ? {} : { version: one, rewritten: one !== incoming.version }),
+          trees: [snapshotName],
+          cardStood: entry.origin === 'card',
+          cards: entry.origin === 'card' ? [entry.from] : [],
+        });
         continue;
       }
       const trees = [...new Set([...held.trees, snapshotName])];
+      if (held.seeded === true) {
+        const one = landedSeries(entry.key);
+        merged.set(entry.key, {
+          ...incoming,
+          ...(one === null ? { version: held.version } : { version: one }),
+          rewritten: true,
+          trees: [snapshotName],
+          cardStood: entry.origin === 'card',
+          cards: entry.origin === 'card' ? [entry.from] : [],
+        });
+        continue;
+      }
       if (held.kind !== incoming.kind) {
         const pick = mergeDependencyVersions(entry.key, held, incoming);
         const table = held.kind === 'table' ? held : incoming.kind === 'table' ? incoming : null;
@@ -1621,6 +1690,8 @@ function buildDependencyLines(collected) {
           trees,
           lines: table.lines,
           rewritten: pick.version !== table.version,
+          cardStood: held.cardStood || incoming.cardStood,
+          cards: [...(held.cards ?? []), ...(incoming.cards ?? [])],
         });
         continue;
       }
@@ -1634,6 +1705,8 @@ function buildDependencyLines(collected) {
         trees,
         lines: held.lines,
         rewritten: pick.version !== held.version || rest !== held.rest,
+        cardStood: held.cardStood || incoming.cardStood,
+        cards: [...(held.cards ?? []), ...(incoming.cards ?? [])],
       });
     }
   }
@@ -1899,6 +1972,152 @@ function assertMirrorGraph(declaration, graph) {
   return graph;
 }
 
+/// The directories the mirror names are the ones its root states as members and the ones its patch table
+/// points a path at: cargo must find a package under both, since a member is compiled and a patch target
+/// answers a crate name. Each of them holds its card where the tree stated it, written back as the tree
+/// wrote it; reading those two statements rather than any second list keeps out every card they do not name.
+function snapshotCards() {
+  const hostText = readFileSync(HOST_MANIFEST, 'utf8');
+  const listed = readStringArray(hostText, 'members', HOST_MANIFEST);
+  const directed = new Set(listed.map((entry) => resolve(HOST_ROOT, ...entry.split('/'))));
+  for (const row of patchTableRows(hostText)) {
+    if (patchKey(row) === null) continue;
+    const patched = row.match(/(?:^|[\s{])path\s*=\s*"([^"]*)"/);
+    if (patched === null) continue;
+    directed.add(resolve(HOST_ROOT, patched[1].replace(/\\/g, '/')));
+  }
+  const held = new Map();
+  for (const project of absorbedProjects()) {
+    const root = projectRoot(project);
+    for (const { where, text } of memberTexts(project)) {
+      if (where.split('/').pop() !== TREE_MANIFEST) continue;
+      const at = join(root, ...where.split('/'));
+      if (!directed.has(dirname(at))) continue;
+      held.set(at, { at, entry: where, text });
+    }
+  }
+  return held;
+}
+
+/// The tables a card states an edge in. Every other table answers the mirror with its own word: the
+/// extension mechanism does not stand in `[package]`, `[features]`, `[profile]` or `[lints]`.
+function dependencyTable(header) {
+  return header === 'dependencies'
+    || header === 'dev-dependencies'
+    || header === 'build-dependencies'
+    || /^target\.[^.]*\.(?:dependencies|dev-dependencies|build-dependencies)$/.test(header);
+}
+
+/// The fields of one dependency's inline value, read at the commas no brace, bracket or string holds.
+function dependencyFields(text) {
+  const fields = [];
+  const parts = [];
+  let held = '';
+  let quote = null;
+  let depth = 0;
+  for (const character of text) {
+    if (quote !== null) {
+      held += character;
+      if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      held += character;
+      continue;
+    }
+    if (character === '{' || character === '[') depth += 1;
+    if (character === '}' || character === ']') depth -= 1;
+    if (character === ',' && depth === 0) {
+      parts.push(held);
+      held = '';
+      continue;
+    }
+    held += character;
+  }
+  parts.push(held);
+  for (const part of parts) {
+    const stated = part.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*([\s\S]*)$/);
+    if (stated !== null) fields.push([stated[1], stated[2].trim()]);
+  }
+  return fields;
+}
+
+/// The line an edge the one table lands stands on in the mirror: `[workspace.dependencies]` is the only
+/// place its series is stated there, because cargo resolves the lock before any wrapper reads a card, and
+/// a direct edge left on the card pins a second series of a crate the graph holds once. The card keeps
+/// every word it wrote beside the series -- its features, its default features, whether the edge is
+/// optional -- since a `dep:` in its own `[features]` names an optional edge and names nothing else.
+function landedEdgeLine(line) {
+  const stated = line.match(/^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/);
+  if (stated === null) return null;
+  const [, indent, key, assign, value] = stated;
+  const bare = value.replace(/\s+#[^\n"]*$/, '').trim();
+  if (!bare.startsWith('{') && !/^"[^"]*"$/.test(bare)) return null;
+  if (/workspace\s*=\s*true/.test(value)) return null;
+  const fields = bare.startsWith('{')
+    ? dependencyFields(bare.slice(1).replace(/\}\s*(?:#.*)?$/, ''))
+    : [];
+  const named = fields.find(([field]) => field === 'package');
+  const packageName = named === undefined
+    ? key
+    : (named[1].match(/^"([^"]*)"$/)?.[1] ?? null);
+  const landed = packageName === null ? null : landedEdge(packageName);
+  if (landed === null) return null;
+  const overlay = Array.isArray(landed.features) && landed.features.length !== 0
+    ? `features = [${landed.features.map((name) => JSON.stringify(name)).join(', ')}]`
+    : null;
+  const kept = fields.filter(([field]) => field !== 'version' && field !== 'package' && field !== 'workspace');
+  const beside = overlay === null
+    ? kept
+    : [...kept.filter(([field]) => field !== 'features'), ['features', overlay.slice('features = '.length)]];
+  return `${indent}${key}${assign}{ workspace = true${beside.length === 0 ? '' : `, ${beside.map(([field, stated]) => `${field} = ${stated}`).join(', ')}` } }`;
+}
+
+/// A card as the mirror states it: every edge the one table lands stands at that table, and every line
+/// outside a dependency table, or naming no crate the table lands, stays as the tree wrote it.
+function landedCardText(text) {
+  const raw = splitLines(text);
+  const content = raw.map(contentOf);
+  let under = false;
+  const written = content.map((line) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) {
+      const header = trimmed.match(/^\[([^\]]+)\]$/);
+      under = header !== null && dependencyTable(header[1].trim());
+      return line;
+    }
+    if (!under || trimmed === '' || trimmed.startsWith('#')) return line;
+    return landedEdgeLine(line) ?? line;
+  });
+  return raw.map((line, at) => written[at] + line.slice(content[at].length)).join('\n');
+}
+
+/// The members array is read before this write, so the cards stand under the directories that array names
+/// and a card written here cannot hold a member the mirror does not list: the two readings are one.
+function writeSnapshotCards({ check }) {
+  const cards = snapshotCards();
+  const differing = [];
+  let written = 0;
+  for (const { at, entry, text } of cards.values()) {
+    const stated = landedCardText(text);
+    const there = existsSync(at) ? readFileSync(at, 'utf8') : null;
+    if (there === stated) continue;
+    differing.push(entry);
+    if (check) continue;
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, stated, 'utf8');
+    written += 1;
+  }
+  if (check && differing.length !== 0) {
+    throw new Error(
+      `[sync-absorbed-members] OUT OF DATE: ${differing.length} member card(s) the mirror lists do not stand written ` +
+        `as their trees state them: ${differing.join(', ')}. Run \`node scripts/sync-absorbed-members.mjs\` to write them.`,
+    );
+  }
+  return { cards: cards.size, written, differing };
+}
+
 export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot = null } = {}) {
   const declared = absorbedProjects();
   const declaration = convergenceDeclaration();
@@ -2042,12 +2261,13 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
     entries: segments.dependencies ?? [],
   }));
 
+  const cards = writeSnapshotCards({ check });
   if (!changed) {
     if (!quiet) console.log(`[sync-absorbed-members] up to date: ${summary}`);
     const checked = resolveMirrorGraph();
     assertOneAnswerPerCrate(graphInput, declaration, checked);
     assertMirrorGraph(declaration, checked);
-    return { ...counts, upstreamCount, changed: stale.length > 0, stale };
+    return { ...counts, upstreamCount, changed: stale.length > 0, stale, cards };
   }
 
   if (check) {
@@ -2060,10 +2280,12 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
   if (updatedText !== hostText) writeFileSync(HOST_MANIFEST, updatedText, 'utf8');
   if (attributesChanged) writeFileSync(HOST_ATTRIBUTES, updatedAttributesText, 'utf8');
   if (!quiet) {
-    console.log(`[sync-absorbed-members] rewrote host manifest: ${summary}`);
+    console.log(
+      `[sync-absorbed-members] rewrote host manifest: ${summary}; ${cards.cards} member card(s) stand as their trees state them`,
+    );
   }
   assertMirrorGraph(declaration, resolveMirrorGraph());
-  return { ...counts, upstreamCount, changed: true, stale };
+  return { ...counts, upstreamCount, changed: true, stale, cards };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

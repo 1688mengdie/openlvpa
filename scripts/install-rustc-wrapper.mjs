@@ -41,6 +41,18 @@ export function panoramaBinary() {
   return join(targetDir(), "debug", `${PANORAMA}.exe`);
 }
 
+/// The one target this build resolves for. A card states a dependency under a target of its own, and
+/// a reading that asks cargo for every target would reach crates no build here ever compiles — an
+/// Android-only crate no registry copy on this machine carries, an apple-only crate whose native
+/// library stands once. What is read is the graph this run builds, so the target is the one rustc
+/// says it hosts, and a rustc that cannot be asked leaves the reading as cargo defaults it.
+function platformArgs() {
+  const settled = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
+  if (settled.error || settled.status !== 0) return [];
+  const host = (settled.stdout ?? "").split(/\r?\n/).find((row) => row.startsWith("host: "));
+  return host === undefined ? [] : ["--filter-platform", host.slice("host: ".length).trim()];
+}
+
 /// The graph is read before cargo starts a compiler, so the pass that reads it hands the wrapper
 /// no source to rewrite: the cards are landed by a pass of their own over the same root, and the
 /// reading then starts from cards standing at the windows this repository lands them at. The pass
@@ -58,7 +70,7 @@ export function resolveGraph({ command, cwd = repository, environment = process.
     fail(`${binary} ${LAND} could not land the edges the cards state: ${(read.stderr ?? "").trim()}`);
   }
   if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
-  const args = ["metadata", "--format-version", "1"];
+  const args = ["metadata", "--format-version", "1", ...platformArgs()];
   if (offline) args.push("--offline");
   if (noDeps) args.push("--no-deps");
   let settled;

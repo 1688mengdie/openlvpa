@@ -27,9 +27,7 @@
       "package": "rusqlite",
       "version": "0.32",
       "features": [
-        "bundled",
-        "cache",
-        "fallible_uint"
+        "bundled"
       ],
       "scope": "dependencies.rusqlite"
     }
@@ -117,18 +115,6 @@
         "bundled"
       ],
       "scope": "dependencies.rusqlite"
-    },
-    {
-      "crate": "openalgo-desktop",
-      "package": "reqwest",
-      "version": "0.13",
-      "features": [
-        "json",
-        "rustls-no-provider",
-        "multipart",
-        "http2"
-      ],
-      "scope": "dependencies.reqwest"
     }
   ],
   "socketioxide-everywhere": [
@@ -180,6 +166,20 @@
       "package": "thiserror",
       "version": "2",
       "scope": "dependencies.thiserror"
+    }
+  ],
+  "tauri-plugins": [
+    {
+      "crate": "openalgo-desktop-lib",
+      "package": "tauri-plugin-dialog",
+      "version": "2.8",
+      "scope": "dependencies.tauri-plugin-dialog"
+    },
+    {
+      "crate": "openalgo-desktop-lib",
+      "package": "tauri-plugin-updater",
+      "version": "2.14",
+      "scope": "dependencies.tauri-plugin-updater"
     }
   ]
 }

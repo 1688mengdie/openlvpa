@@ -25,6 +25,7 @@ import {
 } from './absorbed-sources.mjs';
 import { caretAllows, caretRange, hostDeclaredRanges, lockFields, lockSections, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
+import { tableLines } from './toml-lines.mjs';
 import { targetDir } from './target-dir.mjs';
 
 const NOTICE = join(REPO_ROOT, 'NOTICE');
@@ -373,6 +374,7 @@ function readLock(where, text) {
   const { head, sections } = lockSections(text);
   const entries = new Map();
   const beside = [];
+  const hostVersion = hostPackageVersion();
   for (const section of sections) {
     if (section.header !== PACKAGE_SECTION) {
       beside.push(section);
@@ -387,9 +389,33 @@ function readLock(where, text) {
         `${where} carries a ${section.header} entry named ${JSON.stringify(fields.name)} and no version, so its packages cannot be told apart`,
       );
     }
-    entries.set(`${fields.name} ${fields.version}`, { name: fields.name, version: fields.version, lines: section.lines, from: where });
+    const entry = { name: fields.name, version: fields.version, lines: section.lines, from: where };
+    if (FROM_ELSEWHERE.test(fields.source ?? '')) {
+      entries.set(`${fields.name} ${fields.version}`, entry);
+      continue;
+    }
+    const stood = entries.get(fields.name);
+    if (stood === undefined || stood.version === hostVersion) entries.set(fields.name, entry);
+    else if (entry.version !== hostVersion) {
+      console.log(
+        `[sync-upstream] merge: ${where} states ${fields.name} ${fields.version} where ${stood.from} states it ${stood.version}, ` +
+          `and ${hostVersion === null ? 'the repository root states no [workspace.package] version' : `the repository root states [workspace.package] version ${hostVersion}`} ` +
+          `for neither, so ${fields.name} ${stood.version} is kept`,
+      );
+    }
   }
   return { where, head, entries, beside };
+}
+
+/// The one spelling a lock states a package it did not resolve from a registry or a repository in: a package read off a
+/// directory under the root stands there without a source, and one read off a directory elsewhere names that directory.
+const FROM_ELSEWHERE = /^(registry\+|git\+|path\+)/;
+
+/// The version the repository root states for the packages of its own workspace, read off the card as it stands beside
+/// this file: a package of the root's workspace is one root answering it, so the root's version is the one it stands at.
+function hostPackageVersion() {
+  const fields = lockFields({ lines: tableLines(readFileSync(join(REPO_ROOT, 'Cargo.toml'), 'utf8'), 'workspace.package') });
+  return fields.version === undefined ? null : fields.version;
 }
 
 /// One tree's resolved packages, folded into the copy the repository root answers for itself: a name the root states a
