@@ -7,6 +7,7 @@ import { treeDidNotGrow } from './tauri-run.mjs';
 import { chainGuaranteesOf } from './chain-order.mjs';
 import {
   absorbedProjects,
+  mirrorRoot,
   packageDirectory,
   projectRoot,
   stripRules,
@@ -121,9 +122,9 @@ function absorbedTree(id) {
 function backendManifest(project) {
   const crate = packageDirectory(project);
   if (crate === '') {
-    return join(projectRoot(project), 'Cargo.toml');
+    return join(mirrorRoot(project), 'Cargo.toml');
   }
-  return join(projectRoot(project), ...crate.split('/').filter(Boolean), 'Cargo.toml');
+  return join(mirrorRoot(project), ...crate.split('/').filter(Boolean), 'Cargo.toml');
 }
 
 function takenRecord(project) {
@@ -233,7 +234,7 @@ const READS = new Map([
     if (project === undefined) {
       return `${path} names no absorbed tree, and this step reads the crate it stands for`;
     }
-    const manifest = rest.length === 0 ? backendManifest(project) : join(projectRoot(project), ...rest, 'Cargo.toml');
+    const manifest = rest.length === 0 ? backendManifest(project) : join(mirrorRoot(project), ...rest, 'Cargo.toml');
     if (!existsSync(manifest)) {
       return `${path} carries no Cargo.toml at ${manifest}, and this step reads the crate the mirror carries for it`;
     }
@@ -285,9 +286,9 @@ const STANDS = new Map([
     if (project === undefined) return null;
     const directory = rest.length === 0
       ? (packageDirectory(project) === ''
-        ? projectRoot(project)
-        : join(projectRoot(project), ...packageDirectory(project).split('/').filter(Boolean)))
-      : join(projectRoot(project), ...rest);
+        ? mirrorRoot(project)
+        : join(mirrorRoot(project), ...packageDirectory(project).split('/').filter(Boolean)))
+      : join(mirrorRoot(project), ...rest);
     const manifest = directoryReads(directory);
     if (manifest === null) return null;
     const kept = manifest.split(/\r?\n/).filter((row) => !/^\s*tauri\.conf\.json\s*$/.test(row)).join('\n');

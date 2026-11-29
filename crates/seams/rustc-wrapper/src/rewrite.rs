@@ -922,7 +922,7 @@ fn replace_an_edge_in(
 }
 fn manifest_spec_path(root: &Path, crate_dir: &Path) -> String {
     // a workspace-rooted card reads every path from the root that holds the workspace file, and
-    // that root is above the tree directory the repository holds (`obf`) as well as above `crates`
+    // that root is above the tree directory the mirror holds (`obf`) as well as above `crates`
     let spelled = if crate_dir.starts_with(root) {
         root.to_path_buf()
     } else {

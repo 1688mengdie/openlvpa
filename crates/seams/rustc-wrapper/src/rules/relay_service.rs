@@ -3,24 +3,25 @@ use std::process::exit;
 
 use crate::rewrite::Footprint;
 
-/// Every card of the trees this repository takes, each at the path its tree holds it: a card
-/// states its own edges, and the one table this repository keeps of series it lands reaches
+/// Every card of the mirrored trees this repository builds from, each at the path its tree holds it:
+/// a card states its own edges, and the one table this repository keeps of series it lands reaches
 /// only the card it names.
 fn cards_of_the_trees() -> Vec<(String, std::path::PathBuf)> {
     let (repository, trees) = match crate::sources::trees() {
         Ok(read) => read,
         Err(error) => {
             eprintln!(
-                "[lvpa-wrapper] FATAL: {} did not resolve, so no card of a taken tree can be found and no series it lands \
-                 stands anywhere: {error}. Nothing is rewritten.",
+                "[lvpa-wrapper] FATAL: {} did not resolve, so no card of a mirrored tree can be found and no series it \
+                 lands stands anywhere: {error}. Nothing is rewritten.",
                 crate::sources::DECLARATION_RELATIVE
             );
             exit(97);
         }
     };
+    let mirror = crate::sources::mirror_root(&repository);
     let mut out: Vec<(String, std::path::PathBuf)> = Vec::new();
     for member in crate::sources::mirrored_members(&repository, &trees) {
-        let card = repository.join(&member).join("Cargo.toml");
+        let card = mirror.join(&member).join("Cargo.toml");
         let Ok(body) = std::fs::read_to_string(&card) else {
             continue;
         };

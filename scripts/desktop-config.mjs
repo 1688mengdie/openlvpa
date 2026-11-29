@@ -4,6 +4,7 @@ import {
   REPO_ROOT,
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
+  mirrorRoot,
   projectRoot,
   shellFace,
   shellFrame,
@@ -311,7 +312,8 @@ function treeDirectories(tree) {
 /// the tree root. A listed path outside the tree is one no copy beside the frontend answers to and is not a member
 /// of the bench, and a member the tree carries no card at is one the bench would list and resolve nowhere.
 function listedMembers(tree) {
-  const root = relative(REPO_ROOT, tree).split(sep).join('/');
+  const project = treeOfPlace(tree);
+  const root = project === undefined ? '' : project.root;
   const held = new Map();
   for (const entry of readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/)) {
     const where = /^\s*-\s*"([^"]+)"\s*$/u.exec(entry)?.[1];
@@ -380,7 +382,7 @@ function cardsBelow(at) {
 /// against decides it. A listed member the tree does not carry is one no copy can be taken from, and the chain stops
 /// there.
 function neighbours(frontend, workspace, tree) {
-  const frontendDir = workspace.get(relative(REPO_ROOT, frontend).split(sep).join('/'));
+  const frontendDir = workspace.get(relative(tree, frontend).split(sep).join('/'));
   const base = frontendDir === undefined ? [] : hostBase(frontendDir);
   const within = (segments) => base.every((segment, at) => segments[at] === segment);
   const carried = new Map();
@@ -391,7 +393,7 @@ function neighbours(frontend, workspace, tree) {
         `[desktop-config] the workspace lists ${place}, and ${join(tree, ...segments)} stands nowhere for the bench to carry it from`,
       );
     }
-    carried.set(within(segments) ? segments.join('/') : place, segments);
+    carried.set(within(segments) ? segments.slice(base.length).join('/') : place, segments);
   }
   for (const [place, segments] of reachedCards(join(tree, ...base), base, workspace)) {
     if (carried.has(place)) continue;
@@ -418,14 +420,26 @@ function reachedCards(at, base, workspace) {
 /// A member the bench carries beside its own frontend, laid under the bench root at the place the listing names
 /// it by, because a card on the bench reaches it two levels above itself: the tree root joined to the segments is
 /// where the tree holds it, and the place is stated from that same root.
-function neighbour(host, tree, [place, segments]) {
-  copyTree(join(tree, ...segments), join(host, ...place.split('/')));
+function neighbour(host, tree, [place, segments], base = []) {
+  copyTree(join(tree, ...segments), join(host, ...base, ...place.split('/')));
 }
 
 /// The card a workspace with no card of its own carries: a name for the root and nothing else, so a member it
 /// stands over is resolved through the closure rather than through a card the tree never wrote for that root.
+/// The absorbed tree a directory stands in: a caller names the tree by one of the two places it is read at,
+/// the directory the take lands and the mirror the merge writes, and a directory under either answers for
+/// the tree rather than for no tree at all.
+function treeOfPlace(at) {
+  const held = absorbedProjects();
+  const places = held.flatMap((entry) => [projectRoot(entry), mirrorRoot(entry)]);
+  return held.find((entry) => projectRoot(entry) === at || mirrorRoot(entry) === at)
+    ?? held.find((entry) => places.some((place) => at.startsWith(`${place}\\`) || at.startsWith(`${place}/`)));
+}
+
 function hostCard(tree) {
-  const named = JSON.parse(readFileSync(join(tree, HOST_MANIFEST), 'utf8')).name;
+  const project = treeOfPlace(tree);
+  const text = project === undefined ? undefined : snapshotSections(project).get(HOST_MANIFEST)?.text;
+  const named = text === undefined ? undefined : JSON.parse(text).name;
   return `${JSON.stringify({ name: typeof named === 'string' && named !== '' ? named : 'shell-bench', private: true }, null, 2)}\n`;
 }
 
@@ -435,7 +449,7 @@ function hostCard(tree) {
 /// own build states, which is two levels above the bench root. Nothing is laid here: this is where the bench
 /// stands, and the step that lays it is the one that clears it first.
 export function webUiBench() {
-  const tree = projectRoot(absorbedProjects()[0]);
+  const tree = mirrorRoot(absorbedProjects()[0]);
   const { card, bench: named } = shellFace();
   if (typeof named !== 'string' || named === '') {
     throw new Error('[desktop-config] the shell face names no bench, so nothing says where its frontend is built');
@@ -443,7 +457,8 @@ export function webUiBench() {
   const bench = join(BENCH_ROOT, ...named.split('/'));
   const host = resolve(bench, '..', '..');
   const dist = resolve(bench, '..', '..', 'dist');
-  const from = join(REPO_ROOT, ...named.split('/'));
+  const segments = named.split('/');
+  const from = join(tree, ...segments.slice(1, -1));
   if (!existsSync(from)) {
     throw new Error(`[desktop-config] ${from} stands nowhere, so the shell face has no frontend to build`);
   }
@@ -582,25 +597,89 @@ function benchAllowBuilds(packages) {
 /// is listed by the place it stands at from that root, which is where it was carried to and not the deeper place
 /// the tree keeps it at, the frontend by the place it is mirrored to, and no place the bench carries no card at is
 /// listed: a member the listing cannot resolve is one no workspace of the bench stands over.
+/// The places one card's own commands point at: a card that reaches a neighbour by the directory it stands at
+/// names that neighbour as a member the build reads, and a workspace that stood those members nowhere would
+/// have the build run over a directory no card answers for. Only the tree's own directories count, because a
+/// place above it is one this bench does not carry.
+/// A place written with `/` as its separator, with the `.` and `..` segments a card may spell left resolved
+/// against the place the card stands at: a card states its neighbour from where it is, and the workspace lists
+/// every member from the tree root.
+export function plainPath(named) {
+  const held = [];
+  for (const segment of named.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      if (held.length === 0) return `../${held.join('/')}`;
+      held.pop();
+      continue;
+    }
+    held.push(segment);
+  }
+  return held.join('/');
+}
+
+export function dirCommands(text) {
+  const held = [];
+  let card;
+  try {
+    card = JSON.parse(text);
+  } catch {
+    return held;
+  }
+  for (const command of Object.values(card.scripts ?? {})) {
+    if (typeof command !== 'string') continue;
+    for (const found of command.matchAll(/--dir\s+(\S+)/g)) held.push(found[1].replace(/^['"]|['"]$/g, ''));
+  }
+  return held;
+}
+
 function writeMembers(host, bench, tree, from, listed) {
-  const { carried, frontend, base } = neighbours(from, listed, tree);
+  const reached = new Set();
+  const project = treeOfPlace(tree);
+  const cards = project === undefined ? new Map() : snapshotSections(project);
+  for (const where of listed.keys()) {
+    const text = cards.get(`${where}/${TREE_PACKAGE_MANIFEST}`)?.text;
+    if (text === undefined) continue;
+    reached.add(where);
+    for (const named of dirCommands(text)) {
+      const at = plainPath(`${where}/${named}`);
+      if (at.startsWith('..')) continue;
+      if (cards.get(`${at}/${TREE_PACKAGE_MANIFEST}`) === undefined) continue;
+      reached.add(at);
+    }
+  }
+  const read = new Map([...listed, ...[...reached].map((where) => [where, where.split('/')])]);
+  const { carried, frontend, base } = neighbours(from, read, tree);
   const roots = new Set([...carried.values(), ...(frontend === undefined ? [] : [frontend])]);
-  const members = [...new Set([...listed.keys(), ...(frontend === undefined || frontend.length === 0 ? [] : [frontend.join('/')])])].filter(
-    (where) => existsSync(join(host, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
+  const members = [...read.keys()].filter(
+    (where) => cards.get(`${where}/${TREE_PACKAGE_MANIFEST}`) !== undefined
+      || existsSync(join(tree, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
   );
   const inner = members
     .map((where) => [where, join(tree, ...where.split('/'), 'pnpm-workspace.yaml')])
     .filter(([, card]) => existsSync(card))
     .flatMap(([where, card]) => [...treeMembers(card)].map(([place]) => `${where}/${place}`));
-  const benchMembers = [...new Set([...members, ...inner])].filter((where) =>
-    existsSync(join(host, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
+  const benchMembers = [...new Set([...members, ...inner])].filter(
+    (where) => cards.get(`${where}/${TREE_PACKAGE_MANIFEST}`) !== undefined
+      || existsSync(join(tree, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
   );
   const builds = benchAllowBuilds(buildScriptPackages(host, benchMembers));
   rmSync(host, { recursive: true, force: true });
   for (const entry of carried) {
-    neighbour(host, tree, entry);
+    neighbour(host, tree, entry, base);
   }
   copyTree(join(tree, ...base), join(host, ...base), BENCH_ARTIFACTS, roots);
+  /// A member's card is read off the snapshot rather than off the tree, because the strip takes every card
+  /// out of the tree and the bench is the mirror: what stands here answers for the place the workspace lists
+  /// even where the tree it was taken from answers for that place with nothing.
+  for (const where of read.keys()) {
+    const at = join(host, ...base, ...where.split('/'), TREE_PACKAGE_MANIFEST);
+    if (existsSync(at)) continue;
+    const text = cards.get(`${where}/${TREE_PACKAGE_MANIFEST}`)?.text;
+    if (text === undefined) continue;
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, text, 'utf8');
+  }
   writeFileSync(join(host, HOST_MANIFEST), hostCard(tree));
   writeFileSync(
     join(host, 'pnpm-workspace.yaml'),

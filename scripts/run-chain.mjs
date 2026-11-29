@@ -3,12 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { REPO_ROOT, bundleDir, layWebUiBench, rootConfigPath, shellConfig, tauriCli } from './desktop-config.mjs';
+import { REPO_ROOT, bundleDir, dirCommands, layWebUiBench, plainPath, rootConfigPath, shellConfig, tauriCli } from './desktop-config.mjs';
 import {
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
   buildConfigFiles,
   frontendRoots,
+  mirrorRoot,
   projectRoot,
   shellFace,
   snapshotSections,
@@ -482,7 +483,8 @@ function install() {
   const manifests = new Map();
   for (const project of projects) {
     const held = snapshotSections(project);
-    for (const name of buildConfigFiles(project)) {
+    const cards = [...held.keys()].filter((name) => name.endsWith(`/${TREE_PACKAGE_MANIFEST}`) || name === TREE_PACKAGE_MANIFEST);
+    for (const name of [...new Set([...buildConfigFiles(project), ...cards])]) {
       if (name.endsWith(TREE_PACKAGE_MANIFEST)) {
         if (!held.has(name)) {
           fail(
@@ -491,10 +493,15 @@ function install() {
               `${project.id} states the path it stands at among its build config files and the tree it lands carries no copy of it`,
           );
         }
-        manifests.set(join(projectRoot(project), ...name.split('/')), held.get(name).text);
+        manifests.set(join(mirrorRoot(project), ...name.split('/')), held.get(name).text);
+        for (const reached of dirCommands(held.get(name).text)) {
+          const at = plainPath(`${name.split('/').slice(0, -1).join('/')}/${reached}`);
+          if (at.startsWith('..') || !held.has(`${at}/${TREE_PACKAGE_MANIFEST}`)) continue;
+          manifests.set(join(mirrorRoot(project), ...at.split('/'), TREE_PACKAGE_MANIFEST), held.get(`${at}/${TREE_PACKAGE_MANIFEST}`).text);
+        }
         continue;
       }
-      const path = join(projectRoot(project), ...name.split('/'));
+      const path = join(mirrorRoot(project), ...name.split('/'));
       if (!existsSync(path)) {
         fail('install', `${path} is not on disk, and ${project.id} names it as a build input`);
       }
@@ -518,7 +525,7 @@ function install() {
   const benches = new Map(
     projects.map((project) => [
       project.id,
-      benchFor(project, manifests, manifests.get(join(projectRoot(project), TREE_PACKAGE_MANIFEST))),
+      benchFor(project, manifests, manifests.get(join(mirrorRoot(project), TREE_PACKAGE_MANIFEST))),
     ]),
   );
   const commands = executablePath(resolveBench(environment, resolve(shellBench.bench, '..', '..')), environment);

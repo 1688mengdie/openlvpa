@@ -706,10 +706,9 @@ pub struct Specs(&'static [&'static CrateSpec]);
 
 pub const DECLARATIONS: Specs = Specs(DECLARED_LIST);
 
-/// The card one crate states its own edges in: the manifest of its source tree's member that
-/// calls itself by that package. A tree's members are read out of the card the take keeps of it --
-/// the tree's own card from before the strip -- because the card standing in the tree after the take
-/// is the host's, and a member list read there names the host's members.
+/// The card one crate states its own edges in: the manifest of its mirrored tree's member that calls
+/// itself by that package. The members are the ones the tree's own root card lists, read in the
+/// mirror, and the card stands at the member's path there.
 pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
@@ -734,9 +733,9 @@ pub fn registered() -> Vec<&'static CrateSpec> {
         .collect()
 }
 
-/// The card one absorbed tree's member states a given key in, read out of the members that tree hands
-/// in as the take keeps them. A key more than one member states is a key this pass cannot settle in
-/// one card, and it stops here.
+/// The card one absorbed tree's member states a given key in, read out of the members that tree states
+/// in the mirror. A key more than one member states is a key this pass cannot settle in one card, and
+/// it stops here.
 pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let mut standing = Vec::new();
@@ -890,7 +889,7 @@ pub fn trees_state() -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "{} declares source tree(s) this checkout does not hold: {}. The take step has not run \
+        "{} declares source tree(s) this checkout holds no mirror of: {}. The merge step has not run \
          against this checkout, so no rule can anchor anything.",
         DECLARATION,
         absent.join(", ")
@@ -901,10 +900,10 @@ fn declared_root(spec: &CrateSpec) -> Option<String> {
     let repository = crate::sources::repository_root();
     let (_, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    let landed = crate::sources::resolve_root(tree, &repository).join(spec.crate_path);
+    let mirrored = crate::sources::resolve_root(tree, &repository).join(spec.crate_path);
     match spec.root {
-        Some(root) => Some(crate::sources::normalize(&landed.join(root))),
-        None => holds_a_crate_root(&landed).then(|| crate::sources::normalize(&landed)),
+        Some(root) => Some(crate::sources::normalize(&mirrored.join(root))),
+        None => holds_a_crate_root(&mirrored).then(|| crate::sources::normalize(&mirrored)),
     }
 }
 

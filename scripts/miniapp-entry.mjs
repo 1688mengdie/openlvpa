@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, projectRoot, strippedAbsence } from './absorbed-sources.mjs';
+import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, snapshotSections, strippedAbsence } from './absorbed-sources.mjs';
 import { targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -85,7 +85,7 @@ export function payloadProject(payload) {
 }
 
 export function payloadRootPath(project, payload) {
-  const root = projectRoot(project);
+  const root = mirrorRoot(project);
   return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
 }
 
@@ -341,12 +341,15 @@ export function buildFrontend(project, payload) {
     );
   }
   const manifest = join(root, 'package.json');
-  if (!existsSync(manifest)) {
-    fail(`${project.id}: the taken tree carries no ${manifest}, so nothing declares how its frontend is built`);
+  /// The card is read where the merge lands it, because a tree holds no card and the mirror answers for this
+  /// place: what declares how a frontend is built is the reading the merge made of it.
+  const taken = snapshotSections(project).get(`${payload.root === '.' ? '' : `${payload.root}/`}package.json`)?.text;
+  if (taken === undefined) {
+    fail(`${project.id}: the mirror carries no ${manifest}, so nothing declares how its frontend is built`);
   }
   let declared;
   try {
-    declared = JSON.parse(readFileSync(manifest, 'utf8'));
+    declared = JSON.parse(taken);
   } catch (error) {
     fail(`${project.id}: ${manifest} is not readable as JSON (${error.message}), so nothing says how its frontend is built`);
   }
@@ -358,11 +361,11 @@ export function buildFrontend(project, payload) {
     fail(`${project.id}: its \`build\` script is ${JSON.stringify(script)} and carries no \`vite build\`, so this chain cannot say which step of it writes the static frontend`);
   }
   if (!existsSync(join(root, 'src'))) {
-    fail(`${project.id}: the taken tree carries no ${join(root, 'src')}, so there is no frontend source to build`);
+    fail(`${project.id}: the mirror carries no ${join(root, 'src')}, so there is no frontend source to build`);
   }
   const workspace = targetPath(FRONTEND_WORKSPACE, project.id);
   const sourceKey = createHash('sha256')
-    .update(readFileSync(manifest))
+    .update(taken)
     .update(script)
     .update(sourceDigest(join(root, 'src')))
     .digest('hex');

@@ -1976,28 +1976,23 @@ function assertMirrorGraph(declaration, graph) {
 /// The directories the mirror names are the ones its root states as members and the ones its patch table
 /// points a path at: cargo must find a package under both, since a member is compiled and a patch target
 /// answers a crate name. The root's entries are stated from the repository root and the mirror carries a
-/// tree at a root of its own, so an entry is read as the directory it names inside the tree it stands in;
-/// reading those two statements rather than any second list keeps out every card they do not name.
+/// tree at a root of its own, so an entry under a tree is read as the directory it names inside that tree's
+/// mirror, and every other entry stands where the root states it; reading those two statements rather than
+/// any second list keeps out every card they do not name.
 function snapshotCards() {
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const directed = new Set();
-  const within = (named) => {
+  const at = (named) => {
     for (const project of absorbedProjects()) {
       if (named !== project.root && !named.startsWith(`${project.root}/`)) continue;
       return join(mirrorRoot(project), ...named.slice(project.root.length).split('/').filter((part) => part !== ''));
     }
-    return null;
+    return join(HOST_ROOT, ...named.split('/'));
   };
-  for (const entry of readStringArray(hostText, 'members', HOST_MANIFEST)) {
-    const at = within(entry);
-    if (at !== null) directed.add(at);
-  }
+  for (const entry of readStringArray(hostText, 'members', HOST_MANIFEST)) directed.add(at(entry));
   for (const row of patchTableRows(hostText)) {
-    if (patchKey(row) === null) continue;
-    const patched = row.match(/(?:^|[\s{])path\s*=\s*"([^"]*)"/);
-    if (patched === null) continue;
-    const at = within(patched[1].replace(/\\/g, '/'));
-    if (at !== null) directed.add(at);
+    const patched = patchKey(row) === null ? null : row.match(/(?:^|[\s{])path\s*=\s*"([^"]*)"/);
+    if (patched !== null) directed.add(at(patched[1].replace(/\\/g, '/')));
   }
   const held = new Map();
   for (const project of absorbedProjects()) {
