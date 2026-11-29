@@ -75,6 +75,14 @@ export function mirrorRoot(project) {
   return join(targetDir(), 'mirror', project.id);
 }
 
+/// The path a member of a tree is named by in the host manifest: the host workspace names members from
+/// the repository root, and the mirror carries each tree at a root of its own, so a member is named by
+/// the path it stands at under the mirror rather than by the path its tree took it from.
+export function mirrorMember(project, entry) {
+  return relative(REPO_ROOT, join(mirrorRoot(project), ...entry.split('/').filter((part) => part !== '' && part !== '.')))
+    .replace(/\\/g, '/');
+}
+
 /// Where the take lands a tree, and the only copy the strip and the deshell step act on: the
 /// tree is cloned whole here and nothing is removed from it before the copy of what speaks for
 /// itself has been written elsewhere.
@@ -346,7 +354,7 @@ const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 /// deshell face cuts, the card the deshell step cuts its blocks out of, and the card the derivation reads the
 /// member's dependencies in. A card is copied whatever the strip would do with a directory of its own name,
 /// so the settled tree states its manifest where the tree taken states it.
-function settleEntries(project, root) {
+export function settleEntries(project, root) {
   const face = stripRules(project);
   const manifest = stripManifest(project);
   const files = new Set(manifest.excludedFileNames);

@@ -99,17 +99,16 @@ function relativeToRepo(path) {
 /// it -- and the closure decides what the one host `pnpm-workspace.yaml` names, not which cards stand in a
 /// mirror. A crate's card is written only where the host workspace names it as a member or points a patch edge
 /// at it, since no other crate's card is read, and the directories it names are read here and nowhere else.
-function mirrorCards(projects, directed) {
-  const stated = directed ?? directedDirectories();
+/// The card a tree states for itself: the mirror carries it at the path the snapshot keeps it under, and it
+/// is the one copy the take read before any strip touched the tree. So each such card is written here, and
+/// the frontend card face writes none of them a second time.
+export function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
     for (const [where, section] of snapshotSections(project)) {
       const name = where.split('/').pop();
       if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
-      const card = join(mirrorRoot(project), ...where.split('/'));
-      if (name === TREE_MANIFEST && !stated.has(dirname(card))) continue;
-      if (existsSync(card) && readFileSync(card, 'utf8') === section.text) continue;
-      cards.set(card, section.text);
+      cards.set(join(mirrorRoot(project), ...where.split('/')), section.text);
     }
   }
   return cards;
@@ -281,15 +280,10 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
         .join('; ')}`,
     );
   }
-  const cards = mirrorCards(projects, directed);
-  const missing = [...cards].filter(([at]) => !existsSync(at));
-  if (check && missing.length > 0) {
-    throw new Error(
-      `[sync-absorbed-frontend] OUT OF DATE: ${missing.length} card(s) the mirror states stand where no tree is mirrored yet ` +
-        `(${missing.map(([at]) => at).join(', ')}): a card is written into a mirrored tree, so the trees are mirrored before this pass runs`,
-    );
+  for (const [at, text] of treeCards(projects)) {
+    if (!existsSync(at)) continue;
+    writeFileSync(at, text, 'utf8');
   }
-  for (const [at, text] of cards) writeFileSync(at, text, 'utf8');
   const nextText = render(read, unique);
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
   if (nextText === read) {

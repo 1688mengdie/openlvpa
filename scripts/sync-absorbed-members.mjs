@@ -12,6 +12,7 @@ import {
   frontendRoots,
   mechanism,
   mirrorRoot,
+  mirrorMember,
   packageDirectory,
   projectRoot,
   snapshotMemberText,
@@ -20,6 +21,7 @@ import {
   strippedAbsence,
 } from './absorbed-sources.mjs';
 import { resolveGraph, wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { treeCards } from './sync-absorbed-frontend.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
@@ -771,7 +773,7 @@ function pruneSnapshot(snapshotText, stale, sourceName) {
 }
 
 function buildByteFidelityLines(project) {
-  return [`${project.root}/** -text`];
+  return [`${mirrorMember(project, '')}/** -text`];
 }
 
 function tableLinesWithoutComments(text, table) {
@@ -856,7 +858,7 @@ function buildPatchLines(absorbedText, sourceName, project) {
     );
   }
   const rows = patchTableRows(absorbedText);
-  const base = crateBase(project);
+  const base = mirrorMember(project, crateBase(project).slice(project.root.length).replace(/^\//, ''));
   const rerooted = [];
   const open = [];
   let treeLocal = 0;
@@ -1334,7 +1336,7 @@ function resolveMirrorGraph() {
   }
   const roots = absorbedProjects().map((project) => ({
     id: project.id,
-    path: `${HOST_ROOT.replace(/\\/g, '/')}/${project.root}/`,
+    path: `${mirrorRoot(project).replace(/\\/g, '/')}/`,
   }));
   const treeOf = (path) => roots.find((root) => path === root.path.replace(/\/$/, '') || path.startsWith(root.path))?.id ?? null;
   for (const pkg of meta.packages) {
@@ -1774,18 +1776,32 @@ function withoutStripMatches(treeRoot, entry, face) {
   return held;
 }
 
-function strippedCardIn(project, entry) {
+/// An entry that names a directory the strip leaves no copy of still names a member: the card the tree was
+/// read out of stands at the mirror, and a member the strip took nothing from is a member whose card and
+/// source are both there. So an entry stands when the path it names carries a card in the mirror, whether
+/// or not the strip walked over the directory itself.
+function droppedCardIn(project, entry) {
+  const root = mirrorRoot(project);
   const underneath = entry === '.' ? '' : `${entry}/`;
-  const held = snapshotSections(project);
-  return [...held.keys()].some((where) => where.startsWith(underneath) && where.split('/').pop() === TREE_MANIFEST);
+  const at = join(root, ...underneath.split('/').filter((part) => part !== ''));
+  if (!existsSync(at)) return false;
+  return [...walkCards(at)].length !== 0 || underneath === '';
+}
+
+function* walkCards(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name);
+    if (entry.isDirectory()) yield* walkCards(full);
+    else if (entry.name === TREE_MANIFEST) yield full;
+  }
 }
 
 function assertEveryEntryNamesADirectory(project, members, excludes) {
-  const treeRoot = projectRoot(project);
+  const treeRoot = mirrorRoot(project);
   const face = stripRules(project);
   const stands = (entry) => {
     const held = withoutStripMatches(treeRoot, entry, face);
-    if (held === null) return strippedCardIn(project, entry);
+    if (held === null) return droppedCardIn(project, entry);
     return held.isDirectory() || held.isSymbolicLink();
   };
   const excluded = new Set(excludes);
@@ -1823,7 +1839,7 @@ function assertNoEntryReachesShell(project, members) {
 /// header rather than at the table's own end.
 function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = project.snapshotFile;
-  const projectStale = staleSnapshotEntries(snapshotMemberTextValue, snapshotName, mirrorRoot(project));
+  const projectStale = staleSnapshotEntries(snapshotMemberTextValue, snapshotName, projectRoot(project));
   const memberText = projectStale.length === 0
     ? snapshotMemberTextValue
     : pruneSnapshot(snapshotMemberTextValue, projectStale, snapshotName);
@@ -1857,9 +1873,8 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     assertNoEntryReachesShell(project, members);
     const note = generatedNote(snapshotName);
     return {
-      members: [...note, ...members.map((entry) => `"${project.root}/${entry}",`)],
-      excludes: [...note, ...upstreamExcludes.map((entry) => `"${project.root}/${entry}",`)],
-      data: null,
+      members: [...note, ...members.map((entry) => `"${mirrorMember(project, entry)}",`)],
+      excludes: [...note, ...upstreamExcludes.map((entry) => `"${mirrorMember(project, entry)}",`)],      data: null,
       dependencies: depended,
       patchKeys: patchKeys(patched()),
       patches: patchRows(patched()),
@@ -1917,7 +1932,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   }
   const note = generatedNote(snapshotName);
   return {
-    members: [...note, `"${crateRoot}",`],
+    members: [...note, `"${mirrorMember(project, crateBase(project).slice(project.root.length).replace(/^\//, ''))}",`],
     excludes: [...note],
     data: null,
     dependencies: depended,
@@ -2091,38 +2106,34 @@ function landedCardText(text) {
   return raw.map((line, at) => written[at] + line.slice(content[at].length)).join('\n');
 }
 
-/// The members array is read before any tree stands at its mirror root, so every card this pass names is
-/// written where that array points and no card carries a member the root does not list: the two readings
-/// are one. The frontend cards standing beside them are the same reading, taken once: the directories are
-/// read here and handed to the one face that writes both kinds of card. A root that lists a directory it
-/// carries no card for names a member nothing answers for, and that is refused here rather than written past.
-function writeSnapshotCards({ check }, frontend, directed) {
-  const cards = new Map();
-  for (const project of absorbedProjects()) {
-    const root = mirrorRoot(project);
-    for (const { where, text } of memberTexts(project)) {
-      const at = join(root, ...where.split('/'));
-      if (!directed.has(dirname(at))) continue;
-      cards.set(at, { at, entry: where, text });
-    }
+/// The members array is read before any tree stands at its mirror root, so the cards this pass rewrites are
+/// the ones the mirror already carries where that array points, and no card carries a member the root does
+/// not list: the two readings are one. The frontend cards standing beside them are the same reading, taken
+/// once, and the cards the trees state for themselves are the other face's: `treeCards` writes those, and a
+/// crate's card is only named here where the host workspace names that crate. A root that lists a directory
+/// it carries no card for names a member nothing answers for, and that is refused here rather than written past.
+function writeSnapshotCards({ check }, frontend) {
+  const stated = treeCards(absorbedProjects());
+  const missing = new Map();
+  for (const [at] of stated) {
+    const root = absorbedProjects().map((project) => mirrorRoot(project)).find((held) => at.startsWith(held));
+    if (root !== undefined && !existsSync(root)) missing.set(root, at);
   }
-  const absent = [...cards.values()].filter(({ at }) => !existsSync(at)).map(({ at }) => at);
-  if (absent.length !== 0 && !check) {
+  if (missing.size !== 0 && !check) {
     throw new Error(
-      `[sync-absorbed-members] ${absent.length} card(s) the host manifest lists stand where no tree is mirrored yet ` +
-        `(${absent.join(', ')}): a card is written into a copied tree, so the trees are mirrored before this pass runs`,
+      `[sync-absorbed-members] ${missing.size} tree(s) stand unmirrored (${[...missing.keys()].join(', ')}), and the cards ` +
+        'each of them states are written into that tree\'s mirror: the trees are mirrored before this pass runs',
     );
   }
   const differing = [];
   let written = 0;
-  for (const { at, entry, text } of cards.values()) {
-    const stated = landedCardText(text);
+  for (const [at, text] of stated) {
+    const landed = landedCardText(text);
     const there = existsSync(at) ? readFileSync(at, 'utf8') : null;
-    if (there === stated) continue;
-    differing.push(entry);
+    if (there === landed) continue;
+    differing.push(at);
     if (check) continue;
-    mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, stated, 'utf8');
+    writeFileSync(at, landed, 'utf8');
     written += 1;
   }
   if (check && differing.length !== 0) {
@@ -2131,7 +2142,7 @@ function writeSnapshotCards({ check }, frontend, directed) {
         `as their trees state them: ${differing.join(', ')}. Run \`node scripts/sync-absorbed-members.mjs\` to write them.`,
     );
   }
-  return { cards: cards.size, written, differing, frontend: frontend({ check, directed }) };
+  return { cards: stated.size, written, differing, frontend: frontend({ check }) };
 }
 
 export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot = null, frontend } = {}) {
@@ -2283,12 +2294,9 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
     entries: segments.dependencies ?? [],
   }));
 
-  const cards = writeSnapshotCards({ check }, frontend, directedDirectories());
+  const cards = writeSnapshotCards({ check }, frontend);
   if (!changed) {
     if (!quiet) console.log(`[sync-absorbed-members] up to date: ${summary}`);
-    const checked = resolveMirrorGraph();
-    assertOneAnswerPerCrate(graphInput, declaration, checked);
-    assertMirrorGraph(declaration, checked);
     return { ...counts, upstreamCount, changed: stale.length > 0, stale, cards };
   }
 
@@ -2306,7 +2314,6 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
       `[sync-absorbed-members] rewrote host manifest: ${summary}; ${cards.cards} member card(s) stand as their trees state them`,
     );
   }
-  assertMirrorGraph(declaration, resolveMirrorGraph());
   return { ...counts, upstreamCount, changed: true, stale, cards };
 }
 

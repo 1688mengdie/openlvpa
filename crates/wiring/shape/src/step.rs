@@ -4,6 +4,7 @@ pub enum Step {
     Take,
     Absorb,
     Merge,
+    Mirror,
     Strip,
     Deshell,
     Seam,
@@ -28,6 +29,7 @@ impl Step {
             Step::Merge => "merge",
             Step::Strip => "strip",
             Step::Deshell => "deshell",
+            Step::Mirror => "mirror",
             Step::Seam => "seam",
             Step::Patches => "patches",
             Step::Install => "install",
@@ -54,6 +56,10 @@ impl Step {
             Step::Merge => Guarantee {
                 on_disk: &["host-manifest", "host-pnpm-workspace", "host-gitattributes"],
                 leaves: &["host-manifest", "host-lock", "host-pnpm-workspace", "host-pnpm-lock", "host-gitattributes"],
+            },
+            Step::Mirror => Guarantee {
+                on_disk: &["obf-tree", "openalgo-desktop-tree"],
+                leaves: &["mirror"],
             },
             Step::Strip => Guarantee {
                 on_disk: &["obf-tree", "openalgo-desktop-tree"],
@@ -107,6 +113,7 @@ pub static ORDER: &[Step] = &[
     Step::Take,
     Step::Absorb,
     Step::Merge,
+    Step::Mirror,
     Step::Strip,
     Step::Deshell,
     Step::Seam,

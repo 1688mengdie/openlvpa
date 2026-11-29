@@ -122,9 +122,9 @@ function absorbedTree(id) {
 function backendManifest(project) {
   const crate = packageDirectory(project);
   if (crate === '') {
-    return join(mirrorRoot(project), 'Cargo.toml');
+    return join(projectRoot(project), 'Cargo.toml');
   }
-  return join(mirrorRoot(project), ...crate.split('/').filter(Boolean), 'Cargo.toml');
+  return join(projectRoot(project), ...crate.split('/').filter(Boolean), 'Cargo.toml');
 }
 
 function takenRecord(project) {
@@ -234,7 +234,7 @@ const READS = new Map([
     if (project === undefined) {
       return `${path} names no absorbed tree, and this step reads the crate it stands for`;
     }
-    const manifest = rest.length === 0 ? backendManifest(project) : join(mirrorRoot(project), ...rest, 'Cargo.toml');
+    const manifest = rest.length === 0 ? backendManifest(project) : join(projectRoot(project), ...rest, 'Cargo.toml');
     if (!existsSync(manifest)) {
       return `${path} carries no Cargo.toml at ${manifest}, and this step reads the crate the mirror carries for it`;
     }
@@ -277,7 +277,11 @@ const STANDS = new Map([
     : null)],
   ['target-file', (path) => (existsSync(path) ? `${path}:${statSync(path).size}` : null)],
   ['trees-carry-no-artifact', () => null],
-  ['target-dir-entry', targetDirEntryStand],
+  ['mirror', () => {
+    const roots = absorbedProjects().map((project) => mirrorRoot(project));
+    const left = roots.filter((root) => existsSync(root));
+    return left.length === roots.length ? digestOf(left.map((root) => `${root}:${digestOf(readdirSync(root))}`)) : null;
+  }],  ['target-dir-entry', targetDirEntryStand],
   ['manifest-segment', manifestSegmentStand],
   ['record', recordStand],
   ['member', (path) => {
@@ -286,13 +290,17 @@ const STANDS = new Map([
     if (project === undefined) return null;
     const directory = rest.length === 0
       ? (packageDirectory(project) === ''
-        ? mirrorRoot(project)
-        : join(mirrorRoot(project), ...packageDirectory(project).split('/').filter(Boolean)))
-      : join(mirrorRoot(project), ...rest);
+        ? projectRoot(project)
+        : join(projectRoot(project), ...packageDirectory(project).split('/').filter(Boolean)))
+      : join(projectRoot(project), ...rest);
     const manifest = directoryReads(directory);
     if (manifest === null) return null;
     const kept = manifest.split(/\r?\n/).filter((row) => !/^\s*tauri\.conf\.json\s*$/.test(row)).join('\n');
     return segments(kept).length === 0 ? 'the manifest carries no workspace segment' : kept;
+  }],
+  ['openalgo-desktop-backend', (path) => {
+    const project = absorbedTree(path);
+    return project === undefined ? null : treeAt(projectRoot(project));
   }],
   ['miniapp', () => {
     try {
@@ -324,7 +332,8 @@ const READERS = new Map([
   ['capability-panorama', [() => panoramaBinary(), 'target-file']],
   ['rustc-wrapper-build-dir', ['debug', 'target-dir-entry']],
   ['trees-carry-no-artifact', ['', 'trees-carry-no-artifact']],
-  ['openalgo-desktop-backend', ['openalgo-desktop', 'member']],
+  ['openalgo-desktop-backend', ['openalgo-desktop', 'openalgo-desktop-backend']],
+  ['mirror', ['mirror', 'mirror']],
   ['seam-run-record', ['seam-record', 'record']],
   ['step-record', ['step-record', 'record']],
   ['miniapp-payload', ['', 'miniapp']],

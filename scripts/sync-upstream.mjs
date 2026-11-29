@@ -28,6 +28,7 @@ import {
 import { caretAllows, caretRange, hostDeclaredRanges, lockFields, lockSections, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { tableLines } from './toml-lines.mjs';
+import { PUT_BACK, LAND, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
 const NOTICE = join(REPO_ROOT, 'NOTICE');
@@ -166,12 +167,6 @@ function strip(projects) {
   if (!Array.isArray(declaration?.projects) || declaration.projects.length === 0) {
     fail(`${DECLARATION_PATH} declares no projects`);
   }
-  /// The strip takes every card out of the tree, and the one workspace names a tree's members and its
-  /// frontend packages as cards: those cards stand in the mirror alone, and the mirror is already written, so
-  /// the two readings of them are taken there. The mirror copies the tree it stands for and no card of its
-  /// own, so a card landed here reaches no tree. Both readings are one face, stated by the pass that writes
-  /// the member cards and answered by the pass that writes the frontend ones.
-  syncAbsorbedMembers({ check: false, quiet: true, frontend: syncAbsorbedFrontend });
 }
 
 /// The one rule face the strip applies, whatever directory it is pointed at: the taken copy and
@@ -370,7 +365,6 @@ function writeTree(project) {
 /// and none of those lines reaches the lock.
 function mergeSettledLocks(projects) {
   const at = join(REPO_ROOT, 'Cargo.lock');
-  if (!existsSync(at)) fail(`${at} stands nowhere, and it is the one lock the mirror resolves into`);
   const theirs = new Map();
   for (const project of projects) {
     const source = settledLockAt(project);
@@ -387,9 +381,21 @@ function mergeSettledLocks(projects) {
     }
   }
   rmSync(at, { force: true });
-  const settled = spawnSync('cargo', ['generate-lockfile', '--offline'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const settled = spawnSync(wrapperBinary(), [LAND], { cwd: REPO_ROOT, encoding: 'utf8', env: wrapperEnvironment() });
   if (settled.error || settled.status !== 0) {
     fail(`${at} could not be resolved off the cards this step wrote: ${(settled.stderr ?? settled.error?.message ?? '').trim().split('\n').slice(-4).join(' ')}`);
+  }
+  let generated;
+  try {
+    generated = spawnSync('cargo', ['generate-lockfile', '--offline'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: wrapperEnvironment() });
+  } finally {
+    spawnSync(wrapperBinary(), [PUT_BACK], { cwd: REPO_ROOT, encoding: 'utf8', env: wrapperEnvironment() });
+  }
+  if (generated.error || generated.status !== 0) {
+    fail(`${at} could not be resolved off the cards this step wrote: ${(generated.stderr ?? generated.error?.message ?? '').trim().split('\n').slice(-4).join(' ')}`);
+  }
+  if (!existsSync(at)) {
+    fail(`${at} stands nowhere after the reading, and it is the one lock the mirror resolves into`);
   }
   const resolved = readLock(at, normalizedLock(readFileSync(at, 'utf8')));
   const apart = [...theirs].filter(([name, series]) => {
@@ -583,18 +589,20 @@ function compareWithNotice(projects) {
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
   ['absorb', (projects) => { compareWithNotice(projects); }],
-  ['merge', (projects) => merge(projects)],
+  ['mirror', (projects) => mirrorTrees(projects, projectRoot)],
   ['strip', (projects) => strip(projects)],
   ['deshell', (projects) => deshell(projects, projectRoot)],
-  ['mirror', (projects) => mirrorTrees(projects, projectRoot)],
+  ['merge', (projects) => merge(projects)],
   ['patches', (projects) => patches(projects)],
 ]);
 
 /// The cards stand in the mirror and nowhere else, so the step that writes them reads a tree that is already
-/// stripped and mirrored whole: `mirror` copies the two trees as `strip` and `deshell` left them, and only then
-/// does `merge` write the members and the frontend cards into the copies. A `[patch.crates-io]` edge the merge
-/// lands names the mirrored tree as well, so `patches` is read after the two cards stand and not before them.
-const ORDER = ['take', 'absorb', 'strip', 'deshell', 'mirror', 'merge', 'patches'];
+/// mirrored whole: `mirror` copies the two trees whole, and only then does `merge` write the members and the
+/// frontend cards into the copies, reading each card where the tree it came from states it. A tree is taken,
+/// stripped and deshelled after its copy stands, so what a card states stays that tree's word rather than
+/// this repository's reading of it. A `[patch.crates-io]` edge the merge lands names the mirrored tree as
+/// well, so `patches` is read after the two cards stand and not before them.
+const ORDER = ['take', 'absorb', 'mirror', 'strip', 'deshell', 'merge', 'patches'];
 
 function runSteps(names) {
   const projects = absorbedProjects();

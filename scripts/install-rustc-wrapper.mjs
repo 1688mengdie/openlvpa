@@ -117,6 +117,8 @@ export function wrapperEnvironment(environment = process.env) {
   delete held.CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER;
   held[REPOSITORY_ENV] = repository;
   held[WRAPPER_ENV] = wrapperBinary();
+  const inherited = environment[WRAPPER_ENV];
+  if (inherited !== undefined && inherited !== '' && existsSync(inherited)) held[WRAPPER_ENV] = inherited;
   return held;
 }
 

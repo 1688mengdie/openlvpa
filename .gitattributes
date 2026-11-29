@@ -1,8 +1,8 @@
 
 # [upstream-sync] absorbed byte fidelity: obf (generated; do not edit by hand)
-obf/** -text
+.lvpa/mirror/openbitfun/** -text
 # [upstream-sync] absorbed byte fidelity: obf end
 # [upstream-sync] absorbed byte fidelity: openalgo-desktop (generated; do not edit by hand)
-openalgo-desktop/** -text
+.lvpa/mirror/openalgo-desktop/** -text
 # [upstream-sync] absorbed byte fidelity: openalgo-desktop end
 

@@ -121,6 +121,10 @@ function deshellStep() {
   step(['deshell'], 'deshell');
 }
 
+function mirrorStep() {
+  step(['mirror'], 'mirror');
+}
+
 function patches() {
   step(['patches'], 'patches');
 }
@@ -802,6 +806,7 @@ const RECIPES = new Map([
   ['take', takeStep],
   ['absorb', absorb],
   ['merge', merge],
+  ['mirror', mirrorStep],
   ['strip', stripStep],
   ['deshell', deshellStep],
   ['seam', seam],
