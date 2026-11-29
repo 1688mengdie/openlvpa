@@ -11,6 +11,7 @@ import {
   assertMechanismPairing,
   frontendRoots,
   mechanism,
+  mirrorRoot,
   packageDirectory,
   projectRoot,
   snapshotMemberText,
@@ -810,7 +811,7 @@ function entryReachesShell(project) {
 }
 
 function crateTargets(project) {
-  const root = projectRoot(project).replace(/\\/g, '/');
+  const root = mirrorRoot(project);
   const entries = [];
   let holdsTargets = false;
   for (const line of splitLines(snapshotMemberText(project)).map(contentOf)) {
@@ -1822,7 +1823,7 @@ function assertNoEntryReachesShell(project, members) {
 /// header rather than at the table's own end.
 function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = project.snapshotFile;
-  const projectStale = staleSnapshotEntries(snapshotMemberTextValue, snapshotName, projectRoot(project));
+  const projectStale = staleSnapshotEntries(snapshotMemberTextValue, snapshotName, mirrorRoot(project));
   const memberText = projectStale.length === 0
     ? snapshotMemberTextValue
     : pruneSnapshot(snapshotMemberTextValue, projectStale, snapshotName);
@@ -1974,21 +1975,33 @@ function assertMirrorGraph(declaration, graph) {
 
 /// The directories the mirror names are the ones its root states as members and the ones its patch table
 /// points a path at: cargo must find a package under both, since a member is compiled and a patch target
-/// answers a crate name. Each of them holds its card where the tree stated it, written back as the tree
-/// wrote it; reading those two statements rather than any second list keeps out every card they do not name.
+/// answers a crate name. The root's entries are stated from the repository root and the mirror carries a
+/// tree at a root of its own, so an entry is read as the directory it names inside the tree it stands in;
+/// reading those two statements rather than any second list keeps out every card they do not name.
 function snapshotCards() {
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
-  const listed = readStringArray(hostText, 'members', HOST_MANIFEST);
-  const directed = new Set(listed.map((entry) => resolve(HOST_ROOT, ...entry.split('/'))));
+  const directed = new Set();
+  const within = (named) => {
+    for (const project of absorbedProjects()) {
+      if (named !== project.root && !named.startsWith(`${project.root}/`)) continue;
+      return join(mirrorRoot(project), ...named.slice(project.root.length).split('/').filter((part) => part !== ''));
+    }
+    return null;
+  };
+  for (const entry of readStringArray(hostText, 'members', HOST_MANIFEST)) {
+    const at = within(entry);
+    if (at !== null) directed.add(at);
+  }
   for (const row of patchTableRows(hostText)) {
     if (patchKey(row) === null) continue;
     const patched = row.match(/(?:^|[\s{])path\s*=\s*"([^"]*)"/);
     if (patched === null) continue;
-    directed.add(resolve(HOST_ROOT, patched[1].replace(/\\/g, '/')));
+    const at = within(patched[1].replace(/\\/g, '/'));
+    if (at !== null) directed.add(at);
   }
   const held = new Map();
   for (const project of absorbedProjects()) {
-    const root = projectRoot(project);
+    const root = mirrorRoot(project);
     for (const { where, text } of memberTexts(project)) {
       if (where.split('/').pop() !== TREE_MANIFEST) continue;
       const at = join(root, ...where.split('/'));
@@ -2093,10 +2106,19 @@ function landedCardText(text) {
   return raw.map((line, at) => written[at] + line.slice(content[at].length)).join('\n');
 }
 
-/// The members array is read before this write, so the cards stand under the directories that array names
-/// and a card written here cannot hold a member the mirror does not list: the two readings are one.
+/// The members array is read before any tree stands at its mirror root, so every card this pass names is
+/// written where that array points and no card carries a member the root does not list: the two readings
+/// are one. A root that lists a directory it carries no card for names a member nothing answers for, and
+/// that is refused here rather than written past.
 function writeSnapshotCards({ check }) {
   const cards = snapshotCards();
+  const absent = [...cards.values()].filter(({ at }) => !existsSync(at)).map(({ at }) => at);
+  if (absent.length !== 0 && !check) {
+    throw new Error(
+      `[sync-absorbed-members] ${absent.length} card(s) the host manifest lists stand where no tree is mirrored yet ` +
+        `(${absent.join(', ')}): a card is written into a copied tree, so the trees are mirrored before this pass runs`,
+    );
+  }
   const differing = [];
   let written = 0;
   for (const { at, entry, text } of cards.values()) {

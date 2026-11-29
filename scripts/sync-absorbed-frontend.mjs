@@ -9,6 +9,7 @@ import {
   frontendDestinations,
   frontendMembership,
   frontendRoots,
+  mirrorRoot,
   projectRoot,
   snapshotSections,
   stripRules,
@@ -49,7 +50,7 @@ function snapshotManifests(project) {
     const manifest = readManifest(section.text, `${project.id}/${where}`);
     const name = manifest?.name;
     if (typeof name === 'string' && name !== '' && !byName.has(name)) {
-      byName.set(name, { directory, manifest, where });
+      byName.set(name, { directory, manifest, where, text: section.text });
     }
   }
   return byName;
@@ -87,6 +88,27 @@ function miniappRoot() {
 function relativeToRepo(path) {
   const cut = path.slice(REPO_ROOT.length + 1).split('\\').join('/');
   return cut === '' ? '.' : cut;
+}
+
+/// The workspace root names its frontend members by the directories they stand in, and the strip removes the
+/// tree's own card at each of them: what the bench reads is the root's list, so the cards are written back
+/// beside the sources they name, in the mirrored tree the build reads. The take settled each one into the
+/// snapshot, which is where the text comes from.
+function closureCards(projects, unique) {
+  const cards = new Map();
+  for (const project of projects) {
+    const treeRoot = relativeToRepo(projectRoot(project));
+    const byDirectory = new Map([...snapshotManifests(project).values()].map((entry) => [entry.directory, entry]));
+    for (const at of unique) {
+      if (!at.startsWith(`${treeRoot}/`)) continue;
+      const entry = byDirectory.get(at.slice(treeRoot.length + 1));
+      if (entry === undefined) continue;
+      const card = join(mirrorRoot(project), ...entry.directory.split('/'), TREE_PACKAGE_MANIFEST);
+      if (existsSync(card) && readFileSync(card, 'utf8') === entry.text) continue;
+      cards.set(card, entry.text);
+    }
+  }
+  return cards;
 }
 
 function closureForProject(project, landing) {
@@ -217,6 +239,15 @@ export function syncAbsorbedFrontend({ check = false, quiet = false } = {}) {
         .join('; ')}`,
     );
   }
+  const cards = closureCards(projects, unique);
+  const missing = [...cards].filter(([at]) => !existsSync(at));
+  if (check && (missing.length > 0 || render(read, unique) !== read)) {
+    throw new Error(
+      `[sync-absorbed-frontend] OUT OF DATE: host pnpm workspace does not match the absorbed manifests (${unique.length} package(s)` +
+        ` from ${carried} absorbed tree(s)). Run \`node scripts/sync-absorbed-frontend.mjs\` to rewrite it.`,
+    );
+  }
+  for (const [at, text] of cards) writeFileSync(at, text, 'utf8');
   const nextText = render(read, unique);
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
   if (nextText === read) {

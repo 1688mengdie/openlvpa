@@ -68,6 +68,13 @@ export function projectRoot(project) {
   return join(REPO_ROOT, ...project.root.split('/'));
 }
 
+/// Where a tree stands once it is stripped and its cards are written back: the one place a tree's
+/// static source is compiled from, and the one place a card the merge writes lands. No absorbed
+/// tree holds a card, so the directory the take lands and this one are never the same reading.
+export function mirrorRoot(project) {
+  return join(targetDir(), 'mirror', project.id);
+}
+
 /// Where the take lands a tree, and the only copy the strip and the deshell step act on: the
 /// tree is cloned whole here and nothing is removed from it before the copy of what speaks for
 /// itself has been written elsewhere.

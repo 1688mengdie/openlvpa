@@ -12,8 +12,10 @@ import {
   carriedNames,
   deshellFace,
   lockFiles,
+  mirrorRoot,
   packageDirectory,
   projectRoot,
+  settleEntries,
   settleRoot,
   settleTaken,
   settleTreesRoot,
@@ -130,6 +132,26 @@ function resourceRoot(project, tree) {
   return join(targetDir(), BENCH, declared.id);
 }
 
+/// A tree reaches the mirror as the static source the strip and the deshell step left: the entries that face
+/// names leave the tree whole and the block it cuts stays in the file it cut, so the mirror keeps the entries
+/// a build root, a lock or a card stood at, and every count the strip's own walking compares is taken on one
+/// copy. The same table the take reads decides what a tree carries and what the mirror carries, so the two
+/// readings are one list.
+function mirrorTrees(projects, rootOf) {
+  for (const project of projects) {
+    const from = rootOf(project);
+    const to = mirrorRoot(project);
+    rmSync(to, { recursive: true, force: true });
+    if (!existsSync(from)) continue;
+    mkdirSync(dirname(to), { recursive: true });
+    copyTree(from, to);
+    for (const where of settleEntries(project, from)) {
+      rmSync(join(to, ...where.split('/')), { recursive: true, force: true });
+    }
+    console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
+  }
+}
+
 function strip(projects) {
   for (const project of projects) {
     const root = projectRoot(project);
@@ -144,11 +166,12 @@ function strip(projects) {
   if (!Array.isArray(declaration?.projects) || declaration.projects.length === 0) {
     fail(`${DECLARATION_PATH} declares no projects`);
   }
-  /// The strip takes every card out of the taken copy, and the tree's own members stand in the mirror
-  /// as cards the step before this one writes there: a strip that left the mirror without them would
-  /// leave the one workspace naming members nothing answers for. So the cards are written once more
-  /// where the mirror reads them, off the same snapshots and under the same directories.
+  /// The strip takes every card out of the tree, and the one workspace names a tree's members and its
+  /// frontend packages as cards: those cards stand in the mirror alone, and the mirror is already written, so
+  /// the two readings of them are taken there. The mirror copies the tree it stands for and no card of its
+  /// own, so a card landed here reaches no tree.
   syncAbsorbedMembers({ check: false, quiet: true });
+  syncAbsorbedFrontend({ check: false, quiet: true });
 }
 
 /// The one rule face the strip applies, whatever directory it is pointed at: the taken copy and
@@ -564,10 +587,15 @@ const STEPS = new Map([
   ['merge', (projects) => merge(projects)],
   ['strip', (projects) => strip(projects)],
   ['deshell', (projects) => deshell(projects, projectRoot)],
+  ['mirror', (projects) => mirrorTrees(projects, projectRoot)],
   ['patches', (projects) => patches(projects)],
 ]);
 
-const ORDER = ['take', 'absorb', 'merge', 'strip', 'deshell', 'patches'];
+/// The cards stand in the mirror and nowhere else, so the step that writes them reads a tree that is already
+/// stripped and mirrored whole: `mirror` copies the two trees as `strip` and `deshell` left them, and only then
+/// does `merge` write the members and the frontend cards into the copies. A `[patch.crates-io]` edge the merge
+/// lands names the mirrored tree as well, so `patches` is read after the two cards stand and not before them.
+const ORDER = ['take', 'absorb', 'strip', 'deshell', 'mirror', 'merge', 'patches'];
 
 function runSteps(names) {
   const projects = absorbedProjects();
