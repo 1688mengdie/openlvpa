@@ -1121,7 +1121,13 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         'declares it',
     );
   }
-  return { entries: [...reached, ...directDependencyEntries(snapshotName)], hostOwn };
+  return {
+    entries: [
+      ...reached.map((entry) => ({ ...entry, origin: 'workspace' })),
+      ...directDependencyEntries(snapshotName).map((entry) => ({ ...entry, origin: 'card' })),
+    ],
+    hostOwn,
+  };
 }
 
 /// The tables an edge belongs to the whole workspace through. A `[target.'cfg(...)'.dependencies]` table is
@@ -1562,9 +1568,36 @@ function stricterRest(held, incoming) {
 
 function buildDependencyLines(collected) {
   const merged = new Map();
+  const landed = new Map();
   for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
       const incoming = { ...dependencyValue(entry), from: entry.from ?? snapshotName, lines: entry.lines };
+      if (entry.origin === 'card') {
+        const series = landedSeries(entry.key);
+        if (series === null) {
+          console.log(
+            `[sync-absorbed-members] ${entry.from} stands on its own member card and the mirror writes no shared entry for it: ` +
+              'a card edge is that one card\'s word, and two cards that state two series of one crate keep both where their ' +
+              'own cards write them',
+          );
+          continue;
+        }
+        const at = landed.get(entry.key);
+        if (at === undefined) {
+          landed.set(entry.key, {
+            kind: 'table',
+            version: series,
+            rest: incoming.rest,
+            lines: entry.lines,
+            rewritten: true,
+            trees: [snapshotName],
+          });
+          continue;
+        }
+        at.trees = [...new Set([...at.trees, snapshotName])];
+        at.rest = stricterRest(at.rest, incoming.rest);
+        continue;
+      }
       const held = merged.get(entry.key);
       if (held === undefined) {
         merged.set(entry.key, { ...incoming, trees: [snapshotName] });
@@ -1604,7 +1637,7 @@ function buildDependencyLines(collected) {
       });
     }
   }
-  if (merged.size === 0) return null;
+  if (merged.size === 0 && landed.size === 0) return null;
   return merged;
 }
 
