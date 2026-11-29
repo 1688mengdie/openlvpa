@@ -25,6 +25,7 @@ const HOST_ROOT = resolve(__dirname, '..');
 const HOST_MANIFEST = join(HOST_ROOT, 'Cargo.toml');
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
 const CONVERGENCE = join(__dirname, 'single-instance.toml');
+const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 const LANDING_IDENTITY = join(__dirname, 'landing-identity.toml');
 
 const SENTINEL_PREFIX = '# [upstream-sync]';
@@ -1468,7 +1469,26 @@ function caretAllowsLow(range, other) {
   return range.patch <= other.patch;
 }
 
+/// The series the one edge table lands for a crate the graph resolves once: a native library states
+/// `links`, two series of it cannot both stand, and every card that reaches it is written at the one
+/// series the table names. That landing is the wrapper's work, done on the card before cargo reads the
+/// graph, so the entry this step writes states the same series the wrapper lands rather than a reading
+/// of the trees' own cards -- which is the reading that carries two series and stops.
+function landedSeries(key) {
+  if (!existsSync(LANDED_EDGES)) return null;
+  const table = JSON.parse(readFileSync(LANDED_EDGES, 'utf8'));
+  for (const [at, edges] of Object.entries(table)) {
+    if (at.startsWith('_')) continue;
+    for (const edge of edges) {
+      if (edge.package === key && typeof edge.version === 'string') return edge.version;
+    }
+  }
+  return null;
+}
+
 function mergeDependencyVersions(key, held, incoming) {
+  const landed = landedSeries(key);
+  if (landed !== null) return { version: landed, by: `the series ${LANDED_EDGES.split(/[\\/]/).pop()} lands` };
   const left = caretRange(held.version);
   const right = caretRange(incoming.version);
   if (left === null || right === null) {
@@ -1507,6 +1527,39 @@ function higherOf(one, other) {
   return compare >= 0 ? one.version : other.version;
 }
 
+/// The fields two cards state beside one series, taken as the stricter of the two: a card that turns
+/// the default features off says so about the crate itself, and a shared entry that drops that word
+/// turns a feature set on for a tree that turned it off, so the word stands once either card states
+/// it. Features are the union of what both cards ask for, because a feature one card asks for is one
+/// its own code compiles against. Every other field stands as the first card wrote it.
+function stricterRest(held, incoming) {
+  if (held === '' || incoming === '') return held === '' ? incoming : held;
+  if (held === incoming) return held;
+  const fieldsOf = (rest) => new Map(rest.split(',').map((field) => {
+    const [key, ...value] = field.split('=');
+    return [key.trim(), value.join('=').trim()];
+  }).filter(([key]) => key !== ''));
+  const [left, right] = [fieldsOf(held), fieldsOf(incoming)];
+  const featuresOf = (fields) => {
+    const stated = fields.get('features');
+    if (stated === undefined) return [];
+    return [...stated.replace(/^\[/, '').replace(/\]$/, '').split(',')].map((name) => name.trim().replace(/^"|"$/g, '')).filter((name) => name !== '');
+  };
+  const features = [...new Set([...featuresOf(left), ...featuresOf(right)])];
+  const rest = [];
+  if (left.get('default-features') === 'false' || right.get('default-features') === 'false') rest.push('default-features = false');
+  if (features.length !== 0) rest.push(`features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`);
+  for (const [key, value] of left) {
+    if (key === 'default-features' || key === 'features') continue;
+    rest.push(`${key} = ${value}`);
+  }
+  for (const [key, value] of right) {
+    if (left.has(key) || key === 'default-features' || key === 'features') continue;
+    rest.push(`${key} = ${value}`);
+  }
+  return rest.join(', ');
+}
+
 function buildDependencyLines(collected) {
   const merged = new Map();
   for (const { snapshotName, entries } of collected) {
@@ -1539,7 +1592,7 @@ function buildDependencyLines(collected) {
         continue;
       }
       const pick = mergeDependencyVersions(entry.key, held, incoming);
-      const rest = held.rest !== incoming.rest && incoming.rest !== '' ? incoming.rest : held.rest;
+      const rest = stricterRest(held.rest, incoming.rest);
       merged.set(entry.key, {
         kind: held.kind,
         version: pick.version,

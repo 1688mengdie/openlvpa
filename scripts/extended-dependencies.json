@@ -1,10 +1,10 @@
 {
-  "_comment": "The edges this repository lands in an absorbed tree's own card at the series the graph resolves. `crate` names the package whose card states the edge, `package` is the key that card writes, `version` is the series landed there, `features` are laid over the ones the card already wrote, and `scope` names the table the key stands in. A row stands here for a crate the graph must resolve once: a native library states `links`, so two series of it cannot both stand, and every driver above such a library moves with it because its own requirement pins the series it was written against. A card that reaches a crate through `workspace = true` is landed the same way: the landed line states the series rather than the parent card's, and the key on it is the one the card wrote. The edge is written by the wrapper before cargo reads the graph and put back after, so not one byte of it stands in the tree between passes.",
+  "_comment": "The edges this repository lands in an absorbed tree's own card at the series the graph resolves. `crate` names the package whose card states the edge, `package` is the key that card writes, `version` is the series landed there, `features` are laid over the ones the card already wrote, and `scope` names the table the key stands in. A row stands here for a crate the graph must resolve once: a native library states `links`, so two series of it cannot both stand, and every driver above such a library moves with it because its own requirement pins the series it was written against. A card that reaches a crate through `workspace = true` is landed the same way: the landed line states the series rather than the parent card's, and the key on it is the one the card wrote. The edge is written by the wrapper before cargo reads the graph and put back after, so not one byte of it stands in the tree between passes. rusqlite stops at the 0.32 series because the three mechanisms relay-service sandboxes untrusted SQL with -- set_limit, progress_handler and authorizer -- are written against a shared connection and a Transaction that borrows it immutably, and the 0.41 series asks for a mutable borrow at all three. That is not a seam: rewriting it would rewrite the sandbox. sqlx stops at 0.8 because 0.9 takes SqlSafeStr, which only a literal or an AssertSqlSafe reaches, and five non-literal call sites stand in the tree.",
   "relay-service": [
     {
       "crate": "openbitfun-relay-service",
       "package": "libsqlite3-sys",
-      "version": "0.39",
+      "version": "0.30",
       "features": [
         "bundled",
         "unlock_notify"
@@ -14,7 +14,7 @@
     {
       "crate": "openbitfun-relay-service",
       "package": "sqlx",
-      "version": "0.9",
+      "version": "0.8",
       "features": [
         "runtime-tokio",
         "sqlite",
@@ -25,11 +25,11 @@
     {
       "crate": "openbitfun-relay-service",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "bundled",
-        "cache",
-        "fallible_uint"
+        "hooks",
+        "limits"
       ],
       "scope": "dependencies.rusqlite"
     }
@@ -38,7 +38,7 @@
     {
       "crate": "openbitfun-core",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "bundled"
       ],
@@ -47,7 +47,7 @@
     {
       "crate": "openbitfun-services-core",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "bundled"
       ],
@@ -56,7 +56,7 @@
     {
       "crate": "openbitfun-codex-adapter",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "bundled"
       ],
@@ -65,7 +65,7 @@
     {
       "crate": "openbitfun-cursor-adapter",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "bundled"
       ],
@@ -74,7 +74,7 @@
     {
       "crate": "openbitfun-opencode-adapter",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "bundled"
       ],
@@ -83,7 +83,7 @@
     {
       "crate": "openbitfun-zcode-adapter",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "bundled"
       ],
@@ -92,7 +92,7 @@
     {
       "crate": "openbitfun-legacy-migration",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "backup",
         "bundled"
@@ -102,9 +102,18 @@
     {
       "crate": "openbitfun-legacy-migration-adapters",
       "package": "rusqlite",
-      "version": "0.41",
+      "version": "0.32",
       "features": [
         "backup",
+        "bundled"
+      ],
+      "scope": "dependencies.rusqlite"
+    },
+    {
+      "crate": "openalgo-desktop",
+      "package": "rusqlite",
+      "version": "0.32",
+      "features": [
         "bundled"
       ],
       "scope": "dependencies.rusqlite"
@@ -114,7 +123,7 @@
     {
       "crate": "openbitfun-miniapp-market-service",
       "package": "sqlx",
-      "version": "0.9",
+      "version": "0.8",
       "features": [
         "runtime-tokio",
         "sqlite"
