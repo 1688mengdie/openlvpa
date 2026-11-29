@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
-import { fail, payloadDeclaration, resolveLanding, syncOpenAlgoFrontend as land } from './miniapp-entry.mjs';
+import { fail, payloadDeclaration, resolutionEnvironment, resolveLanding, syncOpenAlgoFrontend as land } from './miniapp-entry.mjs';
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const report = land();
@@ -12,4 +12,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
 }
 
-export { fail, payloadDeclaration, resolveLanding, land as syncOpenAlgoFrontend };
+export { fail, payloadDeclaration, resolutionEnvironment, resolveLanding, land as syncOpenAlgoFrontend };

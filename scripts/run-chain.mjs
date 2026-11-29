@@ -35,6 +35,7 @@ import {
   PNPM_STORE_DIR,
   STORE_VIRTUAL_DIR,
 } from './step-guarantees.mjs';
+import { resolutionEnvironment } from './miniapp-entry.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -162,6 +163,10 @@ function seam() {
 /// command the tree states cannot part. The layer is read beside the bench and never written inside the
 /// tree. An entry whose own card states no command is the one this repository states for it, and the
 /// preludes an entry needs before its build runs are the ones beside it, in the order listed.
+/// An entry stands here only where the mirror carries a card at its directory and the resolution that
+/// card is read through carries the command its build runs: `src/apps/extension-host` is declared
+/// `own-resolver`, its card leaves the tree, and it is built by a resolver of its own rather than by the
+/// one closure this repository states, so its build is no command this chain can state.
 const RELEASE_ARTIFACTS = [
   {
     name: 'mobile-web',
@@ -169,12 +174,6 @@ const RELEASE_ARTIFACTS = [
     producer: 'build',
     produces: 'dist',
     preludes: ['../design-system:build:packages'],
-  },
-  {
-    name: 'extension-host',
-    directory: 'src/apps/extension-host',
-    producer: 'build',
-    produces: 'dist/extension-host.js',
   },
   {
     name: 'ppt-live',
@@ -507,19 +506,10 @@ function install() {
       }
     }
   }
-  const store = join(targetDir(), PNPM_STORE_DIR);
-  mkdirSync(store, { recursive: true });
-  const modules = join(targetDir(), MODULES_DIR);
-  const home = join(targetDir(), PNPM_HOME_DIR);
-  mkdirSync(modules, { recursive: true });
-  mkdirSync(home, { recursive: true });
-  const environment = {
-    ...process.env,
-    npm_config_store_dir: store,
-    npm_config_virtual_store_dir: modules,
-    npm_config_global_dir: home,
-    PNPM_HOME: home,
-  };
+  mkdirSync(join(targetDir(), PNPM_STORE_DIR), { recursive: true });
+  mkdirSync(join(targetDir(), MODULES_DIR), { recursive: true });
+  mkdirSync(join(targetDir(), PNPM_HOME_DIR), { recursive: true });
+  const environment = resolutionEnvironment();
   const shellBench = layWebUiBench();
   run(pnpmCommand(), ['install', '--frozen-lockfile'], 'install', environment);
   const benches = new Map(

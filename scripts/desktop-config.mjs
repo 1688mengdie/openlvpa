@@ -445,20 +445,33 @@ function hostCard(tree) {
 
 /// The bench the shell's frontend is built on: the tree's frontend mirrored whole under the work root, the
 /// neighbours its cards reach laid beside the work root, and its own workspace card and lock written beside
-/// them, so a build run on the bench writes outside every absorbed tree. The `dist` is the directory the card's
-/// own build states, which is two levels above the bench root. Nothing is laid here: this is where the bench
-/// stands, and the step that lays it is the one that clears it first.
+/// them, so a build run on the bench writes outside every absorbed tree. `build.bench` is a host and the place
+/// the frontend's card stands inside it: the first segment is the host under the work root, the whole of it is
+/// the `bench`, and the rest is the place that frontend stands at in the mirror. The `dist` is the directory
+/// the card's own build states, which is `dist` directly under the host: its `outDir` is written from the
+/// place the card stands, and that place is two levels below the host. Nothing is laid here: this is where
+/// the bench stands, and the step that lays it is the one that clears it first.
 export function webUiBench() {
   const tree = mirrorRoot(absorbedProjects()[0]);
   const { card, bench: named } = shellFace();
   if (typeof named !== 'string' || named === '') {
     throw new Error('[desktop-config] the shell face names no bench, so nothing says where its frontend is built');
   }
-  const bench = join(BENCH_ROOT, ...named.split('/'));
-  const host = resolve(bench, '..', '..');
-  const dist = resolve(bench, '..', '..', 'dist');
-  const segments = named.split('/');
-  const from = join(tree, ...segments.slice(1, -1));
+  const [first, ...rest] = named.split('/');
+  if (first === '' || rest.length === 0) {
+    throw new Error(
+      `[desktop-config] the shell face names its bench as ${JSON.stringify(named)}, and a bench is a host and the place a card stands inside it`,
+    );
+  }
+  const host = join(BENCH_ROOT, first);
+  if (rest.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    throw new Error(
+      `[desktop-config] the shell face names its bench as ${JSON.stringify(named)}, and the place its frontend stands at is no segment a path is written from`,
+    );
+  }
+  const bench = join(host, ...rest);
+  const dist = join(host, 'dist');
+  const from = join(tree, ...rest);
   if (!existsSync(from)) {
     throw new Error(`[desktop-config] ${from} stands nowhere, so the shell face has no frontend to build`);
   }

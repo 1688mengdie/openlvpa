@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, snapshotSections, strippedAbsence } from './absorbed-sources.mjs';
-import { targetPath } from './target-dir.mjs';
+import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR } from './step-guarantees.mjs';
+import { targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const PATCH_DIR = join(REPO_ROOT, 'patches');
@@ -17,7 +18,31 @@ const BUILT_APP_DIR = 'app';
 
 const FRONTEND_WORKSPACE = 'lvpa-frontend';
 
+/// The workspace card a frontend of its own states at its own root: with it the directory a frontend is
+/// built in is a workspace root of its own, and pnpm's own upward walk finds there the root that install
+/// reads, writes its lock and lays its `node_modules` at. Without it that walk reaches the repository root,
+/// and a frontend that is no member of the one closure would be resolved as one.
+const OWN_WORKSPACE = 'pnpm-workspace.yaml';
+
+const OWN_WORKSPACE_BODY = 'packages: []';
+
 const WORKSPACE_ESCAPES = ['--ignore-workspace', '--lockfile=false', '--no-lockfile'];
+
+/// The one resolution a frontend of its own is resolved through, in the arguments every bench of this
+/// repository is resolved with and the four directories the dependency store, the virtual store and the
+/// home stand in: a frontend resolved through a second set of those is a second closure beside the one
+/// the repository states.
+const RESOLUTION = ['--config.node-linker=hoisted'];
+
+export function resolutionEnvironment() {
+  return {
+    ...process.env,
+    npm_config_store_dir: join(targetDir(), PNPM_STORE_DIR),
+    npm_config_virtual_store_dir: join(targetDir(), MODULES_DIR),
+    npm_config_global_dir: join(targetDir(), PNPM_HOME_DIR),
+    PNPM_HOME: join(targetDir(), PNPM_HOME_DIR),
+  };
+}
 
 export function fail(message) {
   process.stderr.write(`[sync-openalgo-frontend] ${message}\n`);
@@ -37,7 +62,7 @@ function pnpmIn(dir, args, why) {
     cwd: dir,
     stdio: 'inherit',
     shell: pnpm().endsWith('.cmd'),
-    env: { ...process.env, NODE_ENV: 'production' },
+    env: { ...resolutionEnvironment(), NODE_ENV: 'production' },
   });
   if (ran.status !== 0) {
     fail(`${why} exited ${ran.status} under ${dir}`);
@@ -341,12 +366,12 @@ export function buildFrontend(project, payload) {
     );
   }
   const manifest = join(root, 'package.json');
-  /// The card is read where the merge lands it, because a tree holds no card and the mirror answers for this
-  /// place: what declares how a frontend is built is the reading the merge made of it.
-  const taken = snapshotSections(project).get(`${payload.root === '.' ? '' : `${payload.root}/`}package.json`)?.text;
-  if (taken === undefined) {
-    fail(`${project.id}: the mirror carries no ${manifest}, so nothing declares how its frontend is built`);
+  /// The card is read where it stands in the mirror, because a tree holds no card and the mirror answers
+  /// for this place: what this frontend is resolved and built by is the card the merge landed there.
+  if (!existsSync(manifest)) {
+    fail(`${project.id}: ${manifest} stands nowhere, so nothing declares how its frontend is built`);
   }
+  const taken = readFileSync(manifest, 'utf8');
   let declared;
   try {
     declared = JSON.parse(taken);
@@ -364,11 +389,6 @@ export function buildFrontend(project, payload) {
     fail(`${project.id}: the mirror carries no ${join(root, 'src')}, so there is no frontend source to build`);
   }
   const workspace = targetPath(FRONTEND_WORKSPACE, project.id);
-  const sourceKey = createHash('sha256')
-    .update(taken)
-    .update(script)
-    .update(sourceDigest(join(root, 'src')))
-    .digest('hex');
   const keyPath = join(workspace, '.lvpa-frontend-source.json');
   const recorded = () => {
     if (!existsSync(keyPath)) return null;
@@ -384,16 +404,26 @@ export function buildFrontend(project, payload) {
     return held;
   };
   const settled = recorded();
-  if (settled === sourceKey && existsSync(join(workspace, 'dist', 'index.html'))) {
+  const sourceKey = existsSync(join(workspace, 'src'))
+    ? createHash('sha256')
+      .update(taken)
+      .update(script)
+      .update(sourceDigest(join(workspace, 'src')))
+      .digest('hex')
+    : null;
+  if (settled === sourceKey && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(workspace, 'dist', 'index.html'))) {
     process.stdout.write(
       `[sync-openalgo-frontend] ${project.id}: ${workspace} holds ${FRONTEND_INPUTS.join(', ')} built from the sources now on disk, ` +
-        'so this step neither copies nor rebuilds\n',
+        'so this step neither copies nor resolves nor rebuilds\n',
     );
     return join(workspace, 'dist');
   }
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(project, root, workspace, buildConfigFiles(project));
+  writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n`);
+  pnpmIn(workspace, ['install', '--lockfile-only', ...RESOLUTION], `${project.id}'s resolution`);
+  pnpmIn(workspace, ['install', '--frozen-lockfile', ...RESOLUTION], `${project.id}'s install`);
   pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);
   const out = join(workspace, 'dist');
   if (!existsSync(join(out, 'index.html'))) {
