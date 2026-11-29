@@ -607,6 +607,8 @@ export const SHELL_KEY = '_shell';
 
 const SHELL_INTERNAL = 'bench';
 
+const SHELL_OWN_KEYS = ['_comment', 'crate', 'frame'];
+
 /// The shell face, read where the declaration names it: the path is this repository's own, so it is
 /// resolved against the repository root and nowhere else. `card` is the window and `bench` is the one
 /// place its frontend is built in.
@@ -631,12 +633,13 @@ export function shellFace() {
   }
   const card = { ...held, build: { ...held.build } };
   delete card.build[SHELL_INTERNAL];
-  return { where, bench: held.build?.[SHELL_INTERNAL] ?? null, card };
+  for (const key of SHELL_OWN_KEYS) delete card[key];
+  return { where, bench: held.build?.[SHELL_INTERNAL] ?? null, crate: held.crate, frame: held.frame, card };
 }
 
 /// The card one tree's window is laid over, as the shell face names it: each tree states its own.
 export function shellFrame(project) {
-  const frame = shellFace().card.frame?.[project.id];
+  const frame = shellFace().frame?.[project.id];
   if (typeof frame !== 'string' || frame === '') {
     throw new Error(`[absorbed-sources] the shell face names no window card for ${project.id}, so that tree's window is drawn from nothing`);
   }

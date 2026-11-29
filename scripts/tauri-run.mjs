@@ -1,8 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { REPO_ROOT, knownTreeArtifacts, rootConfigPath, tauriCli, treeArtifacts } from './desktop-config.mjs';
-import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { readFileSync, rmSync } from 'node:fs';
+import { APP_ROOT, REPO_ROOT, knownTreeArtifacts, rootConfigPath, shellCrateDirectory, tauriCli, treeArtifacts } from './desktop-config.mjs';
+import { wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
 export const ARTIFACTS_BEFORE = knownTreeArtifacts();
@@ -11,20 +10,33 @@ export function treeDidNotGrow() {
   return treeArtifacts(ARTIFACTS_BEFORE);
 }
 
-/// The one place this chain says where tauri's application stands: it is the directory the card it
-/// is handed stands in, so a run that hands tauri one path and starts it at another cannot exist.
+/// The one place this chain says where tauri's application stands: it is the directory the shell crate stands
+/// in, because tauri requires the card it starts from, that crate's card, `build.rs` and `src/` to stand in one
+/// directory, and the card this chain hands it is merged over the one standing there. The card beside it is a
+/// patch and no application root, so a run that starts tauri at the card stands nowhere.
 export function appRoot() {
-  return dirname(rootConfigPath());
+  return shellCrateDirectory();
 }
 
 export function tauriEnvironment() {
   return {
     ...wrapperEnvironment(),
+    RUSTC_WRAPPER: wrapperBinary(),
+    RUSTC_WORKSPACE_WRAPPER: wrapperBinary(),
     CARGO_TARGET_DIR: targetDir(),
     TAURI_APP_PATH: appRoot(),
     TAURI_FRONTEND_PATH: REPO_ROOT,
   };
 }
+
+/// The card this chain hands tauri, carried in the environment as the whole of the file it wrote: `tauri build`
+/// answers `--config` by merging that file over the card standing beside the shell crate, and `tauri-build` reads
+/// the merge out of this variable alone. The shell crate's own `build.rs` names no card of its own, so without
+/// this the pass hands the shell the tree's card and every path this chain restates stands unread.
+export function shellEnvironment(configPath) {
+  return { ...tauriEnvironment(), TAURI_CONFIG: readFileSync(configPath, 'utf8') };
+}
+
 /// The compiler's own words, read as it wrote them: a run that fails is reported by the run that failed,
 /// so what is handed back here is the whole of what it said and nothing this chain selected out of it.
 export function firstCompilerError(lines) {
@@ -43,21 +55,21 @@ export function probeCompiler(packageName, carrier, { cwd = REPO_ROOT } = {}) {
 }
 
 export function removeRootConfig() {
-  rmSync(appRoot(), { recursive: true, force: true });
+  rmSync(APP_ROOT, { recursive: true, force: true });
 }
 
 export function tauriArgv(command, configPath, carrier) {
   return command === 'dev'
     ? [tauriCli(), 'dev', '--config', configPath, ...carrier, '--', '--jobs', '4']
-    : [tauriCli(), 'build', '--config', configPath, ...carrier];
+    : [tauriCli(), 'build', '--config', configPath];
 }
 
 export function runTauri(command, configPath, carrier) {
   const collected = [];
   const child = spawn(process.execPath, tauriArgv(command, configPath, carrier), {
-    cwd: REPO_ROOT,
+    cwd: appRoot(),
     stdio: ['inherit', 'pipe', 'pipe'],
-    env: tauriEnvironment(),
+    env: shellEnvironment(configPath),
   });
   const keep = (chunk) => {
     const text = chunk.toString('utf8');

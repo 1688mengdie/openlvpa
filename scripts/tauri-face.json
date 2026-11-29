@@ -23,14 +23,6 @@
       "obf/OpenBitFun-Installer/src-tauri/icons/openbitfun-app-icon.ico",
       "obf/OpenBitFun-Installer/src-tauri/icons/openbitfun-app-icon.png"
     ],
-    "resources": {
-      "obf/src/mobile-web/dist": "mobile-web/dist",
-      "obf/src/apps/extension-host/dist/extension-host.js": "resources/ext-host/extension-host.js",
-      "obf/src/apps/desktop/resources/worker_host.js": "resources/worker_host.js",
-      "obf/THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
-      "obf/src/crates/services/services-integrations/assets/models-dev.LICENSE.txt": "third-party/models.dev/LICENSE.txt",
-      "obf/src/crates/services/services-integrations/assets/models-dev.provenance.json": "third-party/models.dev/provenance.json"
-    },
     "macOS": {
       "entitlements": "obf/src/apps/desktop/Entitlements.plist",
       "dmg": {

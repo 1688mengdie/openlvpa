@@ -247,6 +247,22 @@ function patchKey(line) {
   return match === null ? null : match[1];
 }
 
+/// A `[patch.crates-io]` table's own header stands in the same file and reads as no key, and every
+/// line up to it ends the table before it: the table a tree states second is as much its word about a
+/// card as the first, so both reach the mirror.
+function patchTableRows(absorbedText) {
+  const rows = [];
+  let under = false;
+  for (const line of splitLines(absorbedText).map(contentOf)) {
+    if (line.trim().startsWith('[') && sentinelStem(line) === null) {
+      under = line.trim() === '[patch.crates-io]';
+      continue;
+    }
+    if (under) rows.push(line);
+  }
+  return rows;
+}
+
 function closesSegment(line) {
   return line.endsWith(' end') && sentinelStem(line)?.kind === 'end';
 }
@@ -284,18 +300,23 @@ function patchGroupsOf(lines, snapshotName) {
     held.push(line);
   }
   if (entries.length === 0) return entries;
-  const carried = held.filter((line) => line.startsWith(SENTINEL_PREFIX) && !closesSegment(line));
-  if (carried.length !== 0) {
-    throw new Error(
-      `host manifest: ${JSON.stringify(contentOf(carried[carried.length - 1]))} stands below the last \`[patch.crates-io]\` entry, and ` +
-        'that row opens the segment the tree after it writes: an entry written below it would answer for that tree',
-    );
-  }
   const groups = [];
   for (const entry of entries) {
     if (entry.closed) continue;
     const own = carriedByRow(entry.lines);
     groups.push({ key: entry.key, lines: own.length === 0 ? entry.lines : own });
+  }
+  const seen = new Set();
+  const twice = [];
+  for (const group of groups) {
+    if (seen.has(group.key)) twice.push(group.key);
+    seen.add(group.key);
+  }
+  if (twice.length !== 0) {
+    throw new Error(
+      `host manifest: ${snapshotName} states \`${twice[0]}\` twice under \`[patch.crates-io]\`, and one key stands once in the ` +
+        'mirror: two statements of one key are two instances of one crate, and nothing here lifts a card to one',
+    );
   }
   return groups;
 }
@@ -312,8 +333,11 @@ function assertConvergenceCarried(declaration, expected) {
     const snapshotName = project.snapshotFile;
     const text = snapshotMemberText(project);
     if (!/^[ \t]*\[patch\.crates-io\]/m.test(text)) continue;
-    for (const entry of tableEntries(text, 'patch.crates-io')) {
-      if (declaration.pathHeld.has(entry.key)) carried.push(`${snapshotName}: ${entry.key}`);
+    for (const line of patchTableRows(text)) {
+      const key = patchKey(line);
+      if (key === null || !declaration.pathHeld.has(key)) continue;
+      if (!/[\s{"']path\s*=/.test(line)) continue;
+      carried.push(`${snapshotName}: ${key}`);
     }
   }
   if (carried.length !== declaration.pathHeld.size) {
@@ -374,8 +398,6 @@ const REGIONS = [
   { key: 'absorbed profiles', file: 'manifest', holder: 'all', table: null, array: null, padding: 0 },
   { key: 'absorbed byte fidelity', file: 'attributes', holder: 'tree', table: null, array: null, padding: 0 },
 ];
-
-const MIRROR_MEMBERS = new Set(['absorbed members', 'seam members']);
 
 const MARKER_OPEN = ' (generated; do not edit by hand)';
 
@@ -544,6 +566,14 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
       }
       const from = held[0].span.from;
       const to = held[held.length - 1].span.to;
+      const header = region.table === null ? -1 : file.lines.findIndex((line) => contentOf(line).trim() === `[${region.table}]`);
+      const inner = header !== -1 && header > from && header < to
+        ? closingBracket(file.lines.map(contentOf), header, to + 1)
+        : -1;
+      const end = inner === -1 || !region.endsAtTable ? to : inner;
+      const claimedRows = region.endsAtTable && end !== to
+        ? [...Array(end - from + 1).keys()].map((offset) => from + offset)
+        : [];
       const swallowed = all.filter(
         (entry) =>
           entry.region.file === name &&
@@ -555,9 +585,10 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
         region,
         blocks,
         at: from,
-        span: { from, to },
+        span: { from: end, to },
         live,
         swallowed,
+        claimedRows,
         slots: held.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder })),
       });
     }
@@ -572,14 +603,16 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   const claim = new Map();
   for (const plan of plans) {
     if (plan.live === 0) continue;
-    const held = claim.get(`${plan.file}\u0000${plan.at}`);
-    if (held !== undefined && plan.span === null) {
-      throw new Error(
-        `host manifest: ${held.region.key} and ${plan.region.key} both write the line after ` +
-          `${JSON.stringify(contentOf(files.get(plan.file).lines[plan.at]))} in the ${plan.file} file, and one line answers one region`,
-      );
+    for (const at of plan.claimedRows.length === 0 ? [plan.at] : plan.claimedRows) {
+      const held = claim.get(`${plan.file}\u0000${at}`);
+      if (held !== undefined && (plan.span === null || held.region.key !== plan.region.key)) {
+        throw new Error(
+          `host manifest: ${held.region.key} and ${plan.region.key} both write line ${at} in the ${plan.file} file, ` +
+            'and one line answers one region',
+        );
+      }
+      claim.set(`${plan.file}\u0000${at}`, plan);
     }
-    claim.set(`${plan.file}\u0000${plan.at}`, plan);
   }
   const edits = [];
   for (const plan of plans) {
@@ -592,7 +625,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     }
     for (const slot of plan.slots) {
       const rows = plan.blocks.filter((block) => block.holder === slot.holder).flatMap((block) => block.rows);
-      edits.push({ file: plan.file, from: slot.from, to: slot.to, rows });
+      edits.push({ file: plan.file, from: slot.from, to: slot.from === plan.span.from ? plan.span.to : slot.to, rows });
     }
   }
   for (const edit of edits.sort((left, right) => right.from - left.from)) {
@@ -820,12 +853,11 @@ function buildPatchLines(absorbedText, sourceName, project) {
         "of the mirror is that table's crate: an edge written here would answer for a card the workspace does not carry",
     );
   }
-  const rows = tableLines(absorbedText, 'patch.crates-io');
+  const rows = patchTableRows(absorbedText);
   const base = crateBase(project);
   const rerooted = [];
   const open = [];
   let treeLocal = 0;
-  let unpinned = 0;
   for (const line of rows) {
     if (line.trim() === '') continue;
     if (line.trim().startsWith('#')) {
@@ -835,14 +867,12 @@ function buildPatchLines(absorbedText, sourceName, project) {
     const next = rewritePathValues(line, (quote, target, close, current) =>
       reRootPathValue(quote, target, close, current, base));
     if (next !== line) treeLocal += 1;
-    const released = unpinnedRest(next);
-    if (released !== next) unpinned += 1;
-    rerooted.push(...open.splice(0), released);
+    rerooted.push(...open.splice(0), next);
   }
-  if (treeLocal === 0 && unpinned === 0) {
+  if (treeLocal === 0) {
     throw new Error(
-      `${sourceName}: [patch.crates-io] carries no tree-local path entry to re-root and no git entry to release from a pin. ` +
-        'Without either rewrite this segment would be a copy',
+      `${sourceName}: [patch.crates-io] carries no tree-local path entry to re-root. ` +
+        'A patch edge whose path the mirror does not re-root reaches a directory the mirror does not carry',
     );
   }
   return rerooted;
@@ -1118,6 +1148,19 @@ function workspaceTrueDemands() {
     }
   }
   return demanded;
+}
+
+/// The ranges the host root states for itself, read at the one boundary a taken tree's resolved graph is read
+/// through: a card written by hand from the same table it is compared against answers nothing.
+export function hostDeclaredRanges() {
+  const ranges = new Map();
+  const text = readFileSync(HOST_MANIFEST, 'utf8');
+  for (const entry of tableEntries(text, 'workspace.dependencies')) {
+    const value = dependencyValue(entry);
+    if (value.version === null) continue;
+    ranges.set(entry.key, value.version);
+  }
+  return ranges;
 }
 
 function dependencyValue(entry) {
@@ -1523,6 +1566,11 @@ function assertNoEntryReachesShell(project, members) {
   }
 }
 
+/// The mirror carries a tree's members and byte rules here, and its `[patch.crates-io]` reaches it only
+/// when the mirror carries that tree's crate as a member: a patch table is the tree's own answer about
+/// its own card, and a crate whose card the mirror does not carry answers nothing here. That table is
+/// every line after its header until the next table header, so a segment holding it ends at that next
+/// header rather than at the table's own end.
 function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = project.snapshotFile;
   const projectStale = staleSnapshotEntries(snapshotMemberTextValue, snapshotName, projectRoot(project));
@@ -1530,9 +1578,10 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     ? snapshotMemberTextValue
     : pruneSnapshot(snapshotMemberTextValue, projectStale, snapshotName);
   const commands = mechanism(project) === 'cargo-workspace';
+  const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const depended = ownDependencyEntries(
     memberText,
-    hostOwnedKeys(readFileSync(HOST_MANIFEST, 'utf8')),
+    hostOwnedKeys(hostText),
     snapshotName,
   ).entries;
   const patched = () => {
@@ -1630,7 +1679,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   };
 }
 
-function lockSections(text) {
+export function lockSections(text) {
   const sections = [];
   const head = [];
   for (const line of splitLines(text)) {
@@ -1644,7 +1693,7 @@ function lockSections(text) {
   return { head, sections };
 }
 
-function lockFields(section) {
+export function lockFields(section) {
   const fields = {};
   for (const line of section.lines.slice(1)) {
     const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"\s*$/);
@@ -1681,7 +1730,6 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
 
   const stale = [];
   const expected = [];
-  const graph = resolveMirrorGraph();
   let upstreamCount = 0;
   for (const project of declared) {
     const sourceName = project.snapshotFile;
@@ -1725,6 +1773,27 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
     : [...dataNote(expected.map(({ project }) => project.snapshotFile)), ...renderDependencyRows(data)];
 
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
+  const declaredPatches = new Map();
+  for (const name of readdirSync(join(HOST_ROOT, 'patches')).filter((file) => file.endsWith('.patch.json'))) {
+    const face = JSON.parse(readFileSync(join(HOST_ROOT, 'patches', name), 'utf8'));
+    if (typeof face?.landed !== 'string' || !face.landed.includes(':')) {
+      throw new Error(`patches/${name} carries no \`landed\` head, so nothing says which tree it lands in`);
+    }
+    const tree = face.landed.slice(0, face.landed.indexOf(':'));
+    declaredPatches.set(tree, (declaredPatches.get(tree) ?? 0) + 1);
+  }
+  const answered = expected.flatMap(({ segments }) => segments.patches);
+  const unresolved = answered
+    .map((line) => contentOf(line).match(/^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"([^"]+)"/))
+    .filter((held) => held !== null)
+    .filter((held) => !existsSync(join(HOST_ROOT, ...held[2].split('/'))))
+    .map((held) => `${held[1]} at ${held[2]}`);
+  if (unresolved.length !== 0) {
+    throw new Error(
+      `host manifest: [patch.crates-io] states ${unresolved.join(', ')} as a path edge, and no directory holds it: ` +
+        'the mirror would carry that edge as answered and cargo reads it as answered wrongly',
+    );
+  }
 
   const once = {
     'seam members': seamMemberLines(),
@@ -1736,16 +1805,17 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
   const sections = REGIONS.flatMap((region) => (region.holder === 'tree'
     ? expected.map(({ project, segments }) => ({
       region,
-      holder: MIRROR_MEMBERS.has(region.key) ? project.root : project.id,
+      holder: project.root,
       body: {
         'absorbed members': segments.members,
         'absorbed patches': segments.patches,
         'absorbed byte fidelity': segments.attributes,
       }[region.key],
+      endsAtTable: region.key === 'absorbed patches',
     }))
-    : [{ region, holder: '', body: once[region.key] }]));
+    : [{ region, holder: '', body: once[region.key], endsAtTable: false }]));
   const written = new Map();
-  for (const { region, holder, body } of sections) {
+  for (const { region, holder, body, endsAtTable } of sections) {
     const at = `${region.key}\u0000${holder}`;
     if (written.has(at)) {
       throw new Error(`host manifest: ${region.key} under ${JSON.stringify(holder)} is written twice, and one region writes once`);
@@ -1759,18 +1829,10 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
       holder,
       marker: markers(holder, region.key),
       body: Array.isArray(body) ? body : null,
+      endsAtTable: endsAtTable === true,
     });
   }
   const ordered = sections.map(({ region, holder }) => written.get(`${region.key}\u0000${holder}`));
-  const declaredPatches = new Map();
-  for (const name of readdirSync(join(HOST_ROOT, 'patches')).filter((file) => file.endsWith('.patch.json'))) {
-    const face = JSON.parse(readFileSync(join(HOST_ROOT, 'patches', name), 'utf8'));
-    if (typeof face?.landed !== 'string' || !face.landed.includes(':')) {
-      throw new Error(`patches/${name} carries no \`landed\` head, so nothing says which tree it lands in`);
-    }
-    const tree = face.landed.slice(0, face.landed.indexOf(':'));
-    declaredPatches.set(tree, (declaredPatches.get(tree) ?? 0) + 1);
-  }
   for (const { project, segments } of expected) {
     const declaredHere = declaredPatches.get(project.id) ?? 0;
     if ((segments.patches.length === 0) !== (declaredHere === 0)) continue;
@@ -1779,7 +1841,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
         'declaration(s) under patches/ land in it: a patch edge reaches the mirror through the table and through nothing else',
     );
   }  const hostAttributesText = readFileSync(HOST_ATTRIBUTES, 'utf8');
-  const previous = declared.map((project) => project.id);
+  const previous = declared.map((project) => project.root);
   const rewritten = writeRegions(hostText, hostAttributesText, ordered, previous);
   const updatedText = rewritten.manifest;
   const updatedAttributesText = rewritten.attributes;
@@ -1824,7 +1886,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
   if (!quiet) {
     console.log(`[sync-absorbed-members] rewrote host manifest: ${summary}`);
   }
-  assertMirrorGraph(declaration, graph);
+  assertMirrorGraph(declaration, resolveMirrorGraph());
   return { ...counts, upstreamCount, changed: true, stale };
 }
 

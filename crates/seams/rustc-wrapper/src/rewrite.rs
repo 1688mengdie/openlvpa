@@ -2032,6 +2032,28 @@ fn crate_root_above(host: &Path) -> Option<&Path> {
         .find(|at| at.join("Cargo.toml").is_file())
 }
 
+/// The file a seam's body pointer names: a body held as a file is that file, and a body held as a
+/// directory is the crate root the directory names.
+fn seam_body_at(body: PathBuf) -> PathBuf {
+    if body.extension().is_some_and(|ext| ext == "rs") {
+        body
+    } else {
+        body.join("lib.rs")
+    }
+}
+
+/// Whether the file a seam lands into is the file its body is held in: a seam whose host names its
+/// own body stands as it was written, and a pass that wrote it would copy the file onto itself.
+fn same_path(one: &Path, two: &Path) -> bool {
+    let (one, two) = match (fs::canonicalize(one), fs::canonicalize(two)) {
+        (Ok(one), Ok(two)) => (one, two),
+        _ => (one.to_path_buf(), two.to_path_buf()),
+    };
+    let (one, two) = (crate::sources::normalize(&one), crate::sources::normalize(&two));
+    let (one, two) = (one.strip_prefix("./").unwrap_or(&one), two.strip_prefix("./").unwrap_or(&two));
+    one.trim_end_matches('/') == two.trim_end_matches('/')
+}
+
 /// Every seam of every card this table names, laid into the crate it reaches. A crate handed to
 /// the compiler is one of them, and the crates that were already built and cached never are:
 /// the pass that stands them all is the one that runs before the graph is read.
@@ -2073,6 +2095,9 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
     let Some(crate_root) = crate_root_above(host) else {
         return Err(format!("{} names no crate root to lay the seam in", host.display()));
     };
+    let body = crate::sources::workspace_root()
+        .ok_or_else(|| "the workspace root could not be resolved".to_string())?
+        .join(seam.body.as_str_checked());
     let at = if host.is_dir() {
         host.join("src")
     } else if host.is_file() {
@@ -2086,10 +2111,11 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
         .first()
         .map(|seed| if seed.ends_with(".rs") { seed.to_string() } else { format!("{seed}.rs") })
         .ok_or_else(|| format!("seam {} names no module of the crate it lands in", seam.module))?;
-    let source = crate::sources::workspace_root()
-        .ok_or_else(|| "the workspace root could not be resolved".to_string())?
-        .join(seam.body.as_str_checked());
-    let held = if source.extension().is_some_and(|ext| ext == "rs") { source } else { source.join("lib.rs") };
+    let landing = at.join(&seed);
+    let held = seam_body_at(body);
+    if same_path(&landing, &held) {
+        return Ok(());
+    }
     let read = fs::read_to_string(&held).map_err(|error| error.to_string())?;
     let body = land_seam_source(&read, &held, seam.module)
         .map_err(|error| error.to_string())?;
@@ -2097,7 +2123,7 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
         fs::create_dir_all(&at).map_err(|error| error.to_string())?;
     }
     let mut footprint = Footprint::default();
-    write_in_place(&at.join(&seed), body.into_bytes(), &mut footprint)
+    write_in_place(&landing, body.into_bytes(), &mut footprint)
         .map_err(|error| format!("{} cannot carry seam {}: {error}", crate_root.display(), seam.module))?;
     footprint.restore();
     Ok(())

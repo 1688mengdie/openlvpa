@@ -14,15 +14,15 @@ import {
 import { resolveLanding, payloadDeclaration } from './miniapp-entry.mjs';
 import { panoramaBinary, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { parseToml } from './sync-absorbed-members.mjs';
-import { targetDir } from './target-dir.mjs';
+import {
+  MODULES_DIR,
+  PNPM_HOME_DIR,
+  PNPM_STORE_DIR,
+  STORE_VIRTUAL_DIR,
+  targetDir,
+} from './target-dir.mjs';
 
-export const PNPM_STORE_DIR = 'lvpa-pnpm-store';
-
-export const STORE_VIRTUAL_DIR = 'virtual';
-
-export const MODULES_DIR = 'lvpa-node-modules';
-
-export const PNPM_HOME_DIR = 'lvpa-pnpm-home';
+export { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR };
 
 export const SEAM_RUN_RECORD_DIR = 'lvpa-seam-run';
 

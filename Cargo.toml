@@ -288,6 +288,22 @@ unused_lifetimes = "warn"
 
 [patch.crates-io]
 # [upstream-sync] absorbed patches: obf (generated; do not edit by hand)
+# Restore compatibility with Rust's never-type fallback in the Linux D-Bus calls.
+screenshots = { path = "obf/third_party/screenshots" }
+# Keep Socket.IO on the product-owned ring provider; see the patch note.
+eioc = { path = "obf/third_party/eioc" }
+# Restore macOS traffic-light geometry after the queued native style reset.
+# See third_party/tao/OPENBITFUN-PATCH.md for the upstream source and removal condition.
+tao = { path = "obf/third_party/tao" }
+# Keep macOS HTML drags in WebKit while preserving native file-drop paths.
+# See third_party/wry/OPENBITFUN-PATCH.md for source and removal conditions.
+wry = { path = "obf/third_party/wry" }
+# Tauri 2.11 loses keyboard focus for child webviews after Windows reactivates
+# an `unstable` multi-webview window. Use the upstream fix until released;
+# this revision also adopts tao 0.36, which includes the Windows input deadlock fix.
+tauri-runtime = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
+tauri-runtime-wry = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
+tauri-utils = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
 # [upstream-sync] absorbed patches: obf end
 # [upstream-sync] absorbed patches: openalgo-desktop (generated; do not edit by hand)
 genai = { path = "openalgo-desktop/src-tauri/vendor/genai-0.7.1" }

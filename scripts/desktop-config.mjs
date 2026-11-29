@@ -125,18 +125,27 @@ function launcher(directory) {
 
 export function tauriCli() {
   const version = resolvedTauriVersion();
-  const held = [
-    join(targetDir(), MODULES_DIR, ...CLI.split('/')),
-    join(targetDir(), MODULES_DIR, '.pnpm', `${CLI.replace('/', '+')}@${version}`, 'node_modules', ...CLI.split('/')),
-  ];
-  for (const directory of held) {
-    const named = launcher(directory);
-    if (named !== null) return join(directory, named);
-  }
+  const held = [join(REPO_ROOT, MODULES, ...CLI.split('/'))];
+  const named = held.map((directory) => [directory, launcher(directory)]).find(([, bin]) => bin !== null);
+  if (named !== undefined) return join(named[0], named[1]);
   throw new Error(
     `[desktop-config] pnpm-lock.yaml resolves ${CLI}@${version}, and this checkout holds no package.json for it under ` +
       `${held.join(' or ')}; the install step has not run against this checkout`,
   );
+}
+
+/// The crate directory of the shell one tree states, as the path from that tree's root: the frame the shell
+/// face names is the card tauri reads, and tauri requires that card, the crate's own card, `build.rs` and
+/// `src/` to stand in one directory, so the directory the frame stands in is the one place a build of the
+/// shell starts. `crateSeries`, `shellCrate` and the launch both read the shell here rather than from a
+/// copy beside the card this chain hands tauri, which carries none of those four.
+export function shellCrateRoot(project) {
+  return shellFrame(project).split('/').slice(0, -1).join('/');
+}
+
+export function shellCrateDirectory() {
+  const declared = absorbedProjects()[0];
+  return join(projectRoot(declared), ...shellCrateRoot(declared).split('/'));
 }
 
 /// The crate the shell is compiled from, named by `tauri-face.json`: the crate whose directory the tree's
@@ -146,8 +155,8 @@ export function tauriCli() {
 /// read here.
 function crateSeries() {
   const declared = absorbedProjects()[0];
-  const { crate: named } = shellFace().card;
-  const frame = shellFrame(declared).split('/').slice(0, -1).join('/');
+  const { crate: named } = shellFace();
+  const frame = shellCrateRoot(declared);
   const workspace = snapshotMemberText(declared);
   const listed = [...workspace.matchAll(/^\s*"([^"]+)"\s*,?\s*$/gmu)].map((found) => found[1]);
   if (!listed.includes(frame)) {
@@ -166,30 +175,25 @@ function crateSeries() {
   if (typeof named.name === 'string' && named.name !== name) {
     throw new Error(`[desktop-config] tauri-face.json names the shell crate ${named.name} and the card of ${frame} names itself ${name}`);
   }
-  return typeof named.version === 'string' ? named.version : series;
+  if (typeof named.version === 'string') return named.version;
+  return series;
+}
+
+/// The name `tauri.conf.json` carries as the binary it starts, read from the card of the crate it is built
+/// from, so the card `tauri-face.json` holds states no name of its own.
+function shellCrate() {
+  const declared = absorbedProjects()[0];
+  const frame = shellCrateRoot(declared);
+  const card = snapshotSections(declared).get(`${frame}/Cargo.toml`)?.text ?? '';
+  const name = assigned(card, 'name');
+  if (name === undefined) {
+    throw new Error(`[desktop-config] the card of ${frame} states no package name, so the binary the shell starts stands named nowhere`);
+  }
+  return name;
 }
 
 function assigned(card, key) {
   return card.match(new RegExp(`^\\s*${key}\\s*=\\s*"([^"]+)"`, 'm'))?.[1];
-}
-
-/// Every resource the card states is read where the build that reads it leaves it, which is the bench of the
-/// tree that produced it: tauri answers a resource against the directory its build script stands in, and that
-/// is not where the card is written, so the key is the place from the application root the card is served at.
-function benchResources(resources, trees) {
-  const named = {};
-  for (const [source, target] of Object.entries(resources)) {
-    const [root, ...rest] = source.split('/');
-    const tree = trees.get(root);
-    if (rest.length === 0 || tree === undefined) {
-      throw new Error(
-        `[desktop-config] the card names ${source} as a bundle resource, and ${root} is no absorbed tree this repository takes: ` +
-          'a resource is read where the build that produces it leaves it',
-      );
-    }
-    named[place(join(tree, ...rest))] = target;
-  }
-  return named;
 }
 
 export const ROOT_CONFIG_NAME = 'tauri.conf.json';
@@ -198,13 +202,18 @@ export function rootConfigPath() {
   return join(APP_ROOT, ROOT_CONFIG_NAME);
 }
 
+/// The place one path of this repository is answered from the card tauri reads: the card it reads is the one
+/// standing beside the shell crate, and the card this chain hands it is merged over that one before a single
+/// path is answered, so every relative path it states -- `frontendDist`, an icon, a resource, an entitlements
+/// file -- is answered from the crate's own directory.
 function place(path) {
-  return relative(APP_ROOT, path).split('\\').join('/');
+  return relative(shellCrateDirectory(), path).split('\\').join('/');
 }
 
-/// Every path the card carries is this repository's own, so it is carried to the application root at the
-/// place it is written by: tauri answers an icon, an entitlements file and a dmg background against the
-/// directory the card stands in, so the card states those relative and stands served by a copy beside it.
+/// Every path the card carries is this repository's own and every one of them is answered from the shell
+/// crate's directory, so a path written from the repository root is restated from that directory. A bundle
+/// resource is the one exception, and it is stated by the card tauri reads alone: the build that leaves it is the
+/// bench, and the shell face beside the crate's own card names that bench from the directory it stands in.
 function anchored(config) {
   const carried = {
     'bundle.macOS.entitlements': false,
@@ -220,19 +229,15 @@ function anchored(config) {
   return config;
 }
 
-/// One path the card states, copied out of the tree it names to the place the card resolves it from, and
-/// answered by that place: a card standing under the application root leaves every tree at the repository
-/// root, so a path it carried unchanged would resolve to nothing, and an absolute one would stop meaning
-/// anything off the machine it was written on.
+/// One path the card states, restated from the directory the card this chain serves is read at: the card is
+/// written from the repository root and is answered from the shell crate's directory, so a path carried
+/// unchanged would resolve against the crate and find nothing.
 function carry(name) {
   const from = join(REPO_ROOT, ...name.split('/'));
   if (!existsSync(from)) {
     throw new Error(`[desktop-config] ${name} is written where the shell's card stands and ${from} stands nowhere to carry it from`);
   }
-  const to = join(APP_ROOT, ...name.split('/'));
-  mkdirSync(dirname(to), { recursive: true });
-  writeFileSync(to, readFileSync(from));
-  return name;
+  return place(from);
 }
 
 function holderOf(config, path) {
@@ -605,42 +610,88 @@ function writeMembers(host, bench, tree, from, listed) {
   );
 }
 
-function devUrlOf() {
-  const ports = join(projectRoot(absorbedProjects()[0]), 'scripts', 'dev-server-ports.mjs');
-  if (!existsSync(ports)) {
-    throw new Error(`[desktop-config] ${ports} stands nowhere, so nothing says which port the shell's page answers on`);
-  }
-  const named = readFileSync(ports, 'utf8').match(/OPENBITFUN_DEV_PORT\s*\|\|\s*(\d+)/u)?.[1];
-  if (named === undefined) {
-    throw new Error(`[desktop-config] ${ports} names no development port, so the shell's url answers nothing`);
-  }
-  return `http://localhost:${named}`;
-}
-
 export function shellConfig() {
-  const { card, bench, dist } = webUiBench();
+  const { bench, dist } = webUiBench();
+  const base = mergedCard();
+  const paths = anchored(base);
   assertOutsideTrees(APP_ROOT, 'the tauri application root');
   rmSync(APP_ROOT, { recursive: true, force: true });
   mkdirSync(APP_ROOT, { recursive: true });
   const path = rootConfigPath();
-  const config = anchored({
-    ...card,
-    $schema: 'https://schema.tauri.app/config/2',
+  const config = {
     version: crateSeries(),
-    mainBinaryName: shellFace().card.crate?.name ?? null,
+    mainBinaryName: shellCrate(),
     build: {
-      ...card.build,
-      devUrl: devUrlOf(),
       beforeDevCommand: `pnpm --dir ${relative(REPO_ROOT, bench).split('\\').join('/')} run dev`,
       beforeBuildCommand: `pnpm --dir ${relative(REPO_ROOT, bench).split('\\').join('/')} run build:desktop`,
       frontendDist: place(dist),
     },
     bundle: {
-      ...card.bundle,
-      outDir: place(bundleDir()),
-      resources: benchResources(card.bundle?.resources ?? {}, new Map(absorbedProjects().map((project) => [project.root, buildBench(project)]))),
+      ...restatedPaths(paths),
     },
-  });
+  };
+  assertStated(config, paths);
   writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
   return { path, config, dist };
+}
+
+/// The leaves the card tauri reads states from the repository root, as this chain states them from the
+/// directory the crate stands in: that card is read out of the crate's directory, so a path written from the
+/// repository root answers nowhere there, and this card is the one place it is answered. Only a leaf that is
+/// a path is restated; every leaf beside it states a value this directory says nothing about, so it is left
+/// to the card that already states it, and one that card does not state is left absent here rather than
+/// answered with a word of this script's own.
+const RESTATED_PATHS = ['icon', 'macOS.entitlements', 'macOS.dmg.background', 'resources'];
+
+function restatedPaths(card) {
+  const paths = {};
+  for (const path of RESTATED_PATHS) {
+    const held = readByPath(card.bundle ?? {}, path);
+    if (held !== undefined) setByPath({ bundle: paths }, `bundle.${path}`, held);
+  }
+  return paths;
+}
+
+/// The keys this chain states whole where the card tauri reads carries them already and no place can answer for
+/// each leaf: `version` overrules the series beside it, and a path the card tauri reads states from the repository
+/// root is restated here because that card is read from the crate's directory and that path answers nowhere
+/// there. Every other leaf kept beside them is written against a place this chain answers from.
+const OVERRULED = new Set(['version', 'bundle.icon', 'bundle.macOS.entitlements', 'bundle.macOS.dmg.background', 'bundle.resources']);
+
+function overruled(path) {
+  return [...OVERRULED].some((key) => path === key || path.startsWith(`${key}.`));
+}
+
+function leavesOf(state, prefix = '', held = new Map()) {
+  for (const [key, value] of Object.entries(state)) {
+    const path = prefix === '' ? key : `${prefix}.${key}`;
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      leavesOf(value, path, held);
+      continue;
+    }
+    held.set(path, value);
+  }
+  return held;
+}
+
+function assertStated(config, base) {
+  const stated = leavesOf(base);
+  const repeated = [...leavesOf(config)].filter(([path, value]) => !overruled(path) && stated.has(path) && stated.get(path) === value);
+  if (repeated.length !== 0) {
+    throw new Error(
+      `[desktop-config] the card this chain serves states ${repeated.map(([path]) => path).join(', ')}, and tauri reads that same leaf out of the card it already holds`,
+    );
+  }
+  return config;
+}
+
+/// The card the shell crate carries, which tauri reads out of the crate's own directory and merges this
+/// chain's card over: the card is read where tauri reads it, so a leaf read here is the leaf it will answer.
+function mergedCard() {
+  const declared = absorbedProjects()[0];
+  const at = join(shellCrateDirectory(), ROOT_CONFIG_NAME);
+  if (!existsSync(at)) {
+    throw new Error(`[desktop-config] ${at} stands nowhere, and that card is the one tauri merges this card over`);
+  }
+  return JSON.parse(readFileSync(at, 'utf8'));
 }

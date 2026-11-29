@@ -2,7 +2,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DECLARATION_PATH,
@@ -12,6 +12,7 @@ import {
   carriedNames,
   deshellFace,
   lockFiles,
+  packageDirectory,
   projectRoot,
   settleRoot,
   settleTaken,
@@ -22,11 +23,13 @@ import {
   stripRules,
   takeRoot,
 } from './absorbed-sources.mjs';
-import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { hostDeclaredRanges, lockFields, lockSections, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { targetDir } from './target-dir.mjs';
 
 const NOTICE = join(REPO_ROOT, 'NOTICE');
+
+const BENCH = 'lvpa-build-bench';
 
 function fail(message) {
   process.stderr.write(`[sync-upstream] FATAL: ${message}\n`);
@@ -72,8 +75,58 @@ function writeDerivedFace(project, tree) {
   const at = join(tree, ...frame.split('/'));
   if (!existsSync(at)) fail(`${at} stands nowhere in ${project.id}, so the window this repository states stands nowhere`);
   const stated = JSON.parse(readFileSync(at, 'utf8'));
-  const { frame: frames, crate, ...window } = shellFace().card;
+  const window = derivedWindow(project, tree);
   writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
+}
+
+/// The entries a card names, each with the word the card states beside it: a bundle resource keeps the share it is
+/// copied to and a list stands as it is.
+function entriesOf(named) {
+  if (Array.isArray(named)) return named.map((value) => [value, undefined]);
+  return Object.entries(named);
+}
+
+/// The entries a card states under one key, each keyed by where it is read from and carrying the word stated
+/// beside it when the card states one: a bundle resource is copied to the share its own entry names.
+function restated(named, at) {
+  return entriesOf(named).map(([source, target]) => [resourceAt(at, source), target]);
+}
+
+/// One path a card states, restated from the directory the card is read at: a path the repository root answers is
+/// answered from there, and a path already written from a directory below it is carried as the card wrote it.
+function resourceAt(at, source) {
+  const segments = String(source).split('/');
+  if (segments[0] === '' || segments[0] === '.' || segments[0] === '..') return String(source);
+  return relative(at, join(REPO_ROOT, ...segments)).split('\\').join('/');
+}
+
+/// The window this repository states is drawn into the card tauri reads before the strip takes that card out of
+/// the tree the mirror reads: a card the mirror carries and tauri would open is read out of the crate's own
+/// directory, so every bundled resource it names is restated from the directory each layer is built on, because
+/// tauri answers a resource path with nothing but this face and a path written from the repository root answers
+/// nowhere from the crate.
+function derivedWindow(project, tree) {
+  const { card } = shellFace();
+  const resources = card.bundle?.resources;
+  if (resources === undefined) return card;
+  return {
+    ...card,
+    bundle: {
+      ...card.bundle,
+      resources: Object.fromEntries(restated(resources, resourceRoot(project, tree))),
+    },
+  };
+}
+
+/// The directory a bundled resource is answered from, which is the one the layer the build produced is laid on:
+/// the bench carries a tree whole, so every directory of it that a card on the tree names stands at that path.
+function resourceRoot(project, tree) {
+  const [root] = String(Object.keys(shellFace().card.bundle.resources)[0] ?? '').split('/');
+  const declared = absorbedProjects().find((entry) => entry.root === root);
+  if (declared === undefined) {
+    fail(`${root} is named as a bundle resource, and it is no absorbed tree this repository takes`);
+  }
+  return join(targetDir(), BENCH, declared.id);
 }
 
 function strip(projects) {
@@ -258,6 +311,134 @@ function writeTree(project) {
   }
 }
 
+/// The one lock at the repository root is the graph this mirror resolves, and a resolved graph is read off the cards
+/// that stand when it is read: a tree taken whole resolved a graph of its own before this repository ever read it, and
+/// that reading is what this step takes down, folded into the root. A name the root states a range for is answered at
+/// that range, and one it states no range for is answered where the tree resolved it; a name the root's own range
+/// answers neither way is reported rather than one tree's series standing over the other's. What stands after this is
+/// the reading the next resolution of the root starts from.
+/// What one tree's reading adds to the root's are the packages the root answers for nowhere yet, and the sections that
+/// tree's lock states beside its packages: a package the root already answers for is the root's to answer, not this
+/// tree's to state twice.
+function mergeSettledLocks(projects) {
+  const at = join(REPO_ROOT, 'Cargo.lock');
+  if (!existsSync(at)) fail(`${at} stands nowhere, and it is the one lock each taken tree's graph is merged into`);
+  const held = readLock(at, normalizedLock(readFileSync(at, 'utf8')));
+  const declared = hostDeclaredRanges();
+  const added = [];
+  for (const project of projects) {
+    const source = settledLockAt(project);
+    if (!existsSync(source)) {
+      fail(
+        `${source} stands nowhere, and it is ${project.id}'s own resolved graph: a run of this step alone reads the copies an ` +
+          'earlier take settled',
+      );
+    }
+    const read = readLock(source, normalizedLock(readFileSync(source, 'utf8')));
+    for (const [key, entry] of foldLock(read, held, declared)) {
+      if (!held.entries.has(key)) added.push(`${entry.name} ${entry.version}`);
+      held.entries.set(key, entry);
+    }
+    held.beside.push(...read.beside);
+  }
+  writeFileSync(at, renderLock(held), 'utf8');
+  console.log(
+    `[sync-upstream] merge: ${added.length} package(s) read off ${projects.map((project) => project.id).join(' and ')} stand in ${at}`,
+  );
+}
+
+/// The lock one tree resolved for itself, at the directory that tree's own crate root stands at: a tree whose root is
+/// a workspace root carries its graph at that root, and a tree that hands in a crate below its root resolved at that
+/// crate, which is the directory the tree's own lock stands in.
+function settledLockAt(project) {
+  const root = settleRoot(project);
+  const crate = packageDirectory(project);
+  return crate === '' ? join(root, 'Cargo.lock') : join(root, ...crate.split('/'), 'Cargo.lock');
+}
+
+/// Lock lines in the one spelling a lock is read in, which is the shape cargo writes a lock with and no other.
+function normalizedLock(text) {
+  return text.replace(/\r\n/g, '\n');
+}
+
+const PACKAGE_SECTION = '[[package]]';
+
+/// One lock, read as the packages it answers for and the sections it states beside them, each package carrying the
+/// lines it stands on: a package that names no version answers no reading, so the lock stops here rather than losing it.
+/// A section that answers for no package of its own is read as the section it is, under its own header, whatever fields
+/// it states: a lock keeps beside its packages the patch edges it resolved nothing to, and those name a package too.
+function readLock(where, text) {
+  const { head, sections } = lockSections(text);
+  const entries = new Map();
+  const beside = [];
+  for (const section of sections) {
+    if (section.header !== PACKAGE_SECTION) {
+      beside.push(section);
+      continue;
+    }
+    const fields = lockFields(section);
+    if (fields.name === undefined) {
+      throw new Error(`${where} carries a ${section.header} entry that names no package, so nothing says what it answers for`);
+    }
+    if (fields.version === undefined) {
+      throw new Error(
+        `${where} carries a ${section.header} entry named ${JSON.stringify(fields.name)} and no version, so its packages cannot be told apart`,
+      );
+    }
+    entries.set(`${fields.name} ${fields.version}`, { name: fields.name, version: fields.version, lines: section.lines, from: where });
+  }
+  return { where, head, entries, beside };
+}
+
+/// One tree's resolved packages, folded into the copy the repository root answers for itself: a name the root states a
+/// range for holds at the range that range answers, and one it states no range for holds where that tree resolved it.
+/// A name resolved by both at one series the root's range does not answer stops the step: the package already in the
+/// lock is the wrong series, and no merge of the two decides which of them the root's own cards ask for.
+function foldLock(lock, held, declared) {
+  const folded = new Map();
+  for (const [key, entry] of lock.entries) {
+    const same = held.entries.get(key);
+    if (same === undefined) {
+      folded.set(key, entry);
+      continue;
+    }
+    const range = declared.get(entry.name);
+    if (range === undefined) continue;
+    if (answeredBy(range, same.version) !== null) continue;
+    if (answeredBy(range, entry.version) !== null) continue;
+    fail(
+      `${lock.where} resolves ${key} and ${held.where} states ${same.name} ${same.version} for the same name, and the root ` +
+        `states ${JSON.stringify(range)} for it: one lock answers a name at one series, and the root's own range answers ` +
+        'neither of the two, so the series it asks for is in neither reading',
+    );
+  }
+  return folded;
+}
+
+/// The version a stated range answers, and nothing where it answers none: a range this step cannot read answers none
+/// as well, so a card is never taken for a range it does not state.
+function answeredBy(range, version) {
+  const parsed = caretRange(String(range).replace(/^[=~]/, ''));
+  if (parsed === null) return null;
+  return caretAllows(parsed, version) ? version : null;
+}
+
+/// The lock written back: every package it answers for once, ordered by name and then by version as cargo orders a
+/// lock, and beside them the sections the lock states that answer for no package of its own. A package no card reaches
+/// any more leaves with the lines it stood on, so nothing stands in the lock that the cards do not.
+function renderLock(lock) {
+  const order = [...lock.entries.values()].sort((one, other) => (one.name === other.name
+    ? one.version.localeCompare(other.version, 'en', { numeric: true })
+    : one.name < other.name ? -1 : 1));
+  const packages = order.flatMap((entry) => (entry.lines[entry.lines.length - 1] === ''
+    ? entry.lines
+    : [...entry.lines, '']));
+  const beside = lock.beside.flatMap((section) => (section.lines[section.lines.length - 1] === ''
+    ? section.lines
+    : [...section.lines, '']));
+  return [...lock.head, ...packages, ...beside].join('\n');
+}
+
 /// Every tree is taken, filtered and written before the first card is read out of any of them, and
 /// nothing is read out of its settled copy before all of them stand: the merge is the last reader of those
 /// copies, so the taken copies leave here and the settled ones stay until it has read them.
@@ -283,6 +464,7 @@ function merge(projects) {
       `face stands at ${shellFace().where}\n`,
   );
   if (members.pending !== undefined) return { pending: members.pending };
+  mergeSettledLocks(projects);
   rmSync(settleTreesRoot(), { recursive: true, force: true });
   return { merged: true };
 }
