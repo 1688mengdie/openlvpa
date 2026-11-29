@@ -23,7 +23,7 @@ import {
   stripRules,
   takeRoot,
 } from './absorbed-sources.mjs';
-import { hostDeclaredRanges, lockFields, lockSections, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { caretAllows, caretRange, hostDeclaredRanges, lockFields, lockSections, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { targetDir } from './target-dir.mjs';
 
@@ -207,7 +207,7 @@ function deshell(projects, rootOf) {
         if (opens === -1) {
           fail(`${project.id}: ${file} carries no block opening \`${block.opens.split('\n')[0].trim()}\`, so the window block this face names stands nowhere`);
         }
-        const end = blockEnd(text, opens);
+        const end = blockEnd(text, opens, block.opens.length);
         if (end === -1) fail(`${project.id}: the block in ${file} closes nowhere, so the face cannot be cut by brace depth`);
         cuts.push([opens, end]);
       }
@@ -220,25 +220,27 @@ function deshell(projects, rootOf) {
   }
 }
 
-/// The block a face names ends at the `}` that closes the function it opens inside: the depth is counted
-/// from the brace that opens that function, which is the farthest one the opening text reaches back to,
-/// or the one its own first line opens where the opening text begins at the function itself.
-function blockEnd(text, from) {
-  let at = from - 1;
-  while (at >= 0 && text[at] !== '{') at -= 1;
-  if (at < 0) {
-    at = text.indexOf('{', from);
-    if (at < 0) return -1;
+/// The block a face names ends where the block it states closes. A face states its block by its own text,
+/// so the first `{` the opening text carries is where the depth starts, and a block whose text already
+/// closes is cut at the end of that text and reaches into nothing after it. A face that states a place
+/// rather than a block states no `{` of its own, and its block is the one the depth closes from there on.
+function blockEnd(text, from, opensLength) {
+  const limit = from + opensLength;
+  let at = from;
+  while (at < limit && text[at] !== '{') at += 1;
+  if (at >= limit) {
+    at = text.indexOf('{', limit);
+    if (at < 0) return limit;
   }
   let depth = 0;
   for (; at < text.length; at += 1) {
     if (text[at] === '{') depth += 1;
     else if (text[at] === '}') {
       depth -= 1;
-      if (depth === 0) return at + 1;
+      if (depth === 0) return Math.max(at + 1, limit);
     }
   }
-  return -1;
+  return limit;
 }
 
 function patches(projects) {
@@ -392,9 +394,23 @@ function readLock(where, text) {
 
 /// One tree's resolved packages, folded into the copy the repository root answers for itself: a name the root states a
 /// range for holds at the range that range answers, and one it states no range for holds where that tree resolved it.
-/// A name resolved by both at one series the root's range does not answer stops the step: the package already in the
-/// lock is the wrong series, and no merge of the two decides which of them the root's own cards ask for.
+///
+/// A name a lock carries at more than one version is one Cargo may hold at more than one version, and the range the
+/// root's card states is the series that card reaches rather than a floor under every series of that name: a name
+/// several crates reach through their own cards stands at each of them, so only a name both readings hold at one
+/// series, and the root's own range answers neither, is a name the two readings disagree about.
 function foldLock(lock, held, declared) {
+  const seriesOf = (entries) => {
+    const series = new Map();
+    for (const entry of entries.values()) {
+      const at = series.get(entry.name);
+      if (at === undefined) series.set(entry.name, new Set([entry.version]));
+      else at.add(entry.version);
+    }
+    return series;
+  };
+  const theirs = seriesOf(held.entries);
+  const ours = seriesOf(lock.entries);
   const folded = new Map();
   for (const [key, entry] of lock.entries) {
     const same = held.entries.get(key);
@@ -406,6 +422,7 @@ function foldLock(lock, held, declared) {
     if (range === undefined) continue;
     if (answeredBy(range, same.version) !== null) continue;
     if (answeredBy(range, entry.version) !== null) continue;
+    if (ours.get(entry.name).size > 1 || theirs.get(entry.name).size > 1) continue;
     fail(
       `${lock.where} resolves ${key} and ${held.where} states ${same.name} ${same.version} for the same name, and the root ` +
         `states ${JSON.stringify(range)} for it: one lock answers a name at one series, and the root's own range answers ` +
@@ -418,7 +435,7 @@ function foldLock(lock, held, declared) {
 /// The version a stated range answers, and nothing where it answers none: a range this step cannot read answers none
 /// as well, so a card is never taken for a range it does not state.
 function answeredBy(range, version) {
-  const parsed = caretRange(String(range).replace(/^[=~]/, ''));
+  const parsed = caretRange(range);
   if (parsed === null) return null;
   return caretAllows(parsed, version) ? version : null;
 }

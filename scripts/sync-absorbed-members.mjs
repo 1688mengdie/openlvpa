@@ -1107,8 +1107,9 @@ function buildProfileLines(collected) {
 }
 
 function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
-  if (!/^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)) return { entries: [], declared: false, hostOwn };
-  const declared = tableEntries(absorbedText, 'workspace.dependencies').filter((entry) => !hostOwn.has(entry.key));
+  const declared = /^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)
+    ? tableEntries(absorbedText, 'workspace.dependencies').filter((entry) => !hostOwn.has(entry.key))
+    : [];
   const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
   for (const entry of declared) {
@@ -1119,7 +1120,63 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         'declares it',
     );
   }
-  return { entries: reached, declared: true, hostOwn };
+  return { entries: [...reached, ...directDependencyEntries(snapshotName)], hostOwn };
+}
+
+/// The tables an edge belongs to the whole workspace through. A `[target.'cfg(...)'.dependencies]` table is
+/// not one of them: it answers for the targets its condition names alone, so a version stated there is one
+/// graph's answer for part of a build rather than a demand every member carries, and folding it into the
+/// workspace table would pin the targets the condition leaves out.
+const DEPENDENCY_TABLES = /^\[(dependencies|build-dependencies|dev-dependencies)\]$/;
+
+/// An edge a card writes for itself states the version it needs where `workspace = true` states only that
+/// the workspace answers it: the version is what the mirror compares, so a card's own version is one of
+/// the ranges the mirror holds against the rest rather than an edge the `[workspace.dependencies]` entry
+/// above it answers alone.
+///
+/// A card the tree's own `exclude` names is no member of that workspace and is read by nobody: the
+/// standalone apps under it pin their crates for themselves, and a pin read out of one of their cards
+/// would stand over the members as a demand the workspace never carried.
+///
+/// An `optional` edge answers one card's feature face, and Cargo refuses an optional entry in
+/// `[workspace.dependencies]` outright: the crate is not a dependency of every member, so the table that
+/// states what every member carries cannot hold it.
+function directDependencyEntries(snapshotName) {
+  const entries = [];
+  for (const project of absorbedProjects()) {
+    const cards = memberTexts(project);
+    const root = cards.find((card) => card.where === TREE_MANIFEST);
+    const excluded = root === undefined ? [] : readStringArray(root.text, 'exclude', snapshotName);
+    for (const { where, text } of cards) {
+      const directory = where.split('/').slice(0, -1).join('/');
+      if (directory !== '' && excluded.some((entry) => directory === entry || directory.startsWith(`${entry}/`))) continue;
+      let under = false;
+      for (const line of splitLines(text).map(contentOf)) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('[')) {
+          const header = trimmed.match(/^\[([^\]]+)\]$/);
+          under = header !== null && DEPENDENCY_TABLES.test(`[${header[1].trim()}]`);
+          continue;
+        }
+        if (!under) continue;
+        const stated = line.match(/^(\s*)([A-Za-z0-9_-]+)\s*=\s*(.*)$/);
+        if (stated === null) continue;
+        const key = stated[2];
+        const value = stated[3].trim();
+        if (/^\{[^}]*\bworkspace\s*=\s*true/.test(value)) continue;
+        if (/\boptional\s*=\s*true/.test(value)) continue;
+        if (dependencyValue({ value }).version === null) continue;
+        entries.push({
+          key,
+          indent: stated[1],
+          value,
+          lines: [line],
+          from: `${snapshotName} at the member card edge \`${key} = ${value}\``,
+        });
+      }
+    }
+  }
+  return entries;
 }
 
 function renamedPackage(value) {
@@ -1132,7 +1189,7 @@ function memberTexts(project) {
   const texts = [];
   for (const [where, section] of held) {
     if (where.split('/').pop() !== TREE_MANIFEST) continue;
-    texts.push(section.text);
+    texts.push({ where, text: section.text });
   }
   return texts;
 }
@@ -1140,7 +1197,7 @@ function memberTexts(project) {
 function workspaceTrueDemands() {
   const demanded = new Set();
   for (const project of absorbedProjects()) {
-    for (const text of memberTexts(project)) {
+    for (const { text } of memberTexts(project)) {
       for (const line of splitLines(text).map(contentOf)) {
         const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*workspace\s*=\s*true/);
         if (match !== null) demanded.add(match[1]);
@@ -1368,20 +1425,37 @@ function assertOneAnswerPerCrate(collected, declaration, graph) {
   );
 }
 
-function caretRange(version) {
-  const match = String(version).trim().match(/^\^?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$/);
+/// A version a card or a table states, as the lower bound it names and the range operator it carries: `2.6`,
+/// `^2.6`, `=2.6.3` and `~2.6` all name `2.6.x` by their lower bound, and they differ in how far above that
+/// bound they reach. The operator is kept because a write-back that drops it widens a range one tree pinned.
+/// Build metadata after a `+` names no version of its own, so `0.9.34+deprecated` reads as `0.9.34`.
+export function caretRange(version) {
+  const match = String(version).trim().match(/^(\^|=|~)?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
   if (match === null) return null;
   return {
-    major: Number(match[1]),
-    minor: match[2] === undefined ? null : Number(match[2]),
-    patch: match[3] === undefined ? null : Number(match[3]),
-    pre: match[4] ?? null,
+    op: match[1] ?? '',
+    major: Number(match[2]),
+    minor: match[3] === undefined ? null : Number(match[3]),
+    patch: match[4] === undefined ? null : Number(match[4]),
+    pre: match[5] ?? null,
   };
 }
 
-function caretAllows(range, version) {
+/// Whether the version a caret range names falls inside `range`. `=` names one version and reaches no
+/// further, so it answers for itself alone; a bare `X.Y` is Cargo's caret range, and `~X.Y` stops at the
+/// minor it names.
+export function caretAllows(range, version) {
   const other = caretRange(version);
   if (other === null) return false;
+  if (range.op === '=') {
+    return range.major === other.major && range.minor === other.minor && range.patch === other.patch;
+  }
+  if (!caretAllowsLow(range, other)) return false;
+  if (range.op === '~' && range.patch === null && range.minor !== null) return other.minor === range.minor;
+  return true;
+}
+
+function caretAllowsLow(range, other) {
   if (range.major !== 0 || other.major !== 0) {
     if (range.major !== other.major) return false;
     if (range.minor !== null && other.minor !== null && range.minor > other.minor) return false;
@@ -1409,8 +1483,8 @@ function mergeDependencyVersions(key, held, incoming) {
   const leftCovers = caretAllows(left, incoming.version);
   const rightCovers = caretAllows(right, held.version);
   if (leftCovers && rightCovers) return { version: held.version, by: 'both' };
-  if (leftCovers) return { version: held.version, by: held.from };
-  if (rightCovers) return { version: incoming.version, by: incoming.from };
+  if (leftCovers) return { version: higherOf(held, incoming), by: held.from };
+  if (rightCovers) return { version: higherOf(incoming, held), by: incoming.from };
   throw new Error(
     `workspace data: no single range satisfies both trees for \`${key}\`: ${held.from} names ${JSON.stringify(held.version)} ` +
       `and ${incoming.from} names ${JSON.stringify(incoming.version)}, and neither range accepts the other's version. ` +
@@ -1420,31 +1494,47 @@ function mergeDependencyVersions(key, held, incoming) {
   );
 }
 
+/// The higher floor of two ranges where one still reaches the other's version, so the range that reaches
+/// further is the one the shared entry keeps: `^2.7` accepts `2.8`, and a lock written at `2.7` answers the
+/// card that asks `^2.8` with nothing. Writing the higher floor answers both, and it widens neither.
+function higherOf(one, other) {
+  const left = caretRange(one.version);
+  const right = caretRange(other.version);
+  if (left === null || right === null) return one.version;
+  const rank = (range) => [range.major, range.minor ?? -1, range.patch ?? -1];
+  const [a, b] = [rank(left), rank(right)];
+  const compare = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  return compare >= 0 ? one.version : other.version;
+}
+
 function buildDependencyLines(collected) {
   const merged = new Map();
   for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
-      const incoming = { ...dependencyValue(entry), from: snapshotName, lines: entry.lines };
+      const incoming = { ...dependencyValue(entry), from: entry.from ?? snapshotName, lines: entry.lines };
       const held = merged.get(entry.key);
       if (held === undefined) {
         merged.set(entry.key, { ...incoming, trees: [snapshotName] });
         continue;
       }
+      const trees = [...new Set([...held.trees, snapshotName])];
       if (held.kind !== incoming.kind) {
-        if (held.version !== incoming.version) {
+        const pick = mergeDependencyVersions(entry.key, held, incoming);
+        const table = held.kind === 'table' ? held : incoming.kind === 'table' ? incoming : null;
+        if (table === null) {
           throw new Error(
             `workspace data: \`${entry.key}\` is a ${held.kind} entry in ${held.from} and a ${incoming.kind} entry in ` +
-              `${incoming.from}, and one key holds one shape unless both trees name one version`,
+              `${incoming.from}, and no table entry stands on either side to hold the one shape both trees can read`,
           );
         }
         merged.set(entry.key, {
-          kind: held.kind,
-          version: held.version,
-          rest: held.rest,
-          from: held.from,
-          trees: [...new Set([...held.trees, snapshotName])],
-          lines: held.lines,
-          rewritten: false,
+          kind: 'table',
+          version: pick.version,
+          rest: table.rest,
+          from: pick.by === incoming.from ? incoming.from : held.from,
+          trees,
+          lines: table.lines,
+          rewritten: pick.version !== table.version,
         });
         continue;
       }
@@ -1455,7 +1545,7 @@ function buildDependencyLines(collected) {
         version: pick.version,
         rest,
         from: pick.by === incoming.from ? incoming.from : held.from,
-        trees: [...new Set([...held.trees, snapshotName])],
+        trees,
         lines: held.lines,
         rewritten: pick.version !== held.version || rest !== held.rest,
       });

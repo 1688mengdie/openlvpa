@@ -537,27 +537,19 @@ export function strippedDirectoryPath(project, root = projectRoot(project)) {
 
 const STRIPPED_CARD = TREE_MANIFEST;
 
-export function strippedAbsence(project, root = projectRoot(project)) {
-  return strippedAbsenceOf(project, root, true);
-}
-
-export function snapshotStrippedAbsence(project) {
-  return strippedAbsenceOf(project, projectRoot(project), false);
-}
-
-function strippedAbsenceOf(project, root, standingOnDisk) {
+/// The deshell face of a tree read off its card in the snapshot, never off the tree on disk: the strip
+/// removes that card, so a reader that asks the taken tree whether the card stands there asks a tree the
+/// strip has already emptied and reads its own absence as the tree having given nothing up.
+export function strippedAbsence(project) {
   const declared = project?.sync?.strippedPackageDirectory;
   if (declared === undefined) return null;
+  const root = projectRoot(project);
   const within = strippedDirectoryPath(project, root);
   const segment = (name) => relative(root, join(within, name)).split('\\').join('/');
-  if (standingOnDisk && !existsSync(join(within, STRIPPED_CARD))) {
-    throw new Error(
-      `[absorbed-sources] ${within} carries no ${STRIPPED_CARD}, and that is the card the deshell step takes ${declared} ` +
-        'from; a directory nothing stood in is not one the tree gave up',
-    );
-  }
   return { segment, directories: [segment('')], adds: [], removes: [segment(STRIPPED_CARD)] };
 }
+
+export const snapshotStrippedAbsence = strippedAbsence;
 
 /// The whole face one tree gives up as a shell face: the entries that leave it whole and the build input
 /// its blocks are read out of. Every declared tree states its own, and a tree that states none is not
