@@ -169,9 +169,9 @@ function strip(projects) {
   /// The strip takes every card out of the tree, and the one workspace names a tree's members and its
   /// frontend packages as cards: those cards stand in the mirror alone, and the mirror is already written, so
   /// the two readings of them are taken there. The mirror copies the tree it stands for and no card of its
-  /// own, so a card landed here reaches no tree.
-  syncAbsorbedMembers({ check: false, quiet: true });
-  syncAbsorbedFrontend({ check: false, quiet: true });
+  /// own, so a card landed here reaches no tree. Both readings are one face, stated by the pass that writes
+  /// the member cards and answered by the pass that writes the frontend ones.
+  syncAbsorbedMembers({ check: false, quiet: true, frontend: syncAbsorbedFrontend });
 }
 
 /// The one rule face the strip applies, whatever directory it is pointed at: the taken copy and
@@ -552,8 +552,7 @@ function take(projects) {
 /// alone reads the copies an earlier take left, and carrying them past it would be a reading of this
 /// repository's own stripped trees.
 function merge(projects) {
-  const members = syncAbsorbedMembers({ check: false, settleRoot });
-  syncAbsorbedFrontend({ check: false });
+  const members = syncAbsorbedMembers({ check: false, settleRoot, frontend: syncAbsorbedFrontend });
   process.stdout.write(
     `[sync-upstream] merge: ${projects.map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
       `face stands at ${shellFace().where}\n`,

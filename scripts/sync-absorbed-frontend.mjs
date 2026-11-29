@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
+  TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
   frontendDestinations,
@@ -17,6 +18,7 @@ import {
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
 
 const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
+const HOST_MANIFEST = join(REPO_ROOT, 'Cargo.toml');
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
@@ -90,25 +92,65 @@ function relativeToRepo(path) {
   return cut === '' ? '.' : cut;
 }
 
-/// The workspace root names its frontend members by the directories they stand in, and the strip removes the
-/// tree's own card at each of them: what the bench reads is the root's list, so the cards are written back
-/// beside the sources they name, in the mirrored tree the build reads. The take settled each one into the
-/// snapshot, which is where the text comes from.
-function closureCards(projects, unique) {
+/// The strip removes every card a tree states, so each one is written back where the tree stated it, in the
+/// mirrored tree the build reads, and the take settled each one into the snapshot, which is where the text
+/// comes from. Every `package.json` the snapshot carries is written, whatever the closure holds: a frontend
+/// card is that frontend's own declaration face -- the `vite.config.ts` beside it resolves its plugins through
+/// it -- and the closure decides what the one host `pnpm-workspace.yaml` names, not which cards stand in a
+/// mirror. A crate's card is written only where the host workspace names it as a member or points a patch edge
+/// at it, since no other crate's card is read, and the directories it names are read here and nowhere else.
+function mirrorCards(projects, directed) {
+  const stated = directed ?? directedDirectories();
   const cards = new Map();
   for (const project of projects) {
-    const treeRoot = relativeToRepo(projectRoot(project));
-    const byDirectory = new Map([...snapshotManifests(project).values()].map((entry) => [entry.directory, entry]));
-    for (const at of unique) {
-      if (!at.startsWith(`${treeRoot}/`)) continue;
-      const entry = byDirectory.get(at.slice(treeRoot.length + 1));
-      if (entry === undefined) continue;
-      const card = join(mirrorRoot(project), ...entry.directory.split('/'), TREE_PACKAGE_MANIFEST);
-      if (existsSync(card) && readFileSync(card, 'utf8') === entry.text) continue;
-      cards.set(card, entry.text);
+    for (const [where, section] of snapshotSections(project)) {
+      const name = where.split('/').pop();
+      if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
+      const card = join(mirrorRoot(project), ...where.split('/'));
+      if (name === TREE_MANIFEST && !stated.has(dirname(card))) continue;
+      if (existsSync(card) && readFileSync(card, 'utf8') === section.text) continue;
+      cards.set(card, section.text);
     }
   }
   return cards;
+}
+
+/// The directories the host workspace names a crate at, read off its `members` array and its
+/// `[patch.crates-io]` table: the entries are written from the repository root, and the mirror carries a tree
+/// at a root of its own, so an entry under a tree is read as the directory it names inside that tree's mirror.
+function directedDirectories() {
+  const hostText = readFileSync(HOST_MANIFEST, 'utf8');
+  const directories = new Set();
+  const at = (named) => {
+    for (const project of absorbedProjects()) {
+      if (named !== project.root && !named.startsWith(`${project.root}/`)) continue;
+      return join(mirrorRoot(project), ...named.slice(project.root.length).split('/').filter((part) => part !== ''));
+    }
+    return join(REPO_ROOT, ...named.split('/'));
+  };
+  for (const entry of membersOf(hostText)) directories.add(at(entry));
+  for (const [, target] of hostText.matchAll(/^\s*[A-Za-z0-9_-]+\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)"/gmu)) {
+    directories.add(at(target.replace(/\\/g, '/')));
+  }
+  return directories;
+}
+
+function membersOf(text) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => /^members\s*=\s*\[/.test(line));
+  if (start === -1) {
+    throw new Error(
+      `[sync-absorbed-frontend] ${HOST_MANIFEST} states no \`members\` array, so no directory is named as a member and no crate card ` +
+        'is read where the mirror stands',
+    );
+  }
+  const entries = [];
+  for (let at = start; at < lines.length; at += 1) {
+    const quoted = lines[at].match(/^\s*"([^"]+)"\s*,?\s*$/);
+    if (quoted !== null) entries.push(quoted[1]);
+    if (at > start && /^\s*\]/.test(lines[at])) break;
+  }
+  return entries;
 }
 
 function closureForProject(project, landing) {
@@ -200,7 +242,7 @@ function statedPaths(hostText) {
   return held;
 }
 
-export function syncAbsorbedFrontend({ check = false, quiet = false } = {}) {
+export function syncAbsorbedFrontend({ check = false, quiet = false, directed = null } = {}) {
   if (!existsSync(HOST_WORKSPACE)) {
     throw new Error(`[sync-absorbed-frontend] ${HOST_WORKSPACE} stands nowhere, so no closure is in place to compare against`);
   }
@@ -239,12 +281,12 @@ export function syncAbsorbedFrontend({ check = false, quiet = false } = {}) {
         .join('; ')}`,
     );
   }
-  const cards = closureCards(projects, unique);
+  const cards = mirrorCards(projects, directed);
   const missing = [...cards].filter(([at]) => !existsSync(at));
-  if (check && (missing.length > 0 || render(read, unique) !== read)) {
+  if (check && missing.length > 0) {
     throw new Error(
-      `[sync-absorbed-frontend] OUT OF DATE: host pnpm workspace does not match the absorbed manifests (${unique.length} package(s)` +
-        ` from ${carried} absorbed tree(s)). Run \`node scripts/sync-absorbed-frontend.mjs\` to rewrite it.`,
+      `[sync-absorbed-frontend] OUT OF DATE: ${missing.length} card(s) the mirror states stand where no tree is mirrored yet ` +
+        `(${missing.map(([at]) => at).join(', ')}): a card is written into a mirrored tree, so the trees are mirrored before this pass runs`,
     );
   }
   for (const [at, text] of cards) writeFileSync(at, text, 'utf8');

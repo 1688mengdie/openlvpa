@@ -1977,11 +1977,11 @@ function assertMirrorGraph(declaration, graph) {
 /// points a path at: cargo must find a package under both, since a member is compiled and a patch target
 /// answers a crate name. The root's entries are stated from the repository root and the mirror carries a
 /// tree at a root of its own, so an entry under a tree is read as the directory it names inside that tree's
-/// mirror, and every other entry stands where the root states it; reading those two statements rather than
-/// any second list keeps out every card they do not name.
-function snapshotCards() {
+/// mirror, and every other entry stands where the root states it. Both readings are taken here and nowhere
+/// else: every card this pass writes stands at one of these directories.
+function directedDirectories() {
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
-  const directed = new Set();
+  const directories = new Set();
   const at = (named) => {
     for (const project of absorbedProjects()) {
       if (named !== project.root && !named.startsWith(`${project.root}/`)) continue;
@@ -1989,22 +1989,12 @@ function snapshotCards() {
     }
     return join(HOST_ROOT, ...named.split('/'));
   };
-  for (const entry of readStringArray(hostText, 'members', HOST_MANIFEST)) directed.add(at(entry));
+  for (const entry of readStringArray(hostText, 'members', HOST_MANIFEST)) directories.add(at(entry));
   for (const row of patchTableRows(hostText)) {
     const patched = patchKey(row) === null ? null : row.match(/(?:^|[\s{])path\s*=\s*"([^"]*)"/);
-    if (patched !== null) directed.add(at(patched[1].replace(/\\/g, '/')));
+    if (patched !== null) directories.add(at(patched[1].replace(/\\/g, '/')));
   }
-  const held = new Map();
-  for (const project of absorbedProjects()) {
-    const root = mirrorRoot(project);
-    for (const { where, text } of memberTexts(project)) {
-      if (where.split('/').pop() !== TREE_MANIFEST) continue;
-      const at = join(root, ...where.split('/'));
-      if (!directed.has(dirname(at))) continue;
-      held.set(at, { at, entry: where, text });
-    }
-  }
-  return held;
+  return directories;
 }
 
 /// The tables a card states an edge in. Every other table answers the mirror with its own word: the
@@ -2103,10 +2093,19 @@ function landedCardText(text) {
 
 /// The members array is read before any tree stands at its mirror root, so every card this pass names is
 /// written where that array points and no card carries a member the root does not list: the two readings
-/// are one. A root that lists a directory it carries no card for names a member nothing answers for, and
-/// that is refused here rather than written past.
-function writeSnapshotCards({ check }) {
-  const cards = snapshotCards();
+/// are one. The frontend cards standing beside them are the same reading, taken once: the directories are
+/// read here and handed to the one face that writes both kinds of card. A root that lists a directory it
+/// carries no card for names a member nothing answers for, and that is refused here rather than written past.
+function writeSnapshotCards({ check }, frontend, directed) {
+  const cards = new Map();
+  for (const project of absorbedProjects()) {
+    const root = mirrorRoot(project);
+    for (const { where, text } of memberTexts(project)) {
+      const at = join(root, ...where.split('/'));
+      if (!directed.has(dirname(at))) continue;
+      cards.set(at, { at, entry: where, text });
+    }
+  }
   const absent = [...cards.values()].filter(({ at }) => !existsSync(at)).map(({ at }) => at);
   if (absent.length !== 0 && !check) {
     throw new Error(
@@ -2132,10 +2131,16 @@ function writeSnapshotCards({ check }) {
         `as their trees state them: ${differing.join(', ')}. Run \`node scripts/sync-absorbed-members.mjs\` to write them.`,
     );
   }
-  return { cards: cards.size, written, differing };
+  return { cards: cards.size, written, differing, frontend: frontend({ check, directed }) };
 }
 
-export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot = null } = {}) {
+export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot = null, frontend } = {}) {
+  if (typeof frontend !== 'function') {
+    throw new Error(
+      '[sync-absorbed-members] no frontend card face is stated, and the cards this pass writes and the frontend cards that stand ' +
+        'beside them are one reading: the face is handed in rather than written a second time here',
+    );
+  }
   const declared = absorbedProjects();
   const declaration = convergenceDeclaration();
   const settledRoot = (project) => (settleRoot === null ? projectRoot(project) : settleRoot(project));
@@ -2278,7 +2283,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
     entries: segments.dependencies ?? [],
   }));
 
-  const cards = writeSnapshotCards({ check });
+  const cards = writeSnapshotCards({ check }, frontend, directedDirectories());
   if (!changed) {
     if (!quiet) console.log(`[sync-absorbed-members] up to date: ${summary}`);
     const checked = resolveMirrorGraph();
