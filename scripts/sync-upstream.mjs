@@ -339,12 +339,16 @@ function writeTree(project) {
 /// What one tree's reading adds to the root's are the packages the root answers for nowhere yet, and the sections that
 /// tree's lock states beside its packages: a package the root already answers for is the root's to answer, not this
 /// tree's to state twice.
+/// The one lock at the repository root is the graph this mirror resolves, and a resolved graph is read off
+/// the cards that stand when it is read. A tree took its own reading before this repository read it, and that
+/// reading is neither the mirror's nor a floor under it: the cards this step wrote are the graph, so the lock
+/// is resolved off them and off nothing a tree resolved for itself. What each tree read is stated for the
+/// record -- a name it answered at a series the mirror's cards no longer reach is a difference worth seeing --
+/// and none of those lines reaches the lock.
 function mergeSettledLocks(projects) {
   const at = join(REPO_ROOT, 'Cargo.lock');
-  if (!existsSync(at)) fail(`${at} stands nowhere, and it is the one lock each taken tree's graph is merged into`);
-  const held = readLock(at, normalizedLock(readFileSync(at, 'utf8')));
-  const declared = hostDeclaredRanges();
-  const added = [];
+  if (!existsSync(at)) fail(`${at} stands nowhere, and it is the one lock the mirror resolves into`);
+  const theirs = new Map();
   for (const project of projects) {
     const source = settledLockAt(project);
     if (!existsSync(source)) {
@@ -353,16 +357,25 @@ function mergeSettledLocks(projects) {
           'earlier take settled',
       );
     }
-    const read = readLock(source, normalizedLock(readFileSync(source, 'utf8')));
-    for (const [key, entry] of foldLock(read, held, declared)) {
-      if (!held.entries.has(key)) added.push(`${entry.name} ${entry.version}`);
-      held.entries.set(key, entry);
+    for (const entry of readLock(source, normalizedLock(readFileSync(source, 'utf8'))).entries.values()) {
+      const at_ = theirs.get(entry.name);
+      if (at_ === undefined) theirs.set(entry.name, new Set([entry.version]));
+      else at_.add(entry.version);
     }
-    held.beside.push(...read.beside);
   }
-  writeFileSync(at, renderLock(held), 'utf8');
+  rmSync(at, { force: true });
+  const settled = spawnSync('cargo', ['generate-lockfile', '--offline'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (settled.error || settled.status !== 0) {
+    fail(`${at} could not be resolved off the cards this step wrote: ${(settled.stderr ?? settled.error?.message ?? '').trim().split('\n').slice(-4).join(' ')}`);
+  }
+  const resolved = readLock(at, normalizedLock(readFileSync(at, 'utf8')));
+  const apart = [...theirs].filter(([name, series]) => {
+    const mine = resolved.entries.values().filter((entry) => entry.name === name).map((entry) => entry.version);
+    return mine.length > 0 && mine.every((version) => !series.has(version));
+  });
   console.log(
-    `[sync-upstream] merge: ${added.length} package(s) read off ${projects.map((project) => project.id).join(' and ')} stand in ${at}`,
+    `[sync-upstream] merge: ${resolved.entries.size} package(s) resolved off the cards, and ${projects.map((project) => project.id).join(' and ')} `
+      + `read ${apart.length} name(s) at a series the mirror does not: ${apart.map(([name]) => name).join(', ') || 'none'}`,
   );
 }
 

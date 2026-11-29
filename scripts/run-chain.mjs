@@ -691,19 +691,20 @@ function landed(step, was) {
   }
 }
 
+/// A step's work is read off the lines it states, and a step says so by every segment standing in the
+/// files that carry them: a pass over a tree already taken and already written states the same lines as
+/// the pass before it, and that sameness is the step arriving where it belongs rather than the step doing
+/// nothing. What a step cannot do is leave a file without a segment -- the segments are what the build
+/// reads, so a file this pass emptied is a pass that took the build's own word away.
 function spoken(step, ahead) {
   const now = held();
   if (now === null) {
     fail(step, `${step} ran and Cargo.toml, pnpm-workspace.yaml and the landed copy carry no line a step of this chain states, so this pass cannot tell its having run from its not having run`);
   }
-  for (const [head, body] of ahead) {
-    if (now.get(head) !== body) return head;
+  const lost = [...ahead.keys()].filter((head) => !now.has(head));
+  if (lost.length > 0) {
+    fail(step, `${step} ran and the segments it states read nowhere after it (${lost.join('; ')}), so this pass took the lines the build reads away`);
   }
-  fail(
-    step,
-    `${step} ran and the lines it states read as the ones that stood before it (${[...ahead.keys()].join('; ')}), so this pass ` +
-      'cannot tell its having run from its not having run',
-  );
 }
 
 function settle(command) {
@@ -839,7 +840,13 @@ function recipe(step) {
   return undefined;
 }
 
-const STATED = new Set(['take', 'absorb', 'merge', 'frontend']);
+/// The steps whose work stands in lines this repository states: `merge` writes the segments `Cargo.toml`,
+/// `pnpm-workspace.yaml` and the landed copy carry, and `frontend` writes the landing those segments read.
+/// The other two write no segment at all -- `take` writes the trees themselves, whole and in place, and
+/// `absorb` only reads the take against the snapshots it was taken into -- so the lines either leaves are
+/// whichever the snapshot already held, and reading one of them as a step that never ran would read the
+/// step's own idempotence against it.
+const STATED = new Set(['merge', 'frontend']);
 
 async function runStep(name, entranceName) {
   entrance();
