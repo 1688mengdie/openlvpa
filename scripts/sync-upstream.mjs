@@ -320,24 +320,42 @@ function patchHeldCards(projects) {
   return written;
 }
 
-/// The window one tree was built around leaves the tree the mirror reads: the entries that face names
-/// leave the crate directory whole, and the crate that stays a member keeps none of them. The build
-/// input those entries are stated in loses the block the face names, so the crate compiles as the
-/// backend it is rather than as the shell it was drawn for.
+/// The directory a tree's window entries stand in, read off the shell face and the snapshot rather than
+/// off the tree: the directory the window card stands in, or the directory the tree states the card was
+/// given up from, answered below whichever root of that tree is read.
+function windowDirectory(project, root) {
+  const absence = snapshotStrippedAbsence(project);
+  return absence === null
+    ? dirname(join(root, ...shellFrame(project).split('/')))
+    : join(root, ...absence.directories[0].split('/').filter((part) => part !== ''));
+}
+
+/// The entries that face names leave one root of a tree whole, and nothing of the block face: a directory
+/// the face names is a window the crate was built around, so a root that carries it as the mirror does is a
+/// root still holding the shell. A root that stands nowhere carries no window, and a name it stands without
+/// is one that root never took.
+function dropWindowDirectory(project, root) {
+  if (!existsSync(root)) return;
+  const within = windowDirectory(project, root);
+  for (const name of deshellFace(project).names) {
+    const at = join(within, ...name.split('/'));
+    if (existsSync(at)) rmSync(at, { recursive: true, force: true });
+  }
+}
+
+/// The window one tree was built around leaves every root that tree stands at: the entries that face names
+/// leave the crate directory whole, and the crate that stays a member keeps none of them. The build input
+/// those entries are stated in loses the block the face names, so the crate compiles as the backend it is
+/// rather than as the shell it was drawn for -- and that cut is made on the tree alone, since the mirror is
+/// the copy a build reads and never a file this step rewrites.
 function deshell(projects, rootOf) {
   /// The patch tables are read off the tree they belong to before any card of it leaves this step: the settlement this
   /// step leaves behind is the copy the build reads.
   for (const project of projects) readHeldSeries(project);
+  for (const project of projects) dropWindowDirectory(project, mirrorRoot(project));
   for (const project of projects) {
     const face = deshellFace(project);
-    const absence = snapshotStrippedAbsence(project);
-    const within = absence === null
-      ? dirname(join(rootOf(project), ...shellFrame(project).split('/')))
-      : join(rootOf(project), ...absence.directories[0].split('/').filter((part) => part !== ''));
-    for (const name of face.names) {
-      const at = join(within, ...name.split('/'));
-      if (existsSync(at)) rmSync(at, { recursive: true, force: true });
-    }
+    dropWindowDirectory(project, rootOf(project));
     const byFile = new Map();
     for (const block of face.blocks) {
       if (!byFile.has(block.file)) byFile.set(block.file, []);

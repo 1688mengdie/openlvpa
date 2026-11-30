@@ -419,20 +419,24 @@ export function buildFrontend(project, payload) {
     return held;
   };
   const settled = recorded();
-  const sourceKey = () => (existsSync(join(workspace, 'src'))
-    ? createHash('sha256')
-      .update(taken)
-      .update(script)
-      .update(sourceDigest(join(workspace, 'src')))
-      .digest('hex')
-    : null);
-  if (settled === sourceKey() && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(workspace, 'dist', 'index.html'))) {
+  const sourceKey = () => createHash('sha256')
+    .update(taken)
+    .update(script)
+    .update(sourceDigest(join(root, 'src')))
+    .digest('hex');
+  /// The key a bench is read by is the mirror's own: a bench's copy says which mirror sources it was copied from and
+  /// nothing about whether the mirror still holds those, so a bench that answers for itself would keep a build of a
+  /// tree an earlier take landed.
+  if (settled === sourceKey() && existsSync(join(workspace, 'src')) && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(workspace, 'dist', 'index.html'))) {
     process.stdout.write(
       `[sync-openalgo-frontend] ${project.id}: ${workspace} holds ${FRONTEND_INPUTS.join(', ')} built from the sources now on disk, ` +
         'so this step neither copies nor resolves nor rebuilds\n',
     );
     return join(workspace, 'dist');
   }
+  /// The key a bench is recorded by is read off the mirror, and it is written here rather than recomputed: the install
+  /// and the build run in the bench, so a key recomputed over it afterwards would state the bench's own sources.
+  const builtFrom = sourceKey();
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(project, root, workspace, buildConfigFiles(project));
@@ -445,7 +449,7 @@ export function buildFrontend(project, payload) {
   if (!existsSync(join(out, 'index.html'))) {
     fail(`${project.id}: \`${script}\` finished and ${join(out, 'index.html')} stands nowhere, so the build wrote outside the place this chain reads`);
   }
-  writeFileSync(keyPath, `${JSON.stringify({ source: sourceKey() }, null, 2)}\n`);
+  writeFileSync(keyPath, `${JSON.stringify({ source: builtFrom }, null, 2)}\n`);
   return out;
 }
 
