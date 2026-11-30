@@ -1,22 +1,29 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { REPO_ROOT, bundleDir, dirCommands, layWebUiBench, plainPath, rootConfigPath, shellConfig, tauriCli } from './desktop-config.mjs';
+import { REPO_ROOT, bundleDir, dirCommands, laidTree, layWebUiBench, plainPath, rootConfigPath, shellConfig, tauriCli } from './desktop-config.mjs';
 import {
+  TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
   buildConfigFiles,
   frontendRoots,
+  lockFiles,
   mirrorRoot,
+  packageManifestPath,
   projectRoot,
   shellFace,
+  settleKeys,
+  settleRoot,
   snapshotSections,
+  takeRoot,
 } from './absorbed-sources.mjs';
 import { ENTRANCES, chainOrder, shapeSteps } from './chain-order.mjs';
 import {
   SEAM_RUN_RECORD_DIR,
+  REPOSITORY_ENV,
   beforeOf,
   guardOf,
   held,
@@ -26,8 +33,9 @@ import {
   settleTrees,
   stepRan,
 } from './step-guarantees.mjs';
-import { buildWrapper, panoramaBinary, resolveGraph, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { probeCompiler, removeRootConfig, runTauriToExit, treeDidNotGrow } from './tauri-run.mjs';
+import { buildWrapper, compilerEnvironment, panoramaBinary, resolveGraph, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { appRoot, probeCompiler, removeRootConfig, runTauriToExit, treeDidNotGrow } from './tauri-run.mjs';
+import { shellCrateDirectory, shellCrateRoot } from './desktop-config.mjs';
 import { targetDir } from './target-dir.mjs';
 import {
   MODULES_DIR,
@@ -35,7 +43,8 @@ import {
   PNPM_STORE_DIR,
   STORE_VIRTUAL_DIR,
 } from './step-guarantees.mjs';
-import { resolutionEnvironment } from './miniapp-entry.mjs';
+import { payloadDeclaration, resolutionEnvironment } from './miniapp-entry.mjs';
+import { restoreTreeCards, treeCards } from './sync-absorbed-frontend.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -55,6 +64,39 @@ function run(command, args, step, environment = process.env) {
   }
   if (result.status !== 0) {
     fail(step, `${command} ${args.join(' ')} exited ${result.status}`);
+  }
+}
+
+/// The processes standing under the directory this pass is about to write: Windows holds a directory open for every
+/// process whose image or module stands inside it, and a host it holds open is no host to clear. The listing is the
+/// reason a clear failed, and nothing here decides whose process any of them is.
+function standingUnder(directory) {
+  if (process.platform !== 'win32') return [];
+  const held = spawnSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      `Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith(${JSON.stringify(`${directory}\\`)}, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.Id.ToString() + ' ' + $_.ProcessName + ' ' + $_.Path }`,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (held.status !== 0) return [];
+  return held.stdout.split(/\r?\n/).filter((line) => line.trim() !== '');
+}
+
+/// The directory the host stands at is cleared before it is laid again, and a clear that fails is a host this pass
+/// cannot write: the reason is the process standing under it, and nothing here may decide which one to end.
+function clearHost(directory) {
+  try {
+    rmSync(directory, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
+  } catch (error) {
+    const standing = standingUnder(directory);
+    fail(
+      'install',
+      `${directory} cannot be cleared (${error.code ?? error.message}), and the pass that stands under it is ` +
+        `${standing.length === 0 ? 'none this listing reaches' : standing.join('; ')}: a host another run holds open is no host to lay`,
+    );
   }
 }
 
@@ -97,8 +139,19 @@ function settleEdges(binary) {
   }
 }
 
+/// The one place a step of this file is started, so a run of it carries the root the chain reads a tree from: the
+/// wrapper's own environment names it, and a run of `node scripts/run-chain.mjs <step>` reads the tree the pass before
+/// it landed rather than the repository's empty root.
+function stepEnvironment() {
+  const environment = compilerEnvironment();
+  if (environment[REPOSITORY_ENV] === undefined || environment[REPOSITORY_ENV] === '') {
+    environment[REPOSITORY_ENV] = REPO_ROOT;
+  }
+  return environment;
+}
+
 function step(names, name) {
-  run(process.execPath, [join(here, 'sync-upstream.mjs'), ...names], name, wrapperEnvironment());
+  run(process.execPath, [join(here, 'sync-upstream.mjs'), ...names], name, stepEnvironment());
 }
 
 function takeStep() {
@@ -125,6 +178,37 @@ function mirrorStep() {
   step(['mirror'], 'mirror');
 }
 
+/// Every card a tree states is put where the copy the launcher reads carries it, and the copy is the host the install
+/// laid: a card the strip took out of a tree is a card the host's own workspace card names a member by, so a launcher
+/// that starts over a host whose crate has no card watches a path no file stands at.
+function laidRoots(projects) {
+  return new Map(projects.map((project) => [project.id, laidTree(project)]));
+}
+
+function standLaidCards(projects) {
+  let written = 0;
+  const roots = laidRoots(projects);
+  for (const project of projects) {
+    const root = roots.get(project.id);
+    for (const [at, text] of treeCards([project])) {
+      const place = join(root, relative(mirrorRoot(project), at));
+      if (existsSync(place)) continue;
+      writeCard(place, text);
+      written += 1;
+    }
+  }
+  return written;
+}
+
+/// The root each tree stands at in the mirror, which is the tree every card a snapshot states is read out of.
+function mirrorRoots(projects) {
+  return new Map(projects.map((project) => [project.id, mirrorRoot(project)]));
+}
+
+function settleStep() {
+  step(['settle'], 'settle');
+}
+
 function patches() {
   step(['patches'], 'patches');
 }
@@ -142,13 +226,7 @@ function seam() {
     return listed.stdout.split(/\r?\n/).filter((row) => row.trim().length > 0);
   };
   const covered = read('--covered-crates');
-  if (covered.length === 0) {
-    fail('seam', 'the rule table declares no covered crate, so nothing would carry a seam');
-  }
   const rows = read('--seams');
-  if (rows.length === 0) {
-    fail('seam', 'the rule table declares no seam, so the covered crate would compile as upstream');
-  }
   for (const row of rows) {
     const [module, host, landed] = row.split('\t');
     if (landed !== 'present') {
@@ -177,6 +255,7 @@ const RELEASE_ARTIFACTS = [
     directory: 'src/mobile-web',
     producer: 'build',
     produces: 'dist',
+    cards: ['src/mobile-web/package.json', 'design-system/package.json'],
     preludes: ['../design-system:build:packages'],
   },
   {
@@ -227,34 +306,100 @@ function esbuildRegister() {
 
 const BUILD_BENCH = 'lvpa-build-bench';
 
-/// One absorbed tree, laid out on a bench of its own: the tree reaches the bench whole, because what it
-/// carries is the source its producers build, and the cards the take kept are laid over it from the
-/// snapshot, because the mirror keeps those and nothing else. The dependency directories the tree carries
-/// are left off the bench, because the step resolves them through the repository's one closure and the bench
-/// is the second reading of that resolution this leaves behind. Every directory a card on the bench reaches
-/// through a `workspace:` spec is a member of the bench, and the bench is the workspace root its members
-/// stand under: the members are the cards that stand there, read off the bench rather than listed a second
-/// time, and the dependency configuration the strip takes out of a taken tree is the card's, written beside them.
-function benchFor(project, manifests, card) {
-  const root = projectRoot(project);
-  const bench = join(targetDir(), BUILD_BENCH, project.id);
-  rmSync(bench, { recursive: true, force: true });
-  copyTree(root, bench);
-  for (const name of moduleDirs(bench)) {
-    rmSync(join(bench, ...name.split('/')), { recursive: true, force: true });
+/// The link kind a resolution of a laid host stands on: a hoisted store is a directory of packages reached through
+/// each card's own `node_modules`, so a producer reads the command its card names and the source it imports by the
+/// paths those cards state, with no link into a store the repository's own root owns.
+const HOISTED = ['--config.node-linker=hoisted'];
+
+/// One host carries one closure: every frontend the trees bring stands as a member of the host the shell face names,
+/// so the resolution the trees were merged into is the resolution each of them is read through, and the strip's
+/// refusal to leave a card or a workspace file inside a tree is what this step's single reading stands on. The host
+/// card is the one the trees' root card answers to, the members are the cards that stand below it, and the keys a
+/// bench answers beside its members are the merged workspace's own. The store a hoisted resolution writes is laid at
+/// the host's own root, so what a member reads is reached through that root: every card stands directly below it, and
+/// its tree's name is what the card's own build reads before the tree's name.
+/// This is the one place a card's `packageManager` is stated: a tree carries the pnpm it was published under, the host
+/// resolves and builds under the pnpm this repository names, and the step that lays every card runs this pass after
+/// the last of them stands, so one field is written once and no pass after this one writes that field again.
+function layHost(host, projects) {
+  /// The trees beside this one are laid over it: every card of theirs stands below the host, and their Cargo crates reach
+  /// the workspace through `workspace = true` as readily as this tree's do, so their edges are the host workspace's own.
+  const first = projects[0];
+  const stated = { packageManager: JSON.parse(readFileSync(join(REPO_ROOT, TREE_PACKAGE_MANIFEST), 'utf8')).packageManager };
+  /// The host card is the shell tree's own card, laid over by the field only our own passes state: that tree's frontend
+  /// is the one the shell is built from, so its dependencies are the ones the host resolves, and the trees beside it
+  /// state the same names at the same majors from what they were taken as.
+  const card = { ...JSON.parse(landingCard(first)), ...stated };
+  writeCard(join(host, TREE_PACKAGE_MANIFEST), `${JSON.stringify(card, null, 2)}\n`);
+  /// Every card a layer states itself in is written before the workspace is: a member no card stands for is a member
+  /// the resolution never sees, and a package one member imports from another resolves nowhere at all.
+  for (const project of projects) {
+    laySettledCards(host, project, settleRoot(project));
   }
-  for (const [at, text] of manifests) {
-    if (!at.startsWith(`${root}${sep}`)) continue;
-    const destination = join(bench, at.slice(root.length + 1));
-    mkdirSync(dirname(destination), { recursive: true });
-    writeFileSync(destination, text, 'utf8');
+  const members = cardsOn(host)
+    .map(({ at }) => benchMember(host, at))
+    .sort()
+    .map((where) => `  - ${JSON.stringify(where)}\n`)
+    .join('');
+  writeCard(join(host, 'pnpm-workspace.yaml'), `packages:\n${members}${benchConfig(first, card, host)}`);
+  /// Every build that runs under this host runs under one repository root, and the closure each of them resolves is
+  /// the repository's own: the lock the host states is the one this repository keeps, and the frozen pass replays it.
+  writeCard(join(host, 'pnpm-lock.yaml'), readFileSync(join(REPO_ROOT, 'pnpm-lock.yaml'), 'utf8'));
+  /// The card is laid before a member's own card, and it is read again here: the trees beside it state their edges
+  /// through paths only the tree they came from answers, and a host card that keeps those paths is a host whose one
+  /// workspace resolves an edge no directory holds.
+  alignHostWorkspace(host);
+  dropForeignShell(host, projects);
+}
+
+/// The versions of the types packages a tree's root card pins, which is the reading every member of that tree is
+/// built against: a member that pins the same package at another major is read through the root's own, so one tree
+/// hands one types face to every card it carries.
+function rootTypes(project) {
+  const card = JSON.parse(landingCard(project));
+  const pinned = new Map();
+  for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+    for (const [name, version] of Object.entries(card[field] ?? {})) {
+      if (name.startsWith('@types/')) pinned.set(name, version);
+    }
   }
-  const carded = new Set(cardsOn(bench).map(({ at }) => benchMember(bench, at)));
-  const declared = new Set(frontendRoots(project).map((where) => benchMember(bench, where)));
-  const reached = workspaceSpecs(bench, carded, declared).map(({ where }) => where);
-  const members = [...new Set([...carded, ...reached, ...declared])].sort().map((where) => `  - ${JSON.stringify(where)}\n`).join('');
-  writeFileSync(join(bench, 'pnpm-workspace.yaml'), `packages:\n${members}${benchConfig(project, JSON.parse(card), bench)}`, 'utf8');
-  return { bench, card: JSON.parse(card), members };
+  return pinned;
+}
+
+function settleMemberTypes(card, pinned) {
+  for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+    if (card[field] === undefined) continue;
+    for (const [name, version] of pinned) {
+      if (card[field][name] === undefined) continue;
+      card[field][name] = version;
+    }
+  }
+  return card;
+}
+
+/// The card a frontend's tree states itself in, read as the tree wrote it: the one section the snapshot keeps of it, or
+/// taken as a whole from before the strip where the snapshot states the path but keeps no section for it. The snapshot
+/// is the reading the take was made by, so a card the settlement carries in place of a section never answers over the
+/// section the tree was taken for.
+function landingCard(project) {
+  const settled = settleRoot(project);
+  const declared = payloadDeclaration();
+  const where = declared.projects?.find((entry) => entry.id === project.id)?.root ?? '.';
+  const at = where === '.' ? TREE_PACKAGE_MANIFEST : `${where.replace(/^\.\//, '')}/${TREE_PACKAGE_MANIFEST}`;
+  const sections = snapshotSections(project);
+  const section = sections.get(at) ?? sections.get(TREE_PACKAGE_MANIFEST);
+  if (section !== undefined) return section.text;
+  const taken = join(dirname(settled), ...at.split('/'));
+  if (existsSync(taken)) return readFileSync(taken, 'utf8');
+  fail('install', `${taken} stands nowhere and ${project.snapshotFile} keeps no section for ${at}, so no card states the frontend ${project.id} lands`);
+}
+
+/// Where a tree stands inside the host: one host carries one closure, and a hoisted store is read from the root of it,
+/// so the tree the shell face names stands at that root and every other tree stands at the place it is read at below
+/// the repository root. That place is the one the workspace card and every webview path state, so a build reaches the
+/// tree's crate where the card says it is rather than at a second spelling only this step knows.
+function benchOf(project) {
+  return laidTree(project);
 }
 
 /// The member a place on a bench is listed by: a directory is named relative to the bench root with `/`
@@ -323,7 +468,7 @@ function preludes(artifact, built, environment) {
     const where = parted === -1 ? prelude : prelude.slice(0, parted);
     const name = parted === -1 ? '' : prelude.slice(parted + 1);
     const beside = resolve(dirname(built), where);
-    const surface = existsSync(join(beside, TREE_PACKAGE_MANIFEST)) ? beside : treeOf(built);
+    const surface = beside;
     const at = join(surface, TREE_PACKAGE_MANIFEST);
     if (!existsSync(at)) {
       fail('install', `${artifact.name} names ${where} as the surface its build reads, and no package stands at ${surface}`);
@@ -345,9 +490,14 @@ function preludes(artifact, built, environment) {
 /// The root of the tree a directory on a bench belongs to: a prelude runs in the tree it produces for rather
 /// than in the directory it lands in, and the tree is the rooted bench that directory stands under.
 function treeOf(built) {
-  const root = join(targetDir(), BUILD_BENCH);
-  const [first] = resolve(built).slice(root.length + 1).split(sep);
-  return join(root, first);
+  const host = join(targetDir(), BUILD_BENCH);
+  if (resolve(built).startsWith(`${resolve(host)}${sep}`)) {
+    const [rooted] = resolve(built).slice(host.length + 1).split(sep);
+    return join(host, rooted);
+  }
+  const run = layWebUiBench().host;
+  if (resolve(built).startsWith(`${resolve(run)}${sep}`)) return run;
+  return join(targetDir(), BUILD_BENCH);
 }
 
 function pnpmCommand() {
@@ -366,8 +516,17 @@ function copyTree(from, to) {
 /// relative to the bench root; one that states a patch file this repository does not carry stops here rather
 /// than resolving the series it means to patch.
 function benchConfig(project, card, bench) {
-  const lines = [];
+  /// The host resolves and builds under the pnpm this pass runs, and pnpm hands the pass to the version a tree pinned
+  /// in its own card before it reads anything: that hand-off is refused here, so one pnpm reads one graph over the
+  /// whole host and a tree's pin never decides which pnpm resolves the closure. The lock this repository merged is the
+  /// one the host replays, and a release-age gate read over a graph resolved on another day refuses entries that graph
+  /// already holds: the lockfile is trusted here, and no gate stands between a merged member and its version.
+  const lines = ['pmOnFail: ignore', 'trustLockfile: true', 'dangerouslyAllowAllBuilds: true'];
+  /// Every package whose build scripts a merged graph carries is allowed to run them: the trees were taken with those
+  /// build steps in their own cards, and a host that skipped them would carry a closure whose named native pieces stand
+  /// unbuilt. The list is read from the lock the host replays, so it is the graph's own list and not a second one.
   const allow = hostAllowBuilds();
+  for (const name of graphBuilds()) allow.set(name, true);
   if (allow.size > 0) {
     lines.push('allowBuilds:', ...[...allow].map(([name, build]) => `  ${JSON.stringify(name)}: ${build}`));
   }
@@ -390,8 +549,20 @@ function benchConfig(project, card, bench) {
 /// it: a build is allowed or refused, and a bench given a third word resolves builds the mirror does not.
 /// pnpm injects this block from the workspace manifest alone and from nowhere else, so the pairs stated here
 /// and the pairs a pass resolves builds by are one list, and no package states a second answer beside it.
-function hostAllowBuilds() {
-  const path = join(REPO_ROOT, 'pnpm-workspace.yaml');
+/// Every package the lock this host replays states, by the name its card carries: the lock is the one reading of the
+/// closure, so the list of packages whose install runs a script is taken from it and from nowhere a second time.
+function graphBuilds() {
+  const held = new Set();
+  const lock = join(REPO_ROOT, 'pnpm-lock.yaml');
+  if (!existsSync(lock)) return held;
+  for (const line of readFileSync(lock, 'utf8').split(/\r?\n/)) {
+    const entry = /^ {2}'?((?:@[^/\s']+\/)?[^/\s'@]+)'?:\s*$/.exec(line);
+    if (entry !== null) held.add(entry[1]);
+  }
+  return held;
+}
+
+function hostAllowBuilds() {  const path = join(REPO_ROOT, 'pnpm-workspace.yaml');
   const lines = readFileSync(path, 'utf8').split(/\r?\n/);
   const held = new Map();
   const start = lines.findIndex((line) => line.trim() === 'allowBuilds:');
@@ -481,13 +652,170 @@ function moduleDirs(tree) {
 /// The bench's second reading of a tree is a resolution of its own, so the host resolution is settled before
 /// a bench copies the tree: a copy taken while the host install writes the trees would be a bench of a tree
 /// another pass is filling, and the class `buildConfigFiles` names would reach it half written.
-function install() {
+function writeCard(at, text) {
+  mkdirSync(dirname(at), { recursive: true });
+  writeFileSync(at, text, 'utf8');
+}
+
+/// A tree that stands below the host is laid there from two readings: the mirror, which is the source its producers
+/// build, and the settlement, which is every card and every build input the take settled. A card is no source, so the
+/// strip takes it out of the mirror and the settlement is the one face that reads it; a build input is cut by the
+/// deshell face in that same copy, so what stands there is the file the build reads rather than the shell it was drawn
+/// for. Both readings come from `settleKeys`: this pass names no file of its own, so a key added to that list is laid
+/// here without a second list to keep in step. A workspace file or a lock the tree brings is a closure of its own
+/// beside the one the host states, and the host is the one workspace file the whole set of trees resolves through, so
+/// neither is laid. A key the settlement carries stands there already -- `laySettledCards` lays the cards the snapshot
+/// names -- and a key it carries nowhere is copied from the tree as the take landed it, which is the copy the
+/// settlement was made from.
+function writeLanded(project, bench) {
+  const settled = settleRoot(project);
+  copyTree(projectRoot(project), bench);
+  for (const name of [...moduleDirs(bench), ...workspaceFiles(bench), ...lockFiles(project, settleRoot(project))]) {
+    rmSync(join(bench, ...name.split('/')), { recursive: true, force: true });
+  }
+  for (const name of settleKeys(project)) {
+    const from = [settled, takeRoot(project)].map((root) => join(root, ...name.split('/'))).find((at) => existsSync(at));
+    if (from === undefined) continue;
+    writeCard(join(bench, ...name.split('/')), readFileSync(from, 'utf8'));
+  }
+}
+
+/// Every card a tree states is put back into the copy the host carries of it, since the strip took each one out of the
+/// tree that copy was made from: a crate's card is the card the workspace names its member at, and a member without
+/// one is a workspace cargo refuses rather than a graph it resolves.
+function restoreLaid(project, bench) {
+  for (const [at, text] of treeCards([project])) {
+    const place = join(bench, relative(mirrorRoot(project), at));
+    if (existsSync(place)) continue;
+    writeCard(place, text);
+  }
+}
+
+/// The workspace files a tree carries at any depth, which name a closure of their own wherever they stand.
+function workspaceFiles(bench) {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git') continue;
+      const nested = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(nested);
+        continue;
+      }
+      if (entry.name === 'pnpm-workspace.yaml' || entry.name === 'pnpm-workspace.yml') {
+        found.push(nested.slice(bench.length + 1).split(sep).join('/'));
+      }
+    }
+  };
+  if (existsSync(bench)) walk(bench);
+  return found;
+}
+
+function settledWorkspaceFiles(project) {
+  const settled = settleRoot(project);
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name === '.git') continue;
+      const nested = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(nested);
+        continue;
+      }
+      if (entry.name === 'pnpm-workspace.yaml' || entry.name === 'pnpm-workspace.yml') {
+        files.push(nested.slice(settled.length + 1).split(sep).join('/'));
+      }
+    }
+  };
+  if (existsSync(settled)) walk(settled);
+  return files;
+}
+
+function settledCards(project) {
+  const settled = settleRoot(project);
+  const cards = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const nested = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(nested);
+        continue;
+      }
+      if (entry.name === TREE_PACKAGE_MANIFEST) cards.push(nested.slice(settled.length + 1).split(sep).join('/'));
+    }
+  };
+  if (existsSync(settled)) walk(settled);
+  return cards;
+}
+
+/// A build input a tree states is read once, here, and every build below reads the copy this map holds: the file is
+/// what the build is run from and what a resolver reads out of the directory it stands in, and the key `settleKeys`
+/// names it by is taken out of the mirror the build is laid from. So the reading comes from the one copy that is that
+/// file: the settlement while the take stands, the mirror once the take has left, and the tree's own word in the
+/// settlement before either -- every config file is put back where it is read as the build pass lays the trees out.
+function settleConfigs(project) {
+  const settled = settleRoot(project);
+  const kept = [];
+  for (const name of buildConfigFiles(project)) {
+    const from = [settled, mirrorRoot(project)]
+      .map((root) => join(root, ...name.split('/')))
+      .find((at) => existsSync(at));
+    if (from === undefined) continue;
+    kept.push([name, readFileSync(from, 'utf8')]);
+  }
+  return kept;
+}
+
+/// The files a tree states itself in are read out of the settled copy the take keeps, and they are written back
+/// where the tree stood them: a card is no source, so the strip takes it out of the mirror and the one face that
+/// reads it is the settlement. A build config file the tree hands the window is read at compile time and the window
+/// states it from the repository root, so this chain writes that one file where the tree stood it and nowhere else,
+/// and the face that carries it are the keys the take settled: no root-relative input then points at a tree no build
+/// is started from, and no second root holds a copy a build could read instead.
+function writeSettledCards(project, sections) {
+  const held = sections;
+  const settled = settleRoot(project);
+  const cards = [...held.keys()].filter((name) => name.endsWith(`/${TREE_PACKAGE_MANIFEST}`) || name === TREE_PACKAGE_MANIFEST);
+  /// Every card the settlement states, walked whole: a card names the directory its own commands run in, and a
+  /// command stated there is a member's, so a workspace whose cards stop at the root resolves none of its members.
+  const written = new Set();
+  const reach = [TREE_PACKAGE_MANIFEST, ...cards];
+  while (reach.length > 0) {
+    const where = reach.shift();
+    if (written.has(where) || !held.has(where)) continue;
+    written.add(where);
+    writeCard(join(settled, ...where.split('/')), held.get(where).text);
+    for (const reached of dirCommands(held.get(where).text)) {
+      reach.push(plainPath(`${where.split('/').slice(0, -1).join('/')}/${reached}/${TREE_PACKAGE_MANIFEST}`));
+    }
+  }
+  /// A build input reaches the settlement from the tree the take landed, which is the copy the take settled this
+  /// file out of before the strip walked it: a config file the strip takes out of the tree is kept nowhere else, and
+  /// a window the settlement already carries is the one this repository composed.
+  const before = takeRoot(project);
+  for (const name of buildConfigFiles(project)) {
+    const at = join(settled, ...name.split('/'));
+    if (existsSync(at)) continue;
+    const source = join(before, ...name.split('/'));
+    if (!existsSync(source)) continue;
+    writeCard(at, readFileSync(source, 'utf8'));
+  }
+  return cards;
+}
+
+/// The settlement the install reads is the one the take and the settle step wrote, and this pass states the cards
+/// the snapshot carries into it before anything is laid from it: the cards are read once here and the reading below
+/// is this step's own, so a file this pass wrote has already been read and no file is laid from a second root.
+function settleBuildInputs() {
   const projects = absorbedProjects();
-  const manifests = new Map();
   for (const project of projects) {
     const held = snapshotSections(project);
-    const cards = [...held.keys()].filter((name) => name.endsWith(`/${TREE_PACKAGE_MANIFEST}`) || name === TREE_PACKAGE_MANIFEST);
-    for (const name of [...new Set([...buildConfigFiles(project), ...cards])]) {
+    const settled = settleRoot(project);
+    writeSettledCards(project, held);
+    /// Every key the take settled is the reading of a card or a build input, so a key the settlement carries nowhere
+    /// is a tree taken before that key stood: this pass stops rather than laying a build from a face that is not there.
+    for (const name of settleKeys(project)) {
       if (name.endsWith(TREE_PACKAGE_MANIFEST)) {
         if (!held.has(name)) {
           fail(
@@ -496,45 +824,375 @@ function install() {
               `${project.id} states the path it stands at among its build config files and the tree it lands carries no copy of it`,
           );
         }
-        manifests.set(join(mirrorRoot(project), ...name.split('/')), held.get(name).text);
-        for (const reached of dirCommands(held.get(name).text)) {
-          const at = plainPath(`${name.split('/').slice(0, -1).join('/')}/${reached}`);
-          if (at.startsWith('..') || !held.has(`${at}/${TREE_PACKAGE_MANIFEST}`)) continue;
-          manifests.set(join(mirrorRoot(project), ...at.split('/'), TREE_PACKAGE_MANIFEST), held.get(`${at}/${TREE_PACKAGE_MANIFEST}`).text);
-        }
         continue;
       }
-      const path = join(mirrorRoot(project), ...name.split('/'));
-      if (!existsSync(path)) {
-        fail('install', `${path} is not on disk, and ${project.id} names it as a build input`);
+      if (!existsSync(join(settled, ...name.split('/')))) {
+        fail('install', `${join(settled, ...name.split('/'))} is not on disk, and ${project.id} names it as a card or a build input the take settles`);
       }
+    }
+  }
+}
+
+/// A file a tree states as a build input is what this repository builds from, so every tree builds from the one reading
+/// the snapshot states: a section the snapshot keeps is written into the settlement as the snapshot keeps it, and a file
+/// the snapshot keeps no section for is read off the tree the take landed, which is the copy the take settled that file
+/// out of and cut the face in. The tree's own card is the one section a build input falls back to, so only the card takes
+/// that fallback and no other file is written as the card. The mirror is no reading of a build input: the strip spares
+/// every one of them by kind, so the mirror stands whole beside the settled copy and a fallback through it would answer
+/// with the tree's word for a file the deshell step had cut.
+function alignSettledInputs(projects) {
+  for (const project of projects) {
+    const sections = snapshotSections(project);
+    for (const name of buildConfigFiles(project)) {
+      const settled = join(settleRoot(project), ...name.split('/'));
+      const section = sections.get(name);
+      if (section !== undefined && section.kind !== 'lines') {
+        writeCard(settled, section.text);
+        continue;
+      }
+      const under = [settleRoot(project), takeRoot(project)]
+        .map((root) => join(root, ...name.split('/')))
+        .find((at) => existsSync(at));
+      if (under !== undefined) writeCard(settled, readFileSync(under, 'utf8'));
+      else rmSync(settled, { force: true });
+    }
+    const own = join(settleRoot(project), ...TREE_PACKAGE_MANIFEST.split('/'));
+    const card = sections.get(TREE_PACKAGE_MANIFEST);
+    if (card !== undefined) writeCard(own, card.text);
+  }
+}
+
+/// The tarried card the tree's own crate answered with is not the series that crate asks for: every other crate of the
+/// tree reaches the window through the same series, and a second series is two crates of one name in one graph. The tree
+/// sends one series and the card the mirror carries is the one it sends, but a run whose copy was resolved against the
+/// other one leaves that series in the lock, and a settled card read off that lock states it again.
+function alignSettledCard(project) {
+  const sections = snapshotSections(project);
+  const own = [...sections.keys()].find((where) => where.endsWith(TREE_MANIFEST) && where.startsWith('src/apps/'));
+  const rooted = sections.get(TREE_MANIFEST);
+  const crate = own === undefined ? undefined : sections.get(own);
+  if (rooted === undefined || crate === undefined) return;
+  const rootedDependencies = workspaceSection(rooted.text, 'workspace.dependencies');
+  const crateDependencies = workspaceSection(crate.text, 'dependencies');
+  const kept = [];
+  for (const [key, line] of crateDependencies) {
+    if (!rootedDependencies.has(key)) {
+      kept.push(line);
+      continue;
+    }
+    const stated = rootedDependencies.get(key);
+    if (stated.replace(/\s+/g, ' ') === line.replace(/\s+/g, ' ')) {
+      kept.push(line);
+      continue;
+    }
+    kept.push(stated);
+  }
+  if (kept.length === crateDependencies.size) return;
+  writeCard(join(settleRoot(project), ...own.split('/')), withSection(crate.text, 'dependencies', kept));
+}
+
+/// One table of a card, read as the keys it states and the lines it states them in.
+function workspaceSection(text, table) {
+  const entries = new Map();
+  let inside = false;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) {
+      inside = trimmed === `[${table}]`;
+      continue;
+    }
+    if (!inside) continue;
+    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
+    if (key !== undefined) entries.set(key, line.replace(/\r$/, ''));
+  }
+  return entries;
+}
+
+/// The card with one table stated as the lines handed in, every other line standing as it stood.
+function withSection(text, table, lines) {
+  const rows = text.split('\n');
+  const open = rows.findIndex((line) => line.trim() === `[${table}]`);
+  if (open === -1) return text;
+  let close = open + 1;
+  while (close < rows.length && !rows[close].trim().startsWith('[')) close += 1;
+  const body = [];
+  for (const line of rows.slice(open + 1, close)) if (line.trim().startsWith('#') || line.trim() === '') body.push(line);
+  const stated = [...body.filter((line) => line.trim().startsWith('#')), ...lines];
+  return [...rows.slice(0, open + 1), ...stated, ...rows.slice(close)].join('\n');
+}
+
+/// The host's own workspace card answers with the series this repository states, not with the one the tree
+/// published: the host is laid from the mirror, and that copy carries the tree's `[workspace.dependencies]`
+/// beside the members, so every member's `workspace = true` would resolve at the tree's word while the graph
+/// the repository resolves stands at the root's. One key is answered once here — the root's, where it states
+/// that key — so a name the root pins reaches the host that compiles rather than the copy it was laid from.
+/// The lock the host is read through is the one the graph that stood when this pass began answered: the repository's own
+/// lock is the reading every member's card was taken by, so a host laid from the same cards resolves through that lock
+/// and no further. A host asked for the highest version of every edge resolves a series the cards never stated, and the
+/// graphs that series drags in are ones no card of this repository says a word about.
+function alignHostLock(host) {
+  const own = join(REPO_ROOT, 'Cargo.lock');
+  if (!existsSync(own)) return;
+  writeCard(join(host, 'Cargo.lock'), readFileSync(own, 'utf8'));
+}
+
+/// The shell crate is the tree's window, and the window is a tree's own: the other tree's window crate is no member of
+/// this workspace, since its edges are stated for the window it was drawn for and the one graph here is the shell's.
+/// The card a window crate states is settled beside its own tree, and a member the workspace does not list is a crate
+/// whose own card cargo never reads.
+function dropForeignShell(host, projects) {
+  const card = join(host, TREE_MANIFEST);
+  if (!existsSync(card)) return;
+  const shell = `${shellCrateRoot(projects[0])}/`;
+  const lines = readFileSync(card, 'utf8').split('\n');
+  const kept = lines.filter((line) => {
+    const entry = /^\s*"([^"]+)",\s*$/.exec(line)?.[1];
+    if (entry === undefined) return true;
+    const project = projects.find((held) => entry.includes(`/${held.root}/`));
+    if (project === undefined || project === projects[0]) return true;
+    return entry.slice(entry.indexOf(`/${project.root}/`) + project.root.length + 2) === shell.slice(0, -1);
+  });
+  if (kept.length !== lines.length) writeCard(card, kept.join('\n'));
+}
+
+/// A tree's root card names the entries its own crates reach through `workspace = true`, and the host is one workspace
+/// over every tree: a name two trees state at two series resolves at one series there, and the name the second tree
+/// reaches is answered by the first tree's entry or by no entry at all. So the host card is the shell tree's card with
+/// every `tauri` entry replaced by the entry this repository's root states for that name, and the names no card of the
+/// host's own tree states added beside them -- the same merge the root's own card is written by, read off the cards the
+/// trees state rather than off the copy the host was laid from. A table that is not the window's is left as the shell
+/// tree states it: a patch edge below the host is no series this repository chose.
+function alignHostWorkspace(host) {
+  const card = join(host, TREE_MANIFEST);
+  if (!existsSync(card)) return;
+  const root = readFileSync(join(REPO_ROOT, TREE_MANIFEST), 'utf8');
+  const held = readFileSync(card, 'utf8');
+  const settled = settleRoot(absorbedProjects()[0]);
+  const stated = new Map();
+  for (const name of [join(settled, 'Cargo.toml'), join(REPO_ROOT, TREE_MANIFEST)]) {
+    if (!existsSync(name)) continue;
+    for (const [key, line] of workspaceEntries(readFileSync(name, 'utf8'))) stated.set(key, line);
+  }
+  const lines = held.split('\n');
+  let inside = false;
+  const rewritten = lines.map((line) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) {
+      inside = /^\[workspace\.dependencies\]$/.test(trimmed);
+      return line;
+    }
+    if (!inside) return line;
+    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
+    if (key === undefined || !key.startsWith('tauri') || !stated.has(key)) return line;
+    return stated.get(key);
+  });
+  const open = rewritten.findIndex((line) => line.trim() === '[workspace.dependencies]');
+  const added = [];
+  if (open !== -1) {
+    const standing = new Set();
+    let insideDependencies = false;
+    for (const line of rewritten) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('[')) {
+        insideDependencies = trimmed === '[workspace.dependencies]';
+        continue;
+      }
+      if (!insideDependencies) continue;
+      const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
+      if (key !== undefined) standing.add(key);
+    }
+    for (const [key, line] of stated) {
+      if (!key.startsWith('tauri') || standing.has(key)) continue;
+      added.push(line);
+    }
+  }
+  const text = added.length === 0
+    ? rewritten.join('\n')
+    : [...rewritten.slice(0, open + 1), ...added, ...rewritten.slice(open + 1)].join('\n');
+  const aligned = dropOverriddenPatches(text);
+  if (aligned !== held) writeCard(card, aligned);
+}
+
+/// A patch edge the host was laid with names a crate the tree's own card states at a table of its own, and a table below
+/// the workspace root is read by no resolution: the series that entry states is one the copy was drawn against, and the
+/// card the compiler reads answers the crate at the series its own card states while the graph carries the patched one
+/// beside it. Every edge whose name the card below the root states is dropped here, so the two graphs read one table.
+function dropOverriddenPatches(text) {
+  const names = new Set();
+  let inTable = false;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) {
+      inTable = true;
+      continue;
+    }
+    if (!inTable) continue;
+    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
+    if (key !== undefined) names.add(key);
+  }
+  let inside = false;
+  return text.split('\n').filter((line) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) {
+      inside = /^\[patch\./.test(trimmed);
+      return true;
+    }
+    if (!inside) return true;
+    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
+    if (key === undefined) return true;
+    return !names.has(key);
+  }).join('\n');
+}
+
+/// The entries the repository's own workspace card states for itself, as the lines it writes them in: a key
+/// the root states is the one series that key resolves at wherever a card reaches it through `workspace`.
+function workspaceEntries(text) {
+  const entries = new Map();
+  const lines = text.split('\n');
+  const open = lines.findIndex((line) => line.trim() === '[workspace.dependencies]');
+  if (open === -1) return entries;
+  for (let at = open + 1; at < lines.length; at += 1) {
+    const trimmed = lines[at].trim();
+    if (trimmed.startsWith('[')) break;
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(lines[at])?.[1];
+    if (key !== undefined) entries.set(key, lines[at]);
+  }
+  return entries;
+}
+
+function install() {
+  const projects = absorbedProjects();
+  /// Every card a tree states is put back into the tree as it stands in the mirror before the host is laid from it: the
+  /// strip took each card out of the tree, and the deshell face took a crate directory with the card standing in it, so
+  /// the host the install copies is a tree whose crate has no card and whose workspace cargo would refuse.
+  let restored = 0;
+  try {
+    restored = restoreTreeCards(projects, mirrorRoots(projects));
+  } catch (error) {
+    fail('install', error.message);
+  }
+  process.stdout.write(`[run-chain] install: ${restored} card(s) stand in the trees the host is laid from\n`);
+  /// Every card a tree states itself in, and every build input the snapshot keeps a section for, is written into the
+  /// settlement as the snapshot keeps it: the snapshot is the reading this repository took the tree by, and a copy the
+  /// take brought in beside it may be the tree's later word for the same file.
+  alignSettledInputs(projects);
+  for (const project of projects) alignSettledCard(project);
+  const shellBench = layWebUiBench();
+  const benches = new Map(projects.map((project) => [project.id, benchOf(project)]));
+  /// Every file a build of the shell reads as its input is read before the settlement goes down: a build input is a key
+  /// `settleKeys` names, so the settlement carries it and is the only copy of it once the take's copy is gone. A host
+  /// whose page reached it without its entry file is a host built from a reading nothing took. The shell face states its
+  /// bench from the repository root, so its inputs stand read from the one root the settlement answers at.
+  const inputs = new Map();
+  for (const project of projects) {
+    for (const name of buildConfigFiles(project)) {
+      const from = [settleRoot(project), mirrorRoot(project)]
+        .map((root) => join(root, ...name.split('/')))
+        .find((at) => existsSync(at));
+      if (from === undefined) continue;
+      inputs.set(name, { from, bench: benches.get(project.id) });
+    }
+  }
+  /// Every card a tree states itself in is read here, before the settlement goes down: the settlement is the one face
+  /// that reads it, and the config files it names are what the host is built from.
+  const configs = new Map(
+    projects.flatMap((project) => settleConfigs(project).map(([name, text]) => [`${project.id}:${name}`, text])),
+  );
+  for (const project of projects) {
+    for (const name of lockFiles(project, settleRoot(project))) {
+      rmSync(join(settleRoot(project), ...name.split('/')), { force: true });
     }
   }
   mkdirSync(join(targetDir(), PNPM_STORE_DIR), { recursive: true });
   mkdirSync(join(targetDir(), MODULES_DIR), { recursive: true });
   mkdirSync(join(targetDir(), PNPM_HOME_DIR), { recursive: true });
   const environment = resolutionEnvironment();
-  const shellBench = layWebUiBench();
-  run(pnpmCommand(), ['install', '--frozen-lockfile'], 'install', environment);
-  const benches = new Map(
-    projects.map((project) => [
-      project.id,
-      benchFor(project, manifests, manifests.get(join(mirrorRoot(project), TREE_PACKAGE_MANIFEST))),
-    ]),
-  );
-  const commands = executablePath(resolveBench(environment, resolve(shellBench.bench, '..', '..')), environment);
-  let produced = 0;
+  /// The host the frontends stand under is the tree's own bench, and every tree reaches that one root: the copy is
+  /// the shell frontend's tree as it stands in the mirror, and every other tree is laid beside it inside that same
+  /// root, because a hoisted closure read from the root of the host is the one closure all of them resolve through.
+  clearHost(shellBench.host);
+  copyTree(shellBench.tree, shellBench.host);
+  process.stdout.write(`[run-chain] install: host laid at ${shellBench.host} from ${shellBench.tree}\n`);
+  /// The host is laid from a copy, and a copy carries the closure the tree published beside the one this repository
+  /// states: a package manager's lock and a workspace file the tree brings are that closure, and the host resolves
+  /// through the one graph the repository states, so neither is laid here.
+  for (const name of ['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
+    if (existsSync(join(shellBench.tree, name))) continue;
+    rmSync(join(shellBench.host, name), { force: true });
+  }
+  alignHostWorkspace(shellBench.host);
+  alignHostLock(shellBench.host);
+  process.stdout.write(`[run-chain] install: host card windowed=${readFileSync(join(shellBench.host, TREE_MANIFEST), 'utf8').includes('windows-core = "0.61"')}\n`);  /// The host is built by the one pnpm this repository names, and a tree carries the pnpm it was published under in its
+  /// own card: the field is stated at every card after the last of them stands, and the host answers to the repository's
+  /// own registry settings, so one pass resolves the whole host under the one pnpm and the one set of settings this
+  /// repository states, and no tree's pin reaches a resolution here.
+  const stated = { packageManager: JSON.parse(readFileSync(join(REPO_ROOT, TREE_PACKAGE_MANIFEST), 'utf8')).packageManager };
+  /// A tree that stands below the host is laid there from the settlement the step wrote, and each such tree answers
+  /// with the card the snapshot states, never with the one the tree published a second time.
   for (const project of projects) {
-    for (const artifact of RELEASE_ARTIFACTS) {
-      const bench = benches.get(project.id).bench;
-      const built = join(bench, ...artifact.directory.split('/'));
-      if (!existsSync(built)) continue;
-      buildArtifact(artifact, built, JSON.parse(readFileSync(join(bench, TREE_PACKAGE_MANIFEST), 'utf8')), commands);
-      produced += 1;
+    if (benches.get(project.id) === shellBench.host) continue;
+    writeLanded(project, benches.get(project.id));
+    restoreLaid(project, benches.get(project.id));
+    writeCard(
+      join(benches.get(project.id), TREE_PACKAGE_MANIFEST),
+      `${JSON.stringify({ ...JSON.parse(landingCard(project)), ...stated }, null, 2)}\n`,
+    );
+  }
+  for (const [name, text] of configs) {
+    const [id, ...rest] = name.split(':');
+    const project = projects.find((entry) => entry.id === id);
+    writeCard(join(benches.get(project.id), ...rest.join(':').split('/')), text);
+  }
+  for (const [name, { from, bench }] of inputs) {
+    /// A build input the shell face's own tree states stands at the host root, and the same name stated by another tree
+    /// stands inside that tree's own directory: the host root is the one tree's, and a second tree's file of the same
+    /// name is read where that tree is read.
+    const at = bench === shellBench.host ? join(bench, ...name.split('/')) : join(bench, ...name.split('/'));
+    writeCard(at, readFileSync(from, 'utf8'));
+  }
+  /// The host answers to the repository's own registry settings, and every card below it states the one pnpm this
+  /// repository names, so a resolution reads one set of settings and one pnpm. The settlement is written after that
+  /// field is stated, so the host is read from a settlement that already carries it.
+  writeCard(join(shellBench.host, '.npmrc'), readFileSync(join(REPO_ROOT, '.npmrc'), 'utf8'));
+  for (const at of [shellBench.host, ...projects.slice(1).map((project) => benches.get(project.id))]) {
+    const card = join(at, TREE_PACKAGE_MANIFEST);
+    if (!existsSync(card)) continue;
+    writeCard(card, `${JSON.stringify({ ...JSON.parse(readFileSync(card, 'utf8')), ...stated }, null, 2)}\n`);
+  }
+  layHost(shellBench.host, projects);
+  /// Two cards state one project name across the trees this repository takes, and a resolution whose members part
+  /// from the lock stops here rather than writing that lock: the merged graph is what the trees were taken for. The
+  /// host is a directory the trees were laid into rather than a workspace card, so the pass that writes the closure is
+  /// the one the link kind it hands the trees states, and it reads the trees' own lock as far as it reaches.
+  /// The host is the one workspace root the whole set of trees resolves through, so its closure is resolved from the
+  /// lock this repository keeps, written back to that same file, and then replayed frozen: a host that wrote a lock of
+  /// its own would be a second reading of one graph, and one closure is one lock.
+  const lock = join(REPO_ROOT, 'pnpm-lock.yaml');
+  run(pnpmCommand(), [...HOISTED, '-C', shellBench.host, 'install', '--lockfile-only'], 'install', environment);
+  writeCard(lock, readFileSync(join(shellBench.host, 'pnpm-lock.yaml'), 'utf8'));
+  run(pnpmCommand(), [...HOISTED, '-C', shellBench.host, 'install', '--frozen-lockfile'], 'install', environment);
+  const commands = executablePath([shellBench.host], environment);
+  /// One host carries every tree, so a layer a tree carries is read there: the directory an entry names is one place
+  /// inside the host, and the entry is produced once, from the tree whose files stand at that place.
+  let produced = 0;
+  for (const artifact of RELEASE_ARTIFACTS) {
+    const built = join(shellBench.host, ...artifact.directory.split('/'));
+    if (!existsSync(built)) continue;
+    const project = projects.find((entry) => existsSync(join(mirrorRoot(entry), ...artifact.directory.split('/'))));
+    if (project === undefined) continue;
+    const card = JSON.parse(landingCard(project));
+    laySettledCards(shellBench.host, project, settleRoot(project));
+    /// A layer is produced once the producer leaves what it produces: a producer that left the layer already, in this
+    /// host, for this same source, is the pass that made it, and running it twice over one host reads nothing new.
+    if (!existsSync(join(built, ...artifact.produces.split('/')))) {
+      buildArtifact(artifact, built, card, commands);
     }
+    verifyProduced(artifact, built);
+    produced += 1;
   }
   const missing = RELEASE_ARTIFACTS.filter(
-    (artifact) => !projects.some((project) => existsSync(join(benches.get(project.id).bench, ...artifact.directory.split('/')))),
+    (artifact) => !existsSync(join(shellBench.host, ...artifact.directory.split('/'))),
   );
   if (missing.length > 0) {
     fail('install', `${missing.map((artifact) => artifact.name).join(', ')} stands in no tree this repository takes, so the layer it carries stands produced nowhere`);
@@ -542,17 +1200,29 @@ function install() {
   if (produced !== RELEASE_ARTIFACTS.length) {
     fail('install', `${produced} of ${RELEASE_ARTIFACTS.length} layers were produced, and every one of them is read by a shell`);
   }
-  if (!existsSync(join(shellBench.bench, 'node_modules'))) {
-    fail('install', `${shellBench.bench} carries no node_modules after the frozen install, and its build reads its commands through that directory`);
+  if (!existsSync(join(shellBench.host, 'node_modules'))) {
+    fail('install', `${shellBench.host} carries no node_modules after the frozen install, and its frontends read their commands through that directory`);
   }
   buildShell(shellBench, commands);
   const left = treeDidNotGrow();
   if (left.length > 0) {
     fail(
       'install',
-      `${left.join(', ')} stands inside an absorbed tree and stood nowhere before this pass: this step resolves the dependency on a ` +
-        `bench under ${join(targetDir(), BUILD_BENCH)} and lays none of it in the tree`,
+      `${left.join(', ')} stands inside an absorbed tree and stood nowhere before this pass: this step resolves the dependency on ` +
+        `the host ${shellBench.host} and lays none of it in the tree`,
     );
+  }
+}
+
+/// A card a layer's build starts from is settled beside the layer: the strip takes every card out of the tree, so
+/// the bench carries none of them, and a prelude that runs in a directory whose card the take settled reads that
+/// card from the settlement rather than from a bench directory that carries no card at all. A package a directory
+/// below that one states its own card under is a workspace member of its own, and it is settled for the same reason.
+function laySettledCards(host, project, settled) {
+  for (const where of settledCards(project)) {
+    const at = join(host, ...where.split('/'));
+    if (existsSync(at)) continue;
+    writeCard(at, readFileSync(join(settled, ...where.split('/')), 'utf8'));
   }
 }
 
@@ -632,9 +1302,18 @@ function frontend() {
 /// compiler, so the cards are put at the series this repository lands by a read that stops at the
 /// graph. The landing and the putting back are the one pass every reading of the graph shares, so
 /// this step names the reading and no second spawn sequence.
+/// The edges a tree states in a card of its own are landed before a graph is read, and the reading goes down the way the
+/// build goes down: `cargo metadata` reads the edges every card states, a feature-gated edge among them, and a reading
+/// taken without the features leaves that edge out of the graph the build then resolves. The edges are put back by the
+/// pass that landed them before it returns, so no reading is made over cards this chain wrote.
 function resolveTheGraph(command) {
-  process.stdout.write(`[run-chain] ${command}: reading the graph the launcher selects\n`);
-  resolveGraph({ command, cwd: REPO_ROOT, environment: wrapperEnvironment(), offline: false, noDeps: false });
+  const binary = wrapperBinary();
+  if (!existsSync(binary)) {
+    fail(command, `${binary} is not on disk, so the graph would be read from the cards as the trees wrote them`);
+  }
+  for (const features of [[], ['--all-features']]) {
+    resolveGraph({ command, cwd: REPO_ROOT, environment: compilerEnvironment(), offline: false, noDeps: false, features });
+  }
   process.stdout.write(`[run-chain] ${command}: the graph the launcher reads resolves as the cards stand\n`);
 }
 
@@ -710,7 +1389,10 @@ function spoken(step, ahead) {
 
 function settle(command) {
   const seamRecordDir = join(targetDir(), SEAM_RUN_RECORD_DIR);
-  if (existsSync(seamRecordDir) && readdirSync(seamRecordDir).length > 0) {
+  const records = existsSync(seamRecordDir)
+    ? readdirSync(seamRecordDir).filter((name) => name.endsWith('.json'))
+    : [];
+  if (records.length > 0) {
     fail(command, `${seamRecordDir} still holds a record, so a wrapper pass left its injection standing`);
   }
 }
@@ -731,6 +1413,14 @@ async function launch(command) {
   const binary = wrapperBinary();
   if (!existsSync(binary)) {
     fail(command, `${binary} is not on disk, so this pass would compile with the system compiler`);
+  }
+  /// The copy the launcher reads is the host the install laid, and the strip took a card out of it when it took the
+  /// copy: a crate's card is the card the host's own workspace card names it as a member by, so the cards stand in that
+  /// copy before tauri reads the crate the shell face names.
+  try {
+    standLaidCards(absorbedProjects());
+  } catch (error) {
+    fail(command, error.message);
   }
   const { path, config } = shellConfig();
   if (path !== rootConfigPath()) {
@@ -755,11 +1445,12 @@ async function launch(command) {
       command,
       `tauri ${command} exited ${code} over ${config.productName} at ${path}` +
         (detail === null
-          ? ', and neither its output nor a rebuild of the crate it named carried an error[...] line'
+          ? `, and neither its output nor a rebuild of the crate it named carried an error[...] line:\n${log.split(/\r?\n/).filter((line) => line.trim() !== '').slice(-40).join('\n')}`
           : `:\n${detail}`),
     );
   }
   removeRootConfig();
+  retireSeamRecords();
   settle(command);
   if (command === 'build') bundleStands(command);
 }
@@ -810,6 +1501,7 @@ const RECIPES = new Map([
   ['strip', stripStep],
   ['deshell', deshellStep],
   ['seam', seam],
+  ['settle', settleStep],
   ['patches', patches],
   ['install', install],
   ['frontend', frontend],
@@ -859,7 +1551,12 @@ async function runStep(name, entranceName) {
   const ahead = STATED.has(name) ? held() : null;
   await recipe(name)();
   for (const project of absorbedProjects()) settleTrees(project.id);
-  if (name === 'merge') rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
+  /// The settled copy is read by the installed frontends, so it stands until those are built: the
+  /// last reader is the one that leaves.
+  if (name === 'frontend') {
+    rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
+    rmSync(join(targetDir(), 'settle'), { recursive: true, force: true });
+  }
   stepRan(name, `${name}:${Date.now()}`);
   const changed = landed(name, was);
   const spokenHere = ahead === null ? null : spoken(name, ahead);

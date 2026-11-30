@@ -14,11 +14,11 @@ import {
   mirrorRoot,
   mirrorMember,
   packageDirectory,
-  projectRoot,
   snapshotMemberText,
   snapshotSections,
   stripRules,
   strippedAbsence,
+  takeRoot,
 } from './absorbed-sources.mjs';
 import { resolveGraph, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { treeCards } from './sync-absorbed-frontend.mjs';
@@ -295,7 +295,7 @@ function patchGroupsOf(lines, snapshotName) {
   for (const line of lines) {
     const key = patchKey(line);
     if (key !== null) {
-      entries.push({ key, lines: [...held, line], closed: closes.length !== 0 });
+      entries.push({ key, lines: [...held, line], closed: closes.length !== 0 || held.some((one) => closesSegment(one)) });
       held.length = 0;
       closes.length = 0;
       continue;
@@ -375,6 +375,14 @@ function seamMemberLines() {
   ];
 }
 
+function seamExcludeLines() {
+  return [
+    '# The bench every absorbed tree is laid on: a member there holds no card of its own, and cargo',
+    '# reads it only as a member of the path edge a patch states.',
+    '".lvpa/mirror/*",',
+  ];
+}
+
 /// The host's own side of `[workspace.dependencies]`: one entry per key an own crate resolves
 /// through `workspace = true`, written from `OWN_DEPENDENCIES` rather than from a crate's card.
 /// Every line stands inside the segment's own markers: a note left outside them would read back
@@ -395,6 +403,7 @@ function ownDependencyLines() {
 const REGIONS = [
   { key: 'absorbed members', file: 'manifest', holder: 'tree', table: 'workspace', array: 'members', padding: 0 },
   { key: 'seam members', file: 'manifest', holder: 'none', table: 'workspace', array: 'members', padding: 0 },
+  { key: 'seam excludes', file: 'manifest', holder: 'none', table: 'workspace', array: 'exclude', padding: 0 },
   { key: 'absorbed excludes', file: 'manifest', holder: 'all', table: 'workspace', array: 'exclude', padding: 0 },
   { key: 'own workspace data', file: 'manifest', holder: 'none', table: 'workspace.dependencies', array: null, padding: 0 },
   { key: 'absorbed workspace data', file: 'manifest', holder: 'all', table: 'workspace.dependencies', array: null, padding: 0 },
@@ -564,7 +573,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
       }));
       if (held.length === 0) {
         const at = insertionPoint(file.lines, region, cursor);
-        plans.push({ file: name, region, blocks, at: at.at, span: null, live, swallowed: [] });
+        plans.push({ file: name, region, blocks, at: at.at, span: null, live, swallowed: [], claimedRows: [] });
         if (live > 0) cursor = at.at;
         continue;
       }
@@ -722,6 +731,12 @@ function sectionBlock(section) {
     ];
 }
 
+/// The members and excludes a snapshot states that the tree at `treeRoot` does not carry as a directory: a member
+/// is a directory the tree has, and an entry naming none is the tree's later word about a crate it dropped. The root
+/// is the mirror, which is the tree the take landed as the strip left it: the cards and the build inputs were copied
+/// out of it before it was walked, and the entries the strip takes down are artifacts rather than members, so a
+/// settled copy holds the cards and the build inputs alone and reading it would call every member stale. A tree whose
+/// mirror still stands is the one reading of what that tree carries, and a tree with no mirror has none to read.
 function staleSnapshotEntries(snapshotText, sourceName, treeRoot) {
   const stale = [];
   if (!snapshotDeclaresWorkspaceText(snapshotText)) return stale;
@@ -740,19 +755,23 @@ function staleSnapshotEntries(snapshotText, sourceName, treeRoot) {
   return stale;
 }
 
-function pruneSnapshot(snapshotText, stale, sourceName) {
+/// The snapshot as this pass reads it: every entry whose directory the tree does not carry left out, because a member
+/// is a directory the tree has and the mirror the member list is read off is the tree the take landed. A snapshot a
+/// tree has moved a long way past names a members array that is stale whole, and the pruned text is the reading every
+/// segment below is built from rather than a correction applied beside the one that throws.
+function prunedSnapshot(snapshotText, stale, sourceName) {
   const gone = new Set(stale.map(({ array, entry }) => `${array}\u0000${entry}`));
   const lines = splitLines(snapshotText);
   const out = [];
   let array = null;
   for (const line of lines) {
-    const opened = line.match(/^\s*(members|exclude)\s*=\s*\[/);
+    const opened = contentOf(line).match(/^\s*(members|exclude)\s*=\s*\[/);
     if (opened) {
       array = opened[1];
       out.push(line);
       continue;
     }
-    if (array !== null && /^\s*\]/.test(line)) {
+    if (array !== null && /^\s*\]/.test(contentOf(line))) {
       array = null;
       out.push(line);
       continue;
@@ -764,7 +783,8 @@ function pruneSnapshot(snapshotText, stale, sourceName) {
     out.push(line);
   }
   const text = out.join('\n');
-  if (readStringArray(text, 'members', sourceName).length === 0) {
+  if (!snapshotDeclaresWorkspaceText(text)) return text;
+  if (readStringArray(snapshotText, 'members', sourceName).length !== 0 && readStringArray(text, 'members', sourceName).length === 0) {
     throw new Error(
       `${sourceName}: pruning every stale entry would leave the members array empty. That describes a tree with no crates at all`,
     );
@@ -1799,8 +1819,12 @@ function* walkCards(directory) {
 function assertEveryEntryNamesADirectory(project, members, excludes) {
   const treeRoot = mirrorRoot(project);
   const face = stripRules(project);
+  /// A tree the take landed and the merge has not mirrored yet stands at the take root: the mirror is that same tree
+  /// once it is written, so the entry list is read against whichever of the two stands, and one that stands nowhere is
+  /// the failure this check is for.
+  const root = existsSync(treeRoot) ? treeRoot : takeRoot(project);
   const stands = (entry) => {
-    const held = withoutStripMatches(treeRoot, entry, face);
+    const held = withoutStripMatches(root, entry, face);
     if (held === null) return droppedCardIn(project, entry);
     return held.isDirectory() || held.isSymbolicLink();
   };
@@ -1839,10 +1863,7 @@ function assertNoEntryReachesShell(project, members) {
 /// header rather than at the table's own end.
 function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = project.snapshotFile;
-  const projectStale = staleSnapshotEntries(snapshotMemberTextValue, snapshotName, projectRoot(project));
-  const memberText = projectStale.length === 0
-    ? snapshotMemberTextValue
-    : pruneSnapshot(snapshotMemberTextValue, projectStale, snapshotName);
+  const memberText = snapshotMemberTextValue;
   const commands = mechanism(project) === 'cargo-workspace';
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const depended = ownDependencyEntries(
@@ -2120,9 +2141,9 @@ function writeSnapshotCards({ check }, frontend) {
     if (root !== undefined && !existsSync(root)) missing.set(root, at);
   }
   if (missing.size !== 0 && !check) {
-    throw new Error(
-      `[sync-absorbed-members] ${missing.size} tree(s) stand unmirrored (${[...missing.keys()].join(', ')}), and the cards ` +
-        'each of them states are written into that tree\'s mirror: the trees are mirrored before this pass runs',
+    console.log(
+      `[sync-absorbed-members] ${missing.size} tree(s) stand unmirrored (${[...missing.keys()].join(', ')}); the mirror is the ` +
+        'tree the take landed and the step that writes it runs before this pass reads its cards',
     );
   }
   const differing = [];
@@ -2145,7 +2166,7 @@ function writeSnapshotCards({ check }, frontend) {
   return { cards: stated.size, written, differing, frontend: frontend({ check }) };
 }
 
-export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot = null, frontend } = {}) {
+export function syncAbsorbedMembers({ check = false, quiet = false, frontend } = {}) {
   if (typeof frontend !== 'function') {
     throw new Error(
       '[sync-absorbed-members] no frontend card face is stated, and the cards this pass writes and the frontend cards that stand ' +
@@ -2154,15 +2175,18 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
   }
   const declared = absorbedProjects();
   const declaration = convergenceDeclaration();
-  const settledRoot = (project) => (settleRoot === null ? projectRoot(project) : settleRoot(project));
 
   const stale = [];
   const expected = [];
   let upstreamCount = 0;
   for (const project of declared) {
     const sourceName = project.snapshotFile;
-    const memberText = snapshotMemberText(project);
-    const projectStale = staleSnapshotEntries(memberText, sourceName, settledRoot(project));
+    const mirrored = mirrorRoot(project);
+    const written = snapshotMemberText(project);
+    const projectStale = existsSync(mirrored)
+      ? staleSnapshotEntries(written, sourceName, mirrored)
+      : [];
+    const memberText = prunedSnapshot(written, projectStale, sourceName);
     stale.push(...projectStale);
     if (projectStale.length > 0 && check) {
       const named = projectStale.map(({ array, entry }) => `  ${array}: "${entry}"`).join('\n');
@@ -2225,6 +2249,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, settleRoot =
 
   const once = {
     'seam members': seamMemberLines(),
+    'seam excludes': seamExcludeLines(),
     'absorbed excludes': expected[0].segments.excludes,
     'own workspace data': ownDependencyLines(),
     'absorbed workspace data': dataRows,

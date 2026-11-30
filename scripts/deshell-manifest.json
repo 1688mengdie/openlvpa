@@ -31,6 +31,15 @@
       "opens": "    let windows =\n        tauri_build::WindowsAttributes::new().app_manifest(include_str!(\"windows-app.manifest\"));"
     },
     {
+      "project": "openbitfun",
+      "file": "src/apps/desktop/build.rs",
+      "retains": [
+        "println!(\"cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit\");",
+        "println!(\"cargo:rustc-link-arg-bins=/STACK:8388608\");"
+      ],
+      "opens": "    tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))"
+    },
+    {
       "project": "openalgo-desktop",
       "file": "src-tauri/build.rs",
       "retains": [

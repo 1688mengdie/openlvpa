@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -7,6 +7,7 @@ import {
   TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
+  cutCard,
   frontendDestinations,
   frontendMembership,
   frontendRoots,
@@ -101,17 +102,45 @@ function relativeToRepo(path) {
 /// at it, since no other crate's card is read, and the directories it names are read here and nowhere else.
 /// The card a tree states for itself: the mirror carries it at the path the snapshot keeps it under, and it
 /// is the one copy the take read before any strip touched the tree. So each such card is written here, and
-/// the frontend card face writes none of them a second time.
+/// the frontend card face writes none of them a second time. A crate's card stands where the directory the
+/// tree states it in stands in the mirror: the strip keeps the source and the deshell face takes only window
+/// directories, so a card the snapshot keeps over a directory the mirror carries nowhere is a card in a
+/// directory no build reads.
 export function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
     for (const [where, section] of snapshotSections(project)) {
       const name = where.split('/').pop();
       if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
-      cards.set(join(mirrorRoot(project), ...where.split('/')), section.text);
+      const at = join(mirrorRoot(project), ...where.split('/'));
+      if (name === TREE_MANIFEST && !existsSync(dirname(at))) continue;
+      cards.set(at, section.text);
     }
   }
   return cards;
+}
+
+/// Every card a tree states is put back where that tree stated it: the strip takes every card out of a tree, and
+/// the deshell face takes a crate directory with the card standing in it, so the cards the host workspace names its
+/// members at stand written here and nowhere else. A graph is read from the cards that stand when cargo reads them,
+/// and a member whose card stands nowhere is a workspace cargo refuses rather than a graph it resolves. Each tree's
+/// copy the install laid is where a launcher starts from, and tauri watches the crate's card in that copy, so every
+/// card is put back there too at the place it stands at in the mirror.
+export function restoreTreeCards(projects, laid = new Map()) {
+  let written = 0;
+  for (const [at, text] of treeCards(projects)) {
+    const project = projects.find((entry) => at.startsWith(mirrorRoot(entry)));
+    const copies = [at];
+    const copy = project === undefined ? undefined : laid.get(project.id);
+    if (copy !== undefined && copy !== null) copies.push(join(copy, at.slice(mirrorRoot(project).length)));
+    for (const place of copies) {
+      if (existsSync(place)) continue;
+      mkdirSync(dirname(place), { recursive: true });
+      writeFileSync(place, cutCard(place, text), 'utf8');
+      written += 1;
+    }
+  }
+  return written;
 }
 
 /// The directories the host workspace names a crate at, read off its `members` array and its
@@ -281,7 +310,7 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
     );
   }
   for (const [at, text] of treeCards(projects)) {
-    if (!existsSync(at)) continue;
+    if (!existsSync(dirname(at))) continue;
     writeFileSync(at, text, 'utf8');
   }
   const nextText = render(read, unique);

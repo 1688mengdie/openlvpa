@@ -3,6 +3,7 @@ pub enum Step {
     Wrapper,
     Take,
     Absorb,
+    Settle,
     Merge,
     Mirror,
     Strip,
@@ -31,6 +32,7 @@ impl Step {
             Step::Deshell => "deshell",
             Step::Mirror => "mirror",
             Step::Seam => "seam",
+            Step::Settle => "settle",
             Step::Patches => "patches",
             Step::Install => "install",
             Step::Frontend => "frontend",
@@ -52,6 +54,10 @@ impl Step {
             Step::Absorb => Guarantee {
                 on_disk: &[],
                 leaves: &["host-notice"],
+            },
+            Step::Settle => Guarantee {
+                on_disk: &[],
+                leaves: &["settle"],
             },
             Step::Merge => Guarantee {
                 on_disk: &["host-manifest", "host-pnpm-workspace", "host-gitattributes"],
@@ -112,6 +118,7 @@ pub static ORDER: &[Step] = &[
     Step::Wrapper,
     Step::Take,
     Step::Absorb,
+    Step::Settle,
     Step::Merge,
     Step::Mirror,
     Step::Strip,

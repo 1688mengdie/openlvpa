@@ -64,9 +64,6 @@ members = [
 # This repository's own seam crates. They take in no absorbed tree, so they are
 # written once here and named after no tree.
 "crates/seams/rustc-wrapper",
-"crates/seams/windows-future",
-"crates/seams/desktop-win32-thread",
-"crates/seams/openalgo-backend",
 "crates/wiring/shape",
 # [upstream-sync] seam members end
 # [upstream-sync] absorbed members: openalgo-desktop (generated; do not edit by hand)
@@ -87,6 +84,11 @@ exclude = [
 ".lvpa/mirror/openbitfun/third_party/tao",
 ".lvpa/mirror/openbitfun/third_party/wry",
 # [upstream-sync] absorbed excludes end
+# [upstream-sync] seam excludes (generated; do not edit by hand)
+# The bench every absorbed tree is laid on: a member there holds no card of its own, and cargo
+# reads it only as a member of the path edge a patch states.
+".lvpa/mirror/*",
+# [upstream-sync] seam excludes end
 ]
 
 [workspace.package]
@@ -99,9 +101,6 @@ publish = false
 
 [workspace.dependencies]
 # [upstream-sync] own workspace data (generated; do not edit by hand)
-# crates/seams/windows-future
-windows-core = "0.62"
-windows-future = "0.3"
 # The entries this repository's own crates read through `workspace = true`.
 # They stand outside every absorbed segment: a key written here is a key no take rewrites.
 # [upstream-sync] own workspace data end
@@ -117,8 +116,11 @@ rusqlite = { version = "0.32", default-features = false }
 socketioxide = { version = "0.18", features = ["extensions"] }
 tokio-tungstenite = { version = "0.29", default-features = false }
 thiserror = "2"
-tauri-plugin-dialog = "2.8"
-tauri-plugin-updater = "2.14"
+tauri-plugin-dialog = "=2.7.3"
+tauri-plugin-updater = "2.10"
+tauri-plugin-shell = { version = "=2.3.6" }
+tauri-build = { version = "=2.6.3", features = [] }
+tauri = { version = "~2.11" }
 pkg-config = "0.3"
 x11rb = { version = "0.13", default-features = false }
 tokio = { version = "1.52", default-features = false }
@@ -211,7 +213,6 @@ which = "8.0"
 similar = "2.5"
 urlencoding = "2.1"
 oxc-parse = { package = "oxc", version = "0.138.0", default-features = false }
-tauri = { version = "2.11" }
 wry = { version = "0.56.0", default-features = false }
 tauri-plugin-opener = "2.5"
 tauri-plugin-fs = "2.5"
@@ -221,7 +222,6 @@ tauri-plugin-notification = "2.3"
 tauri-plugin-single-instance = "2.4"
 tauri-plugin-clipboard-manager = "~2.3.3"
 notify-rust = { version = "4.18", default-features = false }
-tauri-build = { version = "2.6", features = [] }
 keepawake = "0.6.0"
 screenshots = "0.8"
 enigo = { version = "0.2", default-features = false }
@@ -241,6 +241,7 @@ objc2-web-kit = { version = "0.3", default-features = false }
 tempfile = "3"
 webview2-com = "0.38"
 windows = "0.61"
+windows-core = "0.61"
 windows-version = "0.1"
 glib = "0.18"
 gtk = "0.18"
@@ -300,12 +301,6 @@ tao = { path = ".lvpa/mirror/openbitfun/third_party/tao" }
 # Keep macOS HTML drags in WebKit while preserving native file-drop paths.
 # See third_party/wry/OPENBITFUN-PATCH.md for source and removal conditions.
 wry = { path = ".lvpa/mirror/openbitfun/third_party/wry" }
-# Tauri 2.11 loses keyboard focus for child webviews after Windows reactivates
-# an `unstable` multi-webview window. Use the upstream fix until released;
-# this revision also adopts tao 0.36, which includes the Windows input deadlock fix.
-tauri-runtime = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-runtime-wry = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-utils = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
 # [upstream-sync] absorbed patches: obf end
 # [upstream-sync] absorbed patches: openalgo-desktop (generated; do not edit by hand)
 genai = { path = ".lvpa/mirror/openalgo-desktop/src-tauri/vendor/genai-0.7.1" }

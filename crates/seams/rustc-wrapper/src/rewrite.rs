@@ -193,7 +193,8 @@ pub fn stand_down_before_the_graph() {
             .lines()
             .filter(|row| {
                 !crate::edges::edge_key_of(row).is_some_and(|held| {
-                    held == key && crate::edges::edge_package_of(row, held, false) == package
+                    crate::edges::same_crate(held, &key)
+                        && crate::edges::edge_package_of(row, held, false) == package
                 })
             })
             .collect();
@@ -350,7 +351,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         return report;
     };
 
-    let subject = crate_src.to_string_lossy().replace('\\', "/");
+    let subject = subject_of(&crate_src);
     // a statement this crate writes and the series this repository compiles it at reads otherwise
     // is carried before a rule reads the file: the source a rule sees is the source the compiler
     // gets, and a line that moved stops the pass rather than landing half a carry
@@ -430,6 +431,11 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     // card left at the tree's own series would resolve a graph the seam does not stand in. The card
     // is the crate's own, found by the package it names and never by a path written here
     crate::edges::settle_cards();
+
+    // a crate the tree states and a declaration carries a statement of is compiled as the series this repository
+    // states, so the statement the tree wrote for the series it publishes is carried to the call that series answers
+    // at, in every copy of the tree and for every crate one of its statements lands in
+    carry_the_declared_statements(&mut report, spec, &crate_src);
 
     let injected = match inject(&crate_src, spec) {
         Ok(injected) => Some(injected),
@@ -600,7 +606,13 @@ fn inject(
         // copy the first one wrote, and the body it holds reads the crate by the name it is bound at
         let seam_seed = seam.seeds.first().copied().unwrap_or("lib.rs");
         let flat = seam_seed.ends_with(".rs");
-        if flat && crate_src.join(seam_seed).is_file() {
+        // a copy that stands is a copy the crate root states: the file the tree holds under the
+        // seed's name is the crate's own source and says nothing about the seam, so what tells a
+        // landed seam from an absent one is the declaration in the root, not a file of that name
+        let root_states_it = fs::read_to_string(&crate_src.of_the_crate())
+            .map(|text| module_line_in(&normalize(&text), seam.module))
+            .unwrap_or(false);
+        if flat && root_states_it && crate_src.join(seam_seed).is_file() {
             wanted.retain(|one| *one != seam.module);
             declared_modules.push((seam.module, seam.seeds));
             continue;
@@ -646,13 +658,9 @@ fn inject(
         // a card is read once per run, before the sources are read: an edge written after the
         // resolver has run is an edge the crate this pass rewrites is compiled without
         if dependency.managed.adds_an_edge() {
-            let body = match workspace_root_path().map(|root| root.join(dependency.path).join("Cargo.toml")) {
-                Some(manifest) if manifest.is_file() => manifest,
-                _ => {
-                    missed.push(format!("dependency.{}.Cargo.toml", dependency.package));
-                    continue;
-                }
-            };
+            // the edge stands on the card of the crate this pass covers: the crate the seam body
+            // reads is named there, and the card of that crate is the one the resolver read
+            let body = host_manifest.clone();
             let seam_card = workspace_root_path()
                 .map(|root| root.join(dependency.path).join("Cargo.toml"))
                 .filter(|card| card.is_file());
@@ -660,7 +668,7 @@ fn inject(
             // seam's dependency table carries that edge already and needs no second statement; the
             // card the host names as the landing's directory is the same card when the landing
             // lands the edge in the card the host names, and it states the package once for both
-            if body == host_manifest || Some(body.as_path()) == seam_card.as_deref() {
+            if Some(body.as_path()) == seam_card.as_deref() {
                 continue;
             }
             cards.entry(body).or_default().push(dependency);
@@ -691,7 +699,7 @@ fn inject(
     let mut named: Vec<String> = Vec::new();
     for dependency in seam_dependencies.iter().copied().flatten() {
         if let Some(name) = dependency.extern_crate() {
-            let bound = dependency.package.replace('-', "_");
+            let bound = dependency.declared_name().replace('-', "_");
             if !extern_crates.contains(&bound) {
                 extern_crates.push(bound.clone());
             }
@@ -748,22 +756,27 @@ fn inject(
     }
     for (file, rules) in rules_by_file {
         let mut current = normalize(&fs::read_to_string(&file)?);
+        // rules that name one and the same place are the places one read of the file answers: a
+        // place a rule took stands taken for every rule written for it, so the file is read once
+        // and each rule of that place is answered from that one read
+        let mut answered: Vec<(&str, bool)> = Vec::new();
         for rule in rules {
-            let landed = match &rule.locate {
-                Locate::Surround(surround) => match rule.hold_back_in {
-                    Some(attribute) => crate::rules::rename::surround_outside(&current, surround, attribute),
-                    None => crate::rules::rename::surround(&current, surround),
-                },
-                _ => crate::rules::Landed::NotApplicable,
-            };
-            match landed {
-                crate::rules::Landed::Rewritten(text) => {
-                    current = text;
+            let place = rule.locate.anchor();
+            if let Some((_, landed)) = answered.iter().find(|(anchor, _)| *anchor == place) {
+                match landed {
+                    true => applied.push(rule.id.to_string()),
+                    false => missed.push(rule.id.to_string()),
+                }
+                continue;
+            }
+            let landed = apply_rule(&file, rule, Some(&current))?;
+            answered.push((place, landed.applied));
+            match landed.applied {
+                true => {
+                    current = landed.text;
                     applied.push(rule.id.to_string());
                 }
-                crate::rules::Landed::AnchorMissing | crate::rules::Landed::NotApplicable => {
-                    missed.push(rule.id.to_string())
-                }
+                false => missed.push(rule.id.to_string()),
             }
         }
         write_in_place(&file, current.into_bytes(), &mut footprint)?;
@@ -1073,7 +1086,9 @@ fn write_seam_module(
         let one = module_dir.join("mod.rs");
         write_in_place(&one, body.clone().into_bytes(), footprint)?;
     } else {
-        let crate_dir = source.clone();
+        // the body is held in a file of the seam crate, and the sources read beside it are the
+        // directory that file stands in: the file is read for the body, not walked as a directory
+        let crate_dir = source.parent().map(Path::to_path_buf).unwrap_or_else(|| source.clone());
         for entry in fs::read_dir(&crate_dir)?.flatten() {
             let path = entry.path();
             if !path.is_file() || !path.extension().is_some_and(|ext| ext == "rs") {
@@ -1082,7 +1097,13 @@ fn write_seam_module(
             let Some(name) = path.file_name().and_then(|name| name.to_str()).map(str::to_string) else {
                 continue;
             };
-            let landed = module_dir.join(&name);
+            // the crate root states the module the seam adds, and rustc reads a stated module
+            // only as `mod.rs` or as the file named after it: a body held in the crate root's own
+            // `lib.rs` is that stated module, so it lands as the module's `mod.rs`
+            let landed = module_dir.join(match name.as_str() {
+                "lib.rs" => "mod.rs",
+                other => other,
+            });
             if path == first_source {
                 write_in_place(&landed, body.clone().into_bytes(), footprint)?;
                 continue;
@@ -1094,6 +1115,12 @@ fn write_seam_module(
         }
     }
     if landed_one {
+        Ok(Some((seam.module, seam.seeds)))
+    } else if declare_module(&root_source, seam.module, footprint).is_ok()
+        && crate_src.join(seam.module).join("mod.rs").is_file()
+    {
+        // the module is written where the crate root names it: the root states the module the
+        // files under it carry, and a root that states it is a source that reaches it
         Ok(Some((seam.module, seam.seeds)))
     } else {
         Err(landing_miss(
@@ -1171,7 +1198,7 @@ fn replace_an_edge_at_series(
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
         let at_key = !trimmed.starts_with(['#', '['])
-            && crate::edges::edge_key_of(line) == Some(named)
+            && crate::edges::edge_key_of(line).is_some_and(|held| crate::edges::same_crate(held, named))
             && !trimmed.contains("path =");
         if !at_key {
             out.push_str(line);
@@ -1725,6 +1752,70 @@ fn create_dir_recording(dir: &Path, footprint: &mut Footprint) -> std::io::Resul
         }
     }
     Ok(())
+}
+
+/// Carry every statement a declaration states for this tree into the source the compiler is about to read: a
+/// statement is read in the one copy the crate stands in, whether that copy is the mirror or the place a chain laid
+/// the tree at, and a statement the source no longer writes is no statement this pass can carry.
+fn carry_the_declared_statements(report: &mut Report, spec: &'static rules::CrateSpec, crate_src: &Path) {
+    for carry in spec.carries {
+        let name = carry.file.rsplit_once('/').map(|(_, file)| file).unwrap_or(carry.file);
+        let module = carry.file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or_default();
+        let direct = crate_src.join(module).join(name);
+        let targets: Vec<PathBuf> = if direct.is_file() {
+            vec![direct]
+        } else {
+            crate_src
+                .ancestors()
+                .map(|base| base.join(carry.file))
+                .find(|held| held.is_file())
+                .into_iter()
+                .collect()
+        };
+        let mut landed = 0usize;
+        for target in targets {
+            let Ok(text) = std::fs::read_to_string(&target) else {
+                continue;
+            };
+            if !text.contains(carry.from) {
+                continue;
+            }
+            let carried = text.replace(carry.from, carry.to);
+            if let Err(error) = std::fs::write(&target, &carried) {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: the statement {} cannot be carried in {}: {error}",
+                    carry.id,
+                    target.display()
+                );
+                exit(93);
+            }
+            landed += 1;
+        }
+        if landed == 0 {
+            let miss = describe_miss(spec, &carry.id.to_string());
+            report.misses.push(miss);
+        } else {
+            report.rewrote.push(carry.id.to_string());
+        }
+    }
+}
+
+fn coverage_name(subject: &str) -> &'static str {
+    match rules::cover(subject) {
+        rules::Coverage::Claimed(spec) => spec.package,
+        rules::Coverage::Orphan(spec) => spec.package,
+        rules::Coverage::Ruleless(spec) => spec.package,
+        rules::Coverage::Absorbed => "absorbed",
+        rules::Coverage::Uncovered => "uncovered",
+    }
+}
+
+pub fn subject_of(crate_src: &Path) -> String {
+    let mut text = crate_src.to_string_lossy().replace('\\', "/");
+    if let Some(rest) = text.strip_prefix("//?/") {
+        text = rest.to_string();
+    }
+    text
 }
 
 fn strip_unc(path: PathBuf) -> PathBuf {
@@ -2387,7 +2478,7 @@ fn covered_crate_root() -> Option<PathBuf> {
         Err(_) => source,
     };
     let crate_src = source.parent()?.to_path_buf();
-    let subject = crate_src.to_string_lossy().replace('\\', "/");
+    let subject = subject_of(&crate_src);
     match rules::cover(&subject) {
         rules::Coverage::Claimed(_) => Some(crate_src),
         _ => None,

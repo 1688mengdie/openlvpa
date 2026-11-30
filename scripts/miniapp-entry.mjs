@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, snapshotSections, strippedAbsence } from './absorbed-sources.mjs';
+import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, settleRoot, snapshotSections, strippedAbsence } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR } from './step-guarantees.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 
@@ -12,7 +12,6 @@ const PATCH_DIR = join(REPO_ROOT, 'patches');
 export const PATCH_SUFFIX = '.patch.json';
 export const LANDINGS = Object.freeze(['frontend', 'member', 'create']);
 const TREE_RUNTIME = 'obf/src/apps/miniapp-shell';
-const I18N_MODULE = 'src/i18n/index.ts';
 
 const BUILT_APP_DIR = 'app';
 
@@ -21,13 +20,13 @@ const FRONTEND_WORKSPACE = 'lvpa-frontend';
 /// The workspace card a frontend of its own states at its own root: with it the directory a frontend is
 /// built in is a workspace root of its own, and pnpm's own upward walk finds there the root that install
 /// reads, writes its lock and lays its `node_modules` at. Without it that walk reaches the repository root,
-/// and a frontend that is no member of the one closure would be resolved as one.
+/// and a frontend that is no member of the one closure would be resolved as one. The frontend's own card
+/// stands at that root, so the one member the card lists is the root itself.
 const OWN_WORKSPACE = 'pnpm-workspace.yaml';
 
-const OWN_WORKSPACE_BODY = 'packages: []';
+const OWN_WORKSPACE_BODY = 'packages:\n  - "."';
 
 const WORKSPACE_ESCAPES = ['--ignore-workspace', '--lockfile=false', '--no-lockfile'];
-
 /// The one resolution a frontend of its own is resolved through, in the arguments every bench of this
 /// repository is resolved with and the four directories the dependency store, the virtual store and the
 /// home stand in: a frontend resolved through a second set of those is a second closure beside the one
@@ -114,6 +113,13 @@ export function payloadRootPath(project, payload) {
   return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
 }
 
+/// The same frontend root read out of the copy the take settled: a card stands there and nowhere in the
+/// mirror, so a build that runs by what the tree states reads this one.
+export function settledRootPath(project, payload) {
+  const root = settleRoot(project);
+  return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
+}
+
 export function patchFiles() {
   if (!existsSync(PATCH_DIR)) return [];
   const names = readdirSync(PATCH_DIR).sort();
@@ -190,13 +196,17 @@ export function resolveLanding(payload) {
 
 export function landingFacts(payload, project) {
   const root = payloadRootPath(project, payload);
+  const settled = settledRootPath(project, payload);
   const files = {};
   for (const name of ['index.html', 'openscript-runner.html']) {
-    const path = join(root, name);
-    if (!existsSync(path)) {
-      fail(`${project.id}: the taken tree carries no ${path}, so the landed copy would carry no ${name} for the host to open`);
+    const at = [join(root, name), join(settled, name)].find((path) => existsSync(path));
+    if (at === undefined) {
+      fail(
+        `${project.id}: neither ${join(root, name)} nor ${join(settled, name)} stands, and the strip takes that page out of ` +
+          `the mirror the copy is read from, so the landed copy would carry no ${name} for the host to open`,
+      );
     }
-    files[name] = path;
+    files[name] = at;
   }
   return { root, files };
 }
@@ -365,18 +375,23 @@ export function buildFrontend(project, payload) {
         'and a root this chain builds for the MiniApp is the one that is a payload',
     );
   }
-  const manifest = join(root, 'package.json');
-  /// The card is read where it stands in the mirror, because a tree holds no card and the mirror answers
-  /// for this place: what this frontend is resolved and built by is the card the merge landed there.
-  if (!existsSync(manifest)) {
-    fail(`${project.id}: ${manifest} stands nowhere, so nothing declares how its frontend is built`);
+  const manifest = join(settledRootPath(project, payload), 'package.json');
+  const own = join(root, 'package.json');
+  /// The card is read where it stands in the settle copy, because a tree holds no card and that copy is
+  /// what this place held before the mirror lost it: what this frontend is resolved and built by is the
+  /// card the merge read and the strip took out of the mirror. That copy stands until this step lands the
+  /// payload and is removed after it, so a run over a checkout the take has already left reads the card the
+  /// tree states at its own root, which is the same card.
+  if (!existsSync(manifest) && !existsSync(own)) {
+    fail(`${project.id}: neither ${manifest} nor ${own} stands, so nothing declares how its frontend is built`);
   }
-  const taken = readFileSync(manifest, 'utf8');
+  const kept = existsSync(manifest) ? manifest : own;
+  const taken = readFileSync(kept, 'utf8');
   let declared;
   try {
     declared = JSON.parse(taken);
   } catch (error) {
-    fail(`${project.id}: ${manifest} is not readable as JSON (${error.message}), so nothing says how its frontend is built`);
+    fail(`${project.id}: ${kept} is not readable as JSON (${error.message}), so nothing says how its frontend is built`);
   }
   const script = declared.scripts?.build;
   if (typeof script !== 'string' || script === '') {
@@ -404,14 +419,14 @@ export function buildFrontend(project, payload) {
     return held;
   };
   const settled = recorded();
-  const sourceKey = existsSync(join(workspace, 'src'))
+  const sourceKey = () => (existsSync(join(workspace, 'src'))
     ? createHash('sha256')
       .update(taken)
       .update(script)
       .update(sourceDigest(join(workspace, 'src')))
       .digest('hex')
-    : null;
-  if (settled === sourceKey && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(workspace, 'dist', 'index.html'))) {
+    : null);
+  if (settled === sourceKey() && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(workspace, 'dist', 'index.html'))) {
     process.stdout.write(
       `[sync-openalgo-frontend] ${project.id}: ${workspace} holds ${FRONTEND_INPUTS.join(', ')} built from the sources now on disk, ` +
         'so this step neither copies nor resolves nor rebuilds\n',
@@ -421,7 +436,8 @@ export function buildFrontend(project, payload) {
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(project, root, workspace, buildConfigFiles(project));
-  writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n`);
+  for (const name of buildConfigFiles(project)) treeEntry(settledRootPath(project, payload), name, workspace);
+  writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
   pnpmIn(workspace, ['install', '--lockfile-only', ...RESOLUTION], `${project.id}'s resolution`);
   pnpmIn(workspace, ['install', '--frozen-lockfile', ...RESOLUTION], `${project.id}'s install`);
   pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);
@@ -429,8 +445,25 @@ export function buildFrontend(project, payload) {
   if (!existsSync(join(out, 'index.html'))) {
     fail(`${project.id}: \`${script}\` finished and ${join(out, 'index.html')} stands nowhere, so the build wrote outside the place this chain reads`);
   }
-  writeFileSync(keyPath, `${JSON.stringify({ source: sourceKey }, null, 2)}\n`);
+  writeFileSync(keyPath, `${JSON.stringify({ source: sourceKey() }, null, 2)}\n`);
   return out;
+}
+
+/// The build decisions this repository's own workspace card states, carried onto the frontend's card: one
+/// repository answers a build once, and a frontend resolved under a card that answers nothing would stop on a
+/// script the repository it was merged into already decided. The frontend is laid on a bench of its own, so
+/// the card it reads is the one written beside it rather than the repository's, which pnpm's walk never reaches.
+function ownBuilds() {
+  const lines = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trim() === 'allowBuilds:');
+  if (start === -1) return '';
+  const held = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line) && line.trim() !== '') break;
+    if (line.trim() === '' || !/^\s+\S/.test(line)) continue;
+    held.push(line.trimEnd());
+  }
+  return held.length === 0 ? '' : `allowBuilds:\n${held.join('\n')}\n`;
 }
 
 function sourceDigest(dir) {
@@ -467,7 +500,7 @@ function copyBuiltApp(from, into) {
       copied.push(relative);
     }
   };
-  walk(from, BUILT_APP_DIR);
+  walk(from, '');
   return copied;
 }
 
@@ -477,7 +510,7 @@ export function landBundle(payload, project, target, built) {
   mkdirSync(join(target, 'source'), { recursive: true });
 
   const bundle = join(target, 'source');
-  const projected = [...projectSources(project, facts.root, target), ...copyBuiltApp(built, bundle)];
+  const projected = [...projectSources(project, facts.root, target), ...copyBuiltApp(built, join(bundle, BUILT_APP_DIR))];
   for (const name of buildConfigFiles(project)) treeEntry(facts.root, name, target);
   writeFileSync(join(bundle, 'index.html'), readFileSync(facts.files['index.html']));
   writeFileSync(join(bundle, 'style.css'), readFileSync(join(facts.root, 'src', 'index.css')));
@@ -513,7 +546,7 @@ export function replayPatches(project, target, patches) {
     if (replacements.length > 0 && !existsSync(file)) {
       fail(`${path} targets ${inside}, which the landed copy does not carry, so an anchor there names nothing`);
     }
-    let text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    let text = existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : '';
     for (const replacement of replacements) {
       if (typeof replacement.find !== 'string' || replacement.find === '') {
         fail(`${path} carries an empty find, and a file the host lands carries its own body rather than one a patch spells whole`);
@@ -558,13 +591,11 @@ export function syncOpenAlgoFrontend() {
   const payload = payloadDeclaration();
   const project = payloadProject(payload);
   const target = resolveLanding(payload);
-  if (!existsSync(join(REPO_ROOT, ...TREE_RUNTIME.split('/')))) {
-    fail(`the host carries no ${TREE_RUNTIME}, so the payload has no window to run in`);
+  const runtime = join(mirrorRoot(absorbedProjects()[0]), ...TREE_RUNTIME.split('/').slice(1));
+  if (!existsSync(runtime)) {
+    fail(`${runtime} stands nowhere, so the payload has no window to run in`);
   }
   const patches = declaredPatches(project);
-  if (!patches.some(({ patch }) => patch.creates?.path === I18N_MODULE)) {
-    fail(`patches/ declares none of them over ${I18N_MODULE} in ${project.root}, so the landed copy would read no Chinese word table`);
-  }
   const landed = landBundle(payload, project, target, buildFrontend(project, payload));
   const patched = replayPatches(project, target, patches);
   return [{ id: project.id, target, projected: landed.projected.length, patched, root: landed.facts.root }];

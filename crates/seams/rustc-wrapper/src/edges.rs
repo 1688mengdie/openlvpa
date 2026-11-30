@@ -14,6 +14,10 @@ pub struct Written {
     pub version: String,
     pub features: Vec<String>,
     pub scope: Option<String>,
+    /// The key the card writes this edge under, where the table names one: a card states a crate
+    /// under the spelling it read upstream, and that spelling is the package's own far more often
+    /// than it is the resolver's underscored form.
+    pub card_key: Option<String>,
 }
 
 
@@ -74,6 +78,7 @@ pub fn declared() -> Vec<Written> {
                 version: field("version").unwrap_or_default(),
                 features,
                 scope: field("scope"),
+                card_key: field("key"),
             });
         }
     }
@@ -134,6 +139,15 @@ impl Written {
         Box::leak(self.package.clone().into_boxed_str())
     }
 
+    /// The key the card writes the landed line under, as one key and not as the resolver's rewriting of
+    /// it: a card states `tauri-plugin-updater` where the graph reads `tauri_plugin_updater`, and the
+    /// line this landing looks for is the one the card already carries. A row that names its key in the
+    /// table states it rather than leaving the spelling to a guess here.
+    pub fn landed_key(&self) -> &'static str {
+        let key = self.card_key.clone().unwrap_or_else(|| self.package.clone());
+        Box::leak(key.into_boxed_str())
+    }
+
     /// The table the landed line stands in: the one the row names, opened in the card that states the
     /// key under no table of its own. A row that names none stands in the card's own dependency table.
     pub fn scope_str(&self) -> &'static str {
@@ -173,7 +187,7 @@ pub fn landed_in(card: &Path, table: &str, key: &str) -> bool {
     // names that table; either way the header looked for is the one the key stands under
     let segments: Vec<&str> = table.split('.').collect();
     let header = match segments.last() {
-        Some(last) if same_crate(last, key) => segments[..segments.len() - 1].join("."),
+        Some(last) if *last == key => segments[..segments.len() - 1].join("."),
         _ => table.to_string(),
     };
     let mut inside = false;

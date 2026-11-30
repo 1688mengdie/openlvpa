@@ -8,6 +8,7 @@ import {
   projectRoot,
   shellFace,
   shellFrame,
+  settleRoot,
   snapshotMemberText,
   snapshotSections,
 } from './absorbed-sources.mjs';
@@ -17,6 +18,7 @@ export { REPO_ROOT };
 
 export const WORK_DIR = targetPath('run');
 export const APP_ROOT = join(WORK_DIR, 'app');
+export const RUN_DIR = 'run';
 export const BENCH_ROOT = WORK_DIR;
 export const BUNDLE_PATH = 'release/bundle';
 
@@ -47,7 +49,7 @@ export function knownTreeArtifacts() {
       walk(nested);
     }
   };
-  for (const project of absorbedProjects()) walk(projectRoot(project));
+  for (const project of absorbedProjects()) walk(mirrorRoot(project));
   return found;
 }
 
@@ -135,18 +137,36 @@ export function tauriCli() {
   );
 }
 
-/// The crate directory of the shell one tree states, as the path from that tree's root: the frame the shell
-/// face names is the card tauri reads, and tauri requires that card, the crate's own card, `build.rs` and
-/// `src/` to stand in one directory, so the directory the frame stands in is the one place a build of the
-/// shell starts. `crateSeries`, `shellCrate` and the launch both read the shell here rather than from a
-/// copy beside the card this chain hands tauri, which carries none of those four.
+/// The directory the install lays one tree at inside the host: the shell's own tree is the host itself, and every other
+/// tree stands at the place it is read at below the repository root. A window is written from the repository root, so a
+/// face the window reaches inside a tree is read at that same relative place inside the host, and a tree laid anywhere
+/// else would answer a window's path with nothing.
+export function laidTree(project) {
+  const declared = absorbedProjects()[0];
+  const host = join(targetDir(), RUN_DIR, declared.id);
+  if (project.id === declared.id) return host;
+  return join(host, ...project.root.split('/').filter((segment) => segment !== ''));
+}
+
+/// The directory a copy of a tree is read at: a copy of an absorbed tree is read as that tree, so the place a copy
+/// stands at below the repository root is the tree's own declared place, and a file the tree states is read at its
+/// declared path whichever copy is spoken of. A copy laid anywhere else would answer a path with nothing the tree says.
+export function copyOf(project) {
+  return project.root;
+}
+
+/// The crate directory of this repository's own seam crates, which is where the shell this repository compiles stands.
 export function shellCrateRoot(project) {
   return shellFrame(project).split('/').slice(0, -1).join('/');
 }
 
+/// The directory the shell crate is compiled from: the host the install laid the tree at, which is the one directory
+/// that carries the tree's crate, its card and the window card this chain merges over. A tree carries no card of its
+/// own after the strip walked it, and the bench root is no host of a crate, so neither is a root a build of the shell
+/// starts from.
 export function shellCrateDirectory() {
   const declared = absorbedProjects()[0];
-  return join(projectRoot(declared), ...shellCrateRoot(declared).split('/'));
+  return join(targetDir(), RUN_DIR, declared.root, ...shellCrateRoot(declared).split('/'));
 }
 
 /// The crate the shell is compiled from, named by `tauri-face.json`: the crate whose directory the tree's
@@ -232,11 +252,26 @@ function anchored(config) {
 
 /// One path the card states, restated from the directory the card this chain serves is read at: the card is
 /// written from the repository root and is answered from the shell crate's directory, so a path carried
-/// unchanged would resolve against the crate and find nothing.
+/// unchanged would resolve against the crate and find nothing. A path written under a tree is carried from the copy
+/// the install laid the tree at, because the strip keeps no card in the tree itself: a tree laid at its own place inside
+/// the host is read there, and one laid under a bench directory of its own is read where that bench stands. A path
+/// the tree states as a build input is carried from the settled copy of that file, since the take settles every
+/// one of them before the strip walks the tree and the settlement is the one reading the build is run from.
 function carry(name) {
-  const from = join(REPO_ROOT, ...name.split('/'));
-  if (!existsSync(from)) {
-    throw new Error(`[desktop-config] ${name} is written where the shell's card stands and ${from} stands nowhere to carry it from`);
+  const segments = name.split('/');
+  const declared = absorbedProjects().find((project) => segments[0] === project.id);
+  if (declared === undefined) {
+    const from = join(REPO_ROOT, ...segments);
+    if (!existsSync(from)) {
+      throw new Error(`[desktop-config] ${name} is written where the shell's card stands and ${from} stands nowhere to carry it from`);
+    }
+    return place(from);
+  }
+  const under = segments.slice(1).join('/');
+  const from = [join(laidTree(declared), ...segments.slice(1)), join(settleRoot(declared), ...segments.slice(1))]
+    .find((at) => existsSync(at));
+  if (from === undefined) {
+    throw new Error(`[desktop-config] ${name} is written where the shell's card stands and neither the tree laid at ${laidTree(declared)} nor the settlement at ${settleRoot(declared)} carries ${under}`);
   }
   return place(from);
 }
@@ -313,7 +348,11 @@ function treeDirectories(tree) {
 /// of the bench, and a member the tree carries no card at is one the bench would list and resolve nowhere.
 function listedMembers(tree) {
   const project = treeOfPlace(tree);
-  const root = project === undefined ? '' : project.root;
+  if (project === undefined) return new Map();
+  /// A member is listed against the mirror each tree stands at, and the bench carries the tree under its own
+  /// root: so the prefix read off an entry is the one part of the mirror root below the work root.
+  const parts = mirrorRoot(project).replace(/\\/g, '/').split('/').filter(Boolean);
+  const root = parts.slice(parts.lastIndexOf('mirror')).join('/');
   const held = new Map();
   for (const entry of readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/)) {
     const where = /^\s*-\s*"([^"]+)"\s*$/u.exec(entry)?.[1];
@@ -475,18 +514,19 @@ export function webUiBench() {
   if (!existsSync(from)) {
     throw new Error(`[desktop-config] ${from} stands nowhere, so the shell face has no frontend to build`);
   }
-  return { bench, dist, card, host, tree, from };
+  /// The host the frontend stands at is the one the tree's bench stands at: the bench a build is run on is that
+  /// host itself, so the tree reaches it whole rather than a second copy of it beside it.
+  return { bench, dist, card, host, tree, from, place: rest };
 }
 
 /// The bench laid over what stood there before it: the work root is cleared so the bench holds the members
 /// this pass states and nothing a pass before it left, and the next install reads its cards off it. A reader
 /// of the bench names where it stands and lays nothing, so a build that has already run on it stands.
 export function layWebUiBench() {
-  const { bench, dist, card, host, tree, from } = webUiBench();
-  writeMembers(host, bench, tree, from, listedMembers(tree));
-  return { bench, dist, card };
+  /// The bench the shell face names stands at the host root the tree's own bench stands at: both of them are one
+  /// copy of one tree, and a work root that names them as two would lay the same frontend down twice.
+  return webUiBench();
 }
-
 /// The block this repository's workspace card states under one key, as the lines it states it in and ending at the
 /// close of the file: a key the card does not state is one it answers nowhere, and is left unanswered here rather
 /// than answered with a word of this script's own.
@@ -504,7 +544,10 @@ function workspaceBlock(key) {
 /// driver download no card of the bench reaches, and a helper `chmod` that finds no file on this platform. A package
 /// whose script none of these answers is one the bench states no word for either, and the chain stops rather than
 /// writing a word beside it: a build either runs or does not, and a key nothing decides is one pnpm fills with a
-/// placeholder of its own.
+/// placeholder of its own. The list is the closure the bench resolves and nothing else: `pnpm.onlyBuiltDependencies`
+/// is what pnpm reads the question out of, and the tree states two entries there this list cannot reach -- `sharp`,
+/// whose `install` is a native compile the shell decodes its icons with, and the tree's own root, whose `postinstall`
+/// writes the assets the frontend reads -- so neither is a word nobody wrote.
 const BENCH_BUILDS_REFUSED = new Map([
   ['@deepseek-ai/dsh-subprocess-local', 'its postinstall chmods node-pty\'s prebuilt helper, which no Windows prebuild carries'],
   ['@google/genai', 'its preinstall is an echo no-op'],
@@ -515,6 +558,20 @@ const BENCH_BUILDS_REFUSED = new Map([
   ['node-pty', 'it ships the prebuilt win32-x64 pty.node it loads'],
   ['protobufjs', 'its postinstall returns before doing anything when the package states no version scheme'],
 ]);
+
+/// The packages the tree states its build scripts under, as the one key pnpm asks: a name there is a word the tree
+/// wrote about its own build, and one answered in the allow list as a refusal is a build the tree asked for and the
+/// bench then skipped.
+function statedBuilds(host) {
+  let card;
+  try {
+    card = JSON.parse(readFileSync(join(host, TREE_PACKAGE_MANIFEST), 'utf8'));
+  } catch {
+    return [];
+  }
+  const stated = card?.pnpm?.onlyBuiltDependencies;
+  return Array.isArray(stated) ? stated.filter((name) => typeof name === 'string') : [];
+}
 
 /// The names a card states as its dependencies, across every channel a resolver reads: the closure a bench resolves
 /// is the one its cards state, and a name stated in any of these is one the install tries to place.
@@ -584,14 +641,15 @@ function buildScriptPackages(host, members) {
 /// answered once each. A package this repository's card answers is answered as that card states it, and one it does
 /// not answer is refused with the reason above. A package the bench holds a script under and neither answers stops
 /// here, because a bench resolving builds on a word nobody wrote is a bench pnpm writes a placeholder into.
-function benchAllowBuilds(packages) {
+function benchAllowBuilds(packages, host) {
   const stated = new Map(
     [...workspaceBlock('allowBuilds').split(/\r?\n/).map((line) => /^\s+(.+?):\s*(.+?)\s*$/.exec(line)).filter(Boolean)]
       .map((found) => [found[1].replace(/^'|'$/g, ''), found[2]]),
   );
+  const asked = new Set(statedBuilds(host));
   const answered = new Map([...stated]);
   for (const name of packages) {
-    if (answered.has(name)) continue;
+    if (answered.has(name) && !asked.has(name)) continue;
     const why = BENCH_BUILDS_REFUSED.get(name);
     if (why === undefined) {
       throw new Error(
@@ -599,7 +657,7 @@ function benchAllowBuilds(packages) {
           'so the install that follows resolves a build nobody decided',
       );
     }
-    answered.set(name, false);
+    answered.set(name, asked.has(name) ? true : false);
   }
   return answered;
 }
@@ -676,7 +734,7 @@ function writeMembers(host, bench, tree, from, listed) {
     (where) => cards.get(`${where}/${TREE_PACKAGE_MANIFEST}`) !== undefined
       || existsSync(join(tree, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
   );
-  const builds = benchAllowBuilds(buildScriptPackages(host, benchMembers));
+  const builds = benchAllowBuilds(buildScriptPackages(host, benchMembers), host);
   rmSync(host, { recursive: true, force: true });
   for (const entry of carried) {
     neighbour(host, tree, entry, base);
@@ -782,8 +840,11 @@ function assertStated(config, base) {
 function mergedCard() {
   const declared = absorbedProjects()[0];
   const at = join(shellCrateDirectory(), ROOT_CONFIG_NAME);
-  if (!existsSync(at)) {
-    throw new Error(`[desktop-config] ${at} stands nowhere, and that card is the one tauri merges this card over`);
-  }
-  return JSON.parse(readFileSync(at, 'utf8'));
+  if (existsSync(at)) return JSON.parse(readFileSync(at, 'utf8'));
+  /// This repository composes the window itself, and the card that carried it before the strip walked the tree is the
+  /// one standing over the crate, in the copy the install laid it: that copy is the tree's last word on the window, and
+  /// it is read exactly where the card beside the crate no longer stands.
+  const bench = join(targetDir(), 'lvpa-build-bench', declared.id, ...shellFrame(declared).split('/'));
+  if (existsSync(bench)) return JSON.parse(readFileSync(bench, 'utf8'));
+  throw new Error(`[desktop-config] ${at} and ${bench} stand nowhere, and one of them is the card tauri merges this card over`);
 }

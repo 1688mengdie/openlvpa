@@ -18,10 +18,9 @@ fn cards_of_the_trees() -> Vec<(String, std::path::PathBuf)> {
             exit(97);
         }
     };
-    let mirror = crate::sources::mirror_root(&repository);
     let mut out: Vec<(String, std::path::PathBuf)> = Vec::new();
     for member in crate::sources::mirrored_members(&repository, &trees) {
-        let card = mirror.join(&member).join("Cargo.toml");
+        let card = repository.join(&member).join("Cargo.toml");
         let Ok(body) = std::fs::read_to_string(&card) else {
             continue;
         };
@@ -109,7 +108,7 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             // that states the key under another table are two answers about one edge, and the landing
             // would write a series into a table the card never opened for that key
             let table = edge.scope_str();
-            let stated = crate::edges::landed_in(&card, table, edge.landed_name());
+            let stated = crate::edges::landed_in(&card, table, edge.landed_key());
             if !stated {
                 eprintln!(
                     "[lvpa-wrapper] FATAL: {} names `{table}` as the table {} stands in, and the card states that key under \
@@ -125,7 +124,7 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             let series = edge.version_str().unwrap_or_default();
             let original = std::fs::read(&card).unwrap_or_default();
             let text = String::from_utf8_lossy(&original).into_owned();
-            match crate::edges::land_one_edge(&text, edge.landed_name(), series, landed_features, Path::new(&card)) {
+            match crate::edges::land_one_edge(&text, edge.landed_key(), series, landed_features, Path::new(&card)) {
                 Ok(landed) => {
                     if landed.as_bytes() == original.as_slice() {
                         landed_here.push(format!("{} {} at {} (already stood)", edge.package, edge.version, card.display()));

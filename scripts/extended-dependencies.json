@@ -172,14 +172,35 @@
     {
       "crate": "openalgo-desktop-lib",
       "package": "tauri-plugin-dialog",
-      "version": "2.8",
+      "version": "=2.7.3",
       "scope": "dependencies.tauri-plugin-dialog"
     },
     {
-      "crate": "openalgo-desktop-lib",
+      "crate": "openalgo-desktop",
       "package": "tauri-plugin-updater",
-      "version": "2.14",
+      "version": "2.10",
+      "features": [
+        "rustls-tls"
+      ],
       "scope": "dependencies.tauri-plugin-updater"
+    },
+    {
+      "crate": "openalgo-desktop",
+      "package": "tauri-plugin-shell",
+      "version": "=2.3.6",
+      "scope": "dependencies.tauri-plugin-shell"
+    },
+    {
+      "crate": "openalgo-desktop",
+      "package": "tauri-build",
+      "version": "=2.6.3",
+      "scope": "build-dependencies.tauri-build"
+    },
+    {
+      "crate": "openalgo-desktop",
+      "package": "tauri",
+      "version": "~2.11",
+      "scope": "dependencies.tauri"
     }
   ]
 }

@@ -23,9 +23,9 @@
           "src/apps/desktop/build.rs",
           "src/apps/desktop/tauri.conf.json",
           "src/apps/desktop/Entitlements.plist",
-          "src/web-ui/package.json",
           "src/web-ui/index.html",
           "src/web-ui/vite.config.ts",
+          "src/web-ui/vite.config.version-plugin.ts",
           "src/web-ui/tsconfig.json",
           "src/web-ui/tsconfig.node.json"
         ],
@@ -71,6 +71,7 @@
           "tsconfig.app.json",
           "tsconfig.node.json",
           "index.html",
+          "openscript-runner.html",
           "src-tauri/build.rs",
           "src-tauri/tauri.conf.json"
         ],

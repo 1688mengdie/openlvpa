@@ -79,8 +79,10 @@ export function mirrorRoot(project) {
 /// the repository root, and the mirror carries each tree at a root of its own, so a member is named by
 /// the path it stands at under the mirror rather than by the path its tree took it from.
 export function mirrorMember(project, entry) {
-  return relative(REPO_ROOT, join(mirrorRoot(project), ...entry.split('/').filter((part) => part !== '' && part !== '.')))
-    .replace(/\\/g, '/');
+  const inside = entry.split('/').filter((part) => part !== '' && part !== '.');
+  const under = relative(REPO_ROOT, mirrorRoot(project)).replace(/\\/g, '/');
+  if (inside.join('/').startsWith(under)) return inside.join('/');
+  return relative(REPO_ROOT, join(mirrorRoot(project), ...inside)).replace(/\\/g, '/');
 }
 
 /// Where the take lands a tree, and the only copy the strip and the deshell step act on: the
@@ -90,9 +92,11 @@ export function takeRoot(project) {
   return join(targetDir(), 'take', project.id);
 }
 
-/// Where the copies of the entries a strip removes stand before anything is removed, under the path
-/// each held in the taken tree: the take copies there and the derivation reads there, so a merge run
-/// takes the trees as they were taken and not the copies this repository already stripped.
+/// Where the copies of the cards and of the build inputs stand before anything is removed, under the path
+/// each held in the taken tree: the take copies there, the derivation reads there, and the one list of what
+/// is copied is `settleKeys`, so the reading of a tree's cards is one reading wherever it is made. The strip
+/// removes no card and no build input, so what stands here is what the mirror never carries and the chain
+/// outlives the take by.
 export function settleRoot(project) {
   return join(targetDir(), 'settle', project.id);
 }
@@ -330,48 +334,69 @@ export function carriedNames(project, root) {
   return deshellFace(project).names.filter((name) => existsSync(join(within, ...name.split('/'))));
 }
 
-/// Where the window card of one tree stands inside the tree, read off the tree at `root` alone: the shell
-/// frame names that card, or the deshell face names the directory the card was given up from.
-function windowCardAt(project, root) {
+/// Where the window card of one tree stands inside the tree, read off the shell face alone: the frame names that
+/// card, or the deshell face names the directory the card was given up from. A card is a file a path names, so the
+/// reading is the same whether the tree it is read off carries the card yet or not.
+function windowCardAt(project) {
   const absence = snapshotStrippedAbsence(project);
-  const segments = absence === null
-    ? shellFrame(project).split('/')
-    : [...absence.directories[0].split('/').filter((part) => part !== ''), TREE_MANIFEST];
-  return relative(root, join(root, ...segments)).split('\\').join('/');
+  return absence === null
+    ? shellFrame(project)
+    : [...absence.directories[0].split('/').filter((part) => part !== ''), TREE_MANIFEST].join('/');
 }
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
-/// The entries `settleTaken` copies out of a taken tree, each written where it stands in the tree: the
-/// entries the strip removes by file name, by prefix and by suffix, the directories it removes, the window
-/// card the deshell face cuts, the card the deshell step cuts the face's blocks out of, and the card the
-/// derivation reads the member's dependencies in. A card and every entry of the directory it stands in are
-/// copied whatever the strip would do with a directory of that name, so a settled tree states its manifest
-/// where the tree taken states it and the derivation reads it from the same path: the strip's exceptions are
-/// read off the copy being stripped, the taken copy or the mirror, and the settled copy is read as taken.
-/// The entries the strip removes from one tree, each written where it stands in that tree: the entries the
-/// strip removes by file name, by prefix and by suffix, the directories it removes, the window card the
-/// deshell face cuts, the card the deshell step cuts its blocks out of, and the card the derivation reads the
-/// member's dependencies in. A card is copied whatever the strip would do with a directory of its own name,
-/// so the settled tree states its manifest where the tree taken states it.
+/// Every card and every build input of one tree, each written where it stands in the tree: the window card, the
+/// card the derivation reads the member's dependencies in, the card the deshell step cuts the face's blocks out
+/// of, every file the tree states itself and its build in, and the package card the frontend is landed from. The
+/// strip takes none of them -- each stands under a directory whose name it spares, or under a name it removes by
+/// kind rather than by file -- so these are the files the mirror never carries and the settled copy is the only
+/// reading of. One list, read by the take that writes it and by the mirror that checks it, because a second
+/// spelling of this face is the same face stated twice.
+export function settleKeys(project) {
+  const keys = [
+    windowCardAt(project),
+    snapshotMemberOf(project),
+    TREE_PACKAGE_MANIFEST,
+    ...buildConfigFiles(project),
+    ...deshellFace(project).inputs,
+  ];
+  return [...new Set(keys.map((key) => key.split('/').filter((part) => part !== '' && part !== '.').join('/')))];
+}
+
+/// The entries `settleTaken` copies out of a taken tree, each read off the tree at `root`: every entry the strip
+/// removes by file name, by prefix and by suffix, whatever directory it stands in, and every key `settleKeys` names
+/// the tree carries. A key the tree does not carry is one the snapshot keeps, and this list does not name it: the
+/// settled copy carries it from the snapshot, which is the one reading of a card the strip takes. A name face the
+/// strip takes down a whole directory by is not this list either: the deshell step reads those out of the tree the
+/// mirror still carries, not out of the settled copy.
 export function settleEntries(project, root) {
   const face = stripRules(project);
   const manifest = stripManifest(project);
   const files = new Set(manifest.excludedFileNames);
-  const named = (entry) => (entry.isFile() && (files.has(entry.name)
+  const named = (entry) => entry.isFile() && (files.has(entry.name)
     || manifest.excludedFilePrefixes.some((prefix) => entry.name.startsWith(prefix))
-    || manifest.excludedFileSuffixes.some((suffix) => entry.name.endsWith(suffix))));
-  const cards = new Set([windowCardAt(project, root), snapshotMemberOf(project), ...deshellFace(project).inputs]);
+    || manifest.excludedFileSuffixes.some((suffix) => entry.name.endsWith(suffix)));
+  const cards = new Set(settleKeys(project));
   const found = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const kept = where === "" ? entry.name : `${where}/${entry.name}`;
-      if (named(entry) || cards.has(kept)) {
+      /// A key is a file the take settles by its own name, and the strip's kind rules say nothing about it: a file named
+      /// after a build root is no build root, and a card that names itself in both faces stands once.
+      if (cards.has(kept) || named(entry)) {
         found.push(kept);
         continue;
       }
       if (!entry.isDirectory()) continue;
-      if (CARRIED_DIRECTORIES.includes(entry.name) || (face.within(entry.name) && !face.spares(entry, root))) {
+      if (CARRIED_DIRECTORIES.includes(entry.name)) {
+        found.push(kept);
+        continue;
+      }
+      /// A directory a key stands under is walked into as well, so the key below it is settled with the tree whole:
+      /// a directory the strip removes by kind holds a build input as readily as it holds the build root it names.
+      const holds = [...cards].some((key) => key.startsWith(`${kept}/`));
+      if ((face.within(entry.name) && !face.spares(entry, root)) && !holds) {
         found.push(kept);
         continue;
       }
@@ -390,7 +415,10 @@ export function settleEntries(project, root) {
 /// path it stands at in that tree: a merge run then takes the tree as it was taken, and what a strip removed
 /// is one removed copy rather than a reading of a tree this repository already wrote. The card the deshell
 /// face cuts is copied whole as the file it is: the blocks the deshell step takes out of it are read from the
-/// tree taken, and the exceptions the strip reads off the mirror say nothing about what that file holds.
+/// tree taken, and the exceptions the strip reads off the mirror say nothing about what that file holds. A key
+/// `settleKeys` names that the tree taken does not carry is that tree's card removed before the take read it,
+/// and the snapshot is the one reading of that card: it is written here so the settled copy states every key and
+/// a later step reads one root for all of them.
 export function settleTaken(project) {
   const root = takeRoot(project);
   const to = settleRoot(project);
@@ -405,6 +433,21 @@ export function settleTaken(project) {
     mkdirSync(dirname(landed), { recursive: true });
     if (held.isDirectory()) cpSync(at, landed, { recursive: true, verbatimSymlinks: true });
     else writeFileSync(landed, readFileSync(at));
+  }
+  const absent = settleKeys(project).filter((key) => !existsSync(join(root, ...key.split('/'))));
+  if (absent.length === 0) return entries;
+  const sections = snapshotSections(project);
+  for (const key of absent) {
+    const section = sections.get(key);
+    if (section === undefined) {
+      throw new Error(
+        `[absorbed-sources] ${project.id} carries ${key} neither in the tree the take landed nor in ${snapshotPath(project)}: ` +
+          'a key settleKeys names stands in one of the two, and a key in neither is a list read off a tree that states nothing there',
+      );
+    }
+    const landed = join(to, ...key.split('/'));
+    mkdirSync(dirname(landed), { recursive: true });
+    writeFileSync(landed, section.text, 'utf8');
   }
   return entries;
 }
@@ -460,6 +503,50 @@ export function stripRules(project) {
     spares: (entry, root) => sparesOnFace(face, cardDirs, readNames, entry, root),
     locks: lockNamesOn(face),
   };
+}
+
+/// The cards that state a dependency inside a foreign target block: one entry per card, keyed by the crate directory
+/// below the tree root, naming the target the block speaks for and the edge lines that leave the card from inside it.
+/// The edges stand spelled as the tree's card spells them: a block this build does not compile keeps every edge that
+/// names a crate of its own, and the target the block speaks for is the platform this build does not compile.
+const NATIVE_ONLY_EDGES = [
+  {
+    crate: 'src/apps/desktop',
+    block: 'macos',
+    edges: ['wry = { workspace = true }', 'webview2-com = { workspace = true }'],
+  },
+];
+
+/// The one reading of what a card states, taken by every write of a card that stands under a tree: the table walk over
+/// the cards `NATIVE_ONLY_EDGES` names happens here, and each caller hands the card's own path and its own text. A card
+/// the table names is written as this returns it, in the mirror the build reads and in every copy laid from one.
+export function cutCard(card, text) {
+  const entry = NATIVE_ONLY_EDGES.find((held) => card.endsWith(join(...held.crate.split('/'), TREE_MANIFEST)));
+  if (entry === undefined) return text;
+  const lines = text.split(/(?<=\n)/);
+  const inside = withinBlock(lines, entry.block);
+  const leaving = entry.edges.filter((edge) => inside.some((line) => line.trim() === edge));
+  if (leaving.length === 0) return text;
+  return lines.filter((line) => !leaving.includes(line.trim())).join('');
+}
+
+/// The cards the table names, each with the path it stands at below one tree's root: a caller walking a copy of a tree
+/// reads this list rather than the table, so a card is cut where it stands and nowhere a second spelling of it says.
+export function nativeOnlyCards() {
+  return NATIVE_ONLY_EDGES.map((held) => [...held.crate.split('/'), TREE_MANIFEST].join('/'));
+}
+
+function withinBlock(lines, block) {
+  const open = lines.findIndex((line) => /^\s*\[target\./.test(line) && line.includes(block));
+  if (open < 0) return [];
+  let end = lines.length;
+  for (let at = open + 1; at < lines.length; at += 1) {
+    if (/^\s*\[/.test(lines[at])) {
+      end = at;
+      break;
+    }
+  }
+  return lines.slice(open + 1, end);
 }
 
 /// The one lock a tree keeps at any depth. A resolved graph is the tree's own word about which

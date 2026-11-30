@@ -229,7 +229,7 @@ rusqlite = { version = "0.32", default-features = false }
 tauri = { version = "2.11" }
 wry = { version = "0.56.0", default-features = false }
 tauri-plugin-opener = "2.5"
-tauri-plugin-dialog = "2.7"
+tauri-plugin-dialog = "=2.7.3"
 tauri-plugin-fs = "2.5"
 tauri-plugin-log = "2.8"
 tauri-plugin-autostart = "2.5"
@@ -330,12 +330,6 @@ tao = { path = "third_party/tao" }
 # Keep macOS HTML drags in WebKit while preserving native file-drop paths.
 # See third_party/wry/OPENBITFUN-PATCH.md for source and removal conditions.
 wry = { path = "third_party/wry" }
-# Tauri 2.11 loses keyboard focus for child webviews after Windows reactivates
-# an `unstable` multi-webview window. Use the upstream fix until released;
-# this revision also adopts tao 0.36, which includes the Windows input deadlock fix.
-tauri-runtime = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-runtime-wry = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-utils = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
 
 [profile.dev]
 # Line tables only: keeps panic backtrace line numbers while shrinking PDB/DWARF
@@ -503,16 +497,6 @@ openbitfun-services-core = { path = "../../src/crates/services/services-core", f
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
 mslnk = "0.1"
-
-[patch.crates-io]
-# The installer is a standalone Cargo workspace without a committed lockfile.
-# Keep its Tauri runtime family aligned with the main workspace's reviewed fix.
-tauri-runtime = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-runtime-wry = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-utils = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-macros = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-codegen = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
-tauri-plugin = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

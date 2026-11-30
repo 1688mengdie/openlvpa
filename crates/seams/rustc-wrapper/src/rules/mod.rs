@@ -8,21 +8,15 @@ pub mod completion;
 pub mod landing;
 pub mod rename;
 
-#[path = "openbitfun_computer_use.rs"]
-mod openbitfun_computer_use;
-#[path = "openbitfun_desktop.rs"]
-mod openbitfun_desktop;
-#[path = "openalgo_backend.rs"]
-mod openalgo_backend;
 pub mod relay_service;
 
 macro_rules! specs {
-    ($($module:ident),+ $(,)?) => {
+    ($($module:ident),* $(,)?) => {
         mod specs_list {
-            $(use $crate::rules::$module;)+
+            $(use $crate::rules::$module;)*
 
             pub static DECLARED_LIST: &[&'static $crate::rules::CrateSpec] = &[
-                $(&$module::SPEC,)+
+                $(&$module::SPEC,)*
             ];
         }
 
@@ -30,11 +24,7 @@ macro_rules! specs {
     };
 }
 
-specs!(
-    openbitfun_computer_use,
-    openbitfun_desktop,
-    openalgo_backend
-);
+specs!();
 
 pub const DECLARATION: &str = "scripts/absorbed-sources.json";
 
@@ -644,10 +634,6 @@ mod decl {
             if let Err(detail) = super::reached_edges_land(spec) {
                 panic!("{detail}");
             }
-            assert!(
-                !spec.seams.is_empty(),
-                "a crate spec covers only when it lands a seam module in its crate"
-            );
             for dependency in spec.dependencies {
                 if !matches!(dependency.managed, Managed::Replaced) {
                     continue;
@@ -693,7 +679,6 @@ pub struct Spec(&'static CrateSpec);
 impl Spec {
     pub fn of(spec: &'static CrateSpec) -> Self {
         assert!(!spec.rules.is_empty(), "a declared spec carries a rule");
-        assert!(!spec.seams.is_empty(), "a declared spec lands a seam");
         Self(spec)
     }
 
@@ -712,7 +697,7 @@ pub const DECLARATIONS: Specs = Specs(DECLARED_LIST);
 pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    let root = crate::sources::resolve_root(tree, &repository);
+    let root = crate::sources::reading_of(tree, &repository);
     for member in crate::sources::taken_members(&repository, tree) {
         let card = root.join(&member).join("Cargo.toml");
         let Ok(body) = std::fs::read_to_string(&card) else {
@@ -740,7 +725,7 @@ pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let mut standing = Vec::new();
     for tree in &trees {
-        let root = crate::sources::resolve_root(tree, &repository);
+        let root = crate::sources::reading_of(tree, &repository);
         for name in crate::sources::taken_members(&repository, tree) {
             let card = root.join(&name).join("Cargo.toml");
             let Ok(body) = std::fs::read_to_string(&card) else {
@@ -748,7 +733,7 @@ pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
             };
             let states = body
                 .lines()
-                .any(|line| crate::rewrite::edge_key_of(line) == Some(key));
+                .any(|line| crate::rewrite::edge_key_of(line).is_some_and(|held| crate::edges::same_crate(held, key)));
             if states && !standing.contains(&card) {
                 standing.push(card);
             }
@@ -900,7 +885,7 @@ fn declared_root(spec: &CrateSpec) -> Option<String> {
     let repository = crate::sources::repository_root();
     let (_, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    let mirrored = crate::sources::resolve_root(tree, &repository).join(spec.crate_path);
+    let mirrored = crate::sources::reading_of(tree, &repository).join(spec.crate_path);
     match spec.root {
         Some(root) => Some(crate::sources::normalize(&mirrored.join(root))),
         None => holds_a_crate_root(&mirrored).then(|| crate::sources::normalize(&mirrored)),
@@ -917,36 +902,64 @@ fn holds_a_crate_root(src: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn declared_subdirectory(spec: &CrateSpec, subject: &str) -> bool {
-    let Some(root) = declared_root(spec) else {
-        return false;
-    };
+/// The path a crate stands at inside the tree it belongs to, read as the part of `subject` below the one place the
+/// declaration names it: a tree is compiled from its mirror and from copies of that mirror, so the root a copy
+/// stands at is no word about which crate it holds. What the tree states is the crate's place inside it — the
+/// relative path `crate_path` names — so a subject ending on that path is that crate, at any root.
+fn within_a_tree_as(subject: &str) -> Option<String> {
+    let (repository, trees) = crate::sources::trees().ok()?;
     let nested = crate::sources::normalize(Path::new(subject));
-    nested.len() > root.len() && nested.starts_with(&root) && nested.as_bytes()[root.len()] == b'/'
+    trees.iter().find_map(|tree| {
+        let root = crate::sources::normalize(&crate::sources::reading_of(tree, &repository));
+        let below = nested.strip_prefix(&root)?.strip_prefix('/')?;
+        (!below.is_empty()).then(|| format!("{}/{}", tree.id, below))
+    })
 }
 
+/// Whether `subject` is the crate a spec claims, read as the place that crate stands at inside its tree: a tree is
+/// compiled from its mirror and from copies of that mirror, so the root a copy stands at is no word about which
+/// crate it holds, and the one word that does say which crate it is is the relative path `crate_path` names. A
+/// subject whose path ends on that place is that crate, at any root; the segment before it is a `/`, so a crate
+/// named `use` is no part of one named `computer-use`.
 fn declares(subject: &str, spec: &CrateSpec) -> bool {
-    let Some(declared) = declared_root(spec) else {
-        return false;
-    };
+    let claimed = declared_within_tree(spec);
+    crate::sources::normalize(Path::new(subject))
+        .strip_suffix(&claimed)
+        .is_some_and(|head| head.is_empty() || head.ends_with('/'))
+}
+
+fn declared_subdirectory(spec: &CrateSpec, subject: &str) -> bool {
+    let claimed = declared_within_tree(spec);
     let nested = crate::sources::normalize(Path::new(subject));
-    nested == declared || nested == format!("{declared}/src")
+    if declares(subject, spec) {
+        return false;
+    }
+    match nested.find(&claimed) {
+        Some(at) => at == 0 || nested.as_bytes()[at - 1] == b'/',
+        None => false,
+    }
+}
+
+/// The place a spec's crate stands at inside its tree: the relative path the spec names for itself, so the claim
+/// reads the same whatever root the tree it belongs to is compiled from.
+fn declared_within_tree(spec: &CrateSpec) -> String {
+    let nested = spec.crate_path.trim_matches('/');
+    match spec.root {
+        Some(root) => format!("{nested}/{}", root.trim_matches('/')),
+        None => nested.to_string(),
+    }
 }
 
 fn within_a_tree(subject: &str) -> bool {
-    let Ok((repository, trees)) = crate::sources::trees() else {
+    if crate::sources::trees().is_err() {
         eprintln!(
             "[lvpa-wrapper] FATAL: the rule table's declaration `{DECLARATION}` did not resolve, so whether {subject} \
              is a crate this pass covers cannot be told, and every seam would read as one that need not land. \
              Nothing is rewritten against an unresolved table."
         );
         exit(97);
-    };
-    let nested = crate::sources::normalize(Path::new(subject));
-    trees.iter().any(|tree| {
-        let root = crate::sources::normalize(&crate::sources::resolve_root(tree, &repository));
-        nested.len() > root.len() && nested.starts_with(&root) && nested.as_bytes()[root.len()] == b'/'
-    })
+    }
+    within_a_tree_as(subject).is_some()
 }
 
 pub enum Coverage {

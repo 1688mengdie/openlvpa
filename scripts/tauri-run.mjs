@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { APP_ROOT, REPO_ROOT, knownTreeArtifacts, rootConfigPath, shellCrateDirectory, tauriCli, treeArtifacts } from './desktop-config.mjs';
-import { wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
 export const ARTIFACTS_BEFORE = knownTreeArtifacts();
@@ -10,20 +11,23 @@ export function treeDidNotGrow() {
   return treeArtifacts(ARTIFACTS_BEFORE);
 }
 
-/// The one place this chain says where tauri's application stands: it is the directory the shell crate stands
-/// in, because tauri requires the card it starts from, that crate's card, `build.rs` and `src/` to stand in one
-/// directory, and the card this chain hands it is merged over the one standing there. The card beside it is a
-/// patch and no application root, so a run that starts tauri at the card stands nowhere.
+/// The one place this chain starts tauri: the host the install laid, at the place the shell crate stands inside it.
+/// tauri requires the card it starts from, that crate's card, `build.rs` and `src/` to stand in one directory, and the
+/// host is the one copy of the tree that carries all four once the install has laid it; the bench root is no host, so a
+/// run started there watches a crate card no file stands at.
 export function appRoot() {
   return shellCrateDirectory();
 }
 
 export function tauriEnvironment() {
   return {
-    ...wrapperEnvironment(),
-    RUSTC_WRAPPER: wrapperBinary(),
-    RUSTC_WORKSPACE_WRAPPER: wrapperBinary(),
+    ...compilerEnvironment(),
     CARGO_TARGET_DIR: targetDir(),
+    /// A wrapper pass rewrites a source before the compiler it spawns reads it and puts the source back after
+    /// that compiler leaves: two passes over one crate at once rewrite and restore each other's bytes, and the
+    /// compiler of one of them reads a tree the other already put back. One crate at a time is the only reading
+    /// in which a pass sees the tree it rewrote.
+    CARGO_BUILD_JOBS: '1',
     TAURI_APP_PATH: appRoot(),
     TAURI_FRONTEND_PATH: REPO_ROOT,
   };
@@ -78,6 +82,9 @@ export function runTauri(command, configPath, carrier) {
   };
   child.stdout.on('data', keep);
   child.stderr.on('data', keep);
+  child.on('error', (caught) => {
+    process.stderr.write(`${caught.message}\n`);
+  });
   let stopping = false;
   const stop = () => {
     if (stopping) return;
@@ -97,8 +104,18 @@ export function runTauri(command, configPath, carrier) {
 export function runTauriToExit(command, configPath, carrier) {
   const { child, collected } = runTauri(command, configPath, carrier);
   return new Promise((resolve) => {
-    child.on('exit', (code) => {
+    let done = false;
+    const finish = (code) => {
+      if (done) return;
+      done = true;
       resolve({ code: code ?? 0, error: firstCompilerError(collected), log: collected.join('\n') });
+    };
+    /// A pass that cannot start still ends as a pass: the launch reports the failure on `error` and no exit arrives, so
+    /// the caller would wait on a child that never ran.
+    child.on('exit', finish);
+    child.on('error', (caught) => {
+      collected.push(`the launch could not start: ${caught.message}`);
+      finish(1);
     });
   });
 }

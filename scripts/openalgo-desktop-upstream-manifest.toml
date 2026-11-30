@@ -121,8 +121,8 @@ root openalgo-desktop
     "@testing-library/user-event": "^14.6.8",
     "@types/jest-axe": "^3.5.9",
     "@types/node": "^24.19.2",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@vitejs/plugin-react": "^6.1.2",
     "@vitest/coverage-v8": "^4.1.12",
@@ -164,8 +164,10 @@ tauri-build = { version = "2", features = [] }
 # Tauri framework
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
-# Native confirmation for account reset (called from Rust only; no JS permission)
-tauri-plugin-dialog = "2.8"
+# Native confirmation for account reset (called from Rust only; no JS permission). The series is exact: two trees state
+# a plugin of this name and the one graph resolves both, so the tree that still built on the later series would
+# otherwise pull tauri 2.12 and its webview2-com 0.39 into the graph the other tree's adapter is written against.
+tauri-plugin-dialog = "=2.7.3"
 # In-app updates (crate::updater), driven from Rust only; no page is granted
 # its commands. rustls only (the default `zip` feature is for the old v1
 # Windows artifacts; `system-proxy` is not used by the app's other clients).
@@ -178,7 +180,7 @@ semver = "1"
 # cache and `fallible_uint` the u64/usize conversions 0.32 always had (0.38
 # made both optional); without the other default (`ffi-sqlite-wasm-rs`), which
 # only a wasm32 build uses.
-rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
+rusqlite = { version = "0.32", default-features = false, features = ["bundled"] }
 duckdb = { version = "1.0", features = ["bundled", "parquet"] }
 # Connections come from db::sqlite::manager (r2d2_sqlite has no release for
 # rusqlite 0.41).

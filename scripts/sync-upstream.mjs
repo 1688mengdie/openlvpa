@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DECLARATION_PATH,
   REPO_ROOT,
+  TREE_MANIFEST,
   absorbedProjects,
   buildConfigFiles,
   carriedNames,
@@ -16,6 +17,7 @@ import {
   packageDirectory,
   projectRoot,
   settleEntries,
+  settleKeys,
   settleRoot,
   settleTaken,
   settleTreesRoot,
@@ -137,8 +139,10 @@ function resourceRoot(project, tree) {
 /// names leave the tree whole and the block it cuts stays in the file it cut, so the mirror keeps the entries
 /// a build root, a lock or a card stood at, and every count the strip's own walking compares is taken on one
 /// copy. The same table the take reads decides what a tree carries and what the mirror carries, so the two
-/// readings are one list.
+/// readings are one list, and the keys it names are carried by the mirror as well: the take settles each of them
+/// out of the tree before the strip walks it, so a mirror missing one is a tree whose build input stands nowhere.
 function mirrorTrees(projects, rootOf) {
+  const builds = new Set(projects.flatMap((project) => settleKeys(project)));
   for (const project of projects) {
     const from = rootOf(project);
     const to = mirrorRoot(project);
@@ -147,6 +151,7 @@ function mirrorTrees(projects, rootOf) {
     mkdirSync(dirname(to), { recursive: true });
     copyTree(from, to);
     for (const where of settleEntries(project, from)) {
+      if (builds.has(where)) continue;
       rmSync(join(to, ...where.split('/')), { recursive: true, force: true });
     }
     console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
@@ -196,11 +201,133 @@ function stripFace(project, root) {
   return removed;
 }
 
+/// The crates the window is built around and no capability of the tree is: a tree that keeps one of them states the
+/// shell it was drawn for, and the crate that stays a member answers for none of them.
+const SHELL_ONLY = ['tauri-plugin-clipboard-manager', 'tauri-plugin-dialog', 'tauri-plugin-updater'];
+
+/// The edges a tree's patch table holds down to one series: the tree publishes the card below each of them, and an edge
+/// the tree keeps fixes one series of the window for the tree's own cards too. An edge fixes the series the card below it
+/// states the package as, whatever its feature selection, so the table's entry and the cards' entries name the same
+/// crate. The table belongs to the tree's own workspace card, since a patch reaches one workspace and no deeper.
+const PATCH_HELD = [['tao', 'third_party/tao'], ['wry', 'third_party/wry']];
+
+/// The package a card below a patch edge states itself as, which is the name the tree's patch table answers for.
+function patchPackage(root, directory) {
+  const card = join(root, ...directory.split('/'), TREE_MANIFEST);
+  if (!existsSync(card)) return null;
+  const name = /^\s*name\s*=\s*"([^"]+)"/m.exec(readFileSync(card, 'utf8'))?.[1];
+  return name === undefined ? null : name;
+}
+
+/// The version the card below a patch edge states for its package, read wherever the tree stands, since a card one copy
+/// gives up stands in the other.
+function patchVersion(root, directory) {
+  const card = join(root, ...directory.split('/'), TREE_MANIFEST);
+  if (!existsSync(card)) return null;
+  const version = /^\s*version\s*=\s*"([^"]+)"/m.exec(readFileSync(card, 'utf8'))?.[1];
+  return version === undefined ? null : version;
+}
+
+/// The version a patched directory is fixed at, read off the card the tree publishes below that directory: a vendor
+/// publishes its card as `Cargo.toml.orig` and cargo normalizes `Cargo.toml` beside it, and the strip keeps neither of
+/// the cards, so the card the tree took its patch by is the one that stands whenever the directory does.
+function patchPatchedVersion(root, directory) {
+  const at = join(root, ...directory.split('/'));
+  if (!existsSync(at)) return null;
+  for (const name of [`${TREE_MANIFEST}.orig`, TREE_MANIFEST]) {
+    const card = join(at, name);
+    if (!existsSync(card)) continue;
+    const version = /^\s*version\s*=\s*"([^"]+)"/m.exec(readFileSync(card, 'utf8'))?.[1];
+    if (version !== undefined) return version;
+  }
+  return null;
+}
+
+/// One card with the line of every crate `held` names replaced by the line the tree was fixed at: the card states the
+/// crate at the top of its own root table or as an entry of a table its members reach it through, and both are that
+/// card's word about the one crate, so both stand stated once. A card stating one of them nowhere keeps the table it
+/// states the others in, and the line is added to that table.
+function patchHeldOut(text, held) {
+  const rows = text.split('\n');
+  const stated = new Map();
+  const kept = [];
+  for (const row of rows) {
+    const line = row.replace(/\r$/, '');
+    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
+    if (key === undefined || !held.has(key)) {
+      kept.push(row);
+      continue;
+    }
+    if (!stated.has(key)) stated.set(key, kept.length);
+    const { version } = held.get(key);
+    const statedHere = `{ version = "${version}", default-features = false }`;
+    kept.push(row.endsWith('\r') ? `${statedHere}\r` : statedHere);
+  }
+  const absent = [...held].filter(([key]) => !stated.has(key));
+  if (absent.length !== 0) {
+    const open = kept.findIndex((row) => row.trim() === '[workspace.dependencies]');
+    if (open === -1) return text;
+    kept.splice(open + 1, 0, ...absent.map(([key, { version }]) => `${key} = { version = "${version}", default-features = false }`));
+  }
+  return kept.join('\n');
+}
+
+/// The series a tree's patch tables state, read off the tree the tables point at: the mirror is that tree, and the take
+/// is the same tree before the strip gave the card below an edge up. A table states one series per crate the tree ships,
+/// and the card below the edge is the one that says which crate that is.
+const HELD_SERIES = new Map();
+
+function readHeldSeries(project) {
+  const held = new Map();
+  const roots = [projectRoot(project), mirrorRoot(project), takeRoot(project)];
+  for (const [crate, directory] of PATCH_HELD) {
+    const version = roots.map((root) => patchPatchedVersion(root, directory)).find((one) => one !== null);
+    if (version === null || version === undefined) continue;
+    held.set(crate, { version, defaulted: false });
+  }
+  HELD_SERIES.set(project.id, held);
+}
+
+/// The cards a shell's closure leaves: every crate card of a tree, and the tree's own workspace card, which states the
+/// window the shell is built around.
+function shellClosureCards(project) {
+  return [
+    ...new Set([
+      ...deshellFace(project).inputs.filter((file) => file.endsWith('Cargo.toml')),
+      'Cargo.toml',
+    ]),
+  ];
+}
+
+/// A card with the series a tree's patch tables hold down taken out of it, read where the card stands in the copy this
+/// step writes: the tree publishes the card below each edge, so no series is written down again here.
+function patchHeldCards(projects) {
+  const written = [];
+  for (const project of projects) {
+    const held = HELD_SERIES.get(project.id) ?? new Map();
+    if (held.size === 0) continue;
+    for (const file of shellClosureCards(project)) {
+      for (const copy of [join(settleRoot(project), ...file.split('/')), join(mirrorRoot(project), ...file.split('/'))]) {
+        if (!existsSync(copy)) continue;
+        const raw = readFileSync(copy, 'utf8');
+        const text = patchHeldOut(raw, held);
+        if (text === raw) continue;
+        writeFileSync(copy, text, 'utf8');
+        written.push(copy);
+      }
+    }
+  }
+  return written;
+}
+
 /// The window one tree was built around leaves the tree the mirror reads: the entries that face names
 /// leave the crate directory whole, and the crate that stays a member keeps none of them. The build
 /// input those entries are stated in loses the block the face names, so the crate compiles as the
 /// backend it is rather than as the shell it was drawn for.
 function deshell(projects, rootOf) {
+  /// The patch tables are read off the tree they belong to before any card of it leaves this step: the settlement this
+  /// step leaves behind is the copy the build reads.
+  for (const project of projects) readHeldSeries(project);
   for (const project of projects) {
     const face = deshellFace(project);
     const absence = snapshotStrippedAbsence(project);
@@ -247,6 +374,26 @@ function deshell(projects, rootOf) {
       writeFileSync(at, left, 'utf8');
     }
   }
+  /// The shell's own crates are the window's closure and never a capability: a crate the shell is built around only
+  /// places it in the tree's graph, and a tree that answers for an edge it does not reach is a tree this step reads as
+  /// having handed the window up.
+  for (const project of projects) {
+    for (const file of shellClosureCards(project)) {
+      for (const copy of [join(settleRoot(project), ...file.split('/')), join(mirrorRoot(project), ...file.split('/'))]) {
+        if (!existsSync(copy)) continue;
+        const raw = readFileSync(copy, 'utf8');
+        let text = raw;
+        for (const crate of SHELL_ONLY) {
+          text = text
+            .split('\n')
+            .filter((line) => !(line.trim().startsWith(`${crate} =`) || line.trim().startsWith(`${crate}=`)))
+            .join('\n');
+        }
+        if (text !== raw) writeFileSync(copy, text, 'utf8');
+      }
+    }
+  }
+  patchHeldCards(projects);
 }
 
 /// The block a face names ends where the block it states closes. A face states its block by its own text,
@@ -380,6 +527,11 @@ function mergeSettledLocks(projects) {
       else at_.add(entry.version);
     }
   }
+  const held = existsSync(at)
+    ? [...readLock(at, normalizedLock(readFileSync(at, 'utf8'))).entries.values()]
+        .filter((entry) => entry.name === 'tauri' || entry.name.startsWith('tauri-'))
+        .map((entry) => [entry.name, entry.version])
+    : [];
   rmSync(at, { force: true });
   const settled = spawnSync(wrapperBinary(), [LAND], { cwd: REPO_ROOT, encoding: 'utf8', env: wrapperEnvironment() });
   if (settled.error || settled.status !== 0) {
@@ -388,6 +540,25 @@ function mergeSettledLocks(projects) {
   let generated;
   try {
     generated = spawnSync('cargo', ['generate-lockfile', '--offline'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: wrapperEnvironment() });
+    if (!generated.error && generated.status === 0 && held.length > 0 && existsSync(at)) {
+      for (let pass = 0; pass < held.length; pass += 1) {
+        const fresh = readLock(at, normalizedLock(readFileSync(at, 'utf8'))).entries;
+        let moved = false;
+        for (const [name, version] of held) {
+          const now = [...fresh.values()].filter((entry) => entry.name === name).map((entry) => entry.version);
+          if (now.length === 0 || (now.length === 1 && now[0] === version)) continue;
+          const pinned = spawnSync('cargo', ['update', '-p', name, '--precise', version, '--offline'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: wrapperEnvironment() });
+          if (pinned.error || pinned.status !== 0) {
+            if (pass === held.length - 1) {
+              console.log(`[sync-upstream] merge: ${name} ${version} the lock held is not admitted by the cards this step wrote, so the resolution stands as cargo read it`);
+            }
+            continue;
+          }
+          moved = true;
+        }
+        if (!moved) break;
+      }
+    }
   } finally {
     spawnSync(wrapperBinary(), [PUT_BACK], { cwd: REPO_ROOT, encoding: 'utf8', env: wrapperEnvironment() });
   }
@@ -589,6 +760,7 @@ function compareWithNotice(projects) {
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
   ['absorb', (projects) => { compareWithNotice(projects); }],
+  ['settle', (projects) => { for (const project of projects) settleTaken(project); }],
   ['mirror', (projects) => mirrorTrees(projects, projectRoot)],
   ['strip', (projects) => strip(projects)],
   ['deshell', (projects) => deshell(projects, projectRoot)],

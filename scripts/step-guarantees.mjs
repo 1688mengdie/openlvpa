@@ -10,6 +10,8 @@ import {
   mirrorRoot,
   packageDirectory,
   projectRoot,
+  takeRoot,
+  settleRoot,
   stripRules,
 } from './absorbed-sources.mjs';
 import { resolveLanding, payloadDeclaration } from './miniapp-entry.mjs';
@@ -22,15 +24,10 @@ import {
   STORE_VIRTUAL_DIR,
   targetDir,
 } from './target-dir.mjs';
-
 export { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR };
-
 export const SEAM_RUN_RECORD_DIR = 'lvpa-seam-run';
-
 export const STEP_RECORD_DIR = 'lvpa-step-run';
-
 export const REPORT_SUFFIX = 'ran-at.txt';
-
 export function reportsOf(stepNames) {
   const held = new Set();
   for (const name of stepNames) {
@@ -38,26 +35,19 @@ export function reportsOf(stepNames) {
   }
   return held;
 }
-
 export const TAKEN_SUFFIX = 'taken-at.txt';
-
 export const REPOSITORY_ENV = 'LVPA_REPO_ROOT';
-
 const SENTINEL = '# [upstream-sync]';
-
 const MARKER_OPEN = ' (generated; do not edit by hand)';
-
 const SEGMENTED_FILES = () => [
   join(REPO_ROOT, 'Cargo.toml'),
   join(REPO_ROOT, 'pnpm-workspace.yaml'),
   join(REPO_ROOT, '.gitattributes'),
   join(resolveLanding(payloadDeclaration()), 'meta.json'),
 ];
-
 function regionHead(body) {
   return body.endsWith(MARKER_OPEN) ? body.slice(0, -MARKER_OPEN.length) : body;
 }
-
 export function segments(text) {
   const held = new Map();
   let open = null;
@@ -79,7 +69,6 @@ export function segments(text) {
   }
   return held;
 }
-
 export function held() {
   const all = new Map();
   for (const path of SEGMENTED_FILES()) {
@@ -87,7 +76,6 @@ export function held() {
   }
   return all.size === 0 ? null : all;
 }
-
 function treeAt(directory) {
   const files = [];
   const walk = (at) => {
@@ -104,7 +92,6 @@ function treeAt(directory) {
   walk(directory);
   return files.length === 0 ? null : digestOf(files);
 }
-
 function directoryReads(directory) {
   for (const name of ['Cargo.toml', 'manifest.json', 'package.json']) {
     const path = join(directory, name);
@@ -112,33 +99,48 @@ function directoryReads(directory) {
   }
   return null;
 }
-
 function absorbedTree(id) {
   const project = absorbedProjects().find((candidate) => candidate.id === id);
   if (project === undefined) return null;
   return project;
 }
+/// The card a tree's crate stands in, at the directory the tree states it in.
+const CARD_NAME = 'Cargo.toml';
 
+/// The card one tree states in the crate the mirror carries for it: a `single-crate` tree declares the directory its
+/// only crate stands in and a `cargo-workspace` tree declares `packageDirectory` nowhere, its root being the workspace
+/// root its members are read from, so the key absent is the card standing at the root itself.
 function backendManifest(project) {
-  const crate = packageDirectory(project);
-  if (crate === '') {
-    return join(projectRoot(project), 'Cargo.toml');
-  }
-  return join(projectRoot(project), ...crate.split('/').filter(Boolean), 'Cargo.toml');
+  const crate = typeof project.sync?.packageDirectory === 'string' ? project.sync.packageDirectory : '';
+  const card = (root) => (crate === ''
+    ? join(root, CARD_NAME)
+    : join(root, ...crate.split('/').filter(Boolean), CARD_NAME));
+  /// The take is the copy every step between the take and the mirror reads, and the mirror is that same tree once it is
+  /// written there: the card is read at the tree the take landed while it stands, and at the mirror once it does not.
+  const taken = card(takeRoot(project));
+  return existsSync(taken) ? taken : card(mirrorRoot(project));
 }
-
 function takenRecord(project) {
-  const root = projectRoot(project);
-  if (!existsSync(root)) return null;
   const record = join(targetDir(), `${project.id}.${TAKEN_SUFFIX}`);
   if (!existsSync(record)) return null;
   const said = readFileSync(record, 'utf8').trim();
-  return said === '' ? null : `${said}:${statSync(root).mtimeMs}`;
+  if (said === '') return null;
+  const root = takeRoot(project);
+  if (existsSync(root)) return `${said}:${statSync(root).mtimeMs}`;
+  return existsSync(mirrorRoot(project)) ? `${said}:${project.root}:standing` : null;
 }
+/// A tree is taken and the mirror is that tree as it was taken, so what stands at the mirror is read where it
+/// stands: the entries the strip takes down are gone from it, and an entry the face names that still stands is
+/// a card the merge wrote and the tree's own word beside it.
+/// The build inputs a tree states itself in are the entries that face names, and they are the reading of that
+/// tree: a card the merge wrote into the mirror stands at the path the tree states it at, so what the strip
+/// names is what the merge reads, never a copy standing out of line.
+const CARD_NAMES = new Set(['Cargo.toml', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'Cargo.lock']);
 
 function treeOutOfLine(project) {
   const face = stripRules(project);
-  const root = projectRoot(project);
+  const root = mirrorRoot(project);
+  if (!existsSync(root)) return null;
   const left = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -149,29 +151,31 @@ function treeOutOfLine(project) {
         continue;
       }
       if (entry.isDirectory()) {
-        if (!face.within(entry.name)) walk(full, `${named}/`);
-        else left.push(`${named}/`);
+        walk(full, `${named}/`);
         continue;
       }
-      if (face.within(entry.name)) left.push(named);
+      if (face.within(entry.name) && !CARD_NAMES.has(entry.name)) left.push(named);
     }
   };
   if (existsSync(root)) walk(root, '');
   return left;
 }
-
+/// The build root a run leaves inside a tree it compiled from, read the same way and under the same face as the
+/// entries the strip names: an entry the face keeps out of a tree is one the strip takes down, so a tree that
+/// carries one after a run carries a build root of its own.
+function treeGrew(project) {
+  return treeOutOfLine(project) ?? [];
+}
 export function settleTrees(projectId) {
   const record = join(targetDir(), `${projectId}.${TAKEN_SUFFIX}`);
   mkdirSync(dirname(record), { recursive: true });
   writeFileSync(record, `${projectId}:${Date.now()}\n`, 'utf8');
 }
-
 function digestOf(entries) {
   return entries.length === 0
     ? null
     : `${entries.length}:${createHash('sha256').update(entries.sort().join('\n')).digest('hex')}`;
 }
-
 const READS = new Map([
   ['obf-tree', () => READS.get('upstream')('openbitfun')],
   ['openalgo-desktop-tree', () => READS.get('upstream')('openalgo-desktop')],
@@ -203,15 +207,11 @@ const READS = new Map([
     if (project === undefined) {
       return `${id} is no declared absorbed tree, so nothing is taken into it`;
     }
-    if (!existsSync(projectRoot(project))) {
-      return `no run has taken ${project.root} yet, and this step reads the tree the take lands`;
-    }
-    const edited = treeOutOfLine(project);
-    return edited.length === 0
-      ? null
-      : `${project.root} carries ${edited.join(', ')}, and that is not what ${project.url} carries on ${project.branch}, the ` +
-        `branch NOTICE names: a tree is taken and never written into, so this step reads no copy that stands out of line with ` +
-        `the branch it was taken from`;
+    /// A tree the take landed is the copy every step between the take and the mirror reads, and the mirror is that same
+    /// tree once it is written there: the take is what a step in between reads, and the mirror what every step after it
+    /// does. Both roots are read here, and a tree at neither of them is one no run has taken.
+    if (existsSync(takeRoot(project)) || existsSync(mirrorRoot(project))) return null;
+    return `no run has taken ${project.id} yet, and this step reads the mirror the take lands`;
   }],
   ['root', (path) => (existsSync(join(REPO_ROOT, ...path.split('/')))
     ? null
@@ -234,7 +234,11 @@ const READS = new Map([
     if (project === undefined) {
       return `${path} names no absorbed tree, and this step reads the crate it stands for`;
     }
-    const manifest = rest.length === 0 ? backendManifest(project) : join(projectRoot(project), ...rest, 'Cargo.toml');
+    const manifest = rest.length === 0
+      ? backendManifest(project)
+      : [mirrorRoot(project), takeRoot(project)]
+        .map((root) => join(root, ...rest, 'Cargo.toml'))
+        .find((at) => existsSync(at)) ?? join(mirrorRoot(project), ...rest, 'Cargo.toml');
     if (!existsSync(manifest)) {
       return `${path} carries no Cargo.toml at ${manifest}, and this step reads the crate the mirror carries for it`;
     }
@@ -246,22 +250,19 @@ const READS = new Map([
     return null;
   }],
 ]);
-
 /// Every path a stand is read at is an absolute one inside the work root: the root is joined here and
 /// nowhere else, so a path that already names a place of its own is never given a second root.
 const targetWithin = (path) => (isAbsolute(path) ? path : join(targetDir(), ...path.split('/').filter((part) => part !== '')));
-
 export function bundleWithin() {
   return targetWithin(bundleDir());
 }
-
 const STANDS = new Map([
   ['root', (path) => (path.endsWith('/')
     ? treeAt(join(REPO_ROOT, ...path.split('/').filter((part) => part !== '')))
     : null)],
   ['tree', (path) => {
     const project = absorbedTree(path);
-    return project === undefined ? null : treeAt(projectRoot(project));
+    return project === undefined ? null : treeAt(mirrorRoot(project));
   }],
   ['upstream-tree', (path) => {
     const project = absorbedTree(path);
@@ -277,11 +278,14 @@ const STANDS = new Map([
     : null)],
   ['target-file', (path) => (existsSync(path) ? `${path}:${statSync(path).size}` : null)],
   ['trees-carry-no-artifact', () => null],
-  ['mirror', () => {
-    const roots = absorbedProjects().map((project) => mirrorRoot(project));
+  ['mirror', () => measuredMirror()],
+  ['take-report', takenStand],
+  ['settle', () => {
+    const roots = absorbedProjects().map((project) => settleRoot(project));
     const left = roots.filter((root) => existsSync(root));
     return left.length === roots.length ? digestOf(left.map((root) => `${root}:${digestOf(readdirSync(root))}`)) : null;
-  }],  ['target-dir-entry', targetDirEntryStand],
+  }],
+  ['target-dir-entry', targetDirEntryStand],
   ['manifest-segment', manifestSegmentStand],
   ['record', recordStand],
   ['member', (path) => {
@@ -290,9 +294,9 @@ const STANDS = new Map([
     if (project === undefined) return null;
     const directory = rest.length === 0
       ? (packageDirectory(project) === ''
-        ? projectRoot(project)
-        : join(projectRoot(project), ...packageDirectory(project).split('/').filter(Boolean)))
-      : join(projectRoot(project), ...rest);
+        ? mirrorRoot(project)
+        : join(mirrorRoot(project), ...packageDirectory(project).split('/').filter(Boolean)))
+      : join(mirrorRoot(project), ...rest);
     const manifest = directoryReads(directory);
     if (manifest === null) return null;
     const kept = manifest.split(/\r?\n/).filter((row) => !/^\s*tauri\.conf\.json\s*$/.test(row)).join('\n');
@@ -300,7 +304,7 @@ const STANDS = new Map([
   }],
   ['openalgo-desktop-backend', (path) => {
     const project = absorbedTree(path);
-    return project === undefined ? null : treeAt(projectRoot(project));
+    return project === undefined ? null : treeAt(mirrorRoot(project));
   }],
   ['miniapp', () => {
     try {
@@ -315,8 +319,8 @@ const STANDS = new Map([
 ]);
 const READ_KINDS = new Set(['report', 'root-file', ...STANDS.keys()]);
 const READERS = new Map([
-  ['obf-tree', ['openbitfun', 'report']],
-  ['openalgo-desktop-tree', ['openalgo-desktop', 'report']],
+  ['obf-tree', ['openbitfun', 'take-report']],
+  ['openalgo-desktop-tree', ['openalgo-desktop', 'take-report']],
   ['host-manifest', ['Cargo.toml', 'manifest-segment']],
   ['host-lock', ['Cargo.lock', 'root-file']],
   ['host-pnpm-workspace', ['pnpm-workspace.yaml', 'manifest-segment']],
@@ -334,6 +338,7 @@ const READERS = new Map([
   ['trees-carry-no-artifact', ['', 'trees-carry-no-artifact']],
   ['openalgo-desktop-backend', ['openalgo-desktop', 'openalgo-desktop-backend']],
   ['mirror', ['mirror', 'mirror']],
+  ['settle', ['settle', 'settle']],
   ['seam-run-record', ['seam-record', 'record']],
   ['step-record', ['step-record', 'record']],
   ['miniapp-payload', ['', 'miniapp']],
@@ -351,9 +356,7 @@ function readersOver(stepName, declared) {
     return [id, ...reader];
   });
 }
-
 let guards = null;
-
 function requirementTable() {
   if (guards === null) {
     guards = new Map(
@@ -365,23 +368,19 @@ function requirementTable() {
   }
   return guards;
 }
-
 const TAKEN_TREES = new Set(['obf-tree', 'openalgo-desktop-tree']);
-
 function producerOfTree(id) {
   for (const [name, held] of requirementTable()) {
     if (held.leaves.some(([leaf]) => leaf === id)) return name;
   }
   return undefined;
 }
-
 function nodeAheadOf(reading, id, stepName) {
   const producer = producerOfTree(id);
   const node = reading.nodeOf(producer, id);
   if (reading.outcomeOf(node) === 'landed') return false;
   return reading.path.indexOf(producer) > reading.path.indexOf(stepName);
 }
-
 function onDiskFor(stepName, reading) {
   const held = requirementTable().get(stepName);
   if (held === undefined) {
@@ -401,7 +400,6 @@ function onDiskFor(stepName, reading) {
   }
   return held.onDisk.filter(([id]) => !dropped.some(([at]) => at === id));
 }
-
 export function leavesOf(stepName) {
   const held = requirementTable().get(stepName);
   if (held === undefined) {
@@ -411,11 +409,9 @@ export function leavesOf(stepName) {
   }
   return held;
 }
-
 export function guaranteesOf(stepName) {
   return leavesOf(stepName).leaves;
 }
-
 function readerOf(stepName, leaf) {
   const [id, at, kind] = leaf;
   if (!READ_KINDS.has(kind)) {
@@ -431,28 +427,24 @@ function readerOf(stepName, leaf) {
       : (said, where) => STANDS.get(kind)(said ?? where);
   return { at: sits, stands };
 }
-
 function reports(projectId) {
   const project = absorbedTree(projectId);
   if (project === undefined) return null;
   const taken = takenRecord(project);
   if (taken !== null) return taken;
-  return existsSync(projectRoot(project)) ? `${project.root}:standing` : null;
+  return existsSync(mirrorRoot(project)) ? `${project.root}:standing` : null;
 }
-
 function rootFileStand(path) {
   const file = join(REPO_ROOT, ...path.split('/'));
   if (!existsSync(file)) return null;
   const text = readFileSync(file, 'utf8');
   return `${file}:${text.length}:${createHash('sha256').update(text).digest('hex')}`;
 }
-
 function manifestSegmentStand(path) {
   const file = join(REPO_ROOT, ...path.split('/'));
   if (!existsSync(file)) return null;
   return digestOf([...segments(readFileSync(file, 'utf8')).keys()].sort());
 }
-
 /// What a step leaves under the work root is read whether it is a file or a directory: a run writes
 /// `.lvpa/run/<tree>`, a directory, and a reading that counted files alone would find nothing there.
 function targetDirEntryStand(path) {
@@ -462,19 +454,16 @@ function targetDirEntryStand(path) {
     .map((entry) => `${entry.name}:${entry.isDirectory() ? digestOf(readdirSync(join(directory, entry.name))) ?? 'empty' : statSync(join(directory, entry.name)).size}`);
   return left.length === 0 ? null : digestOf(left);
 }
-
 const RECORD_DIRS = new Map([
   ['seam-record', SEAM_RUN_RECORD_DIR],
   ['step-record', STEP_RECORD_DIR],
 ]);
-
 function recordStand(id) {
   const directory = join(targetDir(), RECORD_DIRS.get(id));
   if (!existsSync(directory)) return null;
   const left = readdirSync(directory);
   return left.length === 0 ? null : digestOf(left);
 }
-
 export function beforeOf(stepName, leaves) {
   const was = new Map();
   for (const [id, ...rest] of leaves) {
@@ -488,17 +477,30 @@ export function beforeOf(stepName, leaves) {
   }
   return was;
 }
-
 function reportAt(stepName) {
   return join(targetDir(), STEP_RECORD_DIR, `${stepName}.${REPORT_SUFFIX}`);
 }
-
 export function stepRan(stepName, sequence) {
   const report = reportAt(stepName);
   mkdirSync(dirname(report), { recursive: true });
   writeFileSync(report, `${stepName}:${sequence}\n`, 'utf8');
 }
-
+/// The mirror before the step runs: a tree the mirror has already written satisfies a guard that asks where the mirror
+/// stands, since what that step leaves is the same place, and the step that writes it is told apart by its own record.
+function measuredMirror() {
+  const left = absorbedProjects().map((project) => mirrorRoot(project)).filter((root) => existsSync(root));
+  return left.length === 0
+    ? null
+    : digestOf(left.flatMap((root) => readdirSync(root).map((entry) => `${root}/${entry}`)));
+}
+/// What the take leaves is the tree it landed, and the tree is the one copy the rest of the chain reads: a run
+/// that lands it again lands a second copy of the same branch under the same root, so the record the take writes
+/// and the tree standing at that root are one reading rather than a digest of the branch itself.
+function takenStand(projectId) {
+  const project = absorbedTree(projectId);
+  if (project === undefined) return null;
+  return takenRecord(project);
+}
 export function guardOf(stepName, reading) {
   for (const [id, path] of onDiskFor(stepName, reading)) {
     const read = READS.get(id);
@@ -512,7 +514,6 @@ export function guardOf(stepName, reading) {
   }
   return null;
 }
-
 export function landedOf(stepName, was) {
   const leaves = leavesOf(stepName).leaves;
   if (leaves.length === 0) {

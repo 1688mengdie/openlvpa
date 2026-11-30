@@ -26,6 +26,11 @@ pub const HOST_MANIFEST: &str = "Cargo.toml";
 /// registry could lose it. The file states the root the run was resolved against.
 pub const ROOT_BESIDE: &str = "lvpa-root.txt";
 
+/// The crate this pass is built from, named by the place it stands at in the repository: a run laid inside a copy of
+/// an absorbed tree carries that same place below the copy, so the place its own executable stands at says which copy
+/// it was laid in.
+const OWN_CRATE: &str = "crates/seams/rustc-wrapper";
+
 pub const REPOSITORY_MARKER: &str = ".git";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -462,14 +467,79 @@ pub fn mirror_root(repository: &Path) -> PathBuf {
     repository.join(WORK_ROOT).join(MIRROR_DIR)
 }
 
-/// The directory a tree's static source is built from: the mirror states a tree's root by the same
-/// path the declaration names, so the root a pass reaches is that path under the mirror.
+/// The directory a tree's static source is built from: the mirror carries each tree at a root of its own, named by
+/// the tree rather than by the path that tree is laid at in this repository. A tree whose root is the host itself is
+/// named as its id names it, so the reading is the id and never the declared path: the chain writes every tree under
+/// its own name, and a pass that looked the declared path up would stand outside every tree this chain wrote.
 pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
-    let root = Path::new(&tree.root);
+    let root = Path::new(&tree.id);
     if root.is_absolute() {
         return root.to_path_buf();
     }
     mirror_root(repository).join(root)
+}
+
+/// The place a tree is copied to below this repository, read off its declaration rather than by any directory of a
+/// like name: a tree is taken in whole and the copy stands at its declared place. A declaration of `.` names the
+/// repository root itself and so names no copy.
+pub fn copied_place(tree: &SourceTree, repository: &Path) -> Option<PathBuf> {
+    let declared = tree.root.trim_matches('/');
+    if declared == "." || declared.is_empty() || Path::new(declared).is_absolute() {
+        return None;
+    }
+    Some(
+        declared
+            .split('/')
+            .filter(|segment| !segment.is_empty())
+            .fold(repository.to_path_buf(), |at, segment| at.join(segment)),
+    )
+}
+
+/// The root one reading of a tree answers at: a crate laid out of a copy is compiled as the tree it was taken from,
+/// not as the place the copy stands at, so the root is the tree's declared place while that copy stands and the
+/// mirror while it does not. No process writes down that it once stood elsewhere.
+pub fn reading_root(tree: &SourceTree, repository: &Path) -> PathBuf {
+    if let Some(place) = copied_place(tree, repository) {
+        if place.is_dir() {
+            return place;
+        }
+    }
+    resolve_root(tree, repository)
+}
+
+/// The copy the absorbed trees are read from, when this process is compiling a crate of one: the run's own crate
+/// stands under the crate's place in the repository inside that copy, so the copy is the executable's place with the
+/// claim walked back off it. A pass that finds itself there reads every tree at that copy, and a pass started beside
+/// the sources reads none. Nothing is written down: the place the executable was started from is the reading.
+pub fn standing_place(repository: &Path) -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let text = executable.to_string_lossy().replace('\\', "/");
+    let claim = format!(
+        "/{OWN_CRATE}/target/"
+    );
+    let cut = text.find(&claim)?;
+    let base = PathBuf::from(&text[..cut]);
+    if !base.is_dir() {
+        return None;
+    }
+    let held = repository.to_string_lossy().replace('\\', "/");
+    let strip = base.to_string_lossy().replace('\\', "/");
+    if !strip.starts_with(&held) {
+        return None;
+    }
+    Some(base)
+}
+
+/// The reading of one tree's source: the copy this process was laid at when that copy holds the tree, and the mirror
+/// or the tree's own place otherwise.
+pub fn reading_of(tree: &SourceTree, repository: &Path) -> PathBuf {
+    if let Some(base) = standing_place(repository) {
+        let at = base.join(tree.id.trim_matches('/'));
+        if at.is_dir() && at.join("Cargo.toml").is_file() {
+            return at;
+        }
+    }
+    reading_root(tree, repository)
 }
 
 /// The members the host manifest states, read off the one card cargo resolves a graph by: a member
@@ -534,7 +604,14 @@ pub fn mirrored_members(repository: &Path, trees: &[SourceTree]) -> Vec<String> 
     };
     let roots: Vec<String> = trees
         .iter()
-        .map(|tree| Path::new(&tree.root).to_string_lossy().replace('\\', "/").trim_matches('/').to_string())
+        .map(|tree| {
+            resolve_root(tree, repository)
+                .strip_prefix(repository)
+                .map(|held| held.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| tree.root.clone())
+                .trim_matches('/')
+                .to_string()
+        })
         .collect();
     let mut out: Vec<String> = Vec::new();
     for member in host_members(&text) {
@@ -542,7 +619,7 @@ pub fn mirrored_members(repository: &Path, trees: &[SourceTree]) -> Vec<String> 
         let at = at.trim_start_matches("./").trim_end_matches('/').to_string();
         let under = roots
             .iter()
-            .any(|root| root.is_empty() || at == *root || at.starts_with(&format!("{root}/")));
+            .any(|root| at == *root || at.starts_with(&format!("{root}/")));
         if !under || out.contains(&at) {
             continue;
         }

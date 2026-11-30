@@ -16,6 +16,10 @@ const repository = resolve(here, "..");
 /// through this binary.
 export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
+export const CARGO_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WRAPPER';
+
+export const CARGO_WORKSPACE_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER';
+
 const STATED = ["workspace.package", "workspace.dependencies"];
 
 const LINT = "workspace.lints";
@@ -59,7 +63,7 @@ function platformArgs() {
 /// runs here once for every reading of the graph there is -- the chain's launcher and the mirror's
 /// own member sync both read one -- so the landing and the putting back are stated in one place and
 /// no caller spells them a second time.
-export function resolveGraph({ command, cwd = repository, environment = process.env, offline = false, noDeps = false, quiet = false }) {
+export function resolveGraph({ command, cwd = repository, environment = process.env, offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
   if (!existsSync(binary)) {
     fail(`${binary} is not on disk, so the graph would be read from the trees' own cards`);
@@ -70,7 +74,7 @@ export function resolveGraph({ command, cwd = repository, environment = process.
     fail(`${binary} ${LAND} could not land the edges the cards state: ${(read.stderr ?? "").trim()}`);
   }
   if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
-  const args = ["metadata", "--format-version", "1", ...platformArgs()];
+  const args = ["metadata", "--format-version", "1", ...platformArgs(), ...features];
   if (offline) args.push("--offline");
   if (noDeps) args.push("--no-deps");
   let settled;
@@ -109,12 +113,16 @@ export const LAND = "--land-card-edges";
 
 export const PUT_BACK = "--put-back-the-cards";
 
+/// The environment cargo reads the wrapper out of: `CARGO_BUILD_RUSTC_WRAPPER` is cargo's own spelling of the
+/// `build.rustc-wrapper` key, so the compiler pass and the workspace pass both run through one binary without a
+/// `--config` argument, which tauri reads as its own configuration rather than passing it to cargo. A wrapper the
+/// calling environment names is the one this pass keeps, and the one this pass hands out is what a pass with no
+/// wrapper named runs through, so a card and a wrapper are two readings and never one.
 export function wrapperEnvironment(environment = process.env) {
   const held = { ...environment };
   delete held.RUSTC_WRAPPER;
   delete held.RUSTC_WORKSPACE_WRAPPER;
-  delete held.CARGO_BUILD_RUSTC_WRAPPER;
-  delete held.CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER;
+  delete held[CARGO_WORKSPACE_WRAPPER_ENV];
   held[REPOSITORY_ENV] = repository;
   held[WRAPPER_ENV] = wrapperBinary();
   const inherited = environment[WRAPPER_ENV];
@@ -122,13 +130,18 @@ export function wrapperEnvironment(environment = process.env) {
   return held;
 }
 
+/// The environment a pass over a covered crate reads its compiler out of: the wrapper this chain installed, named
+/// in cargo's own key as well as in this chain's. A run that names the binary without stating that key compiles
+/// every covered crate as upstream with its seam absent, so the key and the binary are one reading. The pass that
+/// builds the wrapper itself names no such key: a wrapper is no compiler of its own source.
+export function compilerEnvironment(environment = process.env) {
+  const held = wrapperEnvironment(environment);
+  held[CARGO_WRAPPER_ENV] = held[WRAPPER_ENV];
+  return held;
+}
+
 export function wrapperArguments() {
-  return [
-    '--config',
-    `build.rustc-wrapper=${JSON.stringify(wrapperBinary())}`,
-    '--config',
-    `build.rustc-workspace-wrapper=${JSON.stringify(wrapperBinary())}`,
-  ];
+  return [];
 }
 
 function fail(message) {
