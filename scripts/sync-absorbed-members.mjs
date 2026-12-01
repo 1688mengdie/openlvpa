@@ -1225,18 +1225,20 @@ export function hostDeclaredRanges() {
   const text = readFileSync(HOST_MANIFEST, 'utf8');
   for (const entry of tableEntries(text, 'workspace.dependencies')) {
     const value = dependencyValue(entry);
-    if (value.version === null) {
-      if (/\bgit\s*=/.test(value.rest)) {
-        throw new Error(
-          `[sync-absorbed-members] the host root states \`${entry.key}\` as a git entry, and this tree takes no upstream ` +
-            'ref, tag or commit: no host range is read from that entry, and the entry itself strands the build on a commit',
-        );
-      }
-      continue;
-    }
+    assertNoGitEdge(entry.key, value, 'the host root');
+    if (value.version === null) continue;
     ranges.set(entry.key, value.version);
   }
   return ranges;
+}
+
+function assertNoGitEdge(key, value, where) {
+  if (!/\bgit\s*=/.test(value.rest)) return;
+  throw new Error(
+    `[sync-absorbed-members] ${where} states \`${key}\` as a git entry (${value.rest.trim()}), and this tree takes no upstream ` +
+      'ref, tag or commit: no reading of this repository writes an upstream edge onto a branch tip, so the entry that pins one ' +
+      'stops the step that reads it until it stands as a series',
+  );
 }
 
 function dependencyValue(entry) {
@@ -1253,23 +1255,6 @@ function dependencyValue(entry) {
   const bare = entry.value.match(/^"([^"]*)"$/);
   if (bare !== null) return { kind: 'bare', version: bare[1], rest: '' };
   return { kind: 'opaque', version: null, rest: entry.value };
-}
-
-function unpinnedRest(rest) {
-  if (!/\bgit\s*=\s*["']/.test(rest)) return rest;
-  const pin = String.raw`\b(?:rev|tag)\s*=\s*['"][^'"]*['"]`;
-  const released = rest
-    .replace(new RegExp(`${pin}\\s*,\\s*`), '')
-    .replace(new RegExp(`,\\s*${pin}`), '')
-    .replace(new RegExp(`\\{\\s*${pin}\\s*\\}`), '{}')
-    .trim();
-  if (new RegExp(pin).test(released)) {
-    throw new Error(
-      `workspace data: ${JSON.stringify(rest)} pins a git dependency in a place this step cannot lift out of one line, ` +
-        'and the tree it stands in is read as it is',
-    );
-  }
-  return released.trim();
 }
 
 function renderDependency(key, merged) {
@@ -1290,12 +1275,7 @@ function renderDependencyRows(merged) {
           'the row this step renders is one the mirror graph resolves',
       );
     }
-    if (unpinnedRest(entry.rest) !== entry.rest) {
-      throw new Error(
-        `workspace data: \`${key}\` stands in the mirror from a git entry, and the pin on it is not something this step ` +
-          'lifts out of one line, so no copy of that edge reaches the host root',
-      );
-    }
+    assertNoGitEdge(key, entry, 'the mirror');
   }
   const rows = [];
   for (const [key, entry] of merged) {
@@ -1611,13 +1591,7 @@ function buildDependencyLines(collected) {
   for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
       const incoming = { ...dependencyValue(entry), from: entry.from ?? snapshotName, lines: entry.lines };
-      if (incoming.version === null && /\bgit\s*=/.test(incoming.rest)) {
-        throw new Error(
-          `[sync-absorbed-members] ${incoming.from} states \`${entry.key}\` as a git entry (${incoming.rest.trim()}), and ` +
-            'this tree takes no upstream ref, tag or commit: the edge is neither lifted into the one table nor left standing ' +
-            'in a card, so the take that carries it is the take this step refuses',
-        );
-      }
+      assertNoGitEdge(entry.key, incoming, incoming.from);
       if (entry.origin === 'card') {
         const series = landedSeries(entry.key);
         if (entry.standing === UNLISTED && series === null && landedEdge(entry.key) !== null) {
