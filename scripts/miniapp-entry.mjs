@@ -369,13 +369,14 @@ function isStylesheet(tag) {
   return rel !== null && /\bstylesheet\b/i.test(referenceOf(rel[1]));
 }
 
-/// The one module the page runs, as the build wrote it: its entry, and every chunk any module of it reaches in turn.
+/// The modules the page runs, in the order a browser would evaluate them: every chunk the build wrote beside the page,
+/// ordered so that a chunk is stated after every chunk it imports.
 ///
-/// The document this chain lands declares no module from outside itself. A statement that names a chunk of the build
-/// resolves through one repository keyed by the chunk's own file name, so a chunk enters as a value and no statement
-/// reaches a file. A statement that names a module the build wrote beside this one is a second module the host cannot
-/// run, and a statement that names a chunk the build never wrote is a document that would reach nothing: both are
-/// reported where they stand.
+/// The document this chain lands declares no module from outside itself, so a statement that names a chunk of the build
+/// is replaced by the value that chunk exports: one repository stands in the document, keyed by the chunk's own file
+/// name, and every statement reads through it. A chunk the build never wrote is a module the page would reach for and
+/// find nothing, and a cycle among the chunks is a page whose evaluation would never settle: both are reported where
+/// they stand, because a single document is assembled once and cannot recover from either.
 function selfContainedModule(root, page) {
   const reached = page
     .match(MODULE_TAG)
@@ -393,103 +394,72 @@ function selfContainedModule(root, page) {
   }
   const held = [];
   const indexAt = new Map();
-  const read = (from, reference) => {
-    const at = builtPath(root, from, reference);
-    if (at === null) return null;
-    const known = indexAt.get(at);
-    if (known !== undefined) return known;
-    if (!existsSync(at) || !statSync(at).isFile()) {
-      fail(`${reference} is read at ${at} and stands nowhere, so the module the page runs would reach for a chunk the build split off or left out`);
-    }
-    const index = held.length;
-    indexAt.set(at, index);
-    held.push({ at, name: at.split(/[\\/]/).pop(), body: readFileSync(at, 'utf8'), depth: 0 });
-    return index;
-  };
   const moduleOf = (from, specifier) => {
     if (REFERENCE_SCHEMES.test(specifier) || specifier.startsWith('//') || specifier.startsWith('#')) return null;
     const at = builtPath(root, from, specifier);
     if (at === null) return null;
     const known = indexAt.get(at);
     if (known !== undefined) return known;
-    if (existsSync(at) && statSync(at).isFile()) return read(from, specifier);
-    if (/\.[cm]?js$/i.test(specifier)) {
-      fail(
-        `${specifier} is declared in ${from.split(/[\\/]/).pop()} and read at ${at}, which stands nowhere: the module ` +
-          `${SOURCE_INDEX} runs would reach for a chunk the build never wrote under the name it states`,
-      );
-    }
-    return null;
+    if (!existsSync(at) || !statSync(at).isFile()) return null;
+    const index = held.length;
+    indexAt.set(at, index);
+    held.push({ at, name: at.split(/[\\/]/).pop(), body: readFileSync(at, 'utf8'), reaches: [], depth: 0 });
+    return index;
   };
-  const specifierOf = (quote) => JSON.parse(quote.startsWith("'") ? `"${quote.slice(1, -1).replace(/"/g, '\\"')}"` : quote);
-  const entry = moduleOf(resolve(root), reached[0]);
-  if (entry === null) {
-    fail(`${reached[0]} is the module ${SOURCE_INDEX} runs and it stands nowhere, so the page this chain lands would run nothing`);
+  const read = (from, reference, why) => {
+    const hit = moduleOf(from, reference);
+    if (hit === null) {
+      fail(`${reference} is read at ${builtPath(root, from, reference)} and stands nowhere: the ${why} this chain lands would reach for a chunk the build never wrote`);
+    }
+    return hit;
+  };
+  const entry = read(resolve(root), reached[0], 'page');
+  for (let cursor = 0; cursor < held.length; cursor += 1) {
+    const chunk = held[cursor];
+    chunk.reaches = [...chunk.body.matchAll(MODULE_REACH)]
+      .map(([, , declared, , requested]) => declared ?? JSON.parse(requested.startsWith("'") ? `"${requested.slice(1, -1)}"` : requested))
+      .filter((reference) => !REFERENCE_SCHEMES.test(reference) && !reference.startsWith('//') && !reference.startsWith('#'))
+      .map((reference) => read(chunk.at, reference, 'module'));
   }
+  const ordered = [];
+  const placed = new Set();
+  const placing = new Set();
+  const place = (index) => {
+    if (placed.has(index)) return;
+    if (placing.has(index)) {
+      fail(`${held[index].name} is reached through its own imports, and a page that states it before itself would never settle`);
+    }
+    placing.add(index);
+    for (const reached_ of held[index].reaches) place(reached_);
+    placing.delete(index);
+    placed.add(index);
+    ordered.push(held[index]);
+  };
+  for (let index = 0; index < held.length; index += 1) place(index);
+  const positionOf = new Map(ordered.map((chunk, position) => [chunk.name, position]));
+  const rewritten = new Map();
   for (const chunk of held) {
-    chunk.body = chunk.body
-      .replace(DYNAMIC_IMPORT, (whole, quote) => {
-        const hit = moduleOf(chunk.at, specifierOf(quote));
-        return hit === null ? whole : `__openalgo_module__(${JSON.stringify(held[hit].name)})`;
-      })
-      .replace(PROGRAM_IMPORT, (whole, lead, quote, specifier) => {
-        const hit = moduleOf(chunk.at, specifier);
-        return hit === null ? whole : `${lead}__openalgo_module__(${JSON.stringify(held[hit].name)})`;
-      });
+    rewritten.set(
+      chunk.name,
+      chunk.body
+        .replace(DYNAMIC_IMPORT, (whole, quote) => {
+          const reference = JSON.parse(quote.startsWith("'") ? `"${quote.slice(1, -1)}"` : quote);
+          const hit = moduleOf(chunk.at, reference);
+          if (hit === null) return whole;
+          return `Promise.resolve(__openalgo_modules__[${JSON.stringify(held[hit].name)}])`;
+        })
+        .replace(PROGRAM_IMPORT, (whole, lead, quote, specifier) => {
+          const hit = moduleOf(chunk.at, specifier);
+          if (hit === null) return whole;
+          return `${lead}__openalgo_modules__[${JSON.stringify(held[hit].name)}]`;
+        }),
+    );
   }
-  for (let progressed = held.length > 0; progressed; ) {
-    progressed = false;
-    for (const chunk of held) {
-      const reached_ = [...chunk.body.matchAll(MODULE_REACH)].map(([, , declared, , requested]) =>
-        moduleOf(chunk.at, declared ?? specifierOf(requested)));
-      for (const hit of reached_) {
-        if (hit === null || held[hit].depth > chunk.depth) continue;
-        held[hit].depth = chunk.depth + 1;
-        progressed = true;
-      }
-    }
-  }
-  const ordered = held
-    .map((chunk, index) => ({ ...chunk, index }))
-    .sort((left, right) => right.depth - left.depth || left.index - right.index);
   return [
-    'const __openalgo_modules__ = new Map();',
-    'const __openalgo_module__ = (name) => {',
-    '  if (__openalgo_modules__.has(name)) return __openalgo_modules__.get(name);',
-    "  throw new Error('the MiniApp document reaches a module it does not carry: ' + name);",
-    '};',
-    'await (async () => {',
-    ...ordered.map((chunk, position) => `const __openalgo_chunk_${position}__ = await (async () => {\n${chunk.body}\n})();`),
-    ...ordered.map((chunk, position) => `__openalgo_modules__.set(${JSON.stringify(chunk.name)}, __openalgo_chunk_${position}__);`),
-    '})();',
-    `await __openalgo_modules__.get(${JSON.stringify(held[entry].name)});`,
+    'const __openalgo_modules__ = {};',
+    ...ordered.map((chunk) => `__openalgo_modules__[${JSON.stringify(chunk.name)}] = (() => {\n${rewritten.get(chunk.name)}\n})();`),
+    `export default __openalgo_modules__[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`,
   ].join('\n');
-}
-
-/// The frontend a build wrote, as the one page the host hands to a MiniApp: every tag that reached a file of the build
-/// is replaced by what that file states, every other reference is inlined, and the page is returned apart from the
-/// styles it carried, which the host writes into the document it compiles.
-function selfContainedFrontend(root) {
-  const entry = join(root, SOURCE_INDEX);
-  if (!existsSync(entry)) {
-    fail(`${entry} stands nowhere, so the build wrote no page this chain could land`);
-  }
-  const source = readFileSync(entry, 'utf8').replace(/\r\n/g, '\n');
-  const module = selfContainedModule(root, source);
-  const styles = [];
-  const rewritten = source.replace(MODULE_TAG, (tag) => {
-    const reference = moduleSpecifier(tag);
-    if (reference === null || !isResourceReference(reference)) return tag;
-    if (/^<script\b/i.test(tag)) return module;
-    if (!isStylesheet(tag)) return tag;
-    const at = builtPath(root, root, reference);
-    if (!existsSync(at) || !statSync(at).isFile()) {
-      fail(`${reference} is read at ${at} and stands nowhere, so the page this chain lands would reach for a file the build split off or left out`);
-    }
-    styles.push(inlineStyleReferences(root, at, readFileSync(at, 'utf8').replace(/\r\n/g, '\n')));
-    return '';
-  });
-  return { page: inlineMarkupReferences(root, root, rewritten), styles };
 }
 
 function identityCard(payload) {
