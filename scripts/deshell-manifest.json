@@ -43,7 +43,19 @@
         "println!(\"cargo::rustc-check-cfg=cfg(e2e_build_allowed)\");",
         "println!(\"cargo:rustc-cfg=e2e_build_allowed\");"
       ],
-      "opens": "    // App commands get explicit permissions (`allow-<command>`), so each one\n    // is reachable only from a capability that names it: the bundled\n    // start-up page (`default`) or the app's own server page (`remote-app`).\n    let app = tauri_build::AppManifest::new().commands(&[\n        \"startup_status\",\n        \"retry_server\",\n        \"restart_server\",\n        \"open_external\",\n        \"reset_account\",\n        \"start_fresh\",\n        \"window_proof\",\n        \"restart_to_update\",\n    ]);\n"
+      "opens": [
+        "    let app = tauri_build::AppManifest::new().commands(&[",
+        "        \"startup_status\",",
+        "        \"retry_server\",",
+        "        \"restart_server\",",
+        "        \"open_external\",",
+        "        \"reset_account\",",
+        "        \"start_fresh\",",
+        "        \"window_proof\",",
+        "        \"restart_to_update\",",
+        "    ]);",
+        ""
+      ]
     },
     {
       "project": "openalgo-desktop",
