@@ -1,0 +1,15 @@
+[package]
+name = "lvpa-computer-use-completion"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "lvpa_computer_use_completion"
+path = "src/lib.rs"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true, features = ["Foundation"] }

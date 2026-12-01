@@ -104,7 +104,7 @@ fn main() {
             let landed = match &root {
                 Some(root) => {
                     let path = root.join(host);
-                    if path.is_file() {
+                    if path.is_file() || path.is_dir() {
                         "present"
                     } else {
                         "absent"

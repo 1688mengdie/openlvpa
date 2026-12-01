@@ -1,8 +1,26 @@
-use super::{Carry, CrateSpec};
+use super::{Carry, CrateSpec, Landing, Managed, Seam, SeamBody, SeamDependency, SeamHost, SeamSeed};
 
-/// The OCR pass this crate reads a screen through waits on the async objects of the series the
-/// host resolves, and that series waits through `join` while the tree still names `get`: each
-/// statement is carried to the call the series ships, and no return type is restated.
+static COMPLETION: &[SeamDependency] = &[SeamDependency {
+    name: "lvpa-computer-use-completion",
+    package: "lvpa-computer-use-completion",
+    version: None,
+    path: "crates/seams/computer-use-completion",
+    declared: "",
+    features: &[],
+    stands_down: false,
+    landing: Landing::SeamModule,
+    managed: Managed::Consolidated,
+}];
+
+static SEAMS: &[Seam] = &[Seam {
+    module: "ocr_completion",
+    host: SeamHost::checked(".lvpa/mirror/openbitfun/src/crates/services/computer-use"),
+    body: SeamBody::checked("crates/seams/computer-use-completion"),
+    seed: SeamSeed::Module,
+    seeds: &["lib.rs"],
+    dependencies: COMPLETION,
+}];
+
 pub static SPEC: CrateSpec = CrateSpec {
     crate_path: "src/crates/services/computer-use/src",
     source_tree: "openbitfun",
@@ -10,8 +28,8 @@ pub static SPEC: CrateSpec = CrateSpec {
     crate_name: "openbitfun_computer_use",
     package_module: None,
     root: None,
-    dependencies: &[],
-    seams: &[],
+    dependencies: COMPLETION,
+    seams: SEAMS,
     rules: &[],
     carries: &[
         Carry {
