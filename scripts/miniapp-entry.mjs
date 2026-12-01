@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR } from './step-guarantees.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
@@ -76,9 +76,11 @@ const MODULE_TAG =
 
 /// The statements a module declares another module by: the one a value is imported through, and the one a file is read
 /// through when the reader asks for it later.
-const PROGRAM_IMPORT = /(?:\bfrom\s*|\bimport\s*|\bexport\s*\*\s*from\s*)(["'])([^"']+)\1/g;
-const DYNAMIC_IMPORT = /\bimport\s*\(\s*("[^"]*"|'[^']*')\s*\)/g;
-const MODULE_REACH = new RegExp(`${PROGRAM_IMPORT.source}|${DYNAMIC_IMPORT.source}`, 'g');
+const QUOTED = '(?<quote>["\'`])(?<specifier>[^"\'`]+)\\k<quote>';
+const STATEMENT_LEAD = '(?:\\bfrom|\\bimport|\\bexport\\s*\\*\\s*from)';
+const DYNAMIC_LEAD = '\\bimport\\s*\\(\\s*';
+const PROGRAM_IMPORT = new RegExp(`(?<![\\w$])${STATEMENT_LEAD}\\s*${QUOTED}`, 'g');
+const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
 
 /// The workspace card a frontend of its own states at its own root: with it the directory a frontend is
 /// built in is a workspace root of its own, and pnpm's own upward walk finds there the root that install
@@ -377,6 +379,50 @@ function isStylesheet(tag) {
 /// name, and every statement reads through it. A chunk the build never wrote is a module the page would reach for and
 /// find nothing, and a cycle among the chunks is a page whose evaluation would never settle: both are reported where
 /// they stand, because a single document is assembled once and cannot recover from either.
+/// The bindings a chunk states for whoever reads it, written onto the object it enters the registry as: an inlined
+/// module is a function body rather than a module of its own, so a statement that hands a value out is replaced by the
+/// assignment the registry reads instead. A declaration that stands as its own statement keeps its name and gains one
+/// assignment, and a list of them is read name by name.
+function withoutExports(body) {
+  const names = [];
+  const assign = (local, stated) =>
+    stated === undefined || stated === local ? local : `${stated}: ${local}`;
+  const defaults = [];
+  let text = body.replace(/\bexport\s+default\s+/g, () => {
+    defaults.push(`__openalgo_default__${defaults.length}`);
+    return `const __openalgo_default__${defaults.length - 1} = `;
+  });
+  for (const [index, local] of defaults.entries()) names.push([index === 0 ? 'default' : `default${index}`, local]);
+  text = text.replace(/\bexport\s*\{([^}]*)\}(\s*from\s*(["'`])([^"'`]+)\3)?/g, (whole, list, from) => {
+    if (from !== undefined) {
+      fail(`a chunk re-exports another chunk through ${JSON.stringify(from.trim().slice(5).trim())}, and a page this chain lands states every binding itself`);
+    }
+    for (const entry of list.split(',').map((one) => one.trim()).filter((one) => one !== '')) {
+      const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
+      names.push([stated ?? local, local]);
+    }
+    return '';
+  });
+  text = text.replace(/\bexport\s+(?=(?:const|let|var|function|class|async\s+function)\b)([\s\S]*?)$/g, (whole, rest) => {
+    const declared = rest.match(/^(?:const|let|var)\s+([\s\S]*?)(?=;|$)|^(?:async\s+)?(?:function|class)\s+([\w$]+)/);
+    if (declared === null) return whole.slice(7);
+    const found = [];
+    if (declared[1] !== undefined) {
+      for (const one of declared[1].split(',')) {
+        const hit = /^\s*([\w$]+)/.exec(one);
+        if (hit !== null) found.push(hit[1]);
+      }
+    }
+    if (declared[2] !== undefined) found.push(declared[2]);
+    for (const name of found) names.push([name, name]);
+    return whole.slice(7);
+  });
+  const tail = names
+    .map(([stated, local]) => `__openalgo_exports__[${JSON.stringify(stated)}] = ${local};`)
+    .join('\n');
+  return tail === '' ? text : `${text}\n${tail}`;
+}
+
 function selfContainedModule(root, page) {
   const reached = page
     .match(MODULE_TAG)
@@ -396,7 +442,7 @@ function selfContainedModule(root, page) {
   const indexAt = new Map();
   const moduleOf = (from, specifier) => {
     if (REFERENCE_SCHEMES.test(specifier) || specifier.startsWith('//') || specifier.startsWith('#')) return null;
-    const at = builtPath(root, from, specifier);
+    const at = builtPath(dirname(from), specifier);
     if (at === null) return null;
     const known = indexAt.get(at);
     if (known !== undefined) return known;
@@ -409,17 +455,23 @@ function selfContainedModule(root, page) {
   const read = (from, reference, why) => {
     const hit = moduleOf(from, reference);
     if (hit === null) {
-      fail(`${reference} is read at ${builtPath(root, from, reference)} and stands nowhere: the ${why} this chain lands would reach for a chunk the build never wrote`);
+      fail(`${reference} is read at ${builtPath(dirname(from), reference)} and stands nowhere: the ${why} this chain lands would reach for a chunk the build never wrote`);
     }
     return hit;
   };
   const entry = read(resolve(root), reached[0], 'page');
   for (let cursor = 0; cursor < held.length; cursor += 1) {
     const chunk = held[cursor];
-    chunk.reaches = [...chunk.body.matchAll(MODULE_REACH)]
-      .map(([, , declared, , requested]) => declared ?? JSON.parse(requested.startsWith("'") ? `"${requested.slice(1, -1)}"` : requested))
-      .filter((reference) => !REFERENCE_SCHEMES.test(reference) && !reference.startsWith('//') && !reference.startsWith('#'))
-      .map((reference) => read(chunk.at, reference, 'module'));
+    const of = (pattern) =>
+      [...chunk.body.matchAll(pattern)]
+        .map((match) => (match.groups === undefined ? null : match.groups.specifier))
+        .filter((reference) => reference !== null && SPECIFIER_SHAPE.test(reference))
+        .map((reference) => read(chunk.at, reference, 'module'));
+    /// A module this one reads at its own top level is a module that must stand before it; a module it reaches by
+    /// asking for it later stands after it, and a page states it after. Only the first kind orders the document, and
+    /// only the first kind can close a cycle.
+    chunk.reaches = of(PROGRAM_IMPORT);
+    chunk.later = of(DYNAMIC_IMPORT);
   }
   const ordered = [];
   const placed = new Set();
@@ -427,7 +479,7 @@ function selfContainedModule(root, page) {
   const place = (index) => {
     if (placed.has(index)) return;
     if (placing.has(index)) {
-      fail(`${held[index].name} is reached through its own imports, and a page that states it before itself would never settle`);
+      fail(`${held[index].name} reads itself through its own top-level imports, and a page that states it before itself would never settle`);
     }
     placing.add(index);
     for (const reached_ of held[index].reaches) place(reached_);
@@ -442,22 +494,29 @@ function selfContainedModule(root, page) {
     rewritten.set(
       chunk.name,
       chunk.body
-        .replace(DYNAMIC_IMPORT, (whole, quote) => {
-          const reference = JSON.parse(quote.startsWith("'") ? `"${quote.slice(1, -1)}"` : quote);
-          const hit = moduleOf(chunk.at, reference);
+        .replace(DYNAMIC_IMPORT, (whole, ...held_) => {
+          const specifier = held_.at(-1).specifier;
+          if (!SPECIFIER_SHAPE.test(specifier)) return whole;
+          const hit = moduleOf(chunk.at, specifier);
           if (hit === null) return whole;
           return `Promise.resolve(__openalgo_modules__[${JSON.stringify(held[hit].name)}])`;
         })
-        .replace(PROGRAM_IMPORT, (whole, lead, quote, specifier) => {
+        .replace(PROGRAM_IMPORT, (whole, ...held_) => {
+          const specifier = held_.at(-1).specifier;
+          if (!SPECIFIER_SHAPE.test(specifier)) return whole;
           const hit = moduleOf(chunk.at, specifier);
           if (hit === null) return whole;
+          const lead = whole.slice(0, whole.length - held_.at(-1)[0].length);
           return `${lead}__openalgo_modules__[${JSON.stringify(held[hit].name)}]`;
         }),
     );
   }
   return [
     'const __openalgo_modules__ = {};',
-    ...ordered.map((chunk) => `__openalgo_modules__[${JSON.stringify(chunk.name)}] = (() => {\n${rewritten.get(chunk.name)}\n})();`),
+    ...ordered.map(
+      (chunk) =>
+        `__openalgo_modules__[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${withoutExports(rewritten.get(chunk.name))}\nreturn __openalgo_exports__;\n})();`,
+    ),
     `export default __openalgo_modules__[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`,
   ].join('\n');
 }
