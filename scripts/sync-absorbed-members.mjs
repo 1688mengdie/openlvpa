@@ -1134,7 +1134,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   return {
     entries: [
       ...reached.map((entry) => ({ ...entry, origin: 'workspace' })),
-      ...directDependencyEntries(snapshotName).map((entry) => ({ ...entry, origin: 'card' })),
+      ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
     ],
     hostOwn,
   };
@@ -1142,9 +1142,10 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
 
 const DEPENDENCY_TABLES = /^\[(dependencies|build-dependencies)\]$/;
 
-function directDependencyEntries(snapshotName) {
+function directDependencyEntries() {
   const entries = [];
   for (const project of absorbedProjects()) {
+    const snapshotName = project.snapshotFile;
     const cards = memberTexts(project);
     const root = cards.find((card) => card.where === TREE_MANIFEST);
     const listed = root === undefined ? [] : readStringArray(root.text, 'members', snapshotName);
