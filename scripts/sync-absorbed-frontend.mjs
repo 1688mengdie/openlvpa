@@ -14,6 +14,7 @@ import {
   frontendDestinations,
   frontendMembership,
   frontendRoots,
+  mirrorMember,
   mirrorRoot,
   projectRoot,
   snapshotSections,
@@ -200,7 +201,6 @@ function membersOf(text) {
 function closureForProject(project, landing) {
   const roots = frontendRoots(project);
   if (roots.length === 0) return [];
-  const treeRoot = projectRoot(project);
   const byName = snapshotManifests(project);
   const byDirectory = new Map([...byName.values()].map((entry) => [entry.directory, entry]));
   const wanted = new Set();
@@ -240,7 +240,7 @@ function closureForProject(project, landing) {
     }
   }
   return [...wanted]
-    .map((directory) => relativeToRepo(join(treeRoot, ...directory.split('/').filter((part) => part !== '.'))))
+    .map((directory) => mirrorMember(project, directory))
     .sort();
 }
 
