@@ -129,18 +129,5 @@
       ]
     }
   ],
-  "excludedSources": [
-    {
-      "file": "src/flow/mod.rs",
-      "declaration": "mod goldens;",
-      "guardedBy": "#[cfg(test)]",
-      "directory": "src/flow/goldens"
-    },
-    {
-      "file": "src/feed/bridge/snapshot.rs",
-      "declaration": "mod tests;",
-      "guardedBy": "#[cfg(test)]",
-      "directory": "src/feed/bridge/snapshot"
-    }
-  ]
+  "excludedSources": []
 }
