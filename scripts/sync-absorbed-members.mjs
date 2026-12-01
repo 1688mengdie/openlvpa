@@ -9,21 +9,23 @@ import {
   EXCLUDED,
   MEMBER,
   TREE_MANIFEST,
+  TREE_PACKAGE_MANIFEST,
   UNLISTED,
   absorbedProjects,
   assertMechanismPairing,
   frontendRoots,
   mechanism,
-  mirrorRoot,
   mirrorMember,
   packageDirectory,
+  settleRoot,
   snapshotMemberText,
   snapshotSections,
   stripRules,
   strippedAbsence,
+  takeRoot,
 } from './absorbed-sources.mjs';
 import { resolveGraph, wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { cardWithoutTestTables, treeCards } from './sync-absorbed-frontend.mjs';
+import { cardWithoutTestTables } from './sync-absorbed-frontend.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
@@ -815,7 +817,7 @@ function entryReachesShell(project) {
 }
 
 function crateTargets(project) {
-  const root = mirrorRoot(project);
+  const root = settleRoot(project);
   const entries = [];
   let holdsTargets = false;
   for (const line of splitLines(snapshotMemberText(project)).map(contentOf)) {
@@ -1327,7 +1329,7 @@ function resolveMirrorGraph() {
   }
   const roots = absorbedProjects().map((project) => ({
     id: project.id,
-    path: `${mirrorRoot(project).replace(/\\/g, '/')}/`,
+    path: `${settleRoot(project).replace(/\\/g, '/')}/`,
   }));
   const treeOf = (path) => roots.find((root) => path === root.path.replace(/\/$/, '') || path.startsWith(root.path))?.id ?? null;
   for (const pkg of meta.packages) {
@@ -1750,7 +1752,7 @@ function withoutStripMatches(treeRoot, entry, face) {
 }
 
 function droppedCardIn(project, entry) {
-  const root = mirrorRoot(project);
+  const root = takeRoot(project);
   const underneath = entry === '.' ? '' : `${entry}/`;
   const at = join(root, ...underneath.split('/').filter((part) => part !== ''));
   if (!existsSync(at)) return false;
@@ -1767,7 +1769,7 @@ function* walkCards(directory) {
 
 function assertEveryEntryNamesADirectory(project, members, excludes) {
   const face = stripRules(project);
-  const root = mirrorRoot(project);
+  const root = takeRoot(project);
   const stands = (entry) => {
     const held = withoutStripMatches(root, entry, face);
     if (held === null) return droppedCardIn(project, entry);
@@ -1955,7 +1957,7 @@ function directedDirectories() {
   const at = (named) => {
     for (const project of absorbedProjects()) {
       if (named !== project.root && !named.startsWith(`${project.root}/`)) continue;
-      return join(mirrorRoot(project), ...named.slice(project.root.length).split('/').filter((part) => part !== ''));
+      return join(settleRoot(project), ...named.slice(project.root.length).split('/').filter((part) => part !== ''));
     }
     return join(HOST_ROOT, ...named.split('/'));
   };
@@ -2074,34 +2076,50 @@ function rootSeriesLine(line) {
   return `${indent}${key}${assign}{ ${[['version', `"${landed.version}"`], ...kept].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
 }
 
-function cardStanding(at) {
-  const project = absorbedProjects().find((entry) => at.startsWith(mirrorRoot(entry)));
+function cardStanding(at, root) {
+  const project = absorbedProjects().find((entry) => at.startsWith(root(entry)));
   if (project === undefined) return MEMBER;
-  const root = memberTexts(project).find((card) => card.where === TREE_MANIFEST);
-  if (root === undefined) return MEMBER;
-  const directory = at.slice(mirrorRoot(project).length).split(/[\\/]/).slice(0, -1).join('/');
+  const held = root(project);
+  const card = join(held, 'Cargo.toml');
+  if (!existsSync(card)) return MEMBER;
+  const text = readFileSync(card, 'utf8');
+  const directory = at.slice(held.length).split(/[\\/]/).slice(0, -1).join('/');
   const holds = (list) => list.some((entry) => directory === entry || directory.startsWith(`${entry}/`));
-  if (holds(readStringArray(root.text, 'exclude', project.snapshotFile))) return EXCLUDED;
-  return holds(readStringArray(root.text, 'members', project.snapshotFile)) ? MEMBER : UNLISTED;
+  if (holds(readStringArray(text, 'exclude', project.snapshotFile))) return EXCLUDED;
+  return holds(readStringArray(text, 'members', project.snapshotFile)) ? MEMBER : UNLISTED;
+}
+
+function treeCards(projects, root) {
+  const cards = new Map();
+  for (const project of projects) {
+    for (const [where, section] of snapshotSections(project)) {
+      const name = where.split('/').pop();
+      if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
+      const at = join(root(project), ...where.split('/'));
+      if (name === TREE_MANIFEST && !existsSync(dirname(at))) continue;
+      cards.set(at, section.text);
+    }
+  }
+  return cards;
 }
 
 function writeSnapshotCards({ check }, frontend) {
-  const stated = treeCards(absorbedProjects());
+  const stated = treeCards(absorbedProjects(), settleRoot);
   const missing = new Map();
   for (const [at] of stated) {
-    const root = absorbedProjects().map((project) => mirrorRoot(project)).find((held) => at.startsWith(held));
+    const root = absorbedProjects().map((project) => settleRoot(project)).find((held) => at.startsWith(held));
     if (root !== undefined && !existsSync(root)) missing.set(root, at);
   }
   if (missing.size !== 0 && !check) {
     console.log(
-      `[sync-absorbed-members] ${missing.size} tree(s) stand unmirrored (${[...missing.keys()].join(', ')}); the mirror is the ` +
-        'tree the take landed and the step that writes it runs before this pass reads its cards',
+      `[sync-absorbed-members] ${missing.size} tree(s) stand unread (${[...missing.keys()].join(', ')}); the merge reads the ` +
+        'snapshot the settle step wrote, and a card no snapshot carries stands nowhere',
     );
   }
   const differing = [];
   let written = 0;
   for (const [at, text] of stated) {
-    const landed = landedCardText(text, cardStanding(at));
+    const landed = landedCardText(text, cardStanding(at, settleRoot));
     const there = existsSync(at) ? readFileSync(at, 'utf8') : null;
     if (there === landed) continue;
     differing.push(at);
@@ -2133,10 +2151,10 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
   let upstreamCount = 0;
   for (const project of declared) {
     const sourceName = project.snapshotFile;
-    const mirrored = mirrorRoot(project);
+    const settledHere = settleRoot(project);
     const written = snapshotMemberText(project);
-    const projectStale = existsSync(mirrored)
-      ? staleSnapshotEntries(written, sourceName, mirrored)
+    const projectStale = existsSync(settledHere)
+      ? staleSnapshotEntries(written, sourceName, settledHere)
       : [];
     const memberText = prunedSnapshot(written, projectStale, sourceName);
     stale.push(...projectStale);
