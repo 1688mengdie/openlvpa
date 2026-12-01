@@ -107,6 +107,18 @@ function shapeOf() {
     if (said === undefined) unreadable(`names \`${arm}\` in \`pub fn name\` and says nothing it is called`);
     terminals.set(arm, said);
   }
+  const after = new Map();
+  const opens = bodiesOf(blockAt(text, 'pub fn after(self) -> Option<Step> {'), 'match self {');
+  for (const step of order) {
+    const body = opens.get(`Step::${step}`);
+    if (body === undefined) unreadable(`names no \`after\` arm for Step::${step}, and that arm is where the chain reads the step before it`);
+    const said = /^\s*None\b/.test(body) ? null : new RegExp(`Step::${VALUE}`).exec(body)?.[1];
+    if (said === undefined) unreadable(`names \`Step::${step}\` in \`pub fn after\` and states no step before it and no \`None\``);
+    if (said !== null && !order.includes(said)) {
+      unreadable(`names \`Step::${step}\` in \`pub fn after\` as read after \`Step::${said}\`, and \`pub static ORDER\` carries no such step`);
+    }
+    after.set(step, said);
+  }
   const shaped = blockAt(text, 'impl Entrance {');
   const spoken = bodiesOf(blockAt(shaped, 'pub fn name(self) -> &\'static str {'), 'match self {');
   const ended = bodiesOf(blockAt(shaped, 'pub fn terminus(self) -> Step {'), 'match self {');
@@ -122,7 +134,7 @@ function shapeOf() {
   }
   const table = new Map();
   for (const step of order) table.set(step, guaranteeFor(text, step));
-  shape = { order, terminals, entrances, table };
+  shape = { order, terminals, entrances, after, table };
   return shape;
 }
 
@@ -153,9 +165,17 @@ export function chainOrder(entrance) {
     process.stderr.write(`[chain-order] \`${entrance}\` is not an entrance: ${ENTRANCES.join(', ')}\n`);
     process.exit(2);
   }
-  const at = held.order.indexOf(terminus);
-  if (at === -1) unreadable(`names ${entrance} as ending at ${terminus}, and \`pub static ORDER\` does not carry it`);
-  return held.order.slice(0, at + 1).map(named);
+  if (!held.order.includes(terminus)) unreadable(`names ${entrance} as ending at ${terminus}, and \`pub static ORDER\` does not carry it`);
+  const walked = [];
+  let at = terminus;
+  while (at !== null) {
+    if (!held.after.has(at)) unreadable(`names \`Step::${at}\` as a step of ${entrance}, and \`pub fn after\` carries no arm for it`);
+    if (walked.includes(at)) unreadable(`reads ${entrance} as reaching \`Step::${at}\` a second time, so \`pub fn after\` leads back into its own chain`);
+    walked.push(at);
+    at = held.after.get(at);
+  }
+  walked.reverse();
+  return walked.map(named);
 }
 
 export function shapeSteps() {

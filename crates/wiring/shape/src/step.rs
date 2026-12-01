@@ -22,6 +22,28 @@ pub struct Guarantee {
 }
 
 impl Step {
+    /// The step this one is read after, and `None` for the step the chain opens with: two entrances
+    /// share one order up to the step each of them ends at, so the order a run takes is read off
+    /// this rather than off one table both of them would have to end at.
+    pub fn after(self) -> Option<Step> {
+        match self {
+            Step::Wrapper => None,
+            Step::Take => Some(Step::Wrapper),
+            Step::Absorb => Some(Step::Take),
+            Step::Settle => Some(Step::Absorb),
+            Step::Merge => Some(Step::Settle),
+            Step::Mirror => Some(Step::Merge),
+            Step::Strip => Some(Step::Mirror),
+            Step::Deshell => Some(Step::Strip),
+            Step::Seam => Some(Step::Deshell),
+            Step::Patches => Some(Step::Seam),
+            Step::Install => Some(Step::Patches),
+            Step::Frontend => Some(Step::Install),
+            Step::Build => Some(Step::Frontend),
+            Step::Dev => Some(Step::Frontend),
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Step::Wrapper => "wrapper",
@@ -44,7 +66,7 @@ impl Step {
     pub fn guarantee(self) -> Guarantee {
         match self {
             Step::Wrapper => Guarantee {
-                on_disk: &["rustc-wrapper-build-dir"],
+                on_disk: &[],
                 leaves: &["rustc-wrapper", "capability-panorama", "rustc-wrapper-build-dir"],
             },
             Step::Take => Guarantee {
@@ -108,12 +130,15 @@ impl Step {
             },
             Step::Build => Guarantee {
                 on_disk: &["own-crates", "trees-carry-no-artifact"],
-                leaves: &["bundle"],
+                leaves: &["bundle", "run"],
             },
         }
     }
 }
 
+/// Every step the chain carries, once each: the table a step's guarantee is declared against, so a step
+/// stands here whether or not both entrances take it. The order a run takes is not read off this -- an
+/// entrance stops at its own terminus, and the two entrances part at the last two steps -- but off `Step::after`.
 pub static ORDER: &[Step] = &[
     Step::Wrapper,
     Step::Take,
@@ -150,5 +175,17 @@ impl Entrance {
             Entrance::Dev => Step::Dev,
             Entrance::Build => Step::Build,
         }
+    }
+
+    /// Every step a run of this entrance takes, in the order it takes them.
+    pub fn path(self) -> Vec<Step> {
+        let mut held = Vec::new();
+        let mut at = Some(self.terminus());
+        while let Some(step) = at {
+            held.push(step);
+            at = step.after();
+        }
+        held.reverse();
+        held
     }
 }
