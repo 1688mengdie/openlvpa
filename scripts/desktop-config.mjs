@@ -136,10 +136,6 @@ export function tauriCli() {
   );
 }
 
-/// The directory the install lays one tree at inside the host: the shell's own tree is the host itself, and every other
-/// tree stands at the place it is read at below the repository root. A window is written from the repository root, so a
-/// face the window reaches inside a tree is read at that same relative place inside the host, and a tree laid anywhere
-/// else would answer a window's path with nothing.
 export function laidTree(project) {
   const declared = absorbedProjects()[0];
   const host = join(targetDir(), RUN_DIR, declared.id);
@@ -147,31 +143,19 @@ export function laidTree(project) {
   return join(host, ...project.root.split('/').filter((segment) => segment !== ''));
 }
 
-/// The directory a copy of a tree is read at: a copy of an absorbed tree is read as that tree, so the place a copy
-/// stands at below the repository root is the tree's own declared place, and a file the tree states is read at its
-/// declared path whichever copy is spoken of. A copy laid anywhere else would answer a path with nothing the tree says.
 export function copyOf(project) {
   return project.root;
 }
 
-/// The crate directory of this repository's own seam crates, which is where the shell this repository compiles stands.
 export function shellCrateRoot(project) {
   return shellFrame(project).split('/').slice(0, -1).join('/');
 }
 
-/// The directory the shell crate is compiled from: the host the install laid the tree at, which is the one directory
-/// that carries the tree's crate, its card and the window card this chain merges over. A tree carries no card of its
-/// own after the strip walked it, and the bench root is no host of a crate, so neither is a root a build of the shell
-/// starts from.
 export function shellCrateDirectory() {
   const declared = absorbedProjects()[0];
   return join(targetDir(), RUN_DIR, declared.root, ...shellCrateRoot(declared).split('/'));
 }
 
-/// The crate the shell is compiled from, named by `tauri-face.json`: the crate whose directory the tree's own workspace
-/// card lists, with the name and the series its card writes. The strip takes that card out of the tree, so it is read
-/// off the snapshot the take wrote, and the workspace's own series answers for a crate that inherits one.
-/// `tauri.conf.json` keeps the name `mainBinaryName` carries, so only the series is read here.
 function crateSeries() {
   const declared = absorbedProjects()[0];
   const { crate: named } = shellFace();
@@ -198,8 +182,6 @@ function crateSeries() {
   return series;
 }
 
-/// The name `tauri.conf.json` carries as the binary it starts, read from the card of the crate it is built
-/// from, so the card `tauri-face.json` holds states no name of its own.
 function shellCrate() {
   const declared = absorbedProjects()[0];
   const frame = shellCrateRoot(declared);
@@ -221,18 +203,10 @@ export function rootConfigPath() {
   return join(APP_ROOT, ROOT_CONFIG_NAME);
 }
 
-/// The place one path of this repository is answered from the card tauri reads: the card it reads is the one
-/// standing beside the shell crate, and the card this chain hands it is merged over that one before a single
-/// path is answered, so every relative path it states -- `frontendDist`, an icon, a resource, an entitlements
-/// file -- is answered from the crate's own directory.
 function place(path) {
   return relative(shellCrateDirectory(), path).split('\\').join('/');
 }
 
-/// Every path the card carries is this repository's own and every one of them is answered from the shell
-/// crate's directory, so a path written from the repository root is restated from that directory. A bundle
-/// resource is the one exception, and it is stated by the card tauri reads alone: the build that leaves it is the
-/// bench, and the shell face beside the crate's own card names that bench from the directory it stands in.
 function anchored(config) {
   const carried = {
     'bundle.macOS.entitlements': false,
@@ -248,12 +222,6 @@ function anchored(config) {
   return config;
 }
 
-/// One path the card states, restated from the directory the card this chain serves is read at: the card is
-/// written from the repository root and is answered from the shell crate's directory, so a path carried
-/// unchanged would resolve against the crate and find nothing. A path written under a tree is carried from the copy
-/// the host carries the tree at, which is the mirror the strip and the deshell step wrote. A path the tree states as a
-/// build input is carried from the mirror as well, since the strip spares every one of them and the deshell step cuts
-/// the face in that same copy.
 function carry(name) {
   const segments = name.split('/');
   const declared = absorbedProjects().find((project) => segments[0] === project.id);
@@ -317,16 +285,10 @@ const HOST_MANIFEST = 'package.json';
 
 const BENCH_REACHES = ['design-system', 'scripts', 'third_party'];
 
-/// The directory a card on the bench resolves its `../..` against, which is the host root: the segments the tree
-/// holds the card at, less its last two, because a member is carried by the place a card standing at its own root
-/// reaches it from and every card on the bench stands at least that deep.
 function hostBase(segments) {
   return segments.slice(0, -2);
 }
 
-/// The members this repository's workspace holds under the tree, each by the place it stands at from the tree root
-/// and the segments the tree holds it at. The tree is the root every place in this listing is stated from, so a
-/// segment list of one element is the tree's own top directory and the deeper lists are walked from it.
 function treeDirectories(tree) {
   const top = new Map();
   for (const entry of readdirSync(tree, { withFileTypes: true })) {
@@ -336,17 +298,9 @@ function treeDirectories(tree) {
   return top;
 }
 
-/// The members this repository's workspace lists, each by the place it stands at from the tree root and the
-/// segments the tree holds it at. The card states every one of them against the repository root, which is two
-/// levels above the tree the bench carries, so the tree's own prefix is read off each entry there: the place a
-/// member is carried to and listed by is what that root leaves, and the segments are that same place walked from
-/// the tree root. A listed path outside the tree is one no copy beside the frontend answers to and is not a member
-/// of the bench, and a member the tree carries no card at is one the bench would list and resolve nowhere.
 function listedMembers(tree) {
   const project = treeOfPlace(tree);
   if (project === undefined) return new Map();
-  /// A member is listed against the mirror each tree stands at, and the bench carries the tree under its own
-  /// root: so the prefix read off an entry is the one part of the mirror root below the work root.
   const parts = mirrorRoot(project).replace(/\\/g, '/').split('/').filter(Boolean);
   const root = parts.slice(parts.lastIndexOf('mirror')).join('/');
   const held = new Map();
@@ -367,9 +321,6 @@ function listedMembers(tree) {
   return held;
 }
 
-/// The members one tree's own workspace card states, each by the place it stands at from that card's root: a card
-/// lists a member either by the one path it stands at or by a pattern whose star names the directories matching it,
-/// and a directory matching the pattern is a member exactly as a named one is.
 function treeMembers(card) {
   const root = dirname(card);
   const held = new Map();
@@ -394,7 +345,6 @@ function treeMembers(card) {
   return held;
 }
 
-/// Every package card a directory carries, and the directory it stands in, at every depth below it.
 function cardsBelow(at) {
   const cards = [];
   if (existsSync(join(at, TREE_PACKAGE_MANIFEST))) cards.push(at);
@@ -406,16 +356,6 @@ function cardsBelow(at) {
   return cards;
 }
 
-/// The members the bench carries beside its own frontend, each a place from the tree root, the paths the tree holds
-/// it at, and the place the frontend itself is laid at, which is the one place no copy is laid beside it.
-/// A card on the bench reaches the rest of the tree by a relative path, and a relative path from a card is answered
-/// against where that card stands: a card is laid at the place the tree holds it from the root the frontend's own
-/// resolution stops at, so the whole subtree of that root is walked, the cards under it are listed as members, and
-/// every file beside them is carried along whether it stands in a member or not. A listed member outside that
-/// subtree is answered at its own place from the tree root, which is where its card reaches its own neighbours from.
-/// How deep a member stands in the tree decides nothing about where a card reaches it; the root a card resolves
-/// against decides it. A listed member the tree does not carry is one no copy can be taken from, and the chain stops
-/// there.
 function neighbours(frontend, workspace, tree) {
   const frontendDir = workspace.get(relative(tree, frontend).split(sep).join('/'));
   const base = frontendDir === undefined ? [] : hostBase(frontendDir);
@@ -437,10 +377,6 @@ function neighbours(frontend, workspace, tree) {
   return { carried, frontend: frontendDir === undefined ? undefined : frontendDir.join('/'), base };
 }
 
-/// The cards the tree holds under one subtree, each with the place it is carried to from the host root: a card the
-/// listing already answers to is one the workspace roots of the bench stands over and is skipped, and the rest are
-/// the members the tree keeps beside the frontend on packages of its own. The directory the walk starts at is the
-/// host root itself, and a card standing there is listed as the dot that root's own card is listed by.
 function reachedCards(at, base, workspace) {
   const listed = new Set([...workspace.values()].map((segments) => segments.join('/')));
   return cardsBelow(at)
@@ -452,18 +388,10 @@ function reachedCards(at, base, workspace) {
     });
 }
 
-/// A member the bench carries beside its own frontend, laid under the bench root at the place the listing names
-/// it by, because a card on the bench reaches it two levels above itself: the tree root joined to the segments is
-/// where the tree holds it, and the place is stated from that same root.
 function neighbour(host, tree, [place, segments], base = []) {
   copyTree(join(tree, ...segments), join(host, ...base, ...place.split('/')));
 }
 
-/// The card a workspace with no card of its own carries: a name for the root and nothing else, so a member it
-/// stands over is resolved through the closure rather than through a card the tree never wrote for that root.
-/// The absorbed tree a directory stands in: a caller names the tree by one of the two places it is read at, the
-/// directory the tree is written at and the mirror the merge writes, and a directory under either answers for the tree
-/// rather than for no tree at all.
 function treeOfPlace(at) {
   const held = absorbedProjects();
   const places = held.flatMap((entry) => [projectRoot(entry), mirrorRoot(entry)]);
@@ -478,14 +406,6 @@ function hostCard(tree) {
   return `${JSON.stringify({ name: typeof named === 'string' && named !== '' ? named : 'shell-bench', private: true }, null, 2)}\n`;
 }
 
-/// The bench the shell's frontend is built on: the tree's frontend mirrored whole under the work root, the
-/// neighbours its cards reach laid beside the work root, and its own workspace card and lock written beside
-/// them, so a build run on the bench writes outside every absorbed tree. `build.bench` is a host and the place
-/// the frontend's card stands inside it: the first segment is the host under the work root, the whole of it is
-/// the `bench`, and the rest is the place that frontend stands at in the mirror. The `dist` is the directory
-/// the card's own build states, which is `dist` directly under the host: its `outDir` is written from the
-/// place the card stands, and that place is two levels below the host. Nothing is laid here: this is where
-/// the bench stands, and the step that lays it is the one that clears it first.
 export function webUiBench() {
   const tree = mirrorRoot(absorbedProjects()[0]);
   const { card, bench: named } = shellFace();
@@ -510,22 +430,12 @@ export function webUiBench() {
   if (!existsSync(from)) {
     throw new Error(`[desktop-config] ${from} stands nowhere, so the shell face has no frontend to build`);
   }
-  /// The host the frontend stands at is the one the tree's bench stands at: the bench a build is run on is that
-  /// host itself, so the tree reaches it whole rather than a second copy of it beside it.
   return { bench, dist, card, host, tree, from, place: rest };
 }
 
-/// The bench laid over what stood there before it: the work root is cleared so the bench holds the members
-/// this pass states and nothing a pass before it left, and the next install reads its cards off it. A reader
-/// of the bench names where it stands and lays nothing, so a build that has already run on it stands.
 export function layWebUiBench() {
-  /// The bench the shell face names stands at the host root the tree's own bench stands at: both of them are one
-  /// copy of one tree, and a work root that names them as two would lay the same frontend down twice.
   return webUiBench();
 }
-/// The block this repository's workspace card states under one key, as the lines it states it in and ending at the
-/// close of the file: a key the card does not state is one it answers nowhere, and is left unanswered here rather
-/// than answered with a word of this script's own.
 function workspaceBlock(key) {
   const lines = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/);
   const start = lines.findIndex((line) => line.trim().startsWith(`${key}:`));
@@ -534,16 +444,6 @@ function workspaceBlock(key) {
   return `${lines.slice(start, end === -1 ? lines.length : end).join('\n')}\n`;
 }
 
-/// The build scripts the bench's own closure holds that this repository's card answers no word for, each with the
-/// reason the refusal stands: a no-op `preinstall`, a postinstall that only warns, an accelerator whose consumer
-/// already carries a fallback, a native module that loads a prebuilt platform package instead of compiling one, a
-/// driver download no card of the bench reaches, and a helper `chmod` that finds no file on this platform. A package
-/// whose script none of these answers is one the bench states no word for either, and the chain stops rather than
-/// writing a word beside it: a build either runs or does not, and a key nothing decides is one pnpm fills with a
-/// placeholder of its own. The list is the closure the bench resolves and nothing else: `pnpm.onlyBuiltDependencies`
-/// is what pnpm reads the question out of, and the tree states two entries there this list cannot reach -- `sharp`,
-/// whose `install` is a native compile the shell decodes its icons with, and the tree's own root, whose `postinstall`
-/// writes the assets the frontend reads -- so neither is a word nobody wrote.
 const BENCH_BUILDS_REFUSED = new Map([
   ['@deepseek-ai/dsh-subprocess-local', 'its postinstall chmods node-pty\'s prebuilt helper, which no Windows prebuild carries'],
   ['@google/genai', 'its preinstall is an echo no-op'],
@@ -555,9 +455,6 @@ const BENCH_BUILDS_REFUSED = new Map([
   ['protobufjs', 'its postinstall returns before doing anything when the package states no version scheme'],
 ]);
 
-/// The packages the tree states its build scripts under, as the one key pnpm asks: a name there is a word the tree
-/// wrote about its own build, and one answered in the allow list as a refusal is a build the tree asked for and the
-/// bench then skipped.
 function statedBuilds(host) {
   let card;
   try {
@@ -569,27 +466,14 @@ function statedBuilds(host) {
   return Array.isArray(stated) ? stated.filter((name) => typeof name === 'string') : [];
 }
 
-/// The names a card states as its dependencies, across every channel a resolver reads: the closure a bench resolves
-/// is the one its cards state, and a name stated in any of these is one the install tries to place.
 const DEPENDENCY_KEYS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 
-/// The root one package is resolved from, as the lock states it: a member's own directory, and for every package
-/// beside it the directory its card stands in. A workspace link stays inside the bench and a registry package stays
-/// under the modules directory, which is where the packages a bench resolves actually stand.
 const MODULES = 'node_modules';
 
-/// The cards the bench states, each the directory it stands in: the members its workspace card lists, which is the
-/// only word about what the bench is made of.
 function benchCards(host, members) {
   return members.map((where) => join(host, ...where.split('/'))).filter((at) => existsSync(join(at, TREE_PACKAGE_MANIFEST)));
 }
 
-/// The card a package is read from, resolved the way a resolver walks: from the directory asking, up each directory,
-/// taking the first place the name stands at, and inside that place the name's own directory. Every directory asked
-/// is the one it really stands in, because a package the install placed is a link into the modules directory and its
-/// own dependencies stand beside the resolved directory rather than beside the link: a walk that never leaves the
-/// link reaches no package the install placed beside it. A name nothing resolves is one the install places nowhere,
-/// and says nothing about a build.
 function resolvedCard(from, name, host) {
   const start = existsSync(from) ? realpathSync(from) : from;
   for (let at = start; ; at = dirname(at)) {
@@ -600,11 +484,6 @@ function resolvedCard(from, name, host) {
   return undefined;
 }
 
-/// Every package the bench's closure reaches that states a build script, by name: the members' cards are opened, the
-/// names they state are resolved to the cards the install placed, and each of those cards is opened in turn, so the
-/// walk covers the closure the bench actually resolves rather than the packages one install happened to refuse. A
-/// package stating `install`, `preinstall` or `postinstall` is one holding a script the bench resolves a word about,
-/// and a package the bench places nowhere is one no script of it runs here.
 function buildScriptPackages(host, members) {
   const found = new Set();
   const seen = new Set();
@@ -633,10 +512,6 @@ function buildScriptPackages(host, members) {
   return [...found];
 }
 
-/// The allow list the bench states: every package the bench's own closure reaches that holds a build script,
-/// answered once each. A package this repository's card answers is answered as that card states it, and one it does
-/// not answer is refused with the reason above. A package the bench holds a script under and neither answers stops
-/// here, because a bench resolving builds on a word nobody wrote is a bench pnpm writes a placeholder into.
 function benchAllowBuilds(packages, host) {
   const stated = new Map(
     [...workspaceBlock('allowBuilds').split(/\r?\n/).map((line) => /^\s+(.+?):\s*(.+?)\s*$/.exec(line)).filter(Boolean)]
@@ -658,19 +533,6 @@ function benchAllowBuilds(packages, host) {
   return answered;
 }
 
-/// The bench laid: the work root cleared of the pass before it, the members the frontend's cards reach laid
-/// beside it, the frontend mirrored on it, and the workspace card and lock written beside them, so one reading of
-/// the bench stands here and the build that runs on it reads its members out of a workspace of its own. A member
-/// is listed by the place it stands at from that root, which is where it was carried to and not the deeper place
-/// the tree keeps it at, the frontend by the place it is mirrored to, and no place the bench carries no card at is
-/// listed: a member the listing cannot resolve is one no workspace of the bench stands over.
-/// The places one card's own commands point at: a card that reaches a neighbour by the directory it stands at
-/// names that neighbour as a member the build reads, and a workspace that stood those members nowhere would
-/// have the build run over a directory no card answers for. Only the tree's own directories count, because a
-/// place above it is one this bench does not carry.
-/// A place written with `/` as its separator, with the `.` and `..` segments a card may spell left resolved
-/// against the place the card stands at: a card states its neighbour from where it is, and the workspace lists
-/// every member from the tree root.
 export function plainPath(named) {
   const held = [];
   for (const segment of named.split('/')) {
@@ -736,9 +598,6 @@ function writeMembers(host, bench, tree, from, listed) {
     neighbour(host, tree, entry, base);
   }
   copyTree(join(tree, ...base), join(host, ...base), BENCH_ARTIFACTS, roots);
-  /// A member's card is read off the snapshot rather than off the tree, because the strip takes every card
-  /// out of the tree and the bench is the mirror: what stands here answers for the place the workspace lists
-  /// even where the tree it was taken from answers for that place with nothing.
   for (const where of read.keys()) {
     const at = join(host, ...base, ...where.split('/'), TREE_PACKAGE_MANIFEST);
     if (existsSync(at)) continue;
@@ -781,12 +640,6 @@ export function shellConfig() {
   return { path, config, dist };
 }
 
-/// The leaves the card tauri reads states from the repository root, as this chain states them from the
-/// directory the crate stands in: that card is read out of the crate's directory, so a path written from the
-/// repository root answers nowhere there, and this card is the one place it is answered. Only a leaf that is
-/// a path is restated; every leaf beside it states a value this directory says nothing about, so it is left
-/// to the card that already states it, and one that card does not state is left absent here rather than
-/// answered with a word of this script's own.
 const RESTATED_PATHS = ['icon', 'macOS.entitlements', 'macOS.dmg.background', 'resources'];
 
 function restatedPaths(card) {
@@ -798,10 +651,6 @@ function restatedPaths(card) {
   return paths;
 }
 
-/// The keys this chain states whole where the card tauri reads carries them already and no place can answer for
-/// each leaf: `version` overrules the series beside it, and a path the card tauri reads states from the repository
-/// root is restated here because that card is read from the crate's directory and that path answers nowhere
-/// there. Every other leaf kept beside them is written against a place this chain answers from.
 const OVERRULED = new Set(['version', 'bundle.icon', 'bundle.macOS.entitlements', 'bundle.macOS.dmg.background', 'bundle.resources']);
 
 function overruled(path) {
@@ -831,15 +680,10 @@ function assertStated(config, base) {
   return config;
 }
 
-/// The card the shell crate carries, which tauri reads out of the crate's own directory and merges this
-/// chain's card over: the card is read where tauri reads it, so a leaf read here is the leaf it will answer.
 function mergedCard() {
   const declared = absorbedProjects()[0];
   const at = join(shellCrateDirectory(), ROOT_CONFIG_NAME);
   if (existsSync(at)) return JSON.parse(readFileSync(at, 'utf8'));
-  /// This repository composes the window itself, and the card that carried it before the strip walked the tree is the
-  /// one standing over the crate, in the copy the install laid it: that copy is the tree's last word on the window, and
-  /// it is read exactly where the card beside the crate no longer stands.
   const bench = join(targetDir(), 'lvpa-build-bench', declared.id, ...shellFrame(declared).split('/'));
   if (existsSync(bench)) return JSON.parse(readFileSync(bench, 'utf8'));
   throw new Error(`[desktop-config] ${at} and ${bench} stand nowhere, and one of them is the card tauri merges this card over`);

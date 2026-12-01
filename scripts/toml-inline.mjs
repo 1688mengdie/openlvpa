@@ -1,10 +1,3 @@
-/**
- * One entry's value read as the keys it holds and written back in one shape. A tree writes
- * a dependency table wherever it likes, across as many lines as it likes; the mirror writes
- * each value the tree states over one line each, so what a tree wrapped reaches the host
- * root whole.
- */
-
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,13 +6,6 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
 const DEPENDENCIES = join(SCRIPT_DIR, 'extended-dependencies.json');
 
-/// The edges a tree states in a card of its own are the tree's own words, and an edge this
-/// repository lands at another series is landed by the one mechanism there is: a table of
-/// edges keyed by the crate that states them, read here and by the wrapper, which rewrites
-/// the cards on disk before cargo reads the graph and puts them back after. The file is
-/// written as JSON because it is a list of objects rather than one value the trees state:
-/// the reader below takes it as such, and a note key is this file's own reading, so an
-/// empty table is a pass that lands no edge.
 let extended = null;
 
 export function extendedDependencies() {
@@ -51,8 +37,6 @@ export function extendedDependencies() {
   return edges;
 }
 
-/// A value split at the commas that stand outside every string, brace and bracket, with the
-/// quote marks of each part lifted off.
 function parts(text) {
   const out = [];
   let word = '';
@@ -89,8 +73,6 @@ function unquote(text) {
   return text.replace(/^"|"$/g, '').trim();
 }
 
-/// A string whose own quotes are whatever the tree wrote: a value arrives with its quotes
-/// still on it, or with a second pair added over them, and both read as the one string.
 function stringOf(text) {
   let held = text.trim();
   let guard = 0;
@@ -101,8 +83,6 @@ function stringOf(text) {
   return held.split('""').join('"').trim();
 }
 
-/// One value read as the keys it holds: `fields` is every key in the order the tree wrote
-/// them, and a key whose value is a list reads as the list.
 export function readValue(text) {
   const flat = String(text).trim().replace(/\s+#[^\n"]*$/, '');
   if (/^"[^"]*"$/.test(flat)) return { kind: 'bare', version: stringOf(flat), fields: [] };
@@ -129,8 +109,6 @@ export function readValue(text) {
   return { kind: 'table', version: version === undefined ? null : version.value, fields };
 }
 
-/// One value written back with the quotes this file gives every string: `version` first,
-/// the rest in the order the tree wrote them, and a list kept on one line while it fits.
 export function writeValue(key, read) {
   if (read.kind === 'bare') return [`${key} = "${read.version}"`];
   if (read.kind === 'opaque') return [`${key} = ${read.said}`];
@@ -152,8 +130,6 @@ export function writeValue(key, read) {
   if (lists.length !== 1 || !lists[0].startsWith('features = [')) return [one];
   const names = [...lists[0].matchAll(/"([^"]*)"/g)].map((found) => found[1]);
   const head = `${key} = { ${[...version, ...scalar].join(', ')}${version.length + scalar.length === 0 ? '' : ', '}features = [`;
-  // a features list no name stands in is one empty list: a key split over three lines states that
-  // key again at the one `]`, and a value read back under the key has to read as one line
   if (names.length === 0) return [`${head}] }`];
   return [`${head}`, ...names.map((name) => `    "${name}",`), '] }'];
 }

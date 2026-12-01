@@ -96,4 +96,3 @@ pub fn owner_of(host: &Path) -> Result<String, String> {
         .map(str::to_string)
         .ok_or_else(|| format!("{} names no package", manifest.display()))
 }
-

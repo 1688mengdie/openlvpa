@@ -1,5 +1,4 @@
 {
-  "_comment": "The one card of the shell face this repository states for itself. `crate` names the crate the shell is compiled from and leaves the name and the series to the card the mirror carries, which is the tree's own word: a value written here overrules that word. Every other key is the window this repository starts, and every path in it is relative to the repository root.",
   "crate": {
     "name": null,
     "version": null

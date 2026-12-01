@@ -1,8 +1,5 @@
 use super::{Carry, CrateSpec};
 
-/// The card layer this crate drives the taskbar through reports a Win32 failure as the error the
-/// thread last set, and the series the host resolves names that constructor `from_thread` while the
-/// tree still names `from_win32`: the call is carried, and no error type is restated.
 pub static SPEC: CrateSpec = CrateSpec {
     crate_path: "src/apps/desktop/src",
     source_tree: "openbitfun",

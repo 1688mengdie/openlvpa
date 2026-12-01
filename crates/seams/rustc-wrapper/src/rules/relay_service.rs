@@ -3,9 +3,6 @@ use std::process::exit;
 
 use crate::rewrite::Footprint;
 
-/// Every card of the mirrored trees this repository builds from, each at the path its tree holds it:
-/// a card states its own edges, and the one table this repository keeps of series it lands reaches
-/// only the card it names.
 fn cards_of_the_trees() -> Vec<(String, std::path::PathBuf)> {
     let (repository, trees) = match crate::sources::trees() {
         Ok(read) => read,
@@ -34,8 +31,6 @@ fn cards_of_the_trees() -> Vec<(String, std::path::PathBuf)> {
     out
 }
 
-/// The cards a landing pass may write into: the members the trees name, found the same way the
-/// landing finds them, so the bytes kept beside the pass are the bytes of the cards it touched.
 pub fn cards_to_keep() -> Vec<std::path::PathBuf> {
     cards_of_the_trees().into_iter().map(|(_, card)| card).collect()
 }
@@ -62,12 +57,6 @@ fn package_of(card: &str) -> Option<String> {
     None
 }
 
-/// The card of a crate the table states an edge for, found by the crate the table names rather than
-/// by a path written here: the trees' cards state their own package, and the name a card and a table
-/// give the same crate is told apart by the hyphen only. `crate::edges::declared` answers every
-/// row the table holds, and the row's own `package`, `version`, `features` and `scope` are what the
-/// card is landed at: a value written here beside the table's would be a second answer to a question
-/// the table already answers.
 pub fn card_of_crate(name: &str) -> Option<std::path::PathBuf> {
     cards_of_the_trees()
         .into_iter()
@@ -104,9 +93,6 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             exit(93);
         }
         for edge in mine {
-            // the table the row names is read where the card stands: a row that names one and a card
-            // that states the key under another table are two answers about one edge, and the landing
-            // would write a series into a table the card never opened for that key
             let table = edge.scope_str();
             let stated = crate::edges::landed_in(&card, table, edge.landed_key());
             if !stated {
@@ -161,4 +147,3 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     }
     landed_here
 }
-

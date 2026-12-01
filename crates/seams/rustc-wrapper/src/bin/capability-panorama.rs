@@ -3,9 +3,6 @@ use lvpa_rustc_wrapper::sources;
 
 use std::process::exit;
 
-/// The crate root one compiler argv names, read the way the pass that hands a crate its source reads it: the last
-/// argument that is a source file is the root the crate stands at, and the directory above it is the subject the rule
-/// table is asked about.
 fn subject_of(argv: &[String]) -> Option<String> {
     let root = argv
         .iter()
@@ -18,8 +15,6 @@ fn subject_of(argv: &[String]) -> Option<String> {
     Some(text.trim_start_matches("//?/").to_string())
 }
 
-/// The coverage one crate root reads as, named the way the rule table names it: the pass that hands a crate to the
-/// compiler asks this of the subject it was handed, so a reading taken here is the reading that pass acts on.
 fn coverage_of(crate_root: &str) -> String {
     match rules::cover(crate_root) {
         rules::Coverage::Claimed(spec) => format!("claimed\t{}\t{}", spec.package, spec.source_tree),

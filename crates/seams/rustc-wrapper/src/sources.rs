@@ -5,30 +5,18 @@ pub const DECLARATION_ENV: &str = "LVPA_ABSORBED_SOURCES";
 
 pub const REPOSITORY_ENV: &str = "LVPA_REPO_ROOT";
 
-/// The marker a run sets for the compilers it starts: it says the root was settled above and is
-/// not settled again below, so a crate of the registry reads the declaration instead of inheriting
-/// the directory an enclosing run happened to name.
 pub const RESOLVED_ENV: &str = "LVPA_ROOT_RESOLVED";
 
 pub const DECLARATION_RELATIVE: &str = "scripts/absorbed-sources.json";
 
-/// The work root every build product stands under, and the one directory below it that holds a
-/// mirrored tree: the merge writes each tree there beside the cards it derives.
 pub const WORK_ROOT: &str = ".lvpa";
 
 pub const MIRROR_DIR: &str = "mirror";
 
-/// The host manifest the members are written in: one list for the two trees, at the workspace root.
 pub const HOST_MANIFEST: &str = "Cargo.toml";
 
-/// The one file a run leaves beside the binary it is: a compiler this binary starts reaches that
-/// directory through its own executable, so the root is read there and nowhere a compiler of the
-/// registry could lose it. The file states the root the run was resolved against.
 pub const ROOT_BESIDE: &str = "lvpa-root.txt";
 
-/// The crate this pass is built from, named by the place it stands at in the repository: a run laid inside a copy of
-/// an absorbed tree carries that same place below the copy, so the place its own executable stands at says which copy
-/// it was laid in.
 const OWN_CRATE: &str = "crates/seams/rustc-wrapper";
 
 pub const REPOSITORY_MARKER: &str = ".git";
@@ -84,11 +72,6 @@ impl std::fmt::Display for SourcesError {
     }
 }
 
-/// The root this run was named: the directory handed in here decides where this pass lands and
-/// where it reads, and the file beside the binary is what a compiler of the registry reads when a
-/// run named it nothing. A file left by a run above states that run's root, so it answers only
-/// where this run names none: a stale word taken first moves every landing and every reading to
-/// another tree, and the cards of the root this run names are then read by no pass at all.
 pub fn declared_repository_root() -> Option<PathBuf> {
     if let Some(named) = named_repository_root() {
         return Some(named);
@@ -152,8 +135,6 @@ pub fn workspace_root() -> Option<PathBuf> {
     None
 }
 
-/// Whether the root was handed to this run rather than searched for: a run that was handed one and
-/// finds no repository above it says so instead of reading the tree as one nothing is declared for.
 fn route_is_settled() -> bool {
     std::env::var_os(REPOSITORY_ENV).is_some_and(|text| !text.is_empty())
 }
@@ -168,9 +149,6 @@ pub fn repository_root() -> PathBuf {
     })
 }
 
-/// The root a run stated beside its own binary. Every compiler this binary starts reaches that
-/// directory through its own executable, so the root survives a start whose working directory and
-/// inherited environment belong to a crate of the registry.
 fn root_beside_the_binary() -> Option<PathBuf> {
     let beside = std::env::current_exe().ok()?.parent()?.join(ROOT_BESIDE);
     let text = std::fs::read_to_string(&beside).ok()?;
@@ -187,7 +165,6 @@ fn root_beside_the_binary() -> Option<PathBuf> {
     std::process::exit(97);
 }
 
-/// State the root beside this binary: the file is what a compiler started from here reads.
 pub fn state_the_root_beside_the_binary(root: &Path) {
     let Ok(executable) = std::env::current_exe() else {
         eprintln!(
@@ -217,8 +194,6 @@ pub fn state_the_root_beside_the_binary(root: &Path) {
 }
 
 pub fn locate() -> Option<PathBuf> {
-    // the statement this pass reads is the one its own repository states: a pointed declaration is
-    // honoured only where it is the statement of a repository, not a path copied out of another
     if let Some(explicit) = std::env::var_os(DECLARATION_ENV) {
         let path = PathBuf::from(explicit);
         let held = repository_of(&path);
@@ -274,8 +249,6 @@ pub fn repository_of(declaration: &Path) -> PathBuf {
         .unwrap_or_else(repository_root)
 }
 
-/// The declaration a directory states for itself, named by the position this repository fixes and
-/// by nothing the directory happens to hold.
 fn declaration_of(repository: &Path) -> Option<PathBuf> {
     let path = repository.join(DECLARATION_RELATIVE);
     path.is_file().then_some(path)
@@ -425,7 +398,6 @@ fn matching_chars(bytes: &[char], open: usize, start: char, end: char) -> Option
     None
 }
 
-/// The member directories one tree's own root card lists, read as that card writes them.
 pub fn members_of(text: &str) -> Vec<String> {
     let mut members = Vec::new();
     let mut inside = false;
@@ -449,8 +421,6 @@ pub fn members_of(text: &str) -> Vec<String> {
     members
 }
 
-/// The line that opens the members array, read at whatever indentation the card writes it: the
-/// anchor is the key and the bracket, not the spacing a card happens to use.
 fn members_opened(trimmed: &str) -> bool {
     let Some(rest) = trimmed.strip_prefix("members") else {
         return false;
@@ -461,16 +431,10 @@ fn members_opened(trimmed: &str) -> bool {
     rest.trim_start().starts_with('[')
 }
 
-/// The one place a mirrored tree stands: the merge writes each tree here and writes its cards here,
-/// so this is the only reading a pass that reads a card or a crate takes.
 pub fn mirror_root(repository: &Path) -> PathBuf {
     repository.join(WORK_ROOT).join(MIRROR_DIR)
 }
 
-/// The directory a tree's static source is built from: the mirror carries each tree at a root of its own, named by
-/// the tree rather than by the path that tree is laid at in this repository. A tree whose root is the host itself is
-/// named as its id names it, so the reading is the id and never the declared path: the chain writes every tree under
-/// its own name, and a pass that looked the declared path up would stand outside every tree this chain wrote.
 pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     let root = Path::new(&tree.id);
     if root.is_absolute() {
@@ -479,9 +443,6 @@ pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     mirror_root(repository).join(root)
 }
 
-/// The place a tree is copied to below this repository, read off its declaration rather than by any directory of a
-/// like name: a tree is taken in whole and the copy stands at its declared place. A declaration of `.` names the
-/// repository root itself and so names no copy.
 pub fn copied_place(tree: &SourceTree, repository: &Path) -> Option<PathBuf> {
     let declared = tree.root.trim_matches('/');
     if declared == "." || declared.is_empty() || Path::new(declared).is_absolute() {
@@ -495,9 +456,6 @@ pub fn copied_place(tree: &SourceTree, repository: &Path) -> Option<PathBuf> {
     )
 }
 
-/// The root one reading of a tree answers at: a crate laid out of a copy is compiled as the tree it was taken from,
-/// not as the place the copy stands at, so the root is the tree's declared place while that copy stands and the
-/// mirror while it does not. No process writes down that it once stood elsewhere.
 pub fn reading_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     if let Some(place) = copied_place(tree, repository) {
         if place.is_dir() {
@@ -507,10 +465,6 @@ pub fn reading_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     resolve_root(tree, repository)
 }
 
-/// The copy the absorbed trees are read from, when this process is compiling a crate of one: the run's own crate
-/// stands under the crate's place in the repository inside that copy, so the copy is the executable's place with the
-/// claim walked back off it. A pass that finds itself there reads every tree at that copy, and a pass started beside
-/// the sources reads none. Nothing is written down: the place the executable was started from is the reading.
 pub fn standing_place(repository: &Path) -> Option<PathBuf> {
     let executable = std::env::current_exe().ok()?;
     let text = executable.to_string_lossy().replace('\\', "/");
@@ -530,8 +484,6 @@ pub fn standing_place(repository: &Path) -> Option<PathBuf> {
     Some(base)
 }
 
-/// The reading of one tree's source: the copy this process was laid at when that copy holds the tree, and the mirror
-/// or the tree's own place otherwise.
 pub fn reading_of(tree: &SourceTree, repository: &Path) -> PathBuf {
     if let Some(base) = standing_place(repository) {
         let at = base.join(tree.id.trim_matches('/'));
@@ -542,10 +494,6 @@ pub fn reading_of(tree: &SourceTree, repository: &Path) -> PathBuf {
     reading_root(tree, repository)
 }
 
-/// The members the host manifest states, read off the one card cargo resolves a graph by: a member
-/// is written once there, so a member list read here is the list the build reads. The list is the
-/// first `members = [` the card opens; a line closing it names no member, and a member is the one
-/// quoted path such a line carries.
 fn host_members(text: &str) -> Vec<String> {
     let mut members = Vec::new();
     let mut inside = false;
@@ -567,8 +515,6 @@ fn host_members(text: &str) -> Vec<String> {
     members
 }
 
-/// The members a tree states, read off the root card it stands at in the mirror: the mirror carries
-/// the tree's own root card, so what it lists is the whole of what that tree hands in.
 pub fn taken_members(repository: &Path, tree: &SourceTree) -> Vec<String> {
     let card = resolve_root(tree, repository).join(HOST_MANIFEST);
     let text = match std::fs::read_to_string(&card) {
@@ -585,10 +531,6 @@ pub fn taken_members(repository: &Path, tree: &SourceTree) -> Vec<String> {
     members_of(&text)
 }
 
-/// The members of the mirrored trees as the host manifest carries them, each at its path from the
-/// repository root: the manifest writes a tree's member under the tree's root, which is where the
-/// mirror holds it once the merge has written it there. A member belongs to no tree when its path
-/// stands under no tree's root; the trees are one workspace, so no member is read twice.
 pub fn mirrored_members(repository: &Path, trees: &[SourceTree]) -> Vec<String> {
     let manifest = repository.join(HOST_MANIFEST);
     let text = match std::fs::read_to_string(&manifest) {

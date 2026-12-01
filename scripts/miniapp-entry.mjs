@@ -17,20 +17,11 @@ const BUILT_APP_DIR = 'app';
 
 const FRONTEND_WORKSPACE = 'lvpa-frontend';
 
-/// The workspace card a frontend of its own states at its own root: with it the directory a frontend is
-/// built in is a workspace root of its own, and pnpm's own upward walk finds there the root that install
-/// reads, writes its lock and lays its `node_modules` at. Without it that walk reaches the repository root,
-/// and a frontend that is no member of the one closure would be resolved as one. The frontend's own card
-/// stands at that root, so the one member the card lists is the root itself.
 const OWN_WORKSPACE = 'pnpm-workspace.yaml';
 
 const OWN_WORKSPACE_BODY = 'packages:\n  - "."';
 
 const WORKSPACE_ESCAPES = ['--ignore-workspace', '--lockfile=false', '--no-lockfile'];
-/// The one resolution a frontend of its own is resolved through, in the arguments every bench of this
-/// repository is resolved with and the four directories the dependency store, the virtual store and the
-/// home stand in: a frontend resolved through a second set of those is a second closure beside the one
-/// the repository states.
 const RESOLUTION = ['--config.node-linker=hoisted'];
 
 export function resolutionEnvironment() {
@@ -368,8 +359,6 @@ export function buildFrontend(project, payload) {
     );
   }
   const own = join(root, 'package.json');
-  /// The card is read where the merge wrote it in the mirror: a tree holds no card of its own after the strip, and the
-  /// mirror carries the one the merge wrote, which is what this frontend is resolved and built by.
   if (!existsSync(own)) {
     fail(`${project.id}: ${own} stands nowhere, so nothing declares how its frontend is built`);
   }
@@ -412,9 +401,6 @@ export function buildFrontend(project, payload) {
     .update(script)
     .update(sourceDigest(join(root, 'src')))
     .digest('hex');
-  /// The key a bench is read by is the mirror's own: a bench's copy says which mirror sources it was copied from and
-  /// nothing about whether the mirror still holds those, so a bench that answers for itself would keep a build of a
-  /// tree an earlier take landed.
   if (settled === sourceKey() && existsSync(join(workspace, 'src')) && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(workspace, 'dist', 'index.html'))) {
     process.stdout.write(
       `[sync-openalgo-frontend] ${project.id}: ${workspace} holds ${FRONTEND_INPUTS.join(', ')} built from the sources now on disk, ` +
@@ -422,8 +408,6 @@ export function buildFrontend(project, payload) {
     );
     return join(workspace, 'dist');
   }
-  /// The key a bench is recorded by is read off the mirror, and it is written here rather than recomputed: the install
-  /// and the build run in the bench, so a key recomputed over it afterwards would state the bench's own sources.
   const builtFrom = sourceKey();
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
@@ -441,10 +425,6 @@ export function buildFrontend(project, payload) {
   return out;
 }
 
-/// The build decisions this repository's own workspace card states, carried onto the frontend's card: one
-/// repository answers a build once, and a frontend resolved under a card that answers nothing would stop on a
-/// script the repository it was merged into already decided. The frontend is laid on a bench of its own, so
-/// the card it reads is the one written beside it rather than the repository's, which pnpm's walk never reaches.
 function ownBuilds() {
   const lines = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/);
   const start = lines.findIndex((line) => line.trim() === 'allowBuilds:');

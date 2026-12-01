@@ -11,9 +11,6 @@ import { targetDir } from "./target-dir.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");
 
-/// The wrapper this chain installs, named in the environment every step of it runs in: a
-/// reading of the graph is a reading of what the build compiles, and the build compiles
-/// through this binary.
 export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
 export const CARGO_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WRAPPER';
@@ -45,11 +42,6 @@ export function panoramaBinary() {
   return join(targetDir(), "debug", `${PANORAMA}.exe`);
 }
 
-/// The one target this build resolves for. A card states a dependency under a target of its own, and
-/// a reading that asks cargo for every target would reach crates no build here ever compiles — an
-/// Android-only crate no registry copy on this machine carries, an apple-only crate whose native
-/// library stands once. What is read is the graph this run builds, so the target is the one rustc
-/// says it hosts, and a rustc that cannot be asked leaves the reading as cargo defaults it.
 function platformArgs() {
   const settled = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
   if (settled.error || settled.status !== 0) return [];
@@ -57,12 +49,6 @@ function platformArgs() {
   return host === undefined ? [] : ["--filter-platform", host.slice("host: ".length).trim()];
 }
 
-/// The graph is read before cargo starts a compiler, so the pass that reads it hands the wrapper
-/// no source to rewrite: the cards are landed by a pass of their own over the same root, and the
-/// reading then starts from cards standing at the windows this repository lands them at. The pass
-/// runs here once for every reading of the graph there is -- the chain's launcher and the mirror's
-/// own member sync both read one -- so the landing and the putting back are stated in one place and
-/// no caller spells them a second time.
 export function resolveGraph({ command, cwd = repository, environment = process.env, offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
   if (!existsSync(binary)) {
@@ -97,8 +83,6 @@ export function resolveGraph({ command, cwd = repository, environment = process.
   return settled.stdout;
 }
 
-/// The cards go back the way their trees wrote them whether the reading answered or stopped: a
-/// landing that stood in a tree after the reading is a tree this repository wrote in.
 function putBackTheCards({ command, cwd, environment }) {
   const returned = spawnSync(wrapperBinary(), [PUT_BACK], { cwd, env: environment, encoding: "utf8" });
   if (returned.status !== 0) {
@@ -113,11 +97,6 @@ export const LAND = "--land-card-edges";
 
 export const PUT_BACK = "--put-back-the-cards";
 
-/// The environment cargo reads the wrapper out of: `CARGO_BUILD_RUSTC_WRAPPER` is cargo's own spelling of the
-/// `build.rustc-wrapper` key, so the compiler pass and the workspace pass both run through one binary without a
-/// `--config` argument, which tauri reads as its own configuration rather than passing it to cargo. A wrapper the
-/// calling environment names is the one this pass keeps, and the one this pass hands out is what a pass with no
-/// wrapper named runs through, so a card and a wrapper are two readings and never one.
 export function wrapperEnvironment(environment = process.env) {
   const held = { ...environment };
   delete held.RUSTC_WRAPPER;
@@ -130,10 +109,6 @@ export function wrapperEnvironment(environment = process.env) {
   return held;
 }
 
-/// The environment a pass over a covered crate reads its compiler out of: the wrapper this chain installed, named
-/// in cargo's own key as well as in this chain's. A run that names the binary without stating that key compiles
-/// every covered crate as upstream with its seam absent, so the key and the binary are one reading. The pass that
-/// builds the wrapper itself names no such key: a wrapper is no compiler of its own source.
 export function compilerEnvironment(environment = process.env) {
   const held = wrapperEnvironment(environment);
   held[CARGO_WRAPPER_ENV] = held[WRAPPER_ENV];

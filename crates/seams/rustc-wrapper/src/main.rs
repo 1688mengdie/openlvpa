@@ -8,10 +8,6 @@ use std::process::{exit, Command, Stdio};
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
 
-    // the root is settled before any compiler starts, and every compiler this run starts -- this
-    // one and the rustc underneath it -- is handed the same answer: the declaration a repository
-    // states for itself, read where it stands, and the root stated beside this binary for a
-    // compiler whose working directory belongs to a crate of the registry
     if let Some(root) = lvpa_rustc_wrapper::sources::workspace_root() {
         let declaration = root.join(lvpa_rustc_wrapper::sources::DECLARATION_RELATIVE);
         if declaration.is_file() {
@@ -26,10 +22,6 @@ fn main() {
         return;
     }
 
-    // the graph is read before a crate is handed to the compiler, and cargo reads the manifest
-    // entries and the crate roots before it asks for a source: the one line of a card that
-    // stands in a window no other tree admits, and the module a seam lands, are settled at the
-    // pass that sees the card and the crate before the sources are read
     let answered = args.first().is_some_and(|first| first == METADATA || first == MIRROR);
     if answered {
         rewrite::stand_down_before_the_graph();
@@ -37,9 +29,6 @@ fn main() {
         return;
     }
 
-    // the cards stand at the series the table lands them at while a graph is read off them: one
-    // pass writes them, the pass that closes the reading puts each one back the way its tree wrote
-    // it, so no byte of the landing stands in a tree between the two
     if args.len() == 1 && args[0] == LAND {
         edges::keep();
         return;
@@ -49,7 +38,6 @@ fn main() {
         edges::put_back();
         return;
     }
-
 
     if !guard::compiler_invocation(&args) {
         let root = root_now();
@@ -61,8 +49,6 @@ fn main() {
                     "no command to forward",
                 ));
             }
-            // the command this run forwards starts where this run stood: a crate of the registry
-            // reads the declaration exactly as the pass above did
             let mut launched = Command::new(&args[0]);
             launched
                 .args(args.iter().skip(1))
@@ -155,9 +141,6 @@ fn root_now() -> Option<std::path::PathBuf> {
 }
 
 fn spawn(real_compiler: &str, args: &[String]) -> i32 {
-    // the compiler this run was resolved for starts with the root settled: a crate of the registry
-    // reads the declaration exactly as this one did, and a nested run that inherits the answer
-    // still finds it where it was found here
     let mut command = Command::new(real_compiler);
     command.args(args.iter()).env(guard::SENTINEL, "1");
     if let Some(root) = root_now() {
@@ -179,16 +162,9 @@ fn spawn(real_compiler: &str, args: &[String]) -> i32 {
 
 const SEAM_BROKEN: i32 = 92;
 
-/// The one argument this binary answers itself: the chain resolves its graph before any
-/// crate of it is compiled, and the edges a tree's members state in their own cards are
-/// landed before that reading rather than during it.
 const SETTLE: &str = "--settle-member-edges";
 const METADATA: &str = "--entry-table";
 const MIRROR: &str = "--held-seams";
 
-/// The chain's own step: every card that states an edge the table lands is rewritten before
-/// the graph is read, and the reading is what the chain asks cargo for next. A wrapper a
-/// compiler invocation carries is a compiler wrapper and sees no crate that needs no
-/// compiling, so the step that resolves the graph is this binary's own reading of argv.
 const LAND: &str = "--land-card-edges";
 const PUT_BACK: &str = "--put-back-the-cards";

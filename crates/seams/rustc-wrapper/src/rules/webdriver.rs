@@ -1,9 +1,5 @@
 use super::{Carry, CrateSpec};
 
-/// The window this crate captures and prints through is compiled at the series the host resolves,
-/// and the callback the tree declares states the boolean its completion reports through: the crate
-/// the tree names keeps that type below a module a callback cannot reach, and it is named as the
-/// crate the series ships it at.
 pub static SPEC: CrateSpec = CrateSpec {
     crate_path: "src/crates/adapters/webdriver/src",
     source_tree: "openbitfun",

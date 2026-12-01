@@ -23,8 +23,6 @@ pub struct Footprint {
 }
 
 impl Footprint {
-    /// Puts back every file and removes every directory this pass created, newest first, so a
-    /// pass that stops half way leaves the tree as it found it.
     pub fn restore(&mut self) {
         for entry in self.files.drain(..).rev() {
             match entry.original {
@@ -41,8 +39,6 @@ impl Footprint {
         }
     }
 
-    /// Lets go of what was recorded and leaves the files as the pass wrote them: a card landed
-    /// before the graph is read is landed for the graph, which is read after the pass returns.
     pub fn forget(&mut self) {
         self.files.clear();
         self.dirs.clear();
@@ -128,12 +124,6 @@ impl Report {
     }
 }
 
-/// One line of a card stands in a window no other tree admits, and the graph on the other side of
-/// it is a conflict cargo reports before this pass sees a crate: the line is taken down before the
-/// graph is read, at the pass that sees the cards first.
-/// The line is found by what it states, not by where it sits: the key the card writes, the package
-/// the entry table lands, and the series the card states for it. The card is the member a tree's own
-/// manifest names for the package, so the line is read in the card of the crate that writes it.
 pub fn stand_down_before_the_graph() {
     let mut stood: Vec<(&'static str, PathBuf, String)> = Vec::new();
     for spec in rules::registered() {
@@ -185,9 +175,6 @@ pub fn stand_down_before_the_graph() {
         let Ok(manifest) = fs::read_to_string(&at) else {
             continue;
         };
-        // the taken line is the one the table filtered out here, not the line a landing writes: the
-        // landing above states that same key with the series this table lands, and it stands as the
-        // one statement of the key
         let statement = taken_line(&manifest, &package, &key);
         let kept: Vec<&str> = manifest
             .lines()
@@ -201,7 +188,6 @@ pub fn stand_down_before_the_graph() {
         let mut body = kept.join("\n");
         body.push('\n');
         if let Some(line) = statement {
-            // the key stands once, on the series this table lands it at
             body.push_str(&format!("{line}\n"));
         }
         fs::write(&at, body).unwrap_or_else(|error| {
@@ -213,9 +199,6 @@ pub fn stand_down_before_the_graph() {
         });
     }
 }
-/// The one statement a taken key stands as: the key on the series this table lands it at, carrying
-/// the features and the keys the tree wrote beside it. A card that already states the key on that
-/// series already carries the landing, and the landing stands.
 fn taken_line(manifest: &str, package: &str, key: &str) -> Option<String> {
     let landed: Vec<&'static str> = crate::rules::registered()
         .iter()
@@ -352,9 +335,6 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     };
 
     let subject = subject_of(&crate_src);
-    // a statement this crate writes and the series this repository compiles it at reads otherwise
-    // is carried before a rule reads the file: the source a rule sees is the source the compiler
-    // gets, and a line that moved stops the pass rather than landing half a carry
     carry_every_statement(&mut report, crate_src.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone()).as_path(), &crate_src);
     let spec = match rules::cover(&subject) {
         rules::Coverage::Claimed(spec) => spec,
@@ -426,15 +406,8 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     };
     let _ = strip_unc(root);
 
-    // the card a covered crate is built from states the series the graph is resolved at before the
-    // compiler reads one byte of the crate: a seam states the same edges its crate states, and a
-    // card left at the tree's own series would resolve a graph the seam does not stand in. The card
-    // is the crate's own, found by the package it names and never by a path written here
     crate::edges::settle_cards();
 
-    // a crate the tree states and a declaration carries a statement of is compiled as the series this repository
-    // states, so the statement the tree wrote for the series it publishes is carried to the call that series answers
-    // at, in every copy of the tree and for every crate one of its statements lands in
     carry_the_declared_statements(&mut report, spec, &crate_src);
 
     let injected = match inject(&crate_src, spec) {
@@ -574,18 +547,11 @@ fn inject(
 
     let mut declared_modules: Vec<(&'static str, &'static [&'static str])> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
-    // the seams are the ones this crate's rules name: a seam is declared once for the tree it
-    // belongs to, and the tree is read for every crate it holds
     let mut wanted: Vec<&'static str> = spec.rules.iter().filter_map(rule_seam_module).collect();
-    // every card this pass states an edge in is read once, here, and written once at the end: a
-    // line landed while another edge's line is still being decided is a line the tree wrote that the
-    // next decision reads as a landing
     let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
     for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
         cards.entry(host_manifest.clone()).or_default().push(dependency);
     }
-    // a seam whose body the crate reads is stated beside its sources; every seam edge is a line of
-    // the card, and a seam the crate carries no file for states no line at all
     for dependency in spec
         .dependencies
         .iter()
@@ -603,17 +569,8 @@ fn inject(
             missed.push(format!("module_decl.{}", seam.module));
             continue;
         };
-        // a copy that already stands is written already: writing it again over its own seed
-        // records a file the pass made as a file the tree held, and the restore then puts the
-        // copy back for good
-        // a seam of the crate this pass covers is landed in its own sources, but the edges its body
-        // is read through are stated here whether or not the copy stands: a second command reads the
-        // copy the first one wrote, and the body it holds reads the crate by the name it is bound at
         let seam_seed = seam.seeds.first().copied().unwrap_or("lib.rs");
         let flat = seam_seed.ends_with(".rs");
-        // a copy that stands is a copy the crate root states: the file the tree holds under the
-        // seed's name is the crate's own source and says nothing about the seam, so what tells a
-        // landed seam from an absent one is the declaration in the root, not a file of that name
         let root_states_it = fs::read_to_string(&crate_src.of_the_crate())
             .map(|text| module_line_in(&normalize(&text), seam.module))
             .unwrap_or(false);
@@ -628,8 +585,6 @@ fn inject(
             seam_dependencies.push(seam.dependencies);
             continue;
         }
-        // a seam that did not land states no edge: its card entry would carry a caller whose
-        // module the crate does not hold
         match write_seam_module(&host, crate_src, seam, &mut footprint, spec.rules) {
             Ok(Some(declaration)) => {
                 declared_modules.push(declaration);
@@ -642,8 +597,6 @@ fn inject(
             }
         }
     }
-    // the covered crate states the module in its own root file: the copy is read by name from that
-    // crate, so the line and the copy stand in one crate and not two
     for (module, _seeds) in &declared_modules {
         let statement_root = crate_src.of_the_crate();
         if !statement_root.is_file() {
@@ -660,27 +613,17 @@ fn inject(
         .iter()
         .filter(|dependency| matches!(dependency.landing, rules::Landing::SeamModule))
     {
-        // a card is read once per run, before the sources are read: an edge written after the
-        // resolver has run is an edge the crate this pass rewrites is compiled without
         if dependency.managed.adds_an_edge() {
-            // the edge stands on the card of the crate this pass covers: the crate the seam body
-            // reads is named there, and the card of that crate is the one the resolver read
             let body = host_manifest.clone();
             let seam_card = workspace_root_path()
                 .map(|root| root.join(dependency.path).join("Cargo.toml"))
                 .filter(|card| card.is_file());
-            // a crate states no edge to itself, so a seam crate that names its own package in the
-            // seam's dependency table carries that edge already and needs no second statement; the
-            // card the host names as the landing's directory is the same card when the landing
-            // lands the edge in the card the host names, and it states the package once for both
             if Some(body.as_path()) == seam_card.as_deref() {
                 continue;
             }
             cards.entry(body).or_default().push(dependency);
         }
     }
-    // the edges of a covered crate stand before the sources are read, and the card states every one
-    // of them on one pass: the line is written once, and the next decision reads it as a card
     let mut cards: Vec<(PathBuf, Vec<&'static rules::SeamDependency>)> = cards.into_iter().collect();
     for (_, dependencies) in &mut cards {
         dependencies.sort_by(|one, other| one.package.cmp(other.package));
@@ -716,8 +659,6 @@ fn inject(
     let names = if named.is_empty() { String::new() } else { format!("use {};\n", named.join(", ")) };
     for path in seam_module_paths(crate_src, &declared_modules) {
         let mut module_text = normalize(&fs::read_to_string(&path)?);
-        // a binding an earlier pass wrote is re-stated by this pass from the head of the body:
-        // dropped from both places, it stands once, at the one place the body is read from
         if !extern_crates.is_empty() {
             module_text = module_text
                 .lines()
@@ -736,9 +677,6 @@ fn inject(
                 );
             }
         }
-        // the name the seam lands under is read by the body as the seam writes it, and the binding
-        // stands with the crate the body calls through: the body states the call, the head states
-        // the name the call is read by
         let mut landed = declare_extern_crates(&module_text, &extern_crates);
         landed = drop_legacy_bindings(&landed, &extern_crates);
         if !names.is_empty() {
@@ -746,10 +684,6 @@ fn inject(
         }
         write_in_place(&path, landed.into_bytes(), &mut footprint)?;
     }
-    // every rule of the spec rewrites the file it names, and every rule reads the file as the tree
-    // wrote it: a rule that read a file an earlier rule had already written would search a text no
-    // rule was written for, and a call the first rule landed is no longer the call the second rule
-    // states. The places are read from one text and written once
     let mut rules_by_file: BTreeMap<PathBuf, Vec<&'static Rule>> = BTreeMap::new();
     for rule in spec.rules {
         let file = crate_src.join(rule.file);
@@ -761,9 +695,6 @@ fn inject(
     }
     for (file, rules) in rules_by_file {
         let mut current = normalize(&fs::read_to_string(&file)?);
-        // rules that name one and the same place are the places one read of the file answers: a
-        // place a rule took stands taken for every rule written for it, so the file is read once
-        // and each rule of that place is answered from that one read
         let mut answered: Vec<(&str, bool)> = Vec::new();
         for rule in rules {
             let place = rule.locate.anchor();
@@ -821,29 +752,19 @@ pub fn replace_an_edge(
     );
     let target = normalized_package(dependency.package);
     let ours = dependency.path.trim_start_matches("crates/");
-    // a card that states the edge by a path states a directory, and the directory named after the
-    // last segment of the landing's path is the crate this repository holds; a path that merely
-    // carries that segment somewhere inside its own name is another crate's directory
     let named = ours.rsplit('/').next().unwrap_or(ours);
     let reached = |line: &str| {
         let Some((_, value)) = line.split_once('=') else {
             return false;
         };
-        // a card that states the edge by a path states another crate's directory, and that line is
-        // the card's own word about where its dependency stands: the landing states a series and
-        // never a path, so the line is left as it is
         if !value.contains("path") {
             return edge_package(line).is_some_and(|held| normalized_package(&held) == target);
         }
-        // the card states this repository's crate by the one directory that holds it, and the line
-        // is the landing's own line written against the root: it is rewritten against the card
         value
             .split('"')
             .nth(1)
             .is_some_and(|held| held.trim_end_matches('/').rsplit('/').next() == Some(named))
     };
-    // the landing states the edge already, so the edge is stated once: a card that states it
-    // twice is read by neither the resolver nor the reader
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut standing: Option<usize> = None;
     let mut replaced: Vec<String> = Vec::new();
@@ -882,8 +803,6 @@ pub fn replace_an_edge(
     Ok(())
 }
 
-/// The card read with one line rewritten, read as text and written nowhere: the line the tree
-/// states for the package is put on the series the landing names, and every other line stands.
 fn replace_an_edge_in(
     text: &str,
     dependency: &rules::SeamDependency,
@@ -939,8 +858,6 @@ fn replace_an_edge_in(
     Ok(replaced.concat())
 }
 fn manifest_spec_path(root: &Path, crate_dir: &Path) -> String {
-    // a workspace-rooted card reads every path from the root that holds the workspace file, and
-    // that root is above the tree directory the mirror holds (`obf`) as well as above `crates`
     let spelled = if crate_dir.starts_with(root) {
         root.to_path_buf()
     } else {
@@ -989,10 +906,6 @@ fn relative_manifest_path(crate_dir: &Path, manifest: &Path) -> String {
     out
 }
 
-/// A source statement this repository states, applied to the text the compiler reads: the
-/// tree's file stands as the tree wrote it, and the compiler is handed the file with this one
-/// statement carried out. The find text is read off the tree itself - a signature as it stands
-/// - and a find that no longer matches is the pass stopping, not a rewrite quietly skipped.
 pub fn carry_a_statement(path: &Path, find: &str, replace: &str) -> Result<bool, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{} cannot be read: {error}", path.display()))?;
     let count = text.matches(find).count();
@@ -1019,12 +932,7 @@ fn write_seam_module(
     footprint: &mut Footprint,
     _read_by: &'static [Rule],
 ) -> std::io::Result<Option<(&'static str, &'static [&'static str])>> {
-    // the body is held in the host's crate, and the copy is written into the crate this pass
-    // covers, because that is the crate whose sources the rule reads: a copy written anywhere
-    // else is a copy the run leaves behind
     let module_dir = crate_src.join(seam.module);
-    // a body handed in as a file lands as the module that file is: the crate root names the
-    // module, and the file the root names carries it
     let flat_seeds: &'static [&'static str] = &["lib.rs"];
     let seeds = if seam.seeds.iter().any(|seed| seed.ends_with(".rs")) {
         seam.seeds
@@ -1037,13 +945,7 @@ fn write_seam_module(
     let held = fs::read_to_string(&source)?;
     let first_source = source.clone();
     let root_source = crate_src.of_the_crate();
-    // the module stands in the crate root itself, not in a file beside it: the line that states
-    // it and the body that is it are the same source, so both are written into that one file
-    // a module stated inside the crate root is named from there by a path, so the sources that
-    // call it name the root's item and not a crate of its own
     if matches!(seam.seed, rules::SeamSeed::Module) {
-        // a seam whose seed is a file of the crate is a module of that one file: the crate root
-        // names it, and the file the root names is the body the pass reads
         if let Some(seed) = seeds.first().copied().filter(|seed| seed.ends_with(".rs")) {
             let root_before = fs::read_to_string(&root_source).unwrap_or_default();
             if declare_module(&root_source, seam.module, footprint).is_ok() {
@@ -1091,8 +993,6 @@ fn write_seam_module(
         let one = module_dir.join("mod.rs");
         write_in_place(&one, body.clone().into_bytes(), footprint)?;
     } else {
-        // the body is held in a file of the seam crate, and the sources read beside it are the
-        // directory that file stands in: the file is read for the body, not walked as a directory
         let crate_dir = source.parent().map(Path::to_path_buf).unwrap_or_else(|| source.clone());
         for entry in fs::read_dir(&crate_dir)?.flatten() {
             let path = entry.path();
@@ -1102,9 +1002,6 @@ fn write_seam_module(
             let Some(name) = path.file_name().and_then(|name| name.to_str()).map(str::to_string) else {
                 continue;
             };
-            // the crate root states the module the seam adds, and rustc reads a stated module
-            // only as `mod.rs` or as the file named after it: a body held in the crate root's own
-            // `lib.rs` is that stated module, so it lands as the module's `mod.rs`
             let landed = module_dir.join(match name.as_str() {
                 "lib.rs" => "mod.rs",
                 other => other,
@@ -1124,8 +1021,6 @@ fn write_seam_module(
     } else if declare_module(&root_source, seam.module, footprint).is_ok()
         && crate_src.join(seam.module).join("mod.rs").is_file()
     {
-        // the module is written where the crate root names it: the root states the module the
-        // files under it carry, and a root that states it is a source that reaches it
         Ok(Some((seam.module, seam.seeds)))
     } else {
         Err(landing_miss(
@@ -1155,10 +1050,6 @@ fn seam_module_paths(
     roots
 }
 
-/// A seam module landing states the edge the host calls it by: the host either already carries
-/// that package, and the line it carries is rewritten to point at the crate this repository
-/// holds, or it carries no line for it and one is stated. The card ends with one line for the
-/// package either way, and the landing is read from and written to the card of one crate.
 fn state_the_edge(
     text: &str,
     dependency: &rules::SeamDependency,
@@ -1188,9 +1079,6 @@ fn state_the_edge(
     replace_an_edge_in(text, dependency, manifest)
 }
 
-/// The card read with one line put on a series, read as text: a line the card states by the key the
-/// landing names - a bare series or a table of its own - stands on the series the landing states,
-/// and a line the card states for another package stands as the tree wrote it.
 fn replace_an_edge_at_series(
     text: &str,
     dependency: &rules::SeamDependency,
@@ -1224,9 +1112,6 @@ fn replace_an_edge_at_series(
     Ok(out)
 }
 
-
-/// The card read down at one line, read as text: the line the tree states for the package is taken
-/// out and every other line stands as the tree wrote it.
 fn stand_the_edge_down_in(text: &str, dependency: &rules::SeamDependency) -> String {
     let target = normalized_package(dependency.package);
     let mut taken = false;
@@ -1268,9 +1153,6 @@ fn section_end(text: &str, section: &str) -> usize {
         index += 1;
         let body = line.trim();
         if depth == 0 {
-            // the section is read as a header of its own line: the first line of a card is the
-            // opening of its first section, and a header found inside a longer key names no
-            // section at all
             if body.starts_with('[') {
                 if found.is_some() {
                     return start;
@@ -1323,8 +1205,6 @@ fn declare_module(
     Ok(())
 }
 
-/// Whether a line of this text declares the module: read off the text rather than off a parse, the
-/// module the next write lands need not parse yet.
 fn module_line_in(text: &str, module: &str) -> bool {
     for line in text.lines() {
         let body = line.trim_start();
@@ -1352,8 +1232,6 @@ fn declaration_after_inner_attributes(text: &str) -> usize {
             None => text.len(),
         };
         let body = text[at..end].trim_start_matches('\u{feff}').trim();
-        // the first line of a file is where its inner doc comments are; a byte order mark or a
-        // blank line ahead of them does not move that line out from under them
         if body.starts_with("//!") || body.starts_with("#![") {
             at = end;
             continue;
@@ -1368,12 +1246,6 @@ fn declaration_after_inner_attributes(text: &str) -> usize {
 }
 
 fn declare_extern_crates(text: &str, crates: &[String]) -> String {
-    // the crate the module is compiled in holds the seam crate as a dependency, and the module
-    // is where that crate is named: the binding goes in the module, not in the crate root
-    // a byte order mark belongs at the head of a file and nowhere else: a statement put above it
-    // ends the file's first token before it starts, so it comes after the mark
-    // the doc comments the body opens with stay its first statement: the binding stands under
-    // them, where the body's own statements begin
     let held: Vec<&str> = text.split_inclusive('\n').collect();
     let opened = held
         .iter()
@@ -1382,10 +1254,6 @@ fn declare_extern_crates(text: &str, crates: &[String]) -> String {
             body.starts_with("//!") || body.trim().is_empty()
         })
         .count();
-    // a binding an earlier pass wrote stands where this pass puts it, above the doc comments the
-    // body opens with: the mark and the comments before it are the head, and the binding follows
-    // the mark stands at the head of the file and nowhere else, so the bindings come after it and
-    // before the doc comments the body opens with: those two are one statement, not two
     let mut head = 0usize;
     while head < opened {
         let body = held[head].trim_start_matches('\u{feff}').trim();
@@ -1421,8 +1289,6 @@ fn declare_extern_crates(text: &str, crates: &[String]) -> String {
 }
 
 fn drop_legacy_bindings(text: &str, crates: &[String]) -> String {
-    // a statement of the body's submodules is what names them: the body is the module, so its
-    // own submodules are reached by the paths it already writes
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let body = line.trim();
@@ -1468,9 +1334,6 @@ fn land_seam_source(text: &str, source: &Path, module: &str) -> std::io::Result<
         landed
     })
 }
-/// The tests a seam crate keeps beside its body are read by that crate and by no other: the module
-/// the crate carries states the body, and a block of tests stated twice is a block of tests that
-/// runs twice.
 fn strip_seam_tests(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0usize;
@@ -1511,14 +1374,8 @@ fn strip_seam_tests(text: &str) -> String {
 }
 
 fn state_the_body(text: &mut String, body: &str, module: &str) -> bool {
-    // the module stands as an inline module of the crate root, placed after the items the root
-    // already states: the body it carries is the body the seam crate holds, and each pass states
-    // it once, so the body a pass before this one wrote is taken out before this one goes in
     let stated = format!("pub mod {module};");
     let inline = format!("pub mod {module} {{\n");
-    // this pass states the module once: the lines a pass before it left for it are the lines it
-    // wrote, and the root is read without them -- and so is every line that closes after them,
-    // because those are the closings of items that pass left open
     let mut without_line = text.clone();
     while let Some(closed) = closing_line(&without_line, module) {
         without_line = format!("{}{}", &without_line[..closed.open_start], &without_line[closed.after_end..]);
@@ -1545,8 +1402,6 @@ fn state_the_body(text: &mut String, body: &str, module: &str) -> bool {
 }
 
 fn land_whole_paths(text: &str, module: &str) -> String {
-    // the module stands inside the crate root, so a path to it stands inside an item's body and
-    // not at a file's head: every such path is read as a path of this crate, wherever it stands
     let mut out = String::with_capacity(text.len() + 64);
     let mut at = 0usize;
     let needle = format!("{module}::");
@@ -1563,8 +1418,6 @@ fn land_whole_paths(text: &str, module: &str) -> String {
         }
         scanned = start;
         out.push_str(&text[at..start]);
-        // a path stands in a body wherever the braces before it are still open: at a file's head
-        // a name is a crate of its own, and inside an item it is an item of this crate
         if depth > 0 {
             out.push_str("crate::");
         }
@@ -1581,8 +1434,6 @@ struct Closed {
 }
 
 fn closing_line(text: &str, module: &str) -> Option<Closed> {
-    // the statement a pass wrote stands as one line opening the module and the line closing it at
-    // the head of a line: what lies between them is the body that pass wrote, and nothing else
     let opener = format!("pub mod {module} {{");
     let mut at = 0usize;
     let mut open_start: Option<usize> = None;
@@ -1623,11 +1474,6 @@ fn drop_own_module_declaration(text: &str, module: &str) -> String {
 }
 
 fn reanchor_seam_crate_paths(text: &str, module: &str) -> String {
-    // the body stands as a module of the crate this pass covers, so it states the crate's items
-    // the way a module of that crate does: the paths the body writes as `crate::` name the crate
-    // the body is read out of, and those items are reached through the crate root this module
-    // stands under. A path to a crate by its own name is a path of the crate root, so it is
-    // stated from there rather than from inside this module.
     let mut out = String::with_capacity(text.len() + 64);
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
@@ -1635,9 +1481,6 @@ fn reanchor_seam_crate_paths(text: &str, module: &str) -> String {
             out.push_str(line);
             continue;
         }
-        // a crate the body reaches is reached from the root of the crate this module stands in, and
-        // that name is stated once on the way in: a path that already names the root is left as it
-        // stands, so the crate is not counted for twice
         let mut swapped = line.replace("crate::", "super::");
         for (from, to) in reach_of_the_root() {
             swapped = swapped.replace(&format!("crate::{from}"), &to);
@@ -1651,8 +1494,6 @@ fn reanchor_seam_crate_paths(text: &str, module: &str) -> String {
     out
 }
 
-/// The crates the seam body names by their own name: a module of a crate does not name the crate
-/// itself, so each of these is reached from the root of the crate this module stands in.
 fn reach_of_the_root() -> Vec<(String, String)> {
     vec![
         ("sqlx_sqlite::".to_string(), "crate::sqlx_sqlite::".to_string()),
@@ -1663,8 +1504,6 @@ fn reach_of_the_root() -> Vec<(String, String)> {
 pub fn place_names(module_text: &str, names: &str) -> String {
     let stated = names.trim_end_matches('\n');
     let held: Vec<&str> = module_text.split_inclusive('\n').collect();
-    // a statement stands after the doc comments the body opens with and after the bindings the
-    // crate root holds: the head of a body is its comments, and the statement belongs under them
     let opened = held
         .iter()
         .take_while(|line| {
@@ -1734,9 +1573,6 @@ pub fn save_before_write(path: &Path, footprint: &mut Footprint) -> std::io::Res
 }
 
 fn create_dir_recording(dir: &Path, footprint: &mut Footprint) -> std::io::Result<()> {
-    // every directory on the way in is recorded, including one that already stands: a statement
-    // written into a directory the pass did not make is a statement an earlier interrupted run
-    // left, and the record is what lets the next run take it back
     let mut walked: Vec<&Path> = Vec::new();
     let mut cursor = Some(dir);
     while let Some(path) = cursor {
@@ -1750,8 +1586,6 @@ fn create_dir_recording(dir: &Path, footprint: &mut Footprint) -> std::io::Resul
         if !path.is_dir() {
             fs::create_dir(path)?;
         }
-        // the record holds every directory under the crate, standing or made: a module written
-        // into a directory an earlier run made is a module the next run takes back by that record
         if path.starts_with(dir) && !footprint.dirs.iter().any(|held| held == path) {
             footprint.dirs.push((*path).to_path_buf());
         }
@@ -1759,9 +1593,6 @@ fn create_dir_recording(dir: &Path, footprint: &mut Footprint) -> std::io::Resul
     Ok(())
 }
 
-/// Carry every statement a declaration states for this tree into the source the compiler is about to read: a
-/// statement is read in the one copy the crate stands in, whether that copy is the mirror or the place a chain laid
-/// the tree at, and a statement the source no longer writes is no statement this pass can carry.
 fn carry_the_declared_statements(report: &mut Report, spec: &'static rules::CrateSpec, crate_src: &Path) {
     for carry in spec.carries {
         let name = carry.file.rsplit_once('/').map(|(_, file)| file).unwrap_or(carry.file);
@@ -1850,9 +1681,6 @@ pub fn rewrite_text(
     resolve(path, rule, previous)
 }
 
-/// Every statement the tables state is carried to the text its series reads. A line the tree
-/// stopped writing is a line this pass has nothing to carry, and one that moved by a word is the
-/// pass stopping: the crate would otherwise compile at a series its own source does not reach.
 fn carry_every_statement(report: &mut Report, crate_root: &Path, src: &Path) {
     let Some(spec) = rules::spec_of_crate_root(crate_root) else {
         return;
@@ -1977,8 +1805,6 @@ trait RootOfTheCrate {
 
 impl RootOfTheCrate for Path {
     fn of_the_crate(&self) -> PathBuf {
-        // after the take the crate root is a crate of the mirror, not the tree's directory: a
-        // single-crate tree hands in the crate's own source directory, and the root stands there
         let at = match self.file_name().and_then(|name| name.to_str()) {
             Some("src") => self.to_path_buf(),
             _ => self.join("src"),
@@ -2059,9 +1885,6 @@ fn edge_package(line: &str) -> Option<String> {
     }
 }
 fn declares_edge(text: &str, dependency: &rules::SeamDependency) -> bool {
-    // the landing states a series and never a path, so a line the card states by a path names the
-    // directory this repository holds and is the landing's own line; a package states the path it
-    // reaches, and a path is the directory named after the last segment of it
     let target = normalized_package(dependency.package);
     let ours = dependency.path.trim_start_matches("crates/");
     let named = ours.rsplit('/').next().unwrap_or(ours);
@@ -2082,9 +1905,6 @@ fn inline_dependency(dependency: &rules::SeamDependency, manifest: &Path) -> Str
     dependency.line(&inline_origin(dependency, manifest))
 }
 
-/// Where an edge points, stated the one way every card of this workspace reads it: a card nested
-/// in an absorbed tree reads its paths against the workspace root, so a crate of this repository
-/// is named from the root rather than from the card that carries the line.
 fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path) -> String {
     let derived = workspace_root_path().map(|root| root.join(dependency.path));
     let landed = derived
@@ -2104,9 +1924,6 @@ fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path) -> String 
     if dependency.path.starts_with('.') {
         dependency.path.to_string()
     } else if dependency.package.starts_with("lvpa-") {
-        // the crate this repository holds is named by the directory the landing states it in, read
-        // against the card that carries the line: a card nested in the tree reads a path from where
-        // it stands, and the directory is one the card reaches by going up
         let root = workspace_root_path().unwrap_or_else(|| crate_dir.clone());
         let named = root.join(dependency.path);
         let named = if named.join("Cargo.toml").is_file() { named } else { crate_dir.clone() };
@@ -2128,8 +1945,6 @@ fn crate_root_above(host: &Path) -> Option<&Path> {
         .find(|at| at.join("Cargo.toml").is_file())
 }
 
-/// The file a seam's body pointer names: a body held as a file is that file, and a body held as a
-/// directory is the crate root the directory names.
 fn seam_body_at(body: PathBuf) -> PathBuf {
     if body.extension().is_some_and(|ext| ext == "rs") {
         body
@@ -2138,8 +1953,6 @@ fn seam_body_at(body: PathBuf) -> PathBuf {
     }
 }
 
-/// Whether the file a seam lands into is the file its body is held in: a seam whose host names its
-/// own body stands as it was written, and a pass that wrote it would copy the file onto itself.
 fn same_path(one: &Path, two: &Path) -> bool {
     let (one, two) = match (fs::canonicalize(one), fs::canonicalize(two)) {
         (Ok(one), Ok(two)) => (one, two),
@@ -2150,18 +1963,11 @@ fn same_path(one: &Path, two: &Path) -> bool {
     one.trim_end_matches('/') == two.trim_end_matches('/')
 }
 
-/// Every seam of every card this table names, laid into the crate it reaches. A crate handed to
-/// the compiler is one of them, and the crates that were already built and cached never are:
-/// the pass that stands them all is the one that runs before the graph is read.
 pub fn lay_every_seam() {
     let Some(root) = crate::sources::workspace_root() else {
         return;
     };
     for spec in rules::registered() {
-        // the file a seam lands into is a file of the crate the seam serves, and it is written once:
-        // a crate both passes name is served by the seams of one statement of it, and the module the
-        // crate root names is the one the last write leaves. The seam of the crate is the first one
-        // stated for it that names that module.
         let mut laid: Vec<&'static rules::Seam> = Vec::new();
         for seam in spec.seams {
             let host = root.join(seam.host.as_str_checked());
@@ -2176,9 +1982,6 @@ pub fn lay_every_seam() {
         }
     }
 }
-/// Two seams serve one crate where the crate root their hosts stand under is the same directory:
-/// the body of a seam is the file its host names, and the crate root the file stands in is the one
-/// crate a seam lands in, so two hosts in one crate are one landing rather than two.
 fn same_crate(left: &rules::Seam, right: &rules::Seam, root: &Path) -> bool {
     match (crate_root_above(&root.join(left.host.as_str_checked())), crate_root_above(&root.join(right.host.as_str_checked()))) {
         (Some(one), Some(two)) => one == two,
@@ -2186,8 +1989,6 @@ fn same_crate(left: &rules::Seam, right: &rules::Seam, root: &Path) -> bool {
     }
 }
 pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
-    // the body is handed in from the seam crate, and the file it is handed into is the host's own:
-    // the module stands beside the host source as the file the host root names for it
     let Some(crate_root) = crate_root_above(host) else {
         return Err(format!("{} names no crate root to lay the seam in", host.display()));
     };
@@ -2201,7 +2002,6 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
     } else {
         crate_root.join("src")
     };
-    // a crate root names the module it takes, and the statement it takes it by names the file
     let seed = seam
         .seeds
         .first()
@@ -2536,9 +2336,6 @@ fn refresh_live_record(footprint: &Footprint) -> std::io::Result<()> {
 }
 
 fn seam_record_dir() -> Option<PathBuf> {
-    // the record stands beside the binary that wrote it, never under the cargo target directory of
-    // the moment: a build that moves its target keeps writing the same tree, and a record left
-    // where a later run does not look is a write nothing can take back
     let at = std::env::current_exe().ok()?;
     at.parent().map(|dir| dir.join(SEAM_RUN_RECORD_DIR))
 }
@@ -2671,4 +2468,3 @@ fn undo_recorded_run(record: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
-

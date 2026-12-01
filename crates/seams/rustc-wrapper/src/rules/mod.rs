@@ -49,9 +49,6 @@ pub struct SeamHost(&'static str);
 pub struct SeamBody(&'static str);
 
 impl SeamHost {
-    /// A seam host is a crate: the directory whose manifest names it. A seam lands in a crate of
-    /// this repository, and the crate is the subject the rules rewrite only while it is the one
-    /// this pass compiles -- which is never the seam crate itself.
     pub const fn checked(path: &'static str) -> Self {
         assert!(
             is_workspace_relative_crate(path),
@@ -104,8 +101,6 @@ fn holds_a_seam_source(path: &str) -> bool {
         exit(97);
     };
     let at = root.join(path);
-    // a host is the access the seam is held through: one file of the crate, or the source
-    // directory a plain module is stated from
     at.is_file() || (at.is_dir() && !path.ends_with(".rs"))
 }
 
@@ -113,10 +108,6 @@ fn workspace_root_path() -> Option<std::path::PathBuf> {
     crate::sources::workspace_root()
 }
 
-/// The file the types a landed call states are held in. A type the entry takes beside its statement
-/// is written where the crate can read it, and the place is the crate's own source directory beside
-/// a seam body the crate is built with, so the name the seam states is the only name the file
-/// carries and two crates of the workspace hold two files.
 pub fn rows_file_of(seam: &str) -> Option<std::path::PathBuf> {
     let seam_body = registered()
         .iter()
@@ -127,9 +118,6 @@ pub fn rows_file_of(seam: &str) -> Option<std::path::PathBuf> {
     Some(at.with_file_name("lvpa_rows_of_the_program.rs"))
 }
 
-/// The types the program states are held beside the crate the rewrite lands in, as the program
-/// wrote them: the entry takes one of them, so every one of them reads in the crate the entry is
-/// reached from.
 pub fn hold_the_rows(seam: &str, rows: &str) {
     let Some(at) = rows_file_of(seam) else {
         return;
@@ -264,10 +252,6 @@ pub enum SeamSeed {
     Imports,
 }
 
-/// A statement the tree's source states today and the series this repository compiles it at
-/// states otherwise: the text is the tree's own line, word for word, and it is carried to the text
-/// that series reads. The pass rewrites one statement per entry and says so when the line is not
-/// there, so a source that moved stops the pass instead of compiling against half a carry.
 pub struct Carry {
     pub id: &'static str,
     pub file: &'static str,
@@ -278,9 +262,6 @@ pub struct Carry {
 pub struct Rule {
     pub id: &'static str,
     pub file: &'static str,
-    /// The attribute that opens a block of this file the rule holds back from: a statement the
-    /// program writes for its own tests is not a statement the crate compiles, so a rule that reads
-    /// the crate holds back from the block rather than reaching into it.
     pub hold_back_in: Option<&'static str>,
     pub locate: Locate,
 }
@@ -333,8 +314,6 @@ pub enum Locate {
 }
 
 impl Locate {
-    /// The spelling a rule is written against, named back for whoever has to read why it did
-    /// not resolve.
     pub fn anchor(&self) -> &str {
         match self {
             Locate::Composition(_) => "its envelope",
@@ -358,7 +337,6 @@ pub struct TextRange {
 }
 
 impl TextRange {
-    /// The line the place begins on, in the text the place was read on.
     pub fn line(self) -> usize {
         self.start.line
     }
@@ -386,9 +364,6 @@ impl TextRange {
         }
     }
 
-    /// The byte a position names, read against the text it was taken from: a place is compared
-    /// against the names a walk of the same syntax states, and the two are one measure only when
-    /// both are read as bytes of that text.
     pub fn at(at: proc_macro2::LineColumn, text: &str) -> Option<usize> {
         at_text(at, text)
     }
@@ -401,14 +376,6 @@ impl TextRange {
     pub fn after(self, cursor: usize) -> bool {
         (self.start.line - 1) * LOWEST_LINE + self.start.column >= cursor && (self.end.line, self.end.column) > (self.start.line, self.start.column)
     }
-
-    /// The byte range this site names, read against the text it was taken from: a line and a
-    /// column is a position in that text, not an index into a fixed-width guess at it, so the
-    /// range is walked out of the text itself and refused when it names no character boundary.
-    /// The span of the shape that reaches the end of the text the call carries: the site is the
-    /// span the shape states, and a call states its argument after it, so the site is widened by
-    /// the text the argument is written by.
-
 
     pub fn widened(self, width: usize) -> Self {
         Self {
@@ -430,10 +397,8 @@ impl TextRange {
         }
     }
 
-
 }
 
-/// The byte offset a line and a column name in this text, walked out of the text itself.
 pub(crate) fn at_text(position: proc_macro2::LineColumn, text: &str) -> Option<usize> {
     let mut at = 0usize;
     for _ in 1..position.line {
@@ -446,7 +411,6 @@ pub(crate) fn at_text(position: proc_macro2::LineColumn, text: &str) -> Option<u
         None
     }
 }
-
 
 const LOWEST_LINE: usize = 1_048_576;
 
@@ -491,9 +455,6 @@ fn reached_edges_land(spec: &CrateSpec) -> Result<(), String> {
 }
 
 fn every_landed_name_is_held(seams: &[&'static Seam]) -> Result<(), String> {
-    // the pass that settles the cards runs before any crate is compiled, and it settles every seam
-    // of every card: a run that compiles one crate -- a dependency of this repository itself --
-    // carries the seams of no card, and its landing table is not read here
     if seams.is_empty() {
         return Ok(());
     }
@@ -694,9 +655,6 @@ pub struct Specs(&'static [&'static CrateSpec]);
 
 pub const DECLARATIONS: Specs = Specs(DECLARED_LIST);
 
-/// The card one crate states its own edges in: the manifest of its mirrored tree's member that calls
-/// itself by that package. The members are the ones the tree's own root card lists, read in the
-/// mirror, and the card stands at the member's path there.
 pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
@@ -721,9 +679,6 @@ pub fn registered() -> Vec<&'static CrateSpec> {
         .collect()
 }
 
-/// The card one absorbed tree's member states a given key in, read out of the members that tree states
-/// in the mirror. A key more than one member states is a key this pass cannot settle in one card, and
-/// it stops here.
 pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let mut standing = Vec::new();
@@ -748,13 +703,6 @@ pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
     }
 }
 
-/// Whether one crate root is the crate a spec lands in: the card a crate root reads is the
-/// one the spec names, and a crate this pass lands an edge in is a crate whose card this
-/// pass reads whether or not the compiler was handed a `.rs` file of it.
-/// The crates this pass lands an edge or a seam in, by the package that card states. An
-/// absorbed tree's crates stand under one tree, so a spec names the package its own card
-/// declares and no path is ever spelled twice: the card is the identity, and a crate path
-/// only tells one card from another inside a tree.
 pub fn lands_in(spec: &CrateSpec, crate_root: &str) -> bool {
     let Some(root) = crate::sources::workspace_root() else {
         return false;
@@ -905,10 +853,6 @@ fn holds_a_crate_root(src: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// The path a crate stands at inside the tree it belongs to, read as the part of `subject` below the one place the
-/// declaration names it: a tree is compiled from its mirror and from copies of that mirror, so the root a copy
-/// stands at is no word about which crate it holds. What the tree states is the crate's place inside it — the
-/// relative path `crate_path` names — so a subject ending on that path is that crate, at any root.
 fn within_a_tree_as(subject: &str) -> Option<String> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let nested = crate::sources::normalize(Path::new(subject));
@@ -919,11 +863,6 @@ fn within_a_tree_as(subject: &str) -> Option<String> {
     })
 }
 
-/// Whether `subject` is the crate a spec claims, read as the place that crate stands at inside its tree: a tree is
-/// compiled from its mirror and from copies of that mirror, so the root a copy stands at is no word about which
-/// crate it holds, and the one word that does say which crate it is is the relative path `crate_path` names. A
-/// subject whose path ends on that place is that crate, at any root; the segment before it is a `/`, so a crate
-/// named `use` is no part of one named `computer-use`.
 fn declares(subject: &str, spec: &CrateSpec) -> bool {
     let claimed = declared_within_tree(spec);
     crate::sources::normalize(Path::new(subject))
@@ -943,8 +882,6 @@ fn declared_subdirectory(spec: &CrateSpec, subject: &str) -> bool {
     }
 }
 
-/// The place a spec's crate stands at inside its tree: the relative path the spec names for itself, so the claim
-/// reads the same whatever root the tree it belongs to is compiled from.
 fn declared_within_tree(spec: &CrateSpec) -> String {
     let nested = spec.crate_path.trim_matches('/');
     match spec.root {
