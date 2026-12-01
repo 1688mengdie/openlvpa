@@ -156,7 +156,28 @@ function mirrorTrees(projects, rootOf) {
       if (builds.has(where)) continue;
       rmSync(join(to, ...where.split('/')), { recursive: true, force: true });
     }
+    mirrorPatchSources(project, to);
     console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
+  }
+}
+
+/// The copies an edge of this repository's own points at, carried beside the tree: `[patch.crates-io]` names
+/// `third_party/<crate>` relative to the mirror root, and a tree that keeps its own fork at that path has the
+/// copy the edge answers already. A copy this repository carries at the repository root reaches a mirror that
+/// stands nowhere else, so it is laid at the path the edge names and looked for nowhere else: a crate no
+/// directory of this repository carries is one the tree states, whose snapshot is the only reading of it.
+function mirrorPatchSources(project, to) {
+  const carriedRoot = join(REPO_ROOT, 'third_party');
+  if (!existsSync(carriedRoot)) return;
+  for (const entry of readdirSync(carriedRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const carried = join(carriedRoot, entry.name);
+    const laid = join(to, 'third_party', entry.name);
+    if (resolve(carried) === resolve(laid) || !existsSync(join(carried, TREE_MANIFEST))) continue;
+    rmSync(laid, { recursive: true, force: true });
+    mkdirSync(dirname(laid), { recursive: true });
+    copyTree(carried, laid);
+    console.log(`[sync-upstream] ${project.id}: ${entry.name} stands carried here at third_party/${entry.name}`);
   }
 }
 
