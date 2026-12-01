@@ -8,7 +8,10 @@ pub mod completion;
 pub mod landing;
 pub mod rename;
 
+pub mod computer_use;
+pub mod desktop;
 pub mod relay_service;
+pub mod webdriver;
 
 macro_rules! specs {
     ($($module:ident),* $(,)?) => {
@@ -24,7 +27,7 @@ macro_rules! specs {
     };
 }
 
-specs!();
+specs!(computer_use, desktop, webdriver);
 
 pub const DECLARATION: &str = "scripts/absorbed-sources.json";
 
@@ -628,8 +631,8 @@ mod decl {
     pub fn every_spec_is_checked(specs: &[&'static CrateSpec]) {
         for spec in specs {
             assert!(
-                !spec.rules.is_empty(),
-                "a crate spec covers only when it carries a rule that lands in its crate"
+                !spec.rules.is_empty() || !spec.carries.is_empty(),
+                "a crate spec covers only when it carries a rule or a statement that lands in its crate"
             );
             if let Err(detail) = super::reached_edges_land(spec) {
                 panic!("{detail}");
@@ -678,7 +681,7 @@ pub struct Spec(&'static CrateSpec);
 
 impl Spec {
     pub fn of(spec: &'static CrateSpec) -> Self {
-        assert!(!spec.rules.is_empty(), "a declared spec carries a rule");
+        assert!(!spec.rules.is_empty() || !spec.carries.is_empty(), "a declared spec carries a rule or a statement");
         Self(spec)
     }
 
@@ -981,7 +984,7 @@ pub fn cover(crate_src: &str) -> Coverage {
         }
     }
     match matches.len() {
-        1 if inside.is_empty() => match matches[0].rules.is_empty() {
+        1 if inside.is_empty() => match matches[0].rules.is_empty() && matches[0].carries.is_empty() {
             true => Coverage::Ruleless(matches[0]),
             false => Coverage::Claimed(matches[0]),
         },

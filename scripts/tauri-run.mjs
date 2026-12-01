@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { APP_ROOT, REPO_ROOT, knownTreeArtifacts, rootConfigPath, shellCrateDirectory, tauriCli, treeArtifacts } from './desktop-config.mjs';
+import { join, resolve } from 'node:path';
+import { APP_ROOT, REPO_ROOT, knownTreeArtifacts, rootConfigPath, shellCrateDirectory, shellCrateRoot, tauriCli, treeArtifacts } from './desktop-config.mjs';
+import { absorbedProjects } from './absorbed-sources.mjs';
 import { compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
@@ -17,6 +18,14 @@ export function treeDidNotGrow() {
 /// run started there watches a crate card no file stands at.
 export function appRoot() {
   return shellCrateDirectory();
+}
+
+/// The workspace root the shell crate stands under: the crate directory answers `cargo` with the workspace above it,
+/// and a lock belongs to that workspace rather than to the crate. A host whose lock stands at any other place is a host
+/// whose graph is resolved again at the crate's own root, so the pass that resolves the lock and the pass that reads it
+/// name that root here and nowhere else.
+export function hostRoot() {
+  return resolve(appRoot(), ...new Array(shellCrateRoot(absorbedProjects()[0]).split('/').length).fill('..'));
 }
 
 export function tauriEnvironment() {
@@ -62,10 +71,12 @@ export function removeRootConfig() {
   rmSync(APP_ROOT, { recursive: true, force: true });
 }
 
+/// The arguments this chain hands tauri, and the `--` after them is tauri's own: a card path is never a pass-through
+/// and never follows that separator, so the run's own argument stands immediately before it.
 export function tauriArgv(command, configPath, carrier) {
   return command === 'dev'
-    ? [tauriCli(), 'dev', '--config', configPath, ...carrier, '--', '--jobs', '4']
-    : [tauriCli(), 'build', '--config', configPath];
+    ? [tauriCli(), 'dev', '--config', configPath, ...carrier, '--', '--locked', '--jobs', '4']
+    : [tauriCli(), 'build', '--config', configPath, '--', '--locked'];
 }
 
 export function runTauri(command, configPath, carrier) {

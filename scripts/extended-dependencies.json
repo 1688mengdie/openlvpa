@@ -79,15 +79,6 @@
       "scope": "dependencies.rusqlite"
     },
     {
-      "crate": "openbitfun-zcode-adapter",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "bundled"
-      ],
-      "scope": "dev-dependencies.rusqlite"
-    },
-    {
       "crate": "openbitfun-legacy-migration",
       "package": "rusqlite",
       "version": "0.32",
@@ -193,14 +184,22 @@
     {
       "crate": "openalgo-desktop",
       "package": "tauri-build",
-      "version": "=2.6.3",
+      "version": "=2.7.6",
       "scope": "build-dependencies.tauri-build"
     },
     {
       "crate": "openalgo-desktop",
       "package": "tauri",
-      "version": "~2.11",
+      "version": "~2.12",
       "scope": "dependencies.tauri"
+    }
+  ],
+  "window-webview": [
+    {
+      "crate": "openbitfun-installer",
+      "package": "wry",
+      "version": "0.57.0",
+      "scope": "dependencies.wry"
     }
   ]
 }

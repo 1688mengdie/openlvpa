@@ -8,7 +8,6 @@ import {
   projectRoot,
   shellFace,
   shellFrame,
-  settleRoot,
   snapshotMemberText,
   snapshotSections,
 } from './absorbed-sources.mjs';
@@ -169,11 +168,10 @@ export function shellCrateDirectory() {
   return join(targetDir(), RUN_DIR, declared.root, ...shellCrateRoot(declared).split('/'));
 }
 
-/// The crate the shell is compiled from, named by `tauri-face.json`: the crate whose directory the tree's
-/// own workspace card lists, with the name and the series its card writes. The strip takes that card out of
-/// the tree, so it is read out of the copy the take kept, and the workspace's own series answers for a
-/// crate that inherits one. `tauri.conf.json` keeps the name `mainBinaryName` carries, so only the series is
-/// read here.
+/// The crate the shell is compiled from, named by `tauri-face.json`: the crate whose directory the tree's own workspace
+/// card lists, with the name and the series its card writes. The strip takes that card out of the tree, so it is read
+/// off the snapshot the take wrote, and the workspace's own series answers for a crate that inherits one.
+/// `tauri.conf.json` keeps the name `mainBinaryName` carries, so only the series is read here.
 function crateSeries() {
   const declared = absorbedProjects()[0];
   const { crate: named } = shellFace();
@@ -253,10 +251,9 @@ function anchored(config) {
 /// One path the card states, restated from the directory the card this chain serves is read at: the card is
 /// written from the repository root and is answered from the shell crate's directory, so a path carried
 /// unchanged would resolve against the crate and find nothing. A path written under a tree is carried from the copy
-/// the install laid the tree at, because the strip keeps no card in the tree itself: a tree laid at its own place inside
-/// the host is read there, and one laid under a bench directory of its own is read where that bench stands. A path
-/// the tree states as a build input is carried from the settled copy of that file, since the take settles every
-/// one of them before the strip walks the tree and the settlement is the one reading the build is run from.
+/// the host carries the tree at, which is the mirror the strip and the deshell step wrote. A path the tree states as a
+/// build input is carried from the mirror as well, since the strip spares every one of them and the deshell step cuts
+/// the face in that same copy.
 function carry(name) {
   const segments = name.split('/');
   const declared = absorbedProjects().find((project) => segments[0] === project.id);
@@ -268,10 +265,9 @@ function carry(name) {
     return place(from);
   }
   const under = segments.slice(1).join('/');
-  const from = [join(laidTree(declared), ...segments.slice(1)), join(settleRoot(declared), ...segments.slice(1))]
-    .find((at) => existsSync(at));
-  if (from === undefined) {
-    throw new Error(`[desktop-config] ${name} is written where the shell's card stands and neither the tree laid at ${laidTree(declared)} nor the settlement at ${settleRoot(declared)} carries ${under}`);
+  const from = join(laidTree(declared), ...segments.slice(1));
+  if (!existsSync(from)) {
+    throw new Error(`[desktop-config] ${name} is written where the shell's card stands and the tree laid at ${laidTree(declared)} carries no ${under}`);
   }
   return place(from);
 }
@@ -465,9 +461,9 @@ function neighbour(host, tree, [place, segments], base = []) {
 
 /// The card a workspace with no card of its own carries: a name for the root and nothing else, so a member it
 /// stands over is resolved through the closure rather than through a card the tree never wrote for that root.
-/// The absorbed tree a directory stands in: a caller names the tree by one of the two places it is read at,
-/// the directory the take lands and the mirror the merge writes, and a directory under either answers for
-/// the tree rather than for no tree at all.
+/// The absorbed tree a directory stands in: a caller names the tree by one of the two places it is read at, the
+/// directory the tree is written at and the mirror the merge writes, and a directory under either answers for the tree
+/// rather than for no tree at all.
 function treeOfPlace(at) {
   const held = absorbedProjects();
   const places = held.flatMap((entry) => [projectRoot(entry), mirrorRoot(entry)]);

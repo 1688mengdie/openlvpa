@@ -30,7 +30,7 @@ import {
   stepRan,
 } from './step-guarantees.mjs';
 import { buildWrapper, compilerEnvironment, panoramaBinary, resolveGraph, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { appRoot, probeCompiler, removeRootConfig, runTauriToExit, treeDidNotGrow } from './tauri-run.mjs';
+import { appRoot, hostRoot, probeCompiler, removeRootConfig, runTauriToExit, treeDidNotGrow } from './tauri-run.mjs';
 import { shellCrateDirectory, shellCrateRoot } from './desktop-config.mjs';
 import { targetDir } from './target-dir.mjs';
 import {
@@ -40,7 +40,7 @@ import {
   STORE_VIRTUAL_DIR,
 } from './step-guarantees.mjs';
 import { payloadDeclaration, resolutionEnvironment } from './miniapp-entry.mjs';
-import { restoreTreeCards, treeCards } from './sync-absorbed-frontend.mjs';
+import { cardWithoutTestTables, excludedCard, restoreTreeCards, treeCards } from './sync-absorbed-frontend.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -189,7 +189,7 @@ function standLaidCards(projects) {
     for (const [at, text] of treeCards([project])) {
       const place = join(root, relative(mirrorRoot(project), at));
       if (existsSync(place)) continue;
-      writeCard(place, text);
+      writeCard(place, cardWithoutTestTables(text, excludedCard(project, place)));
       written += 1;
     }
   }
@@ -301,6 +301,10 @@ function esbuildRegister() {
 }
 
 const BUILD_BENCH = 'lvpa-build-bench';
+
+/// The mark a resolved host lock leaves in the work root: the card and the manifest the host stood at when the lock was
+/// written, so a pass over a host those two have not moved under reads the lock already standing there.
+const HOST_LOCK_STAMP = 'lvpa-host-lock.stamp';
 
 /// The link kind a resolution of a laid host stands on: a hoisted store is a directory of packages reached through
 /// each card's own `node_modules`, so a producer reads the command its card names and the source it imports by the
@@ -847,19 +851,57 @@ function withSection(text, table, lines) {
   return [...rows.slice(0, open + 1), ...stated, ...rows.slice(close)].join('\n');
 }
 
-/// The host's own workspace card answers with the series this repository states, not with the one the tree
-/// published: the host is laid from the mirror, and that copy carries the tree's `[workspace.dependencies]`
-/// beside the members, so every member's `workspace = true` would resolve at the tree's word while the graph
-/// the repository resolves stands at the root's. One key is answered once here — the root's, where it states
-/// that key — so a name the root pins reaches the host that compiles rather than the copy it was laid from.
-/// The lock the host is read through is the one the graph that stood when this pass began answered: the repository's own
-/// lock is the reading every member's card was taken by, so a host laid from the same cards resolves through that lock
-/// and no further. A host asked for the highest version of every edge resolves a series the cards never stated, and the
-/// graphs that series drags in are ones no card of this repository says a word about.
+/// The host is a workspace root of its own: its card lists the tree's members at the tree's own relative paths, while
+/// the repository's card lists the mirror at the paths the mirror stands at, so the two cards are two member sets and the
+/// repository's lock answers a graph the host never reads. The host's lock is resolved here, at the host root, from the
+/// card the passes above have settled -- and only when that card or that manifest has moved since the lock standing
+/// there was written, so a host the chain has not changed is read through the lock already resolved. The resolution is
+/// offline: a series no cache holds is a card this pass cannot answer, and it is named rather than fetched.
 function alignHostLock(host) {
-  const own = join(REPO_ROOT, 'Cargo.lock');
-  if (!existsSync(own)) return;
-  writeCard(join(host, 'Cargo.lock'), readFileSync(own, 'utf8'));
+  const card = join(host, TREE_MANIFEST);
+  if (!existsSync(card)) return;
+  const lock = join(host, 'Cargo.lock');
+  const stamp = join(targetDir(), HOST_LOCK_STAMP);
+  const standing = ['Cargo.lock', TREE_MANIFEST, 'rust-toolchain.toml']
+    .map((name) => `${name} ${existsSync(join(host, name)) ? statSync(join(host, name)).mtimeMs : 'absent'}`)
+    .join('\n');
+  if (existsSync(lock) && existsSync(stamp) && readFileSync(stamp, 'utf8') === standing) {
+    process.stdout.write(`[run-chain] install: host lock stands at ${lock} as this pass left it\n`);
+    return;
+  }
+  const resolved = spawnSync('cargo', ['generate-lockfile', '--offline'], {
+    cwd: host,
+    encoding: 'utf8',
+    maxBuffer: 1 << 26,
+    env: wrapperEnvironment(),
+  });
+  const words = `${resolved.stdout ?? ''}\n${resolved.stderr ?? ''}`.trim();
+  if (resolved.error) {
+    fail('install', `cargo could not start over ${host} to resolve its lock: ${resolved.error.message}`);
+  }
+  if (resolved.status !== 0) {
+    fail('install', `cargo resolved no lock over ${host} and the card it read is ${card}: ${words}`);
+  }
+  if (!existsSync(lock)) {
+    fail('install', `cargo resolved a lock over ${host} and Cargo.lock stands nowhere there, so no graph answers the card at that root: ${words}`);
+  }
+  /// A warning here names a card cargo could not read whole, and a lock resolved beside it is one this step reports
+  /// rather than passes on: the graph the compiler reads is the one this resolution wrote. Three lines are no such card:
+  /// the series a package was added at is what a resolution writes for every package it answers, a lint over the
+  /// wrapper's own source is a reading of that crate rather than of this graph, and an edge no crate asked for is the
+  /// patches step's to report rather than this one's.
+  const unanswered = words
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('warning:'))
+    .filter((line) => !/\(available:/.test(line))
+    .filter((line) => !/generated \d+ warning/.test(line))
+    .filter((line) => !/is never used|is never read|unused/.test(line))
+    .filter((line) => !/patch `.*` was not used in the crate graph/.test(line));
+  if (unanswered.length !== 0) {
+    fail('install', `cargo resolved the lock over ${host} and reported what the card leaves unanswered: ${unanswered.join('\n')}`);
+  }
+  writeCard(stamp, standing);
+  process.stdout.write(`[run-chain] install: host lock resolved at ${lock}\n`);
 }
 
 /// The shell crate is the tree's window, and the window is a tree's own: the other tree's window crate is no member of
@@ -909,7 +951,7 @@ function alignHostWorkspace(host) {
     }
     if (!inside) return line;
     const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
-    if (key === undefined || !key.startsWith('tauri') || !stated.has(key)) return line;
+    if (key === undefined || !stated.has(key)) return line;
     return stated.get(key);
   });
   const open = rewritten.findIndex((line) => line.trim() === '[workspace.dependencies]');
@@ -928,46 +970,55 @@ function alignHostWorkspace(host) {
       if (key !== undefined) standing.add(key);
     }
     for (const [key, line] of stated) {
-      if (!key.startsWith('tauri') || standing.has(key)) continue;
+      if (standing.has(key)) continue;
       added.push(line);
     }
   }
   const text = added.length === 0
     ? rewritten.join('\n')
     : [...rewritten.slice(0, open + 1), ...added, ...rewritten.slice(open + 1)].join('\n');
-  const aligned = dropOverriddenPatches(text);
-  if (aligned !== held) writeCard(card, aligned);
+  if (text !== held) writeCard(card, text);
+  rerootHostPatches(host, absorbedProjects()[0]);
 }
 
-/// A patch edge the host was laid with names a crate the tree's own card states at a table of its own, and a table below
-/// the workspace root is read by no resolution: the series that entry states is one the copy was drawn against, and the
-/// card the compiler reads answers the crate at the series its own card states while the graph carries the patched one
-/// beside it. Every edge whose name the card below the root states is dropped here, so the two graphs read one table.
-function dropOverriddenPatches(text) {
-  const names = new Set();
-  let inTable = false;
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[')) {
-      inTable = true;
-      continue;
-    }
-    if (!inTable) continue;
-    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
-    if (key !== undefined) names.add(key);
-  }
+/// The card the host stands on is written from the repository root and the host is not that root: an entry under
+/// `[patch.crates-io]` is a path edge, and the one the merge states for the mirror answers at the host root only once the
+/// mirror's own span is taken off it. Every edge so stated is re-rooted here rather than dropped, so the graph the host
+/// resolves carries the patched crate the tree stated and no series the tree never named.
+function rerootHostPatches(host, project) {
+  const card = join(host, TREE_MANIFEST);
+  if (!existsSync(card)) return;
+  const settled = mirrorRoot(project);
+  const from = `${settled.split(sep).join('/')}/`;
+  const held = readFileSync(card, 'utf8');
   let inside = false;
-  return text.split('\n').filter((line) => {
+  const kept = held.split('\n').map((line) => {
     const trimmed = line.trim();
     if (trimmed.startsWith('[')) {
       inside = /^\[patch\./.test(trimmed);
-      return true;
+      return line;
     }
-    if (!inside) return true;
-    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
-    if (key === undefined) return true;
-    return !names.has(key);
+    if (!inside) return line;
+    const stated = /^\s*[A-Za-z0-9_-]+\s*=\s*\{[^}]*\bpath\s*=\s*"[^"]*"/.exec(line);
+    if (stated === null) return line;
+    let rewritten = line;
+    for (const target of stated[0].match(/\bpath\s*=\s*"([^"]*)"/g) ?? []) {
+      const value = /"([^"]*)"/.exec(target)[1];
+      if (!value.startsWith(from)) continue;
+      const path = value.slice(from.length);
+      const at = join(host, ...path.split('/'));
+      if (!existsSync(join(at, TREE_MANIFEST))) {
+        fail(
+          'install',
+          `${card} states ${value} as a patch edge and ${at} carries no card: the host is laid from ` +
+            `${settled} and an edge re-rooted to it answers a directory that tree does not carry`,
+        );
+      }
+      rewritten = rewritten.replace(`path = "${value}"`, `path = "${path}"`);
+    }
+    return rewritten;
   }).join('\n');
+  if (kept !== held) writeCard(card, kept);
 }
 
 /// The entries the repository's own workspace card states for itself, as the lines it writes them in: a key
@@ -1032,6 +1083,7 @@ function install() {
   /// the shell frontend's tree as it stands in the mirror, and every other tree is laid beside it inside that same
   /// root, because a hoisted closure read from the root of the host is the one closure all of them resolve through.
   clearHost(shellBench.host);
+  rmSync(join(targetDir(), HOST_LOCK_STAMP), { force: true });
   copyTree(shellBench.tree, shellBench.host);
   process.stdout.write(`[run-chain] install: host laid at ${shellBench.host} from ${shellBench.tree}\n`);
   /// The host is laid from a copy, and a copy carries the closure the tree published beside the one this repository
@@ -1042,7 +1094,6 @@ function install() {
     rmSync(join(shellBench.host, name), { force: true });
   }
   alignHostWorkspace(shellBench.host);
-  alignHostLock(shellBench.host);
   process.stdout.write(`[run-chain] install: host card windowed=${readFileSync(join(shellBench.host, TREE_MANIFEST), 'utf8').includes('windows-core = "0.61"')}\n`);  /// The host is built by the one pnpm this repository names, and a tree carries the pnpm it was published under in its
   /// own card: the field is stated at every card after the last of them stands, and the host answers to the repository's
   /// own registry settings, so one pass resolves the whole host under the one pnpm and the one set of settings this
@@ -1080,6 +1131,11 @@ function install() {
     writeCard(card, `${JSON.stringify({ ...JSON.parse(readFileSync(card, 'utf8')), ...stated }, null, 2)}\n`);
   }
   layHost(shellBench.host, projects);
+  /// The host's card is settled: this pass rewrites it at that place, after every card below it has stood, and no pass
+  /// after this one writes it again. The host's rust lock is resolved from that card at the host root, which is where
+  /// the repository's card does not reach, and it is resolved here, before the first compiler runs, so the graph the
+  /// build reads is the one this step wrote rather than one a later pass is free to resolve anew.
+  alignHostLock(hostRoot());
   /// Two cards state one project name across the trees this repository takes, and a resolution whose members part
   /// from the lock stops here rather than writing that lock: the merged graph is what the trees were taken for. The
   /// host is a directory the trees were laid into rather than a workspace card, so the pass that writes the closure is

@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { contentOf, lineTerminator, readStringArray, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
 import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
 import {
+  EXCLUDED,
+  MEMBER,
   TREE_MANIFEST,
+  UNLISTED,
   absorbedProjects,
   assertMechanismPairing,
   frontendRoots,
@@ -18,10 +21,9 @@ import {
   snapshotSections,
   stripRules,
   strippedAbsence,
-  takeRoot,
 } from './absorbed-sources.mjs';
 import { resolveGraph, wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { treeCards } from './sync-absorbed-frontend.mjs';
+import { cardWithoutTestTables, treeCards } from './sync-absorbed-frontend.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
@@ -733,10 +735,9 @@ function sectionBlock(section) {
 
 /// The members and excludes a snapshot states that the tree at `treeRoot` does not carry as a directory: a member
 /// is a directory the tree has, and an entry naming none is the tree's later word about a crate it dropped. The root
-/// is the mirror, which is the tree the take landed as the strip left it: the cards and the build inputs were copied
-/// out of it before it was walked, and the entries the strip takes down are artifacts rather than members, so a
-/// settled copy holds the cards and the build inputs alone and reading it would call every member stale. A tree whose
-/// mirror still stands is the one reading of what that tree carries, and a tree with no mirror has none to read.
+/// is the mirror, which is the tree as the merge wrote it and the strip left it: the entries the strip takes down are
+/// artifacts rather than members, so the mirror is the one reading of what that tree carries, and a tree with no mirror
+/// has none to read.
 function staleSnapshotEntries(snapshotText, sourceName, treeRoot) {
   const stale = [];
   if (!snapshotDeclaresWorkspaceText(snapshotText)) return stale;
@@ -864,6 +865,12 @@ function crateTargets(project) {
   return entries;
 }
 
+/// The edges a tree's patch table states that this repository does not carry: the tree's own fork of a crate the window
+/// resolves, which stands at the series the tree took it at and not at the series the graph this repository builds
+/// resolves. A patch edge answers the series, so an edge left here answers a series the mirror's own cards refuse, and
+/// the patch table is where this repository's edges stand rather than where a tree's difference is papered over.
+const PATCH_UNCARRIED = ['tao', 'wry'];
+
 /// A tree's `[patch.crates-io]` reaches the mirror only when the mirror carries that tree's crate as a
 /// member: a patch table is the tree's own answer about its own card, and a crate whose card the mirror
 /// does not carry answers nothing here. A tree carried as a frontend payload has no such crate, so its
@@ -880,12 +887,19 @@ function buildPatchLines(absorbedText, sourceName, project) {
   const rows = patchTableRows(absorbedText);
   const base = mirrorMember(project, crateBase(project).slice(project.root.length).replace(/^\//, ''));
   const rerooted = [];
+  /// The comments above one edge are that edge's own words, so a comment stands in the card only once the edge below it
+  /// does: a block gathered for a key this table does not carry leaves with that key and is never written orphaned.
   const open = [];
   let treeLocal = 0;
   for (const line of rows) {
     if (line.trim() === '') continue;
     if (line.trim().startsWith('#')) {
       open.push(line);
+      continue;
+    }
+    const key = patchKey(line);
+    if (key !== null && PATCH_UNCARRIED.includes(key)) {
+      open.length = 0;
       continue;
     }
     const next = rewritePathValues(line, (quote, target, close, current) =>
@@ -1156,17 +1170,23 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
 /// The tables an edge belongs to the whole workspace through. A `[target.'cfg(...)'.dependencies]` table is
 /// not one of them: it answers for the targets its condition names alone, so a version stated there is one
 /// graph's answer for part of a build rather than a demand every member carries, and folding it into the
-/// workspace table would pin the targets the condition leaves out.
-const DEPENDENCY_TABLES = /^\[(dependencies|build-dependencies|dev-dependencies)\]$/;
+/// workspace table would pin the targets the condition leaves out. `[dev-dependencies]` is not one either:
+/// it answers test and bench targets, and the strip takes both down, so a card's dev edge is no demand the
+/// workspace states -- it is the table `landedCardText` drops whole.
+const DEPENDENCY_TABLES = /^\[(dependencies|build-dependencies)\]$/;
 
+/// A card the tree's own `exclude` names is one member no longer. It holds a lock of its own, so no lock the
+/// tree's members resolve reaches it: the one edge table lands no series on its card, and a demand read out of
+/// its pins stands over the members as a series the workspace never carried. A key the one table does land is
+/// the table's word over the card's, so that row stands and the workspace carries the table's series.
+///
+/// A card neither list names is a crate the tree's workspace resolves as a directory of its own, so its pins
+/// are demands the one lock answers as the members' are, and the one table lands its series on that card.
+///
 /// An edge a card writes for itself states the version it needs where `workspace = true` states only that
 /// the workspace answers it: the version is what the mirror compares, so a card's own version is one of
 /// the ranges the mirror holds against the rest rather than an edge the `[workspace.dependencies]` entry
 /// above it answers alone.
-///
-/// A card the tree's own `exclude` names is no member of that workspace and is read by nobody: the
-/// standalone apps under it pin their crates for themselves, and a pin read out of one of their cards
-/// would stand over the members as a demand the workspace never carried.
 ///
 /// An `optional` edge answers one card's feature face, and Cargo refuses an optional entry in
 /// `[workspace.dependencies]` outright: the crate is not a dependency of every member, so the table that
@@ -1176,10 +1196,17 @@ function directDependencyEntries(snapshotName) {
   for (const project of absorbedProjects()) {
     const cards = memberTexts(project);
     const root = cards.find((card) => card.where === TREE_MANIFEST);
-    const excluded = root === undefined ? [] : readStringArray(root.text, 'exclude', snapshotName);
+    const listed = root === undefined ? [] : readStringArray(root.text, 'members', snapshotName);
+    const excludes = root === undefined ? [] : readStringArray(root.text, 'exclude', snapshotName);
     for (const { where, text } of cards) {
       const directory = where.split('/').slice(0, -1).join('/');
-      if (directory !== '' && excluded.some((entry) => directory === entry || directory.startsWith(`${entry}/`))) continue;
+      const standing = directory === ''
+        ? MEMBER
+        : excludes.some((entry) => directory === entry || directory.startsWith(`${entry}/`))
+          ? EXCLUDED
+          : listed.some((entry) => directory === entry || directory.startsWith(`${entry}/`))
+            ? MEMBER
+            : UNLISTED;
       let under = false;
       for (const line of splitLines(text).map(contentOf)) {
         const trimmed = line.trim();
@@ -1196,12 +1223,18 @@ function directDependencyEntries(snapshotName) {
         if (/^\{[^}]*\bworkspace\s*=\s*true/.test(value)) continue;
         if (/\boptional\s*=\s*true/.test(value)) continue;
         if (dependencyValue({ value }).version === null) continue;
+        if (standing === EXCLUDED && landedSeries(key) === null) continue;
         entries.push({
           key,
           indent: stated[1],
           value,
           lines: [line],
-          from: `${snapshotName} at the member card edge \`${key} = ${value}\``,
+          standing,
+          from: standing === UNLISTED
+            ? `${snapshotName} at the card edge of a crate the tree lists under neither \`members\` nor \`exclude\`, \`${key} = ${value}\``
+            : standing === EXCLUDED
+              ? `${snapshotName} at the card edge of a crate the tree lists as \`exclude\`, \`${key} = ${value}\``
+              : `${snapshotName} at the member card edge \`${key} = ${value}\``,
         });
       }
     }
@@ -1647,6 +1680,14 @@ function buildDependencyLines(collected) {
       const incoming = { ...dependencyValue(entry), from: entry.from ?? snapshotName, lines: entry.lines };
       if (entry.origin === 'card') {
         const series = landedSeries(entry.key);
+        if (entry.standing === UNLISTED && series === null && landedEdge(entry.key) !== null) {
+          throw new Error(
+            `[sync-absorbed-members] ${entry.from} stands on the card of a crate the tree's own \`[workspace]\` lists ` +
+              `under neither \`members\` nor \`exclude\`, and ${LANDED_EDGES.split(/[\\/]/).pop()} names no series for ` +
+              `\`${entry.key}\` where the card names one: the crate stands on the one table's list, so the series that ` +
+              'card resolves is one the one table lands and no reading of the tree answers it',
+          );
+        }
         if (series === null) {
           console.log(
             `[sync-absorbed-members] ${entry.from} stands on its own member card and the mirror writes no shared entry for it: ` +
@@ -1817,12 +1858,8 @@ function* walkCards(directory) {
 }
 
 function assertEveryEntryNamesADirectory(project, members, excludes) {
-  const treeRoot = mirrorRoot(project);
   const face = stripRules(project);
-  /// A tree the take landed and the merge has not mirrored yet stands at the take root: the mirror is that same tree
-  /// once it is written, so the entry list is read against whichever of the two stands, and one that stands nowhere is
-  /// the failure this check is for.
-  const root = existsSync(treeRoot) ? treeRoot : takeRoot(project);
+  const root = mirrorRoot(project);
   const stands = (entry) => {
     const held = withoutStripMatches(root, entry, face);
     if (held === null) return droppedCardIn(project, entry);
@@ -2033,15 +2070,6 @@ function directedDirectories() {
   return directories;
 }
 
-/// The tables a card states an edge in. Every other table answers the mirror with its own word: the
-/// extension mechanism does not stand in `[package]`, `[features]`, `[profile]` or `[lints]`.
-function dependencyTable(header) {
-  return header === 'dependencies'
-    || header === 'dev-dependencies'
-    || header === 'build-dependencies'
-    || /^target\.[^.]*\.(?:dependencies|dev-dependencies|build-dependencies)$/.test(header);
-}
-
 /// The fields of one dependency's inline value, read at the commas no brace, bracket or string holds.
 function dependencyFields(text) {
   const fields = [];
@@ -2082,7 +2110,11 @@ function dependencyFields(text) {
 /// a direct edge left on the card pins a second series of a crate the graph holds once. The card keeps
 /// every word it wrote beside the series -- its features, its default features, whether the edge is
 /// optional -- since a `dep:` in its own `[features]` names an optional edge and names nothing else.
-function landedEdgeLine(line) {
+///
+/// `pinned` is the card standing outside the workspace its tree's own `[workspace]` names: that card holds
+/// a lock of its own, so an edge the one table names no series for stays at the series the tree wrote there
+/// rather than moving into a workspace table no lock of that card reads.
+function landedEdgeLine(line, pinned) {
   const stated = line.match(/^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/);
   if (stated === null) return null;
   const [, indent, key, assign, value] = stated;
@@ -2097,7 +2129,11 @@ function landedEdgeLine(line) {
     ? key
     : (named[1].match(/^"([^"]*)"$/)?.[1] ?? null);
   const landed = packageName === null ? null : landedEdge(packageName);
-  if (landed === null) return null;
+  if (landed === null) {
+    if (pinned !== true) return null;
+    const own = fields.find(([field]) => field === 'version');
+    return own === undefined ? null : `${indent}${key}${assign}{ ${[['version', own[1]], ...fields.filter(([field]) => field !== 'version')].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
+  }
   const overlay = Array.isArray(landed.features) && landed.features.length !== 0
     ? `features = [${landed.features.map((name) => JSON.stringify(name)).join(', ')}]`
     : null;
@@ -2105,26 +2141,80 @@ function landedEdgeLine(line) {
   const beside = overlay === null
     ? kept
     : [...kept.filter(([field]) => field !== 'features'), ['features', overlay.slice('features = '.length)]];
-  return `${indent}${key}${assign}{ workspace = true${beside.length === 0 ? '' : `, ${beside.map(([field, stated]) => `${field} = ${stated}`).join(', ')}` } }`;
+  return pinned === true
+    ? `${indent}${key}${assign}{ ${[['version', JSON.stringify(landed.version)], ...beside].map(([field, held]) => `${field} = ${held}`).join(', ')} }`
+    : `${indent}${key}${assign}{ workspace = true${beside.length === 0 ? '' : `, ${beside.map(([field, stated]) => `${field} = ${stated}`).join(', ')}` } }`;
 }
 
+/// The tables a card states its edges in when it is one the tree's own `[workspace]` lists under neither
+/// `members` nor `exclude`: that card holds a lock of its own, and the three tables above its own
+/// `[workspace.dependencies]` are the ones its lock answers.
+const CARD_DEPENDENCY_TABLES = /^(dependencies|build-dependencies|dev-dependencies)$/;
+
 /// A card as the mirror states it: every edge the one table lands stands at that table, and every line
-/// outside a dependency table, or naming no crate the table lands, stays as the tree wrote it.
-function landedCardText(text) {
+/// outside a dependency table, or naming no crate the table lands, stays as the tree wrote it. A root card
+/// states the table its members reach through `workspace = true`, so the edge landed there is the series
+/// itself and not a member's reading of it. A card outside the workspace the tree's `members` and `exclude`
+/// name states its edges for its own lock, so it is landed one line at a time and its table is not a root's.
+/// A card inside one of those two lists is landed only under `[workspace.dependencies]`: a member card's own
+/// edge states what that one member needs, and a series written beside the workspace's is the one crate the
+/// graph resolves twice.
+function landedCardText(text, standing) {
   const raw = splitLines(text);
   const content = raw.map(contentOf);
   let under = false;
+  let root = false;
   const written = content.map((line) => {
     const trimmed = line.trim();
     if (trimmed.startsWith('[')) {
       const header = trimmed.match(/^\[([^\]]+)\]$/);
-      under = header !== null && dependencyTable(header[1].trim());
+      const named = header === null ? '' : header[1].trim();
+      root = named === 'workspace.dependencies';
+      under = standing === UNLISTED ? CARD_DEPENDENCY_TABLES.test(named) : root;
       return line;
     }
     if (!under || trimmed === '' || trimmed.startsWith('#')) return line;
-    return landedEdgeLine(line) ?? line;
+    return (root && standing !== UNLISTED ? rootSeriesLine(line) : landedEdgeLine(line, standing === UNLISTED)) ?? line;
   });
-  return raw.map((line, at) => written[at] + line.slice(content[at].length)).join('\n');
+  return cardWithoutTestTables(raw.map((line, at) => written[at] + line.slice(content[at].length)).join('\n'), standing);
+}
+
+/// One line of a root card's own table landed at the series the one table states, with every other field of the
+/// line standing as the tree wrote it: the series is the one a member reaches through `workspace = true`, and a
+/// second series written beside the members' own is the one crate the graph resolves twice.
+function rootSeriesLine(line) {
+  const stated = line.match(/^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/);
+  if (stated === null) return null;
+  const [, indent, key, assign, value] = stated;
+  const bare = value.replace(/\s+#[^\n"]*$/, '').trim();
+  if (!bare.startsWith('{') && !/^"[^"]*"$/.test(bare)) return null;
+  const fields = bare.startsWith('{')
+    ? dependencyFields(bare.slice(1).replace(/\}\s*(?:#.*)?$/, ''))
+    : [];
+  const named = fields.find(([field]) => field === 'package');
+  const packageName = named === undefined
+    ? key
+    : (named[1].match(/^"([^"]*)"$/)?.[1] ?? null);
+  const landed = packageName === null ? null : landedEdge(packageName);
+  if (landed === null) return null;
+  const kept = fields.filter(([field]) => field !== 'version');
+  return `${indent}${key}${assign}{ ${[['version', `"${landed.version}"`], ...kept].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
+}
+
+/// Where the crate a mirror card belongs to stands in its tree's own `[workspace]`, read off the same two
+/// Where the crate a mirror card belongs to stands in its tree's own `[workspace]`, read off the same two
+/// arrays `directDependencyEntries` reads: the tree's root card names it a member, excludes it, or names it
+/// nowhere. A path under no tree's mirror root is no crate of a tree and stands as a member's. The reading is
+/// the one every write of a tree's card takes, so a card is dropped its target tables here and there alike.
+function cardStanding(at) {
+  const project = absorbedProjects().find((entry) => at.startsWith(mirrorRoot(entry)));
+  if (project === undefined) return MEMBER;
+  const root = memberTexts(project).find((card) => card.where === TREE_MANIFEST);
+  if (root === undefined) return MEMBER;
+  const directory = at.slice(mirrorRoot(project).length).split(/[\\/]/).slice(0, -1).join('/');
+  const holds = (list) => list.some((entry) => directory === entry || directory.startsWith(`${entry}/`));
+  if (holds(readStringArray(root.text, 'exclude', project.snapshotFile))) return EXCLUDED;
+  return holds(readStringArray(root.text, 'members', project.snapshotFile)) ? MEMBER : UNLISTED;
 }
 
 /// The members array is read before any tree stands at its mirror root, so the cards this pass rewrites are
@@ -2149,7 +2239,7 @@ function writeSnapshotCards({ check }, frontend) {
   const differing = [];
   let written = 0;
   for (const [at, text] of stated) {
-    const landed = landedCardText(text);
+    const landed = landedCardText(text, cardStanding(at));
     const there = existsSync(at) ? readFileSync(at, 'utf8') : null;
     if (there === landed) continue;
     differing.push(at);

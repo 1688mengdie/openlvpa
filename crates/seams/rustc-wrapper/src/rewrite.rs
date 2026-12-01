@@ -372,8 +372,8 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         rules::Coverage::Ruleless(spec) => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: {subject} is claimed by the spec for {}, and that spec \
-                 carries no rule that lands in it. A spec with no rule covers nothing, so the \
-                 pass stops here.",
+                 carries no rule and no statement that lands in it. A spec with nothing to land \
+                 covers nothing, so the pass stops here.",
                 spec.package
             );
             exit(93);
@@ -528,7 +528,12 @@ fn describe_miss(spec: &'static rules::CrateSpec, id: &str) -> Miss {
         None => Miss {
             rule_id: format!("{}.{id}", spec.source_tree),
             crate_path: spec.crate_path,
-            file: "<unregistered>",
+            file: spec
+                .carries
+                .iter()
+                .find(|carry| carry.id == id)
+                .map(|carry| carry.file)
+                .unwrap_or("<unregistered>"),
         },
     }
 }
@@ -1781,13 +1786,13 @@ fn carry_the_declared_statements(report: &mut Report, spec: &'static rules::Crat
                 continue;
             }
             let carried = text.replace(carry.from, carry.to);
-            if let Err(error) = std::fs::write(&target, &carried) {
+            if let Err(error) = write_in_place(&target, carried.into_bytes(), &mut report.footprint) {
                 eprintln!(
                     "[lvpa-wrapper] FATAL: the statement {} cannot be carried in {}: {error}",
                     carry.id,
                     target.display()
                 );
-                exit(93);
+                restore_then_exit(report, 93);
             }
             landed += 1;
         }

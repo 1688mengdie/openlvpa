@@ -10,7 +10,6 @@ import {
   mirrorRoot,
   packageDirectory,
   projectRoot,
-  takeRoot,
   settleRoot,
   stripRules,
 } from './absorbed-sources.mjs';
@@ -115,18 +114,13 @@ function backendManifest(project) {
   const card = (root) => (crate === ''
     ? join(root, CARD_NAME)
     : join(root, ...crate.split('/').filter(Boolean), CARD_NAME));
-  /// The take is the copy every step between the take and the mirror reads, and the mirror is that same tree once it is
-  /// written there: the card is read at the tree the take landed while it stands, and at the mirror once it does not.
-  const taken = card(takeRoot(project));
-  return existsSync(taken) ? taken : card(mirrorRoot(project));
+  return card(mirrorRoot(project));
 }
 function takenRecord(project) {
   const record = join(targetDir(), `${project.id}.${TAKEN_SUFFIX}`);
   if (!existsSync(record)) return null;
   const said = readFileSync(record, 'utf8').trim();
   if (said === '') return null;
-  const root = takeRoot(project);
-  if (existsSync(root)) return `${said}:${statSync(root).mtimeMs}`;
   return existsSync(mirrorRoot(project)) ? `${said}:${project.root}:standing` : null;
 }
 /// A tree is taken and the mirror is that tree as it was taken, so what stands at the mirror is read where it
@@ -207,11 +201,10 @@ const READS = new Map([
     if (project === undefined) {
       return `${id} is no declared absorbed tree, so nothing is taken into it`;
     }
-    /// A tree the take landed is the copy every step between the take and the mirror reads, and the mirror is that same
-    /// tree once it is written there: the take is what a step in between reads, and the mirror what every step after it
-    /// does. Both roots are read here, and a tree at neither of them is one no run has taken.
-    if (existsSync(takeRoot(project)) || existsSync(mirrorRoot(project))) return null;
-    return `no run has taken ${project.id} yet, and this step reads the mirror the take lands`;
+    /// The mirror is the one copy every step of this chain reads, and a tree standing nowhere there is a tree no run has
+    /// taken into it.
+    if (existsSync(mirrorRoot(project))) return null;
+    return `no run has taken ${project.id} yet, and this step reads the mirror the merge writes`;
   }],
   ['root', (path) => (existsSync(join(REPO_ROOT, ...path.split('/')))
     ? null
@@ -222,7 +215,7 @@ const READS = new Map([
   ['tree', (path) => {
     const project = absorbedTree(path);
     return project === undefined
-      ? `${path} names no absorbed tree, and this step reads the tree the take lands`
+      ? `${path} names no absorbed tree, and this step reads the mirror the merge writes`
       : READS.get('upstream')(project.id);
   }],
   ['target', (path) => (existsSync(targetWithin(path))
@@ -236,9 +229,7 @@ const READS = new Map([
     }
     const manifest = rest.length === 0
       ? backendManifest(project)
-      : [mirrorRoot(project), takeRoot(project)]
-        .map((root) => join(root, ...rest, 'Cargo.toml'))
-        .find((at) => existsSync(at)) ?? join(mirrorRoot(project), ...rest, 'Cargo.toml');
+      : join(mirrorRoot(project), ...rest, 'Cargo.toml');
     if (!existsSync(manifest)) {
       return `${path} carries no Cargo.toml at ${manifest}, and this step reads the crate the mirror carries for it`;
     }
@@ -267,10 +258,10 @@ const STANDS = new Map([
   ['upstream-tree', (path) => {
     const project = absorbedTree(path);
     if (project === undefined) {
-      return `${path} names no absorbed tree, and this step reads the tree the take lands`;
+      return `${path} names no absorbed tree, and this step reads the mirror the merge writes`;
     }
     return takenRecord(project) === null
-      ? `no run has taken ${project.root}, and this step reads the tree the take lands`
+      ? `no run has taken ${project.root}, and this step reads the mirror the merge writes`
       : null;
   }],
   ['target', (path) => (existsSync(targetWithin(path))

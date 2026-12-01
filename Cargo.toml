@@ -119,8 +119,9 @@ thiserror = "2"
 tauri-plugin-dialog = "=2.7.3"
 tauri-plugin-updater = "2.10"
 tauri-plugin-shell = { version = "=2.3.6" }
-tauri-build = { version = "=2.6.3", features = [] }
-tauri = { version = "~2.11" }
+tauri-build = { version = "=2.7.6", features = [] }
+tauri = { version = "~2.12" }
+wry = { version = "0.57.0", default-features = false }
 pkg-config = "0.3"
 x11rb = { version = "0.13", default-features = false }
 tokio = { version = "1.52", default-features = false }
@@ -213,7 +214,6 @@ which = "8.0"
 similar = "2.5"
 urlencoding = "2.1"
 oxc-parse = { package = "oxc", version = "0.138.0", default-features = false }
-wry = { version = "0.56.0", default-features = false }
 tauri-plugin-opener = "2.5"
 tauri-plugin-fs = "2.5"
 tauri-plugin-log = "2.8"
@@ -239,9 +239,9 @@ objc2-app-kit = { version = "0.3", default-features = false }
 objc2-vision = { version = "0.3.2", default-features = false }
 objc2-web-kit = { version = "0.3", default-features = false }
 tempfile = "3"
-webview2-com = "0.38"
-windows = "0.61"
-windows-core = "0.61"
+webview2-com = "0.39"
+windows = "0.62"
+windows-core = "0.62"
 windows-version = "0.1"
 glib = "0.18"
 gtk = "0.18"
@@ -295,12 +295,6 @@ unused_lifetimes = "warn"
 screenshots = { path = ".lvpa/mirror/openbitfun/third_party/screenshots" }
 # Keep Socket.IO on the product-owned ring provider; see the patch note.
 eioc = { path = ".lvpa/mirror/openbitfun/third_party/eioc" }
-# Restore macOS traffic-light geometry after the queued native style reset.
-# See third_party/tao/OPENBITFUN-PATCH.md for the upstream source and removal condition.
-tao = { path = ".lvpa/mirror/openbitfun/third_party/tao" }
-# Keep macOS HTML drags in WebKit while preserving native file-drop paths.
-# See third_party/wry/OPENBITFUN-PATCH.md for source and removal conditions.
-wry = { path = ".lvpa/mirror/openbitfun/third_party/wry" }
 # [upstream-sync] absorbed patches: obf end
 # [upstream-sync] absorbed patches: openalgo-desktop (generated; do not edit by hand)
 genai = { path = ".lvpa/mirror/openalgo-desktop/src-tauri/vendor/genai-0.7.1" }

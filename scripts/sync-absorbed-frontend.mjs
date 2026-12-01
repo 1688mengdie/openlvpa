@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  EXCLUDED,
+  MEMBER,
   REPO_ROOT,
   TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
+  UNLISTED,
   absorbedProjects,
   cutCard,
   frontendDestinations,
@@ -136,11 +139,57 @@ export function restoreTreeCards(projects, laid = new Map()) {
     for (const place of copies) {
       if (existsSync(place)) continue;
       mkdirSync(dirname(place), { recursive: true });
-      writeFileSync(place, cutCard(place, text), 'utf8');
+      writeFileSync(place, cutCard(place, cardWithoutTestTables(text, excludedCard(project, place))), 'utf8');
       written += 1;
     }
   }
   return written;
+}
+
+/// A card the tree's own `[workspace]` lists under `exclude` is one the one lock resolves as a directory of its own
+/// rather than a member: cargo reads its targets, so a target table naming a file the strip removed is a card cargo
+/// refuses at the crate's own root. A card the tree lists under `members` or names nowhere keeps every table it wrote.
+export function excludedCard(project, place) {
+  if (project === undefined) return MEMBER;
+  const sections = snapshotSections(project);
+  const root = sections.get(TREE_MANIFEST);
+  if (root === undefined) return MEMBER;
+  const directory = relative(mirrorRoot(project), place).split(sep).slice(0, -1).join('/');
+  const text = root.text;
+  const listed = (name) => (text.match(new RegExp(`^${name}\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm'))?.[1] ?? '')
+    .split(/\r?\n/)
+    .map((line) => /"([^"]+)"/.exec(line)?.[1])
+    .filter((entry) => entry !== undefined)
+    .map((entry) => entry.split('\\').join('/'));
+  const holds = (entry) => directory === entry || directory.startsWith(`${entry}/`);
+  if (listed('exclude').some(holds)) return EXCLUDED;
+  return listed('members').some(holds) ? MEMBER : UNLISTED;
+}
+
+/// The tables a card states for targets the strip takes down: a `[[test]]` names a file under `tests/<t>` the strip
+/// removes and a `[dev-dependencies]` answers those targets and no other, and cargo refuses a card naming a test its
+/// tree no longer carries. A `[[bench]]` is the same table over `benches/<t>`. `[[example]]` is not one of these: the
+/// strip names no `examples` directory, so an example stands where the card points at it.
+const TEST_TARGET_TABLES = ['test', 'bench'];
+
+/// The one reading a tree's card takes at every place a tree's card is written: a `[[test]]` names a file under
+/// `tests/<t>` and a `[dev-dependencies]` answers those targets and no other, and the strip takes both down, so a
+/// card that keeps them names a target its tree no longer carries. A card the tree's own `[workspace]` lists under
+/// neither array is landed where it stands and keeps every table it wrote.
+export function cardWithoutTestTables(text, standing) {
+  if (standing === UNLISTED) return text;
+  const raw = text.split(/(?<=\n)/);
+  const out = [];
+  let leaving = false;
+  for (const line of raw) {
+    const header = line.trim().match(/^\[\[?([^\]]+)\]\]?$/);
+    if (header !== null) {
+      const named = header[1].trim();
+      leaving = TEST_TARGET_TABLES.includes(named) || named === 'dev-dependencies';
+    }
+    if (!leaving) out.push(line);
+  }
+  return out.join('');
 }
 
 /// The directories the host workspace names a crate at, read off its `members` array and its
@@ -311,7 +360,8 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
   }
   for (const [at, text] of treeCards(projects)) {
     if (!existsSync(dirname(at))) continue;
-    writeFileSync(at, text, 'utf8');
+    const project = projects.find((entry) => at.startsWith(mirrorRoot(entry)));
+    writeFileSync(at, cardWithoutTestTables(text, excludedCard(project, at)), 'utf8');
   }
   const nextText = render(read, unique);
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;

@@ -221,12 +221,19 @@ function assertSections(sections, project, path) {
   }
   const dropped = snapshotStrippedAbsence(project);
   const removes = new Set(dropped === null ? [] : dropped.removes);
+  const root = projectRoot(project);
   for (const section of sections.slice(1)) {
     if (section.where.includes(' ')) {
       throw new Error(`${path}: the segment for ${JSON.stringify(section.where)} names a where with a space in it, and a where is written on an unbroken header`);
     }
     const bare = section.where.startsWith(`${project.root}/`) ? section.where.slice(project.root.length + 1) : section.where;
-    if (bare.split('/').slice(0, -1).some((part) => deshellWithin(project, part, projectRoot(project)))) {
+    /// The two ways an entry leaves a tree are answered apart, and this pass reads the ones the read itself keeps:
+    /// a name face the shell gives up is read off the tree the mirror still carries, so a segment under one stands
+    /// nowhere; a strip rule is read off the entry's own name at whatever depth, and a segment it answers is the one
+    /// `snapshotSections` drops out loud before any caller sees it, so that face is not decided here.
+    const parts = bare.split('/').slice(0, -1);
+    const shell = parts.filter((part) => deshellFace(project).names.includes(part));
+    if (shell.some((part) => carriedNames(project, root).includes(part))) {
       throw new Error(`${path}: the segment for ${section.where} stands under a build root the strip removes from ${project.id}, so the snapshot would carry a file the merge reads as a build root of its own`);
     }
     if (removes.has(bare) && bare !== snapshotMemberOf(project)) {
@@ -245,17 +252,47 @@ function assertSections(sections, project, path) {
 /// Each segment under the path that card stands at in the tree, which is the path it stands at in the
 /// mirror too: the take copies the tree whole into its root, so a card the tree states at a path reads
 /// back at that same path, and a declared root joined to it is a reading no caller has to undo.
+///
+/// A segment under a name the strip removes is read off and dropped before any caller sees it: the tree that
+/// snapshot was taken from carried an entry the strip takes down, so nothing the mirror reads stands at that
+/// path, and a card that text names is no card of the tree this repository builds. Every drop is said out
+/// loud, because a snapshot and a mirror that part on an entry the strip is not answerable for is the
+/// difference `assertSections` refuses and this is not that: what leaves here left both sides alike.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const path = snapshotPath(declared);
   if (!existsSync(path)) {
     throw new Error(`[absorbed-sources] ${path} stands nowhere, and it is the snapshot of ${declared.id} the take writes`);
   }
-  const sections = snapshotLayout(snapshotLines(normalized(readFileSync(path, 'utf8'))), path);
-  assertSections(sections, declared, path);
+  const read = snapshotLayout(snapshotLines(normalized(readFileSync(path, 'utf8'))), path);
+  assertSections(read, declared, path);
+  const sections = withoutStrippedSections(read, declared);
   const problem = snapshotReadingProblem(declared, path, sections);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
   return new Map(heldSections(sections));
+}
+
+function strippedSection(project, section) {
+  if (section.header) return false;
+  const bare = section.where.startsWith(`${project.root}/`) ? section.where.slice(project.root.length + 1) : section.where;
+  const face = stripRules(project);
+  return bare.split('/').slice(0, -1).some((part) => face.within(part));
+}
+
+function withoutStrippedSections(sections, project) {
+  const kept = [sections[0]];
+  const dropped = [];
+  for (const section of sections.slice(1)) {
+    if (strippedSection(project, section)) dropped.push(section.where);
+    else kept.push(section);
+  }
+  if (dropped.length === 0) return kept;
+  const named = dropped.slice(0, 8).join(', ');
+  console.log(
+    `[absorbed-sources] ${snapshotPath(project)}: ${dropped.length} segment(s) stand on a face the strip removes from ` +
+      `${project.id} and leave the reading: ${named}${dropped.length > 8 ? `, and ${dropped.length - 8} more` : ''}`,
+  );
+  return kept;
 }
 
 function snapshotReadingProblem(declared, path, sections) {
@@ -516,6 +553,13 @@ const NATIVE_ONLY_EDGES = [
     edges: ['wry = { workspace = true }', 'webview2-com = { workspace = true }'],
   },
 ];
+
+/// Which card a dependency entry was read off, as the tree's own `[workspace]` states it: a member the tree
+/// lists, an excluded directory the tree lists, or a card the tree lists under neither -- the crate its
+/// crates carry as a directory that is nobody's member.
+export const MEMBER = 'member';
+export const EXCLUDED = 'excluded';
+export const UNLISTED = 'unlisted';
 
 /// The one reading of what a card states, taken by every write of a card that stands under a tree: the table walk over
 /// the cards `NATIVE_ONLY_EDGES` names happens here, and each caller hands the card's own path and its own text. A card

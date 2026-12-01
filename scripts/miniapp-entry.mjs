@@ -2,8 +2,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, settleRoot, snapshotSections, strippedAbsence } from './absorbed-sources.mjs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR } from './step-guarantees.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 
@@ -113,13 +113,6 @@ export function payloadRootPath(project, payload) {
   return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
 }
 
-/// The same frontend root read out of the copy the take settled: a card stands there and nowhere in the
-/// mirror, so a build that runs by what the tree states reads this one.
-export function settledRootPath(project, payload) {
-  const root = settleRoot(project);
-  return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
-}
-
 export function patchFiles() {
   if (!existsSync(PATCH_DIR)) return [];
   const names = readdirSync(PATCH_DIR).sort();
@@ -196,14 +189,13 @@ export function resolveLanding(payload) {
 
 export function landingFacts(payload, project) {
   const root = payloadRootPath(project, payload);
-  const settled = settledRootPath(project, payload);
   const files = {};
   for (const name of ['index.html', 'openscript-runner.html']) {
-    const at = [join(root, name), join(settled, name)].find((path) => existsSync(path));
-    if (at === undefined) {
+    const at = join(root, name);
+    if (!existsSync(at)) {
       fail(
-        `${project.id}: neither ${join(root, name)} nor ${join(settled, name)} stands, and the strip takes that page out of ` +
-          `the mirror the copy is read from, so the landed copy would carry no ${name} for the host to open`,
+        `${project.id}: ${at} stands nowhere, and the strip spares that page in the mirror the copy is read from, so the landed ` +
+          `copy would carry no ${name} for the host to open`,
       );
     }
     files[name] = at;
@@ -375,17 +367,13 @@ export function buildFrontend(project, payload) {
         'and a root this chain builds for the MiniApp is the one that is a payload',
     );
   }
-  const manifest = join(settledRootPath(project, payload), 'package.json');
   const own = join(root, 'package.json');
-  /// The card is read where it stands in the settle copy, because a tree holds no card and that copy is
-  /// what this place held before the mirror lost it: what this frontend is resolved and built by is the
-  /// card the merge read and the strip took out of the mirror. That copy stands until this step lands the
-  /// payload and is removed after it, so a run over a checkout the take has already left reads the card the
-  /// tree states at its own root, which is the same card.
-  if (!existsSync(manifest) && !existsSync(own)) {
-    fail(`${project.id}: neither ${manifest} nor ${own} stands, so nothing declares how its frontend is built`);
+  /// The card is read where the merge wrote it in the mirror: a tree holds no card of its own after the strip, and the
+  /// mirror carries the one the merge wrote, which is what this frontend is resolved and built by.
+  if (!existsSync(own)) {
+    fail(`${project.id}: ${own} stands nowhere, so nothing declares how its frontend is built`);
   }
-  const kept = existsSync(manifest) ? manifest : own;
+  const kept = own;
   const taken = readFileSync(kept, 'utf8');
   let declared;
   try {
@@ -440,7 +428,7 @@ export function buildFrontend(project, payload) {
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(project, root, workspace, buildConfigFiles(project));
-  for (const name of buildConfigFiles(project)) treeEntry(settledRootPath(project, payload), name, workspace);
+  for (const name of buildConfigFiles(project)) treeEntry(root, name, workspace);
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
   pnpmIn(workspace, ['install', '--lockfile-only', ...RESOLUTION], `${project.id}'s resolution`);
   pnpmIn(workspace, ['install', '--frozen-lockfile', ...RESOLUTION], `${project.id}'s install`);
@@ -547,28 +535,46 @@ export function replayPatches(project, target, patches) {
     if (replacements.length === 0 && carried === undefined) {
       fail(`${path} carries neither a replacement nor a file, so it changes nothing on the landed copy`);
     }
-    if (replacements.length > 0 && !existsSync(file)) {
-      fail(`${path} targets ${inside}, which the landed copy does not carry, so an anchor there names nothing`);
-    }
-    let text = existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : '';
-    for (const replacement of replacements) {
-      if (typeof replacement.find !== 'string' || replacement.find === '') {
-        fail(`${path} carries an empty find, and a file the host lands carries its own body rather than one a patch spells whole`);
+    if (replacements.length > 0) {
+      if (!existsSync(file)) {
+        fail(`${path} targets ${inside}, which the landed copy does not carry, so an anchor there names nothing`);
       }
-      if (replacement.find === replacement.replace) {
-        fail(`${path} has the same find and replace, so it changes no byte`);
+      let text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+      const source = text;
+      const anchors = [];
+      for (const [index, replacement] of replacements.entries()) {
+        if (typeof replacement.find !== 'string' || replacement.find === '') {
+          fail(`${path} carries an empty find at replacement ${index + 1}, and a file the host lands carries its own body rather than one a patch spells whole`);
+        }
+        if (replacement.find === replacement.replace) {
+          fail(`${path} has the same find and replace at replacement ${index + 1}, so it changes no byte`);
+        }
+        const hits = source.split(replacement.find).length - 1;
+        if (hits === 0) {
+          fail(
+            `${path} finds no occurrence of its find text at replacement ${index + 1} in ${inside} of the landed copy, so the ` +
+              'premise it stands on does not hold in this copy and this chain lands nothing on a premise it cannot read',
+          );
+        }
+        if (hits > 1) {
+          fail(`${path} finds ${hits} occurrences of its find text at replacement ${index + 1} in ${inside}, and one anchor names one place`);
+        }
+        const at = source.indexOf(replacement.find);
+        anchors.push({ index, at, end: at + replacement.find.length, find: replacement.find, replace: replacement.replace });
       }
-      const hits = text.split(replacement.find).length - 1;
-      if (hits === 0) {
-        fail(
-          `${path} finds no occurrence of its find text in ${inside} of the landed copy, so the premise it stands on does ` +
-            'not hold in this copy and this chain lands nothing on a premise it cannot read',
-        );
+      for (const [position, one] of anchors.entries()) {
+        for (const other of anchors.slice(position + 1)) {
+          if (one.at < other.end && other.at < one.end) {
+            fail(
+              `${path} anchors replacement ${one.index + 1} and replacement ${other.index + 1} on overlapping text of ${inside}, ` +
+                'and two anchors over one span state no order the file can be assembled in',
+            );
+          }
+        }
       }
-      if (hits > 1) fail(`${path} finds ${hits} occurrences of its find text in ${inside}, and one anchor names one place`);
-      text = text.split(replacement.find).join(replacement.replace);
-    }
-    if (existsSync(file)) {
+      for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
+        text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
+      }
       writeFileSync(file, text);
       written.push(inside);
     }
@@ -579,13 +585,21 @@ export function replayPatches(project, target, patches) {
       if (typeof created.body !== 'string' || created.body === '') {
         fail(`${path} carries ${created.path} and states no body for it, so the file it declares would be written empty`);
       }
-      const destination = join(target, ...created.path.split('/'));
+      if (!created.path.startsWith(`${project.root}/`)) {
+        fail(`${path} carries ${JSON.stringify(created.path)}, which does not stand in ${project.root}`);
+      }
+      const at = created.path.slice(project.root.length + 1);
+      const destination = resolve(join(target, ...at.split('/')));
+      const relativeTo = relative(resolve(target), destination).split('\\').join('/');
+      if (relativeTo === '' || relativeTo === '..' || relativeTo.startsWith('../') || isAbsolute(relativeTo)) {
+        fail(`${path} carries ${created.path}, which does not stand under the landed copy, so nothing in it imports that file`);
+      }
       if (existsSync(destination)) {
-        fail(`${path} carries ${created.path}, and the landed copy already stands there`);
+        fail(`${path} carries ${created.path}, and the landed copy already stands there at ${destination}`);
       }
       mkdirSync(join(destination, '..'), { recursive: true });
       writeFileSync(destination, created.body);
-      written.push(created.path);
+      written.push(at);
     }
   }
   return written;

@@ -236,8 +236,8 @@ tauri-plugin-autostart = "2.5"
 tauri-plugin-notification = "2.3"
 tauri-plugin-updater = "2.10"
 tauri-plugin-single-instance = "2.4"
-# 2.4+ requires tauri 2.12, which pulls webview2-com 0.39 and breaks the
-# webview2-com 0.38 COM types openbitfun-webdriver is built against.
+# tauri-plugin-clipboard-manager 2.4+ requires tauri 2.12, whose window resolves
+# webview2-com 0.39 and windows 0.62; the pinned series below is the one this graph builds.
 tauri-plugin-clipboard-manager = "~2.3.3"
 notify-rust = { version = "4.18", default-features = false }
 tauri-build = { version = "2.6", features = [] }
@@ -260,9 +260,9 @@ objc2-app-kit = { version = "0.3", default-features = false }
 objc2-vision = { version = "0.3.2", default-features = false }
 objc2-web-kit = { version = "0.3", default-features = false }
 tempfile = "3"
-webview2-com = "0.38"
-windows = "0.61"
-windows-core = "0.61"
+webview2-com = "0.39"
+windows = "0.62"
+windows-core = "0.62"
 windows-version = "0.1"
 glib = "0.18"
 gtk = "0.18"
