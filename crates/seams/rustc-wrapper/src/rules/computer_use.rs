@@ -1,25 +1,4 @@
-use super::{Carry, CrateSpec, Landing, Managed, Seam, SeamBody, SeamDependency, SeamHost, SeamSeed};
-
-static COMPLETION: &[SeamDependency] = &[SeamDependency {
-    name: "lvpa-computer-use-completion",
-    package: "lvpa-computer-use-completion",
-    version: None,
-    path: "crates/seams/computer-use-completion",
-    declared: "",
-    features: &[],
-    stands_down: false,
-    landing: Landing::SeamModule,
-    managed: Managed::Consolidated,
-}];
-
-static SEAMS: &[Seam] = &[Seam {
-    module: "ocr_completion",
-    host: SeamHost::checked(".lvpa/mirror/openbitfun/src/crates/services/computer-use"),
-    body: SeamBody::checked("crates/seams/computer-use-completion"),
-    seed: SeamSeed::Module,
-    seeds: &["lib.rs"],
-    dependencies: COMPLETION,
-}];
+use super::{Carry, CrateSpec};
 
 pub static SPEC: CrateSpec = CrateSpec {
     crate_path: "src/crates/services/computer-use/src",
@@ -28,8 +7,8 @@ pub static SPEC: CrateSpec = CrateSpec {
     crate_name: "openbitfun_computer_use",
     package_module: None,
     root: None,
-    dependencies: COMPLETION,
-    seams: SEAMS,
+    dependencies: &[],
+    seams: &[],
     rules: &[],
     carries: &[
         Carry {
