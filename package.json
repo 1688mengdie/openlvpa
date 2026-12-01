@@ -11,7 +11,6 @@
   },
   "scripts": {
     "desktop:dev": "node scripts/dev.mjs",
-    "desktop:build": "node scripts/desktop-build.mjs",
-    "sync": "node scripts/sync-upstream.mjs"
+    "desktop:build": "node scripts/desktop-build.mjs"
   }
 }
