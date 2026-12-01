@@ -25,6 +25,7 @@ import {
   held,
   landedOf,
   leavesOf,
+  wroteStands,
   reportsOf,
   settleTrees,
   stepRan,
@@ -1533,13 +1534,21 @@ function recipe(step) {
 /// step's own idempotence against it.
 const STATED = new Set(['merge', 'frontend']);
 
+/// `merge` moves the cards out of the snapshot `settle` left when the take before it already ran the strip, and a
+/// run of `settle` no earlier pass left is no run `merge` can move them out of: so `merge` is read in the lines its
+/// own step leaves wherever every root it declares before itself is left by the step that declares it.
+function statedFrom(name) {
+  if (name !== 'merge') return STATED.has(name);
+  return leavesOf(name).onDisk.every(([id]) => wroteStands(id).every(([, stands]) => stands !== null));
+}
+
 async function runStep(name, entranceName) {
   entrance(entranceName);
   const reading = readingFor(entranceName);
   stated(name);
   guard(name, reading);
   const was = before(name, leavesOf(name).leaves);
-  const ahead = STATED.has(name) ? held() : null;
+  const ahead = statedFrom(name) ? held() : null;
   await recipe(name)();
   for (const project of absorbedProjects()) settleTrees(project.id);
   /// The staging root a step wrote is removed as soon as that step has finished writing it: no step of this chain reads

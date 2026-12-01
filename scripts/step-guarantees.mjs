@@ -271,11 +271,7 @@ const STANDS = new Map([
   ['trees-carry-no-artifact', () => null],
   ['mirror', () => measuredMirror()],
   ['take-report', takenStand],
-  ['settle', () => {
-    const roots = absorbedProjects().map((project) => settleRoot(project));
-    const left = roots.filter((root) => existsSync(root));
-    return left.length === roots.length ? digestOf(left.map((root) => `${root}:${digestOf(readdirSync(root))}`)) : null;
-  }],
+  ['settle', settleStands],
   ['target-dir-entry', targetDirEntryStand],
   ['manifest-segment', manifestSegmentStand],
   ['record', recordStand],
@@ -436,6 +432,22 @@ function manifestSegmentStand(path) {
   if (!existsSync(file)) return null;
   return digestOf([...segments(readFileSync(file, 'utf8')).keys()].sort());
 }
+/// What a step leaves under the work root is read wherever it stands: a settle a run of this pass left stands
+/// under the work root while the step that writes it runs, and the one a run in hand finds there is that settle
+/// whatever root this file is reached by. A root that answers with nothing at it stands nowhere, and a step
+/// requiring it stops on that rather than reading the other root as the one it asked for.
+function settleStands() {
+  const left = [];
+  for (const project of absorbedProjects()) {
+    const root = settleRoot(project);
+    if (existsSync(root)) left.push(root);
+    else {
+      const named = join(REPO_ROOT, '.lvpa', 'settle', project.id);
+      if (existsSync(named) && named !== root) left.push(named);
+    }
+  }
+  return left.length === 0 ? null : digestOf(left.map((root) => `${root}:${digestOf(readdirSync(root))}`));
+}
 /// What a step leaves under the work root is read whether it is a file or a directory: a run writes
 /// `.lvpa/run/<tree>`, a directory, and a reading that counted files alone would find nothing there.
 function targetDirEntryStand(path) {
@@ -492,8 +504,44 @@ function takenStand(projectId) {
   if (project === undefined) return null;
   return takenRecord(project);
 }
+/// The reading the step that writes a root declares is the reading a step after it finds standing: a root `merge`
+/// requires before it runs is the snapshot `settle` leaves, and that root is read by the declaration that leaves it
+/// rather than by a second reading filed here. A root no step of this chain leaves is read where `READS` states it.
+export function wroteOf(stepName) {
+  return leavesOf(stepName).leaves.map(([id, ...rest]) => {
+    const { at, stands } = readerOf(stepName, [id, ...rest]);
+    return [id, at, stands];
+  });
+}
+export function wroteStands(stepName) {
+  return wroteOf(stepName).map(([id, at, stands]) => [id, stands(at)]);
+}
+function producerOf(id) {
+  for (const [name, held] of requirementTable()) {
+    if (held.leaves.some(([leaf]) => leaf === id)) return name;
+  }
+  return undefined;
+}
+function readWrote(stepName, id) {
+  const held = wroteOf(stepName).find(([leaf]) => leaf === id);
+  if (held === undefined) {
+    throw new Error(
+      `[step-guarantees] ${stepName} leaves no ${id}, and a step that requires it reads a step that does`,
+    );
+  }
+  const [, at, stands] = held;
+  return stands(at) === null
+    ? `${id} stands nowhere a run of ${stepName} leaves it, and the step after it reads what that run wrote`
+    : null;
+}
 export function guardOf(stepName, reading) {
   for (const [id, path] of onDiskFor(stepName, reading)) {
+    const wrote = producerOf(id);
+    if (wrote !== undefined) {
+      const said = readWrote(wrote, id);
+      if (said !== null) return said;
+      continue;
+    }
     const read = READS.get(id);
     if (read === undefined) {
       throw new Error(

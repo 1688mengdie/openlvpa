@@ -624,6 +624,7 @@ function dropLocks(project, root) {
 /// was taken and not the copies already stripped.
 function stripTaken(project) {
   const source = takeRoot(project);
+  rmSync(settleRoot(project), { recursive: true, force: true });
   const settled = settleTaken(project);
   writeDerivedFace(project, source);
   stripFace(project, source);

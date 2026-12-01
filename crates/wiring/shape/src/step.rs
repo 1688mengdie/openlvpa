@@ -32,9 +32,9 @@ impl Step {
             Step::Absorb => Some(Step::Take),
             Step::Settle => Some(Step::Absorb),
             Step::Merge => Some(Step::Settle),
-            Step::Mirror => Some(Step::Merge),
-            Step::Strip => Some(Step::Mirror),
-            Step::Deshell => Some(Step::Strip),
+            Step::Strip => Some(Step::Merge),
+            Step::Mirror => Some(Step::Strip),
+            Step::Deshell => Some(Step::Mirror),
             Step::Seam => Some(Step::Deshell),
             Step::Patches => Some(Step::Seam),
             Step::Install => Some(Step::Patches),
@@ -66,7 +66,7 @@ impl Step {
     pub fn guarantee(self) -> Guarantee {
         match self {
             Step::Wrapper => Guarantee {
-                on_disk: &[],
+                on_disk: &["host-manifest", "host-lock"],
                 leaves: &["rustc-wrapper", "capability-panorama", "rustc-wrapper-build-dir"],
             },
             Step::Take => Guarantee {
@@ -74,27 +74,27 @@ impl Step {
                 leaves: &["obf-tree", "openalgo-desktop-tree"],
             },
             Step::Absorb => Guarantee {
-                on_disk: &[],
+                on_disk: &["obf-tree", "openalgo-desktop-tree"],
                 leaves: &["host-notice"],
             },
             Step::Settle => Guarantee {
-                on_disk: &[],
+                on_disk: &["obf-tree", "openalgo-desktop-tree"],
                 leaves: &["settle"],
             },
             Step::Merge => Guarantee {
-                on_disk: &["host-manifest", "host-pnpm-workspace", "host-gitattributes"],
+                on_disk: &["settle", "host-manifest", "host-pnpm-workspace", "host-gitattributes"],
                 leaves: &["host-manifest", "host-lock", "host-pnpm-workspace", "host-pnpm-lock", "host-gitattributes"],
+            },
+            Step::Strip => Guarantee {
+                on_disk: &["settle"],
+                leaves: &["obf-tree", "openalgo-desktop-tree"],
             },
             Step::Mirror => Guarantee {
                 on_disk: &["obf-tree", "openalgo-desktop-tree"],
                 leaves: &["mirror"],
             },
-            Step::Strip => Guarantee {
-                on_disk: &["obf-tree", "openalgo-desktop-tree"],
-                leaves: &["obf-tree", "openalgo-desktop-tree"],
-            },
             Step::Deshell => Guarantee {
-                on_disk: &["obf-tree", "openalgo-desktop-tree"],
+                on_disk: &["host-manifest"],
                 leaves: &["openalgo-desktop-backend"],
             },
             Step::Seam => Guarantee {
@@ -145,8 +145,8 @@ pub static ORDER: &[Step] = &[
     Step::Absorb,
     Step::Settle,
     Step::Merge,
-    Step::Mirror,
     Step::Strip,
+    Step::Mirror,
     Step::Deshell,
     Step::Seam,
     Step::Patches,
