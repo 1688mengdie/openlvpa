@@ -96,19 +96,6 @@ function relativeToRepo(path) {
   return cut === '' ? '.' : cut;
 }
 
-/// The strip removes every card a tree states, so each one is written back where the tree stated it, in the
-/// mirrored tree the build reads, and the take settled each one into the snapshot, which is where the text
-/// comes from. Every `package.json` the snapshot carries is written, whatever the closure holds: a frontend
-/// card is that frontend's own declaration face -- the `vite.config.ts` beside it resolves its plugins through
-/// it -- and the closure decides what the one host `pnpm-workspace.yaml` names, not which cards stand in a
-/// mirror. A crate's card is written only where the host workspace names it as a member or points a patch edge
-/// at it, since no other crate's card is read, and the directories it names are read here and nowhere else.
-/// The card a tree states for itself: the mirror carries it at the path the snapshot keeps it under, and it
-/// is the one copy the take read before any strip touched the tree. So each such card is written here, and
-/// the frontend card face writes none of them a second time. A crate's card stands where the directory the
-/// tree states it in stands in the mirror: the strip keeps the source and the deshell face takes only window
-/// directories, so a card the snapshot keeps over a directory the mirror carries nowhere is a card in a
-/// directory no build reads.
 export function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
@@ -123,12 +110,6 @@ export function treeCards(projects) {
   return cards;
 }
 
-/// Every card a tree states is put back where that tree stated it: the strip takes every card out of a tree, and
-/// the deshell face takes a crate directory with the card standing in it, so the cards the host workspace names its
-/// members at stand written here and nowhere else. A graph is read from the cards that stand when cargo reads them,
-/// and a member whose card stands nowhere is a workspace cargo refuses rather than a graph it resolves. Each tree's
-/// copy the install laid is where a launcher starts from, and tauri watches the crate's card in that copy, so every
-/// card is put back there too at the place it stands at in the mirror.
 export function restoreTreeCards(projects, laid = new Map()) {
   let written = 0;
   for (const [at, text] of treeCards(projects)) {
@@ -146,9 +127,6 @@ export function restoreTreeCards(projects, laid = new Map()) {
   return written;
 }
 
-/// A card the tree's own `[workspace]` lists under `exclude` is one the one lock resolves as a directory of its own
-/// rather than a member: cargo reads its targets, so a target table naming a file the strip removed is a card cargo
-/// refuses at the crate's own root. A card the tree lists under `members` or names nowhere keeps every table it wrote.
 export function excludedCard(project, place) {
   if (project === undefined) return MEMBER;
   const sections = snapshotSections(project);
@@ -166,16 +144,8 @@ export function excludedCard(project, place) {
   return listed('members').some(holds) ? MEMBER : UNLISTED;
 }
 
-/// The tables a card states for targets the strip takes down: a `[[test]]` names a file under `tests/<t>` the strip
-/// removes and a `[dev-dependencies]` answers those targets and no other, and cargo refuses a card naming a test its
-/// tree no longer carries. A `[[bench]]` is the same table over `benches/<t>`. `[[example]]` is not one of these: the
-/// strip names no `examples` directory, so an example stands where the card points at it.
 const TEST_TARGET_TABLES = ['test', 'bench'];
 
-/// The one reading a tree's card takes at every place a tree's card is written: a `[[test]]` names a file under
-/// `tests/<t>` and a `[dev-dependencies]` answers those targets and no other, and the strip takes both down, so a
-/// card that keeps them names a target its tree no longer carries. A card the tree's own `[workspace]` lists under
-/// neither array is landed where it stands and keeps every table it wrote.
 export function cardWithoutTestTables(text, standing) {
   if (standing === UNLISTED) return text;
   const raw = text.split(/(?<=\n)/);
@@ -192,9 +162,6 @@ export function cardWithoutTestTables(text, standing) {
   return out.join('');
 }
 
-/// The directories the host workspace names a crate at, read off its `members` array and its
-/// `[patch.crates-io]` table: the entries are written from the repository root, and the mirror carries a tree
-/// at a root of its own, so an entry under a tree is read as the directory it names inside that tree's mirror.
 function directedDirectories() {
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const directories = new Set();
@@ -384,21 +351,22 @@ export function refusedProjectArtifacts(project) {
   const face = stripRules(project);
   const root = projectRoot(project);
   const standing = [];
-  const walk = (dir) => {
+  const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
+      const nested = `${where}${entry.name}`;
       if (face.spares(entry, root)) {
-        walk(full);
+        walk(full, `${nested}/`);
         continue;
       }
-      if (face.within(entry.name)) {
+      if (face.within(entry.name, where, root, entry.isDirectory() ? 'directory' : 'file')) {
         standing.push(relativeToRepo(full));
         continue;
       }
-      if (entry.isDirectory()) walk(full);
+      if (entry.isDirectory()) walk(full, `${nested}/`);
     }
   };
-  if (existsSync(root)) walk(root);
+  if (existsSync(root)) walk(root, '');
   return standing;
 }
 

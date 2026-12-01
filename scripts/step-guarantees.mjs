@@ -103,12 +103,8 @@ function absorbedTree(id) {
   if (project === undefined) return null;
   return project;
 }
-/// The card a tree's crate stands in, at the directory the tree states it in.
 const CARD_NAME = 'Cargo.toml';
 
-/// The card one tree states in the crate the mirror carries for it: a `single-crate` tree declares the directory its
-/// only crate stands in and a `cargo-workspace` tree declares `packageDirectory` nowhere, its root being the workspace
-/// root its members are read from, so the key absent is the card standing at the root itself.
 function backendManifest(project) {
   const crate = typeof project.sync?.packageDirectory === 'string' ? project.sync.packageDirectory : '';
   const card = (root) => (crate === ''
@@ -123,12 +119,6 @@ function takenRecord(project) {
   if (said === '') return null;
   return existsSync(mirrorRoot(project)) ? `${said}:${project.root}:standing` : null;
 }
-/// A tree is taken and the mirror is that tree as it was taken, so what stands at the mirror is read where it
-/// stands: the entries the strip takes down are gone from it, and an entry the face names that still stands is
-/// a card the merge wrote and the tree's own word beside it.
-/// The build inputs a tree states itself in are the entries that face names, and they are the reading of that
-/// tree: a card the merge wrote into the mirror stands at the path the tree states it at, so what the strip
-/// names is what the merge reads, never a copy standing out of line.
 const CARD_NAMES = new Set(['Cargo.toml', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'Cargo.lock']);
 
 function treeOutOfLine(project) {
@@ -148,15 +138,12 @@ function treeOutOfLine(project) {
         walk(full, `${named}/`);
         continue;
       }
-      if (face.within(entry.name) && !CARD_NAMES.has(entry.name)) left.push(named);
+      if (face.within(entry.name, where, root, entry.isDirectory() ? 'directory' : 'file') && !CARD_NAMES.has(entry.name)) left.push(named);
     }
   };
   if (existsSync(root)) walk(root, '');
   return left;
 }
-/// The build root a run leaves inside a tree it compiled from, read the same way and under the same face as the
-/// entries the strip names: an entry the face keeps out of a tree is one the strip takes down, so a tree that
-/// carries one after a run carries a build root of its own.
 function treeGrew(project) {
   return treeOutOfLine(project) ?? [];
 }
@@ -201,8 +188,6 @@ const READS = new Map([
     if (project === undefined) {
       return `${id} is no declared absorbed tree, so nothing is taken into it`;
     }
-    /// The mirror is the one copy every step of this chain reads, and a tree standing nowhere there is a tree no run has
-    /// taken into it.
     if (existsSync(mirrorRoot(project))) return null;
     return `no run has taken ${project.id} yet, and this step reads the mirror the merge writes`;
   }],
@@ -241,8 +226,6 @@ const READS = new Map([
     return null;
   }],
 ]);
-/// Every path a stand is read at is an absolute one inside the work root: the root is joined here and
-/// nowhere else, so a path that already names a place of its own is never given a second root.
 const targetWithin = (path) => (isAbsolute(path) ? path : join(targetDir(), ...path.split('/').filter((part) => part !== '')));
 export function bundleWithin() {
   return targetWithin(bundleDir());
@@ -432,10 +415,6 @@ function manifestSegmentStand(path) {
   if (!existsSync(file)) return null;
   return digestOf([...segments(readFileSync(file, 'utf8')).keys()].sort());
 }
-/// What a step leaves under the work root is read wherever it stands: a settle a run of this pass left stands
-/// under the work root while the step that writes it runs, and the one a run in hand finds there is that settle
-/// whatever root this file is reached by. A root that answers with nothing at it stands nowhere, and a step
-/// requiring it stops on that rather than reading the other root as the one it asked for.
 function settleStands() {
   const left = [];
   for (const project of absorbedProjects()) {
@@ -448,8 +427,6 @@ function settleStands() {
   }
   return left.length === 0 ? null : digestOf(left.map((root) => `${root}:${digestOf(readdirSync(root))}`));
 }
-/// What a step leaves under the work root is read whether it is a file or a directory: a run writes
-/// `.lvpa/run/<tree>`, a directory, and a reading that counted files alone would find nothing there.
 function targetDirEntryStand(path) {
   const directory = join(targetDir(), path);
   if (!existsSync(directory)) return null;
@@ -488,25 +465,17 @@ export function stepRan(stepName, sequence) {
   mkdirSync(dirname(report), { recursive: true });
   writeFileSync(report, `${stepName}:${sequence}\n`, 'utf8');
 }
-/// The mirror before the step runs: a tree the mirror has already written satisfies a guard that asks where the mirror
-/// stands, since what that step leaves is the same place, and the step that writes it is told apart by its own record.
 function measuredMirror() {
   const left = absorbedProjects().map((project) => mirrorRoot(project)).filter((root) => existsSync(root));
   return left.length === 0
     ? null
     : digestOf(left.flatMap((root) => readdirSync(root).map((entry) => `${root}/${entry}`)));
 }
-/// What the take leaves is the tree it landed, and the tree is the one copy the rest of the chain reads: a run
-/// that lands it again lands a second copy of the same branch under the same root, so the record the take writes
-/// and the tree standing at that root are one reading rather than a digest of the branch itself.
 function takenStand(projectId) {
   const project = absorbedTree(projectId);
   if (project === undefined) return null;
   return takenRecord(project);
 }
-/// The reading the step that writes a root declares is the reading a step after it finds standing: a root `merge`
-/// requires before it runs is the snapshot `settle` leaves, and that root is read by the declaration that leaves it
-/// rather than by a second reading filed here. A root no step of this chain leaves is read where `READS` states it.
 export function wroteOf(stepName) {
   return leavesOf(stepName).leaves.map(([id, ...rest]) => {
     const { at, stands } = readerOf(stepName, [id, ...rest]);

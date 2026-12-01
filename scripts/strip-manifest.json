@@ -1,9 +1,4 @@
 {
-  "_reads": "A taken tree keeps no generated artifact, no build output, no dependency artifact and nothing that speaks on its own at any depth: a lock, a `Cargo.toml`, a `package.json`, a `pnpm-workspace.yaml`, a package-manager root, a build directory, a generated directory, a version-control entry point, a Tauri build root, a test suite and its fixture tree, and a test runner's own configuration leave the tree as the take lands it, and every tree is filtered by this one face. A card is read where the take settles it rather than where the tree stands it: the take settles every segment of every `Cargo.toml`, every `package.json` and every `pnpm-workspace.yaml` into the snapshot before the strip walks the copy, and the host `Cargo.toml`'s `members`, the host `pnpm-workspace.yaml` and every build input are read out of that snapshot, so a card left standing in the tree would be a second answer nothing reads and every workspace entry a way to start a build from the tree. A tree reaches the mirror as the source it is, without a card standing in it. The window each tree was built around is not a strip rule: `deshell-manifest.json` names it per tree, so that a tree built around a window reaches the mirror as the backend it is and that window is no entry point a shell can be started from.",
-  "_comment": "The single rule face every taken tree is filtered by on the way in, however many trees are declared. No entry has a depth limit: a rule that matched only at the top would leave a second answer further down, and a second answer is the same thing as a second graph wherever it sits. One exception stands, stated here and nowhere else: a directory whose name is in `readBySourceNames` and that the tree's own source names in an `include_str!` or an `include_bytes!` is that source's compile-time input rather than an output any process produced, so it stays; a directory of that name no source names is an artifact and leaves.",
-  "_predicate": "A taken tree carries static source and nothing a build or a dependency manager produces, nothing a workspace is assembled from, and nothing that speaks on its own. What leaves is an artifact, a card, or a test: a lock, a `Cargo.toml`, a `package.json`, a `pnpm-workspace.yaml`, `.npmrc`, a `target/`, a `build/`, a `node_modules/`, a `.git/`, a `.tauri/` that holds only the updater key a release signs its manifest with, and their kind, plus a `dist/` that no source under the same tree reads; and with them every unit, integration, end-to-end and benchmark suite, snapshot suite, fixture tree, validation gate and their runner's own configuration, since none of them is source the crate or the page compiles and each one starts something of its own. What stays is source: every other file the tree's own code reads, including the build inputs the shell is started from, and a `dist/` the tree's own `include_str!` reads. A card is not source: its every segment is settled into the snapshot the host reads before the strip walks the copy, so removing it takes nothing the host chain resolves out of the tree and leaves nothing a build can start from there. Two kinds are exempt and each is answered in one place: `identityCardDirs` says the walk descends into a directory of that name at every depth, and `readBySourceNames` says a directory of that name stays when a source reads it. The window a tree gives up is not answered here at all: `deshell-manifest.json` names it per tree, and a name written in both faces would be one rule stated twice. A `#[cfg(test)]` module or a `#[test]` function is not a test that leaves: it stands inside a source file this face can only take whole, and `cfg(test)` is false for every build this repository compiles, so it is no entry point.",
-  "_identityCardDirs": "A declared directory whose name is here is descended into instead of being removed whole even when a directory name `excludedDirNames` lists also applies to it. That is what keeps a tree's own vendored source, which is read at compile time, from leaving with the artifact of the same name.",
-  "_readBySourceNames": "A declared name under a directory named here stays when the tree's own source reads it at compile time: a `dist/` some `include_str!` names is that source's input, not an artifact the compiler produced, and removing it breaks an implementation that already stands. Every other directory of that name is removed as an artifact. A `dist/` spared this way is a source input and never a build output as well: the release layer it carries is rebuilt on the bench, and the install step stops the pass if that producer changes the tree's copy.",
   "tables": [],
   "workspaceTables": [
     "[workspace]",
@@ -55,7 +50,9 @@
     "__tests__",
     "__mocks__",
     "snapshots",
-    "e2e"
+    "e2e",
+    "fixtures",
+    "proptest-regressions"
   ],
   "identityCardDirs": [
     "vendor"
@@ -81,7 +78,8 @@
     "nextest.toml",
     ".mocharc",
     "karma.conf.",
-    "fixtures"
+    "fixtures",
+    "conftest."
   ],
   "excludedFileSuffixes": [
     ".tsbuildinfo",
@@ -96,6 +94,51 @@
     ".spec.ts",
     ".spec.tsx",
     ".spec.js",
-    ".spec.mjs"
+    ".spec.mjs",
+    ".snap",
+    ".snap.new"
+  ],
+  "sparedPathNames": {
+    "names": [
+      "dist"
+    ],
+    "in": [
+      "src/crates/contracts/product-domains/src/miniapp/builtin/assets/ppt-live",
+      "src/crates/assembly/core/builtin_skills"
+    ]
+  },
+  "excludedUnder": [
+    {
+      "directory": "scripts",
+      "directories": [
+        "ci",
+        "certify",
+        "feed_corpus",
+        "flow_goldens",
+        "perf"
+      ],
+      "filePrefixes": [
+        "test-",
+        "check-",
+        "audit-",
+        "verify-",
+        "validate-",
+        "gen_"
+      ]
+    }
+  ],
+  "excludedSources": [
+    {
+      "file": "src/flow/mod.rs",
+      "declaration": "mod goldens;",
+      "guardedBy": "#[cfg(test)]",
+      "directory": "src/flow/goldens"
+    },
+    {
+      "file": "src/feed/bridge/snapshot.rs",
+      "declaration": "mod tests;",
+      "guardedBy": "#[cfg(test)]",
+      "directory": "src/feed/bridge/snapshot"
+    }
   ]
 }
