@@ -476,16 +476,17 @@ function deshell(projects) {
       const cuts = [];
       for (const block of blocks) {
         const opens = text.indexOf(block.opens);
-        /// A block the face names and the file no longer carries is a block already taken out: the step
-        /// removes it where it stands, so a second pass over a tree this step has already deshelled reads
-        /// the absence as its own earlier work rather than as a face standing nowhere.
+        /// A block the face names and the file no longer carries is a block already taken out, and only where
+        /// every line the face names as that file's boundary still stands: the step removes the block and leaves
+        /// the boundary it was cut against, so a second pass over a tree this step deshelled reads the absence as
+        /// its own earlier work. A file that lost the boundary as well is a face that drifted off the tree, not a
+        /// face already answered.
         if (opens === -1) {
-          const boundary = block.retains.some((line) => text.includes(line));
-          if (!boundary) {
+          const missing = block.retains.filter((line) => !text.includes(line));
+          if (missing.length > 0) {
             fail(
-              `${project.id}: ${file} carries neither the block ${block.opens.split('\n')[0].trim()} opens nor any line ` +
-                'that block\'s `retains` names, and a face whose block and boundary both stand nowhere states a face this ' +
-                'step cannot read as its own earlier work',
+              `${project.id}: ${file} carries neither the block ${block.opens.split('\n')[0].trim()} opens nor the boundary ` +
+                `\`${missing[0]}\` the face names for it, so the face stands off the file it was written against`,
             );
           }
           continue;
@@ -494,13 +495,12 @@ function deshell(projects) {
         if (end === -1) fail(`${project.id}: the block in ${file} closes nowhere, so the face cannot be cut by brace depth`);
         cuts.push([opens, end]);
       }
-      /// The boundary lines are read only where a block is about to leave: a file this step already
-      /// deshelled carries neither the block nor the lines that stood inside it.
-      if (cuts.length > 0) {
-        for (const line of kept) {
-          if (!text.includes(line)) {
-            fail(`${project.id}: ${file} carries no \`${line}\`, and that line is the boundary the crate stays a member on`);
-          }
+      /// The boundary every block of this file was cut against is read on every pass, whether or not a block is
+      /// about to leave: a boundary line stands outside the blocks the face cuts, so a file that lost one lost the
+      /// edge the crate stays a member on and not the face's own earlier work.
+      for (const line of kept) {
+        if (!text.includes(line)) {
+          fail(`${project.id}: ${file} carries no \`${line}\`, and that line is the boundary the crate stays a member on`);
         }
       }
       let left = text;
