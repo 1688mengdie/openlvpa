@@ -762,12 +762,17 @@ const STEPS = new Map([
 
 const ORDER = ['take', 'absorb', 'settle', 'merge', 'strip', 'mirror', 'deshell', 'patches'];
 
+const MERGED = 'mirror';
+
 function runSteps(names) {
   const projects = absorbedProjects();
-  if (names.indexOf('mirror') > names.indexOf('deshell')) {
+  const deshell = names.indexOf('deshell');
+  const mirrored = names.indexOf('mirror');
+  if (deshell !== -1 && deshell > mirrored) {
     fail(`deshell reads the mirror the mirror step writes, and ${names.join(' ')} reads it before it stands`);
   }
   for (const name of names) {
+    if (name === MERGED) take(projects);
     const step = STEPS.get(name);
     if (step === undefined) fail(`${name} is not a step this file carries: ${ORDER.join(', ')}`);
     const settled = step(projects);
@@ -781,8 +786,10 @@ function runSteps(names) {
     );
     fail(`${name}: the merge step that reads those tables stands unmerged, and the steps after it wait on it`);
   }
-  rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
-  rmSync(join(targetDir(), 'settle'), { recursive: true, force: true });
+  if (names.includes(MERGED)) {
+    rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
+    rmSync(join(targetDir(), 'settle'), { recursive: true, force: true });
+  }
 }
 
 const requested = process.argv.slice(2);
