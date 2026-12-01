@@ -1183,7 +1183,8 @@ function directDependencyEntries() {
           value,
           lines: [line],
           standing,
-          from: standing === UNLISTED
+          from: snapshotName,
+          standingNote: standing === UNLISTED
             ? `${snapshotName} at the card edge of a crate the tree lists under neither \`members\` nor \`exclude\`, \`${key} = ${value}\``
             : standing === EXCLUDED
               ? `${snapshotName} at the card edge of a crate the tree lists as \`exclude\`, \`${key} = ${value}\``
@@ -1593,13 +1594,18 @@ function buildDependencyLines(collected) {
   }
   for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
-      const incoming = { ...dependencyValue(entry), from: entry.from ?? snapshotName, lines: entry.lines };
+      const incoming = {
+        ...dependencyValue(entry),
+        from: entry.from ?? snapshotName,
+        standingNote: entry.standingNote ?? null,
+        lines: entry.lines,
+      };
       assertNoGitEdge(entry.key, incoming, incoming.from);
       if (entry.origin === 'card') {
         const series = landedSeries(entry.key);
         if (entry.standing === UNLISTED && series === null && landedEdge(entry.key) !== null) {
           throw new Error(
-            `[sync-absorbed-members] ${entry.from} stands on the card of a crate the tree's own \`[workspace]\` lists ` +
+            `[sync-absorbed-members] ${entry.standingNote} stands on the card of a crate the tree's own \`[workspace]\` lists ` +
               `under neither \`members\` nor \`exclude\`, and ${LANDED_EDGES.split(/[\\/]/).pop()} names no series for ` +
               `\`${entry.key}\` where the card names one: the crate stands on the one table's list, so the series that ` +
               'card resolves is one the one table lands and no reading of the tree answers it',
@@ -1607,7 +1613,7 @@ function buildDependencyLines(collected) {
         }
         if (series === null) {
           console.log(
-            `[sync-absorbed-members] ${entry.from} stands on its own member card and the mirror writes no shared entry for it: ` +
+            `[sync-absorbed-members] ${entry.standingNote} stands on its own member card and the mirror writes no shared entry for it: ` +
               'a card edge is that one card\'s word, and two cards that state two series of one crate keep both where their ' +
               'own cards write them',
           );
@@ -1637,7 +1643,7 @@ function buildDependencyLines(collected) {
           ...(one === null ? {} : { version: one, rewritten: one !== incoming.version }),
           trees: [snapshotName],
           cardStood: entry.origin === 'card',
-          cards: entry.origin === 'card' ? [entry.from] : [],
+          cards: entry.origin === 'card' ? [entry.standingNote] : [],
         });
         continue;
       }
@@ -1650,7 +1656,7 @@ function buildDependencyLines(collected) {
           rewritten: true,
           trees: [snapshotName],
           cardStood: entry.origin === 'card',
-          cards: entry.origin === 'card' ? [entry.from] : [],
+          cards: entry.origin === 'card' ? [entry.standingNote] : [],
         });
         continue;
       }
@@ -1668,6 +1674,7 @@ function buildDependencyLines(collected) {
           version: pick.version,
           rest: table.rest,
           from: pick.by === incoming.from ? incoming.from : held.from,
+          standingNote: null,
           trees,
           lines: table.lines,
           rewritten: pick.version !== table.version,
@@ -1683,6 +1690,7 @@ function buildDependencyLines(collected) {
         version: pick.version,
         rest,
         from: pick.by === incoming.from ? incoming.from : held.from,
+        standingNote: null,
         trees,
         lines: held.lines,
         rewritten: pick.version !== held.version || rest !== held.rest,
