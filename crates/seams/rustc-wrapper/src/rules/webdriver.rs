@@ -11,9 +11,9 @@ pub static SPEC: CrateSpec = CrateSpec {
     seams: &[],
     rules: &[],
     carries: &[Carry {
-        id: "capture_prints_through_the_crate_bool",
+        id: "capture_prints_the_rate_through_the_win_rt_bool",
         file: "platform/capture.rs",
-        from: "    use windows_core::BOOL;\n",
-        to: "    use windows::core::BOOL;\n",
+        from: "windows_core::BOOL(self.rate > 0.0)",
+        to: "windows::core::BOOL::from(self.rate > 0.0)",
     }],
 };

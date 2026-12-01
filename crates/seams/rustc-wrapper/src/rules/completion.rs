@@ -186,6 +186,17 @@ fn read_seam_body(completion: &Completion) -> Result<syn::File, String> {
 }
 
 pub fn declares(completion: &Completion) -> Result<(), String> {
+    let root = crate::sources::workspace_root().ok_or_else(|| {
+        "the workspace root could not be resolved, so whether the seam body stands cannot be told".to_string()
+    })?;
+    let body = root.join(completion.exports);
+    if !body.is_file() {
+        return Err(format!(
+            "the seam body {} stands nowhere, and a rule that lands in {} would name a seam nothing holds",
+            completion.exports,
+            completion.seam
+        ));
+    }
     expected_method(completion).map(|_| ())
 }
 
