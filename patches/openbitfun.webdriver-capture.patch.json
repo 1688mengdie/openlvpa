@@ -1,0 +1,11 @@
+{
+  "landed": "member:openbitfun/src/crates/adapters/webdriver",
+  "file": "obf/src/crates/adapters/webdriver/src/platform/capture.rs",
+  "replacements": [
+    {
+      "carry": "capture_prints_through_the_crate_bool",
+      "find": "    use windows_core::BOOL;\n",
+      "replace": "    use windows::core::BOOL;\n"
+    }
+  ]
+}

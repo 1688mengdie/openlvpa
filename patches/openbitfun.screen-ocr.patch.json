@@ -1,0 +1,31 @@
+{
+  "landed": "member:openbitfun/src/crates/services/computer-use",
+  "file": "obf/src/crates/services/computer-use/src/computer_use/screen_ocr.rs",
+  "replacements": [
+    {
+      "carry": "ocr_waits_on_the_stream_store",
+      "find": "w(w(writer.StoreAsync())?.get())?;",
+      "replace": "w(w(writer.StoreAsync())?.join())?;"
+    },
+    {
+      "carry": "ocr_waits_on_the_stream_flush",
+      "find": "w(w(writer.FlushAsync())?.get())?;",
+      "replace": "w(w(writer.FlushAsync())?.join())?;"
+    },
+    {
+      "carry": "ocr_waits_on_the_decoder_creation",
+      "find": "w(w(BitmapDecoder::CreateAsync(&stream))?.get())?",
+      "replace": "w(w(BitmapDecoder::CreateAsync(&stream))?.join())?"
+    },
+    {
+      "carry": "ocr_waits_on_the_software_decode",
+      "find": "w(w(decoder.GetSoftwareBitmapAsync())?.get())?",
+      "replace": "w(w(decoder.GetSoftwareBitmapAsync())?.join())?"
+    },
+    {
+      "carry": "ocr_waits_on_the_recognition",
+      "find": "w(w(engine.RecognizeAsync(&software_bitmap))?.get())?",
+      "replace": "w(w(engine.RecognizeAsync(&software_bitmap))?.join())?"
+    }
+  ]
+}

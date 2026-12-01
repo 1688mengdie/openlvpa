@@ -1,0 +1,26 @@
+{
+  "landed": "member:openbitfun/src/apps/desktop",
+  "file": "obf/src/apps/desktop/src/desktop_cards/desktop_layer.rs",
+  "replacements": [
+    {
+      "carry": "card_layer_reports_the_message_failure",
+      "find": "windows::core::Error::from_win32()\n        ));",
+      "replace": "windows::core::Error::from_thread()\n        ));"
+    },
+    {
+      "carry": "card_layer_reports_a_failed_style_write",
+      "find": "        if previous == 0 && GetLastError().0 != 0 {\n            return Err(windows::core::Error::from_win32().to_string());",
+      "replace": "        if previous == 0 && GetLastError().0 != 0 {\n            return Err(windows::core::Error::from_thread().to_string());"
+    },
+    {
+      "carry": "card_layer_reports_a_failed_parent_set",
+      "find": "        if result.is_err() && GetLastError().0 != 0 {\n            return Err(windows::core::Error::from_win32().to_string());",
+      "replace": "        if result.is_err() && GetLastError().0 != 0 {\n            return Err(windows::core::Error::from_thread().to_string());"
+    },
+    {
+      "carry": "card_layer_reports_a_failed_style_install",
+      "find": "                if previous == 0 && GetLastError().0 != 0 {\n                    return Err(windows::core::Error::from_win32().to_string());",
+      "replace": "                if previous == 0 && GetLastError().0 != 0 {\n                    return Err(windows::core::Error::from_thread().to_string());"
+    }
+  ]
+}
