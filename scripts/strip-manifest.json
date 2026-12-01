@@ -96,7 +96,9 @@
     ".spec.js",
     ".spec.mjs",
     ".snap",
-    ".snap.new"
+    ".snap.new",
+    "_tests.rs",
+    "_test.rs"
   ],
   "sparedPathNames": {
     "names": [
