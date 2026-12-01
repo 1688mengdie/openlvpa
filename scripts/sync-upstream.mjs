@@ -519,8 +519,6 @@ function layTaken(project) {
     fail(`${project.id}: ${source} stands nowhere, and the tree is taken whole before anything is read off it`);
   }
   writeDerivedFace(project, source);
-  const settled = settleTaken(project);
-  console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) the strip removes stand at ${settleRoot(project)}`);
 }
 
 function takeLocks(project) {
@@ -531,6 +529,17 @@ function takeLocks(project) {
     console.log(`[sync-upstream] ${project.id}: ${locks.length} lock(s) taken down with the strip`);
   }
   return locks;
+}
+
+function settle(projects) {
+  for (const project of projects) {
+    if (!existsSync(takeRoot(project))) {
+      fail(`${project.id}: ${takeRoot(project)} stands nowhere, and the snapshot is copied off the take rather than off the tree`);
+    }
+    takeLocks(project);
+    const settled = settleTaken(project);
+    console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) the strip removes stand at ${settleRoot(project)}`);
+  }
 }
 
 function writeTree(project) {
@@ -700,16 +709,11 @@ function renderLock(lock) {
 }
 
 function take(projects) {
-  for (const project of projects) {
-    landTree(project);
-    layTaken(project);
-  }
+  for (const project of projects) landTree(project);
   return { projects };
 }
 
 function merge(projects) {
-  rmSync(join(targetDir(), 'settle'), { recursive: true, force: true });
-  for (const project of projects) settleTaken(project);
   landRootCards(projects);
   const members = syncAbsorbedMembers({ check: false, settleRoot, frontend: syncAbsorbedFrontend });
   process.stdout.write(
@@ -735,16 +739,23 @@ function compareWithNotice(projects) {
   }
 }
 
+function absorb(projects) {
+  compareWithNotice(projects);
+  for (const project of projects) layTaken(project);
+}
+
+function mirror(projects) {
+  for (const project of projects) writeTree(project);
+  mirrorTrees(projects, projectRoot);
+}
+
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
-  ['absorb', (projects) => { compareWithNotice(projects); }],
-  ['settle', (projects) => { for (const project of projects) takeLocks(project); }],
+  ['absorb', (projects) => absorb(projects)],
+  ['settle', (projects) => settle(projects)],
   ['merge', (projects) => merge(projects)],
   ['strip', (projects) => strip(projects)],
-  ['mirror', (projects) => {
-    for (const project of projects) writeTree(project);
-    mirrorTrees(projects, projectRoot);
-  }],
+  ['mirror', (projects) => mirror(projects)],
   ['deshell', (projects) => deshell(projects)],
   ['patches', (projects) => patches(projects)],
 ]);
@@ -753,6 +764,9 @@ const ORDER = ['take', 'absorb', 'settle', 'merge', 'strip', 'mirror', 'deshell'
 
 function runSteps(names) {
   const projects = absorbedProjects();
+  if (names.indexOf('mirror') > names.indexOf('deshell')) {
+    fail(`deshell reads the mirror the mirror step writes, and ${names.join(' ')} reads it before it stands`);
+  }
   for (const name of names) {
     const step = STEPS.get(name);
     if (step === undefined) fail(`${name} is not a step this file carries: ${ORDER.join(', ')}`);
@@ -765,7 +779,7 @@ function runSteps(names) {
       `[sync-upstream] ${name}: the generated tables stand as they were written, and the graph read after them resolves no ` +
         `instance of one crate:\n${settled.pending}\n`,
     );
-    return;
+    fail(`${name}: the merge step that reads those tables stands unmerged, and the steps after it wait on it`);
   }
   rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
   rmSync(join(targetDir(), 'settle'), { recursive: true, force: true });
