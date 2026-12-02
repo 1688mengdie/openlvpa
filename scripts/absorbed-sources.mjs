@@ -346,26 +346,15 @@ export function settleKeys(project) {
 
 export function settleEntries(project, root) {
   const cards = new Set(settleKeys(project));
-  const face = stripManifest(project);
   const found = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const kept = where === "" ? entry.name : `${where}/${entry.name}`;
-      if (cards.has(kept)) {
+      if (cards.has(kept) || CARRIED_DIRECTORIES.includes(entry.name)) {
         found.push(kept);
         continue;
       }
-      if (!entry.isDirectory()) continue;
-      if (CARRIED_DIRECTORIES.includes(entry.name)) {
-        found.push(kept);
-        continue;
-      }
-      const holds = [...cards].some((key) => key.startsWith(`${kept}/`));
-      if (!holds && reachedOnlyByTests(face, kept, root)) {
-        found.push(kept);
-        continue;
-      }
-      walk(join(dir, entry.name), kept);
+      if (entry.isDirectory()) walk(join(dir, entry.name), kept);
     }
   };
   walk(root, "");
