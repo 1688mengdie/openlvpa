@@ -47,24 +47,22 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "openalgo.main_window.stands_in_the_shell",
             file: "lib.rs",
             hold_back_in: None,
-            locate: Locate::Surround(super::rename::Surround {
+            locate: Locate::Kept(super::verdict::Kept {
+                when: "tauri-plugin-shell",
                 from: PAGE,
                 to: IN_THE_SHELL,
                 seam: "openalgo_backend",
-                assembled: None,
-                row: None,
             }),
         },
         Rule {
             id: "openalgo.loop.belongs_to_the_shell",
             file: "lib.rs",
             hold_back_in: None,
-            locate: Locate::Surround(super::rename::Surround {
+            locate: Locate::Kept(super::verdict::Kept {
+                when: "tauri-plugin-shell",
                 from: OWN_RUN,
                 to: SHELL_RUN,
                 seam: "openalgo_backend",
-                assembled: None,
-                row: None,
             }),
         },
     ],
