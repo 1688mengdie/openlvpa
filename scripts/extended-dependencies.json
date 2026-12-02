@@ -81,5 +81,37 @@
         "scope": "dependencies.sqlx"
       }
     ]
+  },
+  "files": {
+    "openbitfun.relay-sqlite-api.patch.json": {
+      "crate": "openbitfun-relay-service",
+      "file": "obf/src/crates/services/relay-service/src/page_data.rs",
+      "lands": [
+        "set_limit",
+        "progress_handler",
+        "authorizer"
+      ]
+    },
+    "openbitfun.relay-sqlx-arguments.patch.json": {
+      "crate": "openbitfun-relay-service",
+      "file": "obf/src/crates/services/relay-service/src/db.rs",
+      "lands": [
+        "sqlx-query-arguments"
+      ]
+    },
+    "openbitfun.relay-sqlx-arguments.devices.patch.json": {
+      "crate": "openbitfun-relay-service",
+      "file": "obf/src/crates/services/relay-service/src/routes/devices.rs",
+      "lands": [
+        "sqlx-query-arguments"
+      ]
+    },
+    "openbitfun.relay-sqlx-arguments.realtime.patch.json": {
+      "crate": "openbitfun-relay-service",
+      "file": "obf/src/crates/services/relay-service/src/realtime/presence.rs",
+      "lands": [
+        "sqlx-query-arguments"
+      ]
+    }
   }
 }

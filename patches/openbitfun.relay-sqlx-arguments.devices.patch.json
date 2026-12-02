@@ -1,0 +1,26 @@
+{
+  "landed": "member:openbitfun/src/crates/services/relay-service",
+  "file": "obf/src/crates/services/relay-service/src/routes/devices.rs",
+  "replacements": [
+    {
+      "find": "\"SELECT public_key FROM devices WHERE user_id = ?1 AND device_id = ?2\n         UNION ALL SELECT k.public_key FROM delegated_device_keys k JOIN auth_tokens t ON t.token = k.token\n         WHERE t.user_id = ?1 AND k.controller_id = ?2 AND t.expires_at > unixepoch() LIMIT 1\",",
+      "replace": "\"SELECT public_key FROM devices WHERE user_id = ?1 AND device_id = ?2\n         UNION ALL SELECT k.public_key FROM delegated_device_keys k JOIN auth_tokens t ON t.token = k.token\n         WHERE t.user_id = ?1 AND k.controller_id = ?3 AND t.expires_at > unixepoch() LIMIT 1\","
+    },
+    {
+      "find": "\"SELECT client_protocol FROM devices WHERE user_id = ? AND device_id = ?\",",
+      "replace": "\"SELECT client_protocol FROM devices WHERE user_id = ?1 AND device_id = ?2\","
+    },
+    {
+      "find": "sqlx::query_scalar::<_, i64>(\"SELECT count(*) FROM auth_tokens WHERE token=? AND user_id=? AND device_id=? AND token_kind='device' AND expires_at>unixepoch()\")",
+      "replace": "sqlx::query_scalar::<_, i64>(\"SELECT count(*) FROM auth_tokens WHERE token=?1 AND user_id=?2 AND device_id=?3 AND token_kind='device' AND expires_at>unixepoch()\")"
+    },
+    {
+      "find": "\"SELECT count(*) FROM devices WHERE user_id=? AND device_id=?\",",
+      "replace": "\"SELECT count(*) FROM devices WHERE user_id=?1 AND device_id=?2\","
+    },
+    {
+      "find": "\"UPDATE devices SET device_alias=CASE WHEN ? THEN ? ELSE device_alias END, device_model=COALESCE(?,device_model), device_os=COALESCE(?,device_os), device_os_version=COALESCE(?,device_os_version) WHERE user_id=? AND device_id=?\"",
+      "replace": "\"UPDATE devices SET device_alias=CASE WHEN ?1 THEN ?2 ELSE device_alias END, device_model=COALESCE(?3,device_model), device_os=COALESCE(?4,device_os), device_os_version=COALESCE(?5,device_os_version) WHERE user_id=?6 AND device_id=?7\""
+    }
+  ]
+}

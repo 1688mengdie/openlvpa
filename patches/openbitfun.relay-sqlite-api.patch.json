@@ -1,0 +1,22 @@
+{
+  "landed": "member:openbitfun/src/crates/services/relay-service",
+  "file": "obf/src/crates/services/relay-service/src/page_data.rs",
+  "replacements": [
+    {
+      "find": "    conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_DB_VALUE_BYTES);\n    conn.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_DB_SQL_BYTES as i32);\n    conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, 128);\n    conn.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 64);\n    conn.set_limit(Limit::SQLITE_LIMIT_COMPOUND_SELECT, 16);\n    conn.set_limit(Limit::SQLITE_LIMIT_FUNCTION_ARG, 32);\n    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);\n    conn.set_limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER, MAX_DB_PARAMS as i32);\n    conn.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 8);\n    conn.set_limit(Limit::SQLITE_LIMIT_WORKER_THREADS, 0);",
+      "replace": "    // rusqlite's `limits` feature reaches the same `sqlite3_limit` of the one\n    // `libsqlite3-sys` this binary links, and `set_limit` returns the value that\n    // stood before the call: the ceiling is loud the moment SQLite refuses it\n    // instead of falling back to the count SQLite invented for this build.\n    let limits = [\n        (Limit::SQLITE_LIMIT_LENGTH, MAX_DB_VALUE_BYTES),\n        (Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_DB_SQL_BYTES as i32),\n        (Limit::SQLITE_LIMIT_COLUMN, 128),\n        (Limit::SQLITE_LIMIT_EXPR_DEPTH, 64),\n        (Limit::SQLITE_LIMIT_COMPOUND_SELECT, 16),\n        (Limit::SQLITE_LIMIT_FUNCTION_ARG, 32),\n        (Limit::SQLITE_LIMIT_ATTACHED, 0),\n        (Limit::SQLITE_LIMIT_VARIABLE_NUMBER, MAX_DB_PARAMS as i32),\n        (Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 8),\n        (Limit::SQLITE_LIMIT_WORKER_THREADS, 0),\n    ];\n    for (limit, ceiling) in limits {\n        let stood = conn.set_limit(limit, ceiling).unwrap_or_else(|error| {\n            panic!(\"page db limit {limit:?} = {ceiling} holds no: {error}\")\n        });\n        if stood > ceiling {\n            panic!(\"page db limit {limit:?} stands at {stood} and the ceiling {ceiling} does not lower it\");\n        }\n    }"
+    },
+    {
+      "find": "    let started = Instant::now();\n    conn.progress_handler(\n        1_000,\n        Some(move || started.elapsed() >= MAX_DB_OPERATION_TIME),\n    );",
+      "replace": "    // `progress_handler` keeps the handler in a boxed `dyn FnMut` this connection\n    // owns, so the closure's single use of `started` is a `FnOnce` by capture and\n    // `move` hands it over whole; the handler leaves only `()` behind, so the same\n    // call still interrupts the operation once `MAX_DB_OPERATION_TIME` is spent.\n    let started = Instant::now();\n    let (mut started, interrupt) =\n        (move || started.elapsed() >= MAX_DB_OPERATION_TIME, true.into());\n    conn.progress_handler(1_000, Some(move || interrupt && started()));"
+    },
+    {
+      "find": "        tx.authorizer(Some(authorize_execute));\n        let result = tx.execute(\n            sql,\n            rusqlite::params_from_iter(params.iter().map(json_to_sql)),\n        );\n        tx.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);",
+      "replace": "        // Hooks are reached through `Deref<Target = Connection>` on the\n        // transaction, so both calls land on the one connection that runs the\n        // statement; the authorizer borrows `tx` for one statement and is taken\n        // back off the same connection before the transaction is read again.\n        tx.authorizer(Some(authorize_execute))\n            .map_err(|e| anyhow!(\"install execute authorizer: {e}\"))?;\n        let result = tx.execute(\n            sql,\n            rusqlite::params_from_iter(params.iter().map(json_to_sql)),\n        );\n        tx.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)\n            .map_err(|e| anyhow!(\"clear execute authorizer: {e}\"))?;"
+    },
+    {
+      "find": "        configure_connection(&conn);\n        conn.authorizer(Some(authorize_query));",
+      "replace": "        configure_connection(&conn);\n        conn.authorizer(Some(authorize_query))\n            .map_err(|e| anyhow!(\"install query authorizer: {e}\"))?;"
+    }
+  ]
+}
