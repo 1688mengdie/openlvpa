@@ -1,11 +1,10 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   REPO_ROOT,
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
   mirrorRoot,
-  projectRoot,
   shellFace,
   shellFrame,
   snapshotMemberText,
@@ -58,7 +57,7 @@ export function treeArtifacts(before) {
 
 export function assertOutsideTrees(path, what) {
   for (const project of absorbedProjects()) {
-    const tree = projectRoot(project);
+    const tree = mirrorRoot(project);
     if (inside(tree, path)) {
       throw new Error(
         `[desktop-config] ${what} is ${path}, which stands inside ${tree}: an absorbed tree is no build root, so nothing tauri ` +
@@ -79,6 +78,24 @@ export function bundleDir() {
 
 export function productPath() {
   return relative(targetDir(), bundleDir()).split(sep).join('/');
+}
+
+export function carriedBundle() {
+  return join(targetDir(), ...productPath().split('/'));
+}
+
+export function carryBundle() {
+  const carried = carriedBundle();
+  const tauri = join(shellCrateDirectory(), TREE_GENERATED[1], 'release', ...BUNDLE_PATH.split('/'));
+  if (existsSync(carried)) {
+    throw new Error(`[desktop-config] ${carried} carries a package before tauri writes one, so the package this chain states would stand over a dir no build made`);
+  }
+  if (!existsSync(tauri)) {
+    throw new Error(`[desktop-config] tauri wrote no package at ${tauri}, so this chain carries nothing to ${carried}`);
+  }
+  mkdirSync(dirname(carried), { recursive: true });
+  renameSync(tauri, carried);
+  return carried;
 }
 
 
@@ -385,10 +402,8 @@ function neighbour(host, tree, [place, segments], base = []) {
 function treeOfPlace(at) {
   const held = absorbedProjects();
   const shell = laidTree(held[0]);
-  const places = held.flatMap((entry) => [projectRoot(entry), mirrorRoot(entry), laidTree(entry)]);
-  return held.find((entry) => projectRoot(entry) === at || mirrorRoot(entry) === at || laidTree(entry) === at)
-    ?? held.find((entry) => entry.id === held[0].id && (at === shell || at.startsWith(`${shell}\\`) || at.startsWith(`${shell}/`)))
-    ?? held.find((entry) => places.some((place) => at.startsWith(`${place}\\`) || at.startsWith(`${place}/`)));
+  return held.find((entry) => mirrorRoot(entry) === at || laidTree(entry) === at)
+    ?? held.find((entry) => entry.id === held[0].id && (at === shell || at.startsWith(`${shell}\\`) || at.startsWith(`${shell}/`)));
 }
 
 function hostCard(tree) {

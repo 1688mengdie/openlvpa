@@ -5,10 +5,11 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   REPO_ROOT,
+  carriedBundle,
+  carryBundle,
   carryDist,
   laidTree,
   layWebUiBench,
-  productPath,
   shellConfig,
   shellCrateDirectory,
   shellCrateRoot,
@@ -690,7 +691,7 @@ function shell() {
 async function launch(command) {
   const { path } = shellConfig();
   const carrier = wrapperArguments();
-  rmSync(join(targetDir(), ...productPath().split('/')), { recursive: true, force: true });
+  rmSync(carriedBundle(), { recursive: true, force: true });
   let code;
   try {
     ({ code } = await LAUNCHERS[command](path, carrier));
@@ -703,7 +704,7 @@ async function launch(command) {
     fail(command, `tauri ${command} exited ${code} over ${path}`);
   }
   if (command === 'dev') return;
-  const bundle = join(targetDir(), ...productPath().split('/'));
+  const bundle = carryBundle();
   if (!existsSync(bundle)) {
     fail('build', `tauri build exited 0 over ${path} and ${bundle} stands nowhere, so the one working root holds no package to install`);
   }
