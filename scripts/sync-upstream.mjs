@@ -12,9 +12,9 @@ import {
   buildConfigFiles,
   carriedNames,
   deshellFace,
-  lockFiles,
   mirrorRoot,
   projectRoot,
+  settleCargoCards,
   settleEntries,
   settleKeys,
   settleRoot,
@@ -116,21 +116,45 @@ function resourceRoot(project, tree) {
   return join(targetDir(), BENCH, declared.id);
 }
 
-function mirrorTrees(projects, rootOf) {
+function mirrorTrees(projects) {
   const builds = new Set(projects.flatMap((project) => settleKeys(project)));
   for (const project of projects) {
-    const from = rootOf(project);
+    const from = projectRoot(project);
     const to = mirrorRoot(project);
     rmSync(to, { recursive: true, force: true });
-    if (!existsSync(from)) continue;
     mkdirSync(dirname(to), { recursive: true });
+    if (!existsSync(from)) {
+      console.log(`[sync-upstream] ${project.id}: ${from} stands nowhere, and the mirror is laid off the settle face alone`);
+      settleFace(project);
+      continue;
+    }
     copyTree(from, to);
     for (const where of settleEntries(project, from)) {
       if (builds.has(where)) continue;
       rmSync(join(to, ...where.split('/')), { recursive: true, force: true });
     }
     mirrorPatchSources(project, to);
+    mirrorPathCards(project, to);
     console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
+  }
+}
+
+function settleFace(project) {
+  const to = mirrorRoot(project);
+  copyTree(settleRoot(project), to);
+  mirrorPathCards(project, to);
+  console.log(`[sync-upstream] ${project.id}: ${settleRoot(project)} stands laid at ${to}`);
+}
+
+function mirrorPathCards(project, to) {
+  for (const where of settleCargoCards(project)) {
+    const card = join(to, ...where.split('/'));
+    if (existsSync(card)) continue;
+    const held = join(settleRoot(project), ...where.split('/'));
+    if (!existsSync(held)) continue;
+    mkdirSync(dirname(card), { recursive: true });
+    writeFileSync(card, readFileSync(held));
+    console.log(`[sync-upstream] ${project.id}: ${where} stands carried from the settle face at ${card}`);
   }
 }
 
@@ -540,12 +564,32 @@ function unstatedPatchEdges(project) {
     .filter((key) => key !== undefined && !held.has(key));
 }
 
-function dropLocks(project, root) {
-  const dropped = lockFiles(project, root);
-  for (const where of dropped) {
-    rmSync(join(root, ...where.split('/')), { force: true });
+const LOCK_NAMES = new Set(['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb', 'npm-shrinkwrap.json']);
+
+function locksUnder(root) {
+  const found = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const nested = `${where}${entry.name}`;
+      if (entry.isDirectory()) walk(join(dir, entry.name), `${nested}/`);
+      else if (LOCK_NAMES.has(entry.name)) found.push(nested);
+    }
+  };
+  walk(root, '');
+  return found;
+}
+
+function takeLocks(project) {
+  const root = settleRoot(project);
+  if (!existsSync(root)) return [];
+  const locks = locksUnder(root);
+  for (const where of locks) rmSync(join(root, ...where.split('/')), { force: true });
+  if (locks.length > 0) {
+    console.log(
+      `[sync-upstream] ${project.id}: ${locks.length} lock(s) stand out of the settle face, and the root resolves the one lock: ${locks.join(', ')}`,
+    );
   }
-  return dropped;
+  return locks;
 }
 
 function layTaken(project) {
@@ -556,24 +600,14 @@ function layTaken(project) {
   writeDerivedFace(project, source);
 }
 
-function takeLocks(project) {
-  const source = takeRoot(project);
-  if (!existsSync(source)) return [];
-  const locks = dropLocks(project, source);
-  if (locks.length > 0) {
-    console.log(`[sync-upstream] ${project.id}: ${locks.length} lock(s) taken down with the strip`);
-  }
-  return locks;
-}
-
 function settle(projects) {
   for (const project of projects) {
     if (!existsSync(takeRoot(project))) {
       fail(`${project.id}: ${takeRoot(project)} stands nowhere, and the snapshot is copied off the take rather than off the tree`);
     }
-    takeLocks(project);
     const settled = settleTaken(project);
-    console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) the strip removes stand at ${settleRoot(project)}`);
+    takeLocks(project);
+    console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) stand settled at ${settleRoot(project)}`);
   }
 }
 
@@ -783,7 +817,7 @@ function merge(projects) {
 }
 
 function mirror(projects) {
-  mirrorTrees(projects, projectRoot);
+  mirrorTrees(projects);
   mergeSettledLocks(projects);
 }
 

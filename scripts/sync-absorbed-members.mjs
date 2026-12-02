@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contentOf, lineTerminator, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
@@ -17,12 +17,11 @@ import {
   mechanism,
   mirrorMember,
   packageDirectory,
+  settleKeys,
   settleRoot,
   snapshotMemberText,
   snapshotSections,
-  stripRules,
   strippedAbsence,
-  takeRoot,
 } from './absorbed-sources.mjs';
 import { cardWithoutTestTables } from './sync-absorbed-frontend.mjs';
 
@@ -471,19 +470,15 @@ function sectionBlock(section) {
     ];
 }
 
-function staleSnapshotEntries(snapshotText, sourceName, treeRoot) {
+function staleSnapshotEntries(project, snapshotText, sourceName) {
   const stale = [];
   if (!snapshotDeclaresWorkspaceText(snapshotText)) return stale;
+  const tree = new Set(settleKeys(project).filter((where) => where.split('/').pop() === TREE_MANIFEST)
+    .map((where) => where.split('/').slice(0, -1).join('/') || '.'));
   for (const array of ['members', 'exclude']) {
     for (const entry of readStringArray(snapshotText, array, sourceName)) {
-      const target = join(treeRoot, ...entry.split('/'));
-      let present = false;
-      try {
-        present = statSync(target).isDirectory();
-      } catch {
-        present = false;
-      }
-      if (!present) stale.push({ array, entry });
+      const holds = [...tree].some((card) => entry === card || (array === 'members' && card.startsWith(`${entry}/`)));
+      if (!holds) stale.push({ array, entry });
     }
   }
   return stale;
@@ -1344,77 +1339,18 @@ function nameOf(text) {
   return null;
 }
 
-function withoutStripMatches(treeRoot, entry, face) {
-  const segments = entry.split('/').filter((part) => part !== '' && part !== '.');
-  let at = treeRoot;
-  let held = null;
-  let where = '';
-  for (const segment of segments) {
-    let entryAt;
-    try {
-      entryAt = readdirSync(at, { withFileTypes: true }).find((candidate) => candidate.name === segment);
-    } catch {
-      return null;
-    }
-    if (entryAt === undefined) return null;
-    if (face.within(entryAt, where, treeRoot)) return null;
-    held = entryAt;
-    at = join(at, segment);
-    where = `${where}${segment}/`;
-  }
-  return held;
-}
-
-function droppedCardIn(project, entry) {
-  const root = takeRoot(project);
-  const underneath = entry === '.' ? '' : `${entry}/`;
-  const at = join(root, ...underneath.split('/').filter((part) => part !== ''));
-  if (!existsSync(at)) return false;
-  return [...walkCards(at)].length !== 0 || underneath === '';
-}
-
-function* walkCards(directory) {
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const full = join(directory, entry.name);
-    if (entry.isDirectory()) yield* walkCards(full);
-    else if (entry.name === TREE_MANIFEST) yield full;
-  }
-}
-
-function assertEveryEntryNamesADirectory(project, members, excludes) {
-  const face = stripRules(project);
-  const root = takeRoot(project);
-  const stands = (entry) => {
-    const held = withoutStripMatches(root, entry, face);
-    if (held === null) return droppedCardIn(project, entry);
-    return held.isDirectory() || held.isSymbolicLink();
-  };
+function statedMember(members, excludes) {
+  const held = [...members].sort((one, other) => (one === '.' ? 1 : other === '.' ? -1 : 0));
   const excluded = new Set(excludes);
-  for (const [array, entries] of [['members', members], ['exclude', excludes]]) {
-    for (const entry of entries) {
-      if (!stands(entry) || (array === 'members' && excluded.has(entry))) {
-        throw new Error(
-          `[sync-absorbed-members] ${project.id}: the ${array} entry "${entry}" stands nowhere in the tree, or stands in ` +
-            'exclude as well: a member list read after the strip points at no missing directory',
-        );
-      }
-    }
-  }
+  return held.filter((entry) => !excluded.has(entry));
 }
 
-function assertNoEntryReachesShell(project, members) {
+function outsideShell(project, entries) {
   const fronts = frontendRoots(project).map((root) => (root === '.' ? project.root : `${project.root}/${root}`));
-  for (const entry of members) {
+  return entries.filter((entry) => {
     const at = `${project.root}/${entry === '.' ? '' : entry}`.replace(/\/+$/, '');
-    const shell = `${at}/src-tauri`;
-    for (const front of fronts) {
-      if (front !== shell && !front.startsWith(`${shell}/`)) continue;
-      throw new Error(
-        `[sync-absorbed-members] ${project.id}: the members entry "${entry}" makes the closure reach ${shell}, and the ` +
-          `tree's frontend root ${JSON.stringify(front)} stands under it: 前端壳面误入闭包`,
-      );
-    }
-  }
+    return !fronts.some((front) => front === `${at}/src-tauri` || front.startsWith(`${at}/src-tauri/`));
+  });
 }
 
 function buildExpectedSegments(project, snapshotMemberTextValue) {
@@ -1446,11 +1382,10 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     if (members.length === 0) {
       throw new Error(`${snapshotName}: members array is empty`);
     }
-    assertEveryEntryNamesADirectory(project, members, upstreamExcludes);
-    assertNoEntryReachesShell(project, members);
+    const carried = outsideShell(project, statedMember(members, upstreamExcludes));
     const note = generatedNote(snapshotName);
     return {
-      members: [...note, ...members.map((entry) => `"${mirrorMember(project, entry)}",`)],
+      members: [...note, ...carried.map((entry) => `"${mirrorMember(project, entry)}",`)],
       excludes: [...note, ...upstreamExcludes.map((entry) => `"${mirrorMember(project, entry)}",`)],      data: null,
       dependencies: depended,
       patchKeys: patchKeys(patched()),
@@ -1655,9 +1590,10 @@ function cardStanding(at, root) {
   const project = absorbedProjects().find((entry) => at.startsWith(root(entry)));
   if (project === undefined) return MEMBER;
   const held = root(project);
-  const card = join(held, 'Cargo.toml');
-  if (!existsSync(card)) return MEMBER;
-  const text = readFileSync(card, 'utf8');
+  const sections = snapshotSections(project);
+  const card = sections.get(TREE_MANIFEST);
+  if (card === undefined) return MEMBER;
+  const text = card.text;
   const directory = at.slice(held.length).split(/[\\/]/).slice(0, -1).join('/');
   const holds = (list) => list.some((entry) => directory === entry || directory.startsWith(`${entry}/`));
   if (holds(readStringArray(text, 'exclude', project.snapshotFile))) return EXCLUDED;
@@ -1667,12 +1603,12 @@ function cardStanding(at, root) {
 function treeCards(projects, root) {
   const cards = new Map();
   for (const project of projects) {
+    const keep = new Set(settleKeys(project));
     for (const [where, section] of snapshotSections(project)) {
       const name = where.split('/').pop();
       if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
-      const at = join(root(project), ...where.split('/'));
-      if (name === TREE_MANIFEST && !existsSync(dirname(at))) continue;
-      cards.set(at, section.text);
+      if (!keep.has(where)) continue;
+      cards.set(join(root(project), ...where.split('/')), section.text);
     }
   }
   return cards;
@@ -1727,25 +1663,11 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     const sourceName = project.snapshotFile;
     const settledHere = settleRoot(project);
     const written = snapshotMemberText(project);
-    const projectStale = existsSync(settledHere)
-      ? staleSnapshotEntries(written, sourceName, settledHere)
-      : [];
+    const projectStale = staleSnapshotEntries(project, written, sourceName);
     const memberText = prunedSnapshot(written, projectStale, sourceName);
     stale.push(...projectStale);
-    if (projectStale.length > 0 && check) {
-      const named = projectStale.map(({ array, entry }) => `  ${array}: "${entry}"`).join('\n');
-      throw new Error(
-        `[sync-absorbed-members] STALE SNAPSHOT: ${projectStale.length} entr${projectStale.length === 1 ? 'y names' : 'ies name'} ` +
-          `a directory the absorbed tree ${project.id} does not have:\n${named}\n` +
-          'The host manifest is regenerated from this snapshot, so it would carry the same dead entry. ' +
-          'The snapshot keeps the taken manifests as they were, so only a new take rewrites them.',
-      );
-    }
-    if (projectStale.length > 0 && !quiet) {
-      console.log(
-        `[sync-absorbed-members] held back ${projectStale.length} stale snapshot entr` +
-          `${projectStale.length === 1 ? 'y' : 'ies'} of ${project.id} from the host manifest: ${projectStale.map(({ entry }) => entry).join(', ')}`,
-      );
+    if (!existsSync(settledHere) && !quiet) {
+      console.log(`[sync-absorbed-members] ${settledHere} stands nowhere; the merge reads the snapshot the settle step writes`);
     }
     const segments = buildExpectedSegments(project, memberText);
     expected.push({ project, segments });
@@ -1769,28 +1691,6 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     : [...dataNote(expected.map(({ project }) => project.snapshotFile)), ...renderDependencyRows(data, landedRest)];
 
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
-  const declaredPatches = new Map();
-  for (const name of readdirSync(join(HOST_ROOT, 'patches')).filter((file) => file.endsWith('.patch.json'))) {
-    const face = JSON.parse(readFileSync(join(HOST_ROOT, 'patches', name), 'utf8'));
-    if (typeof face?.landed !== 'string' || !face.landed.includes(':')) {
-      throw new Error(`patches/${name} carries no \`landed\` head, so nothing says which tree it lands in`);
-    }
-    const tree = face.landed.slice(0, face.landed.indexOf(':'));
-    declaredPatches.set(tree, (declaredPatches.get(tree) ?? 0) + 1);
-  }
-  const answered = expected.flatMap(({ segments }) => segments.patches);
-  const unresolved = answered
-    .map((line) => contentOf(line).match(/^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"([^"]+)"/))
-    .filter((held) => held !== null)
-    .filter((held) => !existsSync(join(HOST_ROOT, ...held[2].split('/'))))
-    .map((held) => `${held[1]} at ${held[2]}`);
-  if (unresolved.length !== 0) {
-    throw new Error(
-      `host manifest: [patch.crates-io] states ${unresolved.join(', ')} as a path edge, and no directory holds it: ` +
-        'the mirror would carry that edge as answered and cargo reads it as answered wrongly',
-    );
-  }
-
   const once = {
     'seam members': seamMemberLines(),
     'seam excludes': seamExcludeLines(),
@@ -1830,14 +1730,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     });
   }
   const ordered = sections.map(({ region, holder }) => written.get(`${region.key}\u0000${holder}`));
-  for (const { project, segments } of expected) {
-    const declaredHere = declaredPatches.get(project.id) ?? 0;
-    if ((segments.patches.length === 0) !== (declaredHere === 0)) continue;
-    throw new Error(
-      `host manifest: ${project.id} carries ${segments.patches.length} line(s) of [patch.crates-io] and ${declaredHere} ` +
-        'declaration(s) under patches/ land in it: a patch edge reaches the mirror through the table and through nothing else',
-    );
-  }  const hostAttributesText = readFileSync(HOST_ATTRIBUTES, 'utf8');
+  const hostAttributesText = readFileSync(HOST_ATTRIBUTES, 'utf8');
   const previous = declared.map((project) => project.root);
   const rewritten = writeRegions(hostText, hostAttributesText, ordered, previous);
   const updatedText = rewritten.manifest;

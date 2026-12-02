@@ -200,7 +200,7 @@ function assertSections(sections, project, path) {
     throw new Error(`${path}: the declaration segment reads ${JSON.stringify(sections[0].text)} and ${project.id} declares ${JSON.stringify(stated)}, so the snapshot speaks for a tree the take was not told of`);
   }
   const dropped = snapshotStrippedAbsence(project);
-  const removes = new Set(dropped === null ? [] : dropped.removes);
+  const stripped = dropped === null ? null : dropped.directories[0].split('/').filter((part) => part !== '');
   const root = projectRoot(project);
   for (const section of sections.slice(1)) {
     if (section.where.includes(' ')) {
@@ -212,7 +212,7 @@ function assertSections(sections, project, path) {
     if (shell.some((part) => carriedNames(project, root).includes(part))) {
       throw new Error(`${path}: the segment for ${section.where} stands under a build root the strip removes from ${project.id}, so the snapshot would carry a file the merge reads as a build root of its own`);
     }
-    if (removes.has(bare) && bare !== snapshotMemberOf(project)) {
+    if (stripped !== null && parts.slice(0, stripped.length).join('/') === stripped.join('/')) {
       throw new Error(`${path}: the segment for ${section.where} carries a file the strip removes from ${project.id}, so the snapshot would carry a shell face the mirror never reads`);
     }
   }
@@ -333,15 +333,36 @@ function windowCardAt(project) {
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
-export function settleKeys(project) {
-  const keys = [
+const SETTLE_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST, 'pnpm-workspace.yaml'];
+
+function statedInTree(project) {
+  return [
     windowCardAt(project),
     snapshotMemberOf(project),
     TREE_PACKAGE_MANIFEST,
     ...buildConfigFiles(project),
     ...deshellFace(project).inputs,
   ];
+}
+
+export function settleKeys(project) {
+  const keys = [...statedInTree(project)];
+  for (const [where, section] of snapshotSections(project)) {
+    if (!SETTLE_CARD_NAMES.includes(where.split('/').pop())) continue;
+    if (strippedSection(project, section)) continue;
+    keys.push(where);
+  }
   return [...new Set(keys.map((key) => key.split('/').filter((part) => part !== '' && part !== '.').join('/')))];
+}
+
+export function settleCargoCards(project) {
+  const cards = [];
+  for (const [where, section] of snapshotSections(project)) {
+    if (where.split('/').pop() !== TREE_MANIFEST) continue;
+    if (strippedSection(project, section)) continue;
+    cards.push(where);
+  }
+  return cards;
 }
 
 export function settleEntries(project, root) {
@@ -380,11 +401,10 @@ export function settleTaken(project) {
     if (held.isDirectory()) cpSync(at, landed, { recursive: true, verbatimSymlinks: true });
     else writeFileSync(landed, readFileSync(at));
   }
-  const absent = settleKeys(project).filter((key) => !existsSync(join(root, ...key.split('/'))));
-  if (absent.length === 0) return entries;
-  const sections = snapshotSections(project);
+  const past = snapshotSections(project);
+  const absent = settleKeys(project).filter((key) => !existsSync(join(to, ...key.split('/'))));
   for (const key of absent) {
-    const section = sections.get(key);
+    const section = past.get(key);
     if (section === undefined) {
       throw new Error(
         `[absorbed-sources] ${project.id} carries ${key} neither in the tree the take landed nor in ${snapshotPath(project)}: ` +
@@ -648,15 +668,13 @@ export function strippedDirectoryPath(project, root = projectRoot(project)) {
   return join(root, ...declared.replace(/\/+$/, '').split('/').filter(Boolean));
 }
 
-const STRIPPED_CARD = TREE_MANIFEST;
-
 export function strippedAbsence(project) {
   const declared = project?.sync?.strippedPackageDirectory;
   if (declared === undefined) return null;
   const root = projectRoot(project);
   const within = strippedDirectoryPath(project, root);
   const segment = (name) => relative(root, join(within, name)).split('\\').join('/');
-  return { segment, directories: [segment('')], adds: [], removes: [segment(STRIPPED_CARD)] };
+  return { segment, directories: [segment('')] };
 }
 
 export const snapshotStrippedAbsence = strippedAbsence;
