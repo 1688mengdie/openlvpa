@@ -86,7 +86,7 @@ pub fn declared() -> Vec<Written> {
     let mut out: Vec<Written> = Vec::new();
     for edge in features.iter().chain(series.iter()) {
         let field = |key: &str| edge.get(key).and_then(|one| one.as_str()).map(str::to_string);
-        let (Some(crate_name), Some(package)) = (field("crate"), field("package")) else {
+        let Some(package) = field("package") else {
             continue;
         };
         let scope = field("scope");
@@ -95,9 +95,11 @@ pub fn declared() -> Vec<Written> {
             .and_then(|one| one.as_array())
             .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        let same = |held: &Written| held.crate_name == crate_name && held.package == package && held.scope == scope;
-        let at = out.iter().position(same);
-        match at {
+        let crate_name = field("crate");
+        let same = |held: &Written| {
+            held.crate_name == crate_name.clone().unwrap_or_default() && held.package == package && held.scope == scope
+        };
+        match out.iter().position(same) {
             Some(at) => {
                 if out[at].version.is_empty() {
                     out[at].version = field("version").unwrap_or_default();
@@ -108,17 +110,49 @@ pub fn declared() -> Vec<Written> {
                     }
                 }
             }
-            None => out.push(Written {
-                crate_name,
-                name: field("name").unwrap_or_else(|| package.clone()),
-                path: field("path"),
-                package,
-                version: field("version").unwrap_or_default(),
-                features,
-                scope,
-                card_key: field("key"),
-                stands_down: false,
-            }),
+            None => {
+                let name = field("name").unwrap_or_else(|| package.clone());
+                let version = field("version").unwrap_or_default();
+                let card_key = field("key");
+                let stands = match crate_name {
+                    Some(crate_name) => vec![(crate_name, None)],
+                    None => graph_of(&package)
+                        .into_iter()
+                        .filter(|(crate_name, _)| crate::rules::relay_service::landed_in_rows(crate_name, scope.as_deref(), &package))
+                        .collect(),
+                };
+                for (crate_name, named) in stands {
+                    out.push(Written {
+                        crate_name,
+                        name: named.clone().unwrap_or_else(|| name.clone()),
+                        path: field("path"),
+                        package: package.clone(),
+                        version: version.clone(),
+                        features: features.clone(),
+                        scope: scope.clone(),
+                        card_key: card_key.clone(),
+                        stands_down: false,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The crates a `series` row stands for, as the one series of the whole graph: every crate the mirror resolves, with the
+/// name each seam gives that line where a seam takes it in.
+fn graph_of(package: &str) -> Vec<(String, Option<String>)> {
+    let mut out: Vec<(String, Option<String>)> =
+        crate::rules::relay_service::relay_graph().into_iter().map(|name| (name, None)).collect();
+    for spec in crate::rules::registered() {
+        let stated = spec.dependencies.iter().chain(spec.seams.iter().flat_map(|seam| seam.dependencies.iter()));
+        for dependency in stated {
+            let reads = dependency.package == package;
+            let held = out.iter_mut().find(|(name, _)| same_crate(name, spec.package));
+            if let (true, Some((_, named @ None))) = (reads, held) {
+                *named = Some(dependency.name.to_string());
+            }
         }
     }
     out

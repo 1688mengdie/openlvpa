@@ -107,14 +107,39 @@ pub fn relay_dependencies() -> Vec<(String, String, String)> {
                 );
                 exit(97);
             };
-            let stated = row.get("crate").and_then(|one| one.as_str()).unwrap_or_default();
-            let line = (stated.to_string(), package.to_string(), version.to_string());
-            if !out.contains(&line) {
-                out.push(line);
+            let stated = row.get("crate").and_then(|one| one.as_str());
+            let stands = match stated {
+                Some(name) => vec![name.to_string()],
+                None => relay_graph(),
+            };
+            for name in stands {
+                let line = (name, package.to_string(), version.to_string());
+                if !out.contains(&line) {
+                    out.push(line);
+                }
             }
         }
     }
     out
+}
+
+/// The crates the mirror resolves: one series row states one package for the whole graph, so a row that names no crate
+/// stands for every crate the graph holds, and that set is exactly the cards the trees list.
+pub fn relay_graph() -> Vec<String> {
+    static HELD: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    HELD.get_or_init(|| cards_of_the_trees().into_iter().map(|(name, _)| name).collect()).clone()
+}
+
+/// The crates the mirror resolves that read `package` under `scope`, which are the crates a row of the `series` face that
+/// names no crate states: one row stands for the whole graph, and only a crate that states the line reads that series.
+pub fn landed_in_rows(crate_name: &str, scope: Option<&str>, package: &str) -> bool {
+    let Some((_, card)) = cards_of_the_trees()
+        .into_iter()
+        .find(|(name, _)| crate::edges::same_crate(name, crate_name))
+    else {
+        return false;
+    };
+    crate::edges::landed_in(&card, scope.unwrap_or("dependencies"), package)
 }
 
 fn package_of(card: &str) -> Option<String> {
@@ -240,7 +265,18 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             .cloned()
             .collect();
         mine.sort_by(|one, other| one.package.cmp(&other.package));
-        mine.dedup_by(|one, other| one.package == other.package);
+        let mut deduped: Vec<crate::edges::Written> = Vec::new();
+        for edge in mine {
+            let shared = edge.scope.is_none() && !edge.version.is_empty();
+            let at = deduped.iter().position(|one| {
+                one.package == edge.package && (!shared || one.version.is_empty() || one.version == edge.version)
+            });
+            match at {
+                Some(at) => deduped[at] = edge,
+                None => deduped.push(edge),
+            }
+        }
+        let mine = deduped;
         if mine.is_empty() {
             continue;
         }
@@ -249,7 +285,6 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             if done.contains(&at) {
                 continue;
             }
-            done.push(at);
             let table = edge.scope_str();
             if !crate::edges::landed_in(&card, table, edge.landed_key()) {
                 eprintln!(
@@ -276,6 +311,7 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                 footprint.restore();
                 exit(93);
             };
+            done.push(at);
             let original = std::fs::read(&card).unwrap_or_default();
             let text = String::from_utf8_lossy(&original).into_owned();
             let landed = match crate::edges::land_one_edge(&text, edge.landed_key(), series, landed_features, &card) {

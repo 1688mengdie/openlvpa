@@ -16,13 +16,6 @@
     ],
     "relay-service-and-miniapp-market-service": [
       {
-        "crate": "openbitfun-relay-service",
-        "package": "sqlx",
-        "version": "0.8",
-        "scope": "dependencies.sqlx"
-      },
-      {
-        "crate": "openbitfun-miniapp-market-service",
         "package": "sqlx",
         "version": "0.8",
         "scope": "dependencies.sqlx"
