@@ -519,6 +519,7 @@ export function stripRules(project) {
     locks: lockNamesOn(face),
   };
 }
+
 function nameOf(entry) {
   return typeof entry === 'string' ? entry : entry.name;
 }
