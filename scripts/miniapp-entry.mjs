@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR } from './step-guarantees.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
@@ -13,15 +13,89 @@ export const PATCH_SUFFIX = '.patch.json';
 export const LANDINGS = Object.freeze(['frontend', 'member', 'create']);
 const TREE_RUNTIME = 'obf/src/apps/miniapp-shell';
 
-const BUILT_APP_DIR = 'app';
-
 const FRONTEND_WORKSPACE = 'lvpa-frontend';
 
+/// The host hands a MiniApp one document. It reads `source/{index.html, style.css, ui.js, worker.js}` and compiles the
+/// page, the style and the module into one `srcdoc` blob, so a page that references a file beside it references a path
+/// in the blob and resolves nothing. What this chain lands is therefore the whole frontend: every script, every style
+/// and every chunk the build wrote is written into the page itself, and the three files beside it state what the host
+/// joins around that page.
+const SOURCE_INDEX = 'index.html';
+const SOURCE_STYLE = 'style.css';
+const SOURCE_UI = 'ui.js';
+const SOURCE_WORKER = 'worker.js';
+const SOURCE_DEPENDENCIES = 'esm_dependencies.json';
+const SOURCE_PACKAGE = 'package.json';
+
+/// The host writes the page, the style and the module into one document, and reads the rest of what a MiniApp owns from
+/// the landing: a worker this chain lands runs no code, and the module the host runs is the page's own.
+const PLACEHOLDER_UI = 'export {};\n';
+const PLACEHOLDER_WORKER = 'export {};\n';
+const EMPTY_DEPENDENCIES = '[]\n';
+
+/// What the landing states when the host has still to compile its first document.
+const PLACEHOLDER_DOCUMENT = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>Loading...</body></html>';
+
+/// The type a resource is inlined under, as a data URI. A resource in a type this table does not state is the
+/// one a single document cannot carry: the page would reach for a file the host never read.
+const RESOURCE_TYPES = new Map([
+  ['ico', 'image/x-icon'],
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['svg', 'image/svg+xml'],
+  ['webp', 'image/webp'],
+  ['avif', 'image/avif'],
+  ['bmp', 'image/bmp'],
+  ['woff', 'font/woff'],
+  ['woff2', 'font/woff2'],
+  ['ttf', 'font/ttf'],
+  ['otf', 'font/otf'],
+  ['eot', 'application/vnd.ms-fontobject'],
+  ['webmanifest', 'application/manifest+json'],
+  ['json', 'application/json'],
+  ['txt', 'text/plain'],
+  ['mp3', 'audio/mpeg'],
+  ['wav', 'audio/wav'],
+  ['mp4', 'video/mp4'],
+  ['webm', 'video/webm'],
+]);
+
+/// The attributes a page and a style reach a file of their own by, and the one that marks a reference as an assembled
+/// address the host's CSP already governs: only a reference the build wrote without a scheme is read here.
+const REFERENCE_ATTRIBUTES = ['src', 'href', 'poster', 'data'];
+const REFERENCE_SCHEMES = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const MARKUP_REFERENCE = new RegExp(`\\s(${REFERENCE_ATTRIBUTES.join('|')})\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)`, 'g');
+const STYLE_REFERENCE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/g;
+
+/// The tags a page reaches a file of the build by: the one module it runs, the chunks it preloads beside it, the
+/// stylesheets it carries, and the icons it states.
+const MODULE_TAG =
+  /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*>[\s\S]*?<\/script>|<link\b[^>]*\brel\s*=\s*["'](?:module)?preload["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bstylesheet\b[^"']*["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bicon\b[^"']*["'][^>]*>/gi;
+
+/// The statements a module declares another module by: the one a value is imported through, and the one a file is read
+/// through when the reader asks for it later.
+const QUOTED = '(?<quote>["\'`])(?<specifier>[^"\'`]+)\\k<quote>';
+const STATEMENT_LEAD = '(?:\\bfrom|\\bimport|\\bexport\\s*\\*\\s*from)';
+const DYNAMIC_LEAD = '\\bimport\\s*\\(\\s*';
+const PROGRAM_IMPORT = new RegExp(`(?<![\\w$])${STATEMENT_LEAD}\\s*${QUOTED}`, 'g');
+const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
+
+/// The workspace card a frontend of its own states at its own root: with it the directory a frontend is
+/// built in is a workspace root of its own, and pnpm's own upward walk finds there the root that install
+/// reads, writes its lock and lays its `node_modules` at. Without it that walk reaches the repository root,
+/// and a frontend that is no member of the one closure would be resolved as one. The frontend's own card
+/// stands at that root, so the one member the card lists is the root itself.
 const OWN_WORKSPACE = 'pnpm-workspace.yaml';
 
 const OWN_WORKSPACE_BODY = 'packages:\n  - "."';
 
 const WORKSPACE_ESCAPES = ['--ignore-workspace', '--lockfile=false', '--no-lockfile'];
+/// The one resolution a frontend of its own is resolved through, in the arguments every bench of this
+/// repository is resolved with and the four directories the dependency store, the virtual store and the
+/// home stand in: a frontend resolved through a second set of those is a second closure beside the one
+/// the repository states.
 const RESOLUTION = ['--config.node-linker=hoisted'];
 
 export function resolutionEnvironment() {
@@ -194,33 +268,6 @@ export function landingFacts(payload, project) {
   return { root, files };
 }
 
-function projectSources(project, root, target) {
-  const source = join(root, 'src');
-  if (!existsSync(source)) {
-    fail(`${project.id}: the taken tree carries no ${source}, so the landed copy would carry no source for the patches to land on`);
-  }
-  const face = shellFace(project);
-  const projected = [];
-  const walk = (dir, prefix) => {
-    for (const entry of readdirSync(dir).sort()) {
-      if (prefix === 'src' && entry === face) continue;
-      const full = join(dir, entry);
-      const stat = statSync(full);
-      const relative = `${prefix}/${entry}`;
-      if (stat.isDirectory()) {
-        walk(full, relative);
-        continue;
-      }
-      const destination = join(target, ...relative.split('/'));
-      mkdirSync(join(destination, '..'), { recursive: true });
-      writeFileSync(destination, readFileSync(full));
-      projected.push(relative);
-    }
-  };
-  walk(source, 'src');
-  return projected;
-}
-
 function treeEntry(root, name, target) {
   const path = join(root, ...name.split('/'));
   if (!existsSync(path)) return false;
@@ -230,27 +277,247 @@ function treeEntry(root, name, target) {
   return true;
 }
 
-function rootEntry(payload) {
+/// The file a reference the build wrote names. A reference the build wrote from the site root answers from the
+/// build's root, and one written beside the referencing file answers beside it; both are normalised, so one file
+/// named two ways is read once. A reference that leaves that root names no file this build wrote.
+function builtPath(root, from, reference) {
+  const clean = reference.split('#')[0].split('?')[0];
+  if (clean === '') return null;
+  const at = clean.startsWith('/')
+    ? resolve(root, ...clean.slice(1).split('/'))
+    : resolve(from, ...clean.split('/'));
+  const inside = relative(resolve(root), at).split('\\').join('/');
+  if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) {
+    fail(`${reference} is read at ${at} and does not stand under ${root}, so the page this chain lands would reach for a file the build never wrote`);
+  }
+  return at;
+}
+
+function resourceType(at, reference) {
+  const name = at.split(/[\\/]/).pop();
+  const dot = name.lastIndexOf('.');
+  const type = dot === -1 ? undefined : RESOURCE_TYPES.get(name.slice(dot + 1).toLowerCase());
+  if (type === undefined) {
+    fail(
+      `${reference} is read at ${at} and is of a type a single document cannot carry, so the landed page would reach ` +
+        'for a file the host never read',
+    );
+  }
+  return type;
+}
+
+function isResourceReference(reference) {
+  return reference !== '' && !REFERENCE_SCHEMES.test(reference) && !reference.startsWith('#') && !reference.startsWith('//');
+}
+
+function readResource(root, from, reference) {
+  const at = builtPath(root, from, reference);
+  if (at === null) fail(`${reference} names no file, and a single document carries the file itself`);
+  if (!existsSync(at) || !statSync(at).isFile()) {
+    fail(`${reference} is read at ${at} and stands nowhere, so the landed page would reference a file the build split off or left out`);
+  }
+  return { type: resourceType(at, reference), body: readFileSync(at) };
+}
+
+function dataUri(root, from, reference) {
+  const resource = readResource(root, from, reference);
+  return `data:${resource.type};base64,${resource.body.toString('base64')}`;
+}
+
+function referenceOf(quoted) {
+  return quoted.startsWith('"') || quoted.startsWith("'") ? quoted.slice(1, -1) : quoted;
+}
+
+function quoteOf(quoted) {
+  return quoted.startsWith('"') || quoted.startsWith("'") ? quoted[0] : '"';
+}
+
+/// Every reference a value makes to a file of its own, rewritten to the resource itself. A reference that carries a
+/// fragment keeps the fragment: the resource is inlined, and the fragment is still the resource's own.
+function inlineStyleReferences(root, from, text) {
+  return text.replace(STYLE_REFERENCE, (whole, double, single, bare) => {
+    const reference = (double ?? single ?? bare ?? '').trim();
+    if (!isResourceReference(reference)) return whole;
+    const [target, ...rest] = reference.split('#');
+    const fragment = rest.length === 0 ? '' : `#${rest.join('#')}`;
+    return `url("${dataUri(root, from, target)}${fragment}")`;
+  });
+}
+
+/// Every reference a tag makes to a file of its own, rewritten to the resource itself. A missing file is not reported
+/// here: a tag that pointed at one is either stated by the page's module or carries a stylesheet, and both are read
+/// under their own name; what is left is a meta card stating an address a single document simply does not fetch.
+function inlineMarkupReferences(root, from, text) {
+  return text.replace(MARKUP_REFERENCE, (whole, attribute, quoted) => {
+    const reference = referenceOf(quoted);
+    if (!isResourceReference(reference)) return whole;
+    const at = builtPath(root, from, reference);
+    if (at === null || !existsSync(at) || !statSync(at).isFile()) {
+      fail(`${reference} is read at ${at} and stands nowhere, so the page this chain lands would reference a file the build split off or left out`);
+    }
+    return ` ${attribute}=${quoteOf(quoted)}${dataUri(root, from, reference)}${quoteOf(quoted)}`;
+  });
+}
+
+function moduleSpecifier(tag) {
+  const held = /\s(?:src|href)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i.exec(tag);
+  return held === null ? null : referenceOf(held[1]);
+}
+
+/// The stylesheet a tag carries, if it carries one: a stylesheet is stated by its relation and not by the position of
+/// that relation in the tag.
+function isStylesheet(tag) {
+  const rel = /\brel\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i.exec(tag);
+  return rel !== null && /\bstylesheet\b/i.test(referenceOf(rel[1]));
+}
+
+/// The modules the page runs, in the order a browser would evaluate them: every chunk the build wrote beside the page,
+/// ordered so that a chunk is stated after every chunk it imports.
+///
+/// The document this chain lands declares no module from outside itself, so a statement that names a chunk of the build
+/// is replaced by the value that chunk exports: one repository stands in the document, keyed by the chunk's own file
+/// name, and every statement reads through it. A chunk the build never wrote is a module the page would reach for and
+/// find nothing, and a cycle among the chunks is a page whose evaluation would never settle: both are reported where
+/// they stand, because a single document is assembled once and cannot recover from either.
+/// The bindings a chunk states for whoever reads it, written onto the object it enters the registry as: an inlined
+/// module is a function body rather than a module of its own, so a statement that hands a value out is replaced by the
+/// assignment the registry reads instead. A declaration that stands as its own statement keeps its name and gains one
+/// assignment, and a list of them is read name by name.
+function withoutExports(body) {
+  const names = [];
+  const assign = (local, stated) =>
+    stated === undefined || stated === local ? local : `${stated}: ${local}`;
+  const defaults = [];
+  let text = body.replace(/\bexport\s+default\s+/g, () => {
+    defaults.push(`__openalgo_default__${defaults.length}`);
+    return `const __openalgo_default__${defaults.length - 1} = `;
+  });
+  for (const [index, local] of defaults.entries()) names.push([index === 0 ? 'default' : `default${index}`, local]);
+  text = text.replace(/\bexport\s*\{([^}]*)\}(\s*from\s*(["'`])([^"'`]+)\3)?/g, (whole, list, from) => {
+    if (from !== undefined) {
+      fail(`a chunk re-exports another chunk through ${JSON.stringify(from.trim().slice(5).trim())}, and a page this chain lands states every binding itself`);
+    }
+    for (const entry of list.split(',').map((one) => one.trim()).filter((one) => one !== '')) {
+      const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
+      names.push([stated ?? local, local]);
+    }
+    return '';
+  });
+  text = text.replace(/\bexport\s+(?=(?:const|let|var|function|class|async\s+function)\b)([\s\S]*?)$/g, (whole, rest) => {
+    const declared = rest.match(/^(?:const|let|var)\s+([\s\S]*?)(?=;|$)|^(?:async\s+)?(?:function|class)\s+([\w$]+)/);
+    if (declared === null) return whole.slice(7);
+    const found = [];
+    if (declared[1] !== undefined) {
+      for (const one of declared[1].split(',')) {
+        const hit = /^\s*([\w$]+)/.exec(one);
+        if (hit !== null) found.push(hit[1]);
+      }
+    }
+    if (declared[2] !== undefined) found.push(declared[2]);
+    for (const name of found) names.push([name, name]);
+    return whole.slice(7);
+  });
+  const tail = names
+    .map(([stated, local]) => `__openalgo_exports__[${JSON.stringify(stated)}] = ${local};`)
+    .join('\n');
+  return tail === '' ? text : `${text}\n${tail}`;
+}
+
+function selfContainedModule(root, page) {
+  const reached = page
+    .match(MODULE_TAG)
+    .filter((tag) => /^<script\b/i.test(tag))
+    .map((tag) => moduleSpecifier(tag))
+    .filter((reference) => reference !== null);
+  if (reached.length === 0) {
+    fail(`${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain lands would run nothing`);
+  }
+  if (reached.length > 1) {
+    fail(
+      `${SOURCE_INDEX} runs ${reached.join(' and ')}, and the host runs one module: a single document carries one entry, ` +
+        'and a second entry would run beside it with no relation the page states',
+    );
+  }
+  const held = [];
+  const indexAt = new Map();
+  const moduleOf = (from, specifier) => {
+    if (REFERENCE_SCHEMES.test(specifier) || specifier.startsWith('//') || specifier.startsWith('#')) return null;
+    const at = builtPath(dirname(from), specifier);
+    if (at === null) return null;
+    const known = indexAt.get(at);
+    if (known !== undefined) return known;
+    if (!existsSync(at) || !statSync(at).isFile()) return null;
+    const index = held.length;
+    indexAt.set(at, index);
+    held.push({ at, name: at.split(/[\\/]/).pop(), body: readFileSync(at, 'utf8'), reaches: [], depth: 0 });
+    return index;
+  };
+  const read = (from, reference, why) => {
+    const hit = moduleOf(from, reference);
+    if (hit === null) {
+      fail(`${reference} is read at ${builtPath(dirname(from), reference)} and stands nowhere: the ${why} this chain lands would reach for a chunk the build never wrote`);
+    }
+    return hit;
+  };
+  const entry = read(resolve(root), reached[0], 'page');
+  for (let cursor = 0; cursor < held.length; cursor += 1) {
+    const chunk = held[cursor];
+    const of = (pattern) =>
+      [...chunk.body.matchAll(pattern)]
+        .map((match) => (match.groups === undefined ? null : match.groups.specifier))
+        .filter((reference) => reference !== null && SPECIFIER_SHAPE.test(reference))
+        .map((reference) => read(chunk.at, reference, 'module'));
+    /// A module this one reads at its own top level is a module that must stand before it; a module it reaches by
+    /// asking for it later stands after it, and a page states it after. Only the first kind orders the document, and
+    /// only the first kind can close a cycle.
+    chunk.reaches = of(PROGRAM_IMPORT);
+    chunk.later = of(DYNAMIC_IMPORT);
+  }
+  const ordered = [];
+  const placed = new Set();
+  const placing = new Set();
+  const place = (index) => {
+    if (placed.has(index)) return;
+    if (placing.has(index)) {
+      fail(`${held[index].name} reads itself through its own top-level imports, and a page that states it before itself would never settle`);
+    }
+    placing.add(index);
+    for (const reached_ of held[index].reaches) place(reached_);
+    placing.delete(index);
+    placed.add(index);
+    ordered.push(held[index]);
+  };
+  for (let index = 0; index < held.length; index += 1) place(index);
+  const positionOf = new Map(ordered.map((chunk, position) => [chunk.name, position]));
+  const rewritten = new Map();
+  for (const chunk of held) {
+    rewritten.set(
+      chunk.name,
+      chunk.body
+        .replace(DYNAMIC_IMPORT, (whole, ...held_) => {
+          const specifier = held_.at(-1).specifier;
+          if (!SPECIFIER_SHAPE.test(specifier)) return whole;
+          const hit = moduleOf(chunk.at, specifier);
+          if (hit === null) return whole;
+          return `Promise.resolve(__openalgo_modules__[${JSON.stringify(held[hit].name)}])`;
+        })
+        .replace(PROGRAM_IMPORT, (whole, ...held_) => {
+          const specifier = held_.at(-1).specifier;
+          if (!SPECIFIER_SHAPE.test(specifier)) return whole;
+          const hit = moduleOf(chunk.at, specifier);
+          if (hit === null) return whole;
+          const lead = whole.slice(0, whole.length - held_.at(-1)[0].length);
+          return `${lead}__openalgo_modules__[${JSON.stringify(held[hit].name)}]`;
+        }),
+    );
+  }
   return [
-    '<!doctype html>',
-    `<html lang="${payload.language}">`,
-    '  <head>',
-    '    <meta charset="UTF-8" />',
-    '    <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-    `    <title>${payload.appId}</title>`,
-    '    <link rel="stylesheet" href="./source/style.css" />',
-    '  </head>',
-    '  <body>',
-    '    <div id="root"></div>',
-    '    <script type="module">',
-    "      import { mount } from './source/ui.js';",
-    "      mount(document.getElementById('root')).catch((error) => {",
-    "        document.getElementById('root').textContent = String(error && error.message ? error.message : error);",
-    '      });',
-    '    </script>',
-    '  </body>',
-    '</html>',
-    '',
+    'const __openalgo_modules__ = {};',
+    ...ordered.map(
+      (chunk) =>
+        `__openalgo_modules__[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${withoutExports(rewritten.get(chunk.name))}\nreturn __openalgo_exports__;\n})();`,
+    ),
+    `export default __openalgo_modules__[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`,
   ].join('\n');
 }
 
@@ -277,27 +544,6 @@ function identityCard(payload) {
     null,
     2,
   );
-}
-
-function bootModule(payload) {
-  return [
-    `const BUNDLE = ${JSON.stringify(`./${BUILT_APP_DIR}/index.html`)};`,
-    '',
-    "export async function mount(element) {",
-    "  element.setAttribute('data-openalgo-mounted', 'pending');",
-    '  const frame = document.createElement(\'iframe\');',
-    '  frame.src = new URL(BUNDLE, import.meta.url).href;',
-    '  frame.style.border = \'0\';',
-    '  frame.style.width = \'100%\';',
-    '  frame.style.height = \'100%\';',
-    '  frame.setAttribute(\'title\', ' + JSON.stringify(payload.appId) + ');',
-    '  element.appendChild(frame);',
-    "  frame.addEventListener('load', () => {",
-    "    element.setAttribute('data-openalgo-mounted', 'ready');",
-    '  });',
-    '}',
-    '',
-  ].join('\n');
 }
 
 const FRONTEND_INPUTS = [
@@ -359,6 +605,8 @@ export function buildFrontend(project, payload) {
     );
   }
   const own = join(root, 'package.json');
+  /// The card is read where the merge wrote it in the mirror: a tree holds no card of its own after the strip, and the
+  /// mirror carries the one the merge wrote, which is what this frontend is resolved and built by.
   if (!existsSync(own)) {
     fail(`${project.id}: ${own} stands nowhere, so nothing declares how its frontend is built`);
   }
@@ -401,6 +649,9 @@ export function buildFrontend(project, payload) {
     .update(script)
     .update(sourceDigest(join(root, 'src')))
     .digest('hex');
+  /// The key a bench is read by is the mirror's own: a bench's copy says which mirror sources it was copied from and
+  /// nothing about whether the mirror still holds those, so a bench that answers for itself would keep a build of a
+  /// tree an earlier take landed.
   if (settled === sourceKey() && existsSync(join(workspace, 'src')) && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(workspace, 'dist', 'index.html'))) {
     process.stdout.write(
       `[sync-openalgo-frontend] ${project.id}: ${workspace} holds ${FRONTEND_INPUTS.join(', ')} built from the sources now on disk, ` +
@@ -408,11 +659,13 @@ export function buildFrontend(project, payload) {
     );
     return join(workspace, 'dist');
   }
+  /// The key a bench is recorded by is read off the mirror, and it is written here rather than recomputed: the install
+  /// and the build run in the bench, so a key recomputed over it afterwards would state the bench's own sources.
   const builtFrom = sourceKey();
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(project, root, workspace, buildConfigFiles(project));
-  for (const name of buildConfigFiles(project)) treeEntry(root, name, workspace);
+  for (const name of FRONTEND_INPUTS) treeEntry(root, name, workspace);
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
   pnpmIn(workspace, ['install', '--lockfile-only', ...RESOLUTION], `${project.id}'s resolution`);
   pnpmIn(workspace, ['install', '--frozen-lockfile', ...RESOLUTION], `${project.id}'s install`);
@@ -425,6 +678,10 @@ export function buildFrontend(project, payload) {
   return out;
 }
 
+/// The build decisions this repository's own workspace card states, carried onto the frontend's card: one
+/// repository answers a build once, and a frontend resolved under a card that answers nothing would stop on a
+/// script the repository it was merged into already decided. The frontend is laid on a bench of its own, so
+/// the card it reads is the one written beside it rather than the repository's, which pnpm's walk never reaches.
 function ownBuilds() {
   const lines = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/);
   const start = lines.findIndex((line) => line.trim() === 'allowBuilds:');
@@ -455,51 +712,80 @@ function sourceDigest(dir) {
   return hash.digest('hex');
 }
 
-function copyBuiltApp(from, into) {
-  const copied = [];
-  const walk = (dir, prefix) => {
-    for (const entry of readdirSync(dir).sort()) {
-      const full = join(dir, entry);
-      const stat = statSync(full);
-      const relative = `${prefix}/${entry}`;
-      if (stat.isDirectory()) {
-        walk(full, relative);
-        continue;
-      }
-      const destination = join(into, ...relative.split('/'));
-      mkdirSync(join(destination, '..'), { recursive: true });
-      writeFileSync(destination, readFileSync(full));
-      copied.push(relative);
-    }
-  };
-  walk(from, '');
-  return copied;
+/// The files this chain lands, by name: the identity card and the card a host reads dependencies from at the landing,
+/// and under `source/` the page and the three files the host joins around it.
+const LANDING_FILES = [
+  'meta.json',
+  SOURCE_PACKAGE,
+  `source/${SOURCE_INDEX}`,
+  `source/${SOURCE_STYLE}`,
+  `source/${SOURCE_UI}`,
+  `source/${SOURCE_WORKER}`,
+  `source/${SOURCE_DEPENDENCIES}`,
+];
+
+/// The one record of what this chain wrote, kept beside the landing rather than inside it: a re-landing removes what
+/// this list names and nothing else, so the pages under `versions/`, the drafts and the customization a user owns are
+/// left whole, and a version directory this chain never wrote is never read as its own.
+const LANDING_RECORD = '.lvpa-landing.json';
+
+/// The entries a re-landing never descends into: each is a state the host keeps for the user, and none is a file this
+/// chain writes.
+const LANDING_KEEP = ['versions', '.drafts', '.customization.json', 'storage.json'];
+
+function landingRecord(target) {
+  const at = join(target, LANDING_RECORD);
+  if (!existsSync(at)) return { files: [], rebuilt: false };
+  let held;
+  try {
+    held = JSON.parse(readFileSync(at, 'utf8'));
+  } catch {
+    fail(`${at} stands and does not read as JSON, so this step cannot say which files of the landing it wrote`);
+  }
+  if (!Array.isArray(held?.files) || !held.files.every((name) => typeof name === 'string')) {
+    fail(`${at} carries no file list, so this step cannot say which files of the landing it wrote`);
+  }
+  return { files: held.files, rebuilt: held.rebuilt === true };
+}
+
+function withdrawLanding(target) {
+  for (const name of landingRecord(target).files) {
+    rmSync(join(target, ...name.split('/')), { recursive: true, force: true });
+  }
+  const source = join(target, 'source');
+  if (!existsSync(source)) return;
+  for (const entry of readdirSync(source)) {
+    if (LANDING_KEEP.includes(entry)) continue;
+    rmSync(join(source, entry), { recursive: true, force: true });
+  }
 }
 
 export function landBundle(payload, project, target, built) {
   const facts = landingFacts(payload, project);
-  if (existsSync(target)) rmSync(target, { recursive: true });
+  const record = landingRecord(target);
+  withdrawLanding(target);
   mkdirSync(join(target, 'source'), { recursive: true });
 
+  const frontend = selfContainedFrontend(built);
   const bundle = join(target, 'source');
-  const projected = [...projectSources(project, facts.root, target), ...copyBuiltApp(built, join(bundle, BUILT_APP_DIR))];
-  for (const name of buildConfigFiles(project)) treeEntry(facts.root, name, target);
-  writeFileSync(join(bundle, 'index.html'), readFileSync(facts.files['index.html']));
-  writeFileSync(join(bundle, 'style.css'), readFileSync(join(facts.root, 'src', 'index.css')));
-  writeFileSync(join(bundle, 'ui.js'), bootModule(payload));
-  writeFileSync(join(bundle, 'worker.js'), 'export {};\n');
-  writeFileSync(join(bundle, 'esm_dependencies.json'), '[]\n');
-  writeFileSync(
-    join(bundle, 'package.json'),
-    `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`,
-  );
+  writeFileSync(join(bundle, SOURCE_INDEX), frontend.page);
+  writeFileSync(join(bundle, SOURCE_STYLE), frontend.styles.join('\n'));
+  writeFileSync(join(bundle, SOURCE_UI), PLACEHOLDER_UI);
+  writeFileSync(join(bundle, SOURCE_WORKER), PLACEHOLDER_WORKER);
+  writeFileSync(join(bundle, SOURCE_DEPENDENCIES), EMPTY_DEPENDENCIES);
 
+  const card = `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`;
+  writeFileSync(join(bundle, SOURCE_PACKAGE), card);
   writeFileSync(join(target, 'meta.json'), identityCard(payload));
-  writeFileSync(join(target, 'index.html'), rootEntry(payload));
-  writeFileSync(join(target, 'package.json'), `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
-  writeFileSync(join(target, 'storage.json'), '{}\n');
-  writeFileSync(join(target, 'compiled.html'), '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>Loading...</body></html>');
-  return { projected, facts };
+  writeFileSync(join(target, SOURCE_PACKAGE), card);
+
+  const rebuilt = record.rebuilt || !existsSync(join(target, 'compiled.html'));
+  if (rebuilt) writeFileSync(join(target, 'compiled.html'), PLACEHOLDER_DOCUMENT);
+  writeFileSync(
+    join(target, LANDING_RECORD),
+    `${JSON.stringify({ files: [...LANDING_FILES, LANDING_RECORD], rebuilt }, null, 2)}\n`,
+  );
+  return { files: LANDING_FILES.length, rebuilt, facts };
 }
 
 export function replayPatches(project, target, patches) {
@@ -596,5 +882,5 @@ export function syncOpenAlgoFrontend() {
   const patches = declaredPatches(project);
   const landed = landBundle(payload, project, target, buildFrontend(project, payload));
   const patched = replayPatches(project, target, patches);
-  return [{ id: project.id, target, projected: landed.projected.length, patched, root: landed.facts.root }];
+  return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, root: landed.facts.root }];
 }

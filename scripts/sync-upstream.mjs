@@ -399,12 +399,11 @@ function deshell(projects) {
       for (const block of blocks) {
         const opens = text.indexOf(block.opens);
         if (opens === -1) {
-          const boundary = block.retains.some((line) => text.includes(line));
-          if (!boundary) {
+          const missing = block.retains.filter((line) => !text.includes(line));
+          if (missing.length > 0) {
             fail(
-              `${project.id}: ${file} carries neither the block ${block.opens.split('\n')[0].trim()} opens nor any line ` +
-                'that block\'s `retains` names, and a face whose block and boundary both stand nowhere states a face this ' +
-                'step cannot read as its own earlier work',
+              `${project.id}: ${file} carries neither the block ${block.opens.split('\n')[0].trim()} opens nor the boundary ` +
+                `\`${missing[0]}\` the face names for it, so the face stands off the file it was written against`,
             );
           }
           continue;
@@ -413,11 +412,9 @@ function deshell(projects) {
         if (end === -1) fail(`${project.id}: the block in ${file} closes nowhere, so the face cannot be cut by brace depth`);
         cuts.push([opens, end]);
       }
-      if (cuts.length > 0) {
-        for (const line of kept) {
-          if (!text.includes(line)) {
-            fail(`${project.id}: ${file} carries no \`${line}\`, and that line is the boundary the crate stays a member on`);
-          }
+      for (const line of kept) {
+        if (!text.includes(line)) {
+          fail(`${project.id}: ${file} carries no \`${line}\`, and that line is the boundary the crate stays a member on`);
         }
       }
       let left = text;

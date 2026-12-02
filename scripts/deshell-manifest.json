@@ -1,4 +1,4 @@
-{
+﻿{
   "files": [
     {
       "project": "openbitfun",
@@ -13,7 +13,11 @@
       "names": [
         "capabilities",
         "icons",
-        "gen"
+        "gen",
+        "bootstrap",
+        "permissions",
+        "Info.plist",
+        "entitlements.plist"
       ]
     }
   ],
