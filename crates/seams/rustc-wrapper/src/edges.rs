@@ -117,18 +117,29 @@ pub fn written_features(card: &Path, name: &str, package: &str) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(card) else {
         return Vec::new();
     };
-    for line in text.lines() {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
         let trimmed = line.trim_start_matches('\u{feff}').trim();
-        if trimmed.starts_with(['#', '[']) || !trimmed.contains('=') {
+        let named = !trimmed.starts_with(['#', '[']) && trimmed.contains('=');
+        let mut whole = line.to_string();
+        at += 1;
+        while named && inline_holds(&whole) && at < lines.len() {
+            whole.push(' ');
+            whole.push_str(lines[at]);
+            at += 1;
+        }
+        if !named {
             continue;
         }
-        let Some(key) = edge_key_of(trimmed) else {
+        let Some(key) = edge_key_of(&whole) else {
             continue;
         };
-        if key != name && edge_package_of(trimmed, key, false) != package {
+        if key != name && edge_package_of(&whole, key, false) != package {
             continue;
         }
-        let features = features_of(trimmed);
+        let features = features_of(&whole);
         if !features.is_empty() {
             return features;
         }
@@ -343,27 +354,60 @@ pub fn single_line(key: &str, version: &str, carried: &[(String, String)], featu
     format!("{key} = {{ {} }}", fields.join(", "))
 }
 
+fn inline_holds(line: &str) -> bool {
+    let Some(body) = line.split_once('=').map(|(_, rest)| rest.trim_start()) else {
+        return false;
+    };
+    if !body.starts_with('{') {
+        return false;
+    }
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    for one in body.chars() {
+        match quote {
+            Some(held) => {
+                if one == held {
+                    quote = None;
+                }
+            }
+            None => match one {
+                '"' | '\'' => quote = Some(one),
+                '{' | '[' | '(' => depth += 1,
+                '}' | ']' | ')' => depth = depth.saturating_sub(1),
+                _ => {}
+            },
+        }
+    }
+    depth != 0
+}
+
 pub fn land_one_edge(text: &str, key: &str, version: &str, features: &[String], manifest: &Path) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut standing = false;
-    for line in text.split_inclusive('\n') {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
         let trimmed = line.trim();
         let at_key = !trimmed.starts_with(['#', '['])
             && edge_key_of(line).is_some_and(|held| same_crate(held, key))
             && !trimmed.contains("path =");
-        if !at_key {
-            out.push_str(line);
+        if !standing && at_key {
+            let mut whole = String::from(line);
+            at += 1;
+            while inline_holds(&whole) && at < lines.len() {
+                whole.push_str(lines[at]);
+                at += 1;
+            }
+            standing = true;
+            let written = edge_key_of(&whole).unwrap_or(key);
+            let carried = rest_of(&whole);
+            let ending = if whole.ends_with('\n') { "\n" } else { "" };
+            out.push_str(&format!("{}{ending}", single_line(written, version, &carried, features)));
             continue;
         }
-        if standing {
-            out.push_str(line);
-            continue;
-        }
-        standing = true;
-        let written = edge_key_of(line).unwrap_or(key);
-        let carried = rest_of(line);
-        let ending = if line.ends_with('\n') { "\n" } else { "" };
-        out.push_str(&format!("{}{ending}", single_line(written, version, &carried, features)));
+        out.push_str(line);
+        at += 1;
     }
     if !standing {
         return Err(format!(
