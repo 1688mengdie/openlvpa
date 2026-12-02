@@ -1,4 +1,22 @@
 {
   "landed": "member:openbitfun/src/apps/desktop",
-  "file": "obf/src/apps/desktop/src/desktop_cards/desktop_layer.rs"
+  "file": "obf/src/apps/desktop/src/desktop_cards/desktop_layer.rs",
+  "replacements": [
+    {
+      "find": "            windows::core::Error::from_win32()\n        ));",
+      "replace": "            windows::core::Error::from_thread()\n        ));"
+    },
+    {
+      "find": "        if previous == 0 && GetLastError().0 != 0 {\n            return Err(windows::core::Error::from_win32().to_string());",
+      "replace": "        if previous == 0 && GetLastError().0 != 0 {\n            return Err(windows::core::Error::from_thread().to_string());"
+    },
+    {
+      "find": "        if result.is_err() && GetLastError().0 != 0 {\n            return Err(windows::core::Error::from_win32().to_string());",
+      "replace": "        if result.is_err() && GetLastError().0 != 0 {\n            return Err(windows::core::Error::from_thread().to_string());"
+    },
+    {
+      "find": "                if previous == 0 && GetLastError().0 != 0 {\n                    return Err(windows::core::Error::from_win32().to_string());",
+      "replace": "                if previous == 0 && GetLastError().0 != 0 {\n                    return Err(windows::core::Error::from_thread().to_string());"
+    }
+  ]
 }

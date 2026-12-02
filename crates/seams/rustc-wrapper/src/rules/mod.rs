@@ -45,7 +45,6 @@ pub struct CrateSpec {
     pub dependencies: &'static [SeamDependency],
     pub seams: &'static [Seam],
     pub rules: &'static [Rule],
-    pub carries: &'static [Carry],
 }
 
 pub struct SeamHost(&'static str);
@@ -221,22 +220,11 @@ pub enum SeamSeed {
     Imports,
 }
 
-pub struct Carry {
-    pub id: &'static str,
-    pub file: &'static str,
-    pub from: &'static str,
-    pub to: &'static str,
-}
-
 pub struct Rule {
     pub id: &'static str,
     pub file: &'static str,
     pub hold_back_in: Option<&'static str>,
     pub locate: Locate,
-}
-
-pub struct Carries {
-    pub statements: &'static [Carry],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -687,7 +675,7 @@ pub fn cover(crate_src: &str) -> Coverage {
         }
     }
     match matches.len() {
-        1 if inside.is_empty() => match matches[0].rules.is_empty() && matches[0].carries.is_empty() {
+        1 if inside.is_empty() => match matches[0].rules.is_empty() {
             true => Coverage::Ruleless(matches[0]),
             false => Coverage::Claimed(matches[0]),
         },

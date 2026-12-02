@@ -241,7 +241,6 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             exit(93);
         }
     }
-    carry_every_statement(&mut report, crate_src.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone()).as_path(), &crate_src);
     let spec = match rules::cover(&subject) {
         rules::Coverage::Claimed(spec) => spec,
         rules::Coverage::Uncovered => return report,
@@ -286,8 +285,6 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     let _ = strip_unc(root);
 
     crate::edges::settle_cards();
-
-    carry_the_declared_statements(&mut report, spec, &crate_src);
 
     let injected = match inject(&crate_src, spec) {
         Ok(injected) => injected,
@@ -346,18 +343,7 @@ fn describe_miss(spec: &'static rules::CrateSpec, id: &str) -> String {
             spec.crate_path,
             rule.file
         ),
-        None => {
-            let file = spec
-                .carries
-                .iter()
-                .find(|carry| carry.id == id)
-                .map(|carry| carry.file)
-                .unwrap_or("<unregistered>");
-            format!(
-                "{}.{id} in {} / {file}",
-                spec.source_tree, spec.crate_path
-            )
-        }
+        None => format!("{}.{id} in {}", spec.source_tree, spec.crate_path),
     }
 }
 
@@ -739,25 +725,6 @@ fn relative_manifest_path(crate_dir: &Path, manifest: &Path) -> String {
         out.push('.');
     }
     out
-}
-
-pub fn carry_a_statement(path: &Path, find: &str, replace: &str) -> Result<bool, String> {
-    let text = fs::read_to_string(path).map_err(|error| format!("{} cannot be read: {error}", path.display()))?;
-    let count = text.matches(find).count();
-    if count == 0 {
-        return Ok(false);
-    }
-    if count != 1 {
-        return Err(format!(
-            "{} holds {count} of the statement this repository states for it, and the pass rewrites one",
-            path.display()
-        ));
-    }
-    let mut footprint = Footprint::default();
-    write_in_place(path, text.replace(find, replace).into_bytes(), &mut footprint)
-        .map_err(|error| format!("{} cannot carry the statement: {error}", path.display()))?;
-    footprint.restore();
-    Ok(true)
 }
 
 fn write_seam_module(
@@ -1423,52 +1390,6 @@ fn create_dir_recording(dir: &Path, footprint: &mut Footprint) -> std::io::Resul
     Ok(())
 }
 
-fn carry_the_declared_statements(report: &mut Report, spec: &'static rules::CrateSpec, crate_src: &Path) {
-    for carry in spec.carries {
-        let name = carry.file.rsplit_once('/').map(|(_, file)| file).unwrap_or(carry.file);
-        let module = carry.file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or_default();
-        let direct = crate_src.join(module).join(name);
-        let targets: Vec<PathBuf> = if direct.is_file() {
-            vec![direct]
-        } else {
-            crate_src
-                .ancestors()
-                .map(|base| base.join(carry.file))
-                .find(|held| held.is_file())
-                .into_iter()
-                .collect()
-        };
-        let mut landed = 0usize;
-        for target in targets {
-            let Ok(text) = std::fs::read_to_string(&target) else {
-                continue;
-            };
-            if !text.contains(carry.from) {
-                continue;
-            }
-            let carried = text.replace(carry.from, carry.to);
-            if let Err(error) = write_in_place(&target, carried.into_bytes(), &mut report.footprint) {
-                eprintln!(
-                    "[lvpa-wrapper] FATAL: the statement {} cannot be carried in {}: {error}",
-                    carry.id,
-                    target.display()
-                );
-                restore_then_exit(report, 93);
-            }
-            landed += 1;
-        }
-        if landed == 0 {
-            eprintln!(
-                "[lvpa-wrapper] the statement {} stands in no file of {}",
-                describe_miss(spec, &carry.id.to_string()),
-                crate_src.display()
-            );
-        } else {
-            report.rewrote.push(carry.id.to_string());
-        }
-    }
-}
-
 pub fn subject_of(crate_src: &Path) -> String {
     let mut text = crate_src.to_string_lossy().replace('\\', "/");
     if let Some(rest) = text.strip_prefix("//?/") {
@@ -1502,23 +1423,6 @@ pub fn rewrite_text(
     previous: Option<&str>,
 ) -> std::io::Result<Resolution> {
     resolve(path, rule, previous)
-}
-
-fn carry_every_statement(report: &mut Report, crate_root: &Path, src: &Path) {
-    let Some(spec) = rules::spec_of_crate_root(crate_root) else {
-        return;
-    };
-    for carry in spec.carries {
-        let path = src.join(carry.file);
-        match carry_a_statement(&path, carry.from, carry.to) {
-            Ok(true) => report.rewrote.push(format!("{}: {}", carry.file, carry.id)),
-            Ok(false) => {}
-            Err(error) => {
-                eprintln!("[lvpa-wrapper] FATAL: {error}");
-                restore_then_exit(report, 93);
-            }
-        }
-    }
 }
 
 pub fn apply_rule(

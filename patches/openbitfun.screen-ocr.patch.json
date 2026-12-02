@@ -1,4 +1,26 @@
 {
   "landed": "member:openbitfun/src/crates/services/computer-use",
-  "file": "obf/src/crates/services/computer-use/src/computer_use/screen_ocr.rs"
+  "file": "obf/src/crates/services/computer-use/src/computer_use/screen_ocr.rs",
+  "replacements": [
+    {
+      "find": "w(w(writer.StoreAsync())?.get())?;",
+      "replace": "w(w(writer.StoreAsync())?.join())?;"
+    },
+    {
+      "find": "w(w(writer.FlushAsync())?.get())?;",
+      "replace": "w(w(writer.FlushAsync())?.join())?;"
+    },
+    {
+      "find": "w(w(BitmapDecoder::CreateAsync(&stream))?.get())?",
+      "replace": "w(w(BitmapDecoder::CreateAsync(&stream))?.join())?"
+    },
+    {
+      "find": "w(w(decoder.GetSoftwareBitmapAsync())?.get())?",
+      "replace": "w(w(decoder.GetSoftwareBitmapAsync())?.join())?"
+    },
+    {
+      "find": "w(w(engine.RecognizeAsync(&software_bitmap))?.get())?",
+      "replace": "w(w(engine.RecognizeAsync(&software_bitmap))?.join())?"
+    }
+  ]
 }

@@ -64,5 +64,4 @@ pub static SPEC: CrateSpec = CrateSpec {
             }),
         },
     ],
-    carries: &[],
 };

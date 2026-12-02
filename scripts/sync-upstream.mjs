@@ -2,7 +2,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DECLARATION_PATH,
@@ -502,6 +502,7 @@ function blockEnd(text, from, opensLength) {
 function patches(projects) {
   const files = readdirSync(join(REPO_ROOT, 'patches')).filter((name) => name.endsWith('.patch.json'));
   const claimed = new Set();
+  const landed = [];
   for (const name of files) {
     const face = JSON.parse(readFileSync(join(REPO_ROOT, 'patches', name), 'utf8'));
     if (typeof face?.landed !== 'string' || !face.landed.includes(':')) {
@@ -516,11 +517,13 @@ function patches(projects) {
       fail(`patches/${name} anchors on ${face.file}, whose first segment is no absorbed tree this repository takes`);
     }
     claimed.add(project.id);
+    landed.push(applyPatch(name, face, project));
   }
   console.log(
     `[sync-upstream] patches: ${files.length} declaration(s) stand under patches/, `
       + `landing in ${[...claimed].join(', ') || 'no tree'}`,
   );
+  for (const where of landed) console.log(`[sync-upstream] patches: ${where}`);
   for (const project of projects) {
     if (claimed.has(project.id)) continue;
     const outside = unstatedPatchEdges(project);
@@ -529,6 +532,71 @@ function patches(projects) {
         + 'so the merge writes an edge there this repository never settled');
     }
   }
+}
+
+/// A patch whose landing is the mirror is applied here: the mirror is the copy every later step reads, so a
+/// statement a patch carries stands in the source the compiler is handed and nowhere else. A patch that lands on
+/// the copy the frontend chain builds is not read here, and neither is a patch that states no body.
+function applyPatch(name, face, project) {
+  const where = face.landed.split(':')[0].trim();
+  if (where !== 'member') return `${name} lands as ${where} and is not read here`;
+  const replacements = face.replacements ?? [];
+  if (replacements.length === 0) return `${name} states no body and changes no source`;
+  const file = mirrorFile(project, face.file, name);
+  const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  const found = [];
+  for (const [index, replacement] of replacements.entries()) {
+    if (typeof replacement?.find !== 'string' || replacement.find === '') {
+      fail(`patches/${name} carries an empty find at replacement ${index + 1}, and an anchor states the statement it stands on`);
+    }
+    if (typeof replacement.replace !== 'string') {
+      fail(`patches/${name} names no replacement at replacement ${index + 1}, so nothing says what that statement becomes`);
+    }
+    if (replacement.find === replacement.replace) {
+      fail(`patches/${name} has the same find and replace at replacement ${index + 1}, so it changes no byte`);
+    }
+    const hits = source.split(replacement.find).length - 1;
+    if (hits === 0) {
+      fail(`patches/${name} finds no occurrence of its find text at replacement ${index + 1} in ${face.file}, `
+        + 'so the statement it anchors does not stand in the mirror and this pass lands nothing on an anchor it cannot read');
+    }
+    if (hits > 1) {
+      fail(`patches/${name} finds ${hits} occurrences of its find text at replacement ${index + 1} in ${face.file}, `
+        + 'and one anchor names one place');
+    }
+    const at = source.indexOf(replacement.find);
+    found.push({ index, at, end: at + replacement.find.length, replace: replacement.replace });
+  }
+  for (const [position, one] of found.entries()) {
+    for (const other of found.slice(position + 1)) {
+      if (one.at < other.end && other.at < one.end) {
+        fail(`patches/${name} anchors replacement ${one.index + 1} and replacement ${other.index + 1} on overlapping text of `
+          + `${face.file}, and two anchors over one span state no order the file can be assembled in`);
+      }
+    }
+  }
+  let text = source;
+  for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
+    text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
+  }
+  writeFileSync(file, text, 'utf8');
+  return `${name} lands ${found.length} statement(s) in ${face.file}`;
+}
+
+function mirrorFile(project, stated, name) {
+  const root = mirrorRoot(project);
+  if (!existsSync(root)) {
+    fail(`patches/${name} anchors on ${stated} and ${root} stands nowhere, so the statements it carries rewrite no source`);
+  }
+  const file = resolve(join(root, ...stated.split('/').slice(1)));
+  const inside = relative(root, file).split('/').join('/');
+  if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) {
+    fail(`patches/${name} anchors on ${stated}, which does not stand under ${root}`);
+  }
+  if (!existsSync(file)) {
+    fail(`patches/${name} anchors on ${stated}, and the mirror carries no such source`);
+  }
+  return file;
 }
 
 function unstatedPatchEdges(project) {

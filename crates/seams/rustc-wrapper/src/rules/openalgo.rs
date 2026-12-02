@@ -1,20 +1,9 @@
 use super::{
-    Carry, CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamBody, SeamDependency, SeamHost,
+    CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamBody, SeamDependency, SeamHost,
     SeamSeed,
 };
 
 const SEAM: &str = "crates/seams/openalgo-backend/src/lib.rs";
-
-/// The crate's own declaration, which is where the module that carries this
-/// backend is written in beside it.
-const CRATE_ROOT: &str = "//! OpenAlgo Desktop: a single-user desktop port of OpenAlgo web.";
-
-const CARRIED_ROOT: &str = "//! OpenAlgo Desktop: a single-user desktop port of OpenAlgo web.\n//!\n//! The window a trader looks at, the run loop behind it and the exit path out\n//! of it are the shell's. `openalgo_backend` stands in the place of them: the\n//! page that window shows, the answer to its close and to the process\n//! leaving.";
-
-/// Where the application is built, which is what the shell runs.
-const BUILD: &str = "let app = match app {";
-
-const CARRIED_BUILD: &str = "openalgo_backend::setup(&mut app);\n\n    let app = match app {";
 
 const EVENT_HANDLER: &str = "fn on_run_event(handle: &tauri::AppHandle, event: RunEvent)";
 
@@ -52,24 +41,6 @@ pub static SEAMS: &[Seam] = &[Seam {
     seeds: &[SEAM],
     dependencies: SEAM_DEPENDENCIES,
 }];
-
-/// What the covered crate declares at its root, carried into the mirror by
-/// the pass: the module that stands there beside its own items, and the
-/// set-up of this backend where the application is built.
-pub static CARRIES: &[Carry] = &[
-    Carry {
-        id: "openalgo.backend.stands_beside_the_crate_root",
-        file: "lib.rs",
-        from: CRATE_ROOT,
-        to: CARRIED_ROOT,
-    },
-    Carry {
-        id: "openalgo.backend.is_set_up_by_the_shell",
-        file: "lib.rs",
-        from: BUILD,
-        to: CARRIED_BUILD,
-    },
-];
 
 pub static SPEC: CrateSpec = CrateSpec {
     crate_path: "src-tauri/src",
@@ -112,5 +83,4 @@ pub static SPEC: CrateSpec = CrateSpec {
             }),
         },
     ],
-    carries: CARRIES,
 };

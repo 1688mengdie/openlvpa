@@ -1,0 +1,14 @@
+{
+  "landed": "member:openalgo-desktop/src-tauri",
+  "file": "openalgo-desktop/src-tauri/src/lib.rs",
+  "replacements": [
+    {
+      "find": "//! OpenAlgo Desktop: a single-user desktop port of OpenAlgo web.",
+      "replace": "//! OpenAlgo Desktop: a single-user desktop port of OpenAlgo web.\n//!\n//! The window a trader looks at, the run loop behind it and the exit path out\n//! of it are the shell's. `openalgo_backend` stands in the place of them: the\n//! page that window shows, the answer to its close and to the process\n//! leaving."
+    },
+    {
+      "find": "let app = match app {",
+      "replace": "openalgo_backend::setup(&mut app);\n\n    let app = match app {"
+    }
+  ]
+}
