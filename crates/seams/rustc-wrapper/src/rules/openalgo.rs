@@ -1,13 +1,16 @@
 use super::{
-    carry, CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamBody, SeamDependency, SeamHost,
-    SeamSeed,
+    CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamBody, SeamDependency, SeamHost, SeamSeed,
 };
 
 const SEAM: &str = "crates/seams/openalgo-backend/src/lib.rs";
 
-const APP_ENTRY: &str = "fn main() {\n    // `openalgo-desktop mcp ...`: the MCP stdio server for AI clients. It\n    // talks to the running app over loopback and never starts Tauri or\n    // opens the data directory (crate::mcp::stdio).\n    let args: Vec<String> = std::env::args().collect();\n    if args.get(1).map(String::as_str) == Some(\"mcp\") {\n        std::process::exit(openalgo_desktop_lib::mcp::stdio::main(&args[2..]));\n    }\n    openalgo_desktop_lib::run()\n}";
+const PAGE: &str = "    let url = main_window_url(&ctx, server.is_some());\n    open_main_window(app, &ctx, url)?;";
 
-const SHELL_ENTRY: &str = "fn main() {\n    // `openalgo-desktop mcp ...`: the MCP stdio server for AI clients. It\n    // talks to the running app over loopback and never starts Tauri or\n    // opens the data directory (crate::mcp::stdio).\n    let args: Vec<String> = std::env::args().collect();\n    if args.get(1).map(String::as_str) == Some(\"mcp\") {\n        std::process::exit(openalgo_desktop_lib::mcp::stdio::main(&args[2..]));\n    }\n    openalgo_backend::run()\n}";
+const IN_THE_SHELL: &str = "    open_main_window(app, &ctx)?;";
+
+const OWN_RUN: &str = "    app.run(on_run_event);";
+
+const SHELL_RUN: &str = "    drop(app);";
 
 pub static SEAM_DEPENDENCIES: &[SeamDependency] = &[SeamDependency {
     name: "lvpa-openalgo-backend",
@@ -39,16 +42,31 @@ pub static SPEC: CrateSpec = CrateSpec {
     root: None,
     dependencies: SEAM_DEPENDENCIES,
     seams: SEAMS,
-    rules: &[Rule {
-        id: "openalgo.entry.is_the_shell_main_window",
-        file: "main.rs",
-        hold_back_in: None,
-        locate: Locate::Passage(carry::Passage {
-            function: "main",
-            from: APP_ENTRY,
-            to: SHELL_ENTRY,
-            seam: "openalgo_backend",
-        }),
-    }],
+    rules: &[
+        Rule {
+            id: "openalgo.main_window.stands_in_the_shell",
+            file: "lib.rs",
+            hold_back_in: None,
+            locate: Locate::Surround(super::rename::Surround {
+                from: PAGE,
+                to: IN_THE_SHELL,
+                seam: "openalgo_backend",
+                assembled: None,
+                row: None,
+            }),
+        },
+        Rule {
+            id: "openalgo.loop.belongs_to_the_shell",
+            file: "lib.rs",
+            hold_back_in: None,
+            locate: Locate::Surround(super::rename::Surround {
+                from: OWN_RUN,
+                to: SHELL_RUN,
+                seam: "openalgo_backend",
+                assembled: None,
+                row: None,
+            }),
+        },
+    ],
     carries: &[],
 };
