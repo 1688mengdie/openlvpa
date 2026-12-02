@@ -1,16 +1,10 @@
-use std::sync::OnceLock;
+//! The window lifecycle `openalgo-desktop` is handed to the `obf` backend.
+//!
+//! Upstream hands the process back to `windows_subsystem`, not to Tauri: its
+//! entry prints the main window on screen and returns, so the run loop and the
+//! exit path of the product belong to the `obf` desktop shell. This module is
+//! what the host's own entry calls in that entry's place.
 
-use tauri::AppHandle;
+mod prelude;
 
-type Stop = fn(&AppHandle);
-
-static STOPPER: OnceLock<Stop> = OnceLock::new();
-
-pub fn own_the_lifecycle(app: &AppHandle, stop: Stop) -> bool {
-    let held = STOPPER.get_or_init(|| stop);
-    if *held as usize != stop as usize {
-        return false;
-    }
-    held(app);
-    true
-}
+pub use prelude::*;
