@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -24,7 +24,7 @@ const SOURCE_STYLE = 'style.css';
 const SOURCE_UI = 'ui.js';
 const SOURCE_WORKER = 'worker.js';
 const SOURCE_DEPENDENCIES = 'esm_dependencies.json';
-const SOURCE_PACKAGE = 'package.json';
+const SOURCE_PACKAGE = TREE_PACKAGE_MANIFEST;
 
 /// The host writes the page, the style and the module into one document, and reads the rest of what a MiniApp owns from
 /// the landing: a worker this chain lands runs no code, and the module the host runs is the page's own.
@@ -247,14 +247,20 @@ export function resolveLanding(payload) {
 }
 
 /// The root the frontend's sources stand at in the mirror. A single-crate tree keeps its crate, and the shell
-/// it gave up, in one directory below its root, so that directory is the frontend's own root in the mirror; a
-/// tree that keeps its crate at its root has the mirror for the frontend's root.
-export function frontendRootPath(project, payload) {
+/// it gave up, in one directory below its root, so that directory is the crate's own root in the mirror; a
+/// tree that keeps its crate at its root has the mirror for the crate's root.
+export function crateRootPath(project) {
   const root = mirrorRoot(project);
   const at = strippedAbsence(project);
-  const face = at === null ? '' : at.directories[0];
-  const base = face === '' ? root : join(root, ...face.split('/'));
-  return payload.root === '.' ? base : join(base, ...payload.root.split('/'));
+  if (at === null) return root;
+  return join(root, ...at.directories[0].split('/').filter((part) => part !== ''));
+}
+
+/// The root a frontend is built at: the card this chain reads, the sources it copies and the page it builds
+/// stand at the tree's own root, beside the crate the shell was; a root the declaration names stands below it.
+export function frontendRootPath(project, payload) {
+  const root = mirrorRoot(project);
+  return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
 }
 
 export function landingFacts(payload, project) {
@@ -552,7 +558,7 @@ function identityCard(payload) {
 }
 
 const FRONTEND_INPUTS = [
-  'package.json',
+  TREE_PACKAGE_MANIFEST,
   'vite.config.ts',
   'tsconfig.json',
   'tsconfig.app.json',
@@ -612,7 +618,7 @@ export function buildFrontend(project, payload) {
         'and a root this chain builds for the MiniApp is the one that is a payload',
     );
   }
-  const own = join(root, 'package.json');
+  const own = join(root, TREE_PACKAGE_MANIFEST);
   /// The card is read where the merge wrote it in the mirror: a tree holds no card of its own after the strip, and the
   /// mirror carries the one the merge wrote, which is what this frontend is resolved and built by.
   if (!existsSync(own)) {
@@ -626,12 +632,9 @@ export function buildFrontend(project, payload) {
   } catch (error) {
     fail(`${project.id}: ${kept} is not readable as JSON (${error.message}), so nothing says how its frontend is built`);
   }
-  const script = declared.scripts?.build;
-  if (typeof script !== 'string' || script === '') {
-    fail(`${project.id}: its package.json names no \`build\` script, so this chain cannot produce its frontend`);
-  }
-  if (!/\bvite\s+build\b/.test(script)) {
-    fail(`${project.id}: its \`build\` script is ${JSON.stringify(script)} and carries no \`vite build\`, so this chain cannot say which step of it writes the static frontend`);
+  const missing = ['dependencies', 'devDependencies'].filter((name) => declared[name] === undefined);
+  if (missing.length !== 0) {
+    fail(`${project.id}: ${kept} states no \`${missing.join('` and `')}\`, and the frontend is resolved by the edges that card states`);
   }
   if (!existsSync(join(root, 'src'))) {
     fail(`${project.id}: the mirror carries no ${join(root, 'src')}, so there is no frontend source to build`);
@@ -654,7 +657,6 @@ export function buildFrontend(project, payload) {
   const settled = recorded();
   const sourceKey = () => createHash('sha256')
     .update(taken)
-    .update(script)
     .update(sourceDigest(join(root, 'src')))
     .digest('hex');
   /// The key a bench is read by is the mirror's own: a bench's copy says which mirror sources it was copied from and
@@ -680,7 +682,7 @@ export function buildFrontend(project, payload) {
   pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);
   const out = join(workspace, 'dist');
   if (!existsSync(join(out, 'index.html'))) {
-    fail(`${project.id}: \`${script}\` finished and ${join(out, 'index.html')} stands nowhere, so the build wrote outside the place this chain reads`);
+    fail(`${project.id}: its Vite build finished and ${join(out, 'index.html')} stands nowhere, so the build wrote outside the place this chain reads`);
   }
   writeFileSync(keyPath, `${JSON.stringify({ source: builtFrom }, null, 2)}\n`);
   return out;

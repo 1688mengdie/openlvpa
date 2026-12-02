@@ -29,7 +29,7 @@ import { chainOrder, shapeSteps } from './chain-order.mjs';
 import { buildWrapper, compilerEnvironment, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { removeRootConfig, runTauriToExit } from './tauri-run.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir } from './target-dir.mjs';
-import { payloadDeclaration, resolutionEnvironment } from './miniapp-entry.mjs';
+import { resolutionEnvironment } from './miniapp-entry.mjs';
 import { cardWithoutTestTables, excludedCard, restoreTreeCards, treeCards } from './sync-absorbed-frontend.mjs';
 
 const REPOSITORY_ENV = 'LVPA_REPO_ROOT';
@@ -266,10 +266,7 @@ function settleMemberTypes(card, pinned) {
 }
 
 function landingCard(project) {
-  const declared = payloadDeclaration();
-  const where = declared.projects?.find((entry) => entry.id === project.id)?.root ?? '.';
-  const at = where === '.' ? TREE_PACKAGE_MANIFEST : `${where.replace(/^\.\//, '')}/${TREE_PACKAGE_MANIFEST}`;
-  const held = join(mirrorRoot(project), ...at.split('/'));
+  const held = join(mirrorRoot(project), TREE_PACKAGE_MANIFEST);
   return cutCard(held, readFileSync(held, 'utf8'));
 }
 
