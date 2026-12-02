@@ -10,7 +10,6 @@ pub mod rename;
 
 pub mod computer_use;
 pub mod desktop;
-pub mod frames;
 pub mod relay_service;
 pub mod webdriver;
 
@@ -28,7 +27,7 @@ macro_rules! specs {
     };
 }
 
-specs!(computer_use, desktop, frames, webdriver);
+specs!(computer_use, desktop, webdriver);
 
 pub const DECLARATION: &str = "scripts/absorbed-sources.json";
 
@@ -171,27 +170,10 @@ pub struct SeamDependency {
     pub path: &'static str,
     pub declared: &'static str,
     pub features: &'static [String],
-    pub kind: DependencyKind,
     pub stands_down: bool,
     pub landing: Landing,
     pub managed: Managed,
 }
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum DependencyKind {
-    Crate,
-    Dev,
-}
-
-impl DependencyKind {
-    pub const fn table(&self) -> &'static str {
-        match self {
-            Self::Crate => "dependencies",
-            Self::Dev => "dev-dependencies",
-        }
-    }
-}
-
 impl SeamDependency {
     pub fn origin(&self, relative: &str) -> String {
         match self.version {
