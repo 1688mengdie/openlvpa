@@ -284,11 +284,7 @@ function deshellWithin(project, name, root, where) {
 }
 
 export function carriedNames(project, root) {
-  const absence = snapshotStrippedAbsence(project);
-  const within = absence === null
-    ? dirname(join(root, ...shellFrame(project).split('/')))
-    : join(root, ...absence.directories[0].split('/').filter((part) => part !== ''));
-  return deshellFace(project).names.filter((name) => existsSync(join(within, ...name.split('/'))));
+  return deshellFace(project).names.filter((name) => existsSync(join(root, ...name.split('/'))));
 }
 
 function windowCardAt(project) {
@@ -663,26 +659,25 @@ export function packageDirectory(project) {
 }
 
 export function strippedDirectoryPath(project, root = projectRoot(project)) {
-  const declared = project?.sync?.strippedPackageDirectory;
-  if (typeof declared !== 'string' || declared === '' || declared.startsWith('/') || declared.includes('..')) {
+  const declared = project?.sync?.packageDirectory;
+  if (productFace(project).kind === 'none') {
     throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.strippedPackageDirectory\` as ${JSON.stringify(declared)}, ` +
-        'which is not a directory inside its declared root',
+      `[absorbed-sources] the project \`${project?.id}\` carries no shell face of its own, and the directory a tree gives ` +
+        'up is read off the shell face it states',
     );
   }
   return join(root, ...declared.replace(/\/+$/, '').split('/').filter(Boolean));
 }
 
-/// The card of the shell a single-crate tree gives up. The deshell step reads it off the mirror and the strip leaves
-/// it there, so a copy of the tree keeps the card the deshell face is written against; what the deshell step takes
-/// off a tree is the block face, and the names that face states, and never the card it is read from.
+/// The card of the shell a single-crate tree gives up. The deshell step reads it off the mirror and the take keeps it
+/// whole, so a copy of the tree keeps the card the deshell face is written against; what the deshell step takes off a
+/// tree is the block face, and the names that face states, and never the card it is read from.
 export function shellFrameCard(project) {
-  return project?.sync?.strippedPackageDirectory === undefined ? null : shellFrame(project);
+  return productFace(project).kind === 'none' ? null : shellFrame(project);
 }
 
 export function strippedAbsence(project) {
-  const declared = project?.sync?.strippedPackageDirectory;
-  if (declared === undefined) return null;
+  if (productFace(project).kind === 'none') return null;
   const root = projectRoot(project);
   const within = strippedDirectoryPath(project, root);
   const segment = (name) => relative(root, join(within, name)).split('\\').join('/');
@@ -690,6 +685,53 @@ export function strippedAbsence(project) {
 }
 
 export const snapshotStrippedAbsence = strippedAbsence;
+
+/// The directory a tree's shell was built in, read off the two names that tree states for one directory: the crate
+/// its card stands in and the shell it gives up. A workspace tree states no window and so no directory of its own.
+/// A single-crate tree names the shell and never the crate alone, since the crate the extension mechanism hands in
+/// reads the frontend at the tree root and stands below the shell.
+export function productFace(project) {
+  const declared = project?.sync?.packageDirectory;
+  const absent = project?.sync?.strippedPackageDirectory;
+  const stated = typeof declared === 'string' && declared !== '';
+  const gave = typeof absent === 'string' && absent !== '';
+  if (mechanism(project) === 'cargo-workspace') {
+    if (gave) {
+      throw new Error(
+        `[absorbed-sources] the project \`${project?.id}\` states members of its own card and names ` +
+          `\`sync.strippedPackageDirectory\` as ${JSON.stringify(absent)}: a tree that gives no window up gives up no directory`,
+      );
+    }
+    return { kind: 'none', directory: null };
+  }
+  if (!stated || !gave) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` is a single crate and names ` +
+        `${stated ? '' : 'no `sync.packageDirectory`'}${!stated && !gave ? ' and ' : ''}${gave ? '' : 'no `sync.strippedPackageDirectory`'}: ` +
+        'the crate its card stands in and the shell it gives up are two names this step reads',
+    );
+  }
+  const directory = declared.replace(/\/+$/, '');
+  if (absent.replace(/\/+$/, '') !== directory) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.packageDirectory\` as ${JSON.stringify(declared)} and ` +
+        `\`sync.strippedPackageDirectory\` as ${JSON.stringify(absent)}: one tree gives up one directory, and that is the ` +
+        'directory its card stands in',
+    );
+  }
+  const lead = directory.split('/')[0];
+  for (const name of deshellFace(project).names) {
+    if (!name.startsWith(`${lead}/`)) {
+      throw new Error(
+        `[absorbed-sources] the project \`${project?.id}\` states ${JSON.stringify(name)} on its shell face, and that name ` +
+          'stands outside the directory the shell was built in',
+      );
+    }
+  }
+  return { kind: 'the-directory', directory };
+}
+
+export const productShell = productFace;
 
 export function deshellFace(project) {
   const path = join(SCRIPT_DIR, 'deshell-manifest.json');
@@ -830,9 +872,7 @@ export function mechanism(project) {
 
 export function packageDirectoryRequirement(project) {
   if (mechanism(project) === 'cargo-workspace') return 'none';
-  return project?.sync?.backendPackage === undefined && project?.sync?.strippedPackageDirectory === undefined
-    ? 'none'
-    : 'required';
+  return project?.sync?.backendPackage === undefined ? 'none' : 'required';
 }
 
 export function assertMechanismPairing(project) {
@@ -861,7 +901,7 @@ export function frontendDestinations(project) {
   const declared = frontend(project);
   if (declared === null) return [];
   return declared.roots.map((root) => ({
-    path: root.path === project.root ? root.path : `${project.root}/${root.path}`,
+    path: root.path === '.' ? project.root : `${project.root}/${root.path}`,
     membership: root.membership,
   }));
 }

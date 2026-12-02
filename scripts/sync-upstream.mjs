@@ -21,7 +21,6 @@ import {
   shellFace,
   shellFrame,
   shellFrameCard,
-  snapshotStrippedAbsence,
   stripRules,
   takeRoot,
 } from './absorbed-sources.mjs';
@@ -395,32 +394,23 @@ function patchHeldCards(projects) {
   return written;
 }
 
-function windowDirectory(project, root) {
-  const absence = snapshotStrippedAbsence(project);
-  return absence === null
-    ? dirname(join(root, ...shellFrame(project).split('/')))
-    : join(root, ...absence.directories[0].split('/').filter((part) => part !== ''));
-}
-
-/// The entries that face names leave one root of a tree whole, and nothing of the block face: a directory
-/// the face names is a window the crate was built around, so a root that carries it as the mirror does is a
-/// root still holding the shell. A root that stands nowhere carries no window, and a name it stands without
-/// is one that root never took. A directory the tree's own frontend or build reads stands whole in the mirror,
-/// so the carve answers the face the strip answers, and none of the frontend's inputs leaves twice.
+/// The entries that face names leave a tree, and nothing of the block face: a directory the face names is a window
+/// the crate was built around, and a tree root stands rooted at the directory its shell was built in, so a name the
+/// tree does not carry there is a name the strip already took. A tree that keeps its shell in a directory below the
+/// root is read the same way, and its own frontend and build inputs stand whole in the mirror, so the carve answers
+/// the face the strip answers and none of the frontend's inputs leaves twice.
 function dropWindowDirectory(project, root) {
   if (!existsSync(root)) return;
-  const within = windowDirectory(project, root);
   const face = deshellFace(project);
   const shell = new Set(carriedNames(project, root));
   for (const name of face.names.filter((one) => !shell.has(one))) {
-    const at = join(within, ...name.split('/'));
+    const at = join(root, ...name.split('/'));
     if (existsSync(at)) rmSync(at, { recursive: true, force: true });
   }
 }
 
 function deshell(projects) {
   for (const project of projects) readHeldSeries(project);
-  for (const project of projects) dropWindowDirectory(project, mirrorRoot(project));
   for (const project of projects) {
     const root = mirrorRoot(project);
     const face = deshellFace(project);

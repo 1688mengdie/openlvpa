@@ -11,13 +11,14 @@
     {
       "project": "openalgo-desktop",
       "names": [
-        "capabilities",
-        "icons",
-        "gen",
-        "bootstrap",
-        "permissions",
-        "Info.plist",
-        "entitlements.plist"
+        "src-tauri/capabilities",
+        "src-tauri/icons",
+        "src-tauri/gen",
+        "src-tauri/bootstrap",
+        "src-tauri/permissions",
+        "src-tauri/Info.plist",
+        "src-tauri/entitlements.plist",
+        "src-tauri/tauri.conf.json"
       ]
     }
   ],
