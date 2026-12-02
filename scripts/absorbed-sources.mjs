@@ -64,12 +64,14 @@ export function absorbedProjects() {
   return projects.filter((entry) => isProject(entry));
 }
 
+/// One root holds one tree, and this is the root the take lands it at, the mirror reads it at, the strip acts on it at
+/// and NOTICE names it by: a declared root that stands anywhere else states a second copy of the same tree.
 export function projectRoot(project) {
   return join(REPO_ROOT, ...project.root.split('/'));
 }
 
 export function mirrorRoot(project) {
-  return join(targetDir(), 'mirror', project.id);
+  return projectRoot(project);
 }
 
 /// Every member this repository states in its own workspace cards is written from the repository root to the
@@ -108,7 +110,6 @@ const SNAPSHOT_OPENS = '# >>> lvpa-snapshot ';
 const SNAPSHOT_CLOSES = '# <<< lvpa-snapshot ';
 const SNAPSHOT_HEADER_KIND = 'declaration';
 const SNAPSHOT_HEADER_WHERE = 'snapshot';
-const SNAPSHOT_HEADER_FIELDS = ['remote', 'branch', 'root'];
 const SNAPSHOT_KINDS = ['toml', 'json'];
 
 function normalized(text) {
@@ -188,11 +189,6 @@ function declarationOf(project) {
     throw new Error(`[absorbed-sources] no project \`${project?.id}\` is declared, so no snapshot answers to it`);
   }
   return registered;
-}
-
-function declarationBody(project) {
-  const fields = { remote: project.url, branch: project.branch, root: project.root };
-  return SNAPSHOT_HEADER_FIELDS.map((field) => `${field} ${fields[field]}`).join('\n');
 }
 
 export function snapshotSections(project) {

@@ -7,8 +7,9 @@ version 3 (AGPL-3.0). The full text is in LICENSE.
 This product is assembled from the following upstream projects. Their source
 code is not committed to this repository. It is taken by the sync step from the
 remotes named below, at the branch named below, into the directory of the working
-root named below, on every build. See AGPL-3.0 section 13 and section 6 for the
-obligations that follow from distribution.
+root named below, on every build. That directory is the one place each tree
+stands and the one place it is read. See AGPL-3.0 section 13 and section 6 for
+the obligations that follow from distribution.
 
 --------------------------------------------------------------------------
 1. OpenBitFun

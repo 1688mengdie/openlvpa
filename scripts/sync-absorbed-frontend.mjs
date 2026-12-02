@@ -16,7 +16,6 @@ import {
   frontendMembership,
   frontendRoots,
   mirrorRoot,
-  projectRoot,
   snapshotSections,
   stripRules,
   strippedAbsence,
@@ -387,7 +386,7 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
 
 export function refusedProjectArtifacts(project) {
   const face = stripRules(project);
-  const root = projectRoot(project);
+  const root = mirrorRoot(project);
   const standing = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {

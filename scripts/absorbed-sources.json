@@ -3,7 +3,7 @@
   "projects": [
     {
       "id": "openbitfun",
-      "root": "obf",
+      "root": ".lvpa/mirror/openbitfun",
       "url": "https://github.com/GCWing/BitFun.git",
       "branch": "main",
       "snapshotFile": "scripts/obf-upstream-manifest.toml",
@@ -47,7 +47,7 @@
     },
     {
       "id": "openalgo-desktop",
-      "root": "openalgo-desktop",
+      "root": ".lvpa/mirror/openalgo-desktop",
       "url": "https://github.com/marketcalls/openalgo-desktop.git",
       "branch": "master",
       "snapshotFile": "scripts/openalgo-desktop-upstream-manifest.toml",

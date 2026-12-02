@@ -211,9 +211,12 @@ function pathTree(root, target) {
   return inside;
 }
 
-function stripFace(project, root) {
+function stripTaken(project) {
+  const root = takeRoot(project);
+  if (!existsSync(root)) {
+    fail(`${project.id}: ${root} stands nowhere, and the strip acts on the take rather than on a second copy laid beside it`);
+  }
   const face = stripRules(project);
-  const shell = new Set(carriedNames(project, root));
   const frame = shellFrameCard(project)?.split('/').filter((part) => part !== '') ?? [];
   const removed = [];
   const walk = (dir, where) => {
@@ -221,7 +224,6 @@ function stripFace(project, root) {
       const full = join(dir, entry.name);
       const named = `${where}${entry.name}`;
       const depth = where.split('/').filter((part) => part !== '').length;
-      if (shell.has(entry.name)) continue;
       if (!(depth === 0 && frame.includes(entry.name)) && face.within(entry, where, root)) {
         rmSync(full, { recursive: true, force: true });
         removed.push(named);
@@ -231,7 +233,7 @@ function stripFace(project, root) {
     }
   };
   walk(root, '');
-  return removed;
+  console.log(`[sync-upstream] ${project.id}: the take stands stripped at ${root}${removed.length === 0 ? '' : `, ${removed.length} entr(ies) removed`}`);
 }
 
 const SHELL_ONLY = ['tauri-plugin-clipboard-manager', 'tauri-plugin-dialog', 'tauri-plugin-updater'];
@@ -327,71 +329,6 @@ function patchPatchedVersion(root, directory) {
     if (version !== undefined) return version;
   }
   return null;
-}
-
-function patchHeldOut(text, held) {
-  const rows = text.split('\n');
-  const stated = new Map();
-  const kept = [];
-  for (const row of rows) {
-    const line = row.replace(/\r$/, '');
-    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
-    if (key === undefined || !held.has(key)) {
-      kept.push(row);
-      continue;
-    }
-    if (!stated.has(key)) stated.set(key, kept.length);
-    const { version } = held.get(key);
-    const statedHere = `{ version = "${version}", default-features = false }`;
-    kept.push(row.endsWith('\r') ? `${statedHere}\r` : statedHere);
-  }
-  const absent = [...held].filter(([key]) => !stated.has(key));
-  if (absent.length !== 0) {
-    const open = kept.findIndex((row) => row.trim() === '[workspace.dependencies]');
-    if (open === -1) return text;
-    kept.splice(open + 1, 0, ...absent.map(([key, { version }]) => `${key} = { version = "${version}", default-features = false }`));
-  }
-  return kept.join('\n');
-}
-
-const HELD_SERIES = new Map();
-
-function readHeldSeries(project) {
-  const held = new Map();
-  const root = mirrorRoot(project);
-  for (const [crate, directory] of PATCH_HELD) {
-    const version = patchPatchedVersion(root, directory);
-    if (version === null || version === undefined) continue;
-    held.set(crate, { version, defaulted: false });
-  }
-  HELD_SERIES.set(project.id, held);
-}
-
-function shellClosureCards(project) {
-  return [
-    ...new Set([
-      ...deshellFace(project).inputs.filter((file) => file.endsWith('Cargo.toml')),
-      'Cargo.toml',
-    ]),
-  ];
-}
-
-function patchHeldCards(projects) {
-  const written = [];
-  for (const project of projects) {
-    const held = HELD_SERIES.get(project.id) ?? new Map();
-    if (held.size === 0) continue;
-    for (const file of shellClosureCards(project)) {
-      const copy = join(mirrorRoot(project), ...file.split('/'));
-      if (!existsSync(copy)) continue;
-      const raw = readFileSync(copy, 'utf8');
-      const text = patchHeldOut(raw, held);
-      if (text === raw) continue;
-      writeFileSync(copy, text, 'utf8');
-      written.push(copy);
-    }
-  }
-  return written;
 }
 
 /// The entries that face names leave a tree, and nothing of the block face: a directory the face names is a window
@@ -647,26 +584,11 @@ function settle(projects) {
   }
 }
 
-function writeTree(project) {
-  const source = takeRoot(project);
-  const destination = projectRoot(project);
-  if (resolve(source) === resolve(destination)) return;
-  if (existsSync(destination)) {
-    console.log(`[sync-upstream] ${project.id}: ${destination} stands from an earlier run and is replaced whole, and nothing is read off it`);
+function stripTaken(project) {
+  const root = takeRoot(project);
+  if (!existsSync(root)) {
+    fail(`${project.id}: ${root} stands nowhere, and the strip acts on the take rather than on a second copy laid beside it`);
   }
-  rmSync(destination, { recursive: true, force: true });
-  mkdirSync(dirname(destination), { recursive: true });
-  copyTree(source, destination);
-  const stripped = sweepFace(project, destination);
-  if (stripped.length > 0) {
-    console.log(`[sync-upstream] ${project.id}: ${stripped.length} entr(ies) the strip removed stand no longer at ${destination}`);
-  }
-  if (!existsSync(destination)) {
-    fail(`${project.id}: the strip left no directory at ${destination}, and a tree is stripped rather than deleted`);
-  }
-}
-
-function sweepFace(project, root) {
   const face = stripRules(project);
   const frame = shellFrameCard(project)?.split('/').filter((part) => part !== '') ?? [];
   const removed = [];
@@ -684,7 +606,7 @@ function sweepFace(project, root) {
     }
   };
   walk(root, '');
-  return removed;
+  console.log(`[sync-upstream] ${project.id}: the take stands stripped at ${root}${removed.length === 0 ? '' : `, ${removed.length} entr(ies) removed`}`);
 }
 
 function take(projects) {
@@ -725,17 +647,13 @@ function compareWithNotice(projects) {
   const notice = readFileSync(NOTICE, 'utf8');
   for (const project of projects) {
     const section = statedSection(notice, project);
-    const taken = {
-      url: project.url,
-      branch: project.branch,
-      root: relative(REPO_ROOT, takeRoot(project)).split('\\').join('/'),
-    };
+    const taken = { url: project.url, branch: project.branch, root: project.root };
     for (const [key, label] of NOTICE_FIELDS) {
       const named = statedField(section, label);
       if (named !== taken[key]) {
         fail(
-          `${project.id}: the ${key} this tree is taken by is ${taken[key]}, and NOTICE names ${label}: ${named ?? 'nowhere'}, ` +
-            `where ${DECLARATION_PATH.split(/[\\/]/).pop()} and the take state it`,
+          `${project.id}: the ${key} this tree is declared with is ${taken[key]}, and NOTICE names ${label}: ${named ?? 'nowhere'}, ` +
+            `where ${DECLARATION_PATH.split(/[\\/]/).pop()} states it`,
         );
       }
     }
@@ -745,7 +663,7 @@ function compareWithNotice(projects) {
 function absorb(projects) {
   compareWithNotice(projects);
   for (const project of projects) layTaken(project);
-  for (const project of projects) writeTree(project);
+  for (const project of projects) stripTaken(project);
 }
 
 const STEPS = new Map([
