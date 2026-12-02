@@ -83,6 +83,13 @@ export function mirrorMember(project, entry) {
   return relative(REPO_ROOT, join(mirrorRoot(project), ...inside)).replace(/\\/g, '/');
 }
 
+export function frontendMember(project, entry) {
+  const inside = entry.split('/').filter((part) => part !== '' && part !== '.');
+  const under = relative(REPO_ROOT, runRoot(project)).replace(/\\/g, '/');
+  if (inside.join('/').startsWith(under)) return inside.join('/');
+  return relative(REPO_ROOT, join(runRoot(project), ...inside)).replace(/\\/g, '/');
+}
+
 export function takeRoot(project) {
   return join(targetDir(), 'take', project.id);
 }

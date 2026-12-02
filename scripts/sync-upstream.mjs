@@ -36,6 +36,8 @@ const NOTICE = join(REPO_ROOT, 'NOTICE');
 
 const BENCH = 'lvpa-build-bench';
 
+const LAID_ABSENT = ['node_modules'];
+
 const LANDED_EDGES = join(REPO_ROOT, 'scripts', 'extended-dependencies.json');
 
 function fail(message) {
@@ -142,6 +144,7 @@ function layMirrored(projects) {
     rmSync(to, { recursive: true, force: true });
     mkdirSync(dirname(to), { recursive: true });
     copyTree(from, to);
+    for (const name of LAID_ABSENT) rmSync(join(to, ...name.split('/')), { recursive: true, force: true });
     console.log(`[sync-upstream] ${project.id}: ${from} stands laid at ${to}`);
   }
 }

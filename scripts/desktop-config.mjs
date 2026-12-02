@@ -309,8 +309,7 @@ function treeDirectories(tree) {
 function listedMembers(tree) {
   const project = treeOfPlace(tree);
   if (project === undefined) return new Map();
-  const parts = mirrorRoot(project).replace(/\\/g, '/').split('/').filter(Boolean);
-  const root = parts.slice(parts.lastIndexOf('mirror')).join('/');
+  const root = runRoot(project).replace(/\\/g, '/');
   const held = new Map();
   for (const entry of readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/)) {
     const where = /^\s*-\s*"([^"]+)"\s*$/u.exec(entry)?.[1];
@@ -622,6 +621,7 @@ function writeMembers(host, bench, tree, from, listed) {
     neighbour(host, tree, entry, base);
   }
   copyTree(join(tree, ...base), join(host, ...base), BENCH_ARTIFACTS, roots);
+  mkdirSync(host, { recursive: true });
   for (const where of read.keys()) {
     const at = join(host, ...base, ...where.split('/'), TREE_PACKAGE_MANIFEST);
     if (existsSync(at)) continue;

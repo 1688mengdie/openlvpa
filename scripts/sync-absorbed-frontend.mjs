@@ -12,11 +12,12 @@ import {
   absorbedProjects,
   cutCard,
   frontendDestinations,
+  frontendMember,
   frontendMembership,
   frontendRoots,
-  mirrorMember,
   mirrorRoot,
   projectRoot,
+  runRoot,
   snapshotSections,
   stripRules,
   strippedAbsence,
@@ -28,6 +29,8 @@ const HOST_MANIFEST = join(REPO_ROOT, 'Cargo.toml');
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
+const WORKSPACE_CARD = 'pnpm-workspace.yaml';
+const WORKSPACE_CARD_BODY = 'packages:\n';
 
 function readManifest(text, where) {
   try {
@@ -251,7 +254,7 @@ function closureForProject(project, landing) {
     ? directory
     : [...below, ...(directory === '.' ? [] : directory.split('/'))].join('/'));
   return [...wanted]
-    .map((directory) => mirrorMember(project, under(directory)))
+    .map((directory) => frontendMember(project, under(directory)))
     .sort();
 }
 
@@ -307,6 +310,29 @@ function statedPaths(hostText) {
   return held;
 }
 
+function buildWorkspaceCard(hostText, unique) {
+  const paths = unique.map((path) => {
+    const project = absorbedProjects().find((entry) => {
+      const under = runRoot(entry).replace(/\\/g, '/');
+      return path === under || path.startsWith(`${under}/`);
+    });
+    if (project === undefined) {
+      throw new Error(
+        `[sync-absorbed-frontend] ${path} stands under the built tree of no absorbed tree, so the workspace card written there names ` +
+          'a member the build position does not carry',
+      );
+    }
+    return relative(runRoot(project), join(REPO_ROOT, ...path.split('/'))).replace(/\\/g, '/');
+  });
+  const lines = renderRegion(hostText.split('\n'), REGION_KEY, paths.map((path) => `  - ${JSON.stringify(path)}`));
+  return lines.join('\n');
+}
+
+function cardTextOf(project) {
+  const at = join(runRoot(project), WORKSPACE_CARD);
+  return existsSync(at) ? readFileSync(at, 'utf8') : WORKSPACE_CARD_BODY;
+}
+
 export function syncAbsorbedFrontend({ check = false, quiet = false, directed = null } = {}) {
   if (!existsSync(HOST_WORKSPACE)) {
     throw new Error(`[sync-absorbed-frontend] ${HOST_WORKSPACE} stands nowhere, so no closure is in place to compare against`);
@@ -353,7 +379,12 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
   }
   const nextText = render(read, unique);
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
-  if (nextText === read) {
+  const cards = projects.map((project) => ({
+    at: join(runRoot(project), WORKSPACE_CARD),
+    text: buildWorkspaceCard(cardTextOf(project), unique),
+  }));
+  const stale = nextText !== read || cards.some(({ at, text }) => !existsSync(at) || readFileSync(at, 'utf8') !== text);
+  if (!stale) {
     if (!quiet) console.log(`[sync-absorbed-frontend] up to date: ${summary}`);
     return { packages: unique.length, projects: carried, changed: false };
   }
@@ -363,6 +394,7 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
         'Run `node scripts/sync-absorbed-frontend.mjs` to rewrite it.',
     );
   }
+  for (const { at, text } of cards) writeFileSync(at, text, 'utf8');
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace: ${summary}`);
   return { packages: unique.length, projects: carried, changed: true };
