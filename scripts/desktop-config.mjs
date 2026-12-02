@@ -185,7 +185,7 @@ export function shellCrateRoot(project) {
 
 export function shellCrateDirectory() {
   const declared = absorbedProjects()[0];
-  return join(shellRooted(), ...shellCrateRoot(declared).split('/'));
+  return join(laidTree(declared), ...shellCrateRoot(declared).split('/'));
 }
 
 function crateSeries() {
