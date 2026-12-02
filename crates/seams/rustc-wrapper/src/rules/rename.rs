@@ -431,46 +431,46 @@ fn rewrite(text: &str, places: &Places) -> Option<String> {
 
 pub fn surround(text: &str, shape: &Surround) -> Landed {
     if segments_of(shape.from).is_none() {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     }
     let Some(written) = reads_the_file(text) else {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     };
     let Some(places) = places_of(&written, shape) else {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     };
     let landed = rewrite(text, &places);
     match landed {
         Some(rewritten) => Landed::Rewritten(rewritten),
-        None => Landed::AnchorMissing,
+        None => Landed::Unlanded,
     }
 }
 
 pub fn surround_outside(text: &str, shape: &Surround, attribute: &str) -> Landed {
     if segments_of(shape.from).is_none() {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     }
     let Some(written) = reads_the_file(text) else {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     };
     let Some(places) = places_outside(&written, shape, attribute) else {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     };
     match rewrite(text, &places) {
         Some(rewritten) => Landed::Rewritten(rewritten),
-        None => Landed::AnchorMissing,
+        None => Landed::Unlanded,
     }
 }
 
 pub fn rename(text: &str, rename: &Rename) -> Landed {
     let Ok(file) = syn::parse_file(text) else {
-        return Landed::NotApplicable;
+        return Landed::Unlanded;
     };
     let Some(tail) = segments_of(rename.from) else {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     };
     let Some(head) = segments_of(rename.to) else {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     };
     let width = tail.len().saturating_mul(2).saturating_sub(1);
     let mut seats = Sees {
@@ -483,7 +483,7 @@ pub fn rename(text: &str, rename: &Rename) -> Landed {
     syn::visit::Visit::visit_file(&mut seats, &file);
     let mut spans: Vec<(usize, usize)> = seats.named.iter().filter_map(|one| one.site.bytes(text)).collect();
     if spans.is_empty() {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     }
     spans.sort_unstable();
     spans.dedup();
@@ -491,7 +491,7 @@ pub fn rename(text: &str, rename: &Rename) -> Landed {
     let mut cursor = 0usize;
     for (start, end) in spans {
         if start < cursor || start >= end || end > text.len() {
-            return Landed::AnchorMissing;
+            return Landed::Unlanded;
         }
         out.push_str(&text[cursor..start]);
         out.push_str(rename.to.strip_suffix('(').unwrap_or(rename.to));

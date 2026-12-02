@@ -1,48 +1,25 @@
 //! The host-glue specification, derived from the module's own import section.
 //!
-//! # What this module is for
-//!
 //! The embedded module imports its host functions from a JavaScript glue file
-//! that is not present in this repository. The seam reproduces that glue in
-//! Rust, and until now "reproduces it" meant "reproduces what the author
-//! believed the glue does" -- there was no artifact to be wrong against. An
-//! `OutOfFuel` trap that survived every inspection of the Rust side was the
-//! bill for that gap.
-//!
-//! The reference does exist, and it is inside the artifact already: the module's
-//! **import section** names every host function the glue must supply, together
-//! with that function's exact wasm type. That is the same statement the upstream
-//! `qoder_auth_wasm_bg.js` makes, in the one form that cannot disagree with what
-//! the interpreter will actually demand at instantiation.
+//! that is not present in this repository. The reference that file would give
+//! exists inside the artifact already: the module's **import section** names
+//! every host function the glue must supply, together with that function's exact
+//! wasm type.
 //!
 //! So the specification is *derived*, never written by hand:
 //!
 //!   * [`derive_from_wasm`] parses the import section and returns a
 //!     [`GlueSpec`];
-//!   * [`to_json`] renders it as the committed artifact
-//!     `resources/qoder_auth_wasm_glue.json`;
-//!   * `examples/glue_spec.rs --emit` is the generation entry point, and the
-//!     same example without `--emit` diffs the committed artifact against a
-//!     fresh derivation.
-//!
-//! # Why the derivation and the comparison are separate
-//!
-//! If one test derived the specification and then compared it to itself, it
-//! would pass on any module whatsoever and prove nothing. The artifact is a
-//! committed file precisely so that the derivation (which reads the module) and
-//! the comparison (which reads the artifact) can happen in different processes,
-//! at different times, and be diffed.
+//!   * [`to_json`] renders it as `resources/qoder_auth_wasm_glue.json`.
 
 use wasmi::core::ValueType;
 use wasmi::{Config, Engine, ExternType, Module};
 
 /// The bytes every derivation in this crate reads.
 ///
-/// Named here rather than in `wasm.rs` for the reason this module exists: the
-/// specification and the running instance must be functions of the same bytes,
-/// and a single `include_bytes!` site is the only way to guarantee that. A
-/// second read of the file could be left pointing at a different artifact by a
-/// later edit and nothing would notice.
+/// Named here rather than in `wasm.rs` so the specification and the running
+/// instance are functions of one `include_bytes!` site: a second read of the
+/// file could be left pointing at a different artifact by a later edit.
 const EMBEDDED_WASM: &[u8] = include_bytes!("../resources/qoder_auth_wasm_bg.wasm");
 
 /// The embedded module's bytes, shared with the interpreter that runs them.
@@ -52,30 +29,9 @@ pub const QODER_AUTH_WASM: &[u8] = EMBEDDED_WASM;
 /// resolved for it.
 ///
 /// The reading comes from `wasm::registered_hosts`, which installs the same
-/// registry the instance installs and reads each type back from it. Re-exported
-/// here so a comparison can name both sides from one module and neither side can
-/// be substituted for the other.
+/// registry the instance installs and reads each type back from it.
 pub fn registered_hosts() -> Option<Vec<crate::wasm::RegisteredHost>> {
     crate::wasm::registered_hosts()
-}
-
-/// How many host functions the name list holds.
-///
-/// One of the two halves of the coverage comparison; the other is
-/// [`installed_host_count`]. Both are reads of the registrar, so a disagreement
-/// means the registrar and its name list have drifted apart, not that a constant
-/// was mistyped.
-pub fn registry_field_count() -> usize {
-    crate::wasm::registry_field_count()
-}
-
-/// How many host functions actually get installed on a `Linker`.
-///
-/// Counted from the linker's own rendering of the definitions it holds -- the
-/// same rendering the type reads come from -- so it is the registrar's output
-/// rather than a restatement of it.
-pub fn installed_host_count() -> usize {
-    crate::wasm::installed_host_count()
 }
 
 /// One host function the module requires the glue to supply.
@@ -93,9 +49,7 @@ pub struct GlueImport {
 impl GlueImport {
     /// The arity the import section declares for this function.
     ///
-    /// This is deliberately a *read* of `params`, never a stored number: a
-    /// checker that wanted to assert a fixed arity would be hardcoding the very
-    /// reading it is supposed to obtain.
+    /// This is deliberately a *read* of `params`, never a stored number.
     pub fn arity(&self) -> usize {
         self.params.len()
     }
@@ -204,9 +158,7 @@ pub fn derive_from_wasm(wasm: &[u8]) -> Result<GlueSpec, SpecError> {
 /// `funcref`/`externref`) rather than `wasmi`'s Rust variant names, because the
 /// artifact is a statement about the module and has to stay readable to anyone
 /// who knows wasm but not this crate's chosen interpreter. `wasmi`'s
-/// `ValueType` has no `Display`, so the mapping is written out here -- and it is
-/// exhaustive, so a new variant upstream is a compile error here rather than a
-/// silent fallthrough to a wrong name.
+/// `ValueType` has no `Display`, so the mapping is written out here.
 fn render_val_type(value_type: ValueType) -> String {
     match value_type {
         ValueType::I32 => "i32",
@@ -219,14 +171,11 @@ fn render_val_type(value_type: ValueType) -> String {
     .to_string()
 }
 
-/// Renders a specification as the committed artifact's JSON text.
+/// Renders a specification as the artifact's JSON text.
 ///
-/// The shape is chosen to be read by a person when it disagrees with something:
-/// one import per block, one type list per line. It is written by hand rather
-/// than through `serde` because the library deliberately carries no serializer
-/// dependency for this -- the artifact is the only JSON the seam itself emits,
-/// and `serde_json` already arrives through callers that need it for the wasm's
-/// own payloads, which is a different job.
+/// The shape is chosen to be read by a person: one import per block, one type
+/// list per line. It is written by hand rather than through `serde` because the
+/// library deliberately carries no serializer dependency for this.
 pub fn to_json(spec: &GlueSpec) -> String {
     let mut json = String::from("{\n  \"imports\": [\n");
     for (index, import) in spec.imports.iter().enumerate() {
@@ -264,9 +213,9 @@ fn json_string_array(items: &[String]) -> String {
 
 /// A JSON string literal, quoted and escaped.
 ///
-/// Import names are `[A-Za-z0-9_.$]` in every wasm-bindgen build to date, so the
+/// Import names are `[A-Za-z0-9_.$]` in every wasm-bindgen build to date; the
 /// escaping below covers the general case rather than only what is observed
-/// today: an artifact that broke on a future name would be a silent gap.
+/// today.
 fn json_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');

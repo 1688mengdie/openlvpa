@@ -254,24 +254,24 @@ fn collect_impls(items: &[syn::Item], out: &mut Vec<String>) {
 
 pub fn wrap(text: &str, completion: &Completion, exports: &str) -> Landed {
     let Ok(file) = syn::parse_file(text) else {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     };
     let sites = waits(completion, &file);
     if sites.is_empty() {
-        return Landed::NotApplicable;
+        return Landed::Unlanded;
     }
     let Ok(parsed) = syn::parse_file(exports) else {
         eprintln!(
             "[lvpa-wrapper] FATAL: {} does not parse as the seam body it is declared to be",
             completion.exports
         );
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     };
     let call = match call_of(&parsed, completion) {
         Ok(call) => call,
         Err(missing) => {
             eprintln!("[lvpa-wrapper] FATAL: {missing}");
-            return Landed::AnchorMissing;
+            return Landed::Unlanded;
         }
     };
     if !call.is_awaited_by(&parsed) {
@@ -279,7 +279,7 @@ pub fn wrap(text: &str, completion: &Completion, exports: &str) -> Landed {
             "[lvpa-wrapper] FATAL: {} declares {} in {}, and no impl in that body carries it",
             completion.seam, call.trait_name, completion.exports
         );
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     }
     let site = call.site();
     let mut spans: Vec<TextRange> = sites
@@ -287,17 +287,17 @@ pub fn wrap(text: &str, completion: &Completion, exports: &str) -> Landed {
         .filter_map(|call| TextRange::of_call(call).ok())
         .collect();
     if spans.is_empty() {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     }
     spans.sort();
     let mut out = String::with_capacity(text.len() + spans.len() * (site.len() + 16));
     let mut cursor = 0usize;
     for span in spans {
         if !span.after(cursor) {
-            return Landed::AnchorMissing;
+            return Landed::Unlanded;
         }
         let Some((start, end)) = span.bytes(text) else {
-            return Landed::AnchorMissing;
+            return Landed::Unlanded;
         };
         out.push_str(&text[cursor..start]);
         out.push_str("w(");

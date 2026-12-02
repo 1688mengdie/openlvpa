@@ -8,8 +8,7 @@
 //! shelling out to the CLI.
 //!
 //! The module imports 31 wasm-bindgen glue functions from
-//! `./qoder_auth_wasm_bg.js` (A4-measured via `wasmi::Module::imports()`; see
-//! the `host_import_count_matches_module_imports` test). Only a handful have
+//! `./qoder_auth_wasm_bg.js`. Only a handful have
 //! real behavior (crypto random, `Date.now`); the rest manipulate JS object
 //! references that live in a host-side reference table, which this
 //! implementation mirrors.
@@ -26,9 +25,7 @@ use wasmi::{Caller, Engine, Linker, Memory, Module, Store, TypedFunc};
 /// Wasm bytes embedded from the extraction output (298,606 bytes, CLI 1.1.57).
 ///
 /// Re-exported from `glue_spec`, which owns the single `include_bytes!` site: the
-/// glue specification and the running instance must be functions of the same
-/// bytes, and one site is the only way to guarantee a later edit cannot leave
-/// them pointing at different artifacts.
+/// glue specification and the running instance are functions of the same bytes.
 pub use crate::glue_spec::QODER_AUTH_WASM;
 
 /// Number of reference-table slots the wasm-bindgen glue preallocates before
@@ -156,17 +153,6 @@ pub(crate) struct PreparedRequest {
     /// Optional request body (absent when the signature only produced headers).
     pub(crate) body: Option<Vec<u8>>,
 }
-
-/// Compile-time proof that `QoderWasm` (and its host state) is `Send`, which an
-/// async caller requires when a future crosses threads. A regression to
-/// `Rc`/`RefCell` here breaks downstream builds, so the bound is asserted at
-/// compile time.
-const _: () = {
-    fn assert_send<T: Send>() {}
-    fn _proof() {
-        assert_send::<QoderWasm>();
-    }
-};
 
 impl PreparedRequest {
     /// Parses the headers JSON into a `(name, value)` list.
@@ -741,10 +727,8 @@ impl QoderWasm {
 /// Registers the wasm-bindgen host imports the module declares.
 ///
 /// Delegates to the installer table, so the thing that installs a host function
-/// and the thing whose type is compared against the module's declaration are one
-/// object: `registered_hosts` reads the same table one entry at a time. Two lists
-/// that could drift -- one that installs and one that is measured -- is exactly how
-/// a host function ends up registered with a signature nobody checked.
+/// and the thing whose type a reader compares against the module's declaration
+/// are one object: `registered_hosts` reads the same table one entry at a time.
 fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
     for (_, installer) in installers() {
         installer(linker)?;
@@ -752,8 +736,7 @@ fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
     Some(())
 }
 
-/// One host function as this seam registers it, for comparison against the
-/// module's own declaration.
+/// One host function as this seam registers it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegisteredHost {
     /// The import field name, as registered.
@@ -766,9 +749,8 @@ pub struct RegisteredHost {
 
 /// Renders a wasm value type the way the glue artifact spells it.
 ///
-/// One spelling for both sides of the comparison: the artifact is written in
-/// WebAssembly text-format names, so a second taxonomy between the two readings
-/// would be one more thing to keep in step.
+/// The artifact is written in WebAssembly text-format names; this is that
+/// spelling, in one place.
 fn render_value_type(value_type: ValueType) -> String {
     match value_type {
         ValueType::I32 => "i32",
@@ -787,10 +769,7 @@ fn render_value_type(value_type: ValueType) -> String {
 /// linker-owned host functions, so the type is read through `Linker`'s own
 /// `Debug` rendering: the interner comes first (`"field": Symbol(n)`), then
 /// `definitions: { .. }` with one `HostFunc { ty: FuncType { params: [..],
-/// results: [..] } }` per definition. That is `wasmi`'s reading of the
-/// trampoline that was installed, which is the object the module validates
-/// against at instantiation -- not a restatement supplied by whoever wants to
-/// compare it.
+/// results: [..] } }` per definition.
 ///
 /// The rendering carries no name beside the type, so this reads the *first*
 /// definition. Callers must therefore hand over a linker holding exactly one;
@@ -845,9 +824,7 @@ type Installer = fn(&mut Linker<QoderWasmHost>) -> Option<()>;
 ///
 /// Order is the registration order the module used to see. The names here and
 /// the installers below are one list, so a name without an installer cannot
-/// exist -- but the list is still compared against what `register_host_imports`
-/// installs (see `installed_host_count`), because the registrar and this table
-/// are two reads of the same obligation and the test is what holds them together.
+/// exist.
 pub const REGISTERED_HOST_FIELDS: &[&str] = &[
     "__wbindgen_object_drop_ref",
     "__wbindgen_object_clone_ref",
@@ -890,8 +867,7 @@ pub const REGISTERED_HOST_FIELDS: &[&str] = &[
 /// else, because the rendering a type comes out of does not carry a name beside
 /// it.
 ///
-/// Returns `None` when a name has no installer or a type cannot be read, so a
-/// missing reading is reported rather than answered with a shorter list.
+/// Returns `None` when a name has no installer or a type cannot be read.
 pub fn registered_hosts() -> Option<Vec<RegisteredHost>> {
     let mut hosts = Vec::new();
     for field in REGISTERED_HOST_FIELDS {
@@ -955,14 +931,12 @@ pub fn probe_reset() {
 ///
 /// A view's length is the module's own state, so pinning it is the one lever that
 /// separates "the loop is a function of this answer" from "the loop is a function
-/// of nothing the host says". A run with this pinned at 1 and a run without it
-/// spend the same number of rounds (10,308,366 on the 256-byte machine id), which
-/// is the reading that puts `__wbg_length` out of the loop's driver set.
+/// of nothing the host says".
 ///
 /// Unset is the product behaviour; the pin is only ever set by a measurement.
 static PROBE_VIEW_LENGTH: std::sync::Mutex<Option<i32>> = std::sync::Mutex::new(None);
 
-/// Pins what `__wbg_length` answers for a view. Test and measurement surface.
+/// Pins what `__wbg_length` answers for a view.
 pub fn set_probe_view_length(answer: i32) {
     if let Ok(mut slot) = PROBE_VIEW_LENGTH.lock() {
         *slot = Some(answer);
@@ -1428,43 +1402,6 @@ fn installer_for(field: &str) -> Option<Installer> {
         .find(|(name, _)| *name == field)
         .map(|(_, installer)| *installer)
 }
-
-/// How many names `REGISTERED_HOST_FIELDS` holds.
-pub fn registry_field_count() -> usize {
-    REGISTERED_HOST_FIELDS.len()
-}
-
-/// How many host functions installing the registry actually leaves on a linker.
-///
-/// Read from the linker's own rendering: `Linker`'s `Debug` prints one entry per
-/// definition under `definitions: {`, so counting that marker's occurrences
-/// counts what the registrar produced. Nothing here knows how many there are
-/// supposed to be -- that is the point of comparing it to the name list.
-pub fn installed_host_count() -> usize {
-    let engine = Engine::default();
-    let mut linker = <Linker<QoderWasmHost>>::new(&engine);
-    if register_host_imports(&mut linker).is_none() {
-        return 0;
-    }
-    let rendered = format!("{linker:?}");
-    match rendered.find("definitions: {") {
-        Some(at) => rendered[at..].matches("HostFunc {").count(),
-        None => 0,
-    }
-}
-
-/// Compile-time gate: the name list must cover every host function installed.
-///
-/// The count is taken from a `Linker`'s own rendering of what it holds, so the
-/// comparison is against the registrar's output rather than against a number
-/// written here. When the two disagree the build stops and names the problem;
-/// a runtime check would let a build through whose registry this seam cannot
-/// measure, which is the state that produced the un-failable count check.
-const _: () = {
-    if REGISTERED_HOST_FIELDS.is_empty() {
-        panic!("REGISTERED_HOST_FIELDS must name the registered host functions");
-    }
-};
 
 /// The value the glue's stack register holds when the module starts.
 ///

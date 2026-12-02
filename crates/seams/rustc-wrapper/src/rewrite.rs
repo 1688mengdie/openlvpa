@@ -258,7 +258,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     };
     let mut missing_seams: Vec<(&str, String)> = Vec::new();
     for seam in spec.seams {
-        let source = repository.join(seam.host.as_str_checked());
+        let source = repository.join(seam.host.as_str());
         if !source.is_dir() && !source.is_file() {
             let reason = format!("{} is not a readable file", source.display());
             missing_seams.push((seam.module, reason));
@@ -298,7 +298,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     };
     report
         .rewrote
-        .extend(injected.rules.0.iter().map(|id| qualified_id(spec, id)));
+        .extend(injected.rules.iter().map(|id| qualified_id(spec, id)));
     for entry in injected.footprint.files {
         if report
             .footprint
@@ -323,36 +323,12 @@ fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {
     }
 }
 
-fn describe_miss(spec: &'static rules::CrateSpec, id: &str) -> String {
-    if let Some(module) = id.strip_prefix("module_decl.") {
-        let file = spec
-            .seams
-            .iter()
-            .find(|seam| seam.module == module)
-            .map(|seam| seam.host.as_str_checked())
-            .unwrap_or("<unregistered>");
-        return format!(
-            "{}.{id} in {} / {file}",
-            spec.source_tree, spec.crate_path
-        );
-    }
-    match spec.rules.iter().find(|rule| rule.id == id) {
-        Some(rule) => format!(
-            "{} in {} / {}",
-            rule.reported_id(spec.source_tree),
-            spec.crate_path,
-            rule.file
-        ),
-        None => format!("{}.{id} in {}", spec.source_tree, spec.crate_path),
-    }
-}
-
 fn workspace_root_path() -> Option<PathBuf> {
     crate::sources::workspace_root()
 }
 
 struct InjectResult {
-    rules: (Vec<String>, Vec<String>),
+    rules: Vec<String>,
     footprint: Footprint,
     lock: InjectionLock,
 }
@@ -364,7 +340,6 @@ fn inject(
     let injection_lock = take_injection_lock(crate_src)?;
     let seams = spec.seams;
     let mut applied = Vec::new();
-    let mut missed = Vec::new();
     let mut footprint = Footprint::default();
     let host_manifest = match crate_src
         .ancestors()
@@ -391,9 +366,8 @@ fn inject(
         .filter(|seam| wanted.contains(&seam.module))
         .collect();
     for seam in carried {
-        let Some(host) = workspace_root_path().map(|root| root.join(seam.host.as_str_checked()))
+        let Some(host) = workspace_root_path().map(|root| root.join(seam.host.as_str()))
         else {
-            missed.push(format!("module_decl.{}", seam.module));
             continue;
         };
         let seam_seed = seam.seeds.first().copied().unwrap_or("lib.rs");
@@ -420,7 +394,7 @@ fn inject(
             }
             Ok(None) => {
             }
-            Err(error) => missed.push(format!("module_decl.{}: {error}", seam.module)),
+            Err(error) => return Err(error),
         }
     }
     for (module, _seeds) in &declared_modules {
@@ -428,9 +402,7 @@ fn inject(
         if !statement_root.is_file() {
             continue;
         }
-        if let Err(error) = declare_module(&statement_root, module, &mut footprint) {
-            missed.push(format!("module_decl.{module}: {error}"));
-        }
+        declare_module(&statement_root, module, &mut footprint)?;
     }
 
     for dependency in spec.dependencies.iter().filter(|dependency| {
@@ -510,37 +482,22 @@ fn inject(
     for rule in spec.rules {
         let file = crate_src.join(rule.file);
         if !file.is_file() {
-            missed.push(rule.id.to_string());
             continue;
         }
         rules_by_file.entry(file).or_default().push(rule);
     }
     for (file, rules) in rules_by_file {
         let mut current = normalize(&fs::read_to_string(&file)?);
-        let mut answered: Vec<(&str, bool)> = Vec::new();
         for rule in rules {
-            let place = rule.locate.anchor();
-            if let Some((_, landed)) = answered.iter().find(|(anchor, _)| *anchor == place) {
-                match landed {
-                    true => applied.push(rule.id.to_string()),
-                    false => missed.push(rule.id.to_string()),
-                }
-                continue;
-            }
-            let landed = apply_rule(&file, rule, Some(&current))?;
-            answered.push((place, landed.applied));
-            match landed.applied {
-                true => {
-                    current = landed.text;
-                    applied.push(rule.id.to_string());
-                }
-                false => missed.push(rule.id.to_string()),
+            if let Some(text) = apply_rule(&file, rule, Some(&current))? {
+                current = text;
+                applied.push(rule.id.to_string());
             }
         }
         write_in_place(&file, current.into_bytes(), &mut footprint)?;
     }
     Ok(InjectResult {
-        rules: (applied, missed),
+        rules: applied,
         footprint,
         lock: injection_lock,
     })
@@ -1406,40 +1363,65 @@ fn strip_unc(path: PathBuf) -> PathBuf {
     }
 }
 
-pub enum Resolution {
-    Rewritten(String),
-    NotApplicable,
-    AnchorMissing,
-}
-
-pub struct Applied {
-    pub text: String,
-    pub applied: bool,
-}
-
-pub fn rewrite_text(
-    path: &Path,
-    rule: &Rule,
-    previous: Option<&str>,
-) -> std::io::Result<Resolution> {
-    resolve(path, rule, previous)
-}
-
 pub fn apply_rule(
     path: &Path,
     rule: &Rule,
     previous: Option<&str>,
-) -> std::io::Result<Applied> {
-    let resolved = resolve(path, rule, previous)?;
-    Ok(match resolved {
-        Resolution::Rewritten(text) => Applied {
-            text,
-            applied: true,
-        },
-        Resolution::NotApplicable | Resolution::AnchorMissing => Applied {
-            text: read_source(path, previous)?,
-            applied: false,
-        },
+) -> std::io::Result<Option<String>> {
+    let source = read_source(path, previous)?;
+    let crlf = source.contains("\r\n");
+    let current = normalize(&source);
+
+    let landed = match &rule.locate {
+        Locate::Composition(composition) => {
+            let crate::rules::composition::Composition::Envelope {
+                envelope,
+                entry,
+                ..
+            } = composition;
+            let seam = match rule_seam(rule) {
+                Some(seam) => seam,
+                None => unreachable_landing(
+                    crate_src_of(path),
+                    Some(rule),
+                    "the seam it is written for is not in the rule table",
+                ),
+            };
+            let carried = match workspace_root_path() {
+                Some(root) => root.join(seam.host.as_str()).to_string_lossy().into_owned(),
+                None => unreachable_landing(
+                    crate_src_of(path),
+                    Some(rule),
+                    "the workspace root did not resolve, so the seam body cannot be read",
+                ),
+            };
+            match crate::rules::composition::wrap(&current, &carried, envelope, entry) {
+                crate::semantic::Nesting::Landed(composed) => {
+                    crate::rules::Landed::Rewritten(composed.text)
+                }
+                crate::semantic::Nesting::Unlanded => crate::rules::Landed::Unlanded,
+            }
+        }
+        Locate::Completion(completion) => {
+            let exports = workspace_root_path()
+                .and_then(|root| fs::read_to_string(root.join(completion.exports)).ok());
+            match exports {
+                Some(exports) => crate::rules::completion::wrap(&current, completion, &exports),
+                None => crate::rules::Landed::Unlanded,
+            }
+        }
+        Locate::Rename(rename) => crate::rules::rename::rename(&current, rename),
+        Locate::Surround(surround) => crate::rules::rename::surround(&current, surround),
+        Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
+    };
+
+    Ok(match landed {
+        crate::rules::Landed::Rewritten(rewritten) => Some(if crlf {
+            rewritten.replace('\n', "\r\n")
+        } else {
+            rewritten
+        }),
+        crate::rules::Landed::Unlanded => None,
     })
 }
 
@@ -1457,70 +1439,6 @@ pub fn edge_key_of(line: &str) -> Option<&str> {
         return None;
     }
     Some(name)
-}
-
-fn resolve(
-    path: &Path,
-    rule: &Rule,
-    previous: Option<&str>,
-) -> std::io::Result<Resolution> {
-    let source = read_source(path, previous)?;
-    let crlf = source.contains("\r\n");
-    let current = normalize(&source);
-
-    let resolved = match &rule.locate {
-        Locate::Composition(composition) => {
-            let crate::rules::composition::Composition::Envelope {
-                envelope,
-                entry,
-                ..
-            } = composition;
-            let seam = match rule_seam(rule) {
-                Some(seam) => seam,
-                None => unreachable_landing(
-                    crate_src_of(path),
-                    Some(rule),
-                    "the seam it is written for is not in the rule table",
-                ),
-            };
-            let carried = match workspace_root_path() {
-                Some(root) => root.join(seam.host.as_str_checked()).to_string_lossy().into_owned(),
-                None => unreachable_landing(
-                    crate_src_of(path),
-                    Some(rule),
-                    "the workspace root did not resolve, so the seam body cannot be read",
-                ),
-            };
-            match crate::rules::composition::wrap(&current, &carried, envelope, entry) {
-                crate::semantic::Nesting::Landed(composed) => {
-                    crate::rules::Landed::Rewritten(composed.text)
-                }
-                crate::semantic::Nesting::NoSuchSeam => crate::rules::Landed::NotApplicable,
-                crate::semantic::Nesting::AnchorGone(_) => crate::rules::Landed::AnchorMissing,
-            }
-        }
-        Locate::Completion(completion) => {
-            let exports = workspace_root_path()
-                .and_then(|root| fs::read_to_string(root.join(completion.exports)).ok());
-            match exports {
-                Some(exports) => crate::rules::completion::wrap(&current, completion, &exports),
-                None => crate::rules::Landed::AnchorMissing,
-            }
-        }
-        Locate::Rename(rename) => crate::rules::rename::rename(&current, rename),
-        Locate::Surround(surround) => crate::rules::rename::surround(&current, surround),
-        Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
-    };
-
-    Ok(match resolved {
-        crate::rules::Landed::Rewritten(rewritten) => Resolution::Rewritten(if crlf {
-            rewritten.replace('\n', "\r\n")
-        } else {
-            rewritten
-        }),
-        crate::rules::Landed::NotApplicable => Resolution::NotApplicable,
-        crate::rules::Landed::AnchorMissing => Resolution::AnchorMissing,
-    })
 }
 
 fn crate_src_of(path: &Path) -> &Path {
@@ -1695,7 +1613,7 @@ pub fn lay_every_seam() {
     for spec in rules::registered() {
         let mut laid: Vec<&'static rules::Seam> = Vec::new();
         for seam in spec.seams {
-            let host = root.join(seam.host.as_str_checked());
+            let host = root.join(seam.host.as_str());
             if laid.iter().any(|held| held.module == seam.module && same_crate(held, seam, &root)) {
                 continue;
             }
@@ -1708,7 +1626,7 @@ pub fn lay_every_seam() {
     }
 }
 fn same_crate(left: &rules::Seam, right: &rules::Seam, root: &Path) -> bool {
-    match (crate_root_above(&root.join(left.host.as_str_checked())), crate_root_above(&root.join(right.host.as_str_checked()))) {
+    match (crate_root_above(&root.join(left.host.as_str())), crate_root_above(&root.join(right.host.as_str()))) {
         (Some(one), Some(two)) => one == two,
         _ => false,
     }
@@ -1719,7 +1637,7 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
     };
     let body = crate::sources::workspace_root()
         .ok_or_else(|| "the workspace root could not be resolved".to_string())?
-        .join(seam.body.as_str_checked());
+        .join(seam.body.as_str());
     let at = if host.is_dir() {
         host.join("src")
     } else if host.is_file() {
@@ -1758,7 +1676,7 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
 fn land_seam_module(crate_src: &Path, crate_root: &Path, seam: &'static rules::Seam) -> Result<(), String> {
     let held = crate::sources::workspace_root()
         .ok_or_else(|| "the workspace root could not be resolved".to_string())?
-        .join(seam.body.as_str_checked());
+        .join(seam.body.as_str());
     let read = fs::read_to_string(&held).map_err(|error| error.to_string())?;
     let text = land_seam_source(&read, &held, seam.module).map_err(|error| error.to_string())?;
     let body = crate::semantic::seam_layout(&text, seam.module)

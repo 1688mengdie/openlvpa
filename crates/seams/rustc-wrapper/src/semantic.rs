@@ -10,22 +10,18 @@ pub struct Composition {
 
 pub enum Nesting {
     Landed(Composition),
-    NoSuchSeam,
-    AnchorGone(&'static str),
+    Unlanded,
 }
 
 pub fn nest(text: &str, file: &str, seam: &Nest) -> Nesting {
-    let parsed = match syn::parse_file(text) {
-        Ok(parsed) => parsed,
-        Err(_) => return Nesting::AnchorGone("the file it is written for no longer parses"),
+    let Ok(parsed) = syn::parse_file(text) else {
+        return Nesting::Unlanded;
     };
     let Some(envelope) = declared(&parsed, seam.envelope) else {
-        return Nesting::AnchorGone("its envelope is no longer declared here, so the seam has no body to carry");
+        return Nesting::Unlanded;
     };
     if !carries(&envelope.block, seam.entry) {
-        return Nesting::AnchorGone(
-            "its envelope no longer resolves the entry the seam replaces, so wrapping it would hand the window no command at all",
-        );
+        return Nesting::Unlanded;
     }
 
     let opening = envelope.block.brace_token.span.open();
@@ -38,20 +34,19 @@ pub fn nest(text: &str, file: &str, seam: &Nest) -> Nesting {
             .ok()
             .and_then(|at| at.bytes(text)),
     ) else {
-        return Nesting::AnchorGone("the braces of its envelope cannot be turned into a position");
+        return Nesting::Unlanded;
     };
     if head >= after_close || &text[head..after_open] != "{" {
-        return Nesting::AnchorGone("the braces of its envelope cannot be turned into a position");
+        return Nesting::Unlanded;
     }
-    let body = match std::fs::read_to_string(file) {
-        Ok(body) if !body.trim().is_empty() => body,
-        Ok(_) => return Nesting::AnchorGone("the seam body it carries is empty"),
-        Err(_) => return Nesting::AnchorGone("the seam body it carries cannot be read"),
+    let Ok(body) = std::fs::read_to_string(file) else {
+        return Nesting::Unlanded;
     };
+    if body.trim().is_empty() {
+        return Nesting::Unlanded;
+    }
     let Some(site) = held(&body, seam.entry) else {
-        return Nesting::AnchorGone(
-            "its body declares no type of the envelope it lands in, so the window would be handed a call it cannot make",
-        );
+        return Nesting::Unlanded;
     };
 
     let inner = indent_at(text, head);
@@ -74,7 +69,6 @@ pub fn nest(text: &str, file: &str, seam: &Nest) -> Nesting {
     out.push_str(newline);
     out.push_str(&site);
     out.push_str(&text[after_close + 2..]);
-    let _ = after_open;
     Nesting::Landed(Composition {
         text: out,
         appended: true,

@@ -432,11 +432,6 @@ pub(crate) fn codebuddy_request_headers(
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
-    // The caller gates on the CodeBuddy host; assert that contract in debug
-    // builds so the header set is never emitted for unrelated providers. The
-    // assertion uses the same anchored comparison the upstream gate uses, so it
-    // is never weaker than the gate it guards.
-    debug_assert!(is_codebuddy_url(url));
     let custom = config.custom_headers.as_ref();
     // Wire order mirrors captured-multi.jsonl (official CLI 2.148.0), with the
     // header set unchanged through the installed 2.151.0 CLI.

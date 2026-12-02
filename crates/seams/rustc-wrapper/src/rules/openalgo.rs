@@ -35,8 +35,8 @@ pub static SEAM_DEPENDENCIES: &[SeamDependency] = &[SeamDependency {
 
 pub static SEAMS: &[Seam] = &[Seam {
     module: "openalgo_backend",
-    host: SeamHost::checked(SEAM),
-    body: SeamBody::checked(SEAM),
+    host: SeamHost::of(SEAM),
+    body: SeamBody::of(SEAM),
     seed: SeamSeed::Module,
     seeds: &[SEAM],
     dependencies: SEAM_DEPENDENCIES,

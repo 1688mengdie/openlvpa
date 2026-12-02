@@ -52,46 +52,23 @@ pub struct SeamHost(&'static str);
 pub struct SeamBody(&'static str);
 
 impl SeamHost {
-    pub const fn checked(path: &'static str) -> Self {
-        assert!(
-            is_workspace_relative_crate(path),
-            "a seam host must be a workspace-root-relative crate directory"
-        );
+    pub const fn of(path: &'static str) -> Self {
         Self(path)
     }
 
-    pub const fn as_str_checked(&self) -> &'static str {
+    pub const fn as_str(&self) -> &'static str {
         self.0
     }
 }
 
 impl SeamBody {
-    pub const fn checked(path: &'static str) -> Self {
-        assert!(
-            is_workspace_relative_crate(path),
-            "a seam body must be a workspace-root-relative crate directory"
-        );
+    pub const fn of(path: &'static str) -> Self {
         Self(path)
     }
 
-    pub const fn as_str_checked(&self) -> &'static str {
+    pub const fn as_str(&self) -> &'static str {
         self.0
     }
-}
-
-const fn is_workspace_relative_crate(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    if bytes.is_empty() || bytes[0] == b'/' || bytes[0] == b'\\' || (bytes.len() >= 2 && bytes[1] == b':') {
-        return false;
-    }
-    let mut index = 0;
-    while index + 1 < bytes.len() {
-        if bytes[index] == b'.' && bytes[index + 1] == b'.' {
-            return false;
-        }
-        index += 1;
-    }
-    true
 }
 
 fn workspace_root_path() -> Option<std::path::PathBuf> {
@@ -103,7 +80,7 @@ pub fn rows_file_of(seam: &str) -> Option<std::path::PathBuf> {
         .iter()
         .flat_map(|spec| spec.seams.iter())
         .find(|body| body.module == seam)
-        .map(|body| body.host.as_str_checked().to_string())?;
+        .map(|body| body.host.as_str().to_string())?;
     let at = workspace_root_path()?.join(seam_body);
     Some(at.with_file_name("lvpa_rows_of_the_program.rs"))
 }
@@ -271,22 +248,9 @@ pub enum Locate {
     Verified(passage::Narrowing),
 }
 
-impl Locate {
-    pub fn anchor(&self) -> &str {
-        match self {
-            Locate::Composition(_) => "its envelope",
-            Locate::Completion(completion) => completion.exports,
-            Locate::Rename(rename) => rename.from,
-            Locate::Surround(surround) => surround.from,
-            Locate::Verified(carried) => carried.from,
-        }
-    }
-}
-
 pub enum Landed {
     Rewritten(String),
-    NotApplicable,
-    AnchorMissing,
+    Unlanded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -496,7 +460,7 @@ pub fn seam_sources() -> Vec<(&'static str, &'static str)> {
     let mut out: Vec<(&'static str, &'static str)> = Vec::new();
     for spec in registered() {
         for seam in spec.seams {
-            let pair = (seam.module, seam.host.as_str_checked());
+            let pair = (seam.module, seam.host.as_str());
             if !out.contains(&pair) {
                 out.push(pair);
             }

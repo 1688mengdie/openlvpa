@@ -28,7 +28,7 @@ fn within(held: String, anchor: &str, to: &str) -> Landed {
     }
     landed.push_str(&held[cursor..]);
     if !hit {
-        return Landed::AnchorMissing;
+        return Landed::Unlanded;
     }
     Landed::Rewritten(landed)
 }
@@ -36,7 +36,7 @@ fn within(held: String, anchor: &str, to: &str) -> Landed {
 pub fn narrowing(text: &str, carried: &Narrowing) -> Landed {
     if !carried.from.contains(ANCHOR_SEPARATOR) {
         return match text.contains(carried.from) {
-            false => Landed::AnchorMissing,
+            false => Landed::Unlanded,
             true => Landed::Rewritten(text.replace(carried.from, carried.to)),
         };
     }
@@ -48,7 +48,7 @@ pub fn narrowing(text: &str, carried: &Narrowing) -> Landed {
             other => return other,
         };
         if landed == before {
-            return Landed::AnchorMissing;
+            return Landed::Unlanded;
         }
     }
     Landed::Rewritten(landed)
