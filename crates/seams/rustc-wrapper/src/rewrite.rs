@@ -1391,14 +1391,11 @@ fn write_in_place(path: &Path, bytes: Vec<u8>, footprint: &mut Footprint) -> std
 }
 
 pub fn save_before_write(path: &Path, footprint: &mut Footprint) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        if footprint.files.iter().any(|entry| entry.path == path) {
-            return Ok(());
-        }
-        create_dir_recording(dir, footprint)?;
-    }
     if footprint.files.iter().any(|saved| saved.path == path) {
         return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        create_dir_recording(dir, footprint)?;
     }
     match fs::read(path) {
         Ok(original) => footprint.files.push(Restored {
