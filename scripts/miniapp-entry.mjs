@@ -172,11 +172,6 @@ export function payloadProject(payload) {
   return project;
 }
 
-export function payloadRootPath(project, payload) {
-  const root = mirrorRoot(project);
-  return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
-}
-
 export function patchFiles() {
   if (!existsSync(PATCH_DIR)) return [];
   const names = readdirSync(PATCH_DIR).sort();
@@ -251,8 +246,19 @@ export function resolveLanding(payload) {
   return join(userRoot, 'data', 'miniapps', payload.appId);
 }
 
+/// The root the frontend's sources stand at in the mirror. A single-crate tree keeps its crate, and the shell
+/// it gave up, in one directory below its root, so that directory is the frontend's own root in the mirror; a
+/// tree that keeps its crate at its root has the mirror for the frontend's root.
+export function frontendRootPath(project, payload) {
+  const root = mirrorRoot(project);
+  const at = strippedAbsence(project);
+  const face = at === null ? '' : at.directories[0];
+  const base = face === '' ? root : join(root, ...face.split('/'));
+  return payload.root === '.' ? base : join(base, ...payload.root.split('/'));
+}
+
 export function landingFacts(payload, project) {
-  const root = payloadRootPath(project, payload);
+  const root = frontendRootPath(project, payload);
   const files = {};
   for (const name of ['index.html', 'openscript-runner.html']) {
     const at = join(root, name);
@@ -568,26 +574,29 @@ function shellFace(project) {
 
 function copyFrontendInputs(project, from, into, skipped) {
   const face = shellFace(project);
+  const shell = face === null ? [] : face.split('/').filter((part) => part !== '');
+  const at = (base, name) => join(base, ...name.split('/'));
   for (const name of FRONTEND_INPUTS) {
-    const source = join(from, name);
+    const source = at(from, name);
     if (!existsSync(source)) continue;
-    const target = join(into, name);
+    const target = at(into, name);
     if (statSync(source).isDirectory()) {
-      const walk = (at, to) => {
+      const walk = (held, to, parts) => {
         mkdirSync(to, { recursive: true });
-        for (const entry of readdirSync(at).sort()) {
+        for (const entry of readdirSync(held).sort()) {
           if (INPUT_SKIP.has(entry) || (skipped !== null && skipped.includes(entry))) continue;
-          if (face !== null && entry === face) continue;
-          const full = join(at, entry);
+          const below = [...parts, entry];
+          if (below.length <= shell.length && below.every((part, index) => part === shell[index])) continue;
+          const full = join(held, entry);
           const next = join(to, entry);
           if (statSync(full).isDirectory()) {
-            walk(full, next);
+            walk(full, next, below);
             continue;
           }
           writeFileSync(next, readFileSync(full));
         }
       };
-      walk(source, target);
+      walk(source, target, name.split('/'));
       continue;
     }
     mkdirSync(join(target, '..'), { recursive: true });
@@ -596,7 +605,7 @@ function copyFrontendInputs(project, from, into, skipped) {
 }
 
 export function buildFrontend(project, payload) {
-  const root = payloadRootPath(project, payload);
+  const root = frontendRootPath(project, payload);
   if (frontendMembership(project, payload.root) !== 'mini-app-payload') {
     fail(
       `${project.id} declares its frontend root ${JSON.stringify(payload.root)} as ${frontendMembership(project, payload.root)}, ` +
@@ -787,14 +796,19 @@ export function landBundle(payload, project, target, built) {
   return { files: LANDING_FILES.length, rebuilt, facts };
 }
 
-export function replayPatches(project, target, patches) {
+export function replayPatches(project, landing, patches) {
+  const target = resolve(landing);
   const written = [];
   for (const { path, patch } of patches) {
     if (typeof patch.file !== 'string' || !patch.file.startsWith(`${project.root}/`)) {
       fail(`${path} targets ${JSON.stringify(patch.file)}, which does not stand in ${project.root}`);
     }
     const inside = patch.file.slice(project.root.length + 1);
-    const file = join(target, ...inside.split('/'));
+    const file = resolve(join(target, ...inside.split('/')));
+    const landed = relative(target, file).split('\\').join('/');
+    if (landed === '' || landed === '..' || landed.startsWith('../') || isAbsolute(landed)) {
+      fail(`${path} targets ${inside}, which does not stand under the landed copy at ${target}, so no file it changes is one the host carries`);
+    }
     const replacements = patch.replacements ?? [];
     const carried = patch.creates;
     if (replacements.length === 0 && carried === undefined) {
@@ -841,7 +855,7 @@ export function replayPatches(project, target, patches) {
         text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
       }
       writeFileSync(file, text);
-      written.push(inside);
+      written.push(landed);
     }
     for (const created of carried === undefined ? [] : [carried]) {
       if (typeof created.path !== 'string' || created.path === '') {
@@ -880,6 +894,6 @@ export function syncOpenAlgoFrontend() {
   }
   const patches = declaredPatches(project);
   const landed = landBundle(payload, project, target, buildFrontend(project, payload));
-  const patched = replayPatches(project, target, patches);
+  const patched = replayPatches(project, join(target, 'source'), patches);
   return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, root: landed.facts.root }];
 }

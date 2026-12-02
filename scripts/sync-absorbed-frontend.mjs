@@ -19,6 +19,7 @@ import {
   projectRoot,
   snapshotSections,
   stripRules,
+  strippedAbsence,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
 
@@ -203,19 +204,26 @@ function closureForProject(project, landing) {
   if (roots.length === 0) return [];
   const byName = snapshotManifests(project);
   const byDirectory = new Map([...byName.values()].map((entry) => [entry.directory, entry]));
+  const absence = strippedAbsence(project);
+  const below = absence === null ? [] : absence.directories[0].split('/').filter((part) => part !== '');
   const wanted = new Set();
   const visited = new Set();
   const queue = [];
   for (const root of roots) {
     if (root === landing.root && project.id === landing.id) continue;
     if (frontendMembership(project, root) !== 'pnpm-closure') continue;
-    if (!byDirectory.has(root)) {
+    const parts = root.split('/').filter((part) => part !== '' && part !== '.');
+    const same = below.length === 0 || parts.slice(0, below.length).join('/') === below.join('/');
+    const directory = below.length > 0 && same
+      ? parts.slice(below.length).join('/') || '.'
+      : root;
+    if (!byDirectory.has(directory)) {
       throw new Error(
         `[sync-absorbed-frontend] ${project.id}: declared frontend root ${JSON.stringify(root)} carries no package.json in ` +
           'the snapshot the take wrote, so the closure has nothing to start from there',
       );
     }
-    queue.push(root);
+    queue.push(directory);
   }
   while (queue.length > 0) {
     const asked = queue.shift();
@@ -239,8 +247,11 @@ function closureForProject(project, landing) {
       queue.push(name);
     }
   }
+  const under = (directory) => (below.length === 0
+    ? directory
+    : [...below, ...(directory === '.' ? [] : directory.split('/'))].join('/'));
   return [...wanted]
-    .map((directory) => mirrorMember(project, directory))
+    .map((directory) => mirrorMember(project, under(directory)))
     .sort();
 }
 
