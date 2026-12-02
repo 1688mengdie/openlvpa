@@ -854,9 +854,17 @@ function buildProfileLines(collected) {
   ];
 }
 
+function withContinuation(entry) {
+  if (entry.lines.length <= 1) return entry;
+  const [first, ...rest] = entry.lines;
+  const stated = first.match(/^(\s*)([A-Za-z0-9_-]+)\s*=\s*([\s\S]*)$/);
+  const tail = rest.map((line) => contentOf(line).trim()).join('\n');
+  return { ...entry, value: `${stated === null ? entry.value : stated[3].trim()}\n${tail}` };
+}
+
 function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   const declared = /^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)
-    ? tableEntries(absorbedText, 'workspace.dependencies').filter((entry) => !hostOwn.has(entry.key))
+    ? tableEntries(absorbedText, 'workspace.dependencies').map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
     : [];
   const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
@@ -976,11 +984,56 @@ function landedGitEdges(project) {
   return held;
 }
 
+export function splitFields(body) {
+  const out = [];
+  let depth = 0;
+  let quote = null;
+  let field = '';
+  for (const character of body) {
+    if (quote !== null) {
+      if (character === quote) quote = null;
+      field += character;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      field += character;
+      continue;
+    }
+    if (character === '[' || character === '{' || character === '(') {
+      depth += 1;
+      field += character;
+      continue;
+    }
+    if (character === ']' || character === '}' || character === ')') {
+      depth = Math.max(0, depth - 1);
+      field += character;
+      continue;
+    }
+    if (character === ',' && depth === 0) {
+      out.push(field);
+      field = '';
+      continue;
+    }
+    field += character;
+  }
+  if (field.trim() !== '') out.push(field);
+  return out;
+}
+
+function fieldsOf(rest) {
+  const fields = new Map();
+  for (const part of splitFields(rest)) {
+    const [key, ...value] = part.split('=');
+    const named = key.trim();
+    if (named === '') continue;
+    fields.set(named, value.join('=').trim());
+  }
+  return fields;
+}
+
 function gitFields(value) {
-  return value.rest
-    .split(',')
-    .map((field) => field.split('=')[0].trim())
-    .filter((field) => ['git', 'rev', 'tag', 'branch', 'registry'].includes(field));
+  return [...fieldsOf(value.rest).keys()].filter((field) => ['git', 'rev', 'tag', 'branch', 'registry'].includes(field));
 }
 
 function landedGitEntry(key, value, landed, where) {
@@ -999,9 +1052,10 @@ function landedGitEntry(key, value, landed, where) {
 }
 
 function dependencyValue(entry) {
-  const version = entry.value.match(/version\s*=\s*"([^"]*)"/);
+  const value = entry.value.replace(/\s*\n\s*/g, ' ');
+  const version = value.match(/version\s*=\s*"([^"]*)"/);
   if (version !== null) {
-    const rest = entry.value
+    const rest = value
       .replace(/^\{/, '')
       .replace(/\}$/, '')
       .replace(/version\s*=\s*"[^"]*"\s*,?/, '')
@@ -1009,9 +1063,9 @@ function dependencyValue(entry) {
       .trim();
     return { kind: 'table', version: version[1], rest };
   }
-  const bare = entry.value.match(/^"([^"]*)"$/);
+  const bare = value.match(/^"([^"]*)"$/);
   if (bare !== null) return { kind: 'bare', version: bare[1], rest: '' };
-  return { kind: 'opaque', version: null, rest: entry.value };
+  return { kind: 'opaque', version: null, rest: value };
 }
 
 function renderDependency(key, merged) {
@@ -1259,10 +1313,6 @@ function higherOf(one, other) {
 function stricterRest(held, incoming) {
   if (held === '' || incoming === '') return held === '' ? incoming : held;
   if (held === incoming) return held;
-  const fieldsOf = (rest) => new Map(rest.split(',').map((field) => {
-    const [key, ...value] = field.split('=');
-    return [key.trim(), value.join('=').trim()];
-  }).filter(([key]) => key !== ''));
   const [left, right] = [fieldsOf(held), fieldsOf(incoming)];
   const featuresOf = (fields) => {
     const stated = fields.get('features');
@@ -1559,32 +1609,7 @@ export function lockFields(section) {
 
 function dependencyFields(text) {
   const fields = [];
-  const parts = [];
-  let held = '';
-  let quote = null;
-  let depth = 0;
-  for (const character of text) {
-    if (quote !== null) {
-      held += character;
-      if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      held += character;
-      continue;
-    }
-    if (character === '{' || character === '[') depth += 1;
-    if (character === '}' || character === ']') depth -= 1;
-    if (character === ',' && depth === 0) {
-      parts.push(held);
-      held = '';
-      continue;
-    }
-    held += character;
-  }
-  parts.push(held);
-  for (const part of parts) {
+  for (const part of splitFields(text)) {
     const stated = part.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*([\s\S]*)$/);
     if (stated !== null) fields.push([stated[1], stated[2].trim()]);
   }
