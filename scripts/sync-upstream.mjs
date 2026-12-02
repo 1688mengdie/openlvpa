@@ -247,11 +247,22 @@ const SHELL_ONLY = ['tauri-plugin-clipboard-manager', 'tauri-plugin-dialog', 'ta
 const PATCH_HELD = [];
 
 function landedRootEdges() {
-  if (!existsSync(LANDED_EDGES)) return new Map();
-  const table = JSON.parse(readFileSync(LANDED_EDGES, 'utf8'));
+  const face = existsSync(LANDED_EDGES) ? JSON.parse(readFileSync(LANDED_EDGES, 'utf8')).features : undefined;
+  if (face !== undefined && (face === null || typeof face !== 'object' || Array.isArray(face))) {
+    throw new Error(
+      `[sync-upstream] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`features\` as ${JSON.stringify(face)}, and the features ` +
+        'face of that table is an object keyed by the group each row settles',
+    );
+  }
   const features = new Map();
-  for (const [at, rows] of Object.entries(table)) {
+  for (const [at, rows] of Object.entries(face ?? {})) {
     if (at.startsWith('_')) continue;
+    if (!Array.isArray(rows)) {
+      throw new Error(
+        `[sync-upstream] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`features.${at}\` as ${JSON.stringify(rows)}, and a group ` +
+          'of that table is a list of the rows it settles',
+      );
+    }
     for (const row of rows) {
       if (typeof row?.package !== 'string' || !Array.isArray(row.features) || row.features.length === 0) continue;
       const held = features.get(row.package) ?? [];
