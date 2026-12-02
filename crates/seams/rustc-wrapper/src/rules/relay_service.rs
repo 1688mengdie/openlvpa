@@ -60,13 +60,6 @@ fn package_of(card: &str) -> Option<String> {
     None
 }
 
-pub fn card_of_crate(name: &str) -> Option<PathBuf> {
-    cards_of_the_trees()
-        .into_iter()
-        .find(|(held, _)| crate::edges::same_crate(held, name))
-        .map(|(_, card)| card)
-}
-
 pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     let edges = crate::edges::declared();
     if edges.is_empty() {
@@ -132,7 +125,6 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                 }
             };
             let stood_before = landed.as_bytes() == original.as_slice();
-            let asked = edge.asks_for_the_one_library();
             if !stood_before {
                 footprint.files.push(crate::rewrite::Restored {
                     path: card.clone(),
@@ -148,10 +140,6 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                     exit(93);
                 }
             }
-            if asked && !edge.write_the_calls_of_the_one_library(footprint) {
-                footprint.restore();
-                exit(93);
-            }
             landed_here.push(match stood_before {
                 true => format!("{} {} at {} (already stood)", edge.package, edge.version, card.display()),
                 false => format!("{} {} at {}", edge.package, edge.version, card.display()),
@@ -161,95 +149,4 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     landed_here
 }
 
-pub struct Written {
-    pub file: &'static str,
-    pub id: &'static str,
-    pub anchors: &'static str,
-    pub to: &'static str,
-}
 
-const AUTHORIZERS: &str = "tx.authorizer(Some(authorize_execute));\u{0}tx.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);\u{0}conn.authorizer(Some(authorize_query));";
-const READS: &str = "AuthAction::Attach { .. }\u{0}AuthAction::Detach { .. }\u{0}AuthAction::Pragma { .. }\u{0}AuthAction::Transaction { .. }\u{0}AuthAction::Savepoint { .. }\u{0}AuthAction::CreateTempIndex { .. }\u{0}AuthAction::CreateTempTable { .. }\u{0}AuthAction::CreateTempTrigger { .. }\u{0}AuthAction::CreateTempView { .. }\u{0}AuthAction::DropTempIndex { .. }\u{0}AuthAction::DropTempTable { .. }\u{0}AuthAction::DropTempTrigger { .. }\u{0}AuthAction::DropTempView { .. }\u{0}AuthAction::CreateVtable { .. }\u{0}AuthAction::DropVtable { .. }\u{0}AuthAction::Analyze { .. }\u{0}AuthAction::Reindex { .. }\u{0}AuthAction::Unknown { .. } => Authorization::Deny,\u{0}AuthAction::Function { function_name } if forbidden_db_function(function_name) => {\u{0}AuthAction::Read { .. } | AuthAction::Select | AuthAction::Recursive => {\u{0}AuthAction::Function { function_name } if !forbidden_db_function(function_name) => {";
-const QUERIES: &str = "sqlx::query_as::<\u{2}, \u{1}sqlx::query_scalar::<\u{2}, \u{1}";
-
-const PAGE: &str = "src/crates/services/relay-service/src/page_data.rs";
-const DB: &str = "src/crates/services/relay-service/src/db.rs";
-const PRESENCE: &str = "src/crates/services/relay-service/src/realtime/presence.rs";
-const DEVICES: &str = "src/crates/services/relay-service/src/routes/devices.rs";
-
-pub static WRITTEN_OF_THE_ONE_LIBRARY: &[Written] = &[
-    Written {
-        file: PAGE,
-        id: "relay.page_data.value_caps_stand_on_the_one_library",
-        anchors: "conn.set_limit(Limit::",
-        to: "conn.set_limit(crate::calls_of_the_one_library::Limit::",
-    },
-    Written {
-        file: PAGE,
-        id: "relay.page_data.interruption_stands_on_the_one_library",
-        anchors: "conn.progress_handler(",
-        to: "crate::calls_of_the_one_library::progress(&conn, ",
-    },
-    Written {
-        file: PAGE,
-        id: "relay.page_data.authorization_stands_on_the_one_library",
-        anchors: AUTHORIZERS,
-        to: "crate::calls_of_the_one_library::authorizer(&tx, ",
-    },
-    Written {
-        file: PAGE,
-        id: "relay.page_data.authorization_verdicts_stand_on_the_one_library",
-        anchors: READS,
-        to: "crate::calls_of_the_one_library::",
-    },
-    Written {
-        file: DB,
-        id: "relay.db.queries_stand_on_the_one_library",
-        anchors: QUERIES,
-        to: "crate::calls_of_the_one_library::",
-    },
-    Written {
-        file: PRESENCE,
-        id: "relay.presence.queries_stand_on_the_one_library",
-        anchors: QUERIES,
-        to: "crate::calls_of_the_one_library::",
-    },
-    Written {
-        file: DEVICES,
-        id: "relay.devices.queries_stand_on_the_one_library",
-        anchors: QUERIES,
-        to: "crate::calls_of_the_one_library::",
-    },
-];
-
-impl crate::edges::Written {
-    pub fn asks_for_the_one_library(&self) -> bool {
-        !self.files.is_empty()
-    }
-
-    pub fn write_the_calls_of_the_one_library(&self, footprint: &mut Footprint) -> bool {
-        let Some(card) = card_of_crate(&self.crate_name) else {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {} states `{}` for the crate {}, and no card of that crate stands under a mirrored \
-                 tree: the calls it names would stand under no crate",
-                crate::edges::TABLE,
-                self.package,
-                self.crate_name
-            );
-            return false;
-        };
-        let Some(root) = card.parent() else {
-            eprintln!("[lvpa-wrapper] FATAL: {} sits under no crate directory, so no source of it stands anywhere", card.display());
-            return false;
-        };
-        for rule in WRITTEN_OF_THE_ONE_LIBRARY {
-            if !self.files.iter().any(|held| held.replace('\\', "/").trim_start_matches("./") == rule.file) {
-                continue;
-            }
-            if !crate::rewrite::align_the_calls(root, rule, footprint) {
-                return false;
-            }
-        }
-        crate::rewrite::form_the_one_library(root, footprint)
-    }
-}

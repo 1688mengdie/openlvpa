@@ -206,7 +206,7 @@ which = "8.0"
 similar = "2.5"
 urlencoding = "2.1"
 oxc-parse = { version = "0.138.0", package = "oxc",  default-features = false }
-sqlx = { version = "0.8", default-features = false, features = ["macros"] }
+sqlx = { version = "0.8", default-features = false, features = ["macros", "sqlite"] }
 rusqlite = { version = "0.32", default-features = false, features = ["backup", "bundled", "hooks", "limits"] }
 tauri = { version = "2.11", default-features = false, features = ["wry", "compression", "dynamic-acl"] }
 wry = { version = "0.56.0", default-features = false }
