@@ -15,7 +15,7 @@ import {
   snapshotSections,
 } from './absorbed-sources.mjs';
 import { chainOrder, shapeSteps } from './chain-order.mjs';
-import { buildWrapper, compilerEnvironment, panoramaBinary, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { buildWrapper, compilerEnvironment, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { removeRootConfig, runTauriToExit } from './tauri-run.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir } from './target-dir.mjs';
 import { payloadDeclaration, resolutionEnvironment } from './miniapp-entry.mjs';
@@ -76,7 +76,7 @@ function wrapper() {
   process.stdout.write(`[run-chain] wrapper: settling the edges the trees state before ${wrapperBinary()} is read\n`);
   buildWrapper();
   settleEdges(wrapperBinary());
-  process.stdout.write(`[run-chain] wrapper: ${wrapperBinary()} is in place beside ${panoramaBinary()}\n`);
+  process.stdout.write(`[run-chain] wrapper: ${wrapperBinary()} is in place\n`);
 }
 
 function settleEdges(binary) {
@@ -862,15 +862,8 @@ function recipe(step) {
   return undefined;
 }
 
-const STAGED_UNTIL = new Map([
-  ['deshell', ['take', 'settle']],
-]);
-
 async function runStep(name) {
   await recipe(name)();
-  for (const staged of STAGED_UNTIL.get(name) ?? []) {
-    rmSync(join(targetDir(), staged), { recursive: true, force: true });
-  }
 }
 
 export async function runChain(entranceName) {
