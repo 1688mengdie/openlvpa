@@ -199,26 +199,27 @@ const PATCH_HELD = [];
 function landedRootEdges() {
   if (!existsSync(LANDED_EDGES)) return new Map();
   const table = JSON.parse(readFileSync(LANDED_EDGES, 'utf8'));
-  const edges = new Map();
+  const features = new Map();
   for (const [at, rows] of Object.entries(table)) {
     if (at.startsWith('_')) continue;
     for (const row of rows) {
-      if (typeof row?.package !== 'string' || typeof row.version !== 'string') continue;
-      if (!edges.has(row.package)) edges.set(row.package, row.version);
+      if (typeof row?.package !== 'string' || !Array.isArray(row.features) || row.features.length === 0) continue;
+      const held = features.get(row.package) ?? [];
+      features.set(row.package, [...new Set([...held, ...row.features])]);
     }
   }
-  return edges;
+  return features;
 }
 
 function landRootCards(projects) {
-  const edges = landedRootEdges();
-  if (edges.size === 0) return;
+  const features = landedRootEdges();
+  if (features.size === 0) return;
   for (const project of projects) {
     for (const key of settleKeys(project)) {
       if (key !== TREE_MANIFEST) continue;
       const card = join(settleRoot(project), ...key.split('/'));
       if (!existsSync(card)) continue;
-      const text = landRootTable(readFileSync(card, 'utf8'), edges);
+      const text = landRootTable(readFileSync(card, 'utf8'), features);
       if (text === null) continue;
       writeFileSync(card, text, 'utf8');
     }
@@ -232,41 +233,33 @@ function landRootTable(text, edges) {
   const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
   const end = close === -1 ? rows.length : close;
   const written = [...rows];
-  let added = 0;
   let changed = false;
-  for (const [key, version] of edges) {
-    const held = rows
-      .slice(open + 1, end)
-      .find((row) => /^\s*([A-Za-z0-9_-]+)\s*=/.exec(row)?.[1] === key);
-    const line = landEdgeLine(key, version, held);
-    if (line === null) continue;
-    if (held === undefined) {
-      written.splice(end + added, 0, line);
-      added += 1;
-      changed = true;
-      continue;
-    }
-    if (line === held) continue;
-    written[rows.indexOf(held)] = line;
+  for (let at = end - 1; at > open; at -= 1) {
+    const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(rows[at]);
+    if (key === null) continue;
+    const held = edges.get(key[2]);
+    if (held === undefined) continue;
+    const line = landEdgeLine(held, rows[at]);
+    if (line === null || line === rows[at]) continue;
+    written[at] = line;
     changed = true;
   }
   return changed ? written.join('\n') : null;
 }
 
-function landEdgeLine(key, version, held) {
-  const landed = `version = "${version}"`;
-  if (held === undefined) return `${key} = { ${landed} }`;
+function landEdgeLine(features, held) {
   const stated = held.match(/^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/);
   if (stated === null) return null;
   const [, indent, named, assign, value] = stated;
   const bare = value.replace(/\s+#[^\n"]*$/, '').trim();
-  if (!bare.startsWith('{')) return `${indent}${named}${assign}{ ${landed} }`;
+  if (!bare.startsWith('{')) return null;
+  const landed = `features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`;
   const rest = bare
     .slice(1)
     .replace(/\}\s*(?:#.*)?$/, '')
     .split(',')
     .map((field) => field.trim())
-    .filter((field) => field !== '' && !/^version\s*=/.test(field))
+    .filter((field) => field !== '' && !/^version\s*=/.test(field) && !/^features\s*=/.test(field))
     .join(', ');
   return `${indent}${named}${assign}{ ${landed}${rest === '' ? '' : `, ${rest}`} }`;
 }
@@ -710,16 +703,13 @@ function take(projects) {
   return { projects };
 }
 
-function merge(projects) {
+function landAbsorbedMembers(projects) {
   landRootCards(projects);
-  const members = syncAbsorbedMembers({ check: false, settleRoot, frontend: syncAbsorbedFrontend });
   process.stdout.write(
     `[sync-upstream] merge: ${projects.map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
       `face stands at ${shellFace().where}\n`,
   );
-  if (members.pending !== undefined) return { pending: members.pending };
-  mergeSettledLocks(projects);
-  return { merged: true };
+  return syncAbsorbedMembers({ check: false, settleRoot, frontend: syncAbsorbedFrontend });
 }
 
 function compareWithNotice(projects) {
@@ -744,12 +734,13 @@ function absorb(projects) {
 function mirror(projects) {
   for (const project of projects) writeTree(project);
   mirrorTrees(projects, projectRoot);
+  landAbsorbedMembers(projects);
+  mergeSettledLocks(projects);
 }
 
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
   ['settle', (projects) => settle(projects)],
-  ['merge', (projects) => merge(projects)],
   ['strip', (projects) => strip(projects)],
   ['mirror', (projects) => mirror(projects)],
   ['absorb', (projects) => absorb(projects)],
@@ -757,28 +748,17 @@ const STEPS = new Map([
   ['patches', (projects) => patches(projects)],
 ]);
 
-const ORDER = ['take', 'settle', 'merge', 'strip', 'mirror', 'absorb', 'deshell', 'patches'];
-
-const MERGED = 'mirror';
+const ORDER = ['take', 'settle', 'strip', 'mirror', 'absorb', 'deshell', 'patches'];
 
 function runSteps(names) {
   const projects = absorbedProjects();
   for (const name of names) {
-    if (name === MERGED) take(projects);
     const step = STEPS.get(name);
     if (step === undefined) fail(`${name} is not a step this file carries: ${ORDER.join(', ')}`);
-    const settled = step(projects);
-    if (settled === undefined || settled.pending === undefined) {
-      process.stdout.write(`[sync-upstream] ${name}: done\n`);
-      continue;
-    }
-    process.stdout.write(
-      `[sync-upstream] ${name}: the generated tables stand as they were written, and the graph read after them resolves no ` +
-        `instance of one crate:\n${settled.pending}\n`,
-    );
-    fail(`${name}: the merge step that reads those tables stands unmerged, and the steps after it wait on it`);
+    step(projects);
+    process.stdout.write(`[sync-upstream] ${name}: done\n`);
   }
-  if (names.includes(MERGED)) dissolve();
+  if (names.includes('mirror')) dissolve();
 }
 
 function dissolve() {

@@ -3,19 +3,15 @@
     {
       "crate": "openbitfun-relay-service",
       "package": "libsqlite3-sys",
-      "version": "0.30",
       "features": [
-        "bundled"
+        "unlock_notify"
       ],
       "scope": "dependencies.libsqlite3-sys"
     },
     {
       "crate": "openbitfun-relay-service",
       "package": "sqlx",
-      "version": "0.8",
       "features": [
-        "runtime-tokio",
-        "sqlite",
         "macros"
       ],
       "scope": "dependencies.sqlx"
@@ -23,87 +19,9 @@
     {
       "crate": "openbitfun-relay-service",
       "package": "rusqlite",
-      "version": "0.32",
       "features": [
-        "bundled",
         "hooks",
         "limits"
-      ],
-      "scope": "dependencies.rusqlite"
-    }
-  ],
-  "rusqlite-everywhere": [
-    {
-      "crate": "openbitfun-core",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "bundled"
-      ],
-      "scope": "dependencies.rusqlite"
-    },
-    {
-      "crate": "openbitfun-services-core",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "bundled"
-      ],
-      "scope": "dependencies.rusqlite"
-    },
-    {
-      "crate": "openbitfun-codex-adapter",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "bundled"
-      ],
-      "scope": "dependencies.rusqlite"
-    },
-    {
-      "crate": "openbitfun-cursor-adapter",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "bundled"
-      ],
-      "scope": "dependencies.rusqlite"
-    },
-    {
-      "crate": "openbitfun-opencode-adapter",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "bundled"
-      ],
-      "scope": "dependencies.rusqlite"
-    },
-    {
-      "crate": "openbitfun-legacy-migration",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "backup",
-        "bundled"
-      ],
-      "scope": "dependencies.rusqlite"
-    },
-    {
-      "crate": "openbitfun-legacy-migration-adapters",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "backup",
-        "bundled"
-      ],
-      "scope": "dependencies.rusqlite"
-    },
-    {
-      "crate": "openalgo-desktop",
-      "package": "rusqlite",
-      "version": "0.32",
-      "features": [
-        "bundled"
       ],
       "scope": "dependencies.rusqlite"
     }
@@ -112,18 +30,8 @@
     {
       "crate": "openalgo-desktop",
       "package": "socketioxide",
-      "version": "0.18",
       "features": [
         "state"
-      ],
-      "scope": "dependencies.socketioxide"
-    },
-    {
-      "crate": "openbitfun-relay-service",
-      "package": "socketioxide",
-      "version": "0.18",
-      "features": [
-        "extensions"
       ],
       "scope": "dependencies.socketioxide"
     }
@@ -132,74 +40,10 @@
     {
       "crate": "openbitfun-miniapp-market-service",
       "package": "sqlx",
-      "version": "0.8",
       "features": [
-        "runtime-tokio",
-        "sqlite"
+        "macros"
       ],
       "scope": "dependencies.sqlx"
-    }
-  ],
-  "tokio-tungstenite": [
-    {
-      "crate": "openalgo-desktop-lib",
-      "package": "tokio-tungstenite",
-      "version": "0.29",
-      "features": [
-        "rustls-tls-webpki-roots"
-      ],
-      "scope": "dependencies.tokio-tungstenite"
-    }
-  ],
-  "thiserror": [
-    {
-      "crate": "openalgo-desktop-lib",
-      "package": "thiserror",
-      "version": "2",
-      "scope": "dependencies.thiserror"
-    }
-  ],
-  "tauri-plugins": [
-    {
-      "crate": "openalgo-desktop-lib",
-      "package": "tauri-plugin-dialog",
-      "version": "=2.7.3",
-      "scope": "dependencies.tauri-plugin-dialog"
-    },
-    {
-      "crate": "openalgo-desktop",
-      "package": "tauri-plugin-updater",
-      "version": "2.10",
-      "features": [
-        "rustls-tls"
-      ],
-      "scope": "dependencies.tauri-plugin-updater"
-    },
-    {
-      "crate": "openalgo-desktop",
-      "package": "tauri-plugin-shell",
-      "version": "=2.3.6",
-      "scope": "dependencies.tauri-plugin-shell"
-    },
-    {
-      "crate": "openalgo-desktop",
-      "package": "tauri-build",
-      "version": "=2.7.6",
-      "scope": "build-dependencies.tauri-build"
-    },
-    {
-      "crate": "openalgo-desktop",
-      "package": "tauri",
-      "version": "~2.12",
-      "scope": "dependencies.tauri"
-    }
-  ],
-  "window-webview": [
-    {
-      "crate": "openbitfun-installer",
-      "package": "wry",
-      "version": "0.57.0",
-      "scope": "dependencies.wry"
     }
   ]
 }
