@@ -80,8 +80,10 @@
         "crate": "openbitfun-relay-service",
         "package": "rusqlite",
         "files": [
+          "src/crates/services/relay-service/src/page_data.rs",
           "src/crates/services/relay-service/src/db.rs",
-          "src/crates/services/relay-service/src/page_data.rs"
+          "src/crates/services/relay-service/src/realtime/presence.rs",
+          "src/crates/services/relay-service/src/routes/devices.rs"
         ],
         "scope": "dependencies.rusqlite"
       }

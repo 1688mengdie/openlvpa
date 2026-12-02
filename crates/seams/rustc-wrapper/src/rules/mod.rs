@@ -12,6 +12,7 @@ pub mod rename;
 
 pub mod computer_use;
 pub mod desktop;
+pub mod one_library;
 pub mod openalgo;
 pub mod qoder;
 pub mod relay_service;

@@ -1926,15 +1926,15 @@ fn restore_then_exit(report: &Report, code: i32) -> ! {
 
 pub fn align_the_calls(
     crate_root: &Path,
-    entry: &crate::rules::relay_service::CallsOfTheOneLibrary,
+    entry: &crate::rules::relay_service::Written,
     footprint: &mut Footprint,
 ) -> bool {
-    let path = crate_root.join(entry.source);
+    let path = crate_root.join(entry.file);
     let Ok(text) = std::fs::read_to_string(&path) else {
         eprintln!(
             "[lvpa-wrapper] FATAL: the call form `{}` is written in {}, and no such source stands under {}",
             entry.id,
-            entry.source,
+            entry.file,
             crate_root.display()
         );
         return false;
@@ -1950,7 +1950,7 @@ pub fn align_the_calls(
                 "[lvpa-wrapper] FATAL: {} states `{}` for {}, and {} carries no such call form: the library the two drivers \
                  share moved under it. Nothing is rewritten.",
                 crate::edges::TABLE,
-                entry.source,
+                entry.file,
                 entry.id,
                 path.display()
             );
@@ -1970,6 +1970,143 @@ pub fn align_the_calls(
             }
         }
     }
+}
+
+fn advance_past(text: &str, at: usize) -> Option<usize> {
+    let mut depth = 0i64;
+    for (index, one) in text[at..].char_indices() {
+        match one {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at + index + one.len_utf8());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn line_end_after(text: &str, line_number: usize) -> usize {
+    text.match_indices('\n').nth(line_number).map_or(text.len(), |(at, _)| at + 1)
+}
+
+fn insert_once(text: &str, at: usize, line: &str) -> String {
+    let mut out = String::with_capacity(text.len() + line.len() + 1);
+    out.push_str(&text[..at]);
+    if !out.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str(line);
+    if !line.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+fn laid_out(path: &Path, landed: &str, footprint: &mut Footprint) -> bool {
+    if std::fs::read_to_string(path).is_ok_and(|text| text == landed) {
+        return true;
+    }
+    match write_in_place(path, landed.as_bytes().to_vec(), footprint) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("[lvpa-wrapper] FATAL: {} cannot carry the one library: {error}", path.display());
+            false
+        }
+    }
+}
+
+pub fn form_the_one_library(crate_root: &Path, footprint: &mut Footprint) -> bool {
+    let Some(claimed) = one_library_claims(crate_root) else {
+        return false;
+    };
+    if claimed == 0 {
+        return true;
+    }
+    let card = crate_root.join("Cargo.toml");
+    let Ok(text) = std::fs::read_to_string(&card) else {
+        eprintln!("[lvpa-wrapper] FATAL: {} states no card, so the one library cannot stand beside it", crate_root.display());
+        return false;
+    };
+    let edge = format!(
+        "{} = {{ path = \"{}\" }}",
+        crate::rules::one_library::CARD_NAME,
+        crate::sources::repository_root()
+            .join(crate::rules::one_library::CARD_PATH)
+            .to_string_lossy()
+            .replace('\\', "/")
+    );
+    let landed = match text.find("[dependencies]") {
+        Some(at) => {
+            let head = at + "[dependencies]".len();
+            let field = head + text[head..].len() - text[head..].trim_start().len();
+            let open = field + text[field..].find('[').unwrap_or(0);
+            match advance_past(&text, open) {
+                Some(end) => insert_once(&text, end, &edge),
+                None => return false,
+            }
+        }
+        None => format!("{text}\n[dependencies]\n{edge}\n"),
+    };
+    if !laid_out(&card, &landed, footprint) {
+        return false;
+    }
+
+    let root = crate_root.join("lib.rs");
+    let Ok(text) = std::fs::read_to_string(&root) else {
+        eprintln!("[lvpa-wrapper] FATAL: {} carries no crate root, so no call of the one library lands", root.display());
+        return false;
+    };
+    let declared = format!("pub mod {};", crate::rules::one_library::MODULE);
+    if !text.lines().any(|line| line.trim() == declared) {
+        let at = text
+            .lines()
+            .position(|line| {
+                let body = line.trim_start();
+                body.starts_with("pub mod ") && !body.contains("page_data")
+            })
+            .map_or(text.len(), |line| line_end_after(&text, line));
+        if !laid_out(&root, &insert_once(&text, at, &declared), footprint) {
+            return false;
+        }
+    }
+
+    let held = crate::rules::one_library::body();
+    let side = crate::sources::repository_root()
+        .join(crate::rules::one_library::CARD_PATH)
+        .join("src")
+        .join(format!("{}.rs", crate::rules::one_library::MODULE));
+    if let Some(directory) = side.parent() {
+        if let Err(error) = std::fs::create_dir_all(directory) {
+            eprintln!("[lvpa-wrapper] FATAL: {} cannot stand under the one library: {error}", side.display());
+            return false;
+        }
+    }
+    if !laid_out(&side, held, footprint) {
+        return false;
+    }
+    laid_out(
+        &crate_root.join(format!("{}.rs", crate::rules::one_library::MODULE)),
+        held,
+        footprint,
+    )
+}
+
+fn one_library_claims(crate_root: &Path) -> Option<usize> {
+    let mut claimed = 0usize;
+    for entry in crate::rules::relay_service::WRITTEN_OF_THE_ONE_LIBRARY {
+        let Ok(text) = std::fs::read_to_string(crate_root.join(entry.file)) else {
+            continue;
+        };
+        if text.contains(entry.anchors.split(crate::rules::passage::ANCHOR_SEPARATOR).next().unwrap_or(entry.anchors)) {
+            claimed += 1;
+        }
+    }
+    Some(claimed)
 }
 
 fn take_injection_lock(crate_src: &Path) -> std::io::Result<InjectionLock> {
