@@ -11,6 +11,7 @@
       "sync": {
         "mechanism": "cargo-workspace",
         "packageManifest": "obf/package.json",
+        "gitEdges": {},
         "buildConfigFiles": [
           "package.json",
           "src/apps/desktop/build.rs",
@@ -57,6 +58,21 @@
         "strippedPackageDirectory": "src-tauri",
         "backendPackage": "openalgo-desktop",
         "packageManifest": "openalgo-desktop/package.json",
+        "gitEdges": {
+          "oa_core": {
+            "version": "0.1",
+            "features": [],
+            "why": "The tree names an upstream commit; the registry carries the crate that commit publishes as 0.1.0, so the series stands and the pin does not."
+          },
+          "whatsapp-rust": {
+            "version": "0.6",
+            "features": [
+              "tokio-runtime",
+              "tokio-transport"
+            ],
+            "why": "The tree names an upstream commit; the registry carries the crate that commit publishes as 0.6.0, so the series stands and the pin does not."
+          }
+        },
         "buildConfigFiles": [
           "package.json",
           "vite.config.ts",

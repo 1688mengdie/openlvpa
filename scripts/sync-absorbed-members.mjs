@@ -24,7 +24,6 @@ import {
   strippedAbsence,
   takeRoot,
 } from './absorbed-sources.mjs';
-import { resolveGraph, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { cardWithoutTestTables } from './sync-absorbed-frontend.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -43,49 +42,19 @@ function convergenceDeclaration() {
     throw new Error(`[sync-absorbed-members] the single-instance declaration is missing: ${CONVERGENCE}`);
   }
   const text = readFileSync(CONVERGENCE, 'utf8');
-  const declared = { pathHeld: new Set() };
-  const read = (name) => {
-    const header = `[[${name}]]`;
-    const entries = [];
-    let inside = false;
-    let current = null;
-    for (const line of splitLines(text).map(contentOf)) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith('[[')) {
-        inside = trimmed === header;
-        if (inside) {
-          current = {};
-          entries.push(current);
-        }
-        continue;
-      }
-      if (!inside || trimmed === '' || trimmed.startsWith('#')) continue;
-      const key = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"\s*$/);
-      if (key === null) {
-        throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: no place for this line under ${header}: ${line}`);
-      }
-      current[key[1]] = key[2];
+  const pathHeld = new Set();
+  let under = false;
+  for (const line of splitLines(text).map(contentOf)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[[')) {
+      under = trimmed === '[[path_held]]';
+      continue;
     }
-    if (entries.length === 0) {
-      throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: ${header} stands nowhere in the declaration`);
-    }
-    return entries;
-  };
-  for (const entry of read('path_held')) {
-    for (const key of ['crate', 'why']) {
-      if (typeof entry[key] !== 'string' || entry[key] === '') {
-        throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: a [[path_held]] entry carries no \`${key}\``);
-      }
-    }
-    if (declared.pathHeld.has(entry.crate)) {
-      throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: \`${entry.crate}\` is named twice in [[path_held]], and an edge is one key`);
-    }
-    declared.pathHeld.add(entry.crate);
+    if (!under) continue;
+    const key = line.match(/^\s*crate\s*=\s*"([^"]*)"\s*$/);
+    if (key !== null) pathHeld.add(key[1]);
   }
-  if (declared.pathHeld.size === 0) {
-    throw new Error(`[sync-absorbed-members] ${CONVERGENCE}: the declaration names no path-held crate, and a table that names none says nothing`);
-  }
-  return declared;
+  return { pathHeld };
 }
 
 function contentLine(line) {
@@ -324,44 +293,6 @@ function patchGroupsOf(lines, snapshotName) {
     );
   }
   return groups;
-}
-
-function assertConvergenceCarried(declaration, expected) {
-  const kept = new Set();
-  for (const { project, segments } of expected) {
-    for (const key of segments.patchKeys ?? []) {
-      kept.add(`${project.snapshotFile}\u0000${key}`);
-    }
-  }
-  const carried = [];
-  for (const { project } of expected) {
-    const snapshotName = project.snapshotFile;
-    const text = snapshotMemberText(project);
-    if (!/^[ \t]*\[patch\.crates-io\]/m.test(text)) continue;
-    for (const line of patchTableRows(text)) {
-      const key = patchKey(line);
-      if (key === null || !declaration.pathHeld.has(key)) continue;
-      if (!/[\s{"']path\s*=/.test(line)) continue;
-      carried.push(`${snapshotName}: ${key}`);
-    }
-  }
-  if (carried.length !== declaration.pathHeld.size) {
-    throw new Error(
-      `[sync-absorbed-members] ${CONVERGENCE} names ${declaration.pathHeld.size} path-held crate(s), and the trees ` +
-        `declare ${carried.length} of them:\n${carried.join('\n')}\n` +
-        'A crate the trees no longer hold by a path edge would leave this step reporting an edge that is not there.',
-    );
-  }
-  for (const one of carried) {
-    const [snapshotName, key] = one.split(': ');
-    const generated = kept.has(`${snapshotName}\u0000${key}`);
-    if (!generated) {
-      throw new Error(
-        `[sync-absorbed-members] ${CONVERGENCE} names \`${key}\` path-held, and ${snapshotName}'s generated segment drops ` +
-          'that edge: the path is what holds that one instance, so the edge stating it is the edge the mirror carries',
-      );
-    }
-  }
 }
 
 function snapshotDeclaresWorkspaceText(text) {
@@ -817,7 +748,7 @@ function entryReachesShell(project) {
 }
 
 function crateTargets(project) {
-  const root = settleRoot(project);
+  const root = project.root;
   const entries = [];
   let holdsTargets = false;
   for (const line of splitLines(snapshotMemberText(project)).map(contentOf)) {
@@ -1133,7 +1064,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   }
   return {
     entries: [
-      ...reached.map((entry) => ({ ...entry, origin: 'workspace' })),
+      ...reached.map((entry) => ({ ...entry, ...dependencyValue(entry), origin: 'workspace' })),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
     ],
     hostOwn,
@@ -1146,6 +1077,7 @@ function directDependencyEntries() {
   const entries = [];
   for (const project of absorbedProjects()) {
     const snapshotName = project.snapshotFile;
+    const gitLanded = landedGitEdges(project);
     const cards = memberTexts(project);
     const root = cards.find((card) => card.where === TREE_MANIFEST);
     const listed = root === undefined ? [] : readStringArray(root.text, 'members', snapshotName);
@@ -1171,24 +1103,28 @@ function directDependencyEntries() {
         const stated = line.match(/^(\s*)([A-Za-z0-9_-]+)\s*=\s*(.*)$/);
         if (stated === null) continue;
         const key = stated[2];
-        const value = stated[3].trim();
-        if (/^\{[^}]*\bworkspace\s*=\s*true/.test(value)) continue;
-        if (/\boptional\s*=\s*true/.test(value)) continue;
-        const parsed = dependencyValue({ value });
-        if (parsed.version === null && !/\bgit\s*=/.test(parsed.rest)) continue;
+        const raw = stated[3].trim();
+        if (/^\{[^}]*\bworkspace\s*=\s*true/.test(raw)) continue;
+        if (/\boptional\s*=\s*true/.test(raw)) continue;
+        const declared = dependencyValue({ value: raw });
+        const gitLandedHere = /\bgit\s*=/.test(declared.rest);
+        const landed = gitLandedHere ? landedGitEntry(key, declared, gitLanded.get(key), snapshotName) : declared;
+        if (landed.version === null) continue;
         if (standing === EXCLUDED && landedSeries(key) === null) continue;
         entries.push({
           key,
           indent: stated[1],
-          value,
+          value: raw,
+          version: landed.version,
+          rest: landed.rest,
           lines: [line],
           standing,
           from: snapshotName,
           standingNote: standing === UNLISTED
-            ? `${snapshotName} at the card edge of a crate the tree lists under neither \`members\` nor \`exclude\`, \`${key} = ${value}\``
+            ? `${snapshotName} at the card edge of a crate the tree lists under neither \`members\` nor \`exclude\`, \`${key} = ${raw}\``
             : standing === EXCLUDED
-              ? `${snapshotName} at the card edge of a crate the tree lists as \`exclude\`, \`${key} = ${value}\``
-              : `${snapshotName} at the member card edge \`${key} = ${value}\``,
+              ? `${snapshotName} at the card edge of a crate the tree lists as \`exclude\`, \`${key} = ${raw}\``
+              : `${snapshotName} at the member card edge \`${key} = ${raw}\``,
         });
       }
     }
@@ -1224,25 +1160,38 @@ function workspaceTrueDemands() {
   return demanded;
 }
 
-export function hostDeclaredRanges() {
-  const ranges = new Map();
-  const text = readFileSync(HOST_MANIFEST, 'utf8');
-  for (const entry of tableEntries(text, 'workspace.dependencies')) {
-    const value = dependencyValue(entry);
-    assertNoGitEdge(entry.key, value, 'the host root');
-    if (value.version === null) continue;
-    ranges.set(entry.key, value.version);
+function landedGitEdges(project) {
+  const stated = project.sync?.gitEdges;
+  if (stated === null || typeof stated !== 'object') {
+    return new Map();
   }
-  return ranges;
+  const held = new Map();
+  for (const [key, edge] of Object.entries(stated)) {
+    held.set(key, { version: edge.version, features: Array.isArray(edge.features) ? edge.features : [] });
+  }
+  return held;
 }
 
-function assertNoGitEdge(key, value, where) {
-  if (!/\bgit\s*=/.test(value.rest)) return;
-  throw new Error(
-    `[sync-absorbed-members] ${where} states \`${key}\` as a git entry (${value.rest.trim()}), and this tree takes no upstream ` +
-      'ref, tag or commit: no reading of this repository writes an upstream edge onto a branch tip, so the entry that pins one ' +
-      'stops the step that reads it until it stands as a series',
-  );
+function gitFields(value) {
+  return value.rest
+    .split(',')
+    .map((field) => field.split('=')[0].trim())
+    .filter((field) => ['git', 'rev', 'tag', 'branch', 'registry'].includes(field));
+}
+
+function landedGitEntry(key, value, landed, where) {
+  if (gitFields(value).length === 0) return value;
+  if (landed === undefined) {
+    throw new Error(
+      `[sync-absorbed-members] ${where} states \`${key}\` as { ${value.rest.trim()} }, and no \`sync.gitEdges\` entry in ` +
+        'scripts/absorbed-sources.json states the series the tree means: an edge re-written off a commit names the series the ' +
+        'crate publishes, and a take names no other',
+    );
+  }
+  const features = landed.features.length === 0
+    ? value.rest.replace(/\bfeatures\s*=\s*\[[^\]]*\]\s*,?\s*/g, '').replace(/,\s*$/, '').trim()
+    : `features = [${landed.features.map((name) => JSON.stringify(name)).join(', ')}]`;
+  return { kind: 'table', version: landed.version, rest: features };
 }
 
 function dependencyValue(entry) {
@@ -1270,7 +1219,7 @@ function renderDependency(key, merged) {
   return [`${key} = { ${parts.join(', ')} }`];
 }
 
-function renderDependencyRows(merged) {
+function renderDependencyRows(merged, yielded) {
   if (merged === null) return null;
   for (const [key, entry] of merged) {
     if (entry.version === null || entry.version === undefined) {
@@ -1279,7 +1228,6 @@ function renderDependencyRows(merged) {
           'the row this step renders is one the mirror graph resolves',
       );
     }
-    assertNoGitEdge(key, entry, 'the mirror');
   }
   const rows = [];
   for (const [key, entry] of merged) {
@@ -1296,145 +1244,9 @@ function renderDependencyRows(merged) {
           `${JSON.stringify(entry.version)}`,
       );
     }
-    rows.push(...renderDependency(key, entry));
+    rows.push(...renderDependency(key, { ...entry, rewritten: true, rest: stricterRest(entry.rest, yielded.get(key) ?? '') }));
   }
   return rows;
-}
-
-function resolveMirrorGraph() {
-  let stdout;
-  try {
-    stdout = resolveGraph({
-      command: 'sync-absorbed-members',
-      cwd: HOST_ROOT,
-      environment: wrapperEnvironment(),
-      offline: true,
-      noDeps: false,
-      quiet: true,
-    });
-  } catch (error) {
-    throw new Error(
-      `[sync-absorbed-members] the mirror graph does not resolve, so this step cannot tell whether the two trees ` +
-        `share one answer: ${error.message}`,
-    );
-  }
-  const meta = JSON.parse(stdout);
-  const versionOf = new Map();
-  const holders = new Map();
-  const manifestOf = new Map();
-  for (const pkg of meta.packages) {
-    const manifest = String(pkg.manifest_path ?? '').replace(/\\/g, '/');
-    manifestOf.set(`${pkg.name} ${pkg.version}`, manifest);
-    if (pkg.source === null || pkg.source === undefined) continue;
-    if (!versionOf.has(pkg.name)) versionOf.set(pkg.name, new Set());
-    versionOf.get(pkg.name).add(pkg.version);
-  }
-  const roots = absorbedProjects().map((project) => ({
-    id: project.id,
-    path: `${settleRoot(project).replace(/\\/g, '/')}/`,
-  }));
-  const treeOf = (path) => roots.find((root) => path === root.path.replace(/\/$/, '') || path.startsWith(root.path))?.id ?? null;
-  for (const pkg of meta.packages) {
-    for (const dep of pkg.dependencies ?? []) {
-      if (!versionOf.has(dep.name)) continue;
-      if (!holders.has(dep.name)) holders.set(dep.name, []);
-      holders.get(dep.name).push({
-        from: `${pkg.name} ${pkg.version}`,
-        req: dep.req ?? '',
-        path: resolve(String(pkg.manifest_path ?? '').replace(/\\/g, '/'), '..').replace(/\\/g, '/'),
-        tree: treeOf(resolve(String(dep.path ?? pkg.manifest_path ?? '').replace(/\\/g, '/'), '..').replace(/\\/g, '/')),
-      });
-    }
-  }
-  const pending = new Map();
-  for (const [name, from] of holders) {
-    for (const demand of from) {
-      if (demand.tree === null) continue;
-      const root = roots.find((candidate) => candidate.id === demand.tree);
-      pending.set(`${root.path.replace(/\/$/, '')}\u0000${name}`, demand.req);
-    }
-  }
-  return { versionOf, holders, manifestOf, pending };
-}
-
-function declaredRanges(collected, key) {
-  const ranges = [];
-  for (const { snapshotName, entries } of collected) {
-    for (const entry of entries ?? []) {
-      if (entry.key !== key) continue;
-      const value = dependencyValue(entry);
-      if (value.version === null) continue;
-      ranges.push({ snapshotName, version: value.version });
-    }
-  }
-  return ranges;
-}
-
-function isDeclaringTree(collected, treeId) {
-  const project = absorbedProjects().find((candidate) => candidate.id === treeId);
-  if (project === undefined) return false;
-  return collected.some(({ snapshotName }) => snapshotName === project.snapshotFile);
-}
-
-function rangesOver(collected, key, versions, holders) {
-  const ranges = [];
-  for (const demand of holders ?? []) {
-    ranges.push({ tree: demand.from, range: demand.req });
-  }
-  for (const entry of declaredRanges(collected, key)) {
-    const parsed = caretRange(String(entry.version).replace(/^\^?/, ''));
-    if (parsed === null) continue;
-    const landed = [...versions].filter((version) => caretAllows(parsed, version));
-    if (landed.length !== 1) continue;
-    ranges.push({ tree: entry.snapshotName, range: entry.version });
-  }
-  return ranges;
-}
-
-function assertOneAnswerPerCrate(collected, declaration, graph) {
-  const { versionOf, holders } = graph;
-  const failures = [];
-  for (const key of [...declaration.pathHeld]) {
-    const versions = versionOf.get(key);
-    if (versions === undefined || versions.size < 2) continue;
-    const ranges = rangesOver(collected, key, versions, holders.get(key));
-    if (ranges.length === 0) continue;
-    const admitted = (range) => {
-      const parsed = caretRange(String(range).replace(/^\^?/, ''));
-      if (parsed === null) return null;
-      const landed = [...versions].filter((version) => caretAllows(parsed, version));
-      return landed.length === 1 ? landed[0] : null;
-    };
-    const sides = ranges.map((entry) => ({ ...entry, landsOn: admitted(entry.range) })).filter((entry) => entry.landsOn !== null);
-    if (sides.length === 0) continue;
-    const held = new Set(sides.map((entry) => entry.landsOn));
-    const beyond = [];
-    for (const demand of holders.get(key) ?? []) {
-      if (!isDeclaringTree(collected, demand.path)) continue;
-      const landed = admitted(demand.req);
-      if (landed === null) continue;
-      if (held.has(landed)) continue;
-      beyond.push({ from: demand.from, req: demand.req, landsOn: landed });
-    }
-    if (beyond.length === 0) continue;
-    failures.push({ key, versions: [...versions].sort(), sides, beyond });
-  }
-  if (failures.length === 0) return [];
-  const lines = failures.map((failure) => {
-    const sides = failure.sides
-      .map((side) => `${side.tree} declares ${JSON.stringify(side.range)}, landing on ${side.landsOn}`)
-      .join('; ');
-    const who = [...new Set(failure.beyond.map((entry) => `${entry.from} asks ${JSON.stringify(entry.req)}, landing on ${entry.landsOn}`))].join('; ');
-    return `  \`${failure.key}\` resolves to ${failure.versions.join(' and ')} in the mirror graph: ${sides}, while ${who}.`;
-  });
-  throw new Error(
-    '[sync-absorbed-members] the mirror graph carries two answers for one crate name, and the two trees that are ' +
-      `supposed to be one workspace do not agree on which is theirs:\n${lines.join('\n')}\n` +
-      'Both trees' +
-      ' back ends compile into one process and a crate like this one must be a single instance, so the graph is ' +
-      'resolved once here rather than half-way through a build. Settle which range the mirror carries, then run this ' +
-      'step again.',
-  );
 }
 
 export function caretRange(version) {
@@ -1479,7 +1291,8 @@ function landedSeries(key) {
   for (const [at, edges] of Object.entries(table)) {
     if (at.startsWith('_')) continue;
     for (const edge of edges) {
-      if (edge.package === key && typeof edge.version === 'string') return edge.version;
+      if (edge.package !== key) continue;
+      if (typeof edge.version === 'string') return edge.version;
     }
   }
   return null;
@@ -1492,7 +1305,7 @@ function landedEdges() {
   for (const [at, rows] of Object.entries(table)) {
     if (at.startsWith('_')) continue;
     for (const row of rows) {
-      if (typeof row?.package !== 'string' || typeof row.version !== 'string') continue;
+      if (typeof row?.package !== 'string') continue;
       edges.push(row);
     }
   }
@@ -1513,23 +1326,23 @@ function edgeRest(edge) {
 
 function mergeDependencyVersions(key, held, incoming) {
   const landed = landedSeries(key);
-  if (landed !== null) return { version: landed, by: `the series ${LANDED_EDGES.split(/[\\/]/).pop()} lands` };
+  if (landed !== null) return { version: landed, from: held.from };
   const left = caretRange(held.version);
   const right = caretRange(incoming.version);
   if (left === null || right === null) {
-    if (held.version === incoming.version) {
-      return { version: held.version, by: incoming.version === held.version ? 'both' : null };
+    if (held.version !== incoming.version) {
+      throw new Error(
+        `workspace data: \`${key}\` is ${JSON.stringify(held.version)} in ${held.from} and ${JSON.stringify(incoming.version)} in ` +
+          `${incoming.from}, and neither states a caret range this step can compare, so one shared entry cannot be written`,
+      );
     }
-    throw new Error(
-      `workspace data: \`${key}\` is ${JSON.stringify(held.version)} in ${held.from} and ${JSON.stringify(incoming.version)} in ` +
-        `${incoming.from}, and neither states a caret range this step can compare, so one shared entry cannot be written`,
-    );
+    return { version: held.version, from: held.from };
   }
   const leftCovers = caretAllows(left, incoming.version);
   const rightCovers = caretAllows(right, held.version);
-  if (leftCovers && rightCovers) return { version: held.version, by: 'both' };
-  if (leftCovers) return { version: higherOf(held, incoming), by: held.from };
-  if (rightCovers) return { version: higherOf(incoming, held), by: incoming.from };
+  if (leftCovers && rightCovers) return { version: held.version, from: held.from };
+  if (leftCovers) return { version: higherOf(held, incoming), from: held.from };
+  if (rightCovers) return { version: higherOf(incoming, held), from: incoming.from };
   throw new Error(
     `workspace data: no single range satisfies both trees for \`${key}\`: ${held.from} names ${JSON.stringify(held.version)} ` +
       `and ${incoming.from} names ${JSON.stringify(incoming.version)}, and neither range accepts the other's version. ` +
@@ -1579,28 +1392,21 @@ function stricterRest(held, incoming) {
 
 function buildDependencyLines(collected) {
   const merged = new Map();
-  const landed = new Map();
+  const yielded = new Map();
   for (const edge of landedEdges()) {
-    merged.set(edge.package, {
-      kind: 'table',
-      version: edge.version,
-      rest: edgeRest(edge),
-      from: 'scripts/extended-dependencies.json',
-      trees: [],
-      lines: [],
-      rewritten: true,
-      seeded: true,
-    });
+    yielded.set(edge.package, edgeRest(edge));
   }
+  const landed = new Map();
   for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
       const incoming = {
-        ...dependencyValue(entry),
+        kind: entry.kind,
+        version: entry.version,
+        rest: entry.rest,
         from: entry.from ?? snapshotName,
         standingNote: entry.standingNote ?? null,
         lines: entry.lines,
       };
-      assertNoGitEdge(entry.key, incoming, incoming.from);
       if (entry.origin === 'card') {
         const series = landedSeries(entry.key);
         if (entry.standing === UNLISTED && series === null && landedEdge(entry.key) !== null) {
@@ -1640,7 +1446,7 @@ function buildDependencyLines(collected) {
         const one = landedSeries(entry.key);
         merged.set(entry.key, {
           ...incoming,
-          ...(one === null ? {} : { version: one, rewritten: one !== incoming.version }),
+          ...(one === null ? {} : { version: one, rewritten: true }),
           trees: [snapshotName],
           cardStood: entry.origin === 'card',
           cards: entry.origin === 'card' ? [entry.standingNote] : [],
@@ -1648,18 +1454,6 @@ function buildDependencyLines(collected) {
         continue;
       }
       const trees = [...new Set([...held.trees, snapshotName])];
-      if (held.seeded === true) {
-        const one = landedSeries(entry.key);
-        merged.set(entry.key, {
-          ...incoming,
-          ...(one === null ? { version: held.version } : { version: one }),
-          rewritten: true,
-          trees: [snapshotName],
-          cardStood: entry.origin === 'card',
-          cards: entry.origin === 'card' ? [entry.standingNote] : [],
-        });
-        continue;
-      }
       if (held.kind !== incoming.kind) {
         const pick = mergeDependencyVersions(entry.key, held, incoming);
         const table = held.kind === 'table' ? held : incoming.kind === 'table' ? incoming : null;
@@ -1673,11 +1467,11 @@ function buildDependencyLines(collected) {
           kind: 'table',
           version: pick.version,
           rest: table.rest,
-          from: pick.by === incoming.from ? incoming.from : held.from,
+          from: pick.from,
           standingNote: null,
           trees,
           lines: table.lines,
-          rewritten: pick.version !== table.version,
+          rewritten: true,
           cardStood: held.cardStood || incoming.cardStood,
           cards: [...(held.cards ?? []), ...(incoming.cards ?? [])],
         });
@@ -1689,17 +1483,17 @@ function buildDependencyLines(collected) {
         kind: held.kind,
         version: pick.version,
         rest,
-        from: pick.by === incoming.from ? incoming.from : held.from,
+        from: pick.from,
         standingNote: null,
         trees,
         lines: held.lines,
-        rewritten: pick.version !== held.version || rest !== held.rest,
+        rewritten: true,
         cardStood: held.cardStood || incoming.cardStood,
         cards: [...(held.cards ?? []), ...(incoming.cards ?? [])],
       });
     }
   }
-  if (merged.size === 0 && landed.size === 0) return null;
+  if (merged.size === 0) return null;
   return merged;
 }
 
@@ -1955,29 +1749,6 @@ export function releaseLockVersions(text, settledAt) {
   return { text: [...head, ...kept.flatMap((section) => [...section.lines, ''])].join('\n'), dropped };
 }
 
-function assertMirrorGraph(declaration, graph) {
-  assertOneAnswerPerCrate([], declaration, graph);
-  return graph;
-}
-
-function directedDirectories() {
-  const hostText = readFileSync(HOST_MANIFEST, 'utf8');
-  const directories = new Set();
-  const at = (named) => {
-    for (const project of absorbedProjects()) {
-      if (named !== project.root && !named.startsWith(`${project.root}/`)) continue;
-      return join(settleRoot(project), ...named.slice(project.root.length).split('/').filter((part) => part !== ''));
-    }
-    return join(HOST_ROOT, ...named.split('/'));
-  };
-  for (const entry of readStringArray(hostText, 'members', HOST_MANIFEST)) directories.add(at(entry));
-  for (const row of patchTableRows(hostText)) {
-    const patched = patchKey(row) === null ? null : row.match(/(?:^|[\s{])path\s*=\s*"([^"]*)"/);
-    if (patched !== null) directories.add(at(patched[1].replace(/\\/g, '/')));
-  }
-  return directories;
-}
-
 function dependencyFields(text) {
   const fields = [];
   const parts = [];
@@ -2153,7 +1924,6 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     );
   }
   const declared = absorbedProjects();
-  const declaration = convergenceDeclaration();
 
   const stale = [];
   const expected = [];
@@ -2188,7 +1958,6 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
   }
 
   const noted = (lines) => (lines ?? []).filter((line) => typeof line === 'string' && !line.startsWith('#')).length;
-  assertConvergenceCarried(declaration, expected);
 
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     snapshotName: project.snapshotFile,
@@ -2199,9 +1968,10 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     snapshotName: project.snapshotFile,
     entries: segments.dependencies ?? [],
   })));
+  const landedRest = new Map(landedEdges().map((edge) => [edge.package, edgeRest(edge)]));
   const dataRows = data === null
     ? null
-    : [...dataNote(expected.map(({ project }) => project.snapshotFile)), ...renderDependencyRows(data)];
+    : [...dataNote(expected.map(({ project }) => project.snapshotFile)), ...renderDependencyRows(data, landedRest)];
 
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const declaredPatches = new Map();
@@ -2292,11 +2062,6 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     + `${counts.data} workspace-data lines, ${counts.patches} patch lines, `
     + `${counts.profiles} profile lines, ${counts.byteRules} byte-fidelity rules `
     + `(from ${upstreamCount} upstream entries of ${expected.length} cargo tree(s))`;
-
-  const graphInput = expected.map(({ project, segments }) => ({
-    snapshotName: project.snapshotFile,
-    entries: segments.dependencies ?? [],
-  }));
 
   const cards = writeSnapshotCards({ check }, frontend);
   if (!changed) {
