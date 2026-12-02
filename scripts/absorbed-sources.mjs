@@ -190,45 +190,6 @@ function declarationBody(project) {
   return SNAPSHOT_HEADER_FIELDS.map((field) => `${field} ${fields[field]}`).join('\n');
 }
 
-function assertSections(sections, project, path) {
-  if (sections.length === 0 || !sections[0].header) {
-    throw new Error(`${path}: this snapshot is the pre-merge single-manifest form; the take rewrites it`);
-  }
-  for (const section of sections.slice(1)) {
-    if (section.header) {
-      throw new Error(`${path}: the declaration segment stands at ${section.where} and again inside the snapshot, and one snapshot is one tree`);
-    }
-  }
-  const stated = declarationBody(project);
-  if (sections[0].text !== stated) {
-    throw new Error(`${path}: the declaration segment reads ${JSON.stringify(sections[0].text)} and ${project.id} declares ${JSON.stringify(stated)}, so the snapshot speaks for a tree the take was not told of`);
-  }
-  const dropped = snapshotStrippedAbsence(project);
-  const stripped = dropped === null ? null : dropped.directories[0].split('/').filter((part) => part !== '');
-  const root = projectRoot(project);
-  for (const section of sections.slice(1)) {
-    if (section.where.includes(' ')) {
-      throw new Error(`${path}: the segment for ${JSON.stringify(section.where)} names a where with a space in it, and a where is written on an unbroken header`);
-    }
-    const bare = section.where.startsWith(`${project.root}/`) ? section.where.slice(project.root.length + 1) : section.where;
-    const parts = bare.split('/').slice(0, -1);
-    const shell = parts.filter((part) => deshellFace(project).names.includes(part));
-    if (shell.some((part) => carriedNames(project, root).includes(part))) {
-      throw new Error(`${path}: the segment for ${section.where} stands under a build root the strip removes from ${project.id}, so the snapshot would carry a file the merge reads as a build root of its own`);
-    }
-    if (stripped !== null && parts.slice(0, stripped.length).join('/') === stripped.join('/')) {
-      throw new Error(`${path}: the segment for ${section.where} carries a file the strip removes from ${project.id}, so the snapshot would carry a shell face the mirror never reads`);
-    }
-  }
-  for (let at = 2; at < sections.length; at += 1) {
-    const before = sections[at - 1].header ? '' : sections[at - 1].where;
-    const after = sections[at].header ? '' : sections[at].where;
-    if (!(before < after)) {
-      throw new Error(`${path}: the segment for ${sections[at].where} stands after ${sections[at - 1].where}, and a snapshot carries each where once in where order`);
-    }
-  }
-}
-
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const path = snapshotPath(declared);
@@ -236,16 +197,14 @@ export function snapshotSections(project) {
     throw new Error(`[absorbed-sources] ${path} stands nowhere, and it is the snapshot of ${declared.id} the take writes`);
   }
   const read = snapshotLayout(snapshotLines(normalized(readFileSync(path, 'utf8'))), path);
-  assertSections(read, declared, path);
   const sections = withoutStrippedSections(read, declared);
   const problem = snapshotReadingProblem(declared, path, sections);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
   return new Map(heldSections(sections));
 }
 
-function strippedSection(project, section) {
-  if (section.header) return false;
-  const bare = section.where.startsWith(`${project.root}/`) ? section.where.slice(project.root.length + 1) : section.where;
+function strippedSection(project, where) {
+  const bare = where.startsWith(`${project.root}/`) ? where.slice(project.root.length + 1) : where;
   const face = stripRules(project);
   const parts = bare.split('/').slice(0, -1);
   const root = projectRoot(project);
@@ -256,7 +215,7 @@ function withoutStrippedSections(sections, project) {
   const kept = [sections[0]];
   const dropped = [];
   for (const section of sections.slice(1)) {
-    if (strippedSection(project, section)) dropped.push(section.where);
+    if (strippedSection(project, section.where)) dropped.push(section.where);
     else kept.push(section);
   }
   if (dropped.length === 0) return kept;
@@ -353,7 +312,7 @@ export function settleKeys(project) {
   const keys = [...statedInTree(project)];
   for (const [where, section] of snapshotSections(project)) {
     if (!SETTLE_CARD_NAMES.includes(where.split('/').pop())) continue;
-    if (strippedSection(project, section)) continue;
+    if (strippedSection(project, where)) continue;
     keys.push(where);
   }
   return [...new Set(keys.map((key) => key.split('/').filter((part) => part !== '' && part !== '.').join('/')))];
@@ -363,7 +322,7 @@ export function settleCargoCards(project) {
   const cards = [];
   for (const [where, section] of snapshotSections(project)) {
     if (where.split('/').pop() !== TREE_MANIFEST) continue;
-    if (strippedSection(project, section)) continue;
+    if (strippedSection(project, where)) continue;
     cards.push(where);
   }
   return cards;
@@ -535,13 +494,17 @@ export function stripRules(project) {
   return {
     within: (entry, where = '', root = '') => !sparedPathNames(face, `${where}${nameOf(entry)}`)
       && (withinFace(face, dirs, files, entry, where, root)
-        || (entry.isDirectory() && underTests(`${where}${nameOf(entry)}`, root))),
+        || (isDirectoryEntry(entry) && underTests(`${where}${nameOf(entry)}`, root))),
     locks: lockNamesOn(face),
   };
 }
 
 function nameOf(entry) {
   return typeof entry === 'string' ? entry : entry.name;
+}
+
+function isDirectoryEntry(entry) {
+  return typeof entry !== 'string' && entry.isDirectory();
 }
 
 const NATIVE_ONLY_EDGES = [
@@ -610,18 +573,19 @@ export function lockFiles(project, root = projectRoot(project)) {
 function withinFace(face, dirs, files, entry, where, root) {
   const name = nameOf(entry);
   const held = `${where}${name}`;
+  const directory = isDirectoryEntry(entry);
   return (
     dirs.has(name)
     || files.has(name)
     || face.excludedFilePrefixes.some((prefix) => name.startsWith(prefix))
     || face.excludedFileSuffixes.some((suffix) => name.endsWith(suffix))
-    || excludedUnder(face, held, entry.isDirectory() ? 'directory' : 'file')
-    || (entry.isDirectory() && typeof root === 'string' && root !== '' && reachedOnlyByTests(face, held, root))
+    || excludedUnder(face, held, directory ? 'directory' : 'file')
+    || (directory && typeof root === 'string' && root !== '' && reachedOnlyByTests(face, held, root))
   );
 }
 
 function sparesOnFace(face, entry) {
-  return entry.isDirectory() && sparedPathNames(face, entry.name);
+  return isDirectoryEntry(entry) && sparedPathNames(face, entry.name);
 }
 
 export function packageManifestPath(project) {

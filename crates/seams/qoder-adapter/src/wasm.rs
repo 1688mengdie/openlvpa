@@ -1,4 +1,4 @@
-﻿//! Embedded Qoder CN CLI authentication WASM runtime.
+//! Embedded Qoder CN CLI authentication WASM runtime.
 //!
 //! The official `@qodercn-ai/qoderclicn` bundle embeds `qoder_auth_wasm_bg.wasm`
 //! (CLI 1.1.57) as a base64 constant. The seam instantiates that module with a

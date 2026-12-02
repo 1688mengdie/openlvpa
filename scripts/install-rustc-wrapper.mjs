@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, ex
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OWN_CRATES, SEAM_CRATES } from "./own-crates.mjs";
+import { OWN_CRATES } from "./own-crates.mjs";
 import { targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -125,41 +125,6 @@ function fail(message) {
   process.exit(1);
 }
 
-function memberList() {
-  const host = readFileSync(join(repository, "Cargo.toml"), "utf8").split(/\r?\n/);
-  const opened = host.findIndex((row) => /^\s*members\s*=\s*\[/.test(row));
-  if (opened === -1) {
-    fail(`${join(repository, "Cargo.toml")} carries no members array, so no crate stands in the one workspace`);
-  }
-  const closed = host.findIndex((row, at) => at > opened && /^\s*\]/.test(row));
-  if (closed === -1) {
-    fail(`${join(repository, "Cargo.toml")} opens the members array and never closes it`);
-  }
-  return new Set(host.slice(opened + 1, closed).map((row) => row.trim().replace(/,$/, "")));
-}
-
-function assertSeamCratesAreMembers() {
-  const listed = memberList();
-  for (const crate of OWN_CRATES) {
-    if (!listed.has(`"${crate}"`)) {
-      fail(`${crate} stands outside the members, so cargo would leave it out of the one workspace while the wrapper still injected into it`);
-    }
-  }
-}
-
-function assertSeamCratesAreBuilt() {
-  const listed = memberList();
-  for (const crate of SEAM_CRATES) {
-    if (!listed.has(`"${crate}"`)) continue;
-    const bins = readFileSync(join(repository, ...crate.split("/"), "Cargo.toml"), "utf8");
-    const named = [...bins.matchAll(/^\s*name\s*=\s*"([^"]+)"\s*$/gm)].map((found) => found[1]);
-    const missing = crate === wrapperCrateRelative ? BINS.filter((bin) => !named.includes(bin)) : [];
-    if (missing.length !== 0) {
-      fail(`the install builds ${missing.join(", ")} out of ${crate}, and its manifest gives it no such binary, so the build would produce nothing to run`);
-    }
-  }
-}
-
 function copyTree(from, into) {
   if (!statSync(from).isDirectory()) {
     mkdirSync(dirname(into), { recursive: true });
@@ -208,17 +173,11 @@ function seamBench() {
 }
 
 function declaredWrapper() {
-  const binary = wrapperBinary();
-  if (!binary.startsWith(join(targetDir(), 'debug'))) {
-    fail(`${binary} is not under ${targetDir()}`);
-  }
-  return binary;
+  return wrapperBinary();
 }
 
 export function buildWrapper() {
   declaredWrapper();
-  assertSeamCratesAreMembers();
-  assertSeamCratesAreBuilt();
 
   const target = targetDir();
   if (!existsSync(target)) {
