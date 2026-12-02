@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -265,35 +265,33 @@ export function crateRootPath(project) {
   return join(root, ...at.directories[0].split('/').filter((part) => part !== ''));
 }
 
-/// The root a frontend is built at: the card this chain reads, the sources it copies and the page it builds
-/// stand at the tree's own root, beside the crate the shell was; a root the declaration names stands below it.
+/// The root a frontend is built at: the tree's own root, beside the crate the shell was, and a root the declaration names
+/// stands below that one.
 export function frontendRootPath(project, payload) {
   const root = mirrorRoot(project);
   return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
 }
 
 /// Where a frontend's sources stand: the one directory below the root it is built at that is named for them, since a
-/// tree keeps its frontend beside the crate the shell was and builds it from there. One name is not searched: the
-/// directory the shell's own sources stand in is a directory named src too, and it carries the crate the extension
-/// mechanism hands in rather than the frontend.
+/// tree keeps its frontend beside the crate the shell was and builds it from there. The shell's own sources are named src
+/// too and carry the crate rather than the frontend, so the walk holds at the directory the tree states for that crate.
 function frontendSourcePath(project, root) {
-  const shell = shellFace(project);
+  const crate = join(mirrorRoot(project), ...crateDirectoryPath(project).split('/').filter((part) => part !== ''));
   const found = [];
-  const within = (parts) => parts.length <= shell.length && parts.every((part, index) => part === shell[index]);
-  const walk = (dir, parts) => {
-    if (parts.length === 3) return;
+  const walk = (dir, depth) => {
+    if (depth === 3) return;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || INPUT_SKIP.has(entry.name)) continue;
-      const below = [...parts, entry.name];
-      if (within(below)) continue;
+      const below = join(dir, entry.name);
+      if (below === crate) continue;
       if (entry.name === 'src') {
-        found.push(join(dir, entry.name));
+        found.push(below);
         continue;
       }
-      walk(join(dir, entry.name), below);
+      walk(below, depth + 1);
     }
   };
-  walk(root, []);
+  walk(root, 0);
   if (found.length !== 1) {
     fail(
       `${root} carries ${found.length === 0 ? 'no' : `${found.length}`} directory named src below it, and a frontend is ` +
@@ -701,36 +699,27 @@ const FRONTEND_INPUTS = [
 
 const INPUT_SKIP = new Set(['node_modules', 'dist', 'build', 'target', '.turbo', 'coverage', '.git', '.vite']);
 
-function shellFace(project) {
-  const absence = strippedAbsence(project);
-  return absence === null ? null : absence.segment('');
-}
-
-function copyFrontendInputs(project, from, into, skipped, sources) {
-  const face = shellFace(project);
-  const shell = face === null ? [] : face.split('/').filter((part) => part !== '');
+function copyFrontendInputs(from, into, skipped, sources) {
   const at = (base, name) => join(base, ...name.split('/'));
   for (const name of FRONTEND_INPUTS) {
     const source = name === 'src' ? sources : at(from, name);
     if (!existsSync(source)) continue;
     const target = name === 'src' ? join(into, 'src') : at(into, name);
     if (statSync(source).isDirectory()) {
-      const walk = (held, to, parts) => {
+      const walk = (held, to) => {
         mkdirSync(to, { recursive: true });
         for (const entry of readdirSync(held).sort()) {
           if (INPUT_SKIP.has(entry) || (skipped !== null && skipped.includes(entry))) continue;
-          const below = [...parts, entry];
-          if (below.length <= shell.length && below.every((part, index) => part === shell[index])) continue;
           const full = join(held, entry);
           const next = join(to, entry);
           if (statSync(full).isDirectory()) {
-            walk(full, next, below);
+            walk(full, next);
             continue;
           }
           writeFileSync(next, readFileSync(full));
         }
       };
-      walk(source, target, name.split('/'));
+      walk(source, target);
       continue;
     }
     mkdirSync(join(target, '..'), { recursive: true });
@@ -804,7 +793,7 @@ export function buildFrontend(project, payload) {
   const builtFrom = sourceKey();
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
-  copyFrontendInputs(project, root, workspace, buildConfigFiles(project), sources);
+  copyFrontendInputs(root, workspace, buildConfigFiles(project), sources);
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
   pnpmIn(workspace, ['install', '--lockfile-dir', REPO_ROOT, ...RESOLUTION], `${project.id}'s install`);
   pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);

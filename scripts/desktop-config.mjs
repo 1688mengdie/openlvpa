@@ -275,6 +275,8 @@ function setByPath(config, path, value) {
 
 const BENCH_ARTIFACTS = ['node_modules', '.git'];
 
+const SHELL_BUILD_SCRIPT = 'build:desktop';
+
 function copyTree(from, into, skip = BENCH_ARTIFACTS, held = new Set()) {
   if (!existsSync(from)) return;
   mkdirSync(into, { recursive: true });
@@ -660,7 +662,6 @@ export function shellConfig() {
     mainBinaryName: shellCrate(),
     build: {
       beforeDevCommand: `pnpm --dir ${landedBench(bench)} run dev`,
-      beforeBuildCommand: `pnpm --dir ${landedBench(bench)} run build:desktop`,
       frontendDist: place(written),
     },
     bundle: {
@@ -685,6 +686,22 @@ export function carryDist(written) {
   cpSync(from, written, { recursive: true, verbatimSymlinks: true });
   writeFileSync(join(written, DIST_MARKER), `${JSON.stringify({ source: from.split('\\').join('/') }, null, 2)}\n`);
   return written;
+}
+
+/// The one command that builds the frontend the card states: the bench the shell face names, run by the script its card
+/// declares. Tauri starts no command of its own, so the chain that answers for this dist is the only place it is built.
+export function shellBuildCommand() {
+  const { bench } = webUiBench();
+  const at = landedBench(bench);
+  const card = JSON.parse(readFileSync(join(bench, TREE_PACKAGE_MANIFEST), 'utf8'));
+  const stated = card.scripts?.[SHELL_BUILD_SCRIPT];
+  if (typeof stated !== 'string' || stated === '') {
+    throw new Error(
+      `[desktop-config] ${join(bench, TREE_PACKAGE_MANIFEST)} declares no \`${SHELL_BUILD_SCRIPT}\` script, so the frontend the ` +
+        'card states is built by no command this chain can name',
+    );
+  }
+  return `pnpm --dir ${at} run ${SHELL_BUILD_SCRIPT}`;
 }
 
 function landedBench(bench) {

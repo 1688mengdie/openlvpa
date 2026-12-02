@@ -65,6 +65,9 @@ function snapshotManifests(project) {
   return byName;
 }
 
+/// The root a MiniApp payload is landed from: the tree's own root, which is where the card, the sources and the page of
+/// that frontend stand. The absorbed-tree declaration names the frontend root as the tree root in the same reading, so
+/// that reading answers here rather than a second copy of it.
 function miniappRoot() {
   const payload = payloadDeclaration();
   const landing = resolveLanding(payload);
@@ -94,6 +97,7 @@ function miniappRoot() {
   }
   return mirrorMember(project, root);
 }
+
 function relativeToRepo(path) {
   const cut = path.slice(REPO_ROOT.length + 1).split('\\').join('/');
   return cut === '' ? '.' : cut;

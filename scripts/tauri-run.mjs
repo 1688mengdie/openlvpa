@@ -49,17 +49,6 @@ export function firstCompilerError(lines) {
   return lines.some((line) => /^error(\[E\d+\])?:/.test(line.trim())) ? lines.join('\n').trim() : null;
 }
 
-export function probeCompiler(packageName, carrier, { cwd = REPO_ROOT } = {}) {
-  const result = spawnSync('cargo', ['build', '-p', packageName, ...carrier], {
-    cwd,
-    encoding: 'utf8',
-    env: tauriEnvironment(),
-    maxBuffer: 1 << 26,
-  });
-  const lines = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.split(/\r?\n/);
-  return firstCompilerError(lines);
-}
-
 export function removeRootConfig() {
   rmSync(APP_ROOT, { recursive: true, force: true });
 }
@@ -75,9 +64,9 @@ export function runTauri(command, configPath, carrier) {
   const collected = [];
   const child = spawn(tauriCli(), tauriArgv(command, configPath, carrier), {
     cwd: appRoot(),
+    env: shellEnvironment(configPath),
     stdio: ['inherit', 'pipe', 'pipe'],
     shell: /\.(cmd|bat)$/i.test(tauriCli()),
-    env: shellEnvironment(configPath),
   });
   const keep = (chunk) => {
     const text = chunk.toString('utf8');
@@ -107,12 +96,12 @@ export function runTauri(command, configPath, carrier) {
 
 export function runTauriToExit(command, configPath, carrier) {
   const { child, collected } = runTauri(command, configPath, carrier);
-  return new Promise((resolve) => {
+  return new Promise((settled) => {
     let done = false;
     const finish = (code) => {
       if (done) return;
       done = true;
-      resolve({ code: code ?? 0, error: firstCompilerError(collected), log: collected.join('\n') });
+      settled({ code: code ?? 0, error: firstCompilerError(collected), log: collected.join('\n') });
     };
     child.on('exit', finish);
     child.on('error', (caught) => {

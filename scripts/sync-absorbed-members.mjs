@@ -17,6 +17,8 @@ import {
   crateDirectoryPath,
   frontendRoots,
   mechanism,
+  memberCard,
+  memberEntry,
   mirrorMember,
   packageDirectory,
   settleKeys,
@@ -541,35 +543,27 @@ function isFilePath(line) {
   return /(^|[\s{,])(path|members|exclude|default-members)\s*=/.test(line);
 }
 
-/// The one member the mirror carries for a single-crate tree: the directory the card that reaches the crate stands
-/// in, so the member the host lists is the layer its own card is read at, and that is the layer the crate stands on.
+/// The one member the mirror carries for a single-crate tree: the declaration this repository makes of that tree names
+/// the card, so the member, the card the member is read against and the crate the card names all stand on it.
 function crateBase(project) {
-  return [project.root, crateDirectoryPath(project)].filter((segment) => segment !== '' && segment !== '.').join('/');
+  return memberEntry(project);
 }
 
 function crateMemberEntry(project) {
-  return crateBase(project);
+  return crateDirectoryPath(project);
 }
 
+/// Whether the member the mirror carries for a single-crate tree states a crate target that reads the frontend its shell
+/// was built from: one entry would then stand as the crate as well as the shell, and that tree is the shell the deshell
+/// step takes off.
 function entryReachesShell(project) {
   const fronts = frontendRoots(project).map((root) => (root === '.' ? project.root : `${project.root}/${root}`));
-  for (const entry of [...crateTargets(project), ...crateWithheldTargets(project)]) {
+  for (const entry of statedTargets(project, snapshotMemberText(project))) {
     for (const front of fronts) {
       if (entry === front || entry.startsWith(`${front}/`)) return true;
     }
   }
   return false;
-}
-
-function crateTargets(project) {
-  return statedTargets(project, snapshotMemberText(project));
-}
-
-function crateWithheldTargets(project) {
-  const card = project.sync?.crateCard;
-  if (card === undefined) return [];
-  const real = snapshotSections(project).get(card);
-  return real === undefined ? [] : statedTargets(project, real.text);
 }
 
 function statedTargets(project, cardText) {
@@ -1546,15 +1540,14 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   }
 
   assertMechanismPairing(project);
-  const crateDirectory = crateDirectoryPath(project);
+  const memberDirectory = crateMemberEntry(project);
   const crateCardText = snapshotMemberText(project);
-  const crateRoot = crateBase(project);
   const crateRole = 'This entry is the backend crate the extension mechanism hands in, never the shell the deshell step takes off: ';
   const crateName = project.sync?.backendPackage;
   if (crateName === undefined) {
     throw new Error(
-      `[sync-absorbed-members] ${project.id} names no \`sync.backendPackage\`, so the one member the mirror carries for it ` +
-        `stands at ${JSON.stringify(crateRoot)}, and that path is this step's own reading rather than anything the tree states. ` +
+      `[sync-absorbed-members] ${project.id} names no \`sync.backendPackage\`, so the member the mirror carries for it stands at ` +
+        `${JSON.stringify(memberDirectory)} and answers to no name the tree states. ` +
         crateRole +
         'a member the mirror cannot name is the shell as readily as it is the crate',
     );
@@ -1562,7 +1555,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   if (entryReachesShell(project)) {
     throw new Error(
       `[sync-absorbed-members] the crate ${project.id} declares \`sync.backendPackage\` as ${JSON.stringify(crateName)} stands at ` +
-        `${JSON.stringify(crateDirectory)}, and one of its own crate targets reads the frontend the host chain starts that tree ` +
+        `${JSON.stringify(memberDirectory)}, and one of its own crate targets reads the frontend the host chain starts that tree ` +
         `from at ${JSON.stringify(project.root)}, so the member the mirror carries would carry the tree's shell as well. ` +
         crateRole +
         'that tree is the shell the deshell step takes off, and its frontend enters by the MiniApp landing',
@@ -1571,13 +1564,13 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   if (nameOf(crateCardText) !== crateName) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} declares \`sync.backendPackage\` as ${JSON.stringify(crateName)}, and the card ` +
-        `this step reads it from is the one at ${JSON.stringify(crateMemberEntry(project))}, which names itself ` +
+        `this step reads it from is ${JSON.stringify(memberCard(project))}, which names itself ` +
         `${JSON.stringify(nameOf(crateCardText))}: the member the mirror carries is not the crate the extension mechanism hands in`,
     );
   }
   const note = generatedNote(snapshotName);
   return {
-    members: [...note, `"${mirrorMember(project, crateMemberEntry(project).slice(project.root.length + 1))}",`],
+    members: [...note, `"${mirrorMember(project, memberDirectory)}",`],
     excludes: [...note],
     data: null,
     dependencies: depended,

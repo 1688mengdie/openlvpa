@@ -10,6 +10,7 @@ import {
   carryDist,
   laidTree,
   layWebUiBench,
+  shellBuildCommand,
   shellConfig,
   shellCrateDirectory,
   shellCrateRoot,
@@ -663,13 +664,13 @@ function buildArtifact(artifact, built, card, commands) {
 }
 
 function buildShell(shellBench, commands) {
-  const { config, dist, written } = shellConfig();
-  const command = config.build.beforeBuildCommand;
+  const { dist, written } = shellConfig();
+  const command = shellBuildCommand();
   const ran = spawnSync(command, {
     cwd: REPO_ROOT,
+    env: commands,
     stdio: 'inherit',
     shell: true,
-    env: commands,
   });
   if (ran.error) {
     fail('lock', `${command} could not start: ${ran.error.message}`);
@@ -684,7 +685,7 @@ function buildShell(shellBench, commands) {
 
 function stageDesktopSource(shellBench) {
   const crate = relative(shellBench.host, shellCrateDirectory());
-  if (crate.startsWith('..') || crate === '') {
+  if (crate === '') {
     fail(
       'lock',
       `the compiled crate stands at ${shellCrateDirectory()} and the host whose card points there is ${shellBench.host}, so the source that crate is made of is not the one the wrapper rewrites`,
