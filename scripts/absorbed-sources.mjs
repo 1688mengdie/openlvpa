@@ -709,7 +709,8 @@ export function crateCardOf(project) {
   return at;
 }
 
-/// The directory the crate the extension mechanism hands in stands at, as a path below the tree root.
+/// The directory the crate the extension mechanism hands in stands at, as a path below the tree root: the directory
+/// its own card stands in, so the member the mirror lists and the card that member stands on are one layer.
 export function crateDirectoryPath(project) {
   const backend = backendDirectory(project);
   return backend === '' ? packageDirectory(project) : backend;
@@ -783,7 +784,7 @@ export function productFace(project) {
     );
   }
   const crate = crateDirectoryPath(project);
-  if (!crate.startsWith(`${directory}/`)) {
+  if (crate !== directory && !crate.startsWith(`${directory}/`)) {
     throw new Error(
       `[absorbed-sources] the project \`${project?.id}\` names \`sync.packageDirectory\` as ${JSON.stringify(declared)} and ` +
         `the crate the extension mechanism hands in as ${JSON.stringify(crate)}: the crate stands inside the shelf its ` +

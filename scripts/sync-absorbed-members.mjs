@@ -19,7 +19,6 @@ import {
   mechanism,
   mirrorMember,
   packageDirectory,
-  productFace,
   settleKeys,
   settleRoot,
   snapshotMemberText,
@@ -542,12 +541,14 @@ function isFilePath(line) {
   return /(^|[\s{,])(path|members|exclude|default-members)\s*=/.test(line);
 }
 
+/// The one member the mirror carries for a single-crate tree: the directory the card that reaches the crate stands
+/// in, so the member the host lists is the layer its own card is read at, and that is the layer the crate stands on.
 function crateBase(project) {
-  return [project.root, crateDirectoryPath(project)].filter((segment) => segment !== '').join('/');
+  return [project.root, crateDirectoryPath(project)].filter((segment) => segment !== '' && segment !== '.').join('/');
 }
 
 function crateMemberEntry(project) {
-  return [crateBase(project), ...crateCardOf(project).split('/')].join('/');
+  return crateBase(project);
 }
 
 function entryReachesShell(project) {
@@ -1546,20 +1547,10 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
 
   assertMechanismPairing(project);
   const crateDirectory = crateDirectoryPath(project);
-  const withheld = project.sync?.crateCard;
-  const crateCardText = withheld === undefined
-    ? memberText
-    : snapshotSections(project).get(withheld)?.text;
-  if (crateCardText === undefined) {
-    throw new Error(
-      `[sync-absorbed-members] ${project.id} names \`sync.crateCard\` as ${JSON.stringify(withheld)}, and the snapshot states ` +
-        `no segment for it: the member the mirror carries is read off that card`,
-    );
-  }
+  const crateCardText = snapshotMemberText(project);
   const crateRoot = crateBase(project);
   const crateRole = 'This entry is the backend crate the extension mechanism hands in, never the shell the deshell step takes off: ';
   const crateName = project.sync?.backendPackage;
-  const stripped = productFace(project).kind === 'none' ? null : project.sync?.crateCard;
   if (crateName === undefined) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} names no \`sync.backendPackage\`, so the one member the mirror carries for it ` +
@@ -1568,7 +1559,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
         'a member the mirror cannot name is the shell as readily as it is the crate',
     );
   }
-  if (stripped === null && entryReachesShell(project)) {
+  if (entryReachesShell(project)) {
     throw new Error(
       `[sync-absorbed-members] the crate ${project.id} declares \`sync.backendPackage\` as ${JSON.stringify(crateName)} stands at ` +
         `${JSON.stringify(crateDirectory)}, and one of its own crate targets reads the frontend the host chain starts that tree ` +
@@ -1577,20 +1568,11 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
         'that tree is the shell the deshell step takes off, and its frontend enters by the MiniApp landing',
     );
   }
-  if (stripped !== null && entryReachesShell(project)) {
-    throw new Error(
-      `[sync-absorbed-members] ${project.id} names \`sync.strippedPackageDirectory\`, so the shell is not in the tree this step ` +
-        `reads, and the crate card at ${JSON.stringify(stripped)} still reaches the frontend at ` +
-        `${JSON.stringify(project.root)}. ` +
-        crateRole +
-        'a card that reads the frontend once the shell has left is a card the deshell face does not cover',
-    );
-  }
   if (nameOf(crateCardText) !== crateName) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} declares \`sync.backendPackage\` as ${JSON.stringify(crateName)}, and the card ` +
-        `this step reads it from is the one at ${JSON.stringify(withheld)}, which names itself ${JSON.stringify(nameOf(crateCardText))}: ` +
-        'the member the mirror carries is not the crate the extension mechanism hands in',
+        `this step reads it from is the one at ${JSON.stringify(crateMemberEntry(project))}, which names itself ` +
+        `${JSON.stringify(nameOf(crateCardText))}: the member the mirror carries is not the crate the extension mechanism hands in`,
     );
   }
   const note = generatedNote(snapshotName);

@@ -272,22 +272,28 @@ export function frontendRootPath(project, payload) {
   return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
 }
 
-/// Where a frontend's sources stand below the root it is built at: the one directory below it that is named for
-/// them, since a tree keeps its frontend beside the crate the shell was and builds it from there.
-function frontendSourcePath(root) {
+/// Where a frontend's sources stand: the one directory below the root it is built at that is named for them, since a
+/// tree keeps its frontend beside the crate the shell was and builds it from there. One name is not searched: the
+/// directory the shell's own sources stand in is a directory named src too, and it carries the crate the extension
+/// mechanism hands in rather than the frontend.
+function frontendSourcePath(project, root) {
+  const shell = shellFace(project);
   const found = [];
-  const walk = (dir, depth) => {
-    if (depth === 0) return;
+  const within = (parts) => parts.length <= shell.length && parts.every((part, index) => part === shell[index]);
+  const walk = (dir, parts) => {
+    if (parts.length === 3) return;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || INPUT_SKIP.has(entry.name)) continue;
+      const below = [...parts, entry.name];
+      if (within(below)) continue;
       if (entry.name === 'src') {
         found.push(join(dir, entry.name));
         continue;
       }
-      walk(join(dir, entry.name), depth - 1);
+      walk(join(dir, entry.name), below);
     }
   };
-  walk(root, 3);
+  walk(root, []);
   if (found.length !== 1) {
     fail(
       `${root} carries ${found.length === 0 ? 'no' : `${found.length}`} directory named src below it, and a frontend is ` +
@@ -299,13 +305,13 @@ function frontendSourcePath(root) {
 
 /// The directory a frontend's own page stands in: the root it is built at when that root holds its sources, and the
 /// directory it keeps them in when it does not.
-function frontendSourcesPath(root) {
-  return existsSync(join(root, 'src')) ? root : join(frontendSourcePath(root), '..');
+function frontendSourcesPath(project, root) {
+  return existsSync(join(root, 'src')) ? root : join(frontendSourcePath(project, root), '..');
 }
 
 export function landingFacts(payload, project) {
   const root = frontendRootPath(project, payload);
-  const sources = frontendSourcesPath(root);
+  const sources = frontendSourcesPath(project, root);
   const files = {};
   for (const name of ['index.html', 'openscript-runner.html']) {
     const at = join(sources, name);
@@ -697,16 +703,14 @@ const INPUT_SKIP = new Set(['node_modules', 'dist', 'build', 'target', '.turbo',
 
 function shellFace(project) {
   const absence = strippedAbsence(project);
-  return absence === null ? null : absence.directories[0];
+  return absence === null ? null : absence.segment('');
 }
 
 function copyFrontendInputs(project, from, into, skipped, sources) {
   const face = shellFace(project);
   const shell = face === null ? [] : face.split('/').filter((part) => part !== '');
-  const within = (parts) => parts.length <= shell.length && parts.every((part, index) => part === shell[index]);
   const at = (base, name) => join(base, ...name.split('/'));
   for (const name of FRONTEND_INPUTS) {
-    if (within(name.split('/'))) continue;
     const source = name === 'src' ? sources : at(from, name);
     if (!existsSync(source)) continue;
     const target = name === 'src' ? join(into, 'src') : at(into, name);
@@ -716,7 +720,7 @@ function copyFrontendInputs(project, from, into, skipped, sources) {
         for (const entry of readdirSync(held).sort()) {
           if (INPUT_SKIP.has(entry) || (skipped !== null && skipped.includes(entry))) continue;
           const below = [...parts, entry];
-          if (within(below)) continue;
+          if (below.length <= shell.length && below.every((part, index) => part === shell[index])) continue;
           const full = join(held, entry);
           const next = join(to, entry);
           if (statSync(full).isDirectory()) {
@@ -760,7 +764,7 @@ export function buildFrontend(project, payload) {
   if (missing.length !== 0) {
     fail(`${project.id}: ${kept} states no \`${missing.join('` and `')}\`, and the frontend is resolved by the edges that card states`);
   }
-  const sources = frontendSourcePath(root);
+  const sources = frontendSourcePath(project, root);
   if (!existsSync(join(sources, 'main.ts')) && !existsSync(join(sources, 'main.tsx'))) {
     fail(`${project.id}: ${sources} carries no entry module, so the frontend this chain builds has none to run`);
   }
@@ -900,7 +904,7 @@ export function landBundle(payload, project, target, built) {
   withdrawLanding(target);
   mkdirSync(join(target, 'source'), { recursive: true });
 
-  const page = frontendSourcesPath(frontendRootPath(project, payload));
+  const page = frontendSourcesPath(project, frontendRootPath(project, payload));
   const frontend = selfContainedFrontend(built, SOURCE_INDEX, selfContainedModuleBody(built, page));
   const bundle = join(target, 'source');
   writeFileSync(join(bundle, SOURCE_INDEX), frontend.page);

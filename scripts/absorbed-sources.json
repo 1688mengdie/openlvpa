@@ -56,9 +56,9 @@
         "mechanism": "single-crate",
         "packageDirectory": "src-tauri",
         "strippedPackageDirectory": "src-tauri",
-        "backendDirectory": "src-tauri/src",
+        "backendDirectory": "src-tauri",
         "backendPackage": "openalgo-desktop",
-        "crateCard": "../../Cargo.toml",
+        "crateCard": "Cargo.toml",
         "packageManifest": "openalgo-desktop/package.json",
         "gitEdges": {
           "oa_core": {
