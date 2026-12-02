@@ -8,9 +8,9 @@ const PAGE: &str = "    let url = main_window_url(&ctx, server.is_some());\n    
 
 const IN_THE_SHELL: &str = "    open_main_window(app, &ctx)?;";
 
-const OWN_RUN: &str = "    app.run(on_run_event);";
+const OWN_RUN: &str = "app.run(on_run_event);";
 
-const SHELL_RUN: &str = "    drop(app);";
+const SHELL_RUN: &str = "drop(app);";
 
 pub static SEAM_DEPENDENCIES: &[SeamDependency] = &[SeamDependency {
     name: "lvpa-openalgo-backend",

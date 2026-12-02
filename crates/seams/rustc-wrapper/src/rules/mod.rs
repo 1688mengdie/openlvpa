@@ -8,7 +8,6 @@ pub mod composition;
 pub mod completion;
 pub mod landing;
 pub mod rename;
-pub mod carry;
 
 pub mod computer_use;
 pub mod desktop;
@@ -315,7 +314,6 @@ pub enum Locate {
     Completion(completion::Completion),
     Rename(rename::Rename),
     Surround(rename::Surround),
-    Passage(carry::Passage),
 }
 
 impl Locate {
@@ -325,7 +323,6 @@ impl Locate {
             Locate::Completion(completion) => completion.exports,
             Locate::Rename(rename) => rename.from,
             Locate::Surround(surround) => surround.from,
-            Locate::Passage(passage) => passage.from,
         }
     }
 }
@@ -782,7 +779,6 @@ fn rule_unit(rule: &Rule) -> RuleUnit {
         Locate::Completion(completion) => completion.unit(),
         Locate::Rename(rename) => rename.unit(),
         Locate::Surround(surround) => surround.unit(),
-        Locate::Passage(passage) => passage.unit(),
     }
 }
 
