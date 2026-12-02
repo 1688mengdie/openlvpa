@@ -123,11 +123,6 @@ function mirrorTrees(projects) {
     const to = mirrorRoot(project);
     rmSync(to, { recursive: true, force: true });
     mkdirSync(dirname(to), { recursive: true });
-    if (!existsSync(from)) {
-      console.log(`[sync-upstream] ${project.id}: ${from} stands nowhere, and the mirror is laid off the settle face alone`);
-      settleFace(project);
-      continue;
-    }
     copyTree(from, to);
     for (const where of settleEntries(project, from)) {
       if (builds.has(where)) continue;
@@ -137,13 +132,6 @@ function mirrorTrees(projects) {
     mirrorPathCards(project, to);
     console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
   }
-}
-
-function settleFace(project) {
-  const to = mirrorRoot(project);
-  copyTree(settleRoot(project), to);
-  mirrorPathCards(project, to);
-  console.log(`[sync-upstream] ${project.id}: ${settleRoot(project)} stands laid at ${to}`);
 }
 
 function mirrorPathCards(project, to) {
