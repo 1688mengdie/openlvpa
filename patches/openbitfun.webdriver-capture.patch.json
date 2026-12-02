@@ -1,11 +1,4 @@
 {
   "landed": "member:openbitfun/src/crates/adapters/webdriver",
-  "file": "obf/src/crates/adapters/webdriver/src/platform/capture.rs",
-  "replacements": [
-    {
-      "carry": "capture_prints_the_rate_through_the_win_rt_bool",
-      "find": "windows_core::BOOL(self.rate > 0.0)",
-      "replace": "windows::core::BOOL::from(self.rate > 0.0)"
-    }
-  ]
+  "file": "obf/src/crates/adapters/webdriver/src/platform/capture.rs"
 }
