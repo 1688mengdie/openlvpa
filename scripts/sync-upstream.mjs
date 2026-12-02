@@ -729,26 +729,31 @@ function compareWithNotice(projects) {
 function absorb(projects) {
   compareWithNotice(projects);
   for (const project of projects) layTaken(project);
+  for (const project of projects) writeTree(project);
+}
+
+function merge(projects) {
+  landAbsorbedMembers(projects);
+  return { merged: true };
 }
 
 function mirror(projects) {
-  for (const project of projects) writeTree(project);
   mirrorTrees(projects, projectRoot);
-  landAbsorbedMembers(projects);
   mergeSettledLocks(projects);
 }
 
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
   ['settle', (projects) => settle(projects)],
+  ['merge', (projects) => merge(projects)],
   ['strip', (projects) => strip(projects)],
-  ['mirror', (projects) => mirror(projects)],
   ['absorb', (projects) => absorb(projects)],
+  ['mirror', (projects) => mirror(projects)],
   ['deshell', (projects) => deshell(projects)],
   ['patches', (projects) => patches(projects)],
 ]);
 
-const ORDER = ['take', 'settle', 'strip', 'mirror', 'absorb', 'deshell', 'patches'];
+const ORDER = ['take', 'settle', 'merge', 'strip', 'absorb', 'mirror', 'deshell', 'patches'];
 
 function runSteps(names) {
   const projects = absorbedProjects();
