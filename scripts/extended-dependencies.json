@@ -1,49 +1,52 @@
 {
-  "relay-service": [
-    {
-      "crate": "openbitfun-relay-service",
-      "package": "libsqlite3-sys",
-      "features": [
-        "unlock_notify"
-      ],
-      "scope": "dependencies.libsqlite3-sys"
-    },
-    {
-      "crate": "openbitfun-relay-service",
-      "package": "sqlx",
-      "features": [
-        "macros"
-      ],
-      "scope": "dependencies.sqlx"
-    },
-    {
-      "crate": "openbitfun-relay-service",
-      "package": "rusqlite",
-      "features": [
-        "hooks",
-        "limits"
-      ],
-      "scope": "dependencies.rusqlite"
-    }
-  ],
-  "socketioxide-everywhere": [
-    {
-      "crate": "openalgo-desktop",
-      "package": "socketioxide",
-      "features": [
-        "state"
-      ],
-      "scope": "dependencies.socketioxide"
-    }
-  ],
-  "miniapp-market-service": [
-    {
-      "crate": "openbitfun-miniapp-market-service",
-      "package": "sqlx",
-      "features": [
-        "macros"
-      ],
-      "scope": "dependencies.sqlx"
-    }
-  ]
+  "series": {},
+  "features": {
+    "relay-service": [
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "libsqlite3-sys",
+        "features": [
+          "unlock_notify"
+        ],
+        "scope": "dependencies.libsqlite3-sys"
+      },
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "sqlx",
+        "features": [
+          "macros"
+        ],
+        "scope": "dependencies.sqlx"
+      },
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "rusqlite",
+        "features": [
+          "hooks",
+          "limits"
+        ],
+        "scope": "dependencies.rusqlite"
+      }
+    ],
+    "socketioxide-everywhere": [
+      {
+        "crate": "openalgo-desktop",
+        "package": "socketioxide",
+        "features": [
+          "state"
+        ],
+        "scope": "dependencies.socketioxide"
+      }
+    ],
+    "miniapp-market-service": [
+      {
+        "crate": "openbitfun-miniapp-market-service",
+        "package": "sqlx",
+        "features": [
+          "macros"
+        ],
+        "scope": "dependencies.sqlx"
+      }
+    ]
+  }
 }

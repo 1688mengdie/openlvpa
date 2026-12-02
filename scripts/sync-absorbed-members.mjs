@@ -913,9 +913,7 @@ function directDependencyEntries() {
         if (/^\{[^}]*\bworkspace\s*=\s*true/.test(raw)) continue;
         if (/\boptional\s*=\s*true/.test(raw)) continue;
         const declared = dependencyValue({ value: raw });
-        const gitLandedHere = /\bgit\s*=/.test(declared.rest);
-        const landed = gitLandedHere ? landedGitEntry(key, declared, gitLanded.get(key), snapshotName) : declared;
-        if (landed.version === null) continue;
+        const landed = /\bgit\s*=/.test(declared.rest) ? landedGitEntry(key, declared, gitLanded.get(key), snapshotName) : declared;        if (landed.version === null) continue;
         if (standing === EXCLUDED && landedSeries(key) === null) continue;
         entries.push({
           key,
@@ -1091,35 +1089,75 @@ function caretAllowsLow(range, other) {
   return range.patch <= other.patch;
 }
 
-function landedSeries(key) {
-  if (!existsSync(LANDED_EDGES)) return null;
+const LANDED_FACES = ['series', 'features'];
+
+function landedTable() {
+  if (!existsSync(LANDED_EDGES)) return {};
   const table = JSON.parse(readFileSync(LANDED_EDGES, 'utf8'));
-  for (const [at, edges] of Object.entries(table)) {
-    if (at.startsWith('_')) continue;
-    for (const edge of edges) {
-      if (edge.package !== key) continue;
-      if (typeof edge.version === 'string') return edge.version;
+  for (const name of Object.keys(table)) {
+    if (name.startsWith('_')) continue;
+    if (!LANDED_FACES.includes(name)) {
+      throw new Error(
+        `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${name}\`, and that table settles crates on ` +
+          `\`${LANDED_FACES.join('` and `')}\` alone: \`series\` states the one series the mirror resolves and \`features\` the ` +
+          'features the mirror adds to the series its cards state',
+      );
     }
   }
-  return null;
+  return table;
+}
+
+function landedFace(name) {
+  const face = landedTable()[name];
+  if (face === undefined) return new Map();
+  if (face === null || typeof face !== 'object' || Array.isArray(face)) {
+    throw new Error(
+      `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${name}\` as ${JSON.stringify(face)}, and the ` +
+        `${name} face of that table is an object keyed by the group each row settles`,
+    );
+  }
+  const held = new Map();
+  for (const [at, rows] of Object.entries(face)) {
+    if (at.startsWith('_')) continue;
+    if (!Array.isArray(rows)) {
+      throw new Error(
+        `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${name}.${at}\` as ${JSON.stringify(rows)}, and ` +
+          'a group of that table is a list of the rows it settles',
+      );
+    }
+    for (const row of rows) {
+      if (typeof row?.package !== 'string') {
+        throw new Error(
+          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries a row of \`${name}.${at}\` naming no package, ` +
+            'and every row of that table settles one',
+        );
+      }
+      if (held.has(row.package)) {
+        throw new Error(
+          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${row.package}\` twice on the \`${name}\` face ` +
+            `(\`${held.get(row.package).at}\` and \`${at}\`), and one crate states one row there`,
+        );
+      }
+      held.set(row.package, { ...row, at });
+    }
+  }
+  return held;
+}
+
+function landedSeries(key) {
+  const held = landedFace('series').get(key);
+  if (held === undefined) return null;
+  if (typeof held.version !== 'string') {
+    throw new Error(
+      `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`series.${held.at}\` for \`${key}\` stating ` +
+        `version = ${JSON.stringify(held.version)}, and a series row states the one series the mirror resolves`,
+    );
+  }
+  return held.version;
 }
 
 function landedEdges() {
-  if (!existsSync(LANDED_EDGES)) return [];
-  const table = JSON.parse(readFileSync(LANDED_EDGES, 'utf8'));
-  const edges = [];
-  for (const [at, rows] of Object.entries(table)) {
-    if (at.startsWith('_')) continue;
-    for (const row of rows) {
-      if (typeof row?.package !== 'string') continue;
-      edges.push(row);
-    }
-  }
-  return edges;
-}
-
-function landedEdge(packageName) {
-  return landedEdges().find((edge) => edge.package === packageName) ?? null;
+  return [...landedFace('features').values()];
 }
 
 function edgeRest(edge) {
@@ -1215,14 +1253,6 @@ function buildDependencyLines(collected) {
       };
       if (entry.origin === 'card') {
         const series = landedSeries(entry.key);
-        if (entry.standing === UNLISTED && series === null && landedEdge(entry.key) !== null) {
-          throw new Error(
-            `[sync-absorbed-members] ${entry.standingNote} stands on the card of a crate the tree's own \`[workspace]\` lists ` +
-              `under neither \`members\` nor \`exclude\`, and ${LANDED_EDGES.split(/[\\/]/).pop()} names no series for ` +
-              `\`${entry.key}\` where the card names one: the crate stands on the one table's list, so the series that ` +
-              'card resolves is one the one table lands and no reading of the tree answers it',
-          );
-        }
         if (series === null) {
           console.log(
             `[sync-absorbed-members] ${entry.standingNote} stands on its own member card and the mirror writes no shared entry for it: ` +
@@ -1300,6 +1330,15 @@ function buildDependencyLines(collected) {
     }
   }
   if (merged.size === 0) return null;
+  for (const key of merged.keys()) {
+    if (!landedSeries(key) !== !yielded.has(key)) {
+      throw new Error(
+        `[sync-absorbed-members] the host \`[workspace.dependencies]\` carries \`${key}\` and ` +
+          `${LANDED_EDGES.split(/[\\/]/).pop()} settles it on neither face it carries: a row of that table stands on \`series\` ` +
+          'alone or on `features` alone, and one row of both faces is two rows of one crate',
+      );
+    }
+  }
   return merged;
 }
 
@@ -1527,22 +1566,21 @@ function landedEdgeLine(line, pinned) {
   const packageName = named === undefined
     ? key
     : (named[1].match(/^"([^"]*)"$/)?.[1] ?? null);
-  const landed = packageName === null ? null : landedEdge(packageName);
-  if (landed === null) {
-    if (pinned !== true) return null;
-    const own = fields.find(([field]) => field === 'version');
-    return own === undefined ? null : `${indent}${key}${assign}{ ${[['version', own[1]], ...fields.filter(([field]) => field !== 'version')].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
-  }
-  const overlay = Array.isArray(landed.features) && landed.features.length !== 0
+  const landed = packageName === null ? null : landedFace('features').get(packageName) ?? null;
+  const series = packageName === null ? null : landedSeries(packageName);
+  if (landed === null && series === null) return null;
+  const overlay = landed !== null && Array.isArray(landed.features) && landed.features.length !== 0
     ? `features = [${landed.features.map((name) => JSON.stringify(name)).join(', ')}]`
     : null;
   const kept = fields.filter(([field]) => field !== 'version' && field !== 'package' && field !== 'workspace');
   const beside = overlay === null
     ? kept
     : [...kept.filter(([field]) => field !== 'features'), ['features', overlay.slice('features = '.length)]];
-  return pinned === true
-    ? `${indent}${key}${assign}{ ${[['version', JSON.stringify(landed.version)], ...beside].map(([field, held]) => `${field} = ${held}`).join(', ')} }`
-    : `${indent}${key}${assign}{ workspace = true${beside.length === 0 ? '' : `, ${beside.map(([field, stated]) => `${field} = ${stated}`).join(', ')}` } }`;
+  if (pinned === true) {
+    const own = series ?? fields.find(([field]) => field === 'version')?.[1];
+    return own === undefined ? null : `${indent}${key}${assign}{ ${[['version', own], ...beside].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
+  }
+  return `${indent}${key}${assign}{ workspace = true${beside.length === 0 ? '' : `, ${beside.map(([field, stated]) => `${field} = ${stated}`).join(', ')}` } }`;
 }
 
 const CARD_DEPENDENCY_TABLES = /^(dependencies|build-dependencies|dev-dependencies)$/;
@@ -1580,10 +1618,10 @@ function rootSeriesLine(line) {
   const packageName = named === undefined
     ? key
     : (named[1].match(/^"([^"]*)"$/)?.[1] ?? null);
-  const landed = packageName === null ? null : landedEdge(packageName);
+  const landed = packageName === null ? null : landedSeries(packageName);
   if (landed === null) return null;
   const kept = fields.filter(([field]) => field !== 'version');
-  return `${indent}${key}${assign}{ ${[['version', `"${landed.version}"`], ...kept].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
+  return `${indent}${key}${assign}{ ${[['version', `"${landed}"`], ...kept].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
 }
 
 function cardStanding(at, root) {
