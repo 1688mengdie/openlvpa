@@ -654,12 +654,79 @@ export function packageDirectory(project) {
   return declared.replace(/\/+$/, '');
 }
 
+/// The crate a single-crate tree hands to the extension mechanism: the directory its card stands in, and the card that
+/// reaches that most crate. A shell directory that holds the crate below it states both, so the member the mirror
+/// carries stands where the crate stands while the shell entry the deshell step takes off stays the shell's.
+export function backendDirectory(project) {
+  const declared = project?.sync?.backendDirectory;
+  const card = project?.sync?.crateCard;
+  if (declared === undefined && card === undefined) return '';
+  if (typeof declared !== 'string' || declared === '' || declared.startsWith('/') || declared.includes('..')) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.backendDirectory\` as ${JSON.stringify(declared)}, ` +
+        'which is not a directory inside its declared root',
+    );
+  }
+  if (typeof card !== 'string' || card === '') {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.backendDirectory\` and no \`sync.crateCard\`: a crate ` +
+        'below the directory the deshell step takes off is read off the card that reaches it, and that card is named here',
+    );
+  }
+  return declared.replace(/\/+$/, '');
+}
+
+/// The card the crate stands on: the one at the crate's own directory where the two are one directory, and the one
+/// the tree states beside it where the crate stands below the shell.
+export function crateCardOf(project) {
+  const declared = project?.sync?.backendDirectory;
+  if (declared === undefined) return TREE_MANIFEST;
+  const card = project?.sync?.crateCard;
+  if (typeof card !== 'string' || card === '' || card.startsWith('/')) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.crateCard\` as ${JSON.stringify(card)}, which is no file ` +
+        'the snapshot could state',
+    );
+  }
+  const parts = card.replace(/\\/g, '/').split('/');
+  const up = parts.findIndex((part) => part !== '..');
+  const held = up === -1 ? parts.length : up;
+  const below = declared.replace(/\/+$/, '').split('/').filter((part) => part !== '');
+  if (held > below.length) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.crateCard\` as ${JSON.stringify(card)}, and that card ` +
+        `stands outside ${JSON.stringify(declared)} by more directories than the crate stands below the tree root`,
+    );
+  }
+  const at = [...below.slice(0, below.length - held), ...parts.slice(held)].join('/');
+  if (at === '' || at.includes('..')) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.crateCard\` as ${JSON.stringify(card)} and ` +
+        `\`sync.backendDirectory\` as ${JSON.stringify(declared)}, and the card that reaches the crate reads as ` +
+        `${JSON.stringify(at)}, which is no file of the tree`,
+    );
+  }
+  return at;
+}
+
+/// The directory the crate the extension mechanism hands in stands at, as a path below the tree root.
+export function crateDirectoryPath(project) {
+  const backend = backendDirectory(project);
+  return backend === '' ? packageDirectory(project) : backend;
+}
+
 export function strippedDirectoryPath(project, root = projectRoot(project)) {
-  const declared = project?.sync?.packageDirectory;
+  const declared = project?.sync?.strippedPackageDirectory;
   if (productFace(project).kind === 'none') {
     throw new Error(
       `[absorbed-sources] the project \`${project?.id}\` carries no shell face of its own, and the directory a tree gives ` +
         'up is read off the shell face it states',
+    );
+  }
+  if (typeof declared !== 'string' || declared === '' || declared.startsWith('/') || declared.includes('..')) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.strippedPackageDirectory\` as ${JSON.stringify(declared)}, ` +
+        'which is not a directory inside its declared root',
     );
   }
   return join(root, ...declared.replace(/\/+$/, '').split('/').filter(Boolean));
@@ -682,10 +749,10 @@ export function strippedAbsence(project) {
 
 export const snapshotStrippedAbsence = strippedAbsence;
 
-/// The directory a tree's shell was built in, read off the two names that tree states for one directory: the crate
-/// its card stands in and the shell it gives up. A workspace tree states no window and so no directory of its own.
-/// A single-crate tree names the shell and never the crate alone, since the crate the extension mechanism hands in
-/// reads the frontend at the tree root and stands below the shell.
+/// The directory a tree's shell was built in, read off the two names that tree states for one directory: the shelf the
+/// shell stands in and the shell it gives up. A workspace tree states no window and so no directory of its own. A
+/// single-crate tree names the shell and never the crate alone, since the crate the extension mechanism hands in reads
+/// the frontend at the tree root and stands below the shell.
 export function productFace(project) {
   const declared = project?.sync?.packageDirectory;
   const absent = project?.sync?.strippedPackageDirectory;
@@ -704,20 +771,27 @@ export function productFace(project) {
     throw new Error(
       `[absorbed-sources] the project \`${project?.id}\` is a single crate and names ` +
         `${stated ? '' : 'no `sync.packageDirectory`'}${!stated && !gave ? ' and ' : ''}${gave ? '' : 'no `sync.strippedPackageDirectory`'}: ` +
-        'the crate its card stands in and the shell it gives up are two names this step reads',
+        'the shelf its shell stands in and the shell it gives up are two names this step reads',
     );
   }
   const directory = declared.replace(/\/+$/, '');
   if (absent.replace(/\/+$/, '') !== directory) {
     throw new Error(
       `[absorbed-sources] the project \`${project?.id}\` names \`sync.packageDirectory\` as ${JSON.stringify(declared)} and ` +
-        `\`sync.strippedPackageDirectory\` as ${JSON.stringify(absent)}: one tree gives up one directory, and that is the ` +
-        'directory its card stands in',
+        `\`sync.strippedPackageDirectory\` as ${JSON.stringify(absent)}: one tree gives up one shell, and that is the ` +
+        'shelf its shell stands in',
     );
   }
-  const lead = directory.split('/')[0];
+  const crate = crateDirectoryPath(project);
+  if (!crate.startsWith(`${directory}/`)) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.packageDirectory\` as ${JSON.stringify(declared)} and ` +
+        `the crate the extension mechanism hands in as ${JSON.stringify(crate)}: the crate stands inside the shelf its ` +
+        'shell stands in, and a member the mirror carries outside it is the shell as readily as it is the crate',
+    );
+  }
   for (const name of deshellFace(project).names) {
-    if (!name.startsWith(`${lead}/`)) {
+    if (!name.startsWith(`${directory}/`)) {
       throw new Error(
         `[absorbed-sources] the project \`${project?.id}\` states ${JSON.stringify(name)} on its shell face, and that name ` +
           'stands outside the directory the shell was built in',

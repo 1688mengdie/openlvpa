@@ -54,9 +54,11 @@
       "stripManifest": "scripts/strip-manifest.json",
       "sync": {
         "mechanism": "single-crate",
-        "packageDirectory": "src-tauri/src",
-        "strippedPackageDirectory": "src-tauri/src",
+        "packageDirectory": "src-tauri",
+        "strippedPackageDirectory": "src-tauri",
+        "backendDirectory": "src-tauri/src",
         "backendPackage": "openalgo-desktop",
+        "crateCard": "../../Cargo.toml",
         "packageManifest": "openalgo-desktop/package.json",
         "gitEdges": {
           "oa_core": {

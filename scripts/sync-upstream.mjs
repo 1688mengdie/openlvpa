@@ -13,9 +13,6 @@ import {
   carriedNames,
   deshellFace,
   mirrorRoot,
-  projectRoot,
-  settleCargoCards,
-  settleKeys,
   settleRoot,
   settleTaken,
   shellFace,
@@ -115,29 +112,14 @@ function resourceRoot(project, tree) {
   return join(targetDir(), BENCH, declared.id);
 }
 
-function mirrorTrees(projects) {
-  for (const project of projects) {
-    const from = takeRoot(project);
-    const to = mirrorRoot(project);
-    rmSync(to, { recursive: true, force: true });
-    mkdirSync(dirname(to), { recursive: true });
-    copyTree(from, to);
-    mirrorPatchSources(project, to);
-    mirrorPathCards(project, to);
-    console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
-  }
-}
-
-function mirrorPathCards(project, to) {
-  for (const where of settleCargoCards(project)) {
-    const card = join(to, ...where.split('/'));
-    if (existsSync(card)) continue;
-    const held = join(settleRoot(project), ...where.split('/'));
-    if (!existsSync(held)) continue;
-    mkdirSync(dirname(card), { recursive: true });
-    writeFileSync(card, readFileSync(held));
-    console.log(`[sync-upstream] ${project.id}: ${where} stands carried from the settle face at ${card}`);
-  }
+function mirrorTake(project) {
+  const from = takeRoot(project);
+  const to = mirrorRoot(project);
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(dirname(to), { recursive: true });
+  copyTree(from, to);
+  mirrorPatchSources(project, to);
+  console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
 }
 
 function mirrorPatchSources(project, to) {
@@ -159,7 +141,7 @@ function strip(projects) {
   for (const project of projects) {
     const root = mirrorRoot(project);
     if (!existsSync(root)) {
-      fail(`${project.id}: ${root} stands nowhere, and the strip acts on the copy the merge takes off the take rather than on the tree`);
+      fail(`${project.id}: ${root} stands nowhere, and the strip acts on the copy the take stands mirrored at rather than on the tree`);
     }
     for (const where of stripSnapshots(project, root)) {
       const at = join(root, ...where.split('/'));
@@ -216,7 +198,13 @@ function stripTaken(project) {
   if (!existsSync(root)) {
     fail(`${project.id}: ${root} stands nowhere, and the strip acts on the take rather than on a second copy laid beside it`);
   }
+  const removed = stripFace(project, root);
+  console.log(`[sync-upstream] ${project.id}: the take stands stripped at ${root}${removed.length === 0 ? '' : `, ${removed.length} entr(ies) removed`}`);
+}
+
+function stripFace(project, root) {
   const face = stripRules(project);
+  const shell = new Set(carriedNames(project, root));
   const frame = shellFrameCard(project)?.split('/').filter((part) => part !== '') ?? [];
   const removed = [];
   const walk = (dir, where) => {
@@ -224,6 +212,7 @@ function stripTaken(project) {
       const full = join(dir, entry.name);
       const named = `${where}${entry.name}`;
       const depth = where.split('/').filter((part) => part !== '').length;
+      if (shell.has(entry.name)) continue;
       if (!(depth === 0 && frame.includes(entry.name)) && face.within(entry, where, root)) {
         rmSync(full, { recursive: true, force: true });
         removed.push(named);
@@ -233,10 +222,8 @@ function stripTaken(project) {
     }
   };
   walk(root, '');
-  console.log(`[sync-upstream] ${project.id}: the take stands stripped at ${root}${removed.length === 0 ? '' : `, ${removed.length} entr(ies) removed`}`);
+  return removed;
 }
-
-const SHELL_ONLY = ['tauri-plugin-clipboard-manager', 'tauri-plugin-dialog', 'tauri-plugin-updater'];
 
 const PATCH_HELD = [];
 
@@ -264,21 +251,6 @@ function landedRootEdges() {
     }
   }
   return features;
-}
-
-function landRootCards(projects) {
-  const features = landedRootEdges();
-  if (features.size === 0) return;
-  for (const project of projects) {
-    for (const key of settleKeys(project)) {
-      if (key !== TREE_MANIFEST) continue;
-      const card = join(settleRoot(project), ...key.split('/'));
-      if (!existsSync(card)) continue;
-      const text = landRootTable(readFileSync(card, 'utf8'), features);
-      if (text === null) continue;
-      writeFileSync(card, text, 'utf8');
-    }
-  }
 }
 
 function landRootTable(text, edges) {
@@ -319,18 +291,6 @@ function landEdgeLine(features, held) {
   return `${indent}${named}${assign}{ ${landed}${rest === '' ? '' : `, ${rest}`} }`;
 }
 
-function patchPatchedVersion(root, directory) {
-  const at = join(root, ...directory.split('/'));
-  if (!existsSync(at)) return null;
-  for (const name of [`${TREE_MANIFEST}.orig`, TREE_MANIFEST]) {
-    const card = join(at, name);
-    if (!existsSync(card)) continue;
-    const version = /^\s*version\s*=\s*"([^"]+)"/m.exec(readFileSync(card, 'utf8'))?.[1];
-    if (version !== undefined) return version;
-  }
-  return null;
-}
-
 /// The entries that face names leave a tree, and nothing of the block face: a directory the face names is a window
 /// the crate was built around, and a tree root stands rooted at the directory its shell was built in, so a name the
 /// tree does not carry there is a name the strip already took. A tree that keeps its shell in a directory below the
@@ -347,7 +307,6 @@ function dropWindowDirectory(project, root) {
 }
 
 function deshell(projects) {
-  for (const project of projects) readHeldSeries(project);
   for (const project of projects) {
     const root = mirrorRoot(project);
     const face = deshellFace(project);
@@ -391,22 +350,6 @@ function deshell(projects) {
       writeFileSync(at, left, 'utf8');
     }
   }
-  for (const project of projects) {
-    for (const file of shellClosureCards(project)) {
-      const copy = join(mirrorRoot(project), ...file.split('/'));
-      if (!existsSync(copy)) continue;
-      const raw = readFileSync(copy, 'utf8');
-      let text = raw;
-      for (const crate of SHELL_ONLY) {
-        text = text
-          .split('\n')
-          .filter((line) => !(line.trim().startsWith(`${crate} =`) || line.trim().startsWith(`${crate}=`)))
-          .join('\n');
-      }
-      if (text !== raw) writeFileSync(copy, text, 'utf8');
-    }
-  }
-  patchHeldCards(projects);
 }
 
 function blockEnd(text, from, opensLength) {
@@ -573,40 +516,13 @@ function layTaken(project) {
   writeDerivedFace(project, source);
 }
 
-function settle(projects) {
-  for (const project of projects) {
-    if (!existsSync(takeRoot(project))) {
-      fail(`${project.id}: ${takeRoot(project)} stands nowhere, and the snapshot is copied off the take rather than off the tree`);
-    }
-    const settled = settleTaken(project);
-    takeLocks(project);
-    console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) stand settled at ${settleRoot(project)}`);
+function settle(project) {
+  if (!existsSync(takeRoot(project))) {
+    fail(`${project.id}: ${takeRoot(project)} stands nowhere, and the snapshot is copied off the take rather than off the tree`);
   }
-}
-
-function stripTaken(project) {
-  const root = takeRoot(project);
-  if (!existsSync(root)) {
-    fail(`${project.id}: ${root} stands nowhere, and the strip acts on the take rather than on a second copy laid beside it`);
-  }
-  const face = stripRules(project);
-  const frame = shellFrameCard(project)?.split('/').filter((part) => part !== '') ?? [];
-  const removed = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      const named = `${where}${entry.name}`;
-      const depth = where.split('/').filter((part) => part !== '').length;
-      if (!(depth === 0 && frame.includes(entry.name)) && face.within(entry, where, root)) {
-        rmSync(full, { recursive: true, force: true });
-        removed.push(named);
-        continue;
-      }
-      if (entry.isDirectory()) walk(full, `${named}/`);
-    }
-  };
-  walk(root, '');
-  console.log(`[sync-upstream] ${project.id}: the take stands stripped at ${root}${removed.length === 0 ? '' : `, ${removed.length} entr(ies) removed`}`);
+  const settled = settleTaken(project);
+  takeLocks(project);
+  console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) stand settled at ${settleRoot(project)}`);
 }
 
 function take(projects) {
@@ -614,15 +530,9 @@ function take(projects) {
   return { projects };
 }
 
-function settleStep(projects) {
-  settle(projects);
-  mirrorTrees(projects);
-}
-
-function landAbsorbedMembers(projects) {
-  landRootCards(projects);
+function landAbsorbedMembers() {
   process.stdout.write(
-    `[sync-upstream] merge: ${projects.map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
+    `[sync-upstream] merge: ${absorbedProjects().map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
       `face stands at ${shellFace().where}\n`,
   );
   return syncAbsorbedMembers({ check: false, settleRoot, frontend: syncAbsorbedFrontend });
@@ -662,15 +572,22 @@ function compareWithNotice(projects) {
 
 function absorb(projects) {
   compareWithNotice(projects);
-  for (const project of projects) layTaken(project);
+  for (const project of projects) {
+    layTaken(project);
+    settle(project);
+  }
   for (const project of projects) stripTaken(project);
+}
+
+function merge(projects) {
+  for (const project of projects) mirrorTake(project);
+  landAbsorbedMembers();
 }
 
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
-  ['settle', (projects) => settleStep(projects)],
-  ['merge', (projects) => merge(projects)],
   ['absorb', (projects) => absorb(projects)],
+  ['merge', (projects) => merge(projects)],
   ['strip', (projects) => strip(projects)],
   ['deshell', (projects) => deshell(projects)],
   ['patches', (projects) => patches(projects)],
@@ -684,7 +601,7 @@ function runSteps(names) {
     step(projects);
     process.stdout.write(`[sync-upstream] ${name}: done\n`);
   }
-  if (names.includes('settle')) dissolve();
+  if (names.includes('strip')) dissolve();
 }
 
 function dissolve() {
