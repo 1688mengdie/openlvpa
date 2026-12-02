@@ -17,6 +17,41 @@ pub struct Written {
     pub card_key: Option<String>,
 }
 
+const FACES: [&str; 2] = ["series", "features"];
+
+fn groups(path: &Path, table: &serde_json::Map<String, serde_json::Value>, face: &str) -> Vec<serde_json::Value> {
+    for at in table.keys() {
+        if !at.starts_with('_') && !FACES.contains(&at.as_str()) {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} key `{at}` stands beside {} and this table settles crates on those two faces \
+                 alone, so no row of `{at}` reaches a card",
+                path.display(),
+                FACES.map(|one| format!("`{one}`")).join(" and ")
+            );
+            std::process::exit(97);
+        }
+    }
+    let Some(face_table) = table.get(face) else {
+        return Vec::new();
+    };
+    let Some(held) = face_table.as_object() else {
+        eprintln!("[lvpa-wrapper] FATAL: {} key `{face}` is not an object of groups", path.display());
+        std::process::exit(97);
+    };
+    let mut rows = Vec::new();
+    for (at, group) in held {
+        if at.starts_with('_') {
+            continue;
+        }
+        let Some(edges) = group.as_array() else {
+            eprintln!("[lvpa-wrapper] FATAL: {} key `{face}.{at}` is not a list of edges", path.display());
+            std::process::exit(97);
+        };
+        rows.extend(edges.iter().cloned());
+    }
+    rows
+}
+
 pub fn declared() -> Vec<Written> {
     let root = sources::repository_root();
     let path = root.join(TABLE);
@@ -35,40 +70,33 @@ pub fn declared() -> Vec<Written> {
             std::process::exit(97);
         }
     };
-    let mut out = Vec::new();
     let Some(lists) = table.as_object() else {
         eprintln!("[lvpa-wrapper] FATAL: {} holds no object, so it names no crate and no edge", path.display());
         std::process::exit(97);
     };
-    for (at, list) in lists {
-        if at.starts_with('_') {
+    let features = groups(&path, lists, "features");
+    let series = groups(&path, lists, "series");
+    let mut out = Vec::new();
+    for edge in features.iter().chain(series.iter()) {
+        let field = |key: &str| edge.get(key).and_then(|one| one.as_str()).map(str::to_string);
+        let (Some(crate_name), Some(package)) = (field("crate"), field("package")) else {
             continue;
-        }
-        let Some(edges) = list.as_array() else {
-            eprintln!("[lvpa-wrapper] FATAL: {} key `{at}` is not a list of edges", path.display());
-            std::process::exit(97);
         };
-        for edge in edges {
-            let field = |key: &str| edge.get(key).and_then(|one| one.as_str()).map(str::to_string);
-            let (Some(crate_name), Some(package)) = (field("crate"), field("package")) else {
-                continue;
-            };
-            let features = edge
-                .get("features")
-                .and_then(|one| one.as_array())
-                .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
-                .unwrap_or_default();
-            out.push(Written {
-                crate_name,
-                name: field("name").unwrap_or_else(|| package.clone()),
-                path: field("path"),
-                package,
-                version: field("version").unwrap_or_default(),
-                features,
-                scope: field("scope"),
-                card_key: field("key"),
-            });
-        }
+        let features = edge
+            .get("features")
+            .and_then(|one| one.as_array())
+            .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        out.push(Written {
+            crate_name,
+            name: field("name").unwrap_or_else(|| package.clone()),
+            path: field("path"),
+            package,
+            version: field("version").unwrap_or_default(),
+            features,
+            scope: field("scope"),
+            card_key: field("key"),
+        });
     }
     out
 }
@@ -366,9 +394,15 @@ fn bytes_again(held: &str) -> Vec<u8> {
     out
 }
 
+fn kept_cards() -> std::path::PathBuf {
+    sources::repository_root().join(sources::WORK_ROOT).join("extended-dependencies.take.json")
+}
+
 fn keep_the_trees_own() {
-    let root = sources::repository_root();
-    let held = root.join(TABLE).with_extension("take.json");
+    let held = kept_cards();
+    if let Some(directory) = held.parent() {
+        let _ = std::fs::create_dir_all(directory);
+    }
     let mut kept = serde_json::Map::new();
     for card in crate::rules::relay_service::cards_to_keep() {
         let at = card.to_string_lossy().to_string();
@@ -395,10 +429,18 @@ fn keep_the_trees_own() {
 }
 
 pub fn put_back() {
-    let root = sources::repository_root();
-    let held = root.join(TABLE).with_extension("take.json");
-    let Ok(text) = std::fs::read_to_string(&held) else {
-        return;
+    let held = kept_cards();
+    let text = match std::fs::read_to_string(&held) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} cannot be read back ({error}), so the cards the reading wrote stand at the \
+                 series this repository landed and nothing here says which rows to put back",
+                held.display()
+            );
+            std::process::exit(97);
+        }
     };
     let Ok(kept) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text) else {
         eprintln!(
@@ -420,8 +462,16 @@ pub fn put_back() {
             std::process::exit(97);
         }
     }
-    let _ = std::fs::remove_file(&held);
-    let _ = std::fs::remove_file(root.join(TABLE).with_extension("keep.json"));
+    if let Err(error) = std::fs::remove_file(&held) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} cannot be removed once its cards stand back ({error}), and the working root \
+                 keeps nothing of the reading it settled",
+                held.display()
+            );
+            std::process::exit(97);
+        }
+    }
 }
 
 pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
