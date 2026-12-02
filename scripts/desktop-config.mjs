@@ -421,8 +421,10 @@ export function webUiBench() {
   if (typeof named !== 'string' || named === '') {
     throw new Error('[desktop-config] the shell face names no bench, so nothing says where its frontend is built');
   }
-  const [first, ...rest] = named.split('/');
-  if (first !== absorbedProjects()[0].root || rest.length === 0) {
+  const root = absorbedProjects()[0].root.split('/');
+  const held = named.split('/');
+  const rest = held.slice(root.length);
+  if (root.some((segment, at) => held[at] !== segment) || rest.length === 0) {
     throw new Error(
       `[desktop-config] the shell face names its bench as ${JSON.stringify(named)}, and a bench is the shell tree's own root followed by the place its frontend stands`,
     );

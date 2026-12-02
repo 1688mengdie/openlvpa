@@ -10,7 +10,7 @@
   "productName": "OpenLVPA",
   "identifier": "com.openlvpa.desktop",
   "build": {
-    "bench": "obf/src/web-ui",
+    "bench": ".lvpa/mirror/openbitfun/src/web-ui",
     "devUrl": "http://localhost:1422"
   },
   "bundle": {
