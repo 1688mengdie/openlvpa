@@ -172,6 +172,7 @@ function esbuildRegister() {
 const HOISTED = ['--config.node-linker=hoisted', '--config.confirm-modules-purge=false'];
 
 const HOST_LOCK = 'pnpm-lock.yaml';
+
 function layHost(host, projects) {
   const first = projects[0];
   const stated = { packageManager: JSON.parse(readFileSync(join(REPO_ROOT, TREE_PACKAGE_MANIFEST), 'utf8')).packageManager };
