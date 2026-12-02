@@ -336,7 +336,7 @@ function copyTree(from, to) {
 
 function resolveBench(environment, shell) {
   const benches = join(targetDir(), BUILD_BENCH);
-  const linked = ['--config.node-linker=hoisted'];
+  const linked = HOISTED;
   const laid = [shell, ...readdirSync(benches, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(benches, entry.name))];
   for (const bench of laid) {
     run(pnpmCommand(), ['-C', bench, 'install', '--frozen-lockfile', ...linked], 'install', environment);

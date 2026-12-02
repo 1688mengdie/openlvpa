@@ -275,15 +275,16 @@ function renderRegion(lines, key, rows) {
   const kept = [];
   let inside = false;
   for (const line of lines) {
-    if (line === begin) {
+    const bare = line.replace(/\r$/, '');
+    if (bare === begin) {
       inside = true;
       continue;
     }
-    if (line === end) {
+    if (bare === end) {
       inside = false;
       continue;
     }
-    if (!inside) kept.push(line);
+    if (!inside) kept.push(bare);
   }
   const anchor = kept.findIndex((line) => /^packages:/.test(line));
   if (anchor === -1) return kept.concat(['packages:'], body);
@@ -298,7 +299,7 @@ function render(hostText, paths) {
 }
 
 function statedPaths(hostText) {
-  const lines = hostText.split('\n');
+  const lines = hostText.split('\n').map((line) => line.replace(/\r$/, ''));
   const start = lines.indexOf(segment().begin);
   const stop = lines.indexOf(segment().end);
   if (start === -1 || stop <= start) return [];
@@ -313,7 +314,7 @@ function statedPaths(hostText) {
 function buildWorkspaceCard(hostText, unique) {
   const paths = unique.map((path) => {
     const project = absorbedProjects().find((entry) => {
-      const under = runRoot(entry).replace(/\\/g, '/');
+      const under = relative(REPO_ROOT, runRoot(entry)).replace(/\\/g, '/');
       return path === under || path.startsWith(`${under}/`);
     });
     if (project === undefined) {
