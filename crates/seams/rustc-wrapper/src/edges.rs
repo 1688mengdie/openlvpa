@@ -15,15 +15,16 @@ pub struct Written {
     pub features: Vec<String>,
     pub scope: Option<String>,
     pub card_key: Option<String>,
+    pub files: Vec<String>,
 }
 
-const FACES: [&str; 2] = ["series", "features"];
+const FACES: [&str; 3] = ["series", "features", "files"];
 
 fn groups(path: &Path, table: &serde_json::Map<String, serde_json::Value>, face: &str) -> Vec<serde_json::Value> {
     for at in table.keys() {
         if !at.starts_with('_') && !FACES.contains(&at.as_str()) {
             eprintln!(
-                "[lvpa-wrapper] FATAL: {} key `{at}` stands beside {} and this table settles crates on those two faces \
+                "[lvpa-wrapper] FATAL: {} key `{at}` stands beside {} and this table settles crates on those faces \
                  alone, so no row of `{at}` reaches a card",
                 path.display(),
                 FACES.map(|one| format!("`{one}`")).join(" and ")
@@ -76,8 +77,9 @@ pub fn declared() -> Vec<Written> {
     };
     let features = groups(&path, lists, "features");
     let series = groups(&path, lists, "series");
+    let files = groups(&path, lists, "files");
     let mut out: Vec<Written> = Vec::new();
-    for edge in features.iter().chain(series.iter()) {
+    for edge in features.iter().chain(series.iter()).chain(files.iter()) {
         let field = |key: &str| edge.get(key).and_then(|one| one.as_str()).map(str::to_string);
         let (Some(crate_name), Some(package)) = (field("crate"), field("package")) else {
             continue;
@@ -85,6 +87,11 @@ pub fn declared() -> Vec<Written> {
         let scope = field("scope");
         let features: Vec<String> = edge
             .get("features")
+            .and_then(|one| one.as_array())
+            .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let held: Vec<String> = edge
+            .get("files")
             .and_then(|one| one.as_array())
             .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
@@ -97,6 +104,11 @@ pub fn declared() -> Vec<Written> {
                         out[at].features.push(feature);
                     }
                 }
+                for file in held {
+                    if !out[at].files.contains(&file) {
+                        out[at].files.push(file);
+                    }
+                }
             }
             None => out.push(Written {
                 crate_name,
@@ -107,6 +119,7 @@ pub fn declared() -> Vec<Written> {
                 features,
                 scope,
                 card_key: field("key"),
+                files: held,
             }),
         }
     }

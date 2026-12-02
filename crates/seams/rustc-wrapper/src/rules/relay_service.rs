@@ -124,17 +124,13 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             let text = String::from_utf8_lossy(&original).into_owned();
             match crate::edges::land_one_edge(&text, edge.landed_key(), series, landed_features, Path::new(&card)) {
                 Ok(landed) => {
-                    if landed.as_bytes() == original.as_slice() {
-                        landed_here.push(format!("{} {} at {} (already stood)", edge.package, edge.version, card.display()));
-                        continue;
-                    }
-                    footprint.files.push(crate::rewrite::Restored {
-                        path: card.clone(),
-                        original: Some(original),
-                    });
-                    match std::fs::write(&card, landed.as_bytes()) {
-                        Ok(()) => landed_here.push(format!("{} {} at {}", edge.package, edge.version, card.display())),
-                        Err(error) => {
+                    let stood_before = landed.as_bytes() == original.as_slice();
+                    if !stood_before {
+                        footprint.files.push(crate::rewrite::Restored {
+                            path: card.clone(),
+                            original: Some(original),
+                        });
+                        if let Err(error) = std::fs::write(&card, landed.as_bytes()) {
                             eprintln!(
                                 "[lvpa-wrapper] FATAL: the edge {} the crate {name} states cannot be landed in {}: {error}",
                                 edge.package,
@@ -143,6 +139,16 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                             footprint.restore();
                             exit(93);
                         }
+                    }
+                    let written = match stood_before {
+                        true => format!("{} {} at {} (already stood)", edge.package, edge.version, card.display()),
+                        false => format!("{} {} at {}", edge.package, edge.version, card.display()),
+                    };
+                    let calls = edge.write_the_calls_of_the_one_library(&card, footprint);
+                    landed_here.push(written);
+                    if !calls {
+                        footprint.restore();
+                        exit(93);
                     }
                 }
                 Err(error) => {
@@ -158,4 +164,74 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         }
     }
     landed_here
+}
+
+pub struct CallsOfTheOneLibrary {
+    pub source: &'static str,
+    pub id: &'static str,
+    pub anchors: &'static str,
+    pub to: &'static str,
+}
+
+const AUTHORIZER_SIGNATURE: &str = "\u{0}fn authorizer(\u{0}-> rusqlite::ffi::c_int\u{0}";
+
+pub static CALLS_OF_THE_ONE_LIBRARY: &[CallsOfTheOneLibrary] = &[
+    CallsOfTheOneLibrary {
+        source: "src/crates/services/relay-service/src/page_data.rs",
+        id: "relay.page_data.value_and_row_caps_stand_on_the_one_library",
+        anchors: "(|limits| {\u{0}limits.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH,\u{0}limits.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_VARIABLE_NUMBER,\u{0}limits.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_COMPOUND_SELECT,",
+        to: "limits.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH, page.max_value_bytes as i32)\n        .and_then(|()|",
+    },
+    CallsOfTheOneLibrary {
+        source: "src/crates/services/relay-service/src/page_data.rs",
+        id: "relay.page_data.wall_clock_interruption_stands_on_the_one_library",
+        anchors: "(|progress| {\u{0}Some(progress)",
+        to: "Some(progress",
+    },
+    CallsOfTheOneLibrary {
+        source: "src/crates/services/relay-service/src/page_data.rs",
+        id: "relay.page_data.payload_length_matches_the_library_type",
+        anchors: "(|name| {\u{0}payload.len() as i32,\u{0}-> rusqlite::ffi::c_int\u{0}&payload,",
+        to: "payload.len() as i32",
+    },
+    CallsOfTheOneLibrary {
+        source: "src/crates/services/relay-service/src/db.rs",
+        id: "relay.db.query_arguments_state_the_library_series",
+        anchors: "\u{0}sqlx::query(\u{0}sqlx::query_as::<",
+        to: "sqlx::query(",
+    },
+];
+
+impl crate::edges::Written {
+    pub fn write_the_calls_of_the_one_library(&self, card: &std::path::Path, footprint: &mut crate::rewrite::Footprint) -> bool {
+        if self.files.is_empty() {
+            return true;
+        }
+        let mut stated: Vec<&str> = self.files.iter().map(String::as_str).collect();
+        stated.sort_unstable();
+        let mut written: Vec<&str> = CALLS_OF_THE_ONE_LIBRARY.iter().map(|entry| entry.source).collect();
+        written.sort_unstable();
+        written.dedup();
+        if stated != written {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} states {stated:?} as the sources of the edge {} the card {} states, and the call \
+                 forms this pass writes stand in {written:?}. Nothing is rewritten.",
+                crate::edges::TABLE,
+                self.package,
+                card.display()
+            );
+            return false;
+        }
+        let Some(root) = card.parent() else {
+            eprintln!("[lvpa-wrapper] FATAL: {} sits under no crate directory, so no source of it stands anywhere", card.display());
+            return false;
+        };
+        let mut landed = true;
+        for entry in CALLS_OF_THE_ONE_LIBRARY {
+            if !crate::rewrite::align_the_calls(root, entry, footprint) {
+                landed = false;
+            }
+        }
+        landed
+    }
 }

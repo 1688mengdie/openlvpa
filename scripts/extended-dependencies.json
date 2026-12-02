@@ -29,7 +29,7 @@
         "crate": "openbitfun-relay-service",
         "package": "libsqlite3-sys",
         "features": [
-          "unlock_notify"
+          "bundled"
         ],
         "scope": "dependencies.libsqlite3-sys"
       },
@@ -45,6 +45,8 @@
         "crate": "openbitfun-relay-service",
         "package": "rusqlite",
         "features": [
+          "backup",
+          "bundled",
           "hooks",
           "limits"
         ],
@@ -69,6 +71,19 @@
           "macros"
         ],
         "scope": "dependencies.sqlx"
+      }
+    ]
+  },
+  "files": {
+    "relay-service": [
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "rusqlite",
+        "files": [
+          "src/crates/services/relay-service/src/db.rs",
+          "src/crates/services/relay-service/src/page_data.rs"
+        ],
+        "scope": "dependencies.rusqlite"
       }
     ]
   }

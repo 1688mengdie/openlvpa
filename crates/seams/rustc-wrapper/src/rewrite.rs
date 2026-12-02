@@ -1924,6 +1924,54 @@ fn restore_then_exit(report: &Report, code: i32) -> ! {
     exit(code);
 }
 
+pub fn align_the_calls(
+    crate_root: &Path,
+    entry: &crate::rules::relay_service::CallsOfTheOneLibrary,
+    footprint: &mut Footprint,
+) -> bool {
+    let path = crate_root.join(entry.source);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: the call form `{}` is written in {}, and no such source stands under {}",
+            entry.id,
+            entry.source,
+            crate_root.display()
+        );
+        return false;
+    };
+    let carried = crate::rules::passage::Narrowing {
+        from: entry.anchors,
+        to: entry.to,
+        seam: "relay_service",
+    };
+    match crate::rules::passage::narrowing(&text, &carried) {
+        crate::rules::Landed::AnchorMissing => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} states `{}` for {}, and {} carries no such call form: the library the two drivers \
+                 share moved under it. Nothing is rewritten.",
+                crate::edges::TABLE,
+                entry.source,
+                entry.id,
+                path.display()
+            );
+            false
+        }
+        crate::rules::Landed::NotApplicable => false,
+        crate::rules::Landed::Rewritten(landed) => {
+            if landed == text {
+                return true;
+            }
+            match write_in_place(&path, landed.into_bytes(), footprint) {
+                Ok(()) => true,
+                Err(error) => {
+                    eprintln!("[lvpa-wrapper] FATAL: the call form `{}` cannot be written in {}: {error}", entry.id, path.display());
+                    false
+                }
+            }
+        }
+    }
+}
+
 fn take_injection_lock(crate_src: &Path) -> std::io::Result<InjectionLock> {
     let path = injection_lock_path(crate_src);
     let file = fs::OpenOptions::new()

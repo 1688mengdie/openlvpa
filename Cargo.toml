@@ -207,7 +207,7 @@ similar = "2.5"
 urlencoding = "2.1"
 oxc-parse = { version = "0.138.0", package = "oxc",  default-features = false }
 sqlx = { version = "0.8", default-features = false, features = ["macros"] }
-rusqlite = { version = "0.32", default-features = false, features = ["hooks", "limits"] }
+rusqlite = { version = "0.32", default-features = false, features = ["backup", "bundled", "hooks", "limits"] }
 tauri = { version = "2.11", default-features = false, features = ["wry", "compression", "dynamic-acl"] }
 wry = { version = "0.56.0", default-features = false }
 tauri-plugin-opener = "2.5"
@@ -282,7 +282,7 @@ rustls = { version = "0.23", default-features = false }
 
 syn = { version = "2", features = ["full", "parsing", "printing"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
-libsqlite3-sys = { version = "0.30", default-features = false }
+libsqlite3-sys = { version = "0.30", default-features = false, features = ["bundled"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
