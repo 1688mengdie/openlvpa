@@ -24,6 +24,7 @@ import {
   cutCard,
   mirrorRoot,
   shellFace,
+  shellFrame,
   snapshotSections,
 } from './absorbed-sources.mjs';
 import { chainOrder, shapeSteps } from './chain-order.mjs';
@@ -326,12 +327,22 @@ function alignSettledInputs(projects) {
   }
 }
 
+/// The crate card the mirror carries is read against the dependencies the workspace root declares: an edge the root states one
+/// way and the crate states another is written at the root's reading, so one dependency has one version face and it is the one
+/// the root states. The crate this pass reads is the one the shell face names, not whichever crate card sorts first, and a tree
+/// that states no root card of its own has no second reading for its crate to be aligned to.
 function alignCard(project) {
   const sections = snapshotSections(project);
-  const own = [...sections.keys()].find((where) => where.endsWith(TREE_MANIFEST) && where.startsWith('src/apps/'));
+  const frame = shellFrame(project).split('/').slice(0, -1).join('/');
+  const own = frame === '' ? TREE_MANIFEST : `${frame}/${TREE_MANIFEST}`;
   const rooted = sections.get(TREE_MANIFEST);
-  const crate = own === undefined ? undefined : sections.get(own);
-  if (rooted === undefined || crate === undefined) return;
+  const crate = sections.get(own);
+  if (rooted === undefined) return;
+  if (crate === undefined) {
+    throw new Error(
+      `[run-chain] ${project.snapshotFile} keeps no ${own}, and that is the crate card the shell face names in ${project.id}`,
+    );
+  }
   const rootedDependencies = workspaceSection(rooted.text, 'workspace.dependencies');
   const crateDependencies = workspaceSection(crate.text, 'dependencies');
   const kept = [];

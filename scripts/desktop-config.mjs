@@ -586,6 +586,22 @@ export function dirCommands(text) {
   return held;
 }
 
+/// A card lists its members by the place each stands at below the card that lists them, so the link a member is read through
+/// counts to that place: `base` is the directory the laid card stands at, and a member outside it is no row that card can
+/// name.
+function memberRows(base, members) {
+  return members.map((segments) => {
+    if (segments.slice(0, base.length).some((segment, at) => segments[at] !== base[at])) {
+      throw new Error(
+        `[desktop-config] a member stands at ${segments.join('/')}, outside ${base.length === 0 ? 'the card' : base.join('/')}, ` +
+          'and the card laid there lists its members by the place each stands at below it',
+      );
+    }
+    const at = plainPath(segments.slice(base.length).join('/'));
+    return at === '' ? '.' : at;
+  });
+}
+
 function writeMembers(host, bench, tree, from, listed) {
   const reached = new Set();
   const project = treeOfPlace(tree);
@@ -616,6 +632,7 @@ function writeMembers(host, bench, tree, from, listed) {
     (where) => cards.get(`${where}/${TREE_PACKAGE_MANIFEST}`) !== undefined
       || existsSync(join(tree, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
   );
+  const rows = memberRows(base, benchMembers.map((where) => where.split('/')));
   const builds = benchAllowBuilds(buildScriptPackages(host, benchMembers), host);
   rmSync(host, { recursive: true, force: true });
   for (const entry of carried) {
@@ -634,7 +651,7 @@ function writeMembers(host, bench, tree, from, listed) {
   writeFileSync(join(host, HOST_MANIFEST), hostCard(tree));
   writeFileSync(
     join(host, 'pnpm-workspace.yaml'),
-    `packages:\n${benchMembers.map((where) => `  - ${JSON.stringify(where)}\n`).join('')}allowBuilds:\n${[...builds]
+    `packages:\n${rows.map((where) => `  - ${JSON.stringify(where)}\n`).join('')}allowBuilds:\n${[...builds]
       .map(([name, build]) => `  ${JSON.stringify(name)}: ${build}\n`)
       .join('')}`,
   );

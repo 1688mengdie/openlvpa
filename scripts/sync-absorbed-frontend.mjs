@@ -373,7 +373,7 @@ function keyOf(line) {
 }
 
 function lockName(path) {
-  return /^[A-Za-z0-9_][\w.\-]*$/u.test(path) ? path : JSON.stringify(path);
+  return /^[A-Za-z0-9_][\w.\-]*$/u.test(path) && !/\d/u.test(path) ? path : JSON.stringify(path);
 }
 
 const FIELD_LINE = /^ {4}([A-Za-z]+):$/u;
@@ -384,13 +384,25 @@ function quote(name) {
   return /^[A-Za-z0-9_][\w.\-]*$/u.test(name) ? name : `'${name}'`;
 }
 
-/// The rows a frontend member's importer is written from: the card of that member at the key it is laid at, and the lock. Each
-/// field the card states is written at the key beside the version the lock resolved each specifier to, at whichever key the
-/// lock resolves it: the member reads the same tree wherever that tree is laid, so a key that stands for it already is where
-/// its specifiers stand. A field the card does not state is left out, so the key states what this tree declares and nothing
-/// the lock happens to hold elsewhere. A specifier the tree states and no key resolves keeps the version its own importer
-/// states, and a specifier no key states at all stops the run: a version this pass makes up is its own word.
-function memberRows(where, entries) {
+const WORKSPACE_SPEC = /^workspace:(\^|~|\*|)(.*)$/u;
+
+/// The relative link a member's node_modules entry carries to another member: counted from the directory of the member the
+/// link stands in, which is where the link is read, down to the directory that member's card stands at, not to the places
+/// this pass happens to write them from.
+function memberLink(from, to) {
+  return relative(join(REPO_ROOT, ...from.split('/')), join(REPO_ROOT, ...to.split('/'))).split(sep).join('/');
+}
+
+function workspaceSpec(specifier) {
+  if (typeof specifier !== 'string') return null;
+  const found = WORKSPACE_SPEC.exec(specifier);
+  return found === null ? null : { range: found[1], rest: found[2] };
+}
+
+/// The rows of one member's importer, written against the cards the mirror carries: which member a `workspace:` specifier
+/// links to, and what a specifier the lock holds no version for stops the run. A specifier the lock resolves is written the
+/// version it resolves to, wherever that version stands.
+function memberRows(where, nameOfWhere, entries) {
   const at = join(REPO_ROOT, ...where.split('/'), TREE_PACKAGE_MANIFEST);
   if (!existsSync(at)) {
     throw new Error(
@@ -399,7 +411,6 @@ function memberRows(where, entries) {
     );
   }
   const declared = JSON.parse(readFileSync(at, 'utf8'));
-  const own = new Map();
   const resolved = new Map();
   for (const [key, held] of entries) {
     let field = null;
@@ -413,7 +424,6 @@ function memberRows(where, entries) {
       if (field === null || stated === null) continue;
       const lines = held.slice(lineAt + 1, lineAt + 3).map((heldLine) => heldLine.replace(/^ {8}/u, ''));
       if (!resolved.has(stated[1])) resolved.set(stated[1], lines);
-      if (key === lockKey(where) && !own.has(stated[1])) own.set(stated[1], lines);
     }
   }
   const rows = [];
@@ -422,20 +432,23 @@ function memberRows(where, entries) {
     if (entriesOfField.length === 0) continue;
     const states = entriesOfField.map(([name]) => quote(name));
     const kept = new Map();
-    const missing = [];
     for (const [index, [name, specifier]] of entriesOfField.entries()) {
-      const held = resolved.get(states[index]) ?? own.get(states[index]);
-      const version = held
+      const target = workspaceSpec(specifier) === null ? undefined : nameOfWhere.get(name);
+      if (target !== undefined) {
+        kept.set(states[index], [specifier, `link:${memberLink(where, target)}`]);
+        continue;
+      }
+      const version = resolved.get(states[index])
         ?.find((line) => line.startsWith('version: '))
         ?.slice('version: '.length);
-      if (version === undefined) missing.push(name);
-      else kept.set(states[index], [specifier, version]);
-    }
-    if (missing.length > 0) {
-      throw new Error(
-        `[sync-absorbed-frontend] ${where} declares ${missing.join(', ')} under \`${dependency}\`, and ${HOST_LOCK} states no ` +
-          'version for it at any key: a version this pass wrote itself would be its own word rather than the trees\'',
-      );
+      if (version === undefined) {
+        throw new Error(
+          `[sync-absorbed-frontend] ${where} declares ${name} under \`${dependency}\`, and neither a card under ` +
+            `${HOST_WORKSPACE}'s members declares that name nor ${HOST_LOCK} states a version for it at any key: a version this ` +
+            'pass wrote itself would be its own word rather than the trees\'',
+        );
+      }
+      kept.set(states[index], [specifier, version]);
     }
     rows.push(`    ${dependency}:`);
     for (const [name, [specifier, version]] of kept) {
@@ -445,6 +458,18 @@ function memberRows(where, entries) {
   return rows.length === 0
     ? [`  ${lockName(where)}: {}`]
     : [`  ${lockName(where)}:`, ...rows];
+}
+
+/// The name each member of the workspace card is read by, taken off the card the member stands on.
+function memberNames(keys) {
+  const names = new Map();
+  for (const where of keys) {
+    const at = join(REPO_ROOT, ...where.split('/'), TREE_PACKAGE_MANIFEST);
+    if (!existsSync(at)) continue;
+    const name = JSON.parse(readFileSync(at, 'utf8')).name;
+    if (typeof name === 'string' && name !== '' && !names.has(name)) names.set(name, where);
+  }
+  return names;
 }
 
 /// The importer tree the lock carries is the entry each frontend member is read at, and the member is the one the workspace
@@ -463,9 +488,60 @@ function renderLock(lockText, keys) {
         'chain starts is resolved',
     );
   }
-  const rows = [...root, ...memberRows(keys[0], entries)];
-  for (const where of keys.slice(1)) rows.push('', ...memberRows(where, entries));
-  return [...lines.slice(0, start + 1), ...rows, '', ...lines.slice(stop)].join('\n');
+  const names = memberNames(keys);
+  const rows = [...root, ...memberRows(keys[0], names, entries)];
+  for (const where of keys.slice(1)) rows.push('', ...memberRows(where, names, entries));
+  const held = [...lines.slice(0, start + 1), ...rows];
+  if (held[held.length - 1] !== '' || lines[stop] === '') held.push('');
+  const settled = resetMemberLinks([...held, ...lines.slice(stop)], names);
+  return settled.join('\n');
+}
+
+const DEPENDENCY_SPECIFIER = /^ {6}([^:]+):(\s*\{\})?\s*$/u;
+
+const LINKED_VERSION = /^( {8}version: )link:/u;
+
+/// The rows of the one lock this repository holds, with every `workspace:` link in it counted from the member it stands in to
+/// the member it links: a link counts the places the two cards stand at, read off the one workspace card that names them.
+/// `members` is that card's answer, and a link whose member the card names nowhere stops the run rather than standing counted
+/// from a depth this pass made up.
+function resetMemberLinks(lines, members) {
+  const names = new Map(members);
+  const held = [];
+  const at = new Map();
+  let importer = null;
+  let name = null;
+  for (const line of lines) {
+    const specifier = line.match(DEPENDENCY_SPECIFIER);
+    if (importer !== null && specifier !== null) {
+      name = specifier[1].startsWith("'") ? specifier[1].slice(1, -1) : specifier[1];
+      at.set([importer, name].join('\u0000'), held.length);
+      held.push(line);
+      continue;
+    }
+    const linked = line.match(LINKED_VERSION);
+    if (linked !== null && importer !== null && name !== null) {
+      const stated = at.get([importer, name].join('\u0000'));
+      const declared = stated === undefined ? undefined : held[stated + 1]?.trim();
+      if (declared !== undefined && workspaceSpec(declared.slice('specifier: '.length)) !== null) {
+        if (!names.has(name)) {
+          throw new Error(
+            `[sync-absorbed-frontend] ${HOST_LOCK} links \`${name}\` from ${importer} through a \`workspace:\` specifier, and ` +
+              `${HOST_WORKSPACE} names no member that card declares that name at: the link stands counted from a depth nothing states`,
+          );
+        }
+        held.push(`${linked[1]}link:${memberLink(importer, names.get(name))}`);
+        continue;
+      }
+    }
+    const key = keyOf(line);
+    if (key !== null && !line.startsWith('    ')) {
+      importer = key;
+      name = null;
+    }
+    held.push(line);
+  }
+  return held;
 }
 
 function collectEntries(lines, start, stop) {
