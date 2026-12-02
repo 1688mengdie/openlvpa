@@ -24,12 +24,16 @@ import {
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
 
 const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
+const HOST_LOCK = join(REPO_ROOT, 'pnpm-lock.yaml');
 const HOST_MANIFEST = join(REPO_ROOT, 'Cargo.toml');
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
 const WORKSPACE_CARD = 'pnpm-workspace.yaml';
 const WORKSPACE_CARD_BODY = 'packages:\n';
+const IMPORTERS_TABLE = 'importers:';
+const PACKAGES_TABLE = 'packages:';
+const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 
 function readManifest(text, where) {
   try {
@@ -108,14 +112,26 @@ export function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
     for (const [where, section] of snapshotSections(project)) {
-      const name = where.split('/').pop();
-      if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
       const at = join(mirrorRoot(project), ...where.split('/'));
-      if (name === TREE_MANIFEST && !existsSync(dirname(at))) continue;
-      cards.set(at, section.text);
+      if (where.split('/').pop() === TREE_PACKAGE_MANIFEST) cards.set(at, section.text);
+      if (where.split('/').pop() === TREE_MANIFEST && facesFrontend(project, where) && existsSync(dirname(at))) {
+        cards.set(at, section.text);
+      }
     }
   }
   return cards;
+}
+
+/// The cards the mirror is laid from are the ones the frontend members of a tree are read against: a directory that only
+/// carries a frontend root states no crate, and writing one into the mirror states a crate that tree never read a frontend
+/// from.
+function facesFrontend(project, where) {
+  const directory = where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
+  return frontendRoots(project).some((root) => {
+    const parts = root.split('/').filter((part) => part !== '' && part !== '.');
+    const holds = directory.replace(/\/+$/, '');
+    return holds === '' || parts.slice(0, holds.split('/').length).join('/') === holds;
+  });
 }
 
 export function restoreTreeCards(projects, laid = new Map()) {
@@ -314,9 +330,166 @@ function statedPaths(hostText) {
   return held;
 }
 
-function buildWorkspaceCard(members) {
-  const lines = renderRegion(WORKSPACE_CARD_BODY.split('\n'), REGION_KEY, members.map((path) => `  - ${JSON.stringify(path)}`));
-  return lines.join('\n');
+/// The card that holds the members of one absorbed tree is written against the tree it holds: its entries are the tree's
+/// paths below the root that tree is laid at, so the card of a tree in the mirror names nothing of where it came from. A
+/// member that stands outside that root belongs to another tree's card, and the answer is that it stands none of this
+/// card's entries.
+function belowRoot(path, project) {
+  const under = mirrorMember(project, '').split('/').filter((part) => part !== '' && part !== '.');
+  const parts = path.split('/').filter((part) => part !== '' && part !== '.');
+  if (under.some((part, at) => parts[at] !== part)) return null;
+  return parts.slice(under.length).join('/');
+}
+
+function importerSpan(lines) {
+  const start = lines.findIndex((line) => line.trim() === IMPORTERS_TABLE);
+  if (start === -1) {
+    throw new Error(
+      `[sync-absorbed-frontend] ${HOST_LOCK} carries no ${IMPORTERS_TABLE} table, and the keys this pass writes are the entry each ` +
+        'frontend member is read at',
+    );
+  }
+  const stop = lines.findIndex((line, at) => at > start && line.trim() === PACKAGES_TABLE);
+  if (stop === -1) {
+    throw new Error(
+      `[sync-absorbed-frontend] ${HOST_LOCK} states ${IMPORTERS_TABLE} and no ${PACKAGES_TABLE} after it, so where the importer ` +
+        'entries end stands nowhere',
+    );
+  }
+  return { start, stop };
+}
+
+function lockKey(path) {
+  const keys = path.split('/').filter((part) => part !== '' && part !== '.');
+  return keys.length === 0 ? '.' : keys.join('/');
+}
+
+function keyOf(line) {
+  const stated = line.match(/^ {2}("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s#:][^:]*?)'?:(\s*\{\})?\s*$/u);
+  if (stated === null) return null;
+  if (stated[1].startsWith('"')) return JSON.parse(stated[1]);
+  if (stated[1].startsWith("'")) return stated[1].slice(1, -1);
+  return stated[1];
+}
+
+function lockName(path) {
+  return /^[A-Za-z0-9_][\w.\-]*$/u.test(path) ? path : JSON.stringify(path);
+}
+
+const FIELD_LINE = /^ {4}([A-Za-z]+):$/u;
+
+const DECLARED_LINE = /^ {6}([^:]+):(\s*\{\})?\s*$/u;
+
+function quote(name) {
+  return /^[A-Za-z0-9_][\w.\-]*$/u.test(name) ? name : `'${name}'`;
+}
+
+/// The rows a frontend member's importer is written from: the card of that member at the key it is laid at, and the lock. Each
+/// field the card states is written at the key beside the version the lock resolved each specifier to, at whichever key the
+/// lock resolves it: the member reads the same tree wherever that tree is laid, so a key that stands for it already is where
+/// its specifiers stand. A field the card does not state is left out, so the key states what this tree declares and nothing
+/// the lock happens to hold elsewhere. A specifier the tree states and no key resolves keeps the version its own importer
+/// states, and a specifier no key states at all stops the run: a version this pass makes up is its own word.
+function memberRows(where, entries) {
+  const at = join(REPO_ROOT, ...where.split('/'), TREE_PACKAGE_MANIFEST);
+  if (!existsSync(at)) {
+    throw new Error(
+      `[sync-absorbed-frontend] ${where} stands in ${HOST_WORKSPACE} and carries no ${TREE_PACKAGE_MANIFEST} in the mirror, so no ` +
+        'entry stands where that member is read',
+    );
+  }
+  const declared = JSON.parse(readFileSync(at, 'utf8'));
+  const own = new Map();
+  const resolved = new Map();
+  for (const [key, held] of entries) {
+    let field = null;
+    for (const [lineAt, line] of held.entries()) {
+      const opened = line.match(FIELD_LINE);
+      if (opened !== null) {
+        field = opened[1];
+        continue;
+      }
+      const stated = line.match(DECLARED_LINE);
+      if (field === null || stated === null) continue;
+      const lines = held.slice(lineAt + 1, lineAt + 3).map((heldLine) => heldLine.replace(/^ {8}/u, ''));
+      if (!resolved.has(stated[1])) resolved.set(stated[1], lines);
+      if (key === lockKey(where) && !own.has(stated[1])) own.set(stated[1], lines);
+    }
+  }
+  const rows = [];
+  for (const dependency of DEPENDENCY_FIELDS) {
+    const entriesOfField = Object.entries(declared[dependency] ?? {});
+    if (entriesOfField.length === 0) continue;
+    const states = entriesOfField.map(([name]) => quote(name));
+    const kept = new Map();
+    const missing = [];
+    for (const [index, [name, specifier]] of entriesOfField.entries()) {
+      const held = resolved.get(states[index]) ?? own.get(states[index]);
+      const version = held
+        ?.find((line) => line.startsWith('version: '))
+        ?.slice('version: '.length);
+      if (version === undefined) missing.push(name);
+      else kept.set(states[index], [specifier, version]);
+    }
+    if (missing.length > 0) {
+      throw new Error(
+        `[sync-absorbed-frontend] ${where} declares ${missing.join(', ')} under \`${dependency}\`, and ${HOST_LOCK} states no ` +
+          'version for it at any key: a version this pass wrote itself would be its own word rather than the trees\'',
+      );
+    }
+    rows.push(`    ${dependency}:`);
+    for (const [name, [specifier, version]] of kept) {
+      rows.push(`      ${name}:`, `        specifier: ${specifier}`, `        version: ${version}`);
+    }
+  }
+  return rows.length === 0
+    ? [`  ${lockName(where)}: {}`]
+    : [`  ${lockName(where)}:`, ...rows];
+}
+
+/// The importer tree the lock carries is the entry each frontend member is read at, and the member is the one the workspace
+/// card lists: a key standing at a place no member is laid at is that same member read at two places. The lines of a member's
+/// importer are taken from each key of the lock that carries that member's tree, and the field a line stands under decides
+/// whether the member's card states it: what the member declares is written at the member's key, and a field it does not
+/// declare is left out, because a key that states a field its card does not carry is that same tree written twice.
+function renderLock(lockText, keys) {
+  const lines = lockText.split(/\r?\n/);
+  const { start, stop } = importerSpan(lines);
+  const entries = collectEntries(lines, start, stop);
+  const root = entries.get('.');
+  if (root === undefined) {
+    throw new Error(
+      `[sync-absorbed-frontend] ${HOST_LOCK} holds no importer for the repository root, and that entry is where the tauri this ` +
+        'chain starts is resolved',
+    );
+  }
+  const rows = [...root, ...memberRows(keys[0], entries)];
+  for (const where of keys.slice(1)) rows.push('', ...memberRows(where, entries));
+  return [...lines.slice(0, start + 1), ...rows, '', ...lines.slice(stop)].join('\n');
+}
+
+function collectEntries(lines, start, stop) {
+  const held = new Map();
+  let at = start + 1;
+  while (at < stop) {
+    const key = keyOf(lines[at]);
+    if (key === null) {
+      at += 1;
+      continue;
+    }
+    let end = at + 1;
+    while (end < stop && keyOf(lines[end]) === null) end += 1;
+    if (!held.has(key)) held.set(key, []);
+    held.get(key).push(...lines.slice(at, end));
+    at = end;
+  }
+  return held;
+}
+
+/// The places a frontend member is laid at, read off the workspace card this pass writes rather than off the listing it was
+/// written from: the card is what the install reads, so it is what the lock is written against.
+function laidMembers(hostText) {
+  return statedPaths(hostText).map(lockKey);
 }
 
 export function syncAbsorbedFrontend({ check = false, quiet = false, directed = null } = {}) {
@@ -340,7 +513,6 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
     collected.push(...paths.map((path) => frontendMember(project, path)));
   }
   const unique = [...new Set(collected)].sort();
-  const members = unique.map((path) => path.slice(mirrorMember(carrier, '').length + 1));
   const adopted = [...new Set([landing.root, ...frontendRoots(carrier).map((root) => mirrorMember(carrier, root))])];
   const written = statedPaths(read);
   const outside = adopted.filter((path) => unique.includes(path));
@@ -365,27 +537,34 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
   }
   const nextText = render(read, unique);
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
-  const cards = projects.map((project) => ({
-    at: join(mirrorRoot(project), WORKSPACE_CARD),
-    text: buildWorkspaceCard(members),
-  }));
-  const stale = nextText !== read || cards.some(({ at, text }) => !existsSync(at) || readFileSync(at, 'utf8') !== text);
+  const cards = projects.map((project) => {
+    const at = join(mirrorRoot(project), WORKSPACE_CARD);
+    const below = unique.map((path) => belowRoot(path, project)).filter((path) => path !== null);
+    const rows = below.map((path) => `  - ${JSON.stringify(path)}`);
+    return { at, text: `packages:\n${below.length === 0 ? '' : `${rows.join('\n')}\n`}` };
+  });
+  const lock = readFileSync(HOST_LOCK, 'utf8');
+  const nextLock = renderLock(lock, laidMembers(nextText));
+  const settled = cards.filter((card) => existsSync(card.at));
+  const stale = nextText !== read
+    || nextLock !== lock
+    || settled.some(({ at, text }) => readFileSync(at, 'utf8') !== text);
   if (!stale) {
     if (!quiet) console.log(`[sync-absorbed-frontend] up to date: ${summary}`);
     return { packages: unique.length, projects: carried, changed: false };
   }
   if (check) {
     throw new Error(
-      `[sync-absorbed-frontend] OUT OF DATE: host pnpm workspace does not match the absorbed manifests (${summary}). ` +
-        'Run `node scripts/sync-absorbed-frontend.mjs` to rewrite it.',
+      `[sync-absorbed-frontend] OUT OF DATE: host pnpm workspace and lock do not match the absorbed manifests (${summary}). ` +
+        'Run `node scripts/sync-absorbed-frontend.mjs` to rewrite them.',
     );
   }
-  for (const { at, text } of cards) {
-    mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, text, 'utf8');
-  }
+/// A card that stands nowhere stands outside this pass's face: the merge writes the card of the host it lands, and this
+/// pass writes the cards of the trees it reads its members from. Writing one here would state the host as a second tree.
+  for (const { at, text } of settled) writeFileSync(at, text, 'utf8');
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
-  if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace: ${summary}`);
+  if (nextLock !== lock) writeFileSync(HOST_LOCK, nextLock, 'utf8');
+  if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace and lock: ${summary}`);
   return { packages: unique.length, projects: carried, changed: true };
 }
 
