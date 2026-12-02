@@ -16,7 +16,7 @@ import {
   snapshotSections,
 } from './absorbed-sources.mjs';
 import { chainOrder, shapeSteps } from './chain-order.mjs';
-import { buildWrapper, compilerEnvironment, panoramaBinary, resolveGraph, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { buildWrapper, compilerEnvironment, panoramaBinary, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { removeRootConfig, runTauriToExit } from './tauri-run.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir } from './target-dir.mjs';
 import { payloadDeclaration, resolutionEnvironment } from './miniapp-entry.mjs';
@@ -862,17 +862,6 @@ function frontend() {
   run(process.execPath, [join(here, 'sync-openalgo-frontend.mjs')], 'frontend');
 }
 
-function resolveTheGraph(command) {
-  const binary = wrapperBinary();
-  if (!existsSync(binary)) {
-    fail(command, `${binary} is not on disk, so the graph would be read from the cards as the trees wrote them`);
-  }
-  for (const features of [[], ['--all-features']]) {
-    resolveGraph({ command, cwd: REPO_ROOT, environment: compilerEnvironment(), offline: false, noDeps: false, features });
-  }
-  process.stdout.write(`[run-chain] ${command}: the graph the launcher reads resolves as the cards stand\n`);
-}
-
 function shell() {
   const cli = tauriCli();
   shellFace();
@@ -882,7 +871,6 @@ function shell() {
 async function launch(command) {
   const { path } = shellConfig();
   const carrier = wrapperArguments();
-  resolveTheGraph(command);
   let code;
   try {
     ({ code } = await LAUNCHERS[command](path, carrier));
