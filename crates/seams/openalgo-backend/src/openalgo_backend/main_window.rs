@@ -39,14 +39,12 @@ pub fn main_window_url(ctx: &AppState, server_running: bool) -> WebviewUrl {
 /// to another local port gets nothing (security review S-08). The pages the
 /// bundle serves need no grant.
 pub fn allow_page(app: &AppHandle, url: &WebviewUrl, live: u16) {
-    match url {
-        WebviewUrl::App(_) => {}
-        WebviewUrl::External(u) => {
-            if commands::main_window_may_load(u, live, cfg!(debug_assertions)) {
-                commands::trust_app_origin(app, live);
-            }
-        }
-        _ => {}
+    let external = match url {
+        WebviewUrl::External(u) => u,
+        _ => return,
+    };
+    if commands::main_window_may_load(external, live, cfg!(debug_assertions)) {
+        commands::trust_app_origin(app, live);
     }
 }
 
