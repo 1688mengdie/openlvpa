@@ -3,20 +3,16 @@
   "file": "openbitfun/src/crates/services/relay-service/src/page_data.rs",
   "replacements": [
     {
-      "find": "fn configure_connection(conn: &rusqlite::Connection) {\n    conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_DB_VALUE_BYTES);\n    conn.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_DB_SQL_BYTES as i32);\n    conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, 128);\n    conn.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 64);\n    conn.set_limit(Limit::SQLITE_LIMIT_COMPOUND_SELECT, 16);\n    conn.set_limit(Limit::SQLITE_LIMIT_FUNCTION_ARG, 32);\n    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);\n    conn.set_limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER, MAX_DB_PARAMS as i32);\n    conn.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 8);\n    conn.set_limit(Limit::SQLITE_LIMIT_WORKER_THREADS, 0);\n    let started = Instant::now();\n    conn.progress_handler(\n        1_000,\n        Some(move || started.elapsed() >= MAX_DB_OPERATION_TIME),\n    );",
-      "replace": "fn configure_connection(conn: &rusqlite::Connection) {\n    let limits = [\n        (Limit::SQLITE_LIMIT_LENGTH, MAX_DB_VALUE_BYTES, \"SQLITE_LIMIT_LENGTH\"),\n        (\n            Limit::SQLITE_LIMIT_SQL_LENGTH,\n            MAX_DB_SQL_BYTES as i32,\n            \"SQLITE_LIMIT_SQL_LENGTH\",\n        ),\n        (Limit::SQLITE_LIMIT_COLUMN, 128, \"SQLITE_LIMIT_COLUMN\"),\n        (Limit::SQLITE_LIMIT_EXPR_DEPTH, 64, \"SQLITE_LIMIT_EXPR_DEPTH\"),\n        (\n            Limit::SQLITE_LIMIT_COMPOUND_SELECT,\n            16,\n            \"SQLITE_LIMIT_COMPOUND_SELECT\",\n        ),\n        (Limit::SQLITE_LIMIT_FUNCTION_ARG, 32, \"SQLITE_LIMIT_FUNCTION_ARG\"),\n        (Limit::SQLITE_LIMIT_ATTACHED, 0, \"SQLITE_LIMIT_ATTACHED\"),\n        (\n            Limit::SQLITE_LIMIT_VARIABLE_NUMBER,\n            MAX_DB_PARAMS as i32,\n            \"SQLITE_LIMIT_VARIABLE_NUMBER\",\n        ),\n        (Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 8, \"SQLITE_LIMIT_TRIGGER_DEPTH\"),\n        (Limit::SQLITE_LIMIT_WORKER_THREADS, 0, \"SQLITE_LIMIT_WORKER_THREADS\"),\n    ];\n    for (limit, ceiling, named) in limits {\n        let held = conn.limit(limit);\n        let stood = conn.set_limit(limit, ceiling);\n        if held != stood {\n            return refuse_connection(\n                conn,\n                format!(\"page db limit {named} moved from {held} to {stood} outside this call\"),\n            );\n        }\n        if conn.limit(limit) != ceiling {\n            return refuse_connection(\n                conn,\n                format!(\"page db limit {named} does not hold {ceiling}\"),\n            );\n        }\n    }\n    let started = Instant::now();\n    let mut interrupt = move || started.elapsed() >= MAX_DB_OPERATION_TIME;\n    conn.progress_handler(1_000, Some(move || interrupt()));"
+      "find": "        if conn.limit(limit) != ceiling {\n            return refuse_connection(\n                conn,\n                format!(\"page db limit {named} does not hold {ceiling}\"),\n            );\n        }",
+      "replace": "        if conn.limit(limit) != ceiling {\n            refuse_connection(format!(\"page db limit {named} does not hold {ceiling}\"));\n        }"
     },
     {
-      "find": "        tx.authorizer(Some(authorize_execute));\n        let result = tx.execute(\n            sql,\n            rusqlite::params_from_iter(params.iter().map(json_to_sql)),\n        );\n        tx.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);\n        let changes = result.map_err(|e| anyhow!(\"execute: {e}\"))?;",
-      "replace": "        tx.authorizer(Some(authorize_execute));\n        let changes = tx\n            .execute(sql, rusqlite::params_from_iter(params.iter().map(json_to_sql)))\n            .map_err(|e| anyhow!(\"execute: {e}\"));\n        tx.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);\n        let changes = changes?;"
+      "find": "fn refuse_connection(conn: &rusqlite::Connection, cause: String) -> ! {\n    conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);\n    panic!(\"page db connection refused: {cause}\")\n}",
+      "replace": "fn refuse_connection(cause: String) -> ! {\n    panic!(\"page db connection refused: {cause}\")\n}"
     },
     {
-      "find": "        let mut stmt = conn.prepare(sql).map_err(|e| anyhow!(\"prepare: {e}\"))?;\n        if !stmt.readonly() {",
-      "replace": "        let mut stmt = conn.prepare(sql).map_err(|e| anyhow!(\"prepare: {e}\"))?;\n        conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);\n        if !stmt.readonly() {"
-    },
-    {
-      "find": "pub fn default_page_data_dir(room_web_dir: &Path) -> PathBuf {\n    room_web_dir.join(\"page-data\")\n}",
-      "replace": "pub fn default_page_data_dir(room_web_dir: &Path) -> PathBuf {\n    room_web_dir.join(\"page-data\")\n}\n\nfn refuse_connection(conn: &rusqlite::Connection, cause: String) -> ! {\n    conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);\n    panic!(\"page db connection refused: {cause}\")\n}"
+      "find": "            return refuse_connection(\n                conn,\n                format!(\"page db limit {named} moved from {held} to {stood} outside this call\"),\n            );",
+      "replace": "            refuse_connection(format!(\"page db limit {named} moved from {held} to {stood} outside this call\"));"
     }
   ]
 }
