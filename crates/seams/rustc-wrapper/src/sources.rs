@@ -443,28 +443,6 @@ pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     mirror_root(repository).join(root)
 }
 
-pub fn copied_place(tree: &SourceTree, repository: &Path) -> Option<PathBuf> {
-    let declared = tree.root.trim_matches('/');
-    if declared == "." || declared.is_empty() || Path::new(declared).is_absolute() {
-        return None;
-    }
-    Some(
-        declared
-            .split('/')
-            .filter(|segment| !segment.is_empty())
-            .fold(repository.to_path_buf(), |at, segment| at.join(segment)),
-    )
-}
-
-pub fn reading_root(tree: &SourceTree, repository: &Path) -> PathBuf {
-    if let Some(place) = copied_place(tree, repository) {
-        if place.is_dir() {
-            return place;
-        }
-    }
-    resolve_root(tree, repository)
-}
-
 pub fn standing_place(repository: &Path) -> Option<PathBuf> {
     let executable = std::env::current_exe().ok()?;
     let text = executable.to_string_lossy().replace('\\', "/");
@@ -491,7 +469,7 @@ pub fn reading_of(tree: &SourceTree, repository: &Path) -> PathBuf {
             return at;
         }
     }
-    reading_root(tree, repository)
+    resolve_root(tree, repository)
 }
 
 fn host_members(text: &str) -> Vec<String> {

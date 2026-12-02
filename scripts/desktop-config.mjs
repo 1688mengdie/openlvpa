@@ -1,12 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   REPO_ROOT,
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
   mirrorRoot,
   projectRoot,
-  runRoot,
   shellFace,
   shellFrame,
   snapshotMemberText,
@@ -151,22 +150,16 @@ function strippedShellFrame() {
   return typeof named === 'string' && named !== '' ? [named] : [];
 }
 
-function shellRooted() {
-  const declared = absorbedProjects()[0];
-  const laid = runRoot(declared);
-  if (SHELL_STANDS_ON.some((name) => existsSync(join(laid, ...name.split('/'))))) return laid;
+/// The tree a build reads stands at the mirror, which is the one place the settle face lays a whole take: the shell
+/// tree is no exception, and the cards the shell stands on are read there rather than on a second copy beside it.
+export function laidTree(project) {
+  const built = mirrorRoot(project);
+  if (project.id !== absorbedProjects()[0].id) return built;
+  if (SHELL_STANDS_ON.some((name) => existsSync(join(built, ...name.split('/'))))) return built;
   throw new Error(
-    `[desktop-config] the shell tree stands nowhere at ${laid}, and the shell face names bench ${JSON.stringify(shellFace().bench)} ` +
+    `[desktop-config] the shell tree stands nowhere at ${built}, and the shell face names bench ${JSON.stringify(shellFace().bench)} ` +
       'as a card inside that tree',
   );
-}
-
-export function laidTree(project) {
-  return project.id === absorbedProjects()[0].id ? shellRooted() : runRoot(project);
-}
-
-export function copyOf(project) {
-  return project.root;
 }
 
 export function shellCrateRoot(project) {
@@ -263,15 +256,7 @@ function setByPath(config, path, value) {
   holder[last] = value;
 }
 
-const BENCH_NEIGHBOURS = ['design-system', 'scripts'];
-
 const BENCH_ARTIFACTS = ['node_modules', '.git'];
-
-const BUILD_BENCH = 'lvpa-build-bench';
-
-function buildBench(project) {
-  return join(targetDir(), BUILD_BENCH, project.id);
-}
 
 function copyTree(from, into, skip = BENCH_ARTIFACTS, held = new Set()) {
   if (!existsSync(from)) return;
@@ -291,8 +276,6 @@ function copyTree(from, into, skip = BENCH_ARTIFACTS, held = new Set()) {
 
 const HOST_MANIFEST = 'package.json';
 
-const BENCH_REACHES = ['design-system', 'scripts', 'third_party'];
-
 function hostBase(segments) {
   return segments.slice(0, -2);
 }
@@ -309,7 +292,7 @@ function treeDirectories(tree) {
 function listedMembers(tree) {
   const project = treeOfPlace(tree);
   if (project === undefined) return new Map();
-  const root = runRoot(project).replace(/\\/g, '/');
+  const root = mirrorRoot(project).replace(/\\/g, '/');
   const held = new Map();
   for (const entry of readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/)) {
     const where = /^\s*-\s*"([^"]+)"\s*$/u.exec(entry)?.[1];
@@ -434,12 +417,11 @@ export function webUiBench() {
     );
   }
   const bench = join(host, ...rest);
-  const dist = join(host, 'dist');
   const from = join(tree, ...rest);
   if (!existsSync(from)) {
     throw new Error(`[desktop-config] ${from} stands nowhere, so the shell face has no frontend to build`);
   }
-  return { bench, dist, card, host, tree, from, place: rest };
+  return { bench, card, host, tree, from, place: rest };
 }
 
 export function layWebUiBench() {
@@ -639,21 +621,32 @@ function writeMembers(host, bench, tree, from, listed) {
   );
 }
 
+const DIST_MARKER = 'lvpa-dist-source.json';
+
+/// The frontend is built and installed at the place the card the chain serves states, and the build reads the mirror:
+/// this one function states where that place stands, and tauri reads no second copy of it.
+function builtDist() {
+  const { host } = webUiBench();
+  return join(host, 'dist');
+}
+
 export function shellConfig() {
-  const { bench, dist } = webUiBench();
+  const { bench } = webUiBench();
   const base = mergedCard();
   const paths = anchored(base);
+  const dist = builtDist();
   assertOutsideTrees(APP_ROOT, 'the tauri application root');
   rmSync(APP_ROOT, { recursive: true, force: true });
   mkdirSync(APP_ROOT, { recursive: true });
   const path = rootConfigPath();
+  const written = join(APP_ROOT, ...BUNDLE_PATH.split('/'));
   const config = {
     version: crateSeries(),
     mainBinaryName: shellCrate(),
     build: {
       beforeDevCommand: `pnpm --dir ${landedBench(bench)} run dev`,
       beforeBuildCommand: `pnpm --dir ${landedBench(bench)} run build:desktop`,
-      frontendDist: place(dist),
+      frontendDist: place(written),
     },
     bundle: {
       ...restatedPaths(paths),
@@ -661,7 +654,22 @@ export function shellConfig() {
   };
   assertStated(config, paths);
   writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
-  return { path, config, dist };
+  return { path, config, dist, written };
+}
+
+/// The frontend is built on the mirror and carried to the place the card states, so tauri reads one dir rather than
+/// a second checkout of the frontend.
+export function carryDist(written) {
+  const from = builtDist();
+  if (resolve(from) === resolve(written)) return written;
+  if (!existsSync(join(from, 'index.html'))) {
+    throw new Error(`[desktop-config] the frontend built at ${from} names no index.html, so the card states a dir nothing fills`);
+  }
+  rmSync(written, { recursive: true, force: true });
+  mkdirSync(dirname(written), { recursive: true });
+  cpSync(from, written, { recursive: true, verbatimSymlinks: true });
+  writeFileSync(join(written, DIST_MARKER), `${JSON.stringify({ source: from.split('\\').join('/') }, null, 2)}\n`);
+  return written;
 }
 
 function landedBench(bench) {

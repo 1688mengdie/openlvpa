@@ -17,7 +17,6 @@ import {
   frontendRoots,
   mirrorRoot,
   projectRoot,
-  runRoot,
   snapshotSections,
   stripRules,
   strippedAbsence,
@@ -94,7 +93,7 @@ function miniappRoot() {
         `names ${project.id}'s ${JSON.stringify(root)} as the \`mini-app-payload\`: one payload is one landing`,
     );
   }
-  return root;
+  return mirrorMember(project, root);
 }
 function relativeToRepo(path) {
   const cut = path.slice(REPO_ROOT.length + 1).split('\\').join('/');
@@ -213,7 +212,7 @@ function closureForProject(project, landing) {
   const visited = new Set();
   const queue = [];
   for (const root of roots) {
-    if (root === landing.root && project.id === landing.id) continue;
+    if (project.id === landing.id && mirrorMember(project, root) === landing.root) continue;
     if (frontendMembership(project, root) !== 'pnpm-closure') continue;
     const parts = root.split('/').filter((part) => part !== '' && part !== '.');
     const same = below.length === 0 || parts.slice(0, below.length).join('/') === below.join('/');
@@ -254,7 +253,7 @@ function closureForProject(project, landing) {
     ? directory
     : [...below, ...(directory === '.' ? [] : directory.split('/'))].join('/'));
   return [...wanted]
-    .map((directory) => frontendMember(project, under(directory)))
+    .map(under)
     .sort();
 }
 
@@ -311,27 +310,9 @@ function statedPaths(hostText) {
   return held;
 }
 
-function buildWorkspaceCard(hostText, unique) {
-  const paths = unique.map((path) => {
-    const project = absorbedProjects().find((entry) => {
-      const under = relative(REPO_ROOT, runRoot(entry)).replace(/\\/g, '/');
-      return path === under || path.startsWith(`${under}/`);
-    });
-    if (project === undefined) {
-      throw new Error(
-        `[sync-absorbed-frontend] ${path} stands under the built tree of no absorbed tree, so the workspace card written there names ` +
-          'a member the build position does not carry',
-      );
-    }
-    return relative(runRoot(project), join(REPO_ROOT, ...path.split('/'))).replace(/\\/g, '/');
-  });
-  const lines = renderRegion(hostText.split('\n'), REGION_KEY, paths.map((path) => `  - ${JSON.stringify(path)}`));
+function buildWorkspaceCard(members) {
+  const lines = renderRegion(WORKSPACE_CARD_BODY.split('\n'), REGION_KEY, members.map((path) => `  - ${JSON.stringify(path)}`));
   return lines.join('\n');
-}
-
-function cardTextOf(project) {
-  const at = join(runRoot(project), WORKSPACE_CARD);
-  return existsSync(at) ? readFileSync(at, 'utf8') : WORKSPACE_CARD_BODY;
 }
 
 export function syncAbsorbedFrontend({ check = false, quiet = false, directed = null } = {}) {
@@ -342,8 +323,6 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
   const projects = absorbedProjects();
   const carrier = payloadProject(payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot() };
-  const adopted = [...new Set([landing.root, ...frontendRoots(carrier)])]
-    .map((entry) => join(carrier.root, ...entry.split('/')).split('\\').join('/'));
   const collected = [];
   const elsewhere = [];
   let carried = 0;
@@ -354,9 +333,11 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
     const paths = closureForProject(project, landing);
     if (paths.length === 0) continue;
     carried += 1;
-    collected.push(...paths);
+    collected.push(...paths.map((path) => frontendMember(project, path)));
   }
   const unique = [...new Set(collected)].sort();
+  const members = unique.map((path) => path.slice(mirrorMember(carrier, '').length + 1));
+  const adopted = [...new Set([landing.root, ...frontendRoots(carrier).map((root) => mirrorMember(carrier, root))])];
   const written = statedPaths(read);
   const outside = adopted.filter((path) => unique.includes(path));
   if (outside.length > 0) {
@@ -365,7 +346,7 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
         'one frontend closure carries, and one root is resolved by one set of packages',
     );
   }
-  const misplaced = elsewhere.filter((entry) => written.includes(entry.path));
+  const misplaced = elsewhere.filter((entry) => written.includes(frontendMember(carrier, entry.path)));
   if (misplaced.length > 0) {
     throw new Error(
       `[sync-absorbed-frontend] ${misplaced
@@ -381,8 +362,8 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
   const nextText = render(read, unique);
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
   const cards = projects.map((project) => ({
-    at: join(runRoot(project), WORKSPACE_CARD),
-    text: buildWorkspaceCard(cardTextOf(project), unique),
+    at: join(mirrorRoot(project), WORKSPACE_CARD),
+    text: buildWorkspaceCard(members),
   }));
   const stale = nextText !== read || cards.some(({ at, text }) => !existsSync(at) || readFileSync(at, 'utf8') !== text);
   if (!stale) {
@@ -395,7 +376,10 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
         'Run `node scripts/sync-absorbed-frontend.mjs` to rewrite it.',
     );
   }
-  for (const { at, text } of cards) writeFileSync(at, text, 'utf8');
+  for (const { at, text } of cards) {
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, text, 'utf8');
+  }
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace: ${summary}`);
   return { packages: unique.length, projects: carried, changed: true };

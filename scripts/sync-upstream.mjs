@@ -14,9 +14,7 @@ import {
   deshellFace,
   mirrorRoot,
   projectRoot,
-  runRoot,
   settleCargoCards,
-  settleEntries,
   settleKeys,
   settleRoot,
   settleTaken,
@@ -34,8 +32,6 @@ import { targetDir } from './target-dir.mjs';
 const NOTICE = join(REPO_ROOT, 'NOTICE');
 
 const BENCH = 'lvpa-build-bench';
-
-const LAID_ABSENT = ['node_modules'];
 
 const LANDED_EDGES = join(REPO_ROOT, 'scripts', 'extended-dependencies.json');
 
@@ -57,7 +53,7 @@ function copyTree(from, to) {
 function landTree(project) {
   const at = takeRoot(project);
   if (existsSync(at)) {
-    console.log(`[sync-upstream] ${project.id}: ${at} stands from an earlier run and is replaced whole, so nothing it carries reaches the mirror`);
+    console.log(`[sync-upstream] ${project.id}: ${at} stands from an earlier run and is taken again whole, so nothing it carries reaches the merge`);
   }
   rmSync(at, { recursive: true, force: true });
   mkdirSync(dirname(at), { recursive: true });
@@ -119,33 +115,15 @@ function resourceRoot(project, tree) {
 }
 
 function mirrorTrees(projects) {
-  const builds = new Set(projects.flatMap((project) => settleKeys(project)));
-  const carried = new Set(projects.flatMap((project) => settleEntries(project, takeRoot(project))));
   for (const project of projects) {
-    const from = projectRoot(project);
+    const from = takeRoot(project);
     const to = mirrorRoot(project);
     rmSync(to, { recursive: true, force: true });
     mkdirSync(dirname(to), { recursive: true });
     copyTree(from, to);
-    for (const where of carried) {
-      if (builds.has(where)) continue;
-      rmSync(join(to, ...where.split('/')), { recursive: true, force: true });
-    }
     mirrorPatchSources(project, to);
     mirrorPathCards(project, to);
     console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
-  }
-}
-
-function layMirrored(projects) {
-  for (const project of projects) {
-    const from = mirrorRoot(project);
-    const to = runRoot(project);
-    rmSync(to, { recursive: true, force: true });
-    mkdirSync(dirname(to), { recursive: true });
-    copyTree(from, to);
-    for (const name of LAID_ABSENT) rmSync(join(to, ...name.split('/')), { recursive: true, force: true });
-    console.log(`[sync-upstream] ${project.id}: ${from} stands laid at ${to}`);
   }
 }
 
@@ -178,15 +156,15 @@ function mirrorPatchSources(project, to) {
 
 function strip(projects) {
   for (const project of projects) {
-    const root = takeRoot(project);
+    const root = mirrorRoot(project);
     if (!existsSync(root)) {
-      fail(`${project.id}: ${root} stands nowhere, and the strip acts on the taken copy rather than on the tree`);
+      fail(`${project.id}: ${root} stands nowhere, and the strip acts on the copy the merge takes off the take rather than on the tree`);
     }
     for (const where of stripSnapshots(project, root)) {
       const at = join(root, ...where.split('/'));
       if (!existsSync(at)) continue;
       rmSync(at, { recursive: true, force: true });
-      console.log(`[sync-upstream] ${project.id}: ${where} stands settled and speaks on its own here no longer`);
+      console.log(`[sync-upstream] ${project.id}: ${where} speaks on its own in a subtree the copy carries, and the copy states it no longer`);
     }
     const removed = stripFace(project, root);
     if (removed.length > 0) {
@@ -194,22 +172,17 @@ function strip(projects) {
     }
     if (!existsSync(root)) fail(`${project.id}: the strip left no directory at ${root}, and a tree is stripped rather than deleted`);
   }
-  const declaration = JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'));
-  if (!Array.isArray(declaration?.projects) || declaration.projects.length === 0) {
-    fail(`${DECLARATION_PATH} declares no projects`);
-  }
-}
-
-function stripSnapshots(project, root) {
-  const settled = join(settleRoot(project), TREE_MANIFEST);
-  if (!existsSync(settled)) return [];
-  return readSkeleton(readFileSync(settled, 'utf8'), root);
 }
 
 const SNAPSHOT_TABLE = 'patch.crates-io';
 
-function readSkeleton(card, root) {
-  const rows = card.split('\n');
+/// A path edge the card in `[patch.crates-io]` names reaches a card of its own, and the copy the strip acts on keeps
+/// every card the take carries: the settle face keeps one card of the tree's own and the edges of the tree root, so
+/// this reads the take rather than a settle face that no longer carries the cards a path edge reaches.
+function stripSnapshots(project, root) {
+  const taken = join(takeRoot(project), TREE_MANIFEST);
+  if (!existsSync(taken)) return [];
+  const rows = readFileSync(taken, 'utf8').split('\n');
   const open = rows.findIndex((row) => row.trim() === `[${SNAPSHOT_TABLE}]`);
   if (open === -1) return [];
   const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
@@ -343,20 +316,6 @@ function landEdgeLine(features, held) {
   return `${indent}${named}${assign}{ ${landed}${rest === '' ? '' : `, ${rest}`} }`;
 }
 
-function patchPackage(root, directory) {
-  const card = join(root, ...directory.split('/'), TREE_MANIFEST);
-  if (!existsSync(card)) return null;
-  const name = /^\s*name\s*=\s*"([^"]+)"/m.exec(readFileSync(card, 'utf8'))?.[1];
-  return name === undefined ? null : name;
-}
-
-function patchVersion(root, directory) {
-  const card = join(root, ...directory.split('/'), TREE_MANIFEST);
-  if (!existsSync(card)) return null;
-  const version = /^\s*version\s*=\s*"([^"]+)"/m.exec(readFileSync(card, 'utf8'))?.[1];
-  return version === undefined ? null : version;
-}
-
 function patchPatchedVersion(root, directory) {
   const at = join(root, ...directory.split('/'));
   if (!existsSync(at)) return null;
@@ -450,40 +409,10 @@ function dropWindowDirectory(project, root) {
   if (!existsSync(root)) return;
   const within = windowDirectory(project, root);
   const face = deshellFace(project);
-  const shell = new Set(carriedNames(project, projectRoot(project)));
+  const shell = new Set(carriedNames(project, root));
   for (const name of face.names.filter((one) => !shell.has(one))) {
     const at = join(within, ...name.split('/'));
     if (existsSync(at)) rmSync(at, { recursive: true, force: true });
-  }
-}
-
-/// The frontend's own inputs, handed into the mirror the one frontend is read from: the sources below the tree's
-/// root and the assets served beside them. The strip leaves none of them in the tree it copies into the mirror, and
-/// a tree whose frontend is a MiniApp carries the shell's crate and nothing else there, so they are carried here
-/// instead of read again from the tree. They are read off the take this tree was built from, and the entries that
-/// speak on their own are settled already, so they stay where they stand.
-const FRONTEND_INPUTS = ['src', 'public'];
-
-/// The entries a copy of a frontend never carries: generated output, the dependency root, and the build root no tree
-/// keeps after the strip.
-const CARRIED_NONE = ['node_modules', 'dist', 'build', 'target', '.turbo', 'coverage', '.git', '.vite'];
-
-function frontendTakes(project) {
-  if (project.sync?.frontend?.roots?.some((root) => root.path === '.' || root.path === project.root) !== true) return false;
-  return project.sync?.strippedPackageDirectory !== undefined;
-}
-
-function carryFrontend(project, from, to) {
-  if (!frontendTakes(project)) return;
-  for (const name of FRONTEND_INPUTS) {
-    const at = join(from, ...name.split('/'));
-    if (!existsSync(at) || !statSync(at).isDirectory()) continue;
-    const held = join(to, ...name.split('/'));
-    mkdirSync(held, { recursive: true });
-    for (const entry of readdirSync(at, { withFileTypes: true })) {
-      if (!entry.isFile() || CARRIED_NONE.includes(entry.name)) continue;
-      writeFileSync(join(held, entry.name), readFileSync(join(at, entry.name)));
-    }
   }
 }
 
@@ -549,8 +478,6 @@ function deshell(projects) {
     }
   }
   patchHeldCards(projects);
-  for (const project of projects) carryFrontend(project, takeRoot(project), mirrorRoot(project));
-  layMirrored(projects);
 }
 
 function blockEnd(text, from, opensLength) {
@@ -665,19 +592,49 @@ function writeTree(project) {
   const destination = projectRoot(project);
   if (resolve(source) === resolve(destination)) return;
   if (existsSync(destination)) {
-    console.log(`[sync-upstream] ${project.id}: ${destination} stands from an earlier run and is replaced whole, so nothing it carries reaches the mirror`);
+    console.log(`[sync-upstream] ${project.id}: ${destination} stands from an earlier run and is replaced whole, and nothing is read off it`);
   }
   rmSync(destination, { recursive: true, force: true });
   mkdirSync(dirname(destination), { recursive: true });
   copyTree(source, destination);
+  const stripped = sweepFace(project, destination);
+  if (stripped.length > 0) {
+    console.log(`[sync-upstream] ${project.id}: ${stripped.length} entr(ies) the strip removed stand no longer at ${destination}`);
+  }
   if (!existsSync(destination)) {
     fail(`${project.id}: the strip left no directory at ${destination}, and a tree is stripped rather than deleted`);
   }
 }
 
+function sweepFace(project, root) {
+  const face = stripRules(project);
+  const frame = shellFrameCard(project)?.split('/').filter((part) => part !== '') ?? [];
+  const removed = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      const named = `${where}${entry.name}`;
+      const depth = where.split('/').filter((part) => part !== '').length;
+      if (!(depth === 0 && frame.includes(entry.name)) && face.within(entry, where, root)) {
+        rmSync(full, { recursive: true, force: true });
+        removed.push(named);
+        continue;
+      }
+      if (entry.isDirectory()) walk(full, `${named}/`);
+    }
+  };
+  walk(root, '');
+  return removed;
+}
+
 function take(projects) {
   for (const project of projects) landTree(project);
   return { projects };
+}
+
+function settleStep(projects) {
+  settle(projects);
+  mirrorTrees(projects);
 }
 
 function landAbsorbedMembers(projects) {
@@ -709,37 +666,25 @@ function absorb(projects) {
   for (const project of projects) writeTree(project);
 }
 
-function merge(projects) {
-  landAbsorbedMembers(projects);
-  return { merged: true };
-}
-
-function mirror(projects) {
-  mirrorTrees(projects);
-}
-
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
-  ['settle', (projects) => settle(projects)],
+  ['settle', (projects) => settleStep(projects)],
   ['merge', (projects) => merge(projects)],
-  ['strip', (projects) => strip(projects)],
   ['absorb', (projects) => absorb(projects)],
-  ['mirror', (projects) => mirror(projects)],
+  ['strip', (projects) => strip(projects)],
   ['deshell', (projects) => deshell(projects)],
   ['patches', (projects) => patches(projects)],
 ]);
-
-const ORDER = ['take', 'settle', 'merge', 'strip', 'absorb', 'mirror', 'deshell', 'patches'];
 
 function runSteps(names) {
   const projects = absorbedProjects();
   for (const name of names) {
     const step = STEPS.get(name);
-    if (step === undefined) fail(`${name} is not a step this file carries: ${ORDER.join(', ')}`);
+    if (step === undefined) fail(`${name} is not a step this file carries: ${[...STEPS.keys()].join(', ')}`);
     step(projects);
     process.stdout.write(`[sync-upstream] ${name}: done\n`);
   }
-  if (names.includes('mirror')) dissolve();
+  if (names.includes('settle')) dissolve();
 }
 
 function dissolve() {
@@ -749,6 +694,6 @@ function dissolve() {
 
 const requested = process.argv.slice(2);
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  if (requested.length === 0) runSteps(ORDER);
+  if (requested.length === 0) runSteps([...STEPS.keys()]);
   else runSteps(requested);
 }

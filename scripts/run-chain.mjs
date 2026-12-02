@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   REPO_ROOT,
-  dirCommands,
+  carryDist,
   laidTree,
   layWebUiBench,
-  plainPath,
   productPath,
   shellConfig,
   shellCrateDirectory,
@@ -30,7 +29,7 @@ import { buildWrapper, compilerEnvironment, wrapperArguments, wrapperBinary, wra
 import { removeRootConfig, runTauriToExit } from './tauri-run.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir } from './target-dir.mjs';
 import { resolutionEnvironment } from './miniapp-entry.mjs';
-import { cardWithoutTestTables, excludedCard, restoreTreeCards, treeCards } from './sync-absorbed-frontend.mjs';
+import { restoreTreeCards } from './sync-absorbed-frontend.mjs';
 
 const REPOSITORY_ENV = 'LVPA_REPO_ROOT';
 
@@ -109,25 +108,6 @@ function mirrorStep() {
   step(['mirror'], 'mirror');
 }
 
-function laidRoots(projects) {
-  return new Map(projects.map((project) => [project.id, laidTree(project)]));
-}
-
-function standLaidCards(projects) {
-  let written = 0;
-  const roots = laidRoots(projects);
-  for (const project of projects) {
-    const root = roots.get(project.id);
-    for (const [at, text] of treeCards([project])) {
-      const place = join(root, relative(mirrorRoot(project), at));
-      if (existsSync(place)) continue;
-      writeCard(place, cardWithoutTestTables(text, excludedCard(project, place)));
-      written += 1;
-    }
-  }
-  return written;
-}
-
 function mirrorRoots(projects) {
   return new Map(projects.map((project) => [project.id, mirrorRoot(project)]));
 }
@@ -195,10 +175,6 @@ function esbuildRegister() {
   return `data:text/javascript,import { register } from 'node:module'; register(${JSON.stringify(pathToFileURL(file).href)});`;
 }
 
-const BUILD_BENCH = 'lvpa-build-bench';
-
-const HOST_LOCK_STAMP = 'lvpa-host-lock.stamp';
-
 const HOISTED = ['--config.node-linker=hoisted', '--config.confirm-modules-purge=false'];
 
 const HOST_LOCK = 'pnpm-lock.yaml';
@@ -243,28 +219,6 @@ function hostWorkspace() {
   return { members };
 }
 
-function rootTypes(project) {
-  const card = JSON.parse(landingCard(project));
-  const pinned = new Map();
-  for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
-    for (const [name, version] of Object.entries(card[field] ?? {})) {
-      if (name.startsWith('@types/')) pinned.set(name, version);
-    }
-  }
-  return pinned;
-}
-
-function settleMemberTypes(card, pinned) {
-  for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
-    if (card[field] === undefined) continue;
-    for (const [name, version] of pinned) {
-      if (card[field][name] === undefined) continue;
-      card[field][name] = version;
-    }
-  }
-  return card;
-}
-
 function landingCard(project) {
   const held = join(mirrorRoot(project), TREE_PACKAGE_MANIFEST);
   return cutCard(held, readFileSync(held, 'utf8'));
@@ -272,31 +226,6 @@ function landingCard(project) {
 
 function benchOf(project) {
   return laidTree(project);
-}
-
-function workspaceSpecs(bench, carded, declared) {
-  const members = new Map();
-  for (const where of carded) {
-    const name = JSON.parse(readFileSync(join(bench, ...where.split('/'), TREE_PACKAGE_MANIFEST), 'utf8')).name;
-    if (typeof name === 'string' && name !== '') members.set(name, where);
-  }
-  const specs = new Map();
-  for (const where of [...carded, ...declared]) {
-    const at = join(bench, ...where.split('/'), TREE_PACKAGE_MANIFEST);
-    if (!existsSync(at)) continue;
-    const card = JSON.parse(readFileSync(at, 'utf8'));
-    for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
-      for (const [spec, version] of Object.entries(card[field] ?? {})) {
-        if (typeof version !== 'string' || !version.startsWith('workspace:')) continue;
-        const stands = members.get(spec) ?? null;
-        if (specs.has(spec) && specs.get(spec) !== stands) continue;
-        specs.set(spec, stands);
-      }
-    }
-  }
-  return [...specs]
-    .filter(([, where]) => where !== null)
-    .map(([spec, where]) => ({ where, spec }));
 }
 
 function treeCommand(card, name) {
@@ -314,33 +243,8 @@ function preludes(artifact, built, environment) {
   }
 }
 
-function treeOf(built) {
-  const host = join(targetDir(), BUILD_BENCH);
-  if (resolve(built).startsWith(`${resolve(host)}${sep}`)) {
-    const [rooted] = resolve(built).slice(host.length + 1).split(sep);
-    return join(host, rooted);
-  }
-  const run = layWebUiBench().host;
-  if (resolve(built).startsWith(`${resolve(run)}${sep}`)) return run;
-  return join(targetDir(), BUILD_BENCH);
-}
-
 function pnpmCommand() {
   return process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-}
-
-function copyTree(from, to) {
-  cpSync(from, to, { recursive: true, verbatimSymlinks: true });
-}
-
-function resolveBench(environment, shell) {
-  const benches = join(targetDir(), BUILD_BENCH);
-  const linked = HOISTED;
-  const laid = [shell, ...readdirSync(benches, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(benches, entry.name))];
-  for (const bench of laid) {
-    run(pnpmCommand(), ['-C', bench, 'install', '--frozen-lockfile', ...linked], 'install', environment);
-  }
-  return laid;
 }
 
 function executablePath(laid, environment) {
@@ -405,38 +309,6 @@ function settleConfigs(project) {
     kept.push([name, readFileSync(at, 'utf8')]);
   }
   return kept;
-}
-
-function writeSettledCards(project, sections) {
-  const held = sections;
-  const settled = mirrorRoot(project);
-  const cards = [...held.keys()].filter((name) => name.endsWith(`/${TREE_PACKAGE_MANIFEST}`) || name === TREE_PACKAGE_MANIFEST);
-  const written = new Set();
-  const reach = [TREE_PACKAGE_MANIFEST, ...cards];
-  while (reach.length > 0) {
-    const where = reach.shift();
-    if (written.has(where) || !held.has(where)) continue;
-    written.add(where);
-    writeCard(join(settled, ...where.split('/')), held.get(where).text);
-    for (const reached of dirCommands(held.get(where).text)) {
-      reach.push(plainPath(`${where.split('/').slice(0, -1).join('/')}/${reached}/${TREE_PACKAGE_MANIFEST}`));
-    }
-  }
-  for (const name of buildConfigFiles(project)) {
-    const at = join(settled, ...name.split('/'));
-    const section = held.get(name);
-    if (existsSync(at) || section === undefined) continue;
-    writeCard(at, section.text);
-  }
-  return cards;
-}
-
-function settleBuildInputs() {
-  const projects = absorbedProjects();
-  for (const project of projects) {
-    const held = snapshotSections(project);
-    writeSettledCards(project, held);
-  }
 }
 
 function alignSettledInputs(projects) {
@@ -510,25 +382,6 @@ function withSection(text, table, lines) {
   for (const line of rows.slice(open + 1, close)) if (line.trim().startsWith('#') || line.trim() === '') body.push(line);
   const stated = [...body.filter((line) => line.trim().startsWith('#')), ...lines];
   return [...rows.slice(0, open + 1), ...stated, ...rows.slice(close)].join('\n');
-}
-
-function alignHostLock(host) {
-  const card = join(host, TREE_MANIFEST);
-  if (!existsSync(card)) return;
-  const resolved = spawnSync('cargo', ['generate-lockfile', '--offline'], {
-    cwd: host,
-    encoding: 'utf8',
-    maxBuffer: 1 << 26,
-    env: wrapperEnvironment(),
-  });
-  const words = `${resolved.stdout ?? ''}\n${resolved.stderr ?? ''}`.trim();
-  if (resolved.error) {
-    fail('lock', `cargo could not start over ${host} to resolve its lock: ${resolved.error.message}`);
-  }
-  if (resolved.status !== 0) {
-    fail('lock', `cargo resolved no lock over ${host} and the card it read is ${card}: ${words}`);
-  }
-  process.stdout.write(`[run-chain] lock: host lock resolved at ${join(host, 'Cargo.lock')}\n`);
 }
 
 function alignWorkspaceLock(host, environment) {
@@ -788,7 +641,7 @@ function buildArtifact(artifact, built, card, commands) {
 }
 
 function buildShell(shellBench, commands) {
-  const { config, dist } = shellConfig();
+  const { config, dist, written } = shellConfig();
   const command = config.build.beforeBuildCommand;
   const ran = spawnSync(command, {
     cwd: REPO_ROOT,
@@ -802,16 +655,9 @@ function buildShell(shellBench, commands) {
   if (ran.status !== 0) {
     fail('lock', `${command} exited ${ran.status}, and the frontend it builds stands at ${dist}; no compile opens on a frontend that stands nowhere`);
   }
-  landDist(shellBench, dist);
+  const landed = carryDist(written);
+  process.stdout.write(`[run-chain] lock: the frontend built at ${dist} is carried to ${landed}, the dir the card this chain states reads\n`);
   stageDesktopSource(shellBench);
-}
-
-function landDist(shellBench, dist) {
-  const land = join(shellBench.host, 'dist');
-  if (land === dist) return;
-  rmSync(land, { recursive: true, force: true });
-  copyTree(dist, land);
-  process.stdout.write(`[run-chain] lock: ${dist} is carried to ${land}, where the card this chain states reads its frontend\n`);
 }
 
 function stageDesktopSource(shellBench) {
@@ -825,8 +671,10 @@ function stageDesktopSource(shellBench) {
   const source = join(shellBench.tree, ...crate.split(/[\\/]/));
   const landed = join(shellBench.host, ...crate.split(/[\\/]/));
   if (!existsSync(source)) return;
-  if (source !== landed) copyTree(source, landed);
-  process.stdout.write(`[run-chain] lock: the crate at ${landed} is staged from ${source}, the one the wrapper rewrites\n`);
+  if (source !== landed) {
+    fail('lock', `the shell bench ${shellBench.host} carries the compiled crate apart from ${source}, the one tree the wrapper rewrites`);
+  }
+  process.stdout.write(`[run-chain] lock: the crate at ${landed} stands where the wrapper rewrites it\n`);
 }
 
 function frontend() {

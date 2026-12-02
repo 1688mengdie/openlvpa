@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { targetDir } from './target-dir.mjs';
 
@@ -72,22 +72,16 @@ export function mirrorRoot(project) {
   return join(targetDir(), 'mirror', project.id);
 }
 
-export function runRoot(project) {
-  return join(targetDir(), 'run', project.id);
-}
-
+/// Every member this repository states in its own workspace cards is written from the repository root to the
+/// directory it stands at in the mirror: the mirror is the one place a member stands and the one place it is read.
 export function mirrorMember(project, entry) {
+  const under = relative(REPO_ROOT, mirrorRoot(project)).split('\\').filter((part) => part !== '' && part !== '.');
   const inside = entry.split('/').filter((part) => part !== '' && part !== '.');
-  const under = relative(REPO_ROOT, mirrorRoot(project)).replace(/\\/g, '/');
-  if (inside.join('/').startsWith(under)) return inside.join('/');
-  return relative(REPO_ROOT, join(mirrorRoot(project), ...inside)).replace(/\\/g, '/');
+  return [...under, ...inside].join('/');
 }
 
 export function frontendMember(project, entry) {
-  const inside = entry.split('/').filter((part) => part !== '' && part !== '.');
-  const under = relative(REPO_ROOT, runRoot(project)).replace(/\\/g, '/');
-  if (inside.join('/').startsWith(under)) return inside.join('/');
-  return relative(REPO_ROOT, join(runRoot(project), ...inside)).replace(/\\/g, '/');
+  return mirrorMember(project, entry);
 }
 
 export function takeRoot(project) {
@@ -218,8 +212,7 @@ function strippedSection(project, where) {
   const bare = where.startsWith(`${project.root}/`) ? where.slice(project.root.length + 1) : where;
   const face = stripRules(project);
   const parts = bare.split('/').slice(0, -1);
-  const root = projectRoot(project);
-  return parts.some((part, at) => face.within(part, at === 0 ? '' : `${parts.slice(0, at).join('/')}/`, root));
+  return parts.some((part, at) => face.within(part, at === 0 ? '' : `${parts.slice(0, at).join('/')}/`, REPO_ROOT));
 }
 
 function withoutStrippedSections(sections, project) {
@@ -406,47 +399,73 @@ const EXCLUDED_UNDER = 'excludedUnder';
 
 const EXCLUDED_SOURCES = 'excludedSources';
 
-function excludedSources(manifest) {
-  const face = manifest[EXCLUDED_SOURCES];
+const EXCLUDED_CARDS = 'excludedCards';
+
+const REACH_KEYS = ['file', 'declaration', 'guardedBy', 'directory'];
+
+const CARD_KEYS = ['card', 'declaration', 'guardedBy', 'directory'];
+
+function declaredReach(manifest, key, keys) {
+  const face = manifest[key];
   if (face === undefined) return [];
-  if (!Array.isArray(face)) {
-    throw new Error(`[absorbed-sources] ${EXCLUDED_SOURCES} in the strip manifest is no array, so no declaration states what leaves`);
+  if (!Array.isArray(face) || face.length === 0) {
+    throw new Error(`[absorbed-sources] ${key} in the strip manifest names no rule, so no declaration states what leaves by that reach`);
   }
   for (const rule of face) {
-    for (const key of ['file', 'declaration', 'guardedBy', 'directory']) {
-      if (typeof rule?.[key] !== 'string' || rule[key] === '') {
-        throw new Error(`[absorbed-sources] an ${EXCLUDED_SOURCES} rule names no \`${key}\`, so the rule states a directory without a declaration reaching it`);
+    for (const field of keys) {
+      if (typeof rule?.[field] !== 'string' || rule[field] === '') {
+        throw new Error(`[absorbed-sources] a ${key} rule names no \`${field}\`, so the rule states a directory without a declaration reaching it`);
       }
     }
   }
   return face;
 }
 
+function excludedSources(manifest) {
+  return declaredReach(manifest, EXCLUDED_SOURCES, REACH_KEYS);
+}
+
+function excludedCards(manifest) {
+  return declaredReach(manifest, EXCLUDED_CARDS, CARD_KEYS);
+}
+
+function declaredLine(rule, card, root) {
+  const declared = join(root, ...card.split('/').filter((part) => part !== ''));
+  if (!existsSync(declared)) {
+    throw new Error(
+      `[absorbed-sources] ${card} is named as the file that declares ${rule.directory}, and the tree carries no such file: ` +
+        'a rule reaching a directory through a declaration the tree no longer states leaves a directory behind while stating it left',
+    );
+  }
+  const lines = readFileSync(declared, 'utf8').split('\n').map((line) => line.trim());
+  const atLine = lines.findIndex((line) => line.replace(/\s+/g, ' ') === rule.declaration.replace(/\s+/g, ' '));
+  if (atLine < 0) {
+    throw new Error(
+      `[absorbed-sources] ${card} carries no \`${rule.declaration}\`, so nothing states that ${rule.directory} is reached by tests alone`,
+    );
+  }
+  return lines.slice(Math.max(0, atLine - 3), atLine).some((line) => line.startsWith(rule.guardedBy));
+}
+
+/// A directory reached by tests alone leaves with the tests, and that reach is stated in a card: a card below the root
+/// is read where the strip acts, and a card the strip itself removes is read on the take, which holds it whole for as
+/// long as the settle step lays the mirror that carries it.
 function reachedOnlyByTests(manifest, path, root) {
   const parts = path.split('/').filter((part) => part !== '');
-  return excludedSources(manifest).some((rule) => {
+  const at = parts.join('/');
+  const stands = (directory) => directory.split('/').filter((part) => part !== '').some((name) => at.endsWith(`/${name}`));
+  for (const rule of excludedSources(manifest)) {
     const card = rule.file.split('/').filter((part) => part !== '');
     const holds = card[card.length - 2];
-    if (holds === undefined || !parts.includes(holds)) return false;
-    const stands = rule.directory.split('/').filter((part) => part !== '');
-    const at = parts.join('/');
-    if (!stands.some((name) => at.endsWith(`/${name}`))) return false;
-    const declared = join(root, ...card);
-    if (!existsSync(declared)) {
-      throw new Error(
-        `[absorbed-sources] ${EXCLUDED_SOURCES} names ${rule.file} as the file that declares ${rule.directory}, and the tree carries no such file: ` +
-          'a rule reaching a directory through a declaration the tree no longer states leaves a directory behind while stating it left',
-      );
-    }
-    const lines = readFileSync(declared, 'utf8').split('\n').map((line) => line.trim());
-    const atLine = lines.findIndex((line) => line.replace(/\s+/g, ' ') === rule.declaration.replace(/\s+/g, ' '));
-    if (atLine < 0) {
-      throw new Error(
-        `[absorbed-sources] ${rule.file} carries no \`${rule.declaration}\`, so nothing states that ${rule.directory} is reached by tests alone`,
-      );
-    }
-    return lines.slice(Math.max(0, atLine - 3), atLine).some((line) => line.startsWith(rule.guardedBy));
-  });
+    if (holds === undefined || !parts.includes(holds)) continue;
+    if (!stands(rule.directory)) continue;
+    if (declaredLine(rule, rule.file, root)) return true;
+  }
+  for (const rule of excludedCards(manifest)) {
+    if (!stands(rule.directory)) continue;
+    if (declaredLine(rule, rule.card, takeRoot(manifestProject(manifest)))) return true;
+  }
+  return false;
 }
 
 function sparedPathNames(manifest, path) {
@@ -494,7 +513,11 @@ function excludedUnder(manifest, path, kind) {
 }
 
 export function stripManifest(project) {
-  return JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, ''));
+  return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
+}
+
+function manifestProject(manifest) {
+  return manifest.project;
 }
 
 export function stripRules(project) {
@@ -508,9 +531,7 @@ export function stripRules(project) {
   }
   const files = new Set(face.excludedFileNames);
   const dirs = new Set(face.excludedDirNames);
-  const underTests = (path, root) => typeof root === 'string'
-    && root !== ''
-    && reachedOnlyByTests(face, path, root);
+  const underTests = (path, root) => reachedOnlyByTests(face, path, root);
   return {
     within: (entry, where = '', root = '') => !sparedPathNames(face, `${where}${nameOf(entry)}`)
       && (withinFace(face, dirs, files, entry, where, root)
@@ -600,7 +621,7 @@ function withinFace(face, dirs, files, entry, where, root) {
     || face.excludedFilePrefixes.some((prefix) => name.startsWith(prefix))
     || face.excludedFileSuffixes.some((suffix) => name.endsWith(suffix))
     || excludedUnder(face, held, directory ? 'directory' : 'file')
-    || (directory && typeof root === 'string' && root !== '' && reachedOnlyByTests(face, held, root))
+    || (directory && reachedOnlyByTests(face, held, root))
   );
 }
 
