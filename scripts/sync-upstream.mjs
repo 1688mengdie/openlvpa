@@ -31,6 +31,8 @@ import { targetDir } from './target-dir.mjs';
 
 const NOTICE = join(REPO_ROOT, 'NOTICE');
 
+const NOTICE_FIELDS = [['url', 'Remote'], ['branch', 'Branch'], ['root', 'Root']];
+
 const BENCH = 'lvpa-build-bench';
 
 const LANDED_EDGES = join(REPO_ROOT, 'scripts', 'extended-dependencies.json');
@@ -714,16 +716,38 @@ function landAbsorbedMembers(projects) {
   return syncAbsorbedMembers({ check: false, settleRoot, frontend: syncAbsorbedFrontend });
 }
 
+function statedSection(notice, project) {
+  const section = notice
+    .split(/\n(?=\d+\.\s)/u)
+    .find((part) => new RegExp(`^\\s*Remote:\\s+${project.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'mu').test(part));
+  if (section === undefined) {
+    fail(`${project.id}: NOTICE names no section for ${project.url}, and a tree is taken from what NOTICE names`);
+  }
+  return section;
+}
+
+function statedField(section, label) {
+  const stated = section.match(new RegExp(`^\\s*${label}:\\s*(\\S+)\\s*$`, 'mu'))?.[1];
+  return stated === undefined ? null : stated.split('\\').join('/');
+}
+
 function compareWithNotice(projects) {
   const notice = readFileSync(NOTICE, 'utf8');
   for (const project of projects) {
-    const section = notice.split(/\n(?=\d+\.\s)/u).find((part) => new RegExp(`^\\s*Remote:\\s+${project.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'mu').test(part));
-    if (section === undefined) {
-      fail(`${project.id}: NOTICE names no section for ${project.url}, and a tree is taken from what NOTICE names`);
-    }
-    const branch = section.match(/^\s*Branch:\s+(\S+)\s*$/mu)?.[1];
-    if (branch !== project.branch) {
-      fail(`${project.id}: NOTICE names ${branch ?? 'no branch'} for ${project.url} and ${DECLARATION_PATH} names ${project.branch}`);
+    const section = statedSection(notice, project);
+    const taken = {
+      url: project.url,
+      branch: project.branch,
+      root: relative(REPO_ROOT, takeRoot(project)).split('\\').join('/'),
+    };
+    for (const [key, label] of NOTICE_FIELDS) {
+      const named = statedField(section, label);
+      if (named !== taken[key]) {
+        fail(
+          `${project.id}: the ${key} this tree is taken by is ${taken[key]}, and NOTICE names ${label}: ${named ?? 'nowhere'}, ` +
+            `where ${DECLARATION_PATH.split(/[\\/]/).pop()} and the take state it`,
+        );
+      }
     }
   }
 }

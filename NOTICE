@@ -6,13 +6,15 @@ version 3 (AGPL-3.0). The full text is in LICENSE.
 
 This product is assembled from the following upstream projects. Their source
 code is not committed to this repository. It is taken by the sync step from the
-remotes named below, at the branch named below, on every build. See AGPL-3.0
-section 13 and section 6 for the obligations that follow from distribution.
+remotes named below, at the branch named below, into the directory of the working
+root named below, on every build. See AGPL-3.0 section 13 and section 6 for the
+obligations that follow from distribution.
 
 --------------------------------------------------------------------------
 1. OpenBitFun
    Remote:    https://github.com/GCWing/BitFun.git
    Branch:    main
+   Root:      .lvpa/mirror/openbitfun
    License:   MIT
    Copyright (c) 2026 CWing
    The MIT text is in LICENSE-MIT. The MIT notice and permission notice are
@@ -21,6 +23,7 @@ section 13 and section 6 for the obligations that follow from distribution.
 2. OpenAlgo Desktop
    Remote:    https://github.com/marketcalls/openalgo-desktop.git
    Branch:    master
+   Root:      .lvpa/mirror/openalgo-desktop
    License:   GNU Affero General Public License, version 3
    The AGPL-3.0 text is in LICENSE.
 
