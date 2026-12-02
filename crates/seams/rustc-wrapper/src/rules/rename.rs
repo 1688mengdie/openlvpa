@@ -430,7 +430,7 @@ fn rewrite(text: &str, places: &Places) -> Option<String> {
 }
 
 pub fn surround(text: &str, shape: &Surround) -> Landed {
-    if segments_of(shape.from).is_none() || segments_of(shape.to).is_none() {
+    if segments_of(shape.from).is_none() {
         return Landed::AnchorMissing;
     }
     let Some(written) = reads_the_file(text) else {
@@ -447,7 +447,7 @@ pub fn surround(text: &str, shape: &Surround) -> Landed {
 }
 
 pub fn surround_outside(text: &str, shape: &Surround, attribute: &str) -> Landed {
-    if segments_of(shape.from).is_none() || segments_of(shape.to).is_none() {
+    if segments_of(shape.from).is_none() {
         return Landed::AnchorMissing;
     }
     let Some(written) = reads_the_file(text) else {
