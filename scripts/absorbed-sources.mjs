@@ -345,19 +345,13 @@ export function settleKeys(project) {
 }
 
 export function settleEntries(project, root) {
-  const face = stripRules(project);
-  const manifest = stripManifest(project);
-  const files = new Set(manifest.excludedFileNames);
-  const named = (entry, where) => entry.isFile() && (files.has(entry.name)
-    || manifest.excludedFilePrefixes.some((prefix) => entry.name.startsWith(prefix))
-    || manifest.excludedFileSuffixes.some((suffix) => entry.name.endsWith(suffix))
-    || excludedUnder(manifest, `${where}${entry.name}`, 'file'));
   const cards = new Set(settleKeys(project));
+  const face = stripManifest(project);
   const found = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const kept = where === "" ? entry.name : `${where}/${entry.name}`;
-      if (cards.has(kept) || named(entry, where === '' ? '' : `${where}/`)) {
+      if (cards.has(kept)) {
         found.push(kept);
         continue;
       }
@@ -367,7 +361,7 @@ export function settleEntries(project, root) {
         continue;
       }
       const holds = [...cards].some((key) => key.startsWith(`${kept}/`));
-      if ((face.within(entry.name, where === '' ? '' : `${where}/`, root, 'directory') && !face.spares(entry, root)) && !holds) {
+      if (!holds && reachedOnlyByTests(face, kept, root)) {
         found.push(kept);
         continue;
       }
@@ -421,8 +415,6 @@ const STRIP_RULE_KEYS = [
   'excludedFilePrefixes',
   'excludedFileSuffixes',
   'lockFileNames',
-  'identityCardDirs',
-  'readBySourceNames',
 ];
 
 const SPARED_PATH_NAMES = 'sparedPathNames';
@@ -513,23 +505,8 @@ export const TREE_MANIFEST = 'Cargo.toml';
 
 export const TREE_PACKAGE_MANIFEST = 'package.json';
 
-function readBySource(root, name) {
-  const walked = [];
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        if (!new Set(['node_modules', 'target', '.git']).has(entry.name)) walk(join(dir, entry.name));
-        continue;
-      }
-      if (/\.(rs|mjs|js)$/.test(entry.name)) walked.push(join(dir, entry.name));
-    }
-  };
-  walk(root);
-  return walked.some((path) => readFileSync(path, 'utf8').includes(`"${name}/`));
-}
-
 export function stripManifest(project) {
-  return JSON.parse(readFileSync(stripManifestPath(project), 'utf8'));
+  return JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, ''));
 }
 
 export function stripRules(project) {
@@ -543,16 +520,13 @@ export function stripRules(project) {
   }
   const files = new Set(face.excludedFileNames);
   const dirs = new Set(face.excludedDirNames);
-  const cardDirs = new Set(face.identityCardDirs);
-  const readNames = new Set(face.readBySourceNames);
   const underTests = (path, root) => typeof root === 'string'
     && root !== ''
     && reachedOnlyByTests(face, path, root);
   return {
-    within: (entry, where = '', root = '', kind = '') => !sparedPathNames(face, `${where}${nameOf(entry)}`)
-      && (withinFace(face, dirs, files, entry, where, root, kind)
-        || (kind === 'directory' && underTests(`${where}${nameOf(entry)}`, root))),
-    spares: (entry, root, where = '') => sparesOnFace(face, cardDirs, readNames, entry, root),
+    within: (entry, where = '', root = '') => !sparedPathNames(face, `${where}${nameOf(entry)}`)
+      && (withinFace(face, dirs, files, entry, where, root)
+        || (entry.isDirectory() && underTests(`${where}${nameOf(entry)}`, root))),
     locks: lockNamesOn(face),
   };
 }
@@ -613,7 +587,7 @@ export function lockFiles(project, root = projectRoot(project)) {
       const nested = `${where}${entry.name}`;
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!names.has(entry.name) && !face.within(entry.name, where, root) && !deshellWithin(project, entry.name, root, where)) walk(full, `${nested}/`);
+        if (!names.has(entry.name) && !face.within(entry, where, root) && !deshellWithin(project, entry.name, root, where)) walk(full, `${nested}/`);
         continue;
       }
       if (names.has(entry.name)) found.push(nested);
@@ -623,27 +597,21 @@ export function lockFiles(project, root = projectRoot(project)) {
   return found;
 }
 
-function withinFace(face, dirs, files, entry, where, root, kind) {
+function withinFace(face, dirs, files, entry, where, root) {
   const name = nameOf(entry);
   const held = `${where}${name}`;
   return (
-    (kind === 'directory' && dirs.has(name))
-    || (kind === 'file' && files.has(name))
-    || (kind !== 'directory' && (
-      face.excludedFilePrefixes.some((prefix) => name.startsWith(prefix))
-      || face.excludedFileSuffixes.some((suffix) => name.endsWith(suffix))
-      || excludedUnder(face, held, 'file')
-    ))
-    || (kind !== 'file' && excludedUnder(face, held, 'directory'))
-    || (kind === 'directory' && typeof root === 'string' && root !== '' && reachedOnlyByTests(face, held, root))
+    dirs.has(name)
+    || files.has(name)
+    || face.excludedFilePrefixes.some((prefix) => name.startsWith(prefix))
+    || face.excludedFileSuffixes.some((suffix) => name.endsWith(suffix))
+    || excludedUnder(face, held, entry.isDirectory() ? 'directory' : 'file')
+    || (entry.isDirectory() && typeof root === 'string' && root !== '' && reachedOnlyByTests(face, held, root))
   );
 }
 
-function sparesOnFace(face, cardDirs, readNames, entry, root) {
-  return (
-    entry.isDirectory()
-    && (cardDirs.has(entry.name) || (readNames.has(entry.name) && readBySource(root, entry.name)))
-  );
+function sparesOnFace(face, entry) {
+  return entry.isDirectory() && sparedPathNames(face, entry.name);
 }
 
 export function packageManifestPath(project) {
