@@ -292,7 +292,7 @@ pub fn rest_of(line: &str) -> Vec<(String, String)> {
             continue;
         };
         let key = key.trim();
-        if key.is_empty() || key == "version" || key == "features" || key == "package" || key == "workspace" {
+        if key.is_empty() || key == "features" || key == "package" {
             continue;
         }
         out.push((key.to_string(), value.trim().to_string()));
@@ -341,15 +341,26 @@ fn split_fields(body: &str) -> Vec<String> {
 
 pub fn single_line(key: &str, version: &str, carried: &[(String, String)], features: &[String]) -> String {
     let mut fields: Vec<String> = Vec::new();
-    if !version.is_empty() {
-        fields.push(format!("version = \"{version}\""));
+    let inherited = carried.iter().any(|(name, value)| name == "workspace" && value == "true");
+    let stated = carried.iter().find(|(name, _)| name == "version").map(|(_, value)| value.clone());
+    let held = if version.is_empty() { stated } else { Some(format!("\"{version}\"")) };
+    if !inherited {
+        if let Some(value) = held {
+            fields.push(format!("version = {value}"));
+        }
     }
     if !features.is_empty() {
         let names: Vec<String> = features.iter().map(|name| format!("\"{name}\"")).collect();
         fields.push(format!("features = [{}]", names.join(", ")));
     }
     for (name, value) in carried {
+        if name == "version" || (inherited && name == "workspace") {
+            continue;
+        }
         fields.push(format!("{name} = {value}"));
+    }
+    if inherited {
+        fields.insert(0, "workspace = true".to_string());
     }
     format!("{key} = {{ {} }}", fields.join(", "))
 }

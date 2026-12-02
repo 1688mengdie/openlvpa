@@ -1670,7 +1670,7 @@ fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
             Some(seam)
         }
         Locate::Completion(completion) => Some(completion.seam),
-        Locate::Rename(rename) => None,
+        Locate::Rename(_) => None,
         Locate::Surround(surround) => Some(surround.seam),
         Locate::Verified(carried) => Some(carried.seam),
     }
