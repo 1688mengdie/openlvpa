@@ -13,6 +13,10 @@ export const REPO_ROOT = process.env.OPENLVPA_REPO_ROOT
 
 export const DECLARATION_PATH = join(SCRIPT_DIR, 'absorbed-sources.json');
 
+export const TREE_MANIFEST = 'Cargo.toml';
+
+export const TREE_PACKAGE_MANIFEST = 'package.json';
+
 function readDeclaration() {
   if (!existsSync(DECLARATION_PATH)) {
     throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
@@ -509,10 +513,6 @@ function excludedUnder(manifest, path, kind) {
   }
   return false;
 }
-
-export const TREE_MANIFEST = 'Cargo.toml';
-
-export const TREE_PACKAGE_MANIFEST = 'package.json';
 
 export function stripManifest(project) {
   return JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, ''));

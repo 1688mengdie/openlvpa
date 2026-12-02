@@ -18,8 +18,7 @@ export { REPO_ROOT };
 export const WORK_DIR = targetPath('run');
 export const APP_ROOT = join(WORK_DIR, 'app');
 export const RUN_DIR = 'run';
-export const BENCH_ROOT = WORK_DIR;
-export const BUNDLE_PATH = 'release/bundle';
+export const BUNDLE_PATH = 'bundle';
 
 const TREE_GENERATED = ['gen', 'target', '.tauri', 'dist'];
 
@@ -72,8 +71,17 @@ export function assertOutsideTrees(path, what) {
 }
 
 export function bundleDir() {
-  return targetPath(...BUNDLE_PATH.split('/'));
+  const stated = process.env.BUNDLE_PROFILE;
+  if (stated !== undefined && stated !== '' && !/^[A-Za-z0-9_-]+$/.test(stated)) {
+    throw new Error(`[desktop-config] BUNDLE_PROFILE is ${JSON.stringify(stated)}, which is no crate profile name, so no package dir stands under it`);
+  }
+  return targetPath(stated === undefined || stated === '' ? 'release' : stated, ...BUNDLE_PATH.split('/'));
 }
+
+export function productPath() {
+  return relative(targetDir(), bundleDir()).split(sep).join('/');
+}
+
 
 const CLI = '@tauri-apps/cli';
 
@@ -127,7 +135,7 @@ function launcher(directory) {
 
 export function tauriCli() {
   const version = resolvedTauriVersion();
-  const held = [join(REPO_ROOT, MODULES, ...CLI.split('/'))];
+  const held = [join(targetDir(), MODULES, ...CLI.split('/')), join(REPO_ROOT, MODULES, ...CLI.split('/'))];
   const named = held.map((directory) => [directory, launcher(directory)]).find(([, bin]) => bin !== null);
   if (named !== undefined) return join(named[0], named[1]);
   throw new Error(
@@ -136,11 +144,30 @@ export function tauriCli() {
   );
 }
 
+const SHELL_STANDS_ON = [TREE_PACKAGE_MANIFEST, ...strippedShellFrame()];
+
+function strippedShellFrame() {
+  const named = shellFace().frame?.[absorbedProjects()[0].id];
+  return typeof named === 'string' && named !== '' ? [named] : [];
+}
+
+function shellRooted() {
+  const declared = absorbedProjects()[0];
+  const placed = join(REPO_ROOT, ...declared.root.split('/').filter((segment) => segment !== ''));
+  const laid = join(targetDir(), RUN_DIR, declared.id);
+  const carries = (at) => SHELL_STANDS_ON.some((name) => existsSync(join(at, ...name.split('/'))));
+  const standing = [placed, laid].filter((at) => carries(at));
+  if (standing.length === 1) return standing[0];
+  throw new Error(
+    `[desktop-config] the shell tree stands at ${standing.length === 0 ? 'neither' : 'both'} ${placed} and ${laid}, and the shell face ` +
+      `names bench ${JSON.stringify(shellFace().bench)} as a card inside that tree`,
+  );
+}
+
 export function laidTree(project) {
   const declared = absorbedProjects()[0];
-  const host = join(targetDir(), RUN_DIR, declared.id);
-  if (project.id === declared.id) return host;
-  return join(host, ...project.root.split('/').filter((segment) => segment !== ''));
+  if (project.id === declared.id) return shellRooted();
+  return join(shellRooted(), ...project.root.split('/').filter((segment) => segment !== ''));
 }
 
 export function copyOf(project) {
@@ -223,21 +250,7 @@ function anchored(config) {
 }
 
 function carry(name) {
-  const segments = name.split('/');
-  const declared = absorbedProjects().find((project) => segments[0] === project.id);
-  if (declared === undefined) {
-    const from = join(REPO_ROOT, ...segments);
-    if (!existsSync(from)) {
-      throw new Error(`[desktop-config] ${name} is written where the shell's card stands and ${from} stands nowhere to carry it from`);
-    }
-    return place(from);
-  }
-  const under = segments.slice(1).join('/');
-  const from = join(laidTree(declared), ...segments.slice(1));
-  if (!existsSync(from)) {
-    throw new Error(`[desktop-config] ${name} is written where the shell's card stands and the tree laid at ${laidTree(declared)} carries no ${under}`);
-  }
-  return place(from);
+  return place(rootedPath(laidTree(absorbedProjects()[0]), name));
 }
 
 function holderOf(config, path) {
@@ -394,8 +407,10 @@ function neighbour(host, tree, [place, segments], base = []) {
 
 function treeOfPlace(at) {
   const held = absorbedProjects();
-  const places = held.flatMap((entry) => [projectRoot(entry), mirrorRoot(entry)]);
-  return held.find((entry) => projectRoot(entry) === at || mirrorRoot(entry) === at)
+  const shell = laidTree(held[0]);
+  const places = held.flatMap((entry) => [projectRoot(entry), mirrorRoot(entry), laidTree(entry)]);
+  return held.find((entry) => projectRoot(entry) === at || mirrorRoot(entry) === at || laidTree(entry) === at)
+    ?? held.find((entry) => entry.id === held[0].id && (at === shell || at.startsWith(`${shell}\\`) || at.startsWith(`${shell}/`)))
     ?? held.find((entry) => places.some((place) => at.startsWith(`${place}\\`) || at.startsWith(`${place}/`)));
 }
 
@@ -407,18 +422,18 @@ function hostCard(tree) {
 }
 
 export function webUiBench() {
-  const tree = mirrorRoot(absorbedProjects()[0]);
+  const tree = laidTree(absorbedProjects()[0]);
   const { card, bench: named } = shellFace();
   if (typeof named !== 'string' || named === '') {
     throw new Error('[desktop-config] the shell face names no bench, so nothing says where its frontend is built');
   }
   const [first, ...rest] = named.split('/');
-  if (first === '' || rest.length === 0) {
+  if (first !== absorbedProjects()[0].root || rest.length === 0) {
     throw new Error(
-      `[desktop-config] the shell face names its bench as ${JSON.stringify(named)}, and a bench is a host and the place a card stands inside it`,
+      `[desktop-config] the shell face names its bench as ${JSON.stringify(named)}, and a bench is the shell tree's own root followed by the place its frontend stands`,
     );
   }
-  const host = join(BENCH_ROOT, first);
+  const host = tree;
   if (rest.some((segment) => segment === '' || segment === '.' || segment === '..')) {
     throw new Error(
       `[desktop-config] the shell face names its bench as ${JSON.stringify(named)}, and the place its frontend stands at is no segment a path is written from`,
@@ -436,6 +451,20 @@ export function webUiBench() {
 export function layWebUiBench() {
   return webUiBench();
 }
+
+function rootedPath(root, name) {
+  const segments = name.split('/');
+  const declared = absorbedProjects().find((project) => segments[0] === project.root);
+  if (declared === undefined) {
+    const at = join(REPO_ROOT, ...segments);
+    if (!existsSync(at)) {
+      throw new Error(`[desktop-config] ${name} is written against a tree, and neither this repository nor a shell tree root carries it`);
+    }
+    return at;
+  }
+  return join(laidTree(declared), ...segments.slice(1));
+}
+
 function workspaceBlock(key) {
   const lines = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/);
   const start = lines.findIndex((line) => line.trim().startsWith(`${key}:`));
@@ -627,8 +656,8 @@ export function shellConfig() {
     version: crateSeries(),
     mainBinaryName: shellCrate(),
     build: {
-      beforeDevCommand: `pnpm --dir ${relative(REPO_ROOT, bench).split('\\').join('/')} run dev`,
-      beforeBuildCommand: `pnpm --dir ${relative(REPO_ROOT, bench).split('\\').join('/')} run build:desktop`,
+      beforeDevCommand: `pnpm --dir ${landedBench(bench)} run dev`,
+      beforeBuildCommand: `pnpm --dir ${landedBench(bench)} run build:desktop`,
       frontendDist: place(dist),
     },
     bundle: {
@@ -640,15 +669,43 @@ export function shellConfig() {
   return { path, config, dist };
 }
 
+function landedBench(bench) {
+  if (!existsSync(join(bench, TREE_PACKAGE_MANIFEST))) {
+    throw new Error(
+      `[desktop-config] ${bench} carries no ${TREE_PACKAGE_MANIFEST}, so the card states a frontend command in a place pnpm resolves no package at`,
+    );
+  }
+  return bench.split('\\').join('/');
+}
+
 const RESTATED_PATHS = ['icon', 'macOS.entitlements', 'macOS.dmg.background', 'resources'];
 
 function restatedPaths(card) {
   const paths = {};
   for (const path of RESTATED_PATHS) {
     const held = readByPath(card.bundle ?? {}, path);
-    if (held !== undefined) setByPath({ bundle: paths }, `bundle.${path}`, held);
+    if (held !== undefined) setByPath({ bundle: paths }, `bundle.${path}`, path === 'resources' ? restatedResources(held) : held);
   }
   return paths;
+}
+
+function restatedResources(resources) {
+  const held = {};
+  for (const [name, placed] of Object.entries(resources)) {
+    if (placed === undefined) {
+      throw new Error(
+        `[desktop-config] the shell face gives ${name} no place under the bundle, and a resource carried into a package stands at a named place`,
+      );
+    }
+    const from = rootedPath(laidTree(absorbedProjects()[0]), name);
+    if (!existsSync(from)) {
+      throw new Error(
+        `[desktop-config] the shell face carries ${name} into the package and ${from} stands nowhere, so the bundle would state a resource no tree gives`,
+      );
+    }
+    held[place(from)] = String(placed);
+  }
+  return held;
 }
 
 const OVERRULED = new Set(['version', 'bundle.icon', 'bundle.macOS.entitlements', 'bundle.macOS.dmg.background', 'bundle.resources']);
@@ -681,10 +738,9 @@ function assertStated(config, base) {
 }
 
 function mergedCard() {
-  const declared = absorbedProjects()[0];
   const at = join(shellCrateDirectory(), ROOT_CONFIG_NAME);
-  if (existsSync(at)) return JSON.parse(readFileSync(at, 'utf8'));
-  const bench = join(targetDir(), 'lvpa-build-bench', declared.id, ...shellFrame(declared).split('/'));
-  if (existsSync(bench)) return JSON.parse(readFileSync(bench, 'utf8'));
-  throw new Error(`[desktop-config] ${at} and ${bench} stand nowhere, and one of them is the card tauri merges this card over`);
+  if (!existsSync(at)) {
+    throw new Error(`[desktop-config] ${at} stands nowhere, and it is the card tauri merges this card over`);
+  }
+  return JSON.parse(readFileSync(at, 'utf8'));
 }

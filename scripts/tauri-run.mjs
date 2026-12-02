@@ -1,12 +1,23 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { APP_ROOT, REPO_ROOT, knownTreeArtifacts, rootConfigPath, shellCrateDirectory, shellCrateRoot, tauriCli, treeArtifacts } from './desktop-config.mjs';
+import { resolve } from 'node:path';
+import {
+  APP_ROOT,
+  REPO_ROOT,
+  knownTreeArtifacts,
+  rootConfigPath,
+  shellCrateDirectory,
+  shellCrateRoot,
+  tauriCli,
+  treeArtifacts,
+} from './desktop-config.mjs';
 import { absorbedProjects } from './absorbed-sources.mjs';
 import { compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
 export const ARTIFACTS_BEFORE = knownTreeArtifacts();
+
+const CARGO_JOBS = '4';
 
 export function treeDidNotGrow() {
   return treeArtifacts(ARTIFACTS_BEFORE);
@@ -24,7 +35,7 @@ export function tauriEnvironment() {
   return {
     ...compilerEnvironment(),
     CARGO_TARGET_DIR: targetDir(),
-    CARGO_BUILD_JOBS: '1',
+    CARGO_BUILD_JOBS: CARGO_JOBS,
     TAURI_APP_PATH: appRoot(),
     TAURI_FRONTEND_PATH: REPO_ROOT,
   };
@@ -54,16 +65,18 @@ export function removeRootConfig() {
 }
 
 export function tauriArgv(command, configPath, carrier) {
+  const held = ['--locked', '--jobs', CARGO_JOBS];
   return command === 'dev'
-    ? [tauriCli(), 'dev', '--config', configPath, ...carrier, '--', '--locked', '--jobs', '4']
-    : [tauriCli(), 'build', '--config', configPath, '--', '--locked'];
+    ? ['dev', '--config', configPath, ...carrier, '--', ...held]
+    : ['build', '--config', configPath, '--bundles', 'all', ...carrier, '--', ...held];
 }
 
 export function runTauri(command, configPath, carrier) {
   const collected = [];
-  const child = spawn(process.execPath, tauriArgv(command, configPath, carrier), {
+  const child = spawn(tauriCli(), tauriArgv(command, configPath, carrier), {
     cwd: appRoot(),
     stdio: ['inherit', 'pipe', 'pipe'],
+    shell: /\.(cmd|bat)$/i.test(tauriCli()),
     env: shellEnvironment(configPath),
   });
   const keep = (chunk) => {

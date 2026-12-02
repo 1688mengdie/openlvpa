@@ -3,7 +3,19 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { REPO_ROOT, dirCommands, laidTree, layWebUiBench, plainPath, shellConfig, shellCrateDirectory, shellCrateRoot, tauriCli } from './desktop-config.mjs';
+import {
+  REPO_ROOT,
+  bundleDir,
+  dirCommands,
+  laidTree,
+  layWebUiBench,
+  plainPath,
+  productPath,
+  shellConfig,
+  shellCrateDirectory,
+  shellCrateRoot,
+  tauriCli,
+} from './desktop-config.mjs';
 import {
   TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
@@ -697,10 +709,10 @@ function install() {
   process.stdout.write(`[run-chain] install: host card windowed=${readFileSync(join(shellBench.host, TREE_MANIFEST), 'utf8').includes('windows-core = "0.61"')}\n`);
   const stated = { packageManager: JSON.parse(readFileSync(join(REPO_ROOT, TREE_PACKAGE_MANIFEST), 'utf8')).packageManager };
   for (const project of projects) {
-    if (benches.get(project.id) === shellBench.host) continue;
-    writeLanded(project, benches.get(project.id));
+    const bench = benches.get(project.id);
+    writeLanded(project, bench);
     writeCard(
-      join(benches.get(project.id), TREE_PACKAGE_MANIFEST),
+      join(bench, TREE_PACKAGE_MANIFEST),
       `${JSON.stringify({ ...JSON.parse(landingCard(project)), ...stated }, null, 2)}\n`,
     );
   }
@@ -710,8 +722,7 @@ function install() {
     writeCard(join(benches.get(project.id), ...rest.join(':').split('/')), text);
   }
   for (const [name, { from, bench }] of inputs) {
-    const at = bench === shellBench.host ? join(bench, ...name.split('/')) : join(bench, ...name.split('/'));
-    writeCard(at, readFileSync(from, 'utf8'));
+    writeCard(join(bench, ...name.split('/')), readFileSync(from, 'utf8'));
   }
   writeCard(join(shellBench.host, '.npmrc'), readFileSync(join(REPO_ROOT, '.npmrc'), 'utf8'));
   for (const at of [shellBench.host, ...projects.slice(1).map((project) => benches.get(project.id))]) {
@@ -791,14 +802,56 @@ function buildArtifact(artifact, built, card, commands) {
 }
 
 function buildShell(shellBench, commands) {
-  const { config } = shellConfig();
+  const { config, dist } = shellConfig();
   const command = config.build.beforeBuildCommand;
-  spawnSync(command, {
+  const ran = spawnSync(command, {
     cwd: REPO_ROOT,
     stdio: 'inherit',
     shell: true,
     env: commands,
   });
+  if (ran.error) {
+    fail('install', `${command} could not start: ${ran.error.message}`);
+  }
+  if (ran.status !== 0) {
+    fail('install', `${command} exited ${ran.status}, and the frontend it builds stands at ${dist}; no compile opens on a frontend that stands nowhere`);
+  }
+  if (!existsSync(dist)) {
+    fail('install', `${command} exited 0 and ${dist} stands nowhere, so the compile that follows would read no frontend`);
+  }
+  landDist(shellBench, dist);
+  stageDesktopSource(shellBench);
+}
+
+function landDist(shellBench, dist) {
+  const land = join(shellBench.host, 'dist');
+  if (land === dist) return;
+  rmSync(land, { recursive: true, force: true });
+  copyTree(dist, land);
+  process.stdout.write(`[run-chain] install: ${dist} is carried to ${land}, where the card this chain states reads its frontend\n`);
+}
+
+function stageDesktopSource(shellBench) {
+  const crate = relative(shellBench.host, shellCrateDirectory());
+  if (crate.startsWith('..') || crate === '') {
+    fail(
+      'install',
+      `the compiled crate stands at ${shellCrateDirectory()} and the host whose card points there is ${shellBench.host}, so the source that crate is made of is not the one the wrapper rewrites`,
+    );
+  }
+  const source = join(shellBench.tree, ...crate.split(/[\\/]/));
+  const landed = join(shellBench.host, ...crate.split(/[\\/]/));
+  if (!existsSync(source)) {
+    fail('install', `the compiled crate stands at ${landed} and ${source} stands nowhere, so the source that crate is made of is not the one the wrapper rewrites`);
+  }
+  if (source === landed) {
+    fail(
+      'install',
+      `the compiled crate stands at ${landed} and the source it is said to be made of is that same path, so ${shellBench.tree} and ${shellBench.host} are one tree and the bench reads no rewritten copy`,
+    );
+  }
+  copyTree(source, landed);
+  process.stdout.write(`[run-chain] install: the crate at ${landed} is staged from ${source}, the one the wrapper rewrites\n`);
 }
 
 function frontend() {
@@ -814,6 +867,8 @@ function shell() {
 async function launch(command) {
   const { path } = shellConfig();
   const carrier = wrapperArguments();
+  const product = join(targetDir(), ...productPath().split('/'));
+  rmSync(product, { recursive: true, force: true });
   let code;
   try {
     ({ code } = await LAUNCHERS[command](path, carrier));
@@ -825,6 +880,32 @@ async function launch(command) {
   if (code !== 0) {
     fail(command, `tauri ${command} exited ${code} over ${path}`);
   }
+  if (command === 'build') {
+    reportProduct(product);
+  }
+}
+
+function reportProduct(product) {
+  if (!existsSync(product)) {
+    fail('build', `tauri build exited 0 and ${product} stands nowhere, and ${bundleDir()} is the one place a package of this chain is read from`);
+  }
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const nested = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(nested);
+        continue;
+      }
+      found.push(nested);
+    }
+  };
+  walk(product);
+  if (found.length === 0) {
+    fail('build', `tauri build exited 0 and ${product} carries no file, so no package stands there`);
+  }
+  const listed = found.map((at) => relative(REPO_ROOT, at).split(sep).join('/'));
+  process.stdout.write(`[run-chain] build: ${listed.length} file(s) stand under ${listed.join(', ')}\n`);
 }
 
 function dev() {
