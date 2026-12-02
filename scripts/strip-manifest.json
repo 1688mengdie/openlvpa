@@ -102,8 +102,8 @@
       "dist"
     ],
     "in": [
-      "src/crates/contracts/product-domains/src/miniapp/builtin/assets/ppt-live",
-      "src/crates/assembly/core/builtin_skills"
+      "src/crates/contracts/product-domains/src/miniapp/builtin/assets/ppt-live/",
+      "src/crates/assembly/core/builtin_skills/"
     ]
   },
   "excludedUnder": [
