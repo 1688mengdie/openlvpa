@@ -15,6 +15,7 @@ import {
   frontendMember,
   frontendMembership,
   frontendRoots,
+  mirrorMember,
   mirrorRoot,
   snapshotSections,
   stripRules,
