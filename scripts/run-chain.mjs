@@ -55,10 +55,6 @@ function run(command, args, step, environment = process.env) {
   }
 }
 
-function clearHost(directory) {
-  rmSync(directory, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
-}
-
 function wrapper() {
   process.stdout.write(`[run-chain] wrapper: settling the edges the trees state before ${wrapperBinary()} is read\n`);
   buildWrapper();
@@ -203,7 +199,7 @@ const BUILD_BENCH = 'lvpa-build-bench';
 
 const HOST_LOCK_STAMP = 'lvpa-host-lock.stamp';
 
-const HOISTED = ['--config.node-linker=hoisted'];
+const HOISTED = ['--config.node-linker=hoisted', '--config.confirm-modules-purge=false'];
 
 function layHost(host, projects) {
   const first = projects[0];
@@ -563,18 +559,34 @@ function alignHostWorkspace(host) {
     for (const [key, line] of workspaceEntries(readFileSync(name, 'utf8'))) stated.set(key, line);
   }
   const lines = held.split('\n');
+  const rewritten = [];
   let inside = false;
-  const rewritten = lines.map((line) => {
+  let unclosed = 0;
+  for (const line of lines) {
     const trimmed = line.trim();
+    if (unclosed > 0) {
+      unclosed += (line.match(/[\[{]/g) ?? []).length - (line.match(/[\]}]/g) ?? []).length;
+      continue;
+    }
     if (trimmed.startsWith('[')) {
       inside = /^\[workspace\.dependencies\]$/.test(trimmed);
-      return line;
+      rewritten.push(line);
+      continue;
     }
-    if (!inside) return line;
+    if (!inside) {
+      rewritten.push(line);
+      continue;
+    }
     const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
-    if (key === undefined || !stated.has(key)) return line;
-    return stated.get(key);
-  });
+    const depth = (line.match(/[\[{]/g) ?? []).length - (line.match(/[\]}]/g) ?? []).length;
+    if (key === undefined || !stated.has(key)) {
+      rewritten.push(line);
+      unclosed = depth;
+      continue;
+    }
+    rewritten.push(stated.get(key));
+    unclosed = depth;
+  }
   const open = rewritten.findIndex((line) => line.trim() === '[workspace.dependencies]');
   const added = [];
   if (open !== -1) {
@@ -666,8 +678,6 @@ function install() {
   mkdirSync(join(targetDir(), MODULES_DIR), { recursive: true });
   mkdirSync(join(targetDir(), PNPM_HOME_DIR), { recursive: true });
   const environment = resolutionEnvironment();
-  clearHost(shellBench.host);
-  copyTree(shellBench.tree, shellBench.host);
   process.stdout.write(`[run-chain] install: host laid at ${shellBench.host} from ${shellBench.tree}\n`);
   for (const name of ['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
     if (existsSync(join(shellBench.tree, name))) continue;

@@ -858,8 +858,10 @@ function withContinuation(entry) {
   if (entry.lines.length <= 1) return entry;
   const [first, ...rest] = entry.lines;
   const stated = first.match(/^(\s*)([A-Za-z0-9_-]+)\s*=\s*([\s\S]*)$/);
+  const head = stated === null ? entry.value : stated[3].trim();
   const tail = rest.map((line) => contentOf(line).trim()).join('\n');
-  return { ...entry, value: `${stated === null ? entry.value : stated[3].trim()}\n${tail}` };
+  const value = `${head}\n${tail}`;
+  return { ...entry, value, lines: [`${stated === null ? entry.key : stated[2]} = ${value.replace(/\s*\n\s*/g, ' ')}`] };
 }
 
 function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
