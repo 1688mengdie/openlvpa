@@ -269,14 +269,24 @@ function segment(key = REGION_KEY) {
 function renderRegion(lines, key, rows) {
   const { begin, end } = segment(key);
   const body = [begin, ...rows, end];
-  const start = lines.indexOf(begin);
-  const stop = lines.indexOf(end);
-  if (start !== -1 && stop > start) return lines.slice(0, start).concat(body, lines.slice(stop + 1));
-  const anchor = lines.findIndex((line) => /^packages:/.test(line));
-  if (anchor === -1) return lines.concat(['packages:'], body);
-  const head = lines.slice(0, anchor + 1);
+  const kept = [];
+  let inside = false;
+  for (const line of lines) {
+    if (line === begin) {
+      inside = true;
+      continue;
+    }
+    if (line === end) {
+      inside = false;
+      continue;
+    }
+    if (!inside) kept.push(line);
+  }
+  const anchor = kept.findIndex((line) => /^packages:/.test(line));
+  if (anchor === -1) return kept.concat(['packages:'], body);
+  const head = kept.slice(0, anchor + 1);
   if (/^packages:\s*\[\s*\]\s*$/.test(head[anchor])) head[anchor] = 'packages:';
-  return head.concat(body, lines.slice(anchor + 1));
+  return head.concat(body, kept.slice(anchor + 1));
 }
 
 function render(hostText, paths) {
