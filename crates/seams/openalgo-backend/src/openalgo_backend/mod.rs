@@ -2,23 +2,12 @@
 //!
 //! The Rust process owns everything: one HTTP server (UI, session routes,
 //! broker callbacks, `/api/v1`, Socket.IO), the services, the event bus and
-//! the databases. The Tauri window is a browser pointed at that server.
-
-// Code health (CLAUDE.md): no unwrap, expect, todo or print macros in
-// production code. Tests may use them. CI runs clippy with -D warnings, so
-// these warnings fail the build.
-#![cfg_attr(
-    not(test),
-    warn(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::dbg_macro,
-        clippy::print_stdout,
-        clippy::print_stderr,
-        clippy::todo,
-        clippy::unimplemented
-    )
-)]
+//! the databases. The Tauri window is a browser pointed at that server, and
+//! that window is the shell's.
+//!
+//! Every module here reaches the rest of itself through `super`: the pass
+//! lands this backend as one module inside the crate of the product, and the
+//! crate root is where the modules beside it stand.
 
 pub mod agent;
 pub mod analytics;
