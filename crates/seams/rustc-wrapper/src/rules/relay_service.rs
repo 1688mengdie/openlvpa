@@ -71,7 +71,7 @@ pub fn relay_dependencies() -> Vec<(String, String, String)> {
         exit(97);
     };
     let mut out: Vec<(String, String, String)> = Vec::new();
-    let Some(groups) = held.get(crate::edges::TABLE).and_then(|face| face.as_object()) else {
+    let Some(groups) = held.get("series").and_then(|face| face.as_object()) else {
         eprintln!(
             "[lvpa-wrapper] FATAL: {} carries no `series` face, so nothing says the series `{RELAY_CRATE}` resolves and \
              the calls this rule lands answer to no library. Nothing is rewritten.",

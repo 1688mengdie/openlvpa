@@ -1,4 +1,4 @@
-use std::path::Path;
+﻿use std::path::Path;
 use std::process::exit;
 
 use syn::spanned::Spanned;
@@ -382,7 +382,7 @@ pub const DECLARATIONS: Specs = Specs(DECLARED_LIST);
 pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    let root = crate::sources::reading_of(tree, &repository);
+    let root = crate::sources::resolve_root(tree, &repository);
     for member in crate::sources::taken_members(&repository, tree) {
         let card = root.join(&member).join("Cargo.toml");
         let Ok(body) = std::fs::read_to_string(&card) else {
@@ -407,7 +407,7 @@ pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let mut standing = Vec::new();
     for tree in &trees {
-        let root = crate::sources::reading_of(tree, &repository);
+        let root = crate::sources::resolve_root(tree, &repository);
         for name in crate::sources::taken_members(&repository, tree) {
             let card = root.join(&name).join("Cargo.toml");
             let Ok(body) = std::fs::read_to_string(&card) else {
@@ -561,7 +561,7 @@ pub fn declared_root(spec: &CrateSpec) -> Option<String> {
     let repository = crate::sources::repository_root();
     let (_, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    let mirrored = crate::sources::reading_of(tree, &repository).join(spec.crate_path);
+    let mirrored = crate::sources::resolve_root(tree, &repository).join(spec.crate_path);
     match spec.root {
         Some(root) => Some(crate::sources::normalize(&mirrored.join(root))),
         None => holds_a_crate_root(&mirrored).then(|| crate::sources::normalize(&mirrored)),
@@ -582,7 +582,7 @@ fn within_a_tree_as(subject: &str) -> Option<String> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let nested = crate::sources::normalize(Path::new(subject));
     trees.iter().find_map(|tree| {
-        let root = crate::sources::normalize(&crate::sources::reading_of(tree, &repository));
+        let root = crate::sources::normalize(&crate::sources::resolve_root(tree, &repository));
         let below = nested.strip_prefix(&root)?.strip_prefix('/')?;
         (!below.is_empty()).then(|| format!("{}/{}", tree.id, below))
     })

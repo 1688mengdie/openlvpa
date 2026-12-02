@@ -18,7 +18,7 @@ pub struct Written {
     pub stands_down: bool,
 }
 
-const FACES: [&str; 2] = ["series", "features"];
+const FACES: [&str; 3] = ["series", "features", "files"];
 
 fn groups(path: &Path, table: &serde_json::Map<String, serde_json::Value>, face: &str) -> Vec<serde_json::Value> {
     for at in table.keys() {
@@ -93,6 +93,9 @@ pub fn declared() -> Vec<Written> {
         let at = out.iter().position(same);
         match at {
             Some(at) => {
+                if out[at].version.is_empty() {
+                    out[at].version = field("version").unwrap_or_default();
+                }
                 for feature in features {
                     if !out[at].features.contains(&feature) {
                         out[at].features.push(feature);

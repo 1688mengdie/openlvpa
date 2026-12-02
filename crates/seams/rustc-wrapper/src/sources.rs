@@ -11,13 +11,9 @@ pub const DECLARATION_RELATIVE: &str = "scripts/absorbed-sources.json";
 
 pub const WORK_ROOT: &str = ".lvpa";
 
-pub const MIRROR_DIR: &str = "mirror";
-
 pub const HOST_MANIFEST: &str = "Cargo.toml";
 
 pub const ROOT_BESIDE: &str = "lvpa-root.txt";
-
-const OWN_CRATE: &str = "crates/seams/rustc-wrapper";
 
 pub const REPOSITORY_MARKER: &str = ".git";
 
@@ -431,45 +427,12 @@ fn members_opened(trimmed: &str) -> bool {
     rest.trim_start().starts_with('[')
 }
 
-pub fn mirror_root(repository: &Path) -> PathBuf {
-    repository.join(WORK_ROOT).join(MIRROR_DIR)
-}
-
 pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
-    let root = Path::new(&tree.id);
+    let root = Path::new(&tree.root);
     if root.is_absolute() {
         return root.to_path_buf();
     }
-    mirror_root(repository).join(root)
-}
-
-pub fn standing_place(repository: &Path) -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
-    let text = executable.to_string_lossy().replace('\\', "/");
-    let claim = format!(
-        "/{OWN_CRATE}/target/"
-    );
-    let cut = text.find(&claim)?;
-    let base = PathBuf::from(&text[..cut]);
-    if !base.is_dir() {
-        return None;
-    }
-    let held = repository.to_string_lossy().replace('\\', "/");
-    let strip = base.to_string_lossy().replace('\\', "/");
-    if !strip.starts_with(&held) {
-        return None;
-    }
-    Some(base)
-}
-
-pub fn reading_of(tree: &SourceTree, repository: &Path) -> PathBuf {
-    if let Some(base) = standing_place(repository) {
-        let at = base.join(tree.id.trim_matches('/'));
-        if at.is_dir() && at.join("Cargo.toml").is_file() {
-            return at;
-        }
-    }
-    resolve_root(tree, repository)
+    repository.join(root)
 }
 
 fn host_members(text: &str) -> Vec<String> {
@@ -493,8 +456,72 @@ fn host_members(text: &str) -> Vec<String> {
     members
 }
 
+pub fn host_card(repository: &Path, tree: &SourceTree) -> Option<PathBuf> {
+    let root = resolve_root(tree, repository);
+    if holds_members(&root.join(HOST_MANIFEST)) {
+        return Some(root);
+    }
+    let entries = std::fs::read_dir(&root).ok()?;
+    let mut found: Vec<PathBuf> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() && holds_members(&path.join(HOST_MANIFEST)) {
+            found.push(path);
+        }
+    }
+    match found.len() {
+        0 => None,
+        1 => found.pop(),
+        _ => {
+            let named: Vec<String> = found.iter().map(|path| path.display().to_string()).collect();
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} holds its member card under more than one directory ({named:?}), so which \
+                 members that tree hands in cannot be told and no card they are read against stands. Nothing is \
+                 rewritten.",
+                root.display()
+            );
+            std::process::exit(97);
+        }
+    }
+}
+
+fn holds_members(card: &Path) -> bool {
+    std::fs::read_to_string(card)
+        .map(|text| text.lines().any(|line| members_opened(line.trim())))
+        .unwrap_or(false)
+}
+
+fn members_under_root(repository: &Path, root: &Path) -> Option<Vec<String>> {
+    let card = repository.join(HOST_MANIFEST);
+    let text = std::fs::read_to_string(&card).ok()?;
+    let below = root
+        .strip_prefix(repository)
+        .map(|held| held.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    let below = below.trim_matches('/');
+    if below.is_empty() {
+        return None;
+    }
+    let held: Vec<String> = members_of(&text)
+        .into_iter()
+        .filter(|member| {
+            let at = member.trim_start_matches("./");
+            at == below || at.starts_with(&format!("{below}/"))
+        })
+        .collect();
+    (!held.is_empty()).then_some(held)
+}
+
 pub fn taken_members(repository: &Path, tree: &SourceTree) -> Vec<String> {
-    let card = resolve_root(tree, repository).join(HOST_MANIFEST);
+    let root = resolve_root(tree, repository);
+    let place = match host_card(repository, tree) {
+        Some(place) => place,
+        None => match members_under_root(repository, &root) {
+            Some(members) => return members,
+            None => root.clone(),
+        },
+    };
+    let card = place.join(HOST_MANIFEST);
     let text = match std::fs::read_to_string(&card) {
         Ok(held) => held,
         Err(error) => {
@@ -506,7 +533,18 @@ pub fn taken_members(repository: &Path, tree: &SourceTree) -> Vec<String> {
             std::process::exit(97);
         }
     };
+    let below = place
+        .strip_prefix(&root)
+        .map(|held| held.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    let below = below.trim_matches('/');
     members_of(&text)
+        .into_iter()
+        .map(|member| match below.is_empty() {
+            true => member,
+            false => format!("{below}/{}", member.trim_start_matches("./")),
+        })
+        .collect()
 }
 
 pub fn mirrored_members(repository: &Path, trees: &[SourceTree]) -> Vec<String> {
