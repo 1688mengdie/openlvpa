@@ -267,14 +267,6 @@
       "replace": "\"SELECT key FROM page_kv WHERE user_id = ?1 AND slug = ?2 ORDER BY key\""
     },
     {
-      "find": "        let row = sqlx::query_as::<_, PageRow>(&format!(\n            \"SELECT {} FROM pages WHERE user_id = ? AND slug = ?\",",
-      "replace": "        let row = sqlx::query_as::<_, PageRow>(&format!(\n            \"SELECT {} FROM pages WHERE user_id = ?1 AND slug = ?2\","
-    },
-    {
-      "find": "        let result = sqlx::query(\n            \"DELETE FROM page_versions WHERE user_id = ? AND slug = ? AND version_id = ?\",",
-      "replace": "        let result = sqlx::query(\n            \"DELETE FROM page_versions WHERE user_id = ?1 AND slug = ?2 AND version_id = ?3\","
-    },
-    {
       "find": "sqlx::query(\"DELETE FROM auth_tokens WHERE expires_at <= ?\")\n        .bind(now)",
       "replace": "sqlx::query(\"DELETE FROM auth_tokens WHERE expires_at <= ?1\")\n        .bind(now)"
     },
@@ -295,20 +287,12 @@
       "replace": "let result = sqlx::query(\"DELETE FROM devices WHERE device_id = ?1 AND user_id = ?2\")\n            .bind(device_id)"
     },
     {
-      "find": "        let token = generate_token();\n        let now = Utc::now().timestamp();\n        let expires_at = now + DELEGATED_TOKEN_TTL_SECS;\n        let mut transaction = pool.begin().await?;\n        sqlx::query(\n            \"INSERT INTO auth_tokens (token, user_id, device_id, token_kind, created_at, expires_at) \\\n             VALUES (?, ?, ?, 'delegated_control', ?, ?)\",\n        )\n        .bind(&token).bind(user_id).bind(parent_device_id).bind(now).bind(expires_at)",
-      "replace": "        let token = generate_token();\n        let now = Utc::now().timestamp();\n        let expires_at = now + DELEGATED_TOKEN_TTL_SECS;\n        let mut transaction = pool.begin().await?;\n        sqlx::query(\n            \"INSERT INTO auth_tokens (token, user_id, device_id, token_kind, created_at, expires_at) \\\n             VALUES (?1, ?2, ?3, 'delegated_control', ?4, ?5)\",\n        )\n        .bind(&token).bind(user_id).bind(parent_device_id).bind(now).bind(expires_at)"
-    },
-    {
       "find": "            let _ = sqlx::query(\"DELETE FROM auth_tokens WHERE token = ?\")\n                .bind(token)\n                .execute(pool)",
       "replace": "            let _ = sqlx::query(\"DELETE FROM auth_tokens WHERE token = ?1\")\n                .bind(token)\n                .execute(pool)"
     },
     {
       "find": "        sqlx::query(\"DELETE FROM auth_tokens WHERE user_id = ? AND device_id = ?\")\n            .bind(user_id)\n            .bind(device_id)\n            .execute(pool)",
       "replace": "        sqlx::query(\"DELETE FROM auth_tokens WHERE user_id = ?1 AND device_id = ?2\")\n            .bind(user_id)\n            .bind(device_id)\n            .execute(pool)"
-    },
-    {
-      "find": "            let page_count: (i64,) = sqlx::query_as(\"SELECT COUNT(*) FROM pages WHERE user_id = ?\")\n                .bind(user_id)",
-      "replace": "            let page_count: (i64,) = sqlx::query_as(\"SELECT COUNT(*) FROM pages WHERE user_id = ?1\")\n                .bind(user_id)"
     },
     {
       "find": "        sqlx::query(\"DELETE FROM auth_tokens WHERE token = ?\")\n            .bind(&original.token)\n            .execute(&pool)",
