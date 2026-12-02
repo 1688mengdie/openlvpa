@@ -1,6 +1,6 @@
 {
   "landed": "member:openalgo-desktop/src-tauri",
-  "file": "openalgo-desktop/src-tauri/src/lib.rs",
+  "file": ".lvpa/mirror/openalgo-desktop/src-tauri/src/lib.rs",
   "replacements": [
     {
       "find": "//! OpenAlgo Desktop: a single-user desktop port of OpenAlgo web.",

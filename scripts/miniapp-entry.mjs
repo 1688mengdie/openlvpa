@@ -217,13 +217,47 @@ function readPatch(path) {
   return { path, patch, landing: landingHead(path, patch) };
 }
 
+/// A patch states the copy it changes as `<tree>/<place>`: the leading segments are the `root` an absorbed tree is
+/// declared with, and the rest is the place the patch names inside that tree. A name whose leading segments are no
+/// declared root names no copy this chain holds, and it is reported rather than skipped: a patch that stands where
+/// nothing anchors it is a rewrite this repository states and never lands.
+function patchName(path, file) {
+  const segments = file.split('/');
+  const tree = absorbedProjects()
+    .filter((entry) => {
+      const root = entry.root.split('/');
+      return segments.length > root.length && root.every((segment, at) => segments[at] === segment);
+    })
+    .sort((one, other) => other.root.split('/').length - one.root.split('/').length)[0];
+  if (tree === undefined) {
+    fail(`${path} anchors on ${file}, whose leading segments are no absorbed tree this repository takes`);
+  }
+  const inside = segments.slice(tree.root.split('/').length);
+  if (inside.includes('..')) {
+    fail(`${path} anchors on ${file}, which names no place inside ${tree.root}`);
+  }
+  return { tree, inside };
+}
+
+export function patchedTreeFile(path, patch) {
+  const named = patchName(path, patch.file);
+  const root = mirrorRoot(named.tree);
+  const file = resolve(join(root, ...named.inside));
+  const kept = relative(resolve(root), file).split('\\').join('/');
+  if (kept === '' || kept === '..' || kept.startsWith('../') || isAbsolute(kept)) {
+    fail(`${path} anchors on ${patch.file}, which does not stand under ${root}`);
+  }
+  return { project: named.tree, inside: named.inside, file };
+}
+
 export function declaredPatches(project) {
   const patches = [];
   for (const path of patchFiles()) {
     const held = readPatch(path);
-    if (held.patch.file.split('/')[0] !== project.root) continue;
+    const { inside } = patchedTreeFile(path, held.patch);
     if (held.landing !== 'frontend') continue;
-    patches.push({ name: path.split(/[\\/]/).pop(), path, patch: held.patch });
+    const placed = [project.root, ...inside].join('/');
+    patches.push({ name: path.split(/[\\/]/).pop(), path, patch: { ...held.patch, file: placed } });
   }
   return patches;
 }
@@ -471,8 +505,7 @@ function withoutExports(body) {
 }
 
 function selfContainedModule(root, page) {
-  const reached = page
-    .match(MODULE_TAG)
+  const reached = (page.match(MODULE_TAG) ?? [])
     .filter((tag) => /^<script\b/i.test(tag))
     .map((tag) => moduleSpecifier(tag))
     .filter((reference) => reference !== null);
@@ -1006,24 +1039,17 @@ export function replayPatches(project, landing, patches) {
 export function replayMemberPatches() {
   const written = [];
   for (const { path, patch } of memberPatches()) {
-    const project = absorbedProjects().find((entry) => entry.root === patch.file.split('/')[0]);
-    if (project === undefined) {
-      fail(`${path} anchors on ${patch.file}, whose first segment is no absorbed tree this repository takes`);
-    }
+    const { project, inside, file } = patchedTreeFile(path, patch);
     const root = mirrorRoot(project);
     if (!existsSync(root)) {
       fail(`${path} lands as member and ${root} stands nowhere, so the statements it anchors rewrite no source`);
     }
     const replacements = patch.replacements ?? [];
     if (replacements.length === 0) continue;
-    const file = resolve(join(root, ...patch.file.split('/').slice(1)));
-    const inside = relative(root, file).split('\\').join('/');
-    if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) {
-      fail(`${path} anchors on ${patch.file}, which does not stand under ${root}`);
-    }
     if (!existsSync(file)) {
       fail(`${path} anchors on ${patch.file}, and the mirror carries no such source`);
     }
+    const place = inside.join('/');
     const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
     const anchors = [];
     for (const [index, replacement] of replacements.entries()) {
@@ -1036,12 +1062,12 @@ export function replayMemberPatches() {
       const hits = source.split(replacement.find).length - 1;
       if (hits === 0) {
         fail(
-          `${path} finds no occurrence of its find text at replacement ${index + 1} in ${inside}, so the statement it ` +
+          `${path} finds no occurrence of its find text at replacement ${index + 1} in ${place}, so the statement it ` +
             'anchors does not stand in the mirror and this pass lands nothing on an anchor it cannot read',
         );
       }
       if (hits > 1) {
-        fail(`${path} finds ${hits} occurrences of its find text at replacement ${index + 1} in ${inside}, and one anchor names one place`);
+        fail(`${path} finds ${hits} occurrences of its find text at replacement ${index + 1} in ${place}, and one anchor names one place`);
       }
       const at = source.indexOf(replacement.find);
       anchors.push({ at, end: at + replacement.find.length, replace: replacement.replace });
@@ -1052,7 +1078,7 @@ export function replayMemberPatches() {
     }
     if (text === source) continue;
     writeFileSync(file, text);
-    written.push(inside);
+    written.push(place);
   }
   return written;
 }
