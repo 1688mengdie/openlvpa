@@ -227,6 +227,10 @@ export function readPatchDeclarations() {
   return patchFiles().map((path) => readPatch(path));
 }
 
+export function memberPatches() {
+  return readPatchDeclarations().filter((held) => held.landing === 'member');
+}
+
 export function resolveLanding(payload) {
   if (process.env.OPENBITFUN_MINIAPP_ROOT) {
     return join(process.env.OPENBITFUN_MINIAPP_ROOT, payload.appId);
@@ -821,8 +825,7 @@ export function replayPatches(project, landing, patches) {
   for (const { path, patch } of patches) {
     if (typeof patch.file !== 'string' || !patch.file.startsWith(`${project.root}/`)) {
       fail(`${path} targets ${JSON.stringify(patch.file)}, which does not stand in ${project.root}`);
-    }
-    const inside = patch.file.slice(project.root.length + 1);
+    }    const inside = patch.file.slice(project.root.length + 1);
     const file = resolve(join(target, ...inside.split('/')));
     const landed = relative(target, file).split('\\').join('/');
     if (landed === '' || landed === '..' || landed.startsWith('../') || isAbsolute(landed)) {
@@ -903,6 +906,60 @@ export function replayPatches(project, landing, patches) {
   return written;
 }
 
+export function replayMemberPatches() {
+  const written = [];
+  for (const { path, patch } of memberPatches()) {
+    const project = absorbedProjects().find((entry) => entry.root === patch.file.split('/')[0]);
+    if (project === undefined) {
+      fail(`${path} anchors on ${patch.file}, whose first segment is no absorbed tree this repository takes`);
+    }
+    const root = mirrorRoot(project);
+    if (!existsSync(root)) {
+      fail(`${path} lands as member and ${root} stands nowhere, so the statements it anchors rewrite no source`);
+    }
+    const replacements = patch.replacements ?? [];
+    if (replacements.length === 0) continue;
+    const file = resolve(join(root, ...patch.file.split('/').slice(1)));
+    const inside = relative(root, file).split('\\').join('/');
+    if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) {
+      fail(`${path} anchors on ${patch.file}, which does not stand under ${root}`);
+    }
+    if (!existsSync(file)) {
+      fail(`${path} anchors on ${patch.file}, and the mirror carries no such source`);
+    }
+    const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    const anchors = [];
+    for (const [index, replacement] of replacements.entries()) {
+      if (typeof replacement.find !== 'string' || replacement.find === '') {
+        fail(`${path} carries an empty find at replacement ${index + 1}, and an anchor states the statement it stands on`);
+      }
+      if (replacement.find === replacement.replace) {
+        fail(`${path} has the same find and replace at replacement ${index + 1}, so it changes no byte`);
+      }
+      const hits = source.split(replacement.find).length - 1;
+      if (hits === 0) {
+        fail(
+          `${path} finds no occurrence of its find text at replacement ${index + 1} in ${inside}, so the statement it ` +
+            'anchors does not stand in the mirror and this pass lands nothing on an anchor it cannot read',
+        );
+      }
+      if (hits > 1) {
+        fail(`${path} finds ${hits} occurrences of its find text at replacement ${index + 1} in ${inside}, and one anchor names one place`);
+      }
+      const at = source.indexOf(replacement.find);
+      anchors.push({ at, end: at + replacement.find.length, replace: replacement.replace });
+    }
+    let text = source;
+    for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
+      text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
+    }
+    if (text === source) continue;
+    writeFileSync(file, text);
+    written.push(inside);
+  }
+  return written;
+}
+
 export function syncOpenAlgoFrontend() {
   const payload = payloadDeclaration();
   const project = payloadProject(payload);
@@ -911,8 +968,9 @@ export function syncOpenAlgoFrontend() {
   if (!existsSync(runtime)) {
     fail(`${runtime} stands nowhere, so the payload has no window to run in`);
   }
+  const member = replayMemberPatches();
   const patches = declaredPatches(project);
   const landed = landBundle(payload, project, target, buildFrontend(project, payload));
   const patched = replayPatches(project, join(target, 'source'), patches);
-  return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, root: landed.facts.root }];
+  return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, member, root: landed.facts.root }];
 }

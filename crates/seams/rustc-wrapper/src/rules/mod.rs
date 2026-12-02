@@ -146,7 +146,7 @@ pub struct SeamDependency {
 impl SeamDependency {
     pub fn origin(&self, relative: &str) -> String {
         match self.version {
-            Some(version) => format!("version = \"{version}\""),
+            Some(version) => format!("version = \"{version}\", path = \"{relative}\""),
             None => format!("path = \"{relative}\""),
         }
     }
@@ -164,8 +164,8 @@ impl SeamDependency {
 
     pub fn extern_crate(&self) -> Option<String> {
         match self.landing {
-            Landing::SeamModule => self.alias(),
-            Landing::HostManifest | Landing::MemberManifest => None,
+            Landing::MemberManifest => None,
+            Landing::SeamModule | Landing::HostManifest => self.alias(),
         }
     }
 

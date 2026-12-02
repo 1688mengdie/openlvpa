@@ -400,13 +400,6 @@ fn inject(
     for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
         cards.entry(host_manifest.clone()).or_default().push(dependency);
     }
-    for dependency in spec
-        .dependencies
-        .iter()
-        .filter(|dependency| matches!(dependency.landing, rules::Landing::SeamModule))
-    {
-        cards.entry(host_manifest.clone()).or_default().push(dependency);
-    }
     let carried: Vec<&'static rules::Seam> = seams
         .iter()
         .filter(|seam| wanted.contains(&seam.module))
@@ -425,6 +418,7 @@ fn inject(
         if flat && root_states_it && crate_src.join(seam_seed).is_file() {
             wanted.retain(|one| *one != seam.module);
             declared_modules.push((seam.module, seam.seeds));
+            seam_dependencies.push(seam.dependencies);
             continue;
         }
         if !flat && crate_src.join(seam.module).join("mod.rs").is_file() {
@@ -453,21 +447,18 @@ fn inject(
         }
     }
 
-    for dependency in spec
-        .dependencies
-        .iter()
-        .filter(|dependency| matches!(dependency.landing, rules::Landing::SeamModule))
-    {
-        if dependency.managed.adds_an_edge() {
-            let body = host_manifest.clone();
-            let seam_card = workspace_root_path()
-                .map(|root| root.join(dependency.path).join("Cargo.toml"))
-                .filter(|card| card.is_file());
-            if Some(body.as_path()) == seam_card.as_deref() {
-                continue;
-            }
-            cards.entry(body).or_default().push(dependency);
+    for dependency in spec.dependencies.iter().filter(|dependency| {
+        !dependency.stands_down
+            && dependency.managed.adds_an_edge()
+            && !matches!(dependency.landing, rules::Landing::SeamModule)
+    }) {
+        let seam_card = workspace_root_path()
+            .map(|root| root.join(dependency.path).join("Cargo.toml"))
+            .filter(|card| card.is_file());
+        if seam_card.as_deref() == Some(host_manifest.as_path()) {
+            continue;
         }
+        cards.entry(host_manifest.clone()).or_default().push(dependency);
     }
     let mut cards: Vec<(PathBuf, Vec<&'static rules::SeamDependency>)> = cards.into_iter().collect();
     for (_, dependencies) in &mut cards {
@@ -627,7 +618,7 @@ pub fn replace_an_edge(
         };
         let alias = line[..cut].trim_end();
         let ending = if line.ends_with('\n') { "\n" } else { "" };
-        let inline = inline_dependency(dependency, manifest);
+        let inline = dependency.line(&inline_origin(dependency, manifest));
         let spec = match inline.split_once(" = ") {
             Some((_, spec)) => spec.trim_end().to_string(),
             None => inline,
@@ -685,7 +676,7 @@ fn replace_an_edge_in(
         };
         let alias = line[..cut].trim_end();
         let ending = if line.ends_with('\n') { "\n" } else { "" };
-        let inline = inline_dependency(dependency, manifest);
+        let inline = dependency.line(&inline_origin(dependency, manifest));
         let spec = match inline.split_once(" = ") {
             Some((_, spec)) => spec.trim_end().to_string(),
             None => inline,
@@ -903,13 +894,22 @@ fn state_the_edge(
     let _ = crate_src;
     if !declares_edge(text, dependency) {
         let line = manifest_edge_line(dependency, manifest);
-        let at = section_end(text, "dependencies");
-        let mut landed = String::with_capacity(text.len() + line.len() + 1);
-        landed.push_str(&text[..at]);
-        landed.push_str(&line);
-        landed.push('\n');
-        landed.push_str(&text[at..]);
-        return Ok(landed);
+        return Ok(match section_end(text, "dependencies") {
+            Some(at) => {
+                let head = &text[..at];
+                let lead = if at == 0 || head.ends_with('\n') { "" } else { "\n" };
+                let tail = &text[at..];
+                format!("{head}{lead}{line}\n{tail}")
+            }
+            None => {
+                let mut landed = text.to_string();
+                if !landed.ends_with('\n') {
+                    landed.push('\n');
+                }
+                landed.push_str(&format!("[dependencies]\n{line}\n"));
+                landed
+            }
+        });
     }
     if dependency.stands_down {
         return Ok(stand_the_edge_down_in(text, dependency));
@@ -971,17 +971,9 @@ fn stand_the_edge_down_in(text: &str, dependency: &rules::SeamDependency) -> Str
 }
 
 fn manifest_edge_line(dependency: &rules::SeamDependency, manifest: &Path) -> String {
-    let key = dependency.declared_name().replace('-', "_");
-    let origin = dependency.origin(&inline_origin(dependency, manifest));
-    let mut spec = format!("{{ package = \"{}\", {origin}", dependency.package);
-    if !dependency.features.is_empty() {
-        let features: Vec<String> = dependency.features.iter().map(|feature| format!("\"{feature}\"")).collect();
-        spec.push_str(&format!(", features = [{}]", features.join(", ")));
-    }
-    spec.push('}');
-    format!("{key} = {spec}")
+    dependency.line(&inline_origin(dependency, manifest))
 }
-fn section_end(text: &str, section: &str) -> usize {
+fn section_end(text: &str, section: &str) -> Option<usize> {
     let header = format!("[{section}]");
     let mut bodies: Vec<(usize, &str)> = Vec::new();
     let mut at = 0usize;
@@ -999,7 +991,7 @@ fn section_end(text: &str, section: &str) -> usize {
         if depth == 0 {
             if body.starts_with('[') {
                 if found.is_some() {
-                    return start;
+                    return Some(start);
                 }
                 if body == header {
                     found = Some(start);
@@ -1013,10 +1005,7 @@ fn section_end(text: &str, section: &str) -> usize {
         depth = depth.saturating_add(line.matches('{').count());
         depth = depth.saturating_sub(line.matches('}').count());
     }
-    if found.is_some() {
-        return text.len();
-    }
-    text.len()
+    found.map(|_| text.len())
 }
 
 fn declare_module(
@@ -1737,10 +1726,6 @@ fn declares_edge(text: &str, dependency: &rules::SeamDependency) -> bool {
             .is_some_and(|held| held.trim_end_matches('/').rsplit('/').next() == Some(named))
     })
 }
-fn inline_dependency(dependency: &rules::SeamDependency, manifest: &Path) -> String {
-    dependency.line(&inline_origin(dependency, manifest))
-}
-
 fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path) -> String {
     let derived = workspace_root_path().map(|root| root.join(dependency.path));
     let landed = derived
