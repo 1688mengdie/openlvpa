@@ -72,6 +72,10 @@ export function mirrorRoot(project) {
   return join(targetDir(), 'mirror', project.id);
 }
 
+export function runRoot(project) {
+  return join(targetDir(), 'run', project.id);
+}
+
 export function mirrorMember(project, entry) {
   const inside = entry.split('/').filter((part) => part !== '' && part !== '.');
   const under = relative(REPO_ROOT, mirrorRoot(project)).replace(/\\/g, '/');

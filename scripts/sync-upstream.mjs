@@ -14,6 +14,7 @@ import {
   deshellFace,
   mirrorRoot,
   projectRoot,
+  runRoot,
   settleCargoCards,
   settleEntries,
   settleKeys,
@@ -131,6 +132,17 @@ function mirrorTrees(projects) {
     mirrorPatchSources(project, to);
     mirrorPathCards(project, to);
     console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
+  }
+}
+
+function layMirrored(projects) {
+  for (const project of projects) {
+    const from = mirrorRoot(project);
+    const to = runRoot(project);
+    rmSync(to, { recursive: true, force: true });
+    mkdirSync(dirname(to), { recursive: true });
+    copyTree(from, to);
+    console.log(`[sync-upstream] ${project.id}: ${from} stands laid at ${to}`);
   }
 }
 
@@ -502,6 +514,7 @@ function deshell(projects) {
     }
   }
   patchHeldCards(projects);
+  layMirrored(projects);
 }
 
 function blockEnd(text, from, opensLength) {

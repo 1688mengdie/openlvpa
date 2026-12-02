@@ -6,6 +6,7 @@ import {
   absorbedProjects,
   mirrorRoot,
   projectRoot,
+  runRoot,
   shellFace,
   shellFrame,
   snapshotMemberText,
@@ -17,7 +18,6 @@ export { REPO_ROOT };
 
 export const WORK_DIR = targetPath('run');
 export const APP_ROOT = join(WORK_DIR, 'app');
-export const RUN_DIR = 'run';
 export const BUNDLE_PATH = 'bundle';
 
 const TREE_GENERATED = ['gen', 'target', '.tauri', 'dist'];
@@ -153,21 +153,16 @@ function strippedShellFrame() {
 
 function shellRooted() {
   const declared = absorbedProjects()[0];
-  const placed = join(REPO_ROOT, ...declared.root.split('/').filter((segment) => segment !== ''));
-  const laid = join(targetDir(), RUN_DIR, declared.id);
-  const carries = (at) => SHELL_STANDS_ON.some((name) => existsSync(join(at, ...name.split('/'))));
-  const standing = [placed, laid].filter((at) => carries(at));
-  if (standing.length === 1) return standing[0];
+  const laid = runRoot(declared);
+  if (SHELL_STANDS_ON.some((name) => existsSync(join(laid, ...name.split('/'))))) return laid;
   throw new Error(
-    `[desktop-config] the shell tree stands at ${standing.length === 0 ? 'neither' : 'both'} ${placed} and ${laid}, and the shell face ` +
-      `names bench ${JSON.stringify(shellFace().bench)} as a card inside that tree`,
+    `[desktop-config] the shell tree stands nowhere at ${laid}, and the shell face names bench ${JSON.stringify(shellFace().bench)} ` +
+      'as a card inside that tree',
   );
 }
 
 export function laidTree(project) {
-  const declared = absorbedProjects()[0];
-  if (project.id === declared.id) return shellRooted();
-  return join(shellRooted(), ...project.root.split('/').filter((segment) => segment !== ''));
+  return project.id === absorbedProjects()[0].id ? shellRooted() : runRoot(project);
 }
 
 export function copyOf(project) {
@@ -180,7 +175,7 @@ export function shellCrateRoot(project) {
 
 export function shellCrateDirectory() {
   const declared = absorbedProjects()[0];
-  return join(targetDir(), RUN_DIR, declared.root, ...shellCrateRoot(declared).split('/'));
+  return join(shellRooted(), ...shellCrateRoot(declared).split('/'));
 }
 
 function crateSeries() {
