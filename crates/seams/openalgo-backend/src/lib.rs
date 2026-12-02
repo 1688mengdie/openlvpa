@@ -1,4 +1,5 @@
-//! The backend of `openalgo-desktop`, held as the module `obf` keeps it in.
+//! The backend of `openalgo-desktop`, held as the module the mirror keeps it
+//! in.
 //!
 //! The product runs one desktop shell and that shell is `obf`. Upstream,
 //! `openalgo-desktop` builds a `tauri::Builder` of its own, calls
@@ -6,18 +7,18 @@
 //! `RunEvent::Exit` itself: a window, a run loop and an exit path beside the
 //! shell's.
 //!
-//! The body below is the crate's own `src`, module for module, less the three
-//! things that were that lifecycle — the window the crate opened for itself,
-//! the `app.run` call that handed it a loop, and the handler that loop took.
-//! In their place are `main_window` and `lifecycle`: what those three owed
-//! this backend, asked by the shell instead of run beside it. What the crate
-//! keeps is the backend — the server, the feed, the brokers and the state the
-//! shell does not have.
+//! The backend itself — the server, the feed, the brokers, the state — is
+//! upstream's and stays where upstream wrote it, in the covered crate. What
+//! this crate holds is the three things that were that lifecycle, in place of
+//! running them beside the shell: `main_window` is the page the shell's window
+//! loads and the grant that page has, `lifecycle` is what a close, a
+//! destroy and a departure owe this backend, and `setup` is where the shell
+//! sets it up. None of them opens a window, takes a run loop or ends the
+//! process.
 //!
-//! The body's own declaration is its first line, so the pass drops it and
-//! writes the module where the crate root reaches it. Every module reaches
-//! the rest through `super`: this backend is one module of the product's
-//! crate, and that crate's root is where the modules beside it stand.
+//! The pass writes this as one module at the crate's root and drops the
+//! declaration that opens this file, so every module here reaches the crate's
+//! own items through `crate`.
 
 pub mod openalgo_backend;
 

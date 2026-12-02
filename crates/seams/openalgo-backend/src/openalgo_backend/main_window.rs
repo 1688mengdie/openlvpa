@@ -8,9 +8,9 @@
 //! live at, and a page asking for the microphone is answered from this
 //! backend's own voice setting.
 
-use super::agent;
-use super::commands;
-use super::state::AppState;
+use crate::agent;
+use crate::commands;
+use crate::state::AppState;
 use std::sync::Arc;
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Manager, WebviewUrl};

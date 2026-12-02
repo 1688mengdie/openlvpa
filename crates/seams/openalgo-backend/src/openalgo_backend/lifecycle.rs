@@ -1,6 +1,6 @@
-use super::commands;
-use super::main_window;
-use super::state::ShellState;
+use crate::commands;
+use crate::main_window;
+use crate::state::ShellState;
 use tauri::{AppHandle, Manager};
 
 /// The shell's run loop, seen from this backend.
