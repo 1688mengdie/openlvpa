@@ -167,7 +167,7 @@ function strip(projects) {
     if (!existsSync(root)) {
       fail(`${project.id}: ${root} stands nowhere, and the strip acts on the taken copy rather than on the tree`);
     }
-    for (const where of stripSnapshots(project)) {
+    for (const where of stripSnapshots(project, root)) {
       const at = join(root, ...where.split('/'));
       if (!existsSync(at)) continue;
       rmSync(at, { recursive: true, force: true });
@@ -185,15 +185,15 @@ function strip(projects) {
   }
 }
 
-function stripSnapshots(project) {
+function stripSnapshots(project, root) {
   const settled = join(settleRoot(project), TREE_MANIFEST);
   if (!existsSync(settled)) return [];
-  return readSkeleton(readFileSync(settled, 'utf8'));
+  return readSkeleton(readFileSync(settled, 'utf8'), root);
 }
 
 const SNAPSHOT_TABLE = 'patch.crates-io';
 
-function readSkeleton(card) {
+function readSkeleton(card, root) {
   const rows = card.split('\n');
   const open = rows.findIndex((row) => row.trim() === `[${SNAPSHOT_TABLE}]`);
   if (open === -1) return [];
@@ -202,16 +202,17 @@ function readSkeleton(card) {
   for (const row of rows.slice(open + 1, close === -1 ? rows.length : close)) {
     const path = /^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"([^"]+)"/.exec(row);
     if (path === null) continue;
-    for (const where of pathTree(path[2])) held.push(where);
+    for (const where of pathTree(root, path[2])) held.push(where);
   }
   return [...new Set(held)];
 }
 
-function pathTree(target) {
-  const at = join(REPO_ROOT, ...target.split('/').filter((part) => part !== '' && part !== '.'));
+function pathTree(root, target) {
+  const at = join(root, ...target.split('/').filter((part) => part !== '' && part !== '.'));
+  if (!existsSync(at)) return [];
   const inside = [];
   const walk = (dir, where) => {
-    if (existsSync(join(dir, TREE_MANIFEST))) inside.push(where);
+    if (existsSync(join(dir, TREE_MANIFEST))) inside.push(`${where}/${TREE_MANIFEST}`);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       walk(join(dir, entry.name), `${where}/${entry.name}`);
