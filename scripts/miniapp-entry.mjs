@@ -24,6 +24,11 @@ const SOURCE_STYLE = 'style.css';
 const SOURCE_UI = 'ui.js';
 const SOURCE_WORKER = 'worker.js';
 const SOURCE_DEPENDENCIES = 'esm_dependencies.json';
+
+function frontendProductPath(project) {
+  return join(targetPath(FRONTEND_WORKSPACE, project.id), 'dist');
+}
+
 const SOURCE_PACKAGE = TREE_PACKAGE_MANIFEST;
 
 /// The host writes the page, the style and the module into one document, and reads the rest of what a MiniApp owns from
@@ -292,9 +297,15 @@ function frontendSourcePath(root) {
   return found[0];
 }
 
+/// The directory a frontend's own page stands in: the root it is built at when that root holds its sources, and the
+/// directory it keeps them in when it does not.
+function frontendSourcesPath(root) {
+  return existsSync(join(root, 'src')) ? root : join(frontendSourcePath(root), '..');
+}
+
 export function landingFacts(payload, project) {
   const root = frontendRootPath(project, payload);
-  const sources = existsSync(join(root, 'src')) ? root : join(frontendSourcePath(root), '..');
+  const sources = frontendSourcesPath(root);
   const files = {};
   for (const name of ['index.html', 'openscript-runner.html']) {
     const at = join(sources, name);
@@ -520,37 +531,127 @@ function selfContainedModule(root, page) {
     ordered.push(held[index]);
   };
   for (let index = 0; index < held.length; index += 1) place(index);
-  const positionOf = new Map(ordered.map((chunk, position) => [chunk.name, position]));
-  const rewritten = new Map();
+  /// A module the chunks reach by asking for it later is a module the page would have fetched when that statement runs, so
+  /// it is declared beside the document's module rather than inside it: before every module that reaches it, in the order
+  /// the page states them. A module that both stands before a chunk and is asked for later is one the page would load once
+  /// and read twice, and a single declaration cannot answer both, so it is reported where it stands instead.
+  const later = new Set();
   for (const chunk of held) {
-    rewritten.set(
-      chunk.name,
-      chunk.body
+    for (const reached of chunk.later) {
+      if (reached !== entry) later.add(reached);
+    }
+  }
+  const rank = new Map(ordered.map((chunk, position) => [chunk.name, position]));
+  const awaiting = [...later].sort((one, other) => rank.get(held[one].name) - rank.get(held[other].name));
+  const bodies = new Map(held.map((chunk, index) => [index, chunk.body]));
+  const hoisted = (index) => `(async () => {\nconst __openalgo_exports__ = {};\n${withoutExports(bodies.get(index))}\nreturn __openalgo_exports__;\n})()`;
+  for (const index of awaiting) bodies.set(index, hoisted(index));
+  for (const index of held.map((chunk, at) => at)) {
+    const chunk = held[index];
+    for (const hit of chunk.reaches) {
+      if (later.has(hit) && chunk.later.includes(hit)) {
+        fail(
+          `${chunk.name} reads ${held[hit].name} in a statement and at its own top level, and the page states that module once: ` +
+            'a document cannot carry one module as both a declaration before it and a body of its own',
+        );
+      }
+    }
+    bodies.set(
+      index,
+      bodies
+        .get(index)
         .replace(DYNAMIC_IMPORT, (whole, ...held_) => {
           const specifier = held_.at(-1).specifier;
           if (!SPECIFIER_SHAPE.test(specifier)) return whole;
           const hit = moduleOf(chunk.at, specifier);
-          if (hit === null) return whole;
-          return `Promise.resolve(__openalgo_modules__[${JSON.stringify(held[hit].name)}])`;
+          if (hit === null || !later.has(hit)) return whole;
+          return `__openalgo_modules__[${JSON.stringify(held[hit].name)}]`;
         })
         .replace(PROGRAM_IMPORT, (whole, ...held_) => {
           const specifier = held_.at(-1).specifier;
           if (!SPECIFIER_SHAPE.test(specifier)) return whole;
           const hit = moduleOf(chunk.at, specifier);
           if (hit === null) return whole;
+          if (later.has(hit)) {
+            fail(
+              `${chunk.name} reads ${held[hit].name} at its own top level and the page reaches that module in a statement, and a ` +
+                'module the page states once is stated before every module that reads it',
+            );
+          }
           const lead = whole.slice(0, whole.length - held_.at(-1)[0].length);
           return `${lead}__openalgo_modules__[${JSON.stringify(held[hit].name)}]`;
         }),
     );
   }
+  const positionOf = new Map(ordered.map((chunk, position) => [chunk.name, position]));
   return [
     'const __openalgo_modules__ = {};',
+    ...awaiting.map((index) => `__openalgo_modules__[${JSON.stringify(held[index].name)}] = ${bodies.get(index)};`),
     ...ordered.map(
-      (chunk) =>
-        `__openalgo_modules__[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${withoutExports(rewritten.get(chunk.name))}\nreturn __openalgo_exports__;\n})();`,
+      (chunk, index) =>
+        `__openalgo_modules__[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${withoutExports(bodies.get(index))}\nreturn __openalgo_exports__;\n})();`,
     ),
     `export default __openalgo_modules__[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`,
   ].join('\n');
+}
+
+const MODULE_BODY_MARKS = [/^\s*(?:import|export)\b/m, /^\s*await\b/m, /\bimport\s*\.\s*meta\b/];
+
+/// The module the host runs states the whole frontend: every chunk the build wrote enters it, in the order the page
+/// would have evaluated them, and a document that carries it runs that frontend as itself. A chunk read besides the
+/// entry that keeps a mark of a module of its own — an import the registry does not route, an export of its own body —
+/// leaves a statement that reads nothing once it enters a page, so it is reported where it stands instead.
+function selfContainedModuleBody(root, page) {
+  const body = selfContainedModule(root, page);
+  const marks = MODULE_BODY_MARKS.filter((mark) => mark.test(body));
+  if (marks.length > 0) {
+    fail(
+      `${SOURCE_INDEX} runs a chunk of the build that keeps ${JSON.stringify(marks.map((mark) => mark.source).join(', '))}, and the ` +
+        'document this chain lands carries one module before the page: those statements would read a module the host never loaded',
+    );
+  }
+  return body;
+}
+
+function blanked(text) {
+  return text.replace(/[^\n]/g, ' ');
+}
+
+/// The document a frontend of its own was built into, carried whole: the page states its own head, its own elements and
+/// the script it runs, so that script takes the place of the module and the elements the build split the frontend across
+/// leave the page, which would otherwise reach beside itself for a file the host never read. A stylesheet the build split
+/// into a file enters as the page's own style, and every reference the page still makes to a file of the build is the
+/// resource itself. The module this chain lands is therefore the one the page runs, and no second entry stands beside it.
+function selfContainedFrontend(root, page, body) {
+  const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
+  const sheets = [];
+  const tags = [...text.matchAll(MODULE_TAG)];
+  for (const tag of tags) {
+    const reference = moduleSpecifier(tag[0]);
+    if (!isStylesheet(tag[0]) || reference === null || !isResourceReference(reference)) continue;
+    const stylesheet = readResource(root, root, reference);
+    if (stylesheet.type !== 'text/css') {
+      fail(`${reference} stands where ${page} states a stylesheet and is ${stylesheet.type}, so a document that carries it carries its text`);
+    }
+    sheets.push(stylesheet.body.toString('utf8'));
+  }
+  const modules = tags.filter((tag) => /^<script\b/i.test(tag[0]));
+  if (modules.length !== 1) {
+    fail(
+      `${page} states ${modules.length === 0 ? 'no' : `${modules.length}`} module for the frontend it was built into, and the host ` +
+        'runs one: the module this chain lands is the one the page runs',
+    );
+  }
+  let document = '';
+  let last = 0;
+  for (const tag of tags) {
+    document += text.slice(last, tag.index);
+    document = tag === modules[0] ? `${document}<script type="module">${body}</script>` : `${document}${blanked(tag[0])}`;
+    last = tag.index + tag[0].length;
+  }
+  document += text.slice(last);
+  document = inlineMarkupReferences(root, root, document);
+  return { page: inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`), styles: sheets };
 }
 
 function identityCard(payload) {
@@ -596,14 +697,16 @@ const INPUT_SKIP = new Set(['node_modules', 'dist', 'build', 'target', '.turbo',
 
 function shellFace(project) {
   const absence = strippedAbsence(project);
-  return absence === null ? null : absence.segment('');
+  return absence === null ? null : absence.directories[0];
 }
 
 function copyFrontendInputs(project, from, into, skipped, sources) {
   const face = shellFace(project);
   const shell = face === null ? [] : face.split('/').filter((part) => part !== '');
+  const within = (parts) => parts.length <= shell.length && parts.every((part, index) => part === shell[index]);
   const at = (base, name) => join(base, ...name.split('/'));
   for (const name of FRONTEND_INPUTS) {
+    if (within(name.split('/'))) continue;
     const source = name === 'src' ? sources : at(from, name);
     if (!existsSync(source)) continue;
     const target = name === 'src' ? join(into, 'src') : at(into, name);
@@ -613,7 +716,7 @@ function copyFrontendInputs(project, from, into, skipped, sources) {
         for (const entry of readdirSync(held).sort()) {
           if (INPUT_SKIP.has(entry) || (skipped !== null && skipped.includes(entry))) continue;
           const below = [...parts, entry];
-          if (below.length <= shell.length && below.every((part, index) => part === shell[index])) continue;
+          if (within(below)) continue;
           const full = join(held, entry);
           const next = join(to, entry);
           if (statSync(full).isDirectory()) {
@@ -677,6 +780,7 @@ export function buildFrontend(project, payload) {
     return held;
   };
   const settled = recorded();
+  const out = frontendProductPath(project);
   const sourceKey = () => createHash('sha256')
     .update(taken)
     .update(sourceDigest(sources))
@@ -684,12 +788,12 @@ export function buildFrontend(project, payload) {
   /// The key a bench is read by is the mirror's own: a bench's copy says which mirror sources it was copied from and
   /// nothing about whether the mirror still holds those, so a bench that answers for itself would keep a build of a
   /// tree an earlier take landed.
-  if (settled === sourceKey() && existsSync(join(workspace, 'src')) && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(workspace, 'dist', 'index.html'))) {
+  if (settled === sourceKey() && existsSync(join(workspace, 'src')) && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(out, 'index.html'))) {
     process.stdout.write(
       `[sync-openalgo-frontend] ${project.id}: ${workspace} holds ${FRONTEND_INPUTS.join(', ')} built from the sources now on disk, ` +
         'so this step neither copies nor resolves nor rebuilds\n',
     );
-    return join(workspace, 'dist');
+    return out;
   }
   /// The key a bench is recorded by is read off the mirror, and it is written here rather than recomputed: the install
   /// and the build run in the bench, so a key recomputed over it afterwards would state the bench's own sources.
@@ -700,7 +804,6 @@ export function buildFrontend(project, payload) {
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
   pnpmIn(workspace, ['install', '--lockfile-dir', REPO_ROOT, ...RESOLUTION], `${project.id}'s install`);
   pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);
-  const out = join(workspace, 'dist');
   if (!existsSync(join(out, 'index.html'))) {
     fail(`${project.id}: its Vite build finished and ${join(out, 'index.html')} stands nowhere, so the build wrote outside the place this chain reads`);
   }
@@ -797,7 +900,8 @@ export function landBundle(payload, project, target, built) {
   withdrawLanding(target);
   mkdirSync(join(target, 'source'), { recursive: true });
 
-  const frontend = selfContainedFrontend(built);
+  const page = frontendSourcesPath(frontendRootPath(project, payload));
+  const frontend = selfContainedFrontend(built, SOURCE_INDEX, selfContainedModuleBody(built, page));
   const bundle = join(target, 'source');
   writeFileSync(join(bundle, SOURCE_INDEX), frontend.page);
   writeFileSync(join(bundle, SOURCE_STYLE), frontend.styles.join('\n'));
