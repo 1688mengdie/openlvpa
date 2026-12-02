@@ -5,6 +5,10 @@ use crate::sources;
 
 pub const TABLE: &str = "scripts/extended-dependencies.json";
 
+/// Where each patch states the source it anchors in. A patch lands on one statement of one file, and that pair stands
+/// in the patch's own declaration: the dependency table states no patch, so it names no file either.
+pub const PATCHES: &str = "patches";
+
 #[derive(Clone)]
 pub struct Written {
     pub crate_name: String,
@@ -18,7 +22,9 @@ pub struct Written {
     pub stands_down: bool,
 }
 
-const FACES: [&str; 3] = ["series", "features", "files"];
+/// The faces this table carries, stated here as the one reading every reader of it uses: a key outside the faces a
+/// reader settles is a key no reader reaches, and it stops the pass rather than standing unread.
+const FACES: [&str; 2] = ["series", "features"];
 
 fn groups(path: &Path, table: &serde_json::Map<String, serde_json::Value>, face: &str) -> Vec<serde_json::Value> {
     for at in table.keys() {
