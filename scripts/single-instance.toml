@@ -21,7 +21,3 @@ why = "The tree's own patch edge re-roots its fork at a path, and that one insta
 [[path_held]]
 crate = "eioc"
 why = "The tree's own patch edge re-roots its fork at a path, and that one instance is what the path holds."
-
-[[path_held]]
-crate = "rfd"
-why = "This edge is this repository's own, not the tree's: a patch edge of ours re-roots the crate at a path, and that one instance is what the path holds."
