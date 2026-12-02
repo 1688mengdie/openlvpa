@@ -748,26 +748,21 @@ function mirror(projects) {
 
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
-  ['absorb', (projects) => absorb(projects)],
   ['settle', (projects) => settle(projects)],
   ['merge', (projects) => merge(projects)],
   ['strip', (projects) => strip(projects)],
   ['mirror', (projects) => mirror(projects)],
+  ['absorb', (projects) => absorb(projects)],
   ['deshell', (projects) => deshell(projects)],
   ['patches', (projects) => patches(projects)],
 ]);
 
-const ORDER = ['take', 'absorb', 'settle', 'merge', 'strip', 'mirror', 'deshell', 'patches'];
+const ORDER = ['take', 'settle', 'merge', 'strip', 'mirror', 'absorb', 'deshell', 'patches'];
 
 const MERGED = 'mirror';
 
 function runSteps(names) {
   const projects = absorbedProjects();
-  const deshell = names.indexOf('deshell');
-  const mirrored = names.indexOf('mirror');
-  if (deshell !== -1 && deshell > mirrored) {
-    fail(`deshell reads the mirror the mirror step writes, and ${names.join(' ')} reads it before it stands`);
-  }
   for (const name of names) {
     if (name === MERGED) take(projects);
     const step = STEPS.get(name);
@@ -783,10 +778,12 @@ function runSteps(names) {
     );
     fail(`${name}: the merge step that reads those tables stands unmerged, and the steps after it wait on it`);
   }
-  if (names.includes(MERGED)) {
-    rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
-    rmSync(join(targetDir(), 'settle'), { recursive: true, force: true });
-  }
+  if (names.includes(MERGED)) dissolve();
+}
+
+function dissolve() {
+  rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
+  rmSync(join(targetDir(), 'settle'), { recursive: true, force: true });
 }
 
 const requested = process.argv.slice(2);
