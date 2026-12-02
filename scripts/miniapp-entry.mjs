@@ -86,6 +86,10 @@ const DYNAMIC_LEAD = '\\bimport\\s*\\(\\s*';
 const PROGRAM_IMPORT = new RegExp(`(?<![\\w$])${STATEMENT_LEAD}\\s*${QUOTED}`, 'g');
 const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
 
+/// A specifier this chain can name a chunk by: a module of the build addressed as a file, which is what a chunk of the
+/// page reaches for. An address the document states itself is not one of them, and it is left as the build wrote it.
+const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
+
 /// The workspace card a frontend of its own states at its own root: with it the directory a frontend is
 /// built in is a workspace root of its own, and pnpm's own upward walk finds there the root that install
 /// reads, writes its lock and lays its `node_modules` at. Without it that walk reaches the repository root,
@@ -504,11 +508,13 @@ function withoutExports(body) {
   return tail === '' ? text : `${text}\n${tail}`;
 }
 
-function selfContainedModule(root, page) {
-  const reached = (page.match(MODULE_TAG) ?? [])
-    .filter((tag) => /^<script\b/i.test(tag))
-    .map((tag) => moduleSpecifier(tag))
-    .filter((reference) => reference !== null);
+/// The one module the page runs. The build states that module where the page it wrote runs it, which is the page's own
+/// head: the entry the sources stated as a source file is replaced by the chunk the build wrote, and every chunk that
+/// chunk reads at its top level is stated beside it as a preload. So the entry is the module among the script tags,
+/// and it is that one whether the build left it where the sources stated it or moved it.
+function pageEntry(page) {
+  const scripts = (page.match(MODULE_TAG) ?? []).filter((tag) => /^<script\b/i.test(tag));
+  const reached = scripts.map((tag) => moduleSpecifier(tag)).filter((reference) => reference !== null);
   if (reached.length === 0) {
     fail(`${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain lands would run nothing`);
   }
@@ -518,11 +524,16 @@ function selfContainedModule(root, page) {
         'and a second entry would run beside it with no relation the page states',
     );
   }
+  return reached[0];
+}
+
+function selfContainedModule(root, page) {
+  const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
   const held = [];
   const indexAt = new Map();
   const moduleOf = (from, specifier) => {
     if (REFERENCE_SCHEMES.test(specifier) || specifier.startsWith('//') || specifier.startsWith('#')) return null;
-    const at = builtPath(dirname(from), specifier);
+    const at = builtPath(resolve(root), dirname(from), specifier);
     if (at === null) return null;
     const known = indexAt.get(at);
     if (known !== undefined) return known;
@@ -535,11 +546,11 @@ function selfContainedModule(root, page) {
   const read = (from, reference, why) => {
     const hit = moduleOf(from, reference);
     if (hit === null) {
-      fail(`${reference} is read at ${builtPath(dirname(from), reference)} and stands nowhere: the ${why} this chain lands would reach for a chunk the build never wrote`);
+      fail(`${reference} is read at ${builtPath(resolve(root), dirname(from), reference)} and stands nowhere: the ${why} this chain lands would reach for a chunk the build never wrote`);
     }
     return hit;
   };
-  const entry = read(resolve(root), reached[0], 'page');
+  const entry = read(join(resolve(root), page), pageEntry(text), 'page');
   for (let cursor = 0; cursor < held.length; cursor += 1) {
     const chunk = held[cursor];
     const of = (pattern) =>
@@ -672,18 +683,12 @@ function selfContainedFrontend(root, page, body) {
     }
     sheets.push(stylesheet.body.toString('utf8'));
   }
-  const modules = tags.filter((tag) => /^<script\b/i.test(tag[0]));
-  if (modules.length !== 1) {
-    fail(
-      `${page} states ${modules.length === 0 ? 'no' : `${modules.length}`} module for the frontend it was built into, and the host ` +
-        'runs one: the module this chain lands is the one the page runs',
-    );
-  }
+  const entry = pageEntry(text);
   let document = '';
   let last = 0;
   for (const tag of tags) {
     document += text.slice(last, tag.index);
-    document = tag === modules[0] ? `${document}<script type="module">${body}</script>` : `${document}${blanked(tag[0])}`;
+    document = moduleSpecifier(tag[0]) === entry ? `${document}<script type="module">${body}</script>` : `${document}${blanked(tag[0])}`;
     last = tag.index + tag[0].length;
   }
   document += text.slice(last);
@@ -926,8 +931,7 @@ export function landBundle(payload, project, target, built) {
   withdrawLanding(target);
   mkdirSync(join(target, 'source'), { recursive: true });
 
-  const page = frontendSourcesPath(project, frontendRootPath(project, payload));
-  const frontend = selfContainedFrontend(built, SOURCE_INDEX, selfContainedModuleBody(built, page));
+  const frontend = selfContainedFrontend(built, SOURCE_INDEX, selfContainedModuleBody(built, SOURCE_INDEX));
   const bundle = join(target, 'source');
   writeFileSync(join(bundle, SOURCE_INDEX), frontend.page);
   writeFileSync(join(bundle, SOURCE_STYLE), frontend.styles.join('\n'));
