@@ -652,6 +652,13 @@ export function strippedDirectoryPath(project, root = projectRoot(project)) {
   return join(root, ...declared.replace(/\/+$/, '').split('/').filter(Boolean));
 }
 
+/// The card of the shell a single-crate tree gives up. The deshell step reads it off the mirror and the strip leaves
+/// it there, so a copy of the tree keeps the card the deshell face is written against; what the deshell step takes
+/// off a tree is the block face, and the names that face states, and never the card it is read from.
+export function shellFrameCard(project) {
+  return project?.sync?.strippedPackageDirectory === undefined ? null : shellFrame(project);
+}
+
 export function strippedAbsence(project) {
   const declared = project?.sync?.strippedPackageDirectory;
   if (declared === undefined) return null;
@@ -833,7 +840,7 @@ export function frontendDestinations(project) {
   const declared = frontend(project);
   if (declared === null) return [];
   return declared.roots.map((root) => ({
-    path: root.path === '.' ? project.root : `${project.root}/${root.path}`,
+    path: root.path === project.root ? root.path : `${project.root}/${root.path}`,
     membership: root.membership,
   }));
 }

@@ -263,11 +263,37 @@ export function frontendRootPath(project, payload) {
   return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
 }
 
+/// Where a frontend's sources stand below the root it is built at: the one directory below it that is named for
+/// them, since a tree keeps its frontend beside the crate the shell was and builds it from there.
+function frontendSourcePath(root) {
+  const found = [];
+  const walk = (dir, depth) => {
+    if (depth === 0) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || INPUT_SKIP.has(entry.name)) continue;
+      if (entry.name === 'src') {
+        found.push(join(dir, entry.name));
+        continue;
+      }
+      walk(join(dir, entry.name), depth - 1);
+    }
+  };
+  walk(root, 3);
+  if (found.length !== 1) {
+    fail(
+      `${root} carries ${found.length === 0 ? 'no' : `${found.length}`} directory named src below it, and a frontend is ` +
+        'built from the one directory its own card names as its sources',
+    );
+  }
+  return found[0];
+}
+
 export function landingFacts(payload, project) {
   const root = frontendRootPath(project, payload);
+  const sources = existsSync(join(root, 'src')) ? root : join(frontendSourcePath(root), '..');
   const files = {};
   for (const name of ['index.html', 'openscript-runner.html']) {
-    const at = join(root, name);
+    const at = join(sources, name);
     if (!existsSync(at)) {
       fail(
         `${project.id}: ${at} stands nowhere, and the strip spares that page in the mirror the copy is read from, so the landed ` +
@@ -276,7 +302,7 @@ export function landingFacts(payload, project) {
     }
     files[name] = at;
   }
-  return { root, files };
+  return { root: sources, files };
 }
 
 /// The file a reference the build wrote names. A reference the build wrote from the site root answers from the
@@ -569,14 +595,14 @@ function shellFace(project) {
   return absence === null ? null : absence.segment('');
 }
 
-function copyFrontendInputs(project, from, into, skipped) {
+function copyFrontendInputs(project, from, into, skipped, sources) {
   const face = shellFace(project);
   const shell = face === null ? [] : face.split('/').filter((part) => part !== '');
   const at = (base, name) => join(base, ...name.split('/'));
   for (const name of FRONTEND_INPUTS) {
-    const source = at(from, name);
+    const source = name === 'src' ? sources : at(from, name);
     if (!existsSync(source)) continue;
-    const target = at(into, name);
+    const target = name === 'src' ? join(into, 'src') : at(into, name);
     if (statSync(source).isDirectory()) {
       const walk = (held, to, parts) => {
         mkdirSync(to, { recursive: true });
@@ -627,8 +653,9 @@ export function buildFrontend(project, payload) {
   if (missing.length !== 0) {
     fail(`${project.id}: ${kept} states no \`${missing.join('` and `')}\`, and the frontend is resolved by the edges that card states`);
   }
-  if (!existsSync(join(root, 'src'))) {
-    fail(`${project.id}: the mirror carries no ${join(root, 'src')}, so there is no frontend source to build`);
+  const sources = frontendSourcePath(root);
+  if (!existsSync(join(sources, 'main.ts')) && !existsSync(join(sources, 'main.tsx'))) {
+    fail(`${project.id}: ${sources} carries no entry module, so the frontend this chain builds has none to run`);
   }
   const workspace = targetPath(FRONTEND_WORKSPACE, project.id);
   const keyPath = join(workspace, '.lvpa-frontend-source.json');
@@ -648,7 +675,7 @@ export function buildFrontend(project, payload) {
   const settled = recorded();
   const sourceKey = () => createHash('sha256')
     .update(taken)
-    .update(sourceDigest(join(root, 'src')))
+    .update(sourceDigest(sources))
     .digest('hex');
   /// The key a bench is read by is the mirror's own: a bench's copy says which mirror sources it was copied from and
   /// nothing about whether the mirror still holds those, so a bench that answers for itself would keep a build of a
@@ -665,7 +692,7 @@ export function buildFrontend(project, payload) {
   const builtFrom = sourceKey();
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
-  copyFrontendInputs(project, root, workspace, buildConfigFiles(project));
+  copyFrontendInputs(project, root, workspace, buildConfigFiles(project), sources);
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
   pnpmIn(workspace, ['install', '--lockfile-dir', REPO_ROOT, ...RESOLUTION], `${project.id}'s install`);
   pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);
@@ -696,6 +723,7 @@ function ownBuilds() {
 
 function sourceDigest(dir) {
   const hash = createHash('sha256');
+  hash.update(dir);
   const walk = (at) => {
     for (const entry of readdirSync(at).sort()) {
       const full = join(at, entry);
@@ -704,7 +732,7 @@ function sourceDigest(dir) {
         walk(full);
         continue;
       }
-      hash.update(full.slice(dir.length)).update(readFileSync(full));
+      hash.update(full).update(readFileSync(full));
     }
   };
   walk(dir);

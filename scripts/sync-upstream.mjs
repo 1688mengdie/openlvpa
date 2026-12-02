@@ -22,6 +22,7 @@ import {
   settleTaken,
   shellFace,
   shellFrame,
+  shellFrameCard,
   snapshotStrippedAbsence,
   stripRules,
   takeRoot,
@@ -119,13 +120,14 @@ function resourceRoot(project, tree) {
 
 function mirrorTrees(projects) {
   const builds = new Set(projects.flatMap((project) => settleKeys(project)));
+  const carried = new Set(projects.flatMap((project) => settleEntries(project, takeRoot(project))));
   for (const project of projects) {
     const from = projectRoot(project);
     const to = mirrorRoot(project);
     rmSync(to, { recursive: true, force: true });
     mkdirSync(dirname(to), { recursive: true });
     copyTree(from, to);
-    for (const where of settleEntries(project, from)) {
+    for (const where of carried) {
       if (builds.has(where)) continue;
       rmSync(join(to, ...where.split('/')), { recursive: true, force: true });
     }
@@ -238,13 +240,15 @@ function pathTree(root, target) {
 function stripFace(project, root) {
   const face = stripRules(project);
   const shell = new Set(carriedNames(project, root));
+  const frame = shellFrameCard(project)?.split('/').filter((part) => part !== '') ?? [];
   const removed = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       const named = `${where}${entry.name}`;
+      const depth = where.split('/').filter((part) => part !== '').length;
       if (shell.has(entry.name)) continue;
-      if (face.within(entry, where, root)) {
+      if (!(depth === 0 && frame.includes(entry.name)) && face.within(entry, where, root)) {
         rmSync(full, { recursive: true, force: true });
         removed.push(named);
         continue;
@@ -453,6 +457,36 @@ function dropWindowDirectory(project, root) {
   }
 }
 
+/// The frontend's own inputs, handed into the mirror the one frontend is read from: the sources below the tree's
+/// root and the assets served beside them. The strip leaves none of them in the tree it copies into the mirror, and
+/// a tree whose frontend is a MiniApp carries the shell's crate and nothing else there, so they are carried here
+/// instead of read again from the tree. They are read off the take this tree was built from, and the entries that
+/// speak on their own are settled already, so they stay where they stand.
+const FRONTEND_INPUTS = ['src', 'public'];
+
+/// The entries a copy of a frontend never carries: generated output, the dependency root, and the build root no tree
+/// keeps after the strip.
+const CARRIED_NONE = ['node_modules', 'dist', 'build', 'target', '.turbo', 'coverage', '.git', '.vite'];
+
+function frontendTakes(project) {
+  if (project.sync?.frontend?.roots?.some((root) => root.path === '.' || root.path === project.root) !== true) return false;
+  return project.sync?.strippedPackageDirectory !== undefined;
+}
+
+function carryFrontend(project, from, to) {
+  if (!frontendTakes(project)) return;
+  for (const name of FRONTEND_INPUTS) {
+    const at = join(from, ...name.split('/'));
+    if (!existsSync(at) || !statSync(at).isDirectory()) continue;
+    const held = join(to, ...name.split('/'));
+    mkdirSync(held, { recursive: true });
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      if (!entry.isFile() || CARRIED_NONE.includes(entry.name)) continue;
+      writeFileSync(join(held, entry.name), readFileSync(join(at, entry.name)));
+    }
+  }
+}
+
 function deshell(projects) {
   for (const project of projects) readHeldSeries(project);
   for (const project of projects) dropWindowDirectory(project, mirrorRoot(project));
@@ -515,6 +549,7 @@ function deshell(projects) {
     }
   }
   patchHeldCards(projects);
+  for (const project of projects) carryFrontend(project, takeRoot(project), mirrorRoot(project));
   layMirrored(projects);
 }
 
