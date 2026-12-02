@@ -667,8 +667,7 @@ export function buildFrontend(project, payload) {
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(project, root, workspace, buildConfigFiles(project));
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
-  pnpmIn(workspace, ['install', '--lockfile-only', ...RESOLUTION], `${project.id}'s resolution`);
-  pnpmIn(workspace, ['install', '--frozen-lockfile', ...RESOLUTION], `${project.id}'s install`);
+  pnpmIn(workspace, ['install', '--lockfile-dir', REPO_ROOT, ...RESOLUTION], `${project.id}'s install`);
   pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);
   const out = join(workspace, 'dist');
   if (!existsSync(join(out, 'index.html'))) {

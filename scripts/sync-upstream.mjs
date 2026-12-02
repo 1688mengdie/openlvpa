@@ -26,10 +26,8 @@ import {
   stripRules,
   takeRoot,
 } from './absorbed-sources.mjs';
-import { caretAllows, caretRange, lockFields, lockSections, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
-import { tableLines } from './toml-lines.mjs';
-import { PUT_BACK, LAND, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
 const NOTICE = join(REPO_ROOT, 'NOTICE');
@@ -642,157 +640,6 @@ function writeTree(project) {
   }
 }
 
-function mergeSettledLocks(projects) {
-  const at = join(REPO_ROOT, 'Cargo.lock');
-  const held = existsSync(at)
-    ? [...readLock(at, normalizedLock(readFileSync(at, 'utf8'))).entries.values()]
-        .filter((entry) => entry.name === 'tauri' || entry.name.startsWith('tauri-'))
-        .map((entry) => [entry.name, entry.version])
-    : [];
-  rmSync(at, { force: true });
-  const settled = spawnSync(wrapperBinary(), [LAND], { cwd: REPO_ROOT, encoding: 'utf8', env: wrapperEnvironment() });
-  if (settled.error || settled.status !== 0) {
-    fail(`${at} could not be resolved off the cards this step wrote: ${(settled.stderr ?? settled.error?.message ?? '').trim().split('\n').slice(-4).join(' ')}`);
-  }
-  let generated;
-  try {
-    generated = spawnSync('cargo', ['generate-lockfile', '--offline'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: wrapperEnvironment() });
-    if (!generated.error && generated.status === 0 && held.length > 0 && existsSync(at)) {
-      for (let pass = 0; pass < held.length; pass += 1) {
-        const fresh = readLock(at, normalizedLock(readFileSync(at, 'utf8'))).entries;
-        let moved = false;
-        for (const [name, version] of held) {
-          const now = [...fresh.values()].filter((entry) => entry.name === name).map((entry) => entry.version);
-          if (now.length === 0 || (now.length === 1 && now[0] === version)) continue;
-          const pinned = spawnSync('cargo', ['update', '-p', name, '--precise', version, '--offline'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: wrapperEnvironment() });
-          if (pinned.error || pinned.status !== 0) {
-            if (pass === held.length - 1) {
-              console.log(`[sync-upstream] merge: ${name} ${version} the lock held is not admitted by the cards this step wrote, so the resolution stands as cargo read it`);
-            }
-            continue;
-          }
-          moved = true;
-        }
-        if (!moved) break;
-      }
-    }
-  } finally {
-    spawnSync(wrapperBinary(), [PUT_BACK], { cwd: REPO_ROOT, encoding: 'utf8', env: wrapperEnvironment() });
-  }
-  if (generated.error || generated.status !== 0) {
-    fail(`${at} could not be resolved off the cards this step wrote: ${(generated.stderr ?? generated.error?.message ?? '').trim().split('\n').slice(-4).join(' ')}`);
-  }
-  if (!existsSync(at)) {
-    fail(`${at} stands nowhere after the reading, and it is the one lock the mirror resolves into`);
-  }
-  const resolved = readLock(at, normalizedLock(readFileSync(at, 'utf8')));
-  console.log(
-    `[sync-upstream] merge: ${resolved.entries.size} package(s) resolved off the cards, over ${projects.map((project) => project.id).join(' and ')}`,
-  );
-}
-
-function normalizedLock(text) {
-  return text.replace(/\r\n/g, '\n');
-}
-
-const PACKAGE_SECTION = '[[package]]';
-
-function readLock(where, text) {
-  const { head, sections } = lockSections(text);
-  const entries = new Map();
-  const beside = [];
-  const hostVersion = hostPackageVersion();
-  for (const section of sections) {
-    if (section.header !== PACKAGE_SECTION) {
-      beside.push(section);
-      continue;
-    }
-    const fields = lockFields(section);
-    if (fields.name === undefined) {
-      throw new Error(`${where} carries a ${section.header} entry that names no package, so nothing says what it answers for`);
-    }
-    if (fields.version === undefined) {
-      throw new Error(
-        `${where} carries a ${section.header} entry named ${JSON.stringify(fields.name)} and no version, so its packages cannot be told apart`,
-      );
-    }
-    const entry = { name: fields.name, version: fields.version, lines: section.lines, from: where };
-    if (FROM_ELSEWHERE.test(fields.source ?? '')) {
-      entries.set(`${fields.name} ${fields.version}`, entry);
-      continue;
-    }
-    const stood = entries.get(fields.name);
-    if (stood === undefined || stood.version === hostVersion) entries.set(fields.name, entry);
-    else if (entry.version !== hostVersion) {
-      console.log(
-        `[sync-upstream] merge: ${where} states ${fields.name} ${fields.version} where ${stood.from} states it ${stood.version}, ` +
-          `and ${hostVersion === null ? 'the repository root states no [workspace.package] version' : `the repository root states [workspace.package] version ${hostVersion}`} ` +
-          `for neither, so ${fields.name} ${stood.version} is kept`,
-      );
-    }
-  }
-  return { where, head, entries, beside };
-}
-
-const FROM_ELSEWHERE = /^(registry\+|git\+|path\+)/;
-
-function hostPackageVersion() {
-  const fields = lockFields({ lines: tableLines(readFileSync(join(REPO_ROOT, 'Cargo.toml'), 'utf8'), 'workspace.package') });
-  return fields.version === undefined ? null : fields.version;
-}
-
-function foldLock(lock, held, declared) {
-  const seriesOf = (entries) => {
-    const series = new Map();
-    for (const entry of entries.values()) {
-      const at = series.get(entry.name);
-      if (at === undefined) series.set(entry.name, new Set([entry.version]));
-      else at.add(entry.version);
-    }
-    return series;
-  };
-  const theirs = seriesOf(held.entries);
-  const ours = seriesOf(lock.entries);
-  const folded = new Map();
-  for (const [key, entry] of lock.entries) {
-    const same = held.entries.get(key);
-    if (same === undefined) {
-      folded.set(key, entry);
-      continue;
-    }
-    const range = declared.get(entry.name);
-    if (range === undefined) continue;
-    if (answeredBy(range, same.version) !== null) continue;
-    if (answeredBy(range, entry.version) !== null) continue;
-    if (ours.get(entry.name).size > 1 || theirs.get(entry.name).size > 1) continue;
-    fail(
-      `${lock.where} resolves ${key} and ${held.where} states ${same.name} ${same.version} for the same name, and the root ` +
-        `states ${JSON.stringify(range)} for it: one lock answers a name at one series, and the root's own range answers ` +
-        'neither of the two, so the series it asks for is in neither reading',
-    );
-  }
-  return folded;
-}
-
-function answeredBy(range, version) {
-  const parsed = caretRange(range);
-  if (parsed === null) return null;
-  return caretAllows(parsed, version) ? version : null;
-}
-
-function renderLock(lock) {
-  const order = [...lock.entries.values()].sort((one, other) => (one.name === other.name
-    ? one.version.localeCompare(other.version, 'en', { numeric: true })
-    : one.name < other.name ? -1 : 1));
-  const packages = order.flatMap((entry) => (entry.lines[entry.lines.length - 1] === ''
-    ? entry.lines
-    : [...entry.lines, '']));
-  const beside = lock.beside.flatMap((section) => (section.lines[section.lines.length - 1] === ''
-    ? section.lines
-    : [...section.lines, '']));
-  return [...lock.head, ...packages, ...beside].join('\n');
-}
-
 function take(projects) {
   for (const project of projects) landTree(project);
   return { projects };
@@ -834,7 +681,6 @@ function merge(projects) {
 
 function mirror(projects) {
   mirrorTrees(projects);
-  mergeSettledLocks(projects);
 }
 
 const STEPS = new Map([

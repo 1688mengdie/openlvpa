@@ -310,7 +310,7 @@ function preludes(artifact, built, environment) {
     const where = parted === -1 ? prelude : prelude.slice(0, parted);
     const name = parted === -1 ? '' : prelude.slice(parted + 1);
     const surface = resolve(dirname(built), where);
-    run(pnpmCommand(), ['-C', surface, 'run', name], 'install', environment);
+    run(pnpmCommand(), ['-C', surface, 'run', name], 'lock', environment);
   }
 }
 
@@ -523,16 +523,16 @@ function alignHostLock(host) {
   });
   const words = `${resolved.stdout ?? ''}\n${resolved.stderr ?? ''}`.trim();
   if (resolved.error) {
-    fail('install', `cargo could not start over ${host} to resolve its lock: ${resolved.error.message}`);
+    fail('lock', `cargo could not start over ${host} to resolve its lock: ${resolved.error.message}`);
   }
   if (resolved.status !== 0) {
-    fail('install', `cargo resolved no lock over ${host} and the card it read is ${card}: ${words}`);
+    fail('lock', `cargo resolved no lock over ${host} and the card it read is ${card}: ${words}`);
   }
-  process.stdout.write(`[run-chain] install: host lock resolved at ${join(host, 'Cargo.lock')}\n`);
+  process.stdout.write(`[run-chain] lock: host lock resolved at ${join(host, 'Cargo.lock')}\n`);
 }
 
 function alignWorkspaceLock(host, environment) {
-  run(pnpmCommand(), [...HOISTED, '--lockfile-dir', REPO_ROOT, '-C', host, 'install', '--lockfile-only'], 'install', environment);
+  run(pnpmCommand(), [...HOISTED, '--lockfile-dir', REPO_ROOT, '-C', host, 'install', '--lockfile-only'], 'lock', environment);
   rmSync(join(host, ...HOST_LOCK.split('/')), { force: true });
 }
 
@@ -712,9 +712,14 @@ function install() {
     writeCard(card, `${JSON.stringify({ ...JSON.parse(readFileSync(card, 'utf8')), ...stated }, null, 2)}\n`);
   }
   layHost(shellBench.host, projects);
-  alignWorkspaceLock(shellBench.host, environment);
   run(pnpmCommand(), [...HOISTED, '-C', shellBench.host, 'install', '--frozen-lockfile'], 'install', environment);
-  const commands = executablePath([shellBench.host], environment);
+}
+
+function lock() {
+  const projects = absorbedProjects();
+  const shellBench = layWebUiBench();
+  alignWorkspaceLock(shellBench.host, resolutionEnvironment());
+  const commands = executablePath([shellBench.host], resolutionEnvironment());
   for (const artifact of RELEASE_ARTIFACTS) {
     const built = join(shellBench.host, ...artifact.directory.split('/'));
     if (!existsSync(built)) continue;
@@ -775,7 +780,7 @@ function buildArtifact(artifact, built, card, commands) {
       ? artifact.producer
       : `\`${treeCommand(card, artifact.producer)}\``;
     fail(
-      'install',
+      'lock',
       `${artifact.name} produced no ${artifact.produces}, and ${started} exited ${ran.status} over ${built}; nothing is built inside an ` +
         'absorbed tree, so this step reads only the bench',
     );
@@ -792,10 +797,10 @@ function buildShell(shellBench, commands) {
     env: commands,
   });
   if (ran.error) {
-    fail('install', `${command} could not start: ${ran.error.message}`);
+    fail('lock', `${command} could not start: ${ran.error.message}`);
   }
   if (ran.status !== 0) {
-    fail('install', `${command} exited ${ran.status}, and the frontend it builds stands at ${dist}; no compile opens on a frontend that stands nowhere`);
+    fail('lock', `${command} exited ${ran.status}, and the frontend it builds stands at ${dist}; no compile opens on a frontend that stands nowhere`);
   }
   landDist(shellBench, dist);
   stageDesktopSource(shellBench);
@@ -806,22 +811,22 @@ function landDist(shellBench, dist) {
   if (land === dist) return;
   rmSync(land, { recursive: true, force: true });
   copyTree(dist, land);
-  process.stdout.write(`[run-chain] install: ${dist} is carried to ${land}, where the card this chain states reads its frontend\n`);
+  process.stdout.write(`[run-chain] lock: ${dist} is carried to ${land}, where the card this chain states reads its frontend\n`);
 }
 
 function stageDesktopSource(shellBench) {
   const crate = relative(shellBench.host, shellCrateDirectory());
   if (crate.startsWith('..') || crate === '') {
     fail(
-      'install',
+      'lock',
       `the compiled crate stands at ${shellCrateDirectory()} and the host whose card points there is ${shellBench.host}, so the source that crate is made of is not the one the wrapper rewrites`,
     );
   }
   const source = join(shellBench.tree, ...crate.split(/[\\/]/));
   const landed = join(shellBench.host, ...crate.split(/[\\/]/));
   if (!existsSync(source)) return;
-  copyTree(source, landed);
-  process.stdout.write(`[run-chain] install: the crate at ${landed} is staged from ${source}, the one the wrapper rewrites\n`);
+  if (source !== landed) copyTree(source, landed);
+  process.stdout.write(`[run-chain] lock: the crate at ${landed} is staged from ${source}, the one the wrapper rewrites\n`);
 }
 
 function frontend() {
@@ -849,6 +854,12 @@ async function launch(command) {
   if (code !== 0) {
     fail(command, `tauri ${command} exited ${code} over ${path}`);
   }
+  if (command === 'dev') return;
+  const bundle = join(targetDir(), ...productPath().split('/'));
+  if (!existsSync(bundle)) {
+    fail('build', `tauri build exited 0 over ${path} and ${bundle} stands nowhere, so the one working root holds no package to install`);
+  }
+  process.stdout.write(`[run-chain] build: the package stands at ${bundle}\n`);
 }
 
 function dev() {
@@ -875,6 +886,7 @@ const RECIPES = new Map([
   ['settle', settleStep],
   ['patches', patches],
   ['install', install],
+  ['lock', lock],
   ['frontend', frontend],
   ['dev', dev],
   ['build', build],
