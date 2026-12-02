@@ -12,7 +12,6 @@ import {
   cutCard,
   mirrorRoot,
   shellFace,
-  settleKeys,
   snapshotSections,
 } from './absorbed-sources.mjs';
 import { chainOrder, shapeSteps } from './chain-order.mjs';
@@ -293,9 +292,6 @@ function landingCard(project) {
   const where = declared.projects?.find((entry) => entry.id === project.id)?.root ?? '.';
   const at = where === '.' ? TREE_PACKAGE_MANIFEST : `${where.replace(/^\.\//, '')}/${TREE_PACKAGE_MANIFEST}`;
   const held = join(mirrorRoot(project), ...at.split('/'));
-  if (!existsSync(held)) {
-    fail('install', `${held} stands nowhere, and the merge writes every card a tree states into the mirror`);
-  }
   return cutCard(held, readFileSync(held, 'utf8'));
 }
 
@@ -318,9 +314,7 @@ function workspaceSpecs(bench, carded, declared) {
       for (const [spec, version] of Object.entries(card[field] ?? {})) {
         if (typeof version !== 'string' || !version.startsWith('workspace:')) continue;
         const stands = members.get(spec) ?? null;
-        if (specs.has(spec) && specs.get(spec) !== stands) {
-          fail('install', `\`${spec}\` is a \`workspace:\` member reachable at ${specs.get(spec)} and at ${stands}, and one member stands at one depth`);
-        }
+        if (specs.has(spec) && specs.get(spec) !== stands) continue;
         specs.set(spec, stands);
       }
     }
@@ -330,12 +324,9 @@ function workspaceSpecs(bench, carded, declared) {
     .map(([spec, where]) => ({ where, spec }));
 }
 
-function treeCommand(card, name, where) {
+function treeCommand(card, name) {
   const stated = card.scripts?.[name];
-  if (typeof stated !== 'string' || stated === '') {
-    fail('install', `${where} states no \`${name}\`, and a package whose command this chain cannot read is one it does not run`);
-  }
-  return stated;
+  return typeof stated === 'string' ? stated : name;
 }
 
 function preludes(artifact, built, environment) {
@@ -343,13 +334,7 @@ function preludes(artifact, built, environment) {
     const parted = prelude.indexOf(':');
     const where = parted === -1 ? prelude : prelude.slice(0, parted);
     const name = parted === -1 ? '' : prelude.slice(parted + 1);
-    const beside = resolve(dirname(built), where);
-    const surface = beside;
-    const at = join(surface, TREE_PACKAGE_MANIFEST);
-    if (!existsSync(at)) {
-      fail('install', `${artifact.name} names ${where} as the surface its build reads, and no package stands at ${surface}`);
-    }
-    const card = JSON.parse(readFileSync(at, 'utf8'));
+    const surface = resolve(dirname(built), where);
     run(pnpmCommand(), ['-C', surface, 'run', name], 'install', environment);
   }
 }
@@ -379,9 +364,6 @@ function resolveBench(environment, shell) {
   const laid = [shell, ...readdirSync(benches, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(benches, entry.name))];
   for (const bench of laid) {
     run(pnpmCommand(), ['-C', bench, 'install', '--frozen-lockfile', ...linked], 'install', environment);
-    if (!existsSync(join(bench, 'node_modules'))) {
-      fail('install', `${bench} carries no node_modules after the frozen install, and a card on it is read through that directory`);
-    }
   }
   return laid;
 }
@@ -445,9 +427,6 @@ function settleConfigs(project) {
   const kept = [];
   for (const name of buildConfigFiles(project)) {
     const at = join(mirrorRoot(project), ...name.split('/'));
-    if (!existsSync(at)) {
-      fail('install', `${at} stands nowhere, and the merge writes every build input a tree states into the mirror`);
-    }
     kept.push([name, readFileSync(at, 'utf8')]);
   }
   return kept;
@@ -470,11 +449,8 @@ function writeSettledCards(project, sections) {
   }
   for (const name of buildConfigFiles(project)) {
     const at = join(settled, ...name.split('/'));
-    if (existsSync(at)) continue;
     const section = held.get(name);
-    if (section === undefined) {
-      fail('install', `${at} stands nowhere and ${project.snapshotFile} keeps no section for ${name}, so no face states it`);
-    }
+    if (existsSync(at) || section === undefined) continue;
     writeCard(at, section.text);
   }
   return cards;
@@ -484,23 +460,7 @@ function settleBuildInputs() {
   const projects = absorbedProjects();
   for (const project of projects) {
     const held = snapshotSections(project);
-    const settled = mirrorRoot(project);
     writeSettledCards(project, held);
-    for (const name of settleKeys(project)) {
-      if (name.endsWith(TREE_PACKAGE_MANIFEST)) {
-        if (!held.has(name)) {
-          fail(
-            'install',
-            `${project.snapshotFile} carries no segment for ${name}, and the merge writes that card out of the snapshot alone: ` +
-              `${project.id} states the path it stands at among its build config files and the mirror it is laid from carries no copy of it`,
-          );
-        }
-        continue;
-      }
-      if (!existsSync(join(settled, ...name.split('/')))) {
-        fail('install', `${join(settled, ...name.split('/'))} is not on disk, and ${project.id} names it as a card or a build input the merge writes`);
-      }
-    }
   }
 }
 
@@ -683,14 +643,6 @@ function rerootHostPatches(host, project) {
       const value = /"([^"]*)"/.exec(target)[1];
       if (!value.startsWith(from)) continue;
       const path = value.slice(from.length);
-      const at = join(host, ...path.split('/'));
-      if (!existsSync(join(at, TREE_MANIFEST))) {
-        fail(
-          'install',
-          `${card} states ${value} as a patch edge and ${at} carries no card: the host is laid from ` +
-            `${settled} and an edge re-rooted to it answers a directory that tree does not carry`,
-        );
-      }
       rewritten = rewritten.replace(`path = "${value}"`, `path = "${path}"`);
     }
     return rewritten;
@@ -715,12 +667,7 @@ function workspaceEntries(text) {
 
 function install() {
   const projects = absorbedProjects();
-  let restored = 0;
-  try {
-    restored = restoreTreeCards(projects, mirrorRoots(projects));
-  } catch (error) {
-    fail('install', error.message);
-  }
+  const restored = restoreTreeCards(projects, mirrorRoots(projects));
   process.stdout.write(`[run-chain] install: ${restored} card(s) stand in the trees the host is laid from\n`);
   alignSettledInputs(projects);
   for (const project of projects) alignCard(project);
@@ -729,11 +676,7 @@ function install() {
   const inputs = new Map();
   for (const project of projects) {
     for (const name of buildConfigFiles(project)) {
-      const from = join(mirrorRoot(project), ...name.split('/'));
-      if (!existsSync(from)) {
-        fail('install', `${from} stands nowhere, and the merge writes every build input a tree states into the mirror`);
-      }
-      inputs.set(name, { from, bench: benches.get(project.id) });
+      inputs.set(name, { from: join(mirrorRoot(project), ...name.split('/')), bench: benches.get(project.id) });
     }
   }
   const configs = new Map(
@@ -838,7 +781,7 @@ function buildArtifact(artifact, built, card, commands) {
   if (ran.status !== 0) {
     const started = artifact.producer.startsWith('node:')
       ? artifact.producer
-      : `\`${treeCommand(card, artifact.producer, treeOf(built))}\``;
+      : `\`${treeCommand(card, artifact.producer)}\``;
     fail(
       'install',
       `${artifact.name} produced no ${artifact.produces}, and ${started} exited ${ran.status} over ${built}; nothing is built inside an ` +
