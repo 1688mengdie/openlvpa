@@ -1,6 +1,6 @@
 {
   "landed": "frontend:openalgo-desktop-i18n",
-  "file": "openalgo-desktop/src-tauri/source/index.html",
+  "file": "openalgo-desktop/index.html",
   "replacements": [
     {
       "find": "  </body>",
