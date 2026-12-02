@@ -1841,6 +1841,9 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
     } else {
         crate_root.join("src")
     };
+    if matches!(seam.seed, rules::SeamSeed::Module) {
+        return land_seam_module(&at, &crate_root, seam);
+    }
     let seed = seam
         .seeds
         .first()
@@ -1860,6 +1863,34 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
     let mut footprint = Footprint::default();
     write_in_place(&landing, body.into_bytes(), &mut footprint)
         .map_err(|error| format!("{} cannot carry seam {}: {error}", crate_root.display(), seam.module))?;
+    footprint.restore();
+    Ok(())
+}
+
+/// Land a seam whose seed is its own module: `crate_src/<module>/` holds the
+/// body as it stands, and the crate root names the module once.
+fn land_seam_module(crate_src: &Path, crate_root: &Path, seam: &'static rules::Seam) -> Result<(), String> {
+    let held = crate::sources::workspace_root()
+        .ok_or_else(|| "the workspace root could not be resolved".to_string())?
+        .join(seam.body.as_str_checked());
+    let read = fs::read_to_string(&held).map_err(|error| error.to_string())?;
+    let text = land_seam_source(&read, &held, seam.module).map_err(|error| error.to_string())?;
+    let body = crate::semantic::seam_layout(&text, seam.module)
+        .map_err(|error| format!("{} carries seam {} unreadably: {error}", held.display(), seam.module))?;
+    let mut footprint = Footprint::default();
+    for (where_, text) in body {
+        let path = crate_src.join(where_);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        write_in_place(&path, text.into_bytes(), &mut footprint)
+            .map_err(|error| format!("{} cannot carry seam {}: {error}", path.display(), seam.module))?;
+    }
+    let statement = crate_src.of_the_crate();
+    if let Err(error) = declare_module(&statement, seam.module, &mut footprint) {
+        return Err(format!("{} is not named on the crate root: {error}", seam.module));
+    }
+    let _ = crate_root;
     footprint.restore();
     Ok(())
 }

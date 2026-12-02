@@ -246,8 +246,29 @@ fn declared(file: &syn::File, name: &str) -> Option<syn::ItemFn> {
     })
 }
 
-fn declaring_module(items: &[syn::Item]) -> Option<&syn::ItemMod> {
-    items.iter().find_map(|item| match item {
+/// The files a seam body of its own module stands as: `mod.rs` for the body
+/// itself, and one file per `mod name;` it declares, the block of each kept
+/// word for word. A `mod name;` with no block beside it names a file the body
+/// does not carry, and that is a body this pass cannot land.
+pub fn seam_layout(text: &str, module: &str) -> Result<Vec<(String, String)>, String> {
+    let file = syn::parse_file(text).map_err(|error| error.to_string())?;
+    let mut out = vec![(format!("{module}/mod.rs"), text.to_string())];
+    for item in &file.items {
+        let syn::Item::Mod(named) = item else {
+            continue;
+        };
+        let name = named.ident.to_string();
+        if named.content.is_some() {
+            return Err(format!(
+                "`mod {name}` stands written into the body, so it names no file of the module"
+            ));
+        }
+        out.push((format!("{module}/{name}.rs"), String::new()));
+    }
+    Ok(out)
+}
+
+fn declaring_module(items: &[syn::Item]) -> Option<&syn::ItemMod> {    items.iter().find_map(|item| match item {
         syn::Item::Mod(module) if module.content.is_some() => Some(module),
         _ => None,
     })

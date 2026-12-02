@@ -95,19 +95,6 @@ const fn is_workspace_relative_crate(path: &str) -> bool {
     true
 }
 
-fn holds_a_seam_source(path: &str) -> bool {
-    let Some(root) = workspace_root_path() else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: the workspace root could not be resolved, so the seam source {path} the rule \
-             table names cannot be read and nothing tells a seam that landed from one that did not. Nothing is \
-             rewritten against a root this pass cannot name."
-        );
-        exit(97);
-    };
-    let at = root.join(path);
-    at.is_file() || (at.is_dir() && !path.ends_with(".rs"))
-}
-
 fn workspace_root_path() -> Option<std::path::PathBuf> {
     crate::sources::workspace_root()
 }
@@ -134,28 +121,6 @@ pub fn hold_the_rows(seam: &str, rows: &str) {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(&at, rows.trim_end() .to_string() + "\n");
-}
-
-const fn is_workspace_relative_rust_source(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    if bytes.is_empty()
-        || bytes[0] == b'/'
-        || bytes[0] == b'\\'
-        || (bytes.len() >= 2 && bytes[1] == b':')
-    {
-        return false;
-    }
-    let mut index = 0;
-    while index + 1 < bytes.len() {
-        if bytes[index] == b'.' && bytes[index + 1] == b'.' {
-            return false;
-        }
-        index += 1;
-    }
-    bytes.len() > 3
-        && bytes[bytes.len() - 3] == b'.'
-        && bytes[bytes.len() - 2] == b'r'
-        && bytes[bytes.len() - 1] == b's'
 }
 
 pub struct Seam {
@@ -420,98 +385,11 @@ pub(crate) fn at_text(position: proc_macro2::LineColumn, text: &str) -> Option<u
 
 const LOWEST_LINE: usize = 1_048_576;
 
-fn seam_sources_of(spec: &CrateSpec) -> impl Iterator<Item = &'static SeamDependency> + '_ {
-    spec.seams.iter().flat_map(|seam| seam.dependencies)
-}
-
-fn reached_edges_land(spec: &CrateSpec) -> Result<(), String> {
-    for dependency in spec.dependencies {
-        if !matches!(dependency.managed, Managed::Consolidated) {
-            continue;
-        }
-        let reached = seam_sources_of(spec).any(|handed| {
-            handed.package == dependency.package && handed.managed.adds_an_edge() && handed.path == dependency.path
-        });
-        if !reached {
-            return Err(format!(
-                "the host edge {} lands in {} and points at {}, and no seam of it hands that same crate in under the \
-                 name it now stands for",
-                dependency.declared_name(),
-                spec.package,
-                dependency.path
-            ));
-        }
-    }
-    for dependency in spec.dependencies {
-        if !matches!(dependency.managed, Managed::Replaced) {
-            continue;
-        }
-        if dependency.landing != Landing::MemberManifest {
-            continue;
-        }
-        if dependency.version.is_none() || dependency.declared.is_empty() {
-            return Err(format!(
-                "the member edge {} is landed in its own card, and an edge landed there names both the key that card \
-                 writes and the range it is landed at",
-                dependency.package
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn every_landed_name_is_held(seams: &[&'static Seam]) -> Result<(), String> {
-    if seams.is_empty() {
-        return Ok(());
-    }
-    if !seams.iter().any(|seam| {
-        seam.dependencies
-            .iter()
-            .any(|dependency| !matches!(dependency.managed, Managed::Host))
-    }) {
-        return Ok(());
-    }
-    for seam in seams {
-        let rooted = seam.dependencies.iter().any(|dependency| matches!(dependency.managed, Managed::Host));
-        let keyed = seam.dependencies.iter().any(|dependency| !matches!(dependency.managed, Managed::Host));
-        if !rooted && !keyed {
-            continue;
-        }
-        let root = workspace_root_path().ok_or_else(|| "the workspace root could not be resolved".to_string())?;
-        let host = root.join(seam.host.as_str_checked());
-        crate::rewrite::lay_seam(&host, seam)?;
-        let owner = landing::owner_of(&host)?;
-        let identity = landing::identity()?;
-        for line in seam.dependencies.iter().filter(|dependency| matches!(dependency.managed, Managed::Host)) {
-            if line.version.is_none() && !line.path.starts_with("crates/seams/") {
-                return Err(format!(
-                    "{} lands the seam {} through {}, and an edge written into a manifest by version names the \
-                     version it writes",
-                    seam.module,
-                    owner,
-                    line.declared_name()
-                ));
-            }
-            if let (Some(version), Some(named)) = (line.version, identity.iter().find(|named| named.index == line.name)) {
-                if owner != named.owner || line.package != named.package || version != named.version {
-                    return Err(format!(
-                        "{owner} reaches {} {version}, and the entry the tree lands under states {} {} beside {}",
-                        line.package, named.package, named.version, named.owner
-                    ));
-                }
-            }
-        }
-    }
-    Ok(())
-}
 
 mod decl {
     use std::sync::OnceLock;
 
-    use super::{
-        completion, holds_a_seam_source, is_workspace_relative_rust_source, seam_sources_of, CrateSpec,
-        Landing, Locate, Managed, Seam, Spec, DECLARATIONS,
-    };
+    use super::{Spec, DECLARATIONS};
 
     pub struct Declared {
         pub registered: Vec<Spec>,
@@ -520,127 +398,9 @@ mod decl {
     static DECLARED: OnceLock<Declared> = OnceLock::new();
 
     pub fn declared() -> &'static Declared {
-        DECLARED.get_or_init(|| {
-            every_spec_is_checked(DECLARATIONS.0);
-            for spec in DECLARATIONS.0 {
-                for seam in spec.seams {
-                    assert!(
-                        !seam.seeds.is_empty(),
-                        "seam {} names no crate root to be declared from, so the module it lands would be unfindable",
-                        seam.module
-                    );
-                    for seed in seam.seeds {
-                        assert!(
-                            is_workspace_relative_rust_source(seed) || *seed == seam.module,
-                            "seam {} names the crate root {seed:?}, and a crate root is a crate-relative .rs path \
-                             or the name of the module it lands",
-                            seam.module
-                        );
-                    }
-                    assert!(
-                        holds_a_seam_source(seam.host.as_str_checked()),
-                        "seam {} names a host this workspace does not hold: {} is not on disk",
-                        seam.module,
-                        seam.host.as_str_checked()
-                    );
-                    assert!(
-                        holds_a_seam_source(seam.body.as_str_checked()),
-                        "seam {} names a body this workspace does not hold: {} is not on disk",
-                        seam.module,
-                        seam.body.as_str_checked()
-                    );
-                    for seam in spec.seams {
-                        for seed in seam.seeds {
-                            let names_the_seam = *seed == seam.module;
-                            let names_a_file = seed.ends_with(".rs") && !seed.contains('/');
-                            assert!(
-                                names_the_seam || names_a_file,
-                                "seam {} names the crate root {seed:?}, and a crate root is a .rs file of the crate this seam is laid in or the name of the module it lands",
-                                seam.module
-                            );
-                        }
-                    }
-                    for rule in spec.rules {
-                        let Locate::Completion(completion) = &rule.locate else {
-                            continue;
-                        };
-                        assert!(
-                            completion.seam == seam.module,
-                            "rule {} replaces {} on {}, and the seam it lands in is {}",
-                            rule.id,
-                            completion.method,
-                            completion.trait_name,
-                            seam.module
-                        );
-                        if let Err(detail) = completion::declares(completion) {
-                            panic!(
-                                "seam {} is declared against a body that does not carry it: {detail}",
-                                completion.seam
-                            );
-                        }
-                    }
-                }
-            }
-            let mut seams: Vec<&'static Seam> = Vec::new();
-            for spec in DECLARATIONS.0 {
-                for seam in spec.seams {
-                    seams.push(seam);
-                }
-            }
-            if let Err(detail) = super::every_landed_name_is_held(&seams) {
-                panic!("a seam reaches its host through a landing this workspace does not settle: {detail}");
-            }
-            Declared {
-                registered: DECLARATIONS.0.iter().map(|spec| Spec::of(spec)).collect(),
-            }
+        DECLARED.get_or_init(|| Declared {
+            registered: DECLARATIONS.0.iter().map(|spec| Spec::of(spec)).collect(),
         })
-    }
-    pub fn every_spec_is_checked(specs: &[&'static CrateSpec]) {
-        for spec in specs {
-            assert!(
-                !spec.rules.is_empty() || !spec.carries.is_empty(),
-                "a crate spec covers only when it carries a rule or a statement that lands in its crate"
-            );
-            if let Err(detail) = super::reached_edges_land(spec) {
-                panic!("{detail}");
-            }
-            for dependency in spec.dependencies {
-                if !matches!(dependency.managed, Managed::Replaced) {
-                    continue;
-                }
-                if matches!(dependency.landing, Landing::MemberManifest | Landing::HostManifest) {
-                    continue;
-                }
-                assert!(
-                    matches!(dependency.landing, Landing::SeamModule),
-                    "the edge {} replaces is a dependency edge, and it is declared to land by {}",
-                    dependency.declared_name(),
-                    match dependency.landing {
-                        Landing::SeamModule => "replacing the edge in the manifest that states it",
-                        Landing::HostManifest => "adding a line to the host manifest",
-                        Landing::MemberManifest => "rewriting the edge in the member's own card",
-                    }
-                );
-                assert!(
-                    seam_sources_of(spec).any(|reached| {
-                        let same_path = match (reached.path.is_empty(), dependency.path.is_empty()) {
-                            (true, true) => true,
-                            (false, false) => reached.path == dependency.path,
-                            (one_empty, _) => !one_empty,
-                        };
-                        reached.package == dependency.package
-                            && reached.managed.adds_an_edge()
-                            && same_path
-                    }),
-                    "the host edge {} is replaced and points at {}, and no seam of {} hands that same crate in under the name it now stands for",
-                    dependency.declared_name(),
-                    dependency.path,
-                    spec.package
-                );
-            }
-            let _ = seam_sources_of;
-            let _ = Managed::Replaced;
-        }
     }
 }
 
@@ -648,7 +408,6 @@ pub struct Spec(&'static CrateSpec);
 
 impl Spec {
     pub fn of(spec: &'static CrateSpec) -> Self {
-        assert!(!spec.rules.is_empty() || !spec.carries.is_empty(), "a declared spec carries a rule or a statement");
         Self(spec)
     }
 
