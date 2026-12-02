@@ -376,8 +376,6 @@ function lockName(path) {
   return /^[A-Za-z0-9_][\w.\-]*$/u.test(path) && !/\d/u.test(path) ? path : JSON.stringify(path);
 }
 
-const FIELD_LINE = /^ {4}([A-Za-z]+):$/u;
-
 const DECLARED_LINE = /^ {6}([^:]+):(\s*\{\})?\s*$/u;
 
 function quote(name) {
@@ -399,33 +397,55 @@ function workspaceSpec(specifier) {
   return found === null ? null : { range: found[1], rest: found[2] };
 }
 
-/// The rows of one member's importer, written against the cards the mirror carries: which member a `workspace:` specifier
-/// links to, and what a specifier the lock holds no version for stops the run. A specifier the lock resolves is written the
-/// version it resolves to, wherever that version stands.
-function memberRows(where, nameOfWhere, entries) {
-  const at = join(REPO_ROOT, ...where.split('/'), TREE_PACKAGE_MANIFEST);
+/// The version the lock states for one name, read over the whole lock rather than off the importer entries: an importer
+/// states a version only under the name itself, and a package that reaches a dependency at any other name states it off a
+/// table of its own. Under the `packages` table a version stands in the key that names the package rather than in a line of
+/// its own, so the name this pass asks about is the one the key carries before the `@` that opens its version or its peer
+/// set, and after the `>` a resolution states where a package stands twice.
+function resolvedVersions(lines) {
+  const resolved = new Map();
+  const hold = (name, version) => {
+    const held = resolved.get(quote(name)) ?? [];
+    if (!held.includes(version)) held.push(version);
+    resolved.set(quote(name), held);
+  };
+  lines.forEach((line, at) => {
+    const stated = line.match(DECLARED_LINE);
+    if (stated === null) return;
+    const version = lines.slice(at + 1, at + 3)
+      .map((held) => held.replace(/^ {8}/u, ''))
+      .find((held) => held.startsWith('version: '));
+    if (version !== undefined) hold(stated[1], version.slice('version: '.length));
+  });
+  for (const line of lines) {
+    const key = line.match(/^ {2}("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s#:][^:]*?):(?: |$)/u);
+    if (key === null) continue;
+    const name = key[1].startsWith("'") ? key[1].slice(1, -1) : key[1].startsWith('"') ? JSON.parse(key[1]) : key[1];
+    const opens = name.lastIndexOf('@');
+    if (opens <= 0) continue;
+    const version = name.slice(opens + 1).split('>')[0];
+    if (version === '' || version === name) continue;
+    hold(name.slice(0, opens), version);
+  }
+  return resolved;
+}
+
+/// The rows of one importer, written against the card that importer stands on and against the versions the lock resolves:
+/// which member a `workspace:` specifier links to, and what a specifier the lock holds no version for stops the run. A
+/// specifier the lock resolves is written the version it resolves to, wherever that version stands. The repository root is
+/// an importer like any other, and its card is the one at the root of this repository.
+function importerRows(where, nameOfWhere, resolved) {
+  const at = where === '.'
+    ? join(REPO_ROOT, TREE_PACKAGE_MANIFEST)
+    : join(REPO_ROOT, ...where.split('/'), TREE_PACKAGE_MANIFEST);
   if (!existsSync(at)) {
     throw new Error(
-      `[sync-absorbed-frontend] ${where} stands in ${HOST_WORKSPACE} and carries no ${TREE_PACKAGE_MANIFEST} in the mirror, so no ` +
-        'entry stands where that member is read',
+      `[sync-absorbed-frontend] ${where} stands in ${HOST_WORKSPACE} and carries no ${TREE_PACKAGE_MANIFEST}${where === '.'
+        ? ' at the root of this repository'
+        : ' in the mirror'}, so no entry stands where that importer is read`,
     );
   }
   const declared = JSON.parse(readFileSync(at, 'utf8'));
-  const resolved = new Map();
-  for (const [key, held] of entries) {
-    let field = null;
-    for (const [lineAt, line] of held.entries()) {
-      const opened = line.match(FIELD_LINE);
-      if (opened !== null) {
-        field = opened[1];
-        continue;
-      }
-      const stated = line.match(DECLARED_LINE);
-      if (field === null || stated === null) continue;
-      const lines = held.slice(lineAt + 1, lineAt + 3).map((heldLine) => heldLine.replace(/^ {8}/u, ''));
-      if (!resolved.has(stated[1])) resolved.set(stated[1], lines);
-    }
-  }
   const rows = [];
   for (const dependency of DEPENDENCY_FIELDS) {
     const entriesOfField = Object.entries(declared[dependency] ?? {});
@@ -438,9 +458,7 @@ function memberRows(where, nameOfWhere, entries) {
         kept.set(states[index], [specifier, `link:${memberLink(where, target)}`]);
         continue;
       }
-      const version = resolved.get(states[index])
-        ?.find((line) => line.startsWith('version: '))
-        ?.slice('version: '.length);
+      const version = resolved.get(states[index])?.[0];
       if (version === undefined) {
         throw new Error(
           `[sync-absorbed-frontend] ${where} declares ${name} under \`${dependency}\`, and neither a card under ` +
@@ -472,25 +490,19 @@ function memberNames(keys) {
   return names;
 }
 
-/// The importer tree the lock carries is the entry each frontend member is read at, and the member is the one the workspace
-/// card lists: a key standing at a place no member is laid at is that same member read at two places. The lines of a member's
-/// importer are taken from each key of the lock that carries that member's tree, and the field a line stands under decides
-/// whether the member's card states it: what the member declares is written at the member's key, and a field it does not
-/// declare is left out, because a key that states a field its card does not carry is that same tree written twice.
+/// The importer tree the lock carries is the entry each member of this workspace is read at, and the members are the ones the
+/// workspace card lists beside the root of this repository: a key standing at a place no member is laid at is that same
+/// member read at two places. Every importer is written out of the card it stands on, the repository root's included, because
+/// the root is where the tauri that starts this chain resolves and a lock that leaves it out carries no frontend closure of
+/// the root at all. A field the card does not declare is left out, because a key that states a field its card does not carry
+/// is that same tree written twice.
 function renderLock(lockText, keys) {
   const lines = lockText.split(/\r?\n/);
   const { start, stop } = importerSpan(lines);
-  const entries = collectEntries(lines, start, stop);
-  const root = entries.get('.');
-  if (root === undefined) {
-    throw new Error(
-      `[sync-absorbed-frontend] ${HOST_LOCK} holds no importer for the repository root, and that entry is where the tauri this ` +
-        'chain starts is resolved',
-    );
-  }
+  const resolved = resolvedVersions([...lines.slice(0, start), ...lines.slice(stop)]);
   const names = memberNames(keys);
-  const rows = [...root, ...memberRows(keys[0], names, entries)];
-  for (const where of keys.slice(1)) rows.push('', ...memberRows(where, names, entries));
+  const rows = [...importerRows('.', names, resolved)];
+  for (const where of keys) rows.push('', ...importerRows(where, names, resolved));
   const held = [...lines.slice(0, start + 1), ...rows];
   if (held[held.length - 1] !== '' || lines[stop] === '') held.push('');
   const settled = resetMemberLinks([...held, ...lines.slice(stop)], names);
@@ -540,24 +552,6 @@ function resetMemberLinks(lines, members) {
       name = null;
     }
     held.push(line);
-  }
-  return held;
-}
-
-function collectEntries(lines, start, stop) {
-  const held = new Map();
-  let at = start + 1;
-  while (at < stop) {
-    const key = keyOf(lines[at]);
-    if (key === null) {
-      at += 1;
-      continue;
-    }
-    let end = at + 1;
-    while (end < stop && keyOf(lines[end]) === null) end += 1;
-    if (!held.has(key)) held.set(key, []);
-    held.get(key).push(...lines.slice(at, end));
-    at = end;
   }
   return held;
 }
