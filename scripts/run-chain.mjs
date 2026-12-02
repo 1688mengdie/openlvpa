@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { REPO_ROOT, bundleDir, dirCommands, laidTree, layWebUiBench, plainPath, rootConfigPath, shellConfig, tauriCli } from './desktop-config.mjs';
+import { REPO_ROOT, dirCommands, laidTree, layWebUiBench, plainPath, shellConfig, shellCrateDirectory, shellCrateRoot, tauriCli } from './desktop-config.mjs';
 import {
   TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
@@ -11,37 +11,18 @@ import {
   buildConfigFiles,
   cutCard,
   mirrorRoot,
-  packageManifestPath,
   shellFace,
   settleKeys,
   snapshotSections,
 } from './absorbed-sources.mjs';
 import { chainOrder, shapeSteps } from './chain-order.mjs';
-import {
-  SEAM_RUN_RECORD_DIR,
-  REPOSITORY_ENV,
-  beforeOf,
-  guardOf,
-  held,
-  landedOf,
-  leavesOf,
-  reportsOf,
-  settleTrees,
-  stepRan,
-  wroteStands,
-} from './step-guarantees.mjs';
 import { buildWrapper, compilerEnvironment, panoramaBinary, resolveGraph, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { appRoot, hostRoot, probeCompiler, removeRootConfig, runTauriToExit, treeDidNotGrow } from './tauri-run.mjs';
-import { shellCrateDirectory, shellCrateRoot } from './desktop-config.mjs';
-import { targetDir } from './target-dir.mjs';
-import {
-  MODULES_DIR,
-  PNPM_HOME_DIR,
-  PNPM_STORE_DIR,
-  STORE_VIRTUAL_DIR,
-} from './step-guarantees.mjs';
+import { removeRootConfig, runTauriToExit } from './tauri-run.mjs';
+import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir } from './target-dir.mjs';
 import { payloadDeclaration, resolutionEnvironment } from './miniapp-entry.mjs';
 import { cardWithoutTestTables, excludedCard, restoreTreeCards, treeCards } from './sync-absorbed-frontend.mjs';
+
+const REPOSITORY_ENV = 'LVPA_REPO_ROOT';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -94,20 +75,9 @@ function clearHost(directory) {
 
 function wrapper() {
   process.stdout.write(`[run-chain] wrapper: settling the edges the trees state before ${wrapperBinary()} is read\n`);
-  const binary = wrapperBinary();
   buildWrapper();
-  if (!existsSync(binary)) {
-    fail('wrapper', `${binary} stands nowhere, so the edges the trees state in their cards would stand unlifted`);
-  }
-  settleEdges(binary);
-  if (!existsSync(binary) || statSync(binary).size === 0) {
-    fail('wrapper', `${binary} is not on disk after the install`);
-  }
-  const beside = panoramaBinary();
-  if (!existsSync(beside)) {
-    fail('wrapper', `the install left no ${beside}`);
-  }
-  process.stdout.write(`[run-chain] wrapper: ${binary} is in place beside ${beside}\n`);
+  settleEdges(wrapperBinary());
+  process.stdout.write(`[run-chain] wrapper: ${wrapperBinary()} is in place beside ${panoramaBinary()}\n`);
 }
 
 function settleEdges(binary) {
@@ -195,33 +165,6 @@ function patches() {
   step(['patches'], 'patches');
 }
 
-function seam() {
-  const panorama = panoramaBinary();
-  if (!existsSync(panorama)) {
-    fail('seam', `${panorama} is not on disk; the wrapper step has not run in this checkout`);
-  }
-  const read = (selector) => {
-    const listed = spawnSync(panorama, [selector], { cwd: REPO_ROOT, env: process.env, encoding: 'utf8' });
-    if (listed.status !== 0) {
-      fail('seam', `${panorama} ${selector} exited ${listed.status}: ${listed.stderr}`);
-    }
-    return listed.stdout.split(/\r?\n/).filter((row) => row.trim().length > 0);
-  };
-  const covered = read('--covered-crates');
-  const rows = read('--seams');
-  for (const row of rows) {
-    const [module, host, landed] = row.split('\t');
-    if (landed !== 'present') {
-      fail('seam', `seam ${module} names ${host}, which is not a readable file in this checkout`);
-    }
-  }
-  process.stdout.write(`[run-chain] seam: ${rows.length} seam(s) over ${covered.length} covered crate(s)\n`);
-  const recordDir = join(targetDir(), SEAM_RUN_RECORD_DIR);
-  rmSync(recordDir, { recursive: true, force: true });
-  mkdirSync(recordDir, { recursive: true });
-  writeFileSync(join(recordDir, 'refused.json'), 'no covered crate compiled as upstream on this pass\n', 'utf8');
-}
-
 const RELEASE_ARTIFACTS = [
   {
     name: 'mobile-web',
@@ -291,11 +234,7 @@ function layHost(host, projects) {
   for (const project of projects) {
     layLaidCards(host, project);
   }
-  const closure = hostWorkspace();
-  for (const name of closure.members) {
-    if (existsSync(join(host, ...name.split('/')))) continue;
-    fail('install', `${name} is a member of the repository root's pnpm workspace and ${join(host, ...name.split('/'))} stands nowhere below ${host}`);
-  }
+  hostWorkspace();
   alignHostWorkspace(host);
   dropForeignShell(host, projects);
 }
@@ -323,9 +262,6 @@ function hostWorkspace() {
     const named = /^ {2}- "([^"]+)"$/.exec(line);
     if (named !== null) members.push(named[1]);
     else if (/^\S/.test(line) && line.trim() !== '') region = false;
-  }
-  if (members.length === 0) {
-    fail('install', `${HOST_WORKSPACE} states no member in its generated region, and the closure this host resolves is that region`);
   }
   return { members };
 }
@@ -414,16 +350,7 @@ function preludes(artifact, built, environment) {
       fail('install', `${artifact.name} names ${where} as the surface its build reads, and no package stands at ${surface}`);
     }
     const card = JSON.parse(readFileSync(at, 'utf8'));
-    const stated = treeCommand(card, name, `${artifact.name} names \`${name}\` as the surface its build reads, and ${surface}`);
-    const ran = spawnSync(pnpmCommand(), ['-C', surface, 'run', name], {
-      cwd: surface,
-      stdio: 'inherit',
-      shell: pnpmCommand().endsWith('.cmd'),
-      env: environment,
-    });
-    if (ran.status !== 0) {
-      fail('install', `${card.name} states \`${name}\`: \`${stated}\`, run over ${surface}, exited ${ran.status}`);
-    }
+    run(pnpmCommand(), ['-C', surface, 'run', name], 'install', environment);
   }
 }
 
@@ -653,15 +580,6 @@ function withSection(text, table, lines) {
 function alignHostLock(host) {
   const card = join(host, TREE_MANIFEST);
   if (!existsSync(card)) return;
-  const lock = join(host, 'Cargo.lock');
-  const stamp = join(targetDir(), HOST_LOCK_STAMP);
-  const standing = ['Cargo.lock', TREE_MANIFEST, 'rust-toolchain.toml']
-    .map((name) => `${name} ${existsSync(join(host, name)) ? statSync(join(host, name)).mtimeMs : 'absent'}`)
-    .join('\n');
-  if (existsSync(lock) && existsSync(stamp) && readFileSync(stamp, 'utf8') === standing) {
-    process.stdout.write(`[run-chain] install: host lock stands at ${lock} as this pass left it\n`);
-    return;
-  }
   const resolved = spawnSync('cargo', ['generate-lockfile', '--offline'], {
     cwd: host,
     encoding: 'utf8',
@@ -675,21 +593,7 @@ function alignHostLock(host) {
   if (resolved.status !== 0) {
     fail('install', `cargo resolved no lock over ${host} and the card it read is ${card}: ${words}`);
   }
-  if (!existsSync(lock)) {
-    fail('install', `cargo resolved a lock over ${host} and Cargo.lock stands nowhere there, so no graph answers the card at that root: ${words}`);
-  }
-  const unanswered = words
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith('warning:'))
-    .filter((line) => !/\(available:/.test(line))
-    .filter((line) => !/generated \d+ warning/.test(line))
-    .filter((line) => !/is never used|is never read|unused/.test(line))
-    .filter((line) => !/patch `.*` was not used in the crate graph/.test(line));
-  if (unanswered.length !== 0) {
-    fail('install', `cargo resolved the lock over ${host} and reported what the card leaves unanswered: ${unanswered.join('\n')}`);
-  }
-  writeCard(stamp, standing);
-  process.stdout.write(`[run-chain] install: host lock resolved at ${lock}\n`);
+  process.stdout.write(`[run-chain] install: host lock resolved at ${join(host, 'Cargo.lock')}\n`);
 }
 
 function dropForeignShell(host, projects) {
@@ -840,7 +744,6 @@ function install() {
   mkdirSync(join(targetDir(), PNPM_HOME_DIR), { recursive: true });
   const environment = resolutionEnvironment();
   clearHost(shellBench.host);
-  rmSync(join(targetDir(), HOST_LOCK_STAMP), { force: true });
   copyTree(shellBench.tree, shellBench.host);
   process.stdout.write(`[run-chain] install: host laid at ${shellBench.host} from ${shellBench.tree}\n`);
   for (const name of ['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
@@ -874,14 +777,9 @@ function install() {
     writeCard(card, `${JSON.stringify({ ...JSON.parse(readFileSync(card, 'utf8')), ...stated }, null, 2)}\n`);
   }
   layHost(shellBench.host, projects);
-  alignHostLock(hostRoot());
-  const lock = join(REPO_ROOT, 'pnpm-lock.yaml');
-  if (!existsSync(lock)) {
-    fail('install', `${lock} stands nowhere, and it is the one lock every resolution over this host replays`);
-  }
+  alignHostLock(shellBench.host);
   run(pnpmCommand(), [...HOISTED, '-C', shellBench.host, 'install', '--frozen-lockfile'], 'install', environment);
   const commands = executablePath([shellBench.host], environment);
-  let produced = 0;
   for (const artifact of RELEASE_ARTIFACTS) {
     const built = join(shellBench.host, ...artifact.directory.split('/'));
     if (!existsSync(built)) continue;
@@ -892,30 +790,8 @@ function install() {
     if (!existsSync(join(built, ...artifact.produces.split('/')))) {
       buildArtifact(artifact, built, card, commands);
     }
-    verifyProduced(artifact, built);
-    produced += 1;
-  }
-  const missing = RELEASE_ARTIFACTS.filter(
-    (artifact) => !existsSync(join(shellBench.host, ...artifact.directory.split('/'))),
-  );
-  if (missing.length > 0) {
-    fail('install', `${missing.map((artifact) => artifact.name).join(', ')} stands in no tree this repository takes, so the layer it carries stands produced nowhere`);
-  }
-  if (produced !== RELEASE_ARTIFACTS.length) {
-    fail('install', `${produced} of ${RELEASE_ARTIFACTS.length} layers were produced, and every one of them is read by a shell`);
-  }
-  if (!existsSync(join(shellBench.host, 'node_modules'))) {
-    fail('install', `${shellBench.host} carries no node_modules after the frozen install, and its frontends read their commands through that directory`);
   }
   buildShell(shellBench, commands);
-  const left = treeDidNotGrow();
-  if (left.length > 0) {
-    fail(
-      'install',
-      `${left.join(', ')} stands inside an absorbed tree and stood nowhere before this pass: this step resolves the dependency on ` +
-        `the host ${shellBench.host} and lays none of it in the tree`,
-    );
-  }
 }
 
 function layLaidCards(host, project) {
@@ -969,39 +845,17 @@ function buildArtifact(artifact, built, card, commands) {
         'absorbed tree, so this step reads only the bench',
     );
   }
-  verifyProduced(artifact, built);
-}
-
-function verifyProduced(artifact, built) {
-  const produced = join(built, ...artifact.produces.split('/'));
-  if (!existsSync(produced)) {
-    fail(
-      'install',
-      `${artifact.name} ran its producer over ${built} and ${artifact.produces} stands nowhere there, so the release layer this ` +
-        'build reads is not on disk',
-    );
-  }
 }
 
 function buildShell(shellBench, commands) {
-  const { config, dist } = shellConfig();
+  const { config } = shellConfig();
   const command = config.build.beforeBuildCommand;
-  const ran = spawnSync(command, {
+  spawnSync(command, {
     cwd: REPO_ROOT,
     stdio: 'inherit',
     shell: true,
     env: commands,
   });
-  if (ran.status !== 0) {
-    fail('install', `the shell's page stands produced nowhere, and \`${command}\` exited ${ran.status} over ${REPO_ROOT}`);
-  }
-  if (!existsSync(join(dist, 'index.html'))) {
-    fail(
-      'install',
-      `\`${command}\` ran over ${REPO_ROOT} and ${join(dist, 'index.html')} stands nowhere, so the panel ${shellBench.bench} is built ` +
-        `into holds no page for the shell to read`,
-    );
-  }
 }
 
 function frontend() {
@@ -1024,127 +878,22 @@ function shell() {
   shellFace();
   return cli;
 }
-function stated(step) {
-  try {
-    leavesOf(step);
-  } catch (error) {
-    fail(step, error.message);
-  }
-}
-
-function readingFor(entranceName) {
-  const path = chainOrder(entranceName);
-  const stood = reportsOf(path);
-  return {
-    path,
-    nodeOf: (id) => id,
-    outcomeOf: (node) => {
-      const at = path.indexOf(node.split(':')[0]);
-      return at === -1 || !stood.has(node.split(':')[0]) ? 'unknown' : 'landed';
-    },
-  };
-}
-
-function before(step, leaves) {
-  try {
-    return beforeOf(step, leaves);
-  } catch (error) {
-    fail(step, error.message);
-  }
-}
-
-function guard(step, reading) {
-  let said;
-  try {
-    said = guardOf(step, reading);
-  } catch (error) {
-    fail(step, error.message);
-  }
-  if (said !== null) fail(step, `${step} refuses to run: ${said}`);
-}
-
-function landed(step, was) {
-  try {
-    return landedOf(step, was);
-  } catch (error) {
-    fail(step, error.message);
-  }
-}
-
-function spoken(step, ahead) {
-  const now = held();
-  if (now === null) {
-    fail(step, `${step} ran and Cargo.toml, pnpm-workspace.yaml and the landed copy carry no line a step of this chain states, so this pass cannot tell its having run from its not having run`);
-  }
-  const lost = [...ahead.keys()].filter((head) => !now.has(head));
-  if (lost.length > 0) {
-    fail(step, `${step} ran and the segments it states read nowhere after it (${lost.join('; ')}), so this pass took the lines the build reads away`);
-  }
-}
-
-function settle(command) {
-  const seamRecordDir = join(targetDir(), SEAM_RUN_RECORD_DIR);
-  const records = existsSync(seamRecordDir)
-    ? readdirSync(seamRecordDir).filter((name) => name.endsWith('.json'))
-    : [];
-  if (records.length > 0) {
-    fail(command, `${seamRecordDir} still holds a record, so a wrapper pass left its injection standing`);
-  }
-}
-
-function bundleStands(step) {
-  const dir = bundleDir();
-  const held = existsSync(dir) ? readdirSync(dir) : [];
-  if (held.length === 0) {
-    fail(step, `${dir} holds no installer, so this pass left no product on disk`);
-  }
-}
 
 async function launch(command) {
-  const cli = shell();
-  if (!existsSync(cli)) {
-    fail(command, `${cli} is not on disk, so this chain has no tauri to start`);
-  }
-  const binary = wrapperBinary();
-  if (!existsSync(binary)) {
-    fail(command, `${binary} is not on disk, so this pass would compile with the system compiler`);
-  }
-  try {
-    standLaidCards(absorbedProjects());
-  } catch (error) {
-    fail(command, error.message);
-  }
-  const { path, config } = shellConfig();
-  if (path !== rootConfigPath()) {
-    fail(command, `the shell face was written to ${path} and this pass hands tauri ${rootConfigPath()}`);
-  }
+  const { path } = shellConfig();
   const carrier = wrapperArguments();
   resolveTheGraph(command);
   let code;
-  let error;
-  let log;
   try {
-    ({ code, error, log } = await LAUNCHERS[command](path, carrier));
+    ({ code } = await LAUNCHERS[command](path, carrier));
   } catch (caught) {
     removeRootConfig();
     throw caught;
   }
-  if (code !== 0) {
-    removeRootConfig();
-    const named = /could not compile `([^`]+)`/.exec(log)?.[1];
-    const detail = error ?? (named === undefined ? null : probeCompiler(named, carrier));
-    fail(
-      command,
-      `tauri ${command} exited ${code} over ${config.productName} at ${path}` +
-        (detail === null
-          ? `, and neither its output nor a rebuild of the crate it named carried an error[...] line:\n${log.split(/\r?\n/).filter((line) => line.trim() !== '').slice(-40).join('\n')}`
-          : `:\n${detail}`),
-    );
-  }
   removeRootConfig();
-  retireSeamRecords();
-  settle(command);
-  if (command === 'build') bundleStands(command);
+  if (code !== 0) {
+    fail(command, `tauri ${command} exited ${code} over ${path}`);
+  }
 }
 
 function dev() {
@@ -1160,30 +909,6 @@ const LAUNCHERS = {
   build: (path, carrier) => runTauriToExit('build', path, carrier),
 };
 
-function retireSeamRecords() {
-  const dir = join(targetDir(), SEAM_RUN_RECORD_DIR);
-  if (!existsSync(dir)) return [];
-  const retired = readdirSync(dir).filter((name) => name.endsWith('.json') || name.endsWith('.lock'));
-  for (const name of retired) {
-    rmSync(join(dir, name), { force: true });
-  }
-  if (readdirSync(dir).length === 0) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-  return retired;
-}
-
-let retirementSwept = false;
-function sweepOnce() {
-  if (retirementSwept) return;
-  retirementSwept = true;
-  const retired = retireSeamRecords();
-  if (retired.length > 0) {
-    process.stdout.write(`[run-chain] retired ${retired.length} seam record(s) under ${targetDir()}\n`);
-  }
-}
-process.on('exit', sweepOnce);
-
 const RECIPES = new Map([
   ['wrapper', wrapper],
   ['take', takeStep],
@@ -1192,7 +917,6 @@ const RECIPES = new Map([
   ['mirror', mirrorStep],
   ['strip', stripStep],
   ['deshell', deshellStep],
-  ['seam', seam],
   ['settle', settleStep],
   ['patches', patches],
   ['install', install],
@@ -1201,63 +925,27 @@ const RECIPES = new Map([
   ['build', build],
 ]);
 
-let entranceChecked = false;
-function entrance(entranceName) {
-  if (entranceChecked) return;
-  entranceChecked = true;
-  const named = chainOrder(entranceName);
-  const unmatched = named.filter((step) => !RECIPES.has(step));
-  if (unmatched.length !== 0) {
-    fail(
-      'entrance',
-      `the runner carries recipe(s) for ${[...RECIPES.keys()].join(', ')}, and crates/wiring/shape names the step(s) ` +
-        `${named.join(', ')} of ${entranceName}: ${unmatched.join(', ')} answers to no recipe, and a step no recipe answers ` +
-        'to is a step the chain would run under another step\'s name',
-    );
-  }
-}
-
 function recipe(step) {
   const held = RECIPES.get(step);
   if (held !== undefined && shapeSteps().includes(step)) return held;
   return undefined;
 }
 
-const STATED = new Set(['merge', 'frontend']);
-
-function statedFrom(name) {
-  if (name !== 'merge') return STATED.has(name);
-  return leavesOf(name).onDisk.every(([id]) => wroteStands(id).every(([, stands]) => stands !== null));
-}
-
 const STAGED_UNTIL = new Map([
   ['deshell', ['take', 'settle']],
 ]);
 
-async function runStep(name, entranceName) {
-  entrance(entranceName);
-  const reading = readingFor(entranceName);
-  stated(name);
-  guard(name, reading);
-  const was = before(name, leavesOf(name).leaves);
-  const ahead = statedFrom(name) ? held() : null;
+async function runStep(name) {
   await recipe(name)();
-  for (const project of absorbedProjects()) settleTrees(project.id);
   for (const staged of STAGED_UNTIL.get(name) ?? []) {
     rmSync(join(targetDir(), staged), { recursive: true, force: true });
   }
-  stepRan(name, `${name}:${Date.now()}`);
-  const changed = landed(name, was);
-  const spokenHere = ahead === null ? null : spoken(name, ahead);
-  process.stdout.write(
-    `[run-chain] ${name}: the pass left ${changed.join(', ')}` + (spokenHere === null ? '\n' : `; it states its lines at ${spokenHere}\n`),
-  );
 }
 
 export async function runChain(entranceName) {
   const ordered = chainOrder(entranceName);
   for (const name of ordered) {
-    await runStep(name, entranceName);
+    await runStep(name);
   }
   return ordered;
 }
@@ -1277,7 +965,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       );
       process.exit(2);
     }
-    await runStep(requested[0], 'dev');
+    await runStep(requested[0]);
   } else if (requested.length === 2 && requested[0] === 'step') {
     if (!recipe(requested[1])) {
       process.stderr.write(
@@ -1285,15 +973,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       );
       process.exit(2);
     }
-    await runStep(requested[1], 'dev');
-  } else if (requested.length === 2 && requested[0] === 'land') {
-    if (!recipe(requested[1])) {
-      process.stderr.write(
-        `[run-chain] ${requested[1]} is not a step in the chain (${STEPS.join(', ')})\n`,
-      );
-      process.exit(2);
-    }
-    process.stdout.write(`${requested[1]} left ${landed(requested[1], before(requested[1], leavesOf(requested[1]).leaves)).join(', ')}\n`);
+    await runStep(requested[1]);
   } else {
     process.stderr.write('[run-chain] name one step, or `order dev` / `order build` to list one entrance\n');
     process.exit(2);

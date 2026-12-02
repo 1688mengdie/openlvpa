@@ -4,8 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { REPO_ROOT, absorbedProjects, buildConfigFiles, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
-import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR } from './step-guarantees.mjs';
-import { targetDir, targetPath } from './target-dir.mjs';
+import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const PATCH_DIR = join(REPO_ROOT, 'patches');

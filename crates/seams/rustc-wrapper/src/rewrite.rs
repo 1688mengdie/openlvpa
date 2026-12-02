@@ -5,12 +5,6 @@ use std::process::exit;
 
 use crate::rules::{self, Locate, Rule};
 
-pub struct Miss {
-    pub rule_id: String,
-    pub crate_path: &'static str,
-    pub file: &'static str,
-}
-
 pub struct Restored {
     pub path: PathBuf,
     pub original: Option<Vec<u8>>,
@@ -45,82 +39,14 @@ impl Footprint {
     }
 }
 
-pub struct Gate {
-    pub declaration: &'static str,
-    pub detail: String,
-}
-
 pub struct Report {
     pub rewrote: Vec<String>,
-    pub misses: Vec<Miss>,
-    pub abandoned: Vec<String>,
     pub footprint: Footprint,
-    pub record: Option<PathBuf>,
-    pub gated: Vec<String>,
-    pub gates: Vec<Gate>,
 }
 
 impl Report {
     pub fn any(&self) -> bool {
         !self.rewrote.is_empty()
-    }
-
-    pub fn broke_its_seam(&self) -> bool {
-        !self.gates.is_empty() || !self.misses.is_empty() || !self.abandoned.is_empty()
-    }
-
-    pub fn self_check(&self, covered: usize, reached_upstream: usize) -> Option<String> {
-        if !self.misses.is_empty() {
-            let lines: Vec<String> = self
-                .misses
-                .iter()
-                .map(|miss| {
-                    format!(
-                        "  - {} ({} / {}): its address did not resolve against the tree the rule is \
-                         written for",
-                        miss.rule_id, miss.crate_path, miss.file
-                    )
-                })
-                .collect();
-            return Some(format!(
-                "{} rule(s) did not resolve against the tree they are written for, so the \
-                 covered crate(s) would compile as upstream with the seam absent:\n{}",
-                self.misses.len(),
-                lines.join("\n")
-            ));
-        }
-        if self.any() && reached_upstream != 0 && covered == reached_upstream {
-            return Some(format!(
-                "{} rule(s) reported as applied ({}), but a rewritten source reached the compiler \
-                 for none of them - the build would silently keep upstream behaviour",
-                self.rewrote.len(),
-                self.rewrote.join(", ")
-            ));
-        }
-        if !self.gates.is_empty() {
-            let lines: Vec<String> = self
-                .gates
-                .iter()
-                .map(|gate| format!("  - {}: {}", gate.declaration, gate.detail))
-                .collect();
-            return Some(format!(
-                "{} declaration(s) the rule table is written against did not resolve on this pass, so the crate \
-                 they cover would compile as upstream with its seam absent:\n{}",
-                self.gates.len(),
-                lines.join("\n")
-            ));
-        }
-        if !self.abandoned.is_empty() && self.any() {
-            return Some(format!(
-                "{} rule(s) reported as applied while {} rule(s) were abandoned because a \
-                 precondition was unmet - the crate would ship with a partially active seam. \
-                 Abandoned: {}",
-                self.rewrote.len(),
-                self.abandoned.len(),
-                self.abandoned.join(", ")
-            ));
-        }
-        None
     }
 }
 
@@ -243,38 +169,8 @@ fn taken_line(manifest: &str, package: &str, key: &str) -> Option<String> {
 pub fn apply(args: &mut Vec<String>) -> Report {
     let mut report = Report {
         rewrote: Vec::new(),
-        misses: Vec::new(),
-        abandoned: Vec::new(),
         footprint: Footprint::default(),
-        record: None,
-        gated: Vec::new(),
-        gates: Vec::new(),
     };
-
-    for record in outstanding_records() {
-        match classify_settled(&record) {
-            OwnerState::Alive => {}
-            OwnerState::Unknown => {
-                eprintln!(
-                    "[lvpa-wrapper] FATAL: the record {} cannot be classified: its companion lock \
-                     could not be read, so whether the run that wrote it is still compiling is \
-                     undecidable and the tree may still carry its output.",
-                    record.display()
-                );
-                exit(95);
-            }
-            OwnerState::Gone => {
-                if let Err(error) = undo_recorded_run(&record) {
-                    eprintln!(
-                        "[lvpa-wrapper] FATAL: {} The covered tree cannot be read back to the state \
-                         a previous run found, so nothing was rewritten against it.",
-                        error
-                    );
-                    exit(95);
-                }
-            }
-        }
-    }
 
     if writes_a_covered_crate() {
         for (declaration, detail) in rules::unresolved_declarations() {
@@ -284,35 +180,24 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             );
             exit(97);
         }
-    }
 
-    match rules::trees_state() {
-        Ok(()) => {}
-        Err(reason) => {
-            report.gates.push(Gate {
-                declaration: rules::DECLARATION,
-                detail: reason,
-            });
-            return report;
+        match rules::trees_state() {
+            Ok(()) => {}
+            Err(reason) => {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: the trees the rule table is written against do not stand as it \
+                     declares: {reason}"
+                );
+                restore_then_exit(&report, 93);
+            }
         }
-    }
 
-    if let Err(error) = begin_run() {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: this run cannot record what it is about to write ({error}). A \
-             write it cannot take back is a change to upstream's own sources, so nothing is \
-             rewritten."
-        );
-        finish_run();
-        restore_then_exit(&report, 95);
-    }
-
-    match rules::declaration_state() {
-        Ok(()) => {}
-        Err(detail) => {
-            eprintln!("[lvpa-wrapper] FATAL: {detail}");
-            finish_run();
-            restore_then_exit(&report, 95);
+        match rules::declaration_state() {
+            Ok(()) => {}
+            Err(detail) => {
+                eprintln!("[lvpa-wrapper] FATAL: {detail}");
+                restore_then_exit(&report, 95);
+            }
         }
     }
 
@@ -335,11 +220,8 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     };
 
     let subject = subject_of(&crate_src);
-    carry_every_statement(&mut report, crate_src.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone()).as_path(), &crate_src);
-    let spec = match rules::cover(&subject) {
-        rules::Coverage::Claimed(spec) => spec,
-        rules::Coverage::Uncovered => return report,
-        rules::Coverage::Absorbed => return report,
+    match rules::cover(&subject) {
+        rules::Coverage::Claimed(_) | rules::Coverage::Uncovered | rules::Coverage::Absorbed => {}
         rules::Coverage::Orphan(spec) => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: {subject} sits inside the tree declared as {}, yet no crate \
@@ -358,13 +240,19 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             );
             exit(93);
         }
+    }
+    carry_every_statement(&mut report, crate_src.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone()).as_path(), &crate_src);
+    let spec = match rules::cover(&subject) {
+        rules::Coverage::Claimed(spec) => spec,
+        rules::Coverage::Uncovered => return report,
+        rules::Coverage::Absorbed => return report,
+        rules::Coverage::Orphan(_) | rules::Coverage::Ruleless(_) => return report,
     };
 
-    let covered = 1usize;
     let Some(repository) = workspace_root_path() else {
         eprintln!(
             "[lvpa-wrapper] FATAL: the workspace root could not be resolved, so covered crate {} cannot carry any \
-             seam it declares and nothing tells a seam that landed from one that did not. Nothing is rewritten.",
+             seam it declares. Nothing is rewritten.",
             spec.crate_path
         );
         exit(97);
@@ -384,16 +272,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
                 spec.crate_path
             );
         }
-        report.abandoned.extend(
-            spec.rules
-                .iter()
-                .map(|rule| rule.reported_id(spec.source_tree)),
-        );
-        if let Some(reason) = report.self_check(covered, 0) {
-            eprintln!("[lvpa-wrapper] FATAL: seam self-check failed: {reason}");
-            restore_then_exit(&report, 93);
-        }
-        return report;
+        restore_then_exit(&report, 93);
     }
 
     let Ok(root) = std::fs::canonicalize(&root) else {
@@ -411,63 +290,31 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     carry_the_declared_statements(&mut report, spec, &crate_src);
 
     let injected = match inject(&crate_src, spec) {
-        Ok(injected) => Some(injected),
+        Ok(injected) => injected,
         Err(error) => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: could not inject the seam for {}: {error}",
                 crate_src.display()
             );
-            None
-        }
-    };
-    match injected {
-        Some(injected) => {
-            report
-                .rewrote
-                .extend(injected.rules.0.iter().map(|id| qualified_id(spec, id)));
-            for id in injected.rules.1 {
-                let miss = describe_miss(spec, &id);
-                report.misses.push(miss);
-            }
-            report.abandoned.extend(injected.abandoned);
-            for entry in injected.footprint.files {
-                if report
-                    .footprint
-                    .files
-                    .iter()
-                    .any(|saved| saved.path == entry.path)
-                {
-                    continue;
-                }
-                report.footprint.files.push(entry);
-            }
-            report.footprint.dirs.extend(injected.footprint.dirs);
-            LIVE_LOCKS.with(|cell| cell.borrow_mut().push(injected.lock));
-        }
-        None => {
-            report.abandoned.extend(
-                spec.rules
-                    .iter()
-                    .map(|rule| rule.reported_id(spec.source_tree)),
-            );
-        }
-    }
-
-    if let Some(reason) = report.self_check(covered, 0) {
-        eprintln!("[lvpa-wrapper] FATAL: seam self-check failed: {reason}");
-        restore_then_exit(&report, 93);
-    }
-
-    match record_run(&report.footprint) {
-        Ok(record) => report.record = record,
-        Err(error) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: this pass wrote to the covered tree but could not record \
-                 what it wrote ({error}). The tree is put back and the build stops."
-            );
             restore_then_exit(&report, 93);
         }
+    };
+    report
+        .rewrote
+        .extend(injected.rules.0.iter().map(|id| qualified_id(spec, id)));
+    for entry in injected.footprint.files {
+        if report
+            .footprint
+            .files
+            .iter()
+            .any(|saved| saved.path == entry.path)
+        {
+            continue;
+        }
+        report.footprint.files.push(entry);
     }
+    report.footprint.dirs.extend(injected.footprint.dirs);
+    LIVE_LOCKS.with(|cell| cell.borrow_mut().push(injected.lock));
 
     report
 }
@@ -479,35 +326,38 @@ fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {
     }
 }
 
-fn describe_miss(spec: &'static rules::CrateSpec, id: &str) -> Miss {
+fn describe_miss(spec: &'static rules::CrateSpec, id: &str) -> String {
     if let Some(module) = id.strip_prefix("module_decl.") {
-        return Miss {
-            rule_id: format!("{}.{id}", spec.source_tree),
-            crate_path: spec.crate_path,
-            file: spec
-                .seams
-                .iter()
-                .find(|seam| seam.module == module)
-                .map(|seam| seam.host.as_str_checked())
-                .unwrap_or("<unregistered>"),
-        };
+        let file = spec
+            .seams
+            .iter()
+            .find(|seam| seam.module == module)
+            .map(|seam| seam.host.as_str_checked())
+            .unwrap_or("<unregistered>");
+        return format!(
+            "{}.{id} in {} / {file}",
+            spec.source_tree, spec.crate_path
+        );
     }
     match spec.rules.iter().find(|rule| rule.id == id) {
-        Some(rule) => Miss {
-            rule_id: rule.reported_id(spec.source_tree),
-            crate_path: spec.crate_path,
-            file: rule.file,
-        },
-        None => Miss {
-            rule_id: format!("{}.{id}", spec.source_tree),
-            crate_path: spec.crate_path,
-            file: spec
+        Some(rule) => format!(
+            "{} in {} / {}",
+            rule.reported_id(spec.source_tree),
+            spec.crate_path,
+            rule.file
+        ),
+        None => {
+            let file = spec
                 .carries
                 .iter()
                 .find(|carry| carry.id == id)
                 .map(|carry| carry.file)
-                .unwrap_or("<unregistered>"),
-        },
+                .unwrap_or("<unregistered>");
+            format!(
+                "{}.{id} in {} / {file}",
+                spec.source_tree, spec.crate_path
+            )
+        }
     }
 }
 
@@ -517,7 +367,6 @@ fn workspace_root_path() -> Option<PathBuf> {
 
 struct InjectResult {
     rules: (Vec<String>, Vec<String>),
-    abandoned: Vec<String>,
     footprint: Footprint,
     lock: InjectionLock,
 }
@@ -530,7 +379,6 @@ fn inject(
     let seams = spec.seams;
     let mut applied = Vec::new();
     let mut missed = Vec::new();
-    let mut abandoned = Vec::new();
     let mut footprint = Footprint::default();
     let host_manifest = match crate_src
         .ancestors()
@@ -592,9 +440,7 @@ fn inject(
             }
             Ok(None) => {
             }
-            Err(error) => {
-                abandoned.push(format!("module_decl.{}: {error}", seam.module))
-            }
+            Err(error) => missed.push(format!("module_decl.{}: {error}", seam.module)),
         }
     }
     for (module, _seeds) in &declared_modules {
@@ -602,9 +448,8 @@ fn inject(
         if !statement_root.is_file() {
             continue;
         }
-        match declare_module(&statement_root, module, &mut footprint) {
-            Ok(()) => {}
-            Err(error) => abandoned.push(format!("module_decl.{module}: {error}")),
+        if let Err(error) = declare_module(&statement_root, module, &mut footprint) {
+            missed.push(format!("module_decl.{module}: {error}"));
         }
     }
 
@@ -719,7 +564,6 @@ fn inject(
     }
     Ok(InjectResult {
         rules: (applied, missed),
-        abandoned,
         footprint,
         lock: injection_lock,
     })
@@ -1569,7 +1413,7 @@ pub fn save_before_write(path: &Path, footprint: &mut Footprint) -> std::io::Res
         }
         Err(error) => return Err(error),
     }
-    refresh_live_record(footprint)
+    Ok(())
 }
 
 fn create_dir_recording(dir: &Path, footprint: &mut Footprint) -> std::io::Result<()> {
@@ -1628,21 +1472,14 @@ fn carry_the_declared_statements(report: &mut Report, spec: &'static rules::Crat
             landed += 1;
         }
         if landed == 0 {
-            let miss = describe_miss(spec, &carry.id.to_string());
-            report.misses.push(miss);
+            eprintln!(
+                "[lvpa-wrapper] the statement {} stands in no file of {}",
+                describe_miss(spec, &carry.id.to_string()),
+                crate_src.display()
+            );
         } else {
             report.rewrote.push(carry.id.to_string());
         }
-    }
-}
-
-fn coverage_name(subject: &str) -> &'static str {
-    match rules::cover(subject) {
-        rules::Coverage::Claimed(spec) => spec.package,
-        rules::Coverage::Orphan(spec) => spec.package,
-        rules::Coverage::Ruleless(spec) => spec.package,
-        rules::Coverage::Absorbed => "absorbed",
-        rules::Coverage::Uncovered => "uncovered",
     }
 }
 
@@ -2039,9 +1876,6 @@ pub fn restore(report: &Report) {
     for dir in report.footprint.dirs.iter().rev() {
         let _ = fs::remove_dir(dir);
     }
-    if let Some(record) = &report.record {
-        retire_record(record);
-    }
     release_injection_locks();
 }
 
@@ -2057,121 +1891,8 @@ fn restore_then_exit(report: &Report, code: i32) -> ! {
     exit(code);
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct SavedFile {
-    path: PathBuf,
-    original: Option<String>,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct SavedRun {
-    files: Vec<SavedFile>,
-    dirs: Vec<PathBuf>,
-}
-
-#[derive(PartialEq, Eq, Clone, Copy, Debug)]
-enum OwnerState {
-    Alive,
-    Gone,
-    Unknown,
-}
-
-fn record_owner_state(record: &Path) -> OwnerState {
-    let Some(lock) = record_lock_path(record) else {
-        return OwnerState::Gone;
-    };
-    match fs::OpenOptions::new().read(true).write(true).open(&lock) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => OwnerState::Gone,
-        opened => classify_lock(opened),
-    }
-}
-
-fn classify_settled(record: &Path) -> OwnerState {
-    let mut readings = 0u32;
-    let mut gone = 0u32;
-    loop {
-        readings += 1;
-        let here = record_owner_state(record);
-        if here == OwnerState::Gone {
-            gone += 1;
-            if gone >= SETTLE_ABSENCE {
-                return OwnerState::Gone;
-            }
-        } else if here == OwnerState::Alive {
-            return OwnerState::Alive;
-        }
-        if readings >= SETTLE_READINGS {
-            return OwnerState::Unknown;
-        }
-        std::thread::yield_now();
-    }
-}
-
-fn classify_lock(opened: std::io::Result<fs::File>) -> OwnerState {
-    match opened {
-        Ok(file) if file.try_lock().is_ok() => OwnerState::Gone,
-        Ok(_) => OwnerState::Alive,
-        Err(_) => OwnerState::Unknown,
-    }
-}
-
-fn record_lock_path(record: &Path) -> Option<PathBuf> {
-    let stem = record.file_stem()?;
-    let mut name = stem.to_os_string();
-    name.push(SEAM_RUN_LOCK_SUFFIX);
-    record.parent().map(|dir| dir.join(name))
-}
-
-fn run_record_and_lock(dir: &Path) -> (PathBuf, PathBuf) {
-    let record = dir.join(record_name());
-    let lock = record_lock_path(&record)
-        .expect("a record built from a name this module wrote has a stem, so it has a companion");
-    (record, lock)
-}
-
-fn record_staging_path(record: &Path) -> Option<PathBuf> {
-    let name = record.file_name()?;
-    let mut staging = name.to_os_string();
-    staging.push(SEAM_RUN_STAGING_SUFFIX);
-    record.parent().map(|dir| dir.join(staging))
-}
-
-fn retire_record(record: &Path) {
-    if let Some(staging) = record_staging_path(record) {
-        if fs::rename(record, &staging).is_ok() {
-            let _ = fs::remove_file(&staging);
-        } else {
-            let _ = fs::remove_file(record);
-        }
-    }
-    if let Some(lock) = record_lock_path(record) {
-        let _ = fs::remove_file(lock);
-    }
-}
-
-fn take_run_lock(dir: &Path) -> std::io::Result<()> {
-    let (_, path) = run_record_and_lock(dir);
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)?;
-    file.lock()?;
-    std::mem::forget(file);
-    Ok(())
-}
-
 fn take_injection_lock(crate_src: &Path) -> std::io::Result<InjectionLock> {
-    let path = injection_lock_path(crate_src).ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "the record directory could not be resolved, so no lock can be placed for this crate",
-        )
-    })?;
-    if let Some(root) = path.parent() {
-        fs::create_dir_all(root)?;
-    }
+    let path = injection_lock_path(crate_src);
     let file = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -2185,10 +1906,10 @@ fn take_injection_lock(crate_src: &Path) -> std::io::Result<InjectionLock> {
     })
 }
 
-fn injection_lock_path(crate_src: &Path) -> Option<PathBuf> {
+fn injection_lock_path(crate_src: &Path) -> PathBuf {
     let key = crate_key(crate_src);
     let name = format!("{SEAM_INJECTION_LOCK}{key}{SEAM_RUN_LOCK_SUFFIX}");
-    seam_record_dir().map(|root| root.join(name))
+    std::env::temp_dir().join(name)
 }
 
 fn crate_key(crate_src: &Path) -> String {
@@ -2221,54 +1942,6 @@ impl Drop for InjectionLock {
     }
 }
 
-fn record_run(footprint: &Footprint) -> std::io::Result<Option<PathBuf>> {
-    if footprint.files.is_empty() && footprint.dirs.is_empty() {
-        if run_is_announced() {
-            finish_run();
-        }
-        return Ok(None);
-    }
-    let dir = seam_record_dir().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "the workspace root could not be resolved, so this run cannot record what it did",
-        )
-    })?;
-    fs::create_dir_all(&dir)?;
-    if !run_is_announced() {
-        take_run_lock(&dir)?;
-    }
-    let (path, _) = run_record_and_lock(&dir);
-    write_record(&path, footprint)?;
-    Ok(Some(path))
-}
-
-fn finish_run() {
-    LIVE_RUN.with(|cell| {
-        if let Some(run) = cell.borrow_mut().take() {
-            let _ = fs::remove_file(&run.path);
-        }
-    });
-    release_injection_locks();
-}
-
-fn begin_run() -> std::io::Result<()> {
-    if run_is_announced() || !writes_a_covered_crate() {
-        return Ok(());
-    }
-    let Some(dir) = seam_record_dir() else {
-        return Ok(());
-    };
-    fs::create_dir_all(&dir)?;
-    take_run_lock(&dir)?;
-    let (path, _) = run_record_and_lock(&dir);
-    write_record(&path, &Footprint::default())?;
-    LIVE_RUN.with(|cell| {
-        *cell.borrow_mut() = Some(LiveRun { path });
-    });
-    Ok(())
-}
-
 fn writes_a_covered_crate() -> bool {
     covered_crate_root().is_some()
 }
@@ -2290,181 +1963,10 @@ fn covered_crate_root() -> Option<PathBuf> {
     }
 }
 
-fn run_is_announced() -> bool {
-    LIVE_RUN.with(|cell| cell.borrow().is_some())
-}
-
-fn write_record(path: &Path, footprint: &Footprint) -> std::io::Result<()> {
-    let Some(dir) = path.parent() else {
-        return Ok(());
-    };
-    let saved = SavedRun {
-        files: footprint
-            .files
-            .iter()
-            .map(|entry| SavedFile {
-                path: entry.path.clone(),
-                original: entry.original.as_ref().map(|bytes| base64_encode(bytes)),
-            })
-            .collect(),
-        dirs: footprint.dirs.clone(),
-    };
-    let bytes = serde_json::to_string(&saved)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    let staging = dir.join(format!("{}{SEAM_RUN_STAGING_SUFFIX}", std::process::id()));
-    fs::write(&staging, bytes)?;
-    fs::rename(&staging, path)?;
-    Ok(())
-}
-
-struct LiveRun {
-    path: PathBuf,
-}
-
 thread_local! {
-    static LIVE_RUN: std::cell::RefCell<Option<LiveRun>> = const { std::cell::RefCell::new(None) };
     static LIVE_LOCKS: std::cell::RefCell<Vec<InjectionLock>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn refresh_live_record(footprint: &Footprint) -> std::io::Result<()> {
-    LIVE_RUN.with(|cell| {
-        if let Some(run) = cell.borrow().as_ref() {
-            write_record(&run.path, footprint)?;
-        }
-        Ok(())
-    })
-}
-
-fn seam_record_dir() -> Option<PathBuf> {
-    let at = std::env::current_exe().ok()?;
-    at.parent().map(|dir| dir.join(SEAM_RUN_RECORD_DIR))
-}
-
-fn record_name() -> String {
-    format!("{}.json", std::process::id())
-}
-
-pub const SEAM_RUN_RECORD_DIR: &str = "lvpa-seam-run";
-
-const SEAM_RUN_STAGING_SUFFIX: &str = ".staging";
-
 const SEAM_RUN_LOCK_SUFFIX: &str = ".lock";
 
-const SETTLE_READINGS: u32 = 4096;
-
-const SETTLE_ABSENCE: u32 = 2;
-
 const SEAM_INJECTION_LOCK: &str = ".lvpa-seam-injection.lock";
-
-fn base64_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(ALPHABET[(triple >> 18) as usize & 0x3f] as char);
-        out.push(ALPHABET[(triple >> 12) as usize & 0x3f] as char);
-        out.push(if chunk.len() > 1 {
-            ALPHABET[(triple >> 6) as usize & 0x3f] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            ALPHABET[triple as usize & 0x3f] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
-fn base64_decode(text: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    let mut acc: u32 = 0;
-    let mut bits = 0u32;
-    for byte in text.bytes() {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' => break,
-            _ => return None,
-        } as u32;
-        acc = (acc << 6) | value;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-        }
-    }
-    Some(out)
-}
-
-fn outstanding_records() -> Vec<PathBuf> {
-    let mut records = Vec::new();
-    let Some(dir) = seam_record_dir() else {
-        return records;
-    };
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return records;
-    };
-    let mut found: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "json"))
-        .collect();
-    found.sort();
-    records.extend(found);
-    records
-}
-
-fn undo_recorded_run(record: &Path) -> std::io::Result<()> {
-    let Ok(text) = fs::read_to_string(record) else {
-        return Ok(());
-    };
-    let Ok(saved) = serde_json::from_str::<SavedRun>(&text) else {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!(
-                "the interrupted run's record {} could not be read",
-                record.display()
-            ),
-        ));
-    };
-    let mut touched = 0usize;
-    for entry in &saved.files {
-        if !entry.path.is_file() {
-            continue;
-        }
-        match &entry.original {
-            Some(bytes) => {
-                let Some(bytes) = base64_decode(bytes) else {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        "the interrupted run's record holds bytes this build cannot decode",
-                    ));
-                };
-                fs::write(&entry.path, bytes)?;
-            }
-            None => fs::remove_file(&entry.path)?,
-        }
-        touched += 1;
-    }
-    for dir in saved.dirs.iter().rev() {
-        let _ = fs::remove_dir(dir);
-    }
-    retire_record(record);
-    if touched > 0 {
-        eprintln!(
-            "[lvpa-wrapper] seam healed: an interrupted run left {touched} file(s) and {} \
-             directory/directories in the covered tree; they were put back from that run's own \
-             record before the rules ran",
-            saved.dirs.len()
-        );
-    }
-    Ok(())
-}

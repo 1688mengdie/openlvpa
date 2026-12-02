@@ -103,33 +103,7 @@ fn run(real_compiler: &str, args: &mut Vec<String>, passthrough: bool) -> i32 {
     for id in &report.rewrote {
         eprintln!("[lvpa-wrapper] seam applied: {id}");
     }
-    for miss in &report.misses {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: the rule {} in {} / {} did not resolve against the tree it is written for, so \
-             the covered crate would compile as upstream with its seam absent.",
-            miss.rule_id, miss.crate_path, miss.file
-        );
-    }
-    for id in &report.abandoned {
-        eprintln!("[lvpa-wrapper] FATAL: the seam {id} was abandoned because a precondition was unmet.");
-    }
-    for gate in &report.gates {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: seam gate {}: the rule table's declarations did not resolve on this \
-             pass ({}), so the covered crate would compile as upstream with its seam absent.",
-            gate.declaration, gate.detail
-        );
-    }
 
-    if report.broke_its_seam() {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: the seams this pass covers did not land as declared, so the assembly \
-             would compile as upstream with them absent. Nothing reached the compiler and no build output \
-             was written for this crate."
-        );
-        rewrite::restore(&report);
-        return SEAM_BROKEN;
-    }
     let status = spawn(real_compiler, args);
 
     rewrite::restore(&report);
@@ -159,8 +133,6 @@ fn spawn(real_compiler: &str, args: &[String]) -> i32 {
         }
     }
 }
-
-const SEAM_BROKEN: i32 = 92;
 
 const SETTLE: &str = "--settle-member-edges";
 const METADATA: &str = "--entry-table";

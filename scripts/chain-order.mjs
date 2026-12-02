@@ -52,7 +52,7 @@ function bodiesOf(text, head) {
   const body = text.slice(opens + 1, closes);
   const heads = [...body.matchAll(new RegExp(`(?:^|\\s)(${ARM_VALUES}) =>`, 'g'))];
   const held = new Map();
-  heads.forEach((arm, order) => {
+  heads.forEach((arm) => {
     let at = arm.index + arm[0].length;
     while (at < body.length && /\s/.test(body[at])) at += 1;
     const from = at;
@@ -73,21 +73,6 @@ function bodiesOf(text, head) {
 
 function quoted(body) {
   return /^\s*"([^"]*)"/.exec(body)?.[1];
-}
-
-function guaranteeFor(text, step) {
-  const body = bodiesOf(blockAt(text, 'pub fn guarantee(self) -> Guarantee {'), 'match self {').get(`Step::${step}`);
-  if (body === undefined) unreadable(`names no guarantee for Step::${step}`);
-  const held = new Map();
-  for (const name of ['on_disk', 'leaves']) {
-    const at = body.indexOf(`${name}: &[`);
-    if (at === -1) unreadable(`names the guarantee for Step::${step} without \`${name}\``);
-    const opens = at + `${name}: &[`.length - 1;
-    const closes = closeOf(body, opens);
-    if (closes === -1) unreadable(`opens \`${name}\` for Step::${step} and never closes it`);
-    held.set(name, [...body.slice(opens + 1, closes).matchAll(/"([^"]*)"/g)].map((found) => found[1]));
-  }
-  return { onDisk: held.get('on_disk'), leaves: held.get('leaves') };
 }
 
 let shape = null;
@@ -132,9 +117,7 @@ function shapeOf() {
     if (step === undefined) unreadable(`names \`${arm}\` as ending at nothing this chain carries`);
     entrances.set(said, step);
   }
-  const table = new Map();
-  for (const step of order) table.set(step, guaranteeFor(text, step));
-  shape = { order, terminals, entrances, after, table };
+  shape = { order, terminals, entrances, after };
   return shape;
 }
 
@@ -148,14 +131,6 @@ export function stepNamed(name) {
   const found = shapeOf().order.find((step) => named(step) === name);
   if (found === undefined) unreadable(`is asked for the step \`${name}\`, which \`pub static ORDER\` does not carry`);
   return found;
-}
-
-export function entranceOf(step) {
-  const asked = `Step::${stepNamed(step)}`;
-  for (const [entrance, terminus] of shapeOf().entrances) {
-    if (`Step::${terminus}` === asked) return entrance;
-  }
-  unreadable(`names \`${step}\` a step of this chain and no entrance in \`impl Entrance\` ends there`);
 }
 
 export function chainOrder(entrance) {
@@ -180,10 +155,6 @@ export function chainOrder(entrance) {
 
 export function shapeSteps() {
   return shapeOf().order.map(named);
-}
-
-export function chainGuaranteesOf() {
-  return new Map(shapeOf().order.map((step) => [named(step), shapeOf().table.get(step)]));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

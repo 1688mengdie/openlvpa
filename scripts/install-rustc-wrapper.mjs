@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OWN_CRATES, SEAM_CRATES } from "./own-crates.mjs";
-import { REPOSITORY_ENV } from "./step-guarantees.mjs";
 import { targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");
 
 export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
+
+const REPOSITORY_ENV = "LVPA_REPO_ROOT";
 
 export const CARGO_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WRAPPER';
 
