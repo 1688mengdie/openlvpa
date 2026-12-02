@@ -1,0 +1,15 @@
+[package]
+name = "lvpa-codebuddy-adapter"
+version = "0.3.0"
+authors = ["CWing"]
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+description = "User-side stream adapter: repairs empty finish_reason frames (CodeBuddy protocol deviation)"
+
+[lib]
+name = "lvpa_codebuddy_adapter"
+crate-type = ["rlib"]
+
+[dependencies]
+serde_json = "1"

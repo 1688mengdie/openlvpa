@@ -1,0 +1,16 @@
+{
+  "landed": "member:openbitfun/src/crates/adapters/ai-adapters",
+  "file": "obf/src/crates/adapters/ai-adapters/src/stream/stream_handler/openai.rs",
+  "anchors": [
+    {
+      "file": "stream/stream_handler/openai.rs",
+      "function": "normalize_response",
+      "anchor": "self.inline_think_parser.normalize_response(response)"
+    },
+    {
+      "file": "providers/openai/chat.rs",
+      "function": "send_stream",
+      "anchor": "shared::apply_affinity_headers(client)"
+    }
+  ]
+}

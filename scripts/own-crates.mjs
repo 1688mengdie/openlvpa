@@ -1,4 +1,5 @@
 export const OWN_CRATES = [
+  'crates/seams/codebuddy-adapter',
   'crates/seams/rustc-wrapper',
   'crates/wiring/shape',
 ];

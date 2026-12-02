@@ -3,6 +3,7 @@ use std::process::exit;
 
 use syn::spanned::Spanned;
 
+pub mod codebuddy;
 pub mod composition;
 pub mod completion;
 pub mod landing;
@@ -27,7 +28,7 @@ macro_rules! specs {
     };
 }
 
-specs!(computer_use, desktop, webdriver);
+specs!(codebuddy, computer_use, desktop, webdriver);
 
 pub const DECLARATION: &str = "scripts/absorbed-sources.json";
 
