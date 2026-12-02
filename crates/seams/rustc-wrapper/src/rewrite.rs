@@ -1619,7 +1619,7 @@ fn resolve(
         }
         Locate::Rename(rename) => crate::rules::rename::rename(&current, rename),
         Locate::Surround(surround) => crate::rules::rename::surround(&current, surround),
-        Locate::Verified(verbatim) => crate::rules::passage::verbatim(&current, verbatim),
+        Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
     };
 
     Ok(match resolved {
@@ -1672,7 +1672,7 @@ fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
         Locate::Completion(completion) => Some(completion.seam),
         Locate::Rename(rename) => None,
         Locate::Surround(surround) => Some(surround.seam),
-        Locate::Verified(verbatim) => Some(verbatim.seam),
+        Locate::Verified(carried) => Some(carried.seam),
     }
 }
 

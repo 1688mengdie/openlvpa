@@ -4,17 +4,13 @@ use super::{
 
 const SEAM: &str = "crates/seams/openalgo-backend/src/lib.rs";
 
-const PAGE: &str = "    let url = main_window_url(&ctx, server.is_some());\n    open_main_window(app, &ctx, url)?;";
+const EVENT_HANDLER: &str = "fn on_run_event(handle: &tauri::AppHandle, event: RunEvent)";
 
-const IN_THE_SHELL: &str = "    open_main_window(app, &ctx)?;";
+const SHELL_HANDS_OVER: &str = "fn on_run_event(handle: &tauri::AppHandle, event: RunEvent) {\n    openalgo_backend::lifecycle::window_event(handle, event);";
 
-const OWN_RUN: &str = "app.run(on_run_event);";
+const LOOP: &str = "app.run(on_run_event);";
 
-const SHELL_RUN: &str = "drop(app);";
-
-const OWN_WINDOW: &str = "fn open_main_window(app: &tauri::App, ctx: &Arc<AppState>, url: WebviewUrl) -> tauri::Result<()> {\n    let live = Arc::downgrade(ctx);\n    let listening = Arc::downgrade(ctx);\n    let builder = WebviewWindowBuilder::new(app, \"main\", url);\n    // CI's Windows native E2E build only (src/e2e.rs).\n    #[cfg(all(windows, feature = \"e2e-debug-port\"))]\n    let builder = match e2e::debug_port() {\n        Some(port) => builder.additional_browser_args(&e2e::browser_args(port)),\n        None => builder,\n    };\n    let _window = builder\n        .on_navigation(move |to| {\n            let port = live.upgrade().map(|c| c.live_port());\n            let ok =\n                port.is_some_and(|p| commands::main_window_may_load(to, p, cfg!(debug_assertions)));\n            if !ok {\n                tracing::warn!(\n                    \"Kept the OpenAlgo window from loading a page on another local port\"\n                );\n            }\n            ok\n        })\n        .on_permission_request(move |_, kind| microphone_permission(&listening, kind))\n        .title(\"OpenAlgo Desktop\")\n        .inner_size(1400.0, 900.0)\n        .min_inner_size(1024.0, 768.0)\n        .center()\n        .build()?;\n    #[cfg(target_os = \"linux\")]\n    enable_voice_webview(&_window);\n    Ok(())\n}";
-
-const WINDOW_IN_THE_SHELL: &str = "fn open_main_window(app: &tauri::App, ctx: &Arc<AppState>) -> tauri::Result<()> {\n    let live = Arc::downgrade(ctx);\n    let listening = Arc::downgrade(ctx);\n    let url = main_window_url(ctx, ctx.live_port().is_some());\n    let builder = WebviewWindowBuilder::new(app, \"main\", url);\n    // CI's Windows native E2E build only (src/e2e.rs).\n    #[cfg(all(windows, feature = \"e2e-debug-port\"))]\n    let builder = match e2e::debug_port() {\n        Some(port) => builder.additional_browser_args(&e2e::browser_args(port)),\n        None => builder,\n    };\n    let _window = builder\n        .on_navigation(move |to| {\n            let port = live.upgrade().map(|c| c.live_port());\n            let ok =\n                port.is_some_and(|p| commands::main_window_may_load(to, p, cfg!(debug_assertions)));\n            if !ok {\n                tracing::warn!(\n                    \"Kept the OpenAlgo window from loading a page on another local port\"\n                );\n            }\n            ok\n        })\n        .on_permission_request(move |_, kind| microphone_permission(&listening, kind))\n        .build()?;\n    #[cfg(target_os = \"linux\")]\n    enable_voice_webview(&_window);\n    Ok(())\n}";
+const SHELL_RUN: &str = "drop(app);\n    tracing::info!(\"The shell runs the application OpenAlgo Desktop is set up in\");";
 
 pub static SEAM_DEPENDENCIES: &[SeamDependency] = &[SeamDependency {
     name: "lvpa-openalgo-backend",
@@ -51,9 +47,9 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "openalgo.main_window.stands_in_the_shell",
             file: "lib.rs",
             hold_back_in: None,
-            locate: Locate::Verified(super::passage::Verbatim {
-                from: PAGE,
-                to: IN_THE_SHELL,
+            locate: Locate::Verified(super::passage::Narrowing {
+                from: MAIN_WINDOW,
+                to: "",
                 seam: "openalgo_backend",
             }),
         },
@@ -61,19 +57,19 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "openalgo.loop.belongs_to_the_shell",
             file: "lib.rs",
             hold_back_in: None,
-            locate: Locate::Verified(super::passage::Verbatim {
-                from: OWN_RUN,
+            locate: Locate::Verified(super::passage::Narrowing {
+                from: LOOP,
                 to: SHELL_RUN,
                 seam: "openalgo_backend",
             }),
         },
         Rule {
-            id: "openalgo.main_window.draws_no_frame_of_its_own",
+            id: "openalgo.window_events.reach_the_backend",
             file: "lib.rs",
             hold_back_in: None,
-            locate: Locate::Verified(super::passage::Verbatim {
-                from: OWN_WINDOW,
-                to: WINDOW_IN_THE_SHELL,
+            locate: Locate::Verified(super::passage::Narrowing {
+                from: EVENT_HANDLER,
+                to: SHELL_HANDS_OVER,
                 seam: "openalgo_backend",
             }),
         },

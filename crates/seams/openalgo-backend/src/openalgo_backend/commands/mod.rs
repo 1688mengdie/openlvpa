@@ -28,22 +28,24 @@ pub struct ShellState {
     /// Everything was stopped (`stop_app` ran): on exit, or before the
     /// Windows installer replaces the app.
     pub stopped: AtomicBool,
-    /// Closing the main window asks first while work runs (ARCH-03).
+    /// Closing the shell's main window asks first while work runs (ARCH-03).
     pub quit: QuitGate,
     /// The quit check waiting for the trader's answer.
     quit_check: parking_lot::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
 }
 
-impl ShellState {
-    pub fn new(ctx: Arc<AppState>, server: Option<ServerHandle>) -> Self {
-        Self {
-            ctx,
-            server: tokio::sync::Mutex::new(server),
-            stopped: AtomicBool::new(false),
-            quit: QuitGate::default(),
-            quit_check: parking_lot::Mutex::new(None),
-        }
-    }
+/// The page the shell's main window loads: this backend's, on the server
+/// port it is live at.
+pub struct ShellPage(pub tauri::WebviewUrl);
+
+/// What the shell's main window is to show, as the backend last set it.
+///
+/// The window is the shell's and opens on nothing of this backend's; the
+/// page an app in the folder has is the backend's, and a runtime that opens
+/// the window later asks here.
+#[tauri::command]
+pub fn shell_page(page: State<'_, ShellPage>) -> tauri::WebviewUrl {
+    page.0.clone()
 }
 
 /// Stop the market data feed, the server and every service, once. Runs on

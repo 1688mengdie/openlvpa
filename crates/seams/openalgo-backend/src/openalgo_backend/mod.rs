@@ -2,8 +2,8 @@
 //!
 //! The Rust process owns everything: one HTTP server (UI, session routes,
 //! broker callbacks, `/api/v1`, Socket.IO), the services, the event bus and
-//! the databases. The Tauri window is a browser pointed at that server, and
-//! that window is the shell's.
+//! the databases. The Tauri window it was first written for is the shell's,
+//! and the page below is one the shell loads.
 //!
 //! Every module here reaches the rest of itself through `super`: the pass
 //! lands this backend as one module inside the crate of the product, and the
@@ -36,6 +36,7 @@ pub mod events;
 pub mod feed;
 pub mod flow;
 pub mod historify;
+pub mod lifecycle;
 pub mod mcp;
 pub mod messaging;
 pub mod risk;
@@ -51,11 +52,13 @@ pub mod trading;
 pub mod updater;
 pub mod websocket;
 
+mod main_window;
+
 use super::commands::ShellState;
 use super::state::AppState;
 use std::sync::Arc;
 use tauri::webview::{PermissionKind, PermissionResponse};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 /// The fixed log filter (no environment read): info in release, debug in
@@ -71,8 +74,9 @@ pub(crate) fn log_filter(development: bool) -> &'static str {
     }
 }
 
-/// The data folder was not opened: show the start-up page with the reason
-/// (the `startup_status` command reads it) and start nothing else.
+/// The data folder was not opened: the shell's window shows the start-up page
+/// with the reason (the `startup_status` command reads it) and nothing else
+/// starts.
 fn show_data_refusal(
     app: &mut tauri::App,
     refusal: db::upgrade::Refusal,
@@ -82,12 +86,7 @@ fn show_data_refusal(
         refusal.detail()
     );
     app.manage(commands::DataRefusal(refusal.message()));
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("OpenAlgo Desktop")
-        .inner_size(900.0, 640.0)
-        .min_inner_size(640.0, 480.0)
-        .center()
-        .build()?;
+    main_window::show_start_up(app)?;
     Ok(())
 }
 
@@ -147,33 +146,133 @@ fn init_logging() {
         .try_init();
 }
 
-/// Build the backend on the shell's application and hand it back.
+/// Open the data folder, start the server and the background services, and
+/// hand the shell's window the page that stands on them.
 ///
-/// A Tauri application runs once per process, and in this product that run
-/// is the shell's: it owns the tray, the close hand-shake and the exit path.
-/// Here the application is built and set up; a `run` of its own would be a
-/// second lifecycle beside the shells, which is what the seam takes away.
-pub fn run() {
-    init_logging();
-    tracing::info!("Starting OpenAlgo Desktop {}", env!("CARGO_PKG_VERSION"));
-
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_shell::init())
-        // Rust-side native dialogs only (account reset); no JS permission.
-        .plugin(tauri_plugin_dialog::init())
-        // In-app updates, driven from Rust only (`updater`): no page is
-        // granted the plugin's own commands.
-        .plugin(updater::plugin())
-        .setup(setup)
-        .invoke_handler(commands::handler())
-        .build(tauri::generate_context!());
-
-    let app = match app {
-        Ok(a) => a,
-        Err(e) => {
-            tracing::error!("OpenAlgo Desktop could not start: {}", e);
-            return;
-        }
+/// Nothing here opens the window a trader looks at and nothing here runs a
+/// loop: the application this is set up in, the window in it and the loop
+/// behind it are the shell's. A `run` of its own would be a second lifecycle
+/// beside the shell's, which is what the seam takes away.
+pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let Some(ctx) = open_data_folder(app)? else {
+        return Ok(());
     };
+    let (server, feed) = tauri::async_runtime::block_on(start_services(&ctx));
+    app.manage(feed);
+    let live = server.as_ref().map(|h| h.addr.port());
 
-    drop(app);
+    updater::start(app, &ctx);
+    #[cfg(target_os = "macos")]
+    if let Err(e) = commands::quit::route_menu_quit(app) {
+        tracing::warn!("Quit in the app menu will not ask first: {}", e);
+    }
+
+    let shell_page = main_window::main_window_url(&ctx, server.is_some());
+    if let Some(port) = live {
+        main_window::allow_page(app.handle(), &shell_page, port);
+    }
+    app.manage(commands::ShellPage(shell_page));
+
+    // OpenScript live runs: one hidden window per run, loading the runner
+    // page from this app's own server. The application is the shell's.
+    #[cfg(feature = "runner-window")]
+    set_runner_host(app, &ctx);
+
+    app.manage(ShellState::new(ctx, server));
+    Ok(())
+}
+
+/// The local server, the strategy, OpenScript and Chartink services, and
+/// the market data feed for SDK clients. `None` for the server when it
+/// could not start (the start-up page then says why).
+async fn start_services(
+    ctx: &Arc<AppState>,
+) -> (Option<server::ServerHandle>, Arc<feed::FeedService>) {
+    session::spawn_expiry_task(ctx.clone());
+    services::system_info::mark_start();
+    services::monitor::start(ctx);
+    services::health_service::start(ctx);
+    // Sleep and wake: feeds reconnect and orders are checked (owned task).
+    services::lifecycle::wake::start(ctx);
+    let server = server::start(ctx.clone()).await.ok();
+    // Recovery, prices, checkpoints and the IST scheduler (owned
+    // tasks, stopped by `AppState::shutdown`).
+    let started = ctx.strategy.start().await;
+    tracing::debug!("Strategy module started: {}", started);
+    // OpenScript schedules (an owned task, stopped at shutdown).
+    ctx.trading.start(ctx.now(), &ctx.sqlite);
+    // Chartink intraday square-offs (owned task).
+    ctx.chartink.start();
+    // The Agent's model catalogue: LiteLLM's price table refreshed once,
+    // 5 s, as the web gets it at import (owned task; the bundled copy
+    // stays on any failure).
+    agent::catalog::refresh::start(ctx);
+    // Market data feed for SDK clients; a taken port is kept in
+    // its status with a trader-facing message.
+    let feed = feed::FeedService::new(ctx.clone());
+    feed.start().await;
+    (server, feed)
+}
+
+/// The main window grants the microphone itself only while voice is on
+/// (`agent::voice::window_may_listen`); otherwise, and for anything else,
+/// the platform's own answer stands (a prompt on Windows and macOS, a
+/// refusal on Linux), so a refusal is never saved into the web view.
+fn microphone_permission(
+    app: &std::sync::Weak<AppState>,
+    kind: PermissionKind,
+) -> PermissionResponse {
+    match kind {
+        PermissionKind::Microphone
+            if app
+                .upgrade()
+                .is_some_and(|a| agent::voice::window_may_listen(&a)) =>
+        {
+            PermissionResponse::Allow
+        }
+        _ => PermissionResponse::Default,
+    }
+}
+
+/// Linux: WebKitGTK offers a page no microphone or WebRTC unless asked.
+/// Asked for the main window, which loads only the app's own pages; where
+/// the system's WebKitGTK was built without WebRTC this changes nothing and
+/// the voice button says why. The page loads again so it starts with the
+/// settings in place.
+#[cfg(target_os = "linux")]
+fn enable_voice_webview(window: &tauri::WebviewWindow) {
+    let set = window.with_webview(|w| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        let view = w.inner();
+        if let Some(settings) = WebViewExt::settings(&view) {
+            settings.set_enable_media_stream(true);
+            settings.set_enable_webrtc(true);
+        }
+        view.reload();
+    });
+    if let Err(e) = set {
+        tracing::warn!("Voice settings for the window could not be applied: {}", e);
+    }
+}
+
+/// OpenScript live runs open one hidden window each, loading the runner page
+/// from this app's own server.
+#[cfg(feature = "runner-window")]
+fn set_runner_host(app: &tauri::App, ctx: &Arc<AppState>) {
+    let weak = Arc::downgrade(ctx);
+    ctx.trading
+        .runner
+        .set_host(Arc::new(trading::runner::window::WindowHost::new(
+            app.handle().clone(),
+            move || {
+                if cfg!(debug_assertions) {
+                    // Development: the page comes from Vite, which
+                    // proxies /openscript to this server.
+                    "http://localhost:5173".to_string()
+                } else {
+                    let port = weak.upgrade().map(|c| c.listening_port()).unwrap_or(5000);
+                    format!("http://127.0.0.1:{}", port)
+                }
+            },
+        )));
+}

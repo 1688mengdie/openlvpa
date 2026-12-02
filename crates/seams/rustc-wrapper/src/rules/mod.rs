@@ -9,7 +9,6 @@ pub mod completion;
 pub mod landing;
 pub mod passage;
 pub mod rename;
-pub mod verdict;
 
 pub mod computer_use;
 pub mod desktop;
@@ -281,7 +280,7 @@ pub enum Locate {
     Completion(completion::Completion),
     Rename(rename::Rename),
     Surround(rename::Surround),
-    Verified(passage::Verbatim),
+    Verified(passage::Narrowing),
 }
 
 impl Locate {
@@ -291,7 +290,7 @@ impl Locate {
             Locate::Completion(completion) => completion.exports,
             Locate::Rename(rename) => rename.from,
             Locate::Surround(surround) => surround.from,
-            Locate::Verified(verbatim) => verbatim.from,
+            Locate::Verified(carried) => carried.from,
         }
     }
 }
@@ -542,7 +541,7 @@ fn rule_unit(rule: &Rule) -> RuleUnit {
         Locate::Completion(completion) => completion.unit(),
         Locate::Rename(rename) => rename.unit(),
         Locate::Surround(surround) => surround.unit(),
-        Locate::Verified(verbatim) => verbatim.unit(),
+        Locate::Verified(carried) => carried.unit(),
     }
 }
 

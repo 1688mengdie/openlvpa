@@ -1,5 +1,5 @@
-//! The app's runner host: one hidden Tauri window per run, loading the runner
-//! page from the local server.
+//! The runner host: one hidden window per run, loading the runner page from
+//! the local server, in the application the shell opened.
 //!
 //! The window is never shown and is covered by no capability (the capability
 //! files name only `main`), so the page in it has no Tauri IPC at all: it
