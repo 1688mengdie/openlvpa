@@ -461,7 +461,16 @@ function sparedPathNames(manifest, path) {
   const parts = path.split('/').filter((part) => part !== '');
   const named = parts[parts.length - 1];
   if (!face.names.includes(named)) return false;
-  return face.in.some((directory) => parts.slice(0, -1).includes(directory));
+  const where = `${parts.slice(0, -1).join('/')}/`;
+  return face.in.some((directory) => {
+    if (typeof directory !== 'string' || !directory.endsWith('/')) {
+      throw new Error(
+        `[absorbed-sources] ${SPARED_PATH_NAMES} in the strip manifest names ${JSON.stringify(directory)}, and a directory ` +
+          'written there states a prefix of the tree root that ends in a slash',
+      );
+    }
+    return where.endsWith(directory);
+  });
 }
 
 function excludedUnder(manifest, path, kind) {
