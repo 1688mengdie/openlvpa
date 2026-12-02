@@ -11,6 +11,7 @@ pub mod rename;
 
 pub mod computer_use;
 pub mod desktop;
+pub mod openalgo;
 pub mod qoder;
 pub mod relay_service;
 pub mod webdriver;
@@ -29,7 +30,7 @@ macro_rules! specs {
     };
 }
 
-specs!(codebuddy, computer_use, desktop, qoder, webdriver);
+specs!(codebuddy, computer_use, desktop, openalgo, qoder, webdriver);
 
 pub const DECLARATION: &str = "scripts/absorbed-sources.json";
 
