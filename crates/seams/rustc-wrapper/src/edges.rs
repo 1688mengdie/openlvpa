@@ -76,27 +76,39 @@ pub fn declared() -> Vec<Written> {
     };
     let features = groups(&path, lists, "features");
     let series = groups(&path, lists, "series");
-    let mut out = Vec::new();
+    let mut out: Vec<Written> = Vec::new();
     for edge in features.iter().chain(series.iter()) {
         let field = |key: &str| edge.get(key).and_then(|one| one.as_str()).map(str::to_string);
         let (Some(crate_name), Some(package)) = (field("crate"), field("package")) else {
             continue;
         };
-        let features = edge
+        let scope = field("scope");
+        let features: Vec<String> = edge
             .get("features")
             .and_then(|one| one.as_array())
             .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        out.push(Written {
-            crate_name,
-            name: field("name").unwrap_or_else(|| package.clone()),
-            path: field("path"),
-            package,
-            version: field("version").unwrap_or_default(),
-            features,
-            scope: field("scope"),
-            card_key: field("key"),
-        });
+        let same = |held: &Written| held.crate_name == crate_name && held.package == package && held.scope == scope;
+        let at = out.iter().position(same);
+        match at {
+            Some(at) => {
+                for feature in features {
+                    if !out[at].features.contains(&feature) {
+                        out[at].features.push(feature);
+                    }
+                }
+            }
+            None => out.push(Written {
+                crate_name,
+                name: field("name").unwrap_or_else(|| package.clone()),
+                path: field("path"),
+                package,
+                version: field("version").unwrap_or_default(),
+                features,
+                scope,
+                card_key: field("key"),
+            }),
+        }
     }
     out
 }

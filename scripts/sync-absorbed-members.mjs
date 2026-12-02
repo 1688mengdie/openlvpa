@@ -1117,6 +1117,7 @@ function landedFace(name) {
     );
   }
   const held = new Map();
+  const seen = new Map();
   for (const [at, rows] of Object.entries(face)) {
     if (at.startsWith('_')) continue;
     if (!Array.isArray(rows)) {
@@ -1132,21 +1133,51 @@ function landedFace(name) {
             'and every row of that table settles one',
         );
       }
-      if (held.has(row.package)) {
+      const rowAt = landRowKey(name, row, at);
+      const twice = seen.get(rowAt);
+      if (twice !== undefined) {
         throw new Error(
-          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${row.package}\` twice on the \`${name}\` face ` +
-            `(\`${held.get(row.package).at}\` and \`${at}\`), and one crate states one row there`,
+          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries ${rowAt} twice on the \`${name}\` face ` +
+            `(\`${twice}\` and \`${at}\`), and one reading states that row once`,
         );
       }
-      held.set(row.package, { ...row, at });
+      seen.set(rowAt, at);
+      const one = landedRowKey(name, row);
+      if (!held.has(one)) held.set(one, []);
+      held.get(one).push({ ...row, at });
     }
   }
   return held;
 }
 
+function landRowKey(name, row, at) {
+  const crate = typeof row.crate === 'string' ? row.crate : row.crate === undefined ? null : undefined;
+  if (crate === undefined) {
+    throw new Error(
+      `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries a row of \`${name}.${at}\` for \`${row.package}\` ` +
+        `stating crate = ${JSON.stringify(row.crate)}, and a row stands on one crate or stands on the mirror`,
+    );
+  }
+  return crate === null ? `\`${row.package}\`` : `\`${row.package}\` on \`${crate}\``;
+}
+
+function landedRowKey(name, row) {
+  if (name === 'series') return row.package;
+  const scope = typeof row.scope === 'string' ? row.scope : null;
+  return `${row.crate ?? ''}\u0000${row.package}\u0000${scope ?? ''}`;
+}
+
 function landedSeries(key) {
-  const held = landedFace('series').get(key);
-  if (held === undefined) return null;
+  const rows = landedFace('series').get(key);
+  if (rows === undefined) return null;
+  if (rows.length !== 1) {
+    throw new Error(
+      `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${key}\` on the \`series\` face for ` +
+        `${rows.map((row) => `\`${row.crate}\``).join(' and ')}, and the mirror resolves one series of one crate: a series ` +
+        'row stands for the whole graph, so it names no crate',
+    );
+  }
+  const [held] = rows;
   if (typeof held.version !== 'string') {
     throw new Error(
       `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`series.${held.at}\` for \`${key}\` stating ` +
@@ -1157,7 +1188,26 @@ function landedSeries(key) {
 }
 
 function landedEdges() {
-  return [...landedFace('features').values()];
+  return [...landedFace('features').values()].flat();
+}
+
+function landedFeatureRows(packageName) {
+  const rows = new Map();
+  for (const row of landedEdges()) {
+    if (row.package !== packageName) continue;
+    const held = rows.get(row.at) ?? new Set();
+    for (const name of Array.isArray(row.features) ? row.features : []) held.add(name);
+    rows.set(row.at, held);
+  }
+  return rows;
+}
+
+function landedFeatureNames(packageName) {
+  const names = new Set();
+  for (const held of landedFeatureRows(packageName).values()) {
+    for (const name of held) names.add(name);
+  }
+  return [...names];
 }
 
 function edgeRest(edge) {
@@ -1236,10 +1286,8 @@ function stricterRest(held, incoming) {
 
 function buildDependencyLines(collected) {
   const merged = new Map();
-  const yielded = new Map();
-  for (const edge of landedEdges()) {
-    yielded.set(edge.package, edgeRest(edge));
-  }
+  const yielded = new Map([...new Set(landedEdges().map((edge) => edge.package))]
+    .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
   const landed = new Map();
   for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
@@ -1330,15 +1378,6 @@ function buildDependencyLines(collected) {
     }
   }
   if (merged.size === 0) return null;
-  for (const key of merged.keys()) {
-    if (!landedSeries(key) !== !yielded.has(key)) {
-      throw new Error(
-        `[sync-absorbed-members] the host \`[workspace.dependencies]\` carries \`${key}\` and ` +
-          `${LANDED_EDGES.split(/[\\/]/).pop()} settles it on neither face it carries: a row of that table stands on \`series\` ` +
-          'alone or on `features` alone, and one row of both faces is two rows of one crate',
-      );
-    }
-  }
   return merged;
 }
 
@@ -1566,12 +1605,12 @@ function landedEdgeLine(line, pinned) {
   const packageName = named === undefined
     ? key
     : (named[1].match(/^"([^"]*)"$/)?.[1] ?? null);
-  const landed = packageName === null ? null : landedFace('features').get(packageName) ?? null;
+  const features = packageName === null ? [] : landedFeatureNames(packageName);
   const series = packageName === null ? null : landedSeries(packageName);
-  if (landed === null && series === null) return null;
-  const overlay = landed !== null && Array.isArray(landed.features) && landed.features.length !== 0
-    ? `features = [${landed.features.map((name) => JSON.stringify(name)).join(', ')}]`
-    : null;
+  if (features.length === 0 && series === null) return null;
+  const overlay = features.length === 0
+    ? null
+    : `features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`;
   const kept = fields.filter(([field]) => field !== 'version' && field !== 'package' && field !== 'workspace');
   const beside = overlay === null
     ? kept
@@ -1723,7 +1762,8 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     snapshotName: project.snapshotFile,
     entries: segments.dependencies ?? [],
   })));
-  const landedRest = new Map(landedEdges().map((edge) => [edge.package, edgeRest(edge)]));
+  const landedRest = new Map([...new Set(landedEdges().map((edge) => edge.package))]
+    .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
   const dataRows = data === null
     ? null
     : [...dataNote(expected.map(({ project }) => project.snapshotFile)), ...renderDependencyRows(data, landedRest)];
