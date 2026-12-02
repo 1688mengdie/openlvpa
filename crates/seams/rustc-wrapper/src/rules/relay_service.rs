@@ -97,17 +97,29 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             let stated = crate::edges::landed_in(&card, table, edge.landed_key());
             if !stated {
                 eprintln!(
-                    "[lvpa-wrapper] FATAL: {} names `{table}` as the table {} stands in, and the card states that key under \
-                     no such table: the series {} lands for it would stand over no line",
+                    "[lvpa-wrapper] FATAL: {} names `{table}` as the table {} stands in, and the card {} states that key \
+                     under no such table: the series {} lands for it would stand over no line",
                     crate::edges::TABLE,
                     edge.package,
+                    card.display(),
                     edge.version
                 );
                 footprint.restore();
                 exit(93);
             }
             let landed_features: &'static [String] = Box::leak(edge.features_at(Path::new(&card)).into_boxed_slice());
-            let series = edge.version_str().unwrap_or_default();
+            let Some(series) = edge.version_str() else {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: {} holds no `series` row for the edge {} the crate {name} states, and {} \
+                     states no version for it either, so the edge that lands promises the resolver nothing. Nothing is \
+                     rewritten.",
+                    crate::edges::TABLE,
+                    edge.package,
+                    card.display()
+                );
+                footprint.restore();
+                exit(93);
+            };
             let original = std::fs::read(&card).unwrap_or_default();
             let text = String::from_utf8_lossy(&original).into_owned();
             match crate::edges::land_one_edge(&text, edge.landed_key(), series, landed_features, Path::new(&card)) {

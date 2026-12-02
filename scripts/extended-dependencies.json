@@ -1,5 +1,28 @@
 {
-  "series": {},
+  "series": {
+    "relay-service": [
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "libsqlite3-sys",
+        "version": "0.30",
+        "scope": "dependencies.libsqlite3-sys"
+      },
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "sqlx",
+        "version": "0.8",
+        "scope": "dependencies.sqlx"
+      }
+    ],
+    "miniapp-market-service": [
+      {
+        "crate": "openbitfun-miniapp-market-service",
+        "package": "sqlx",
+        "version": "0.8",
+        "scope": "dependencies.sqlx"
+      }
+    ]
+  },
   "features": {
     "relay-service": [
       {

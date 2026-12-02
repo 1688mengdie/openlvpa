@@ -345,8 +345,17 @@ pub fn single_line(key: &str, version: &str, carried: &[(String, String)], featu
     let stated = carried.iter().find(|(name, _)| name == "version").map(|(_, value)| value.clone());
     let held = if version.is_empty() { stated } else { Some(format!("\"{version}\"")) };
     if !inherited {
-        if let Some(value) = held {
-            fields.push(format!("version = {value}"));
+        match held {
+            Some(value) => fields.push(format!("version = {value}")),
+            None => {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: the edge `{key}` lands with no series: {} states no row of its `series` face \
+                     for it and its card carries no version, so the edge that would be written promises the resolver \
+                     nothing. Nothing is rewritten.",
+                    TABLE
+                );
+                std::process::exit(97);
+            }
         }
     }
     if !features.is_empty() {
