@@ -3,7 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use crate::rules::{self, Locate, Rule};
+use crate::edges::card_at;
+use crate::rules::{self, Locate, Rule, SeamDependency};
 
 pub struct Restored {
     pub path: PathBuf,
@@ -252,8 +253,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         rules::Coverage::Claimed(spec) => spec,
         rules::Coverage::Uncovered => return report,
         rules::Coverage::Absorbed => return report,
-        rules::Coverage::Orphan(_) | rules::Coverage::Ruleless(_) => return report,
-        rules::Coverage::ForSeams(_) => {}
+        rules::Coverage::Orphan(_) | rules::Coverage::Ruleless(_) | rules::Coverage::ForSeams(_) => return report,
     };
 
     let Some(repository) = workspace_root_path() else {
@@ -580,7 +580,7 @@ pub fn replace_an_edge(
         };
         let alias = line[..cut].trim_end();
         let ending = if line.ends_with('\n') { "\n" } else { "" };
-        let inline = dependency.line(&inline_origin(dependency, manifest));
+        let inline = dependency.line(&inline_origin(dependency, manifest, table_holds(&text, "workspace.dependencies", &dependency.declared_name())));
         let spec = match inline.split_once(" = ") {
             Some((_, spec)) => spec.trim_end().to_string(),
             None => inline,
@@ -638,7 +638,7 @@ fn replace_an_edge_in(
         };
         let alias = line[..cut].trim_end();
         let ending = if line.ends_with('\n') { "\n" } else { "" };
-        let inline = dependency.line(&inline_origin(dependency, manifest));
+        let inline = dependency.line(&inline_origin(dependency, manifest, false));
         let spec = match inline.split_once(" = ") {
             Some((_, spec)) => spec.trim_end().to_string(),
             None => inline,
@@ -1289,6 +1289,9 @@ pub fn apply_rule(
                     "the workspace root did not resolve, so the seam body cannot be read",
                 ),
             };
+            if !states_the_targets(&current, &carried) {
+                return Ok(None);
+            }
             match crate::rules::composition::wrap(&current, &carried, envelope, entry) {
                 crate::semantic::Nesting::Landed(composed) => {
                     crate::rules::Landed::Rewritten(composed.text)
@@ -1324,6 +1327,56 @@ fn read_source(path: &Path, previous: Option<&str>) -> std::io::Result<String> {
         Some(text) => Ok(text.to_string()),
         None => fs::read_to_string(path),
     }
+}
+
+fn states_the_targets(card: &str, carried: &str) -> bool {
+    let Ok(text) = fs::read_to_string(carried) else {
+        return false;
+    };
+    let mut blocks: Vec<(&str, Vec<&str>)> = Vec::new();
+    for line in card.split_inclusive('\n') {
+        let body = line.trim();
+        if body.starts_with("[[") && body.ends_with("]]") {
+            blocks.push((&body[2..body.len() - 2], Vec::new()));
+            continue;
+        }
+        if let Some((_, body)) = blocks.last_mut() {
+            body.push(line);
+        }
+    }
+    for (kind, body) in blocks {
+        if !kind.split('.').any(|part| matches!(part.trim(), "test" | "bench")) {
+            continue;
+        }
+        let Some(name) = target_name(&body) else {
+            continue;
+        };
+        if text.lines().any(|held| held.trim() == format!("name = \"{name}\"")) {
+            continue;
+        }
+        let field = match kind.trim() {
+            "test" => "tests",
+            _ => "benches",
+        };
+        if text.contains(&format!("{field}/")) || text.contains(&format!("{field}\\")) {
+            continue;
+        }
+        return false;
+    }
+    true
+}
+
+fn target_name(body: &[&str]) -> Option<String> {
+    for held in body {
+        let trimmed = held.trim();
+        let rest = match trimmed.strip_prefix("name") {
+            Some(rest) => rest,
+            None => continue,
+        };
+        let value = rest.trim_start().strip_prefix('=')?.trim();
+        return Some(value.trim_matches(|one| one == '"' || one == '\'').to_string());
+    }
+    None
 }
 
 pub fn edge_key_of(line: &str) -> Option<&str> {
