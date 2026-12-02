@@ -1,6 +1,6 @@
 {
   "landed": "frontend:openalgo-desktop-i18n",
-  "file": ".lvpa/mirror/openalgo-desktop/src-tauri/source/index.html",
+  "file": "openalgo-desktop/src-tauri/source/index.html",
   "replacements": [
     {
       "find": "  </body>",
