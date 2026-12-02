@@ -20,6 +20,7 @@ fn coverage_of(crate_root: &str) -> String {
             .join("\n"),
         rules::Coverage::Orphan(spec) => format!("{}\torphan\t{}", spec.package, spec.source_tree),
         rules::Coverage::Ruleless(spec) => format!("{}\truleless\t{}", spec.package, spec.source_tree),
+        rules::Coverage::ForSeams(spec) => format!("{}\tseams\t{}", spec.package, spec.source_tree),
         rules::Coverage::Absorbed => format!("{crate_root}\tabsorbed\t"),
         rules::Coverage::Uncovered => format!("{crate_root}\tuncovered\t"),
     }

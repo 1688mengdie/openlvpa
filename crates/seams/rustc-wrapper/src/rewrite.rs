@@ -222,6 +222,13 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     let subject = subject_of(&crate_src);
     match rules::cover(&subject) {
         rules::Coverage::Claimed(_) | rules::Coverage::Uncovered | rules::Coverage::Absorbed => {}
+        rules::Coverage::ForSeams(_) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {subject} sits under the edges a seam states and no crate of a tree stands \
+                 there, so no card of that crate carries the edge it owes"
+            );
+            exit(93);
+        }
         rules::Coverage::Orphan(spec) => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: {subject} sits inside the tree declared as {}, yet no crate \
@@ -246,6 +253,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         rules::Coverage::Uncovered => return report,
         rules::Coverage::Absorbed => return report,
         rules::Coverage::Orphan(_) | rules::Coverage::Ruleless(_) => return report,
+        rules::Coverage::ForSeams(_) => {}
     };
 
     let Some(repository) = workspace_root_path() else {
@@ -357,14 +365,25 @@ fn inject(
     let mut declared_modules: Vec<(&'static str, &'static [&'static str])> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
     let mut wanted: Vec<&'static str> = spec.rules.iter().filter_map(rule_seam_module).collect();
-    let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
-    for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
-        cards.entry(host_manifest.clone()).or_default().push(dependency);
-    }
     let carried: Vec<&'static rules::Seam> = seams
         .iter()
         .filter(|seam| wanted.contains(&seam.module))
         .collect();
+    let held: Vec<&'static SeamDependency> = carried
+        .iter()
+        .flat_map(|seam| seam.dependencies.iter())
+        .collect();
+    let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
+    for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
+        cards.entry(host_manifest.clone()).or_default().push(dependency);
+    }
+    for dependency in held.iter().copied().filter(|dependency| {
+        !dependency.stands_down
+            && dependency.managed.adds_an_edge()
+            && !matches!(dependency.landing, rules::Landing::SeamModule)
+    }) {
+        cards.entry(card_at(&crate_src.of_the_crate())).or_default().push(dependency);
+    }
     for seam in carried {
         let Some(host) = workspace_root_path().map(|root| root.join(seam.host.as_str()))
         else {
@@ -817,7 +836,7 @@ fn state_the_edge(
 ) -> Result<String, String> {
     let _ = crate_src;
     if !declares_edge(text, dependency) {
-        let line = manifest_edge_line(dependency, manifest);
+        let line = manifest_edge_line(dependency, manifest, text);
         return Ok(match section_end(text, "dependencies") {
             Some(at) => {
                 let head = &text[..at];
@@ -894,8 +913,10 @@ fn stand_the_edge_down_in(text: &str, dependency: &rules::SeamDependency) -> Str
     kept
 }
 
-fn manifest_edge_line(dependency: &rules::SeamDependency, manifest: &Path) -> String {
-    dependency.line(&inline_origin(dependency, manifest))
+fn manifest_edge_line(dependency: &rules::SeamDependency, manifest: &Path, card: &str) -> String {
+    let workspace = table_holds(card, "workspace.dependencies", &dependency.declared_name())
+        || table_holds(card, "workspace.dependencies", &dependency.package);
+    dependency.line(&inline_origin(dependency, manifest, workspace))
 }
 fn section_end(text: &str, section: &str) -> Option<usize> {
     let header = format!("[{section}]");
@@ -1413,6 +1434,25 @@ pub fn apply_rule(
         Locate::Rename(rename) => crate::rules::rename::rename(&current, rename),
         Locate::Surround(surround) => crate::rules::rename::surround(&current, surround),
         Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
+        Locate::Settle(carried) => {
+            let seam = match rule_seam(rule) {
+                Some(seam) => seam,
+                None => unreachable_landing(
+                    crate_src_of(path),
+                    Some(rule),
+                    "the seam it is written for is not in the rule table",
+                ),
+            };
+            let state = match workspace_root_path() {
+                Some(root) => root.join(seam.host.as_str()).to_string_lossy().into_owned(),
+                None => unreachable_landing(
+                    crate_src_of(path),
+                    Some(rule),
+                    "the workspace root did not resolve, so the state the seam states cannot be read",
+                ),
+            };
+            crate::rules::settle::settle(&current, carried, &state)
+        }
     };
 
     Ok(match landed {
@@ -1481,6 +1521,7 @@ fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
         Locate::Rename(_) => None,
         Locate::Surround(surround) => Some(surround.seam),
         Locate::Verified(carried) => Some(carried.seam),
+        Locate::Settle(carried) => Some(carried.seam),
     }
 }
 
@@ -1548,7 +1589,7 @@ fn declares_edge(text: &str, dependency: &rules::SeamDependency) -> bool {
             .is_some_and(|held| held.trim_end_matches('/').rsplit('/').next() == Some(named))
     })
 }
-fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path) -> String {
+fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path, workspace: bool) -> String {
     let derived = workspace_root_path().map(|root| root.join(dependency.path));
     let landed = derived
         .as_ref()
@@ -1566,6 +1607,8 @@ fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path) -> String 
     };
     if dependency.path.starts_with('.') {
         dependency.path.to_string()
+    } else if workspace {
+        dependency.path.to_string()
     } else if dependency.package.starts_with("lvpa-") {
         let root = workspace_root_path().unwrap_or_else(|| crate_dir.clone());
         let named = root.join(dependency.path);
@@ -1578,6 +1621,25 @@ fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path) -> String 
         }
     }
 }
+fn table_holds(card: &str, table: &str, key: &str) -> bool {
+    let header = format!("[{table}]");
+    let mut inside = false;
+    for line in card.lines() {
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        if trimmed.starts_with('[') {
+            inside = trimmed == header;
+            continue;
+        }
+        if !inside || !trimmed.contains('=') {
+            continue;
+        }
+        if crate::edges::same_crate(crate::edges::edge_key_of(line).unwrap_or_default(), key) {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n")
 }

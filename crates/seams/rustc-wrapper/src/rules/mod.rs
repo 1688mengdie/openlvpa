@@ -9,6 +9,7 @@ pub mod completion;
 pub mod landing;
 pub mod passage;
 pub mod rename;
+pub mod settle;
 
 pub mod computer_use;
 pub mod desktop;
@@ -120,6 +121,13 @@ pub struct SeamDependency {
     pub managed: Managed,
 }
 impl SeamDependency {
+    pub fn scope_of(&self) -> String {
+        match self.landing {
+            Landing::HostManifest | Landing::SeamModule => format!("dependencies.{}", self.declared_name()),
+            Landing::MemberManifest => self.declared.to_string(),
+        }
+    }
+
     pub fn origin(&self, relative: &str) -> String {
         match self.version {
             Some(version) => format!("version = \"{version}\", path = \"{relative}\""),
@@ -246,6 +254,7 @@ pub enum Locate {
     Rename(rename::Rename),
     Surround(rename::Surround),
     Verified(passage::Narrowing),
+    Settle(settle::Settle),
 }
 
 pub enum Landed {
@@ -494,6 +503,7 @@ fn rule_unit(rule: &Rule) -> RuleUnit {
         Locate::Rename(rename) => rename.unit(),
         Locate::Surround(surround) => surround.unit(),
         Locate::Verified(carried) => carried.unit(),
+        Locate::Settle(settle) => settle.unit(),
     }
 }
 
@@ -626,10 +636,15 @@ pub enum Coverage {
     Uncovered,
     Orphan(&'static CrateSpec),
     Ruleless(&'static CrateSpec),
+    ForSeams(&'static CrateSpec),
+}
+
+fn claims_only_seams(spec: &CrateSpec) -> bool {
+    spec.rules.is_empty() && !spec.seams.is_empty() && spec.seams.iter().any(|seam| !seam.dependencies.is_empty())
 }
 
 pub fn cover(crate_src: &str) -> Coverage {
-        let mut matches: Vec<&'static CrateSpec> = Vec::new();
+    let mut matches: Vec<&'static CrateSpec> = Vec::new();
     let mut inside: Vec<&'static CrateSpec> = Vec::new();
     for spec in registered() {
         if declares(crate_src, spec) {
@@ -640,6 +655,10 @@ pub fn cover(crate_src: &str) -> Coverage {
     }
     match matches.len() {
         1 if inside.is_empty() => match matches[0].rules.is_empty() {
+            true if claims_only_seams(matches[0]) => match within_a_tree(crate_src) {
+                true => Coverage::Absorbed,
+                false => Coverage::ForSeams(matches[0]),
+            },
             true => Coverage::Ruleless(matches[0]),
             false => Coverage::Claimed(matches[0]),
         },

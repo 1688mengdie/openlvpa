@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::rewrite::Footprint;
 use crate::sources;
@@ -15,6 +15,7 @@ pub struct Written {
     pub features: Vec<String>,
     pub scope: Option<String>,
     pub card_key: Option<String>,
+    pub stands_down: bool,
 }
 
 const FACES: [&str; 2] = ["series", "features"];
@@ -107,6 +108,7 @@ pub fn declared() -> Vec<Written> {
                 features,
                 scope,
                 card_key: field("key"),
+                stands_down: false,
             }),
         }
     }
@@ -228,6 +230,59 @@ pub fn landed_in(card: &Path, table: &str, key: &str) -> bool {
 }
 
 pub fn settle_cards() {}
+
+pub fn card_at(crate_root: &Path) -> PathBuf {
+    let mut cursor = crate_root;
+    loop {
+        let held = cursor.join(crate::sources::HOST_MANIFEST);
+        if held.is_file() {
+            return held;
+        }
+        match cursor.parent() {
+            Some(parent) => cursor = parent,
+            None => {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: {} stands under no card, so the edges it is given stand in no manifest \
+                     and the lock this run reads carries none of them",
+                    crate_root.display()
+                );
+                std::process::exit(97);
+            }
+        }
+    }
+}
+
+pub fn edges_of_the_seams() -> Vec<Written> {
+    let seams = crate::rules::seam_sources();
+    let mut out: Vec<Written> = Vec::new();
+    for spec in crate::rules::registered() {
+        let held: Vec<&crate::rules::SeamDependency> = spec
+            .dependencies
+            .iter()
+            .chain(
+                spec.seams
+                    .iter()
+                    .filter(|seam| seams.iter().any(|(module, _)| *module == seam.module))
+                    .flat_map(|seam| seam.dependencies.iter()),
+            )
+            .collect();
+        for dependency in held {
+            out.push(Written {
+                crate_name: spec.package.to_string(),
+                name: dependency.name.to_string(),
+                path: Some(dependency.path.to_string()),
+                package: dependency.package.to_string(),
+                version: dependency.version.unwrap_or_default().to_string(),
+                features: dependency.features.to_vec(),
+                scope: Some(dependency.scope_of()).filter(|held| !held.is_empty()),
+                card_key: Some(dependency.declared_name()),
+                stands_down: dependency.stands_down,
+            });
+        }
+    }
+    out
+}
+
 pub fn edge_key_of(line: &str) -> Option<&str> {
     if !line.contains('=') {
         return None;
@@ -580,7 +635,209 @@ pub fn put_back() {
 pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     let root = sources::repository_root();
     let _taking = stated::Held::take(&root);
-    crate::rules::relay_service::land_every_card(footprint)
+    let mut landed = crate::rules::relay_service::land_every_card(footprint);
+    landed.extend(land_the_seam_edges(footprint));
+    for line in &landed {
+        println!("[lvpa-wrapper] edge landed: {line}");
+    }
+    landed
+}
+
+fn land_the_seam_edges(footprint: &mut Footprint) -> Vec<String> {
+    let mut landed_here = Vec::new();
+    let mut done: Vec<(String, String)> = Vec::new();
+    for (name, card) in crate::rules::relay_service::cards_of_the_trees() {
+        let mut mine: Vec<Written> = edges_of_the_seams()
+            .into_iter()
+            .filter(|edge| same_crate(&name, &edge.crate_name))
+            .filter(|edge| !edge.stands_down)
+            .collect();
+        mine.sort_by(|one, other| one.package.cmp(&other.package));
+        mine.dedup_by(|one, other| one.package == other.package);
+        for edge in mine {
+            let at = (name.clone(), edge.package.clone());
+            if done.contains(&at) {
+                continue;
+            }
+            done.push(at);
+            let Some(root) = workspace_root() else {
+                return landed_here;
+            };
+            let held = root.join(edge.path.clone().unwrap_or_default());
+            if !held.join(sources::HOST_MANIFEST).is_file() {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: {} states the edge {} whose seam {} stands nowhere under {}, so the edge the \
+                     lock stands over resolves to no crate",
+                    crate::edges::TABLE,
+                    edge.package,
+                    edge.name,
+                    root.display()
+                );
+                footprint.restore();
+                std::process::exit(97);
+            }
+            let line = match table_holds(&card, "workspace.dependencies", edge.landed_key()) {
+                true => format!("{} = {{ workspace = true }}", edge.landed_key()),
+                false => match edge.version_str() {
+                    Some(series) => single_line(edge.landed_key(), series, &[], &edge.features),
+                    None => format!(
+                        "{} = {{ package = \"{}\", path = \"{}\" }}",
+                        edge.landed_key(),
+                        edge.package,
+                        relative_to(&held, card.parent().unwrap_or(Path::new(".")))
+                    ),
+                },
+            };
+            let original = std::fs::read(&card).unwrap_or_default();
+            let text = String::from_utf8_lossy(&original).into_owned();
+            let landed = match stand_the_line(&text, edge.landed_key(), &line) {
+                Ok(landed) => landed,
+                Err(error) => {
+                    eprintln!(
+                        "[lvpa-wrapper] FATAL: the edge {} the crate {name} owes cannot be landed in {}: {error}",
+                        edge.package,
+                        card.display()
+                    );
+                    footprint.restore();
+                    std::process::exit(93);
+                }
+            };
+            if landed.as_bytes() == original.as_slice() {
+                landed_here.push(format!("{} {} at {} (already stood)", edge.package, edge.version, card.display()));
+                continue;
+            }
+            footprint.files.push(crate::rewrite::Restored {
+                path: card.clone(),
+                original: Some(original),
+            });
+            if let Err(error) = std::fs::write(&card, landed.as_bytes()) {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: the edge {} the crate {name} owes cannot be landed in {}: {error}",
+                    edge.package,
+                    card.display()
+                );
+                footprint.restore();
+                std::process::exit(93);
+            }
+            landed_here.push(format!("{} {} at {}", edge.package, edge.version, card.display()));
+        }
+    }
+    landed_here
+}
+
+fn table_holds(card: &Path, table: &str, key: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(card) else {
+        return false;
+    };
+    let header = format!("[{table}]");
+    let mut inside = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        if trimmed.starts_with('[') {
+            inside = trimmed == header;
+            continue;
+        }
+        if !inside || !trimmed.contains('=') {
+            continue;
+        }
+        if edge_key_of(line).is_some_and(|held| same_crate(held, key)) {
+            return true;
+        }
+    }
+    false
+}
+
+fn relative_to(target: &Path, card_dir: &Path) -> String {
+    let target = target.canonicalize().unwrap_or_else(|_| target.to_path_buf());
+    let card_dir = card_dir.canonicalize().unwrap_or_else(|_| card_dir.to_path_buf());
+    let mut common = card_dir.components().count();
+    while common > 0 {
+        let prefix: PathBuf = card_dir.components().take(common).collect();
+        if target.starts_with(&prefix) {
+            break;
+        }
+        common -= 1;
+    }
+    let mut out = String::new();
+    for _ in common..card_dir.components().count() {
+        out.push_str("../");
+    }
+    let tail: PathBuf = target.components().skip(common).collect();
+    out.push_str(&tail.display().to_string().replace('\\', "/"));
+    if out.is_empty() {
+        out.push('.');
+    }
+    out
+}
+
+fn workspace_root() -> Option<PathBuf> {
+    crate::sources::workspace_root()
+}
+
+fn stand_the_line(text: &str, key: &str, line: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut standing = false;
+    for held in text.split_inclusive('\n') {
+        let trimmed = held.trim();
+        let mine = !trimmed.starts_with(['#', '['])
+            && edge_key_of(held).is_some_and(|one| same_crate(one, key));
+        if !mine {
+            out.push_str(held);
+            continue;
+        }
+        if standing {
+            continue;
+        }
+        standing = true;
+        let ending = if held.ends_with('\n') { "\n" } else { "" };
+        out.push_str(&format!("{line}{ending}"));
+    }
+    if standing {
+        return Ok(out);
+    }
+    let Some(at) = section_end(text, "dependencies") else {
+        let mut landed = text.to_string();
+        if !landed.ends_with('\n') {
+            landed.push('\n');
+        }
+        landed.push_str(&format!("[dependencies]\n{line}\n"));
+        return Ok(landed);
+    };
+    let head = &text[..at];
+    let lead = if at == 0 || head.ends_with('\n') { "" } else { "\n" };
+    Ok(format!("{head}{lead}{line}\n{}", &text[at..]))
+}
+
+fn section_end(text: &str, section: &str) -> Option<usize> {
+    let header = format!("[{section}]");
+    let mut found: Option<usize> = None;
+    let mut depth = 0usize;
+    let mut at = 0usize;
+    let mut bodies: Vec<(usize, &str)> = Vec::new();
+    for line in text.split_inclusive('\n') {
+        bodies.push((at, line));
+        at += line.len();
+    }
+    for (start, line) in bodies {
+        let body = line.trim();
+        if depth == 0 {
+            if body.starts_with('[') {
+                if found.is_some() {
+                    return Some(start);
+                }
+                if body == header {
+                    found = Some(start);
+                }
+                continue;
+            }
+            if found.is_none() {
+                continue;
+            }
+        }
+        depth = depth.saturating_add(line.matches('{').count());
+        depth = depth.saturating_sub(line.matches('}').count());
+    }
+    found.map(|_| text.len())
 }
 
 mod stated {

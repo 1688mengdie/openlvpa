@@ -62,15 +62,16 @@ function wrapper() {
   process.stdout.write(`[run-chain] wrapper: ${wrapperBinary()} is in place\n`);
 }
 
-function settleEdges(binary) {
+function settleEdges(binary, environment = wrapperEnvironment()) {
   const landed = spawnSync(binary, ['--settle-member-edges'], {
     cwd: REPO_ROOT,
-    env: wrapperEnvironment(),
+    env: environment,
     encoding: 'utf8',
   });
   if (landed.status !== 0) {
     fail('wrapper', `${binary} --settle-member-edges exited ${landed.status}`);
   }
+  if (landed.stdout) process.stdout.write(landed.stdout);
 }
 
 function stepEnvironment() {
@@ -105,16 +106,8 @@ function deshellStep() {
   step(['deshell'], 'deshell');
 }
 
-function mirrorStep() {
-  step(['mirror'], 'mirror');
-}
-
 function mirrorRoots(projects) {
   return new Map(projects.map((project) => [project.id, mirrorRoot(project)]));
-}
-
-function settleStep() {
-  step(['settle'], 'settle');
 }
 
 function patches() {
@@ -179,7 +172,6 @@ function esbuildRegister() {
 const HOISTED = ['--config.node-linker=hoisted', '--config.confirm-modules-purge=false'];
 
 const HOST_LOCK = 'pnpm-lock.yaml';
-
 function layHost(host, projects) {
   const first = projects[0];
   const stated = { packageManager: JSON.parse(readFileSync(join(REPO_ROOT, TREE_PACKAGE_MANIFEST), 'utf8')).packageManager };
@@ -569,8 +561,36 @@ function install() {
   run(pnpmCommand(), [...HOISTED, '-C', shellBench.host, 'install', '--frozen-lockfile'], 'install', environment);
 }
 
+const LOCK_NAMES = new Set(['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb', 'npm-shrinkwrap.json']);
+
+function locksUnder(root) {
+  const found = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const nested = `${where}${entry.name}`;
+      if (entry.isDirectory()) walk(join(dir, entry.name), `${nested}/`);
+      else if (LOCK_NAMES.has(entry.name)) found.push(nested);
+    }
+  };
+  walk(root, '');
+  return found;
+}
+
+function takeLocks(project) {
+  const root = mirrorRoot(project);
+  if (!existsSync(root)) return;
+  const locks = locksUnder(root);
+  for (const where of locks) rmSync(join(root, ...where.split('/')), { force: true });
+  if (locks.length > 0) {
+    process.stdout.write(
+      `[run-chain] lock: ${locks.length} lock(s) stand out of the mirror ${project.id} is laid at, and the root resolves the one lock: ${locks.join(', ')}\n`,
+    );
+  }
+}
+
 function lock() {
   const projects = absorbedProjects();
+  for (const project of projects) takeLocks(project);
   const shellBench = layWebUiBench();
   alignWorkspaceLock(shellBench.host, resolutionEnvironment());
   const commands = executablePath([shellBench.host], resolutionEnvironment());
@@ -729,10 +749,8 @@ const RECIPES = new Map([
   ['take', takeStep],
   ['absorb', absorb],
   ['merge', merge],
-  ['mirror', mirrorStep],
   ['strip', stripStep],
   ['deshell', deshellStep],
-  ['settle', settleStep],
   ['patches', patches],
   ['install', install],
   ['lock', lock],
@@ -742,9 +760,7 @@ const RECIPES = new Map([
 ]);
 
 function recipe(step) {
-  const held = RECIPES.get(step);
-  if (held !== undefined && shapeSteps().includes(step)) return held;
-  return undefined;
+  return RECIPES.get(step);
 }
 
 async function runStep(name) {

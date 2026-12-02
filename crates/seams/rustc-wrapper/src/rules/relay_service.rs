@@ -3,7 +3,7 @@ use std::process::exit;
 
 use crate::rewrite::Footprint;
 
-fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
+pub fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
     let (repository, trees) = match crate::sources::trees() {
         Ok(read) => read,
         Err(error) => {
@@ -38,6 +38,85 @@ pub fn cards_to_keep() -> Vec<PathBuf> {
     cards_of_the_trees().into_iter().map(|(_, card)| card).collect()
 }
 
+pub const RELAY_CRATE: &str = "openbitfun-relay-service";
+
+pub const SQLITE_DEPENDENCIES: [&str; 2] = ["libsqlite3-sys", "sqlx"];
+
+/// The four sources this rule lands a call form on, as each stands inside the crate. Read together with
+/// `relay_dependencies()`, they say which library the calls this rule rewrites answer to.
+pub const ONE_SQLITE_LIBRARY: [&str; 4] = [
+    "src/db.rs",
+    "src/page_data.rs",
+    "src/realtime/presence.rs",
+    "src/routes/devices.rs",
+];
+
+pub fn relay_dependencies() -> Vec<(String, String, String)> {
+    let at = crate::sources::repository_root().join(crate::edges::TABLE);
+    let Ok(text) = std::fs::read_to_string(&at) else {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {} cannot be read, so the series `{}` stands on states nowhere and the calls this \
+             rule lands answer to no library. Nothing is rewritten.",
+            at.display(),
+            RELAY_CRATE
+        );
+        exit(97);
+    };
+    let Ok(held) = serde_json::from_str::<serde_json::Value>(&text) else {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {} does not read as the table that lands series, so the calls this rule lands answer \
+             to no library. Nothing is rewritten.",
+            at.display()
+        );
+        exit(97);
+    };
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    let Some(groups) = held.get(crate::edges::TABLE).and_then(|face| face.as_object()) else {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {} carries no `series` face, so nothing says the series `{RELAY_CRATE}` resolves and \
+             the calls this rule lands answer to no library. Nothing is rewritten.",
+            at.display()
+        );
+        exit(97);
+    };
+    for (group, rows) in groups {
+        if group.starts_with('_') {
+            continue;
+        }
+        let Some(rows) = rows.as_array() else {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} states `series.{group}` as no list of rows, so the series it lands cannot be \
+                 read and the calls this rule lands answer to no library. Nothing is rewritten.",
+                at.display()
+            );
+            exit(97);
+        };
+        for row in rows {
+            let Some(package) = row.get("package").and_then(|one| one.as_str()) else {
+                continue;
+            };
+            if !SQLITE_DEPENDENCIES.contains(&package) {
+                continue;
+            }
+            let Some(version) = row.get("version").and_then(|one| one.as_str()) else {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: {} states `{package}` on `{group}` naming no series, so the library the calls \
+                     of `{}` answer to stands nowhere. Nothing is rewritten.",
+                    at.display(),
+                    SQLITE_DEPENDENCIES.join("` and `")
+                );
+                exit(97);
+            };
+            let stated = row.get("crate").and_then(|one| one.as_str()).unwrap_or_default();
+            let line = (stated.to_string(), package.to_string(), version.to_string());
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    }
+    out
+}
+
 fn package_of(card: &str) -> Option<String> {
     let mut inside = false;
     for line in card.lines() {
@@ -60,6 +139,45 @@ fn package_of(card: &str) -> Option<String> {
     None
 }
 
+/// Answers the crate the directory of one of `ONE_SQLITE_LIBRARY` reads as its own, and stops the build when that
+/// crate is not the one `relay_dependencies()` states: the statements these sources carry are rewritten for one
+/// library, and a source whose nearest card names another crate answers to another library too.
+pub fn crate_of_a_landed_source(held: &Path) -> Option<String> {
+    let mut at = held.parent();
+    let mut stood = None;
+    while let Some(directory) = at {
+        let card = directory.join(crate::sources::HOST_MANIFEST);
+        if let Ok(body) = std::fs::read_to_string(&card) {
+            stood = package_of(&body).map(|name| (name, directory.to_path_buf()));
+            break;
+        }
+        at = directory.parent();
+    }
+    let Some((name, directory)) = stood else {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {} stands under no card this pass can read, so nothing says which library the calls \
+             it carries answer to and no rewrite of them is settled. Nothing is rewritten.",
+            held.display()
+        );
+        exit(97);
+    };
+    let stated = relay_dependencies()
+        .into_iter()
+        .any(|(crate_name, _, _)| crate::edges::same_crate(&crate_name, &name));
+    if !stated {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {} stands under {}, which states `{name}`, and {} names no series of `{}`, so the \
+             calls it carries answer to no library this repository lands. Nothing is rewritten.",
+            held.display(),
+            directory.display(),
+            crate::edges::TABLE,
+            SQLITE_DEPENDENCIES.join("` and `")
+        );
+        exit(97);
+    }
+    Some(name)
+}
+
 pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     let edges = crate::edges::declared();
     if edges.is_empty() {
@@ -67,7 +185,55 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     }
     let mut landed_here = Vec::new();
     let mut done: Vec<(String, String)> = Vec::new();
-    for (name, card) in cards_of_the_trees() {
+    let cards = cards_of_the_trees();
+    let mut stood_beside: Vec<(String, String)> = Vec::new();
+    for (name, card) in &cards {
+        if !crate::edges::same_crate(name, RELAY_CRATE) {
+            continue;
+        }
+        for source in ONE_SQLITE_LIBRARY {
+            let at = card.parent().unwrap_or(Path::new(".")).join(source);
+            if !at.is_file() {
+                continue;
+            }
+            let Some(of_the_source) = crate_of_a_landed_source(&at) else {
+                continue;
+            };
+            if !crate::edges::same_crate(&of_the_source, name) {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: {source} stands under the card {}, which states {name:?}, and the card this \
+                     pass reads beside it states {of_the_source:?}: the calls that source carries answer to one library \
+                     and the card that lands them to another",
+                    card.display()
+                );
+                footprint.restore();
+                exit(97);
+            }
+            stood_beside.push((name.clone(), of_the_source));
+        }
+    }
+    if let Some((crate_name, _)) = stood_beside.first() {
+        let landed_for = relay_dependencies();
+        let mut stated: Vec<&str> = landed_for
+            .iter()
+            .filter(|(crate_stated, _, _)| crate::edges::same_crate(crate_stated, crate_name))
+            .map(|(_, package, _)| package.as_str())
+            .collect();
+        stated.sort();
+        let mut wanted: Vec<&str> = SQLITE_DEPENDENCIES.to_vec();
+        wanted.sort();
+        if stated != wanted {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} states the series of {stated:?} for `{crate_name}`, and the calls of {} are \
+                 rewritten for {wanted:?} alone",
+                crate::edges::TABLE,
+                ONE_SQLITE_LIBRARY.join(", ")
+            );
+            footprint.restore();
+            exit(97);
+        }
+    }
+    for (name, card) in cards {
         let mut mine: Vec<crate::edges::Written> = edges
             .iter()
             .filter(|edge| crate::edges::same_crate(&name, &edge.crate_name))
