@@ -51,7 +51,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "openalgo.main_window.stands_in_the_shell",
             file: "lib.rs",
             hold_back_in: None,
-            locate: Locate::Verbatim(super::passage::Verbatim {
+            locate: Locate::Verified(super::passage::Verbatim {
                 from: PAGE,
                 to: IN_THE_SHELL,
                 seam: "openalgo_backend",
@@ -61,7 +61,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "openalgo.loop.belongs_to_the_shell",
             file: "lib.rs",
             hold_back_in: None,
-            locate: Locate::Verbatim(super::passage::Verbatim {
+            locate: Locate::Verified(super::passage::Verbatim {
                 from: OWN_RUN,
                 to: SHELL_RUN,
                 seam: "openalgo_backend",
@@ -71,7 +71,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "openalgo.main_window.draws_no_frame_of_its_own",
             file: "lib.rs",
             hold_back_in: None,
-            locate: Locate::Verbatim(super::passage::Verbatim {
+            locate: Locate::Verified(super::passage::Verbatim {
                 from: OWN_WINDOW,
                 to: WINDOW_IN_THE_SHELL,
                 seam: "openalgo_backend",

@@ -7,6 +7,7 @@ pub mod codebuddy;
 pub mod composition;
 pub mod completion;
 pub mod landing;
+pub mod passage;
 pub mod rename;
 pub mod verdict;
 
@@ -280,7 +281,7 @@ pub enum Locate {
     Completion(completion::Completion),
     Rename(rename::Rename),
     Surround(rename::Surround),
-    Kept(verdict::Kept),
+    Verified(passage::Verbatim),
 }
 
 impl Locate {
@@ -290,7 +291,7 @@ impl Locate {
             Locate::Completion(completion) => completion.exports,
             Locate::Rename(rename) => rename.from,
             Locate::Surround(surround) => surround.from,
-            Locate::Kept(kept) => kept.from,
+            Locate::Verified(verbatim) => verbatim.from,
         }
     }
 }
@@ -541,7 +542,7 @@ fn rule_unit(rule: &Rule) -> RuleUnit {
         Locate::Completion(completion) => completion.unit(),
         Locate::Rename(rename) => rename.unit(),
         Locate::Surround(surround) => surround.unit(),
-        Locate::Kept(kept) => kept.unit(),
+        Locate::Verified(verbatim) => verbatim.unit(),
     }
 }
 
