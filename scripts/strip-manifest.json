@@ -8,9 +8,9 @@
   "workspaceKeyPattern": "^\\s*\"workspaces\"\\s*:\\s*[\\[{]",
   "excludedFileNames": [
     "Cargo.toml",
+    "Cargo.lock",
     "package.json",
     "pnpm-workspace.yaml",
-    "Cargo.lock",
     "pnpm-lock.yaml",
     "pnpm-lock.yml",
     "package-lock.json",
@@ -35,6 +35,8 @@
   "excludedDirNames": [
     ".git",
     ".gitmodules",
+    ".gitattributes",
+    ".gitignore",
     ".github",
     ".cargo",
     ".tauri",
@@ -44,7 +46,6 @@
     "build",
     "target",
     ".turbo",
-    ".vite",
     "coverage",
     "tests",
     "test",
@@ -55,12 +56,6 @@
     "e2e",
     "fixtures",
     "proptest-regressions"
-  ],
-  "identityCardDirs": [
-    "vendor"
-  ],
-  "readBySourceNames": [
-    "dist"
   ],
   "excludedFilePrefixes": [
     ".gitattributes",
@@ -84,23 +79,23 @@
     "conftest."
   ],
   "excludedFileSuffixes": [
-    ".tsbuildinfo",
+    "_test.rs",
+    "_tests.rs",
+    ".test.cjs",
+    ".test.js",
+    ".test.json",
+    ".test.mjs",
+    ".test.ps1",
+    ".test.py",
     ".test.ts",
     ".test.tsx",
-    ".test.mjs",
-    ".test.js",
-    ".test.cjs",
-    ".test.py",
-    ".test.ps1",
-    ".test.json",
-    ".spec.ts",
-    ".spec.tsx",
     ".spec.js",
     ".spec.mjs",
+    ".spec.ts",
+    ".spec.tsx",
     ".snap",
     ".snap.new",
-    "_tests.rs",
-    "_test.rs"
+    ".tsbuildinfo"
   ],
   "sparedPathNames": {
     "names": [
