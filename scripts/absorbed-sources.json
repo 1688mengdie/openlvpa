@@ -10,7 +10,7 @@
       "stripManifest": "scripts/strip-manifest.json",
       "sync": {
         "mechanism": "cargo-workspace",
-        "packageManifest": "obf/package.json",
+        "packageManifest": "package.json",
         "gitEdges": {},
         "buildConfigFiles": [
           "package.json",
@@ -59,7 +59,7 @@
         "backendDirectory": "src-tauri",
         "backendPackage": "openalgo-desktop",
         "crateCard": "src-tauri/Cargo.toml",
-        "packageManifest": "openalgo-desktop/package.json",
+        "packageManifest": "package.json",
         "gitEdges": {
           "oa_core": {
             "version": "0.1",
