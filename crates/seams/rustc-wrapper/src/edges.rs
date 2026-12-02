@@ -196,17 +196,31 @@ pub fn landed_in(card: &Path, table: &str, key: &str) -> bool {
         _ => table.to_string(),
     };
     let mut inside = false;
-    for line in text.lines() {
-        let trimmed = line.trim_start_matches('\u{feff}').trim();
+    let mut at = 0;
+    let lines: Vec<&str> = text.lines().collect();
+    while at < lines.len() {
+        let trimmed = lines[at].trim_start_matches('\u{feff}').trim();
         if trimmed.starts_with('[') {
             let stated = trimmed.trim_matches(|one| one == '[' || one == ']').trim();
             inside = stated == header;
+            at += 1;
             continue;
         }
         if !inside || !trimmed.contains('=') {
+            at += 1;
             continue;
         }
-        if edge_key_of(trimmed).is_some_and(|held| same_crate(held, key)) {
+        let mut whole = lines[at].to_string();
+        at += 1;
+        while inline_holds(&whole) && at < lines.len() {
+            whole.push(' ');
+            whole.push_str(lines[at]);
+            at += 1;
+        }
+        if whole.contains("path =") {
+            continue;
+        }
+        if edge_key_of(&whole).is_some_and(|held| same_crate(held, key)) {
             return true;
         }
     }
@@ -215,6 +229,9 @@ pub fn landed_in(card: &Path, table: &str, key: &str) -> bool {
 
 pub fn settle_cards() {}
 pub fn edge_key_of(line: &str) -> Option<&str> {
+    if !line.contains('=') {
+        return None;
+    }
     let body = line.splitn(2, '=').nth(1)?;
     if let Some(named) = body.split("package").nth(1).and_then(|rest| {
         let open = rest.find('"')?;
@@ -404,21 +421,25 @@ fn inline_holds(line: &str) -> bool {
 pub fn land_one_edge(text: &str, key: &str, version: &str, features: &[String], manifest: &Path) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut standing = false;
+    let mut inherited = false;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut at = 0;
     while at < lines.len() {
         let line = lines[at];
         let trimmed = line.trim();
-        let at_key = !trimmed.starts_with(['#', '['])
-            && edge_key_of(line).is_some_and(|held| same_crate(held, key))
-            && !trimmed.contains("path =");
-        if !standing && at_key {
-            let mut whole = String::from(line);
+        let mut whole = String::from(line);
+        at += 1;
+        while inline_holds(&whole) && at < lines.len() {
+            whole.push_str(lines[at]);
             at += 1;
-            while inline_holds(&whole) && at < lines.len() {
-                whole.push_str(lines[at]);
-                at += 1;
-            }
+        }
+        let at_key = !trimmed.starts_with(['#', '[']) && edge_key_of(&whole).is_some_and(|held| same_crate(held, key));
+        if !standing && at_key && whole.contains("path =") {
+            inherited = true;
+            out.push_str(&whole);
+            continue;
+        }
+        if !standing && at_key {
             standing = true;
             let written = edge_key_of(&whole).unwrap_or(key);
             let carried = rest_of(&whole);
@@ -426,16 +447,22 @@ pub fn land_one_edge(text: &str, key: &str, version: &str, features: &[String], 
             out.push_str(&format!("{}{ending}", single_line(written, version, &carried, features)));
             continue;
         }
-        out.push_str(line);
-        at += 1;
+        out.push_str(&whole);
     }
-    if !standing {
+    if standing {
+        return Ok(out);
+    }
+    if inherited {
         return Err(format!(
-            "{} carries no `{key}` edge, and the series {version} lands for it would stand over no line",
+            "{} states `{key}` only as an edge of its own path, and the series {version} the table holds for that crate \
+             would stand over no registry line: the crate reads that version through the path its card states",
             manifest.display()
         ));
     }
-    Ok(out)
+    Err(format!(
+        "{} carries no `{key}` edge, and the series {version} lands for it would stand over no line",
+        manifest.display()
+    ))
 }
 pub fn keep() {
     let mut footprint = Footprint::default();

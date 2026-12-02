@@ -12,6 +12,12 @@
         "package": "sqlx",
         "version": "0.8",
         "scope": "dependencies.sqlx"
+      },
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "rusqlite",
+        "version": "0.32",
+        "scope": "dependencies.rusqlite"
       }
     ],
     "miniapp-market-service": [
