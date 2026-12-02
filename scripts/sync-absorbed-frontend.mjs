@@ -355,11 +355,7 @@ export function refusedProjectArtifacts(project) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       const nested = `${where}${entry.name}`;
-      if (face.spares(entry, root)) {
-        walk(full, `${nested}/`);
-        continue;
-      }
-      if (face.within(entry.name, where, root, entry.isDirectory() ? 'directory' : 'file')) {
+      if (face.within(entry, where, root)) {
         standing.push(relativeToRepo(full));
         continue;
       }

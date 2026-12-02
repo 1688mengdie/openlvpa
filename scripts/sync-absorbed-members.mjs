@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contentOf, lineTerminator, readStringArray, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
+import { contentOf, lineTerminator, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
 import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
 import {
   EXCLUDED,
@@ -30,194 +30,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
 const HOST_MANIFEST = join(HOST_ROOT, 'Cargo.toml');
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
-const CONVERGENCE = join(__dirname, 'single-instance.toml');
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
-const LANDING_IDENTITY = join(__dirname, 'landing-identity.toml');
 
 const SENTINEL_PREFIX = '# [upstream-sync]';
-const TARGET_ROOT = 'openalgo-desktop';
-
-function convergenceDeclaration() {
-  if (!existsSync(CONVERGENCE)) {
-    throw new Error(`[sync-absorbed-members] the single-instance declaration is missing: ${CONVERGENCE}`);
-  }
-  const text = readFileSync(CONVERGENCE, 'utf8');
-  const pathHeld = new Set();
-  let under = false;
-  for (const line of splitLines(text).map(contentOf)) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[[')) {
-      under = trimmed === '[[path_held]]';
-      continue;
-    }
-    if (!under) continue;
-    const key = line.match(/^\s*crate\s*=\s*"([^"]*)"\s*$/);
-    if (key !== null) pathHeld.add(key[1]);
-  }
-  return { pathHeld };
-}
-
-function contentLine(line) {
-  const text = contentOf(line).trim();
-  let quote = null;
-  for (let i = 0; i < text.length; i += 1) {
-    const character = text[i];
-    if (quote !== null) {
-      if (character === '\\' && quote === '"') {
-        i += 1;
-        continue;
-      }
-      if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (character === '#') return text.slice(0, i).trim();
-  }
-  return text;
-}
-
-function bracketAt(text, from) {
-  let quote = null;
-  let depth = 0;
-  for (let i = from; i < text.length; i += 1) {
-    const character = text[i];
-    if (quote !== null) {
-      if (character === '\\' && quote === '"') {
-        i += 1;
-        continue;
-      }
-      if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (depth === 0 && character !== '{' && character !== '[') return i;
-    if (depth === 0 && character !== '{' && character !== '[') return i;
-    if (character === '{' || character === '[') depth += 1;
-    if (character === '}' || character === ']') {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
-function splitValues(text) {
-  return splitAt(text, ',');
-}
-
-function splitAt(text, separator) {
-  const parts = [];
-  let quoted = null;
-  let depth = 0;
-  let head = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const character = text[i];
-    if (quoted !== null) {
-      if (character === '\\' && quoted === '"') {
-        i += 1;
-        continue;
-      }
-      if (character === quoted) quoted = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quoted = character;
-      continue;
-    }
-    if (character === '{' || character === '[') depth += 1;
-    if (character === '}' || character === ']') depth -= 1;
-    if (character === separator && depth === 0) {
-      parts.push(text.slice(head, i).trim());
-      head = i + 1;
-    }
-  }
-  parts.push(text.slice(head).trim());
-  return parts.filter((part) => part !== '');
-}
-
-function scalarValue(plain, where) {
-  if (/^"{3}[\s\S]*"{3}$/.test(plain) || /^'{3}[\s\S]*'{3}$/.test(plain)) return;
-  if (/^"(?:[^"\\]|\\.)*"$/.test(plain) || /^'[^']*'$/.test(plain)) return;
-  if (/^[-+]?(?:\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|inf|nan)$/.test(plain)) return;
-  if (/^(?:true|false)$/.test(plain)) return;
-  if (/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[-+]\d{2}:\d{2})?)?$/.test(plain)) return;
-  if (/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(plain)) return;
-  throw new Error(`parseToml: ${where} carries a value this reader cannot place: ${plain}`);
-}
-
-function assertValue(text, where) {
-  const plain = text.trim();
-  if (!/^[\[{]/.test(plain)) {
-    scalarValue(plain, where);
-    return;
-  }
-  const close = bracketAt(plain, 0);
-  if (close !== plain.length - 1) {
-    throw new Error(`parseToml: ${where} carries a ${JSON.stringify(plain)} this reader cannot tell where it ends`);
-  }
-  for (const piece of splitValues(plain.slice(1, close))) {
-    const pair = piece.match(/^(?:"(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*=\s*([\s\S]*)$/);
-    const value = plain[0] === '[' || pair === null ? piece : pair[1];
-    assertValue(value, where);
-  }
-}
-
-export function parseToml(text) {
-  const tables = new Set();
-  const pending = [];
-  const flush = () => {
-    const stated = pending.find((entry) => entry.key !== null);
-    if (stated === undefined) {
-      pending.length = 0;
-      return;
-    }
-    const where = pending.map((entry) => entry.raw.trim()).join('\n');
-    const rest = pending
-      .slice(pending.indexOf(stated))
-      .map((entry, index) => (index === 0 ? entry.text.slice(entry.keyLength) : entry.text))
-      .join('\n')
-      .trim();
-    assertValue(rest, where);
-    pending.length = 0;
-  };
-  for (const line of splitLines(text)) {
-    const bare = contentOf(line).trim();
-    if (bare.startsWith('[[') || bare.startsWith('[')) {
-      const header = bare.match(/^(?:(?:\[\[([^\]]+)\]\])|(?:\[([^\]]+)\]))$/);
-      if (header === null) {
-        throw new Error(`parseToml: this reader cannot place the table header: ${bare}`);
-      }
-      flush();
-      tables.add((header[1] ?? header[2]).trim());
-      continue;
-    }
-    const content = contentLine(line);
-    if (content === '') continue;
-    const assigned = content.match(/^([A-Za-z0-9_.-]+)\s*=\s*/);
-    if (assigned !== null) {
-      flush();
-      pending.push({ text: content, raw: line, key: assigned[1], keyLength: assigned[0].length });
-    } else {
-      pending.push({ text: content, raw: line, key: null, keyLength: 0 });
-    }
-    const first = pending.find((entry) => entry.key !== null);
-    if (first === undefined) continue;
-    const rest = pending
-      .slice(pending.indexOf(first))
-      .map((entry, index) => (index === 0 ? entry.text.slice(entry.keyLength) : entry.text))
-      .join('\n');
-    if (bracketAt(rest, 0) === -1) continue;
-    flush();
-  }
-  flush();
-  return tables;
-}
 
 function patchKey(line) {
   const match = contentOf(line).match(/^\s*([A-Za-z0-9_-]+)\s*=/);
@@ -709,10 +524,6 @@ function prunedSnapshot(snapshotText, stale, sourceName) {
 
 function buildByteFidelityLines(project) {
   return [`${mirrorMember(project, '')}/** -text`];
-}
-
-function tableLinesWithoutComments(text, table) {
-  return tableLines(text, table).filter((line) => !/^\s*#/.test(line) && line.trim() !== '');
 }
 
 function rewritePathValues(line, replacer) {
@@ -1346,7 +1157,7 @@ function mergeDependencyVersions(key, held, incoming) {
   throw new Error(
     `workspace data: no single range satisfies both trees for \`${key}\`: ${held.from} names ${JSON.stringify(held.version)} ` +
       `and ${incoming.from} names ${JSON.stringify(incoming.version)}, and neither range accepts the other's version. ` +
-      `The two trees cannot share one graph through one entry, and ${CONVERGENCE} does not settle it: a version written ` +
+      `The two trees cannot share one graph through one entry, and ${CONVERGENCE.split(/[\\/]/).pop()} does not settle it: a version written ` +
       'there would be one tree\'s declaration standing over the other\'s, which is the difference this repository does not ' +
       'paper over. Settle it in the tree that is wrong, or name the crate as one whose instance a path holds.',
   );
@@ -1546,7 +1357,7 @@ function withoutStripMatches(treeRoot, entry, face) {
       return null;
     }
     if (entryAt === undefined) return null;
-    if (face.within(segment, where, undefined, 'directory') && !face.spares(entryAt, treeRoot)) return null;
+    if (face.within(entryAt, where, treeRoot)) return null;
     held = entryAt;
     at = join(at, segment);
     where = `${where}${segment}/`;
@@ -1731,22 +1542,6 @@ export function lockFields(section) {
     if (match !== null) fields[match[1]] = match[2];
   }
   return fields;
-}
-
-export function releaseLockVersions(text, settledAt) {
-  const { head, sections } = lockSections(text);
-  const kept = [];
-  const dropped = [];
-  for (const section of sections) {
-    const fields = lockFields(section);
-    const settled = fields.name === undefined ? undefined : settledAt(fields.name);
-    if (settled !== undefined && fields.version !== settled) {
-      dropped.push(`${fields.name} ${fields.version}`);
-      continue;
-    }
-    kept.push(section);
-  }
-  return { text: [...head, ...kept.flatMap((section) => [...section.lines, ''])].join('\n'), dropped };
 }
 
 function dependencyFields(text) {
