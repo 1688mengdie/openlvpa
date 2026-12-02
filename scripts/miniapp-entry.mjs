@@ -279,15 +279,6 @@ export function landingFacts(payload, project) {
   return { root, files };
 }
 
-function treeEntry(root, name, target) {
-  const path = join(root, ...name.split('/'));
-  if (!existsSync(path)) return false;
-  const destination = join(target, ...name.split('/'));
-  mkdirSync(join(destination, '..'), { recursive: true });
-  writeFileSync(destination, readFileSync(path));
-  return true;
-}
-
 /// The file a reference the build wrote names. A reference the build wrote from the site root answers from the
 /// build's root, and one written beside the referencing file answers beside it; both are normalised, so one file
 /// named two ways is read once. A reference that leaves that root names no file this build wrote.
@@ -675,7 +666,6 @@ export function buildFrontend(project, payload) {
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(project, root, workspace, buildConfigFiles(project));
-  for (const name of FRONTEND_INPUTS) treeEntry(root, name, workspace);
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
   pnpmIn(workspace, ['install', '--lockfile-only', ...RESOLUTION], `${project.id}'s resolution`);
   pnpmIn(workspace, ['install', '--frozen-lockfile', ...RESOLUTION], `${project.id}'s install`);
