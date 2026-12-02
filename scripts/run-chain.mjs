@@ -201,6 +201,8 @@ const HOST_LOCK_STAMP = 'lvpa-host-lock.stamp';
 
 const HOISTED = ['--config.node-linker=hoisted', '--config.confirm-modules-purge=false'];
 
+const HOST_LOCK = 'pnpm-lock.yaml';
+
 function layHost(host, projects) {
   const first = projects[0];
   const stated = { packageManager: JSON.parse(readFileSync(join(REPO_ROOT, TREE_PACKAGE_MANIFEST), 'utf8')).packageManager };
@@ -532,6 +534,11 @@ function alignHostLock(host) {
   process.stdout.write(`[run-chain] install: host lock resolved at ${join(host, 'Cargo.lock')}\n`);
 }
 
+function alignWorkspaceLock(host, environment) {
+  run(pnpmCommand(), [...HOISTED, '--lockfile-dir', REPO_ROOT, '-C', host, 'install', '--lockfile-only'], 'install', environment);
+  rmSync(join(host, ...HOST_LOCK.split('/')), { force: true });
+}
+
 function dropForeignShell(host, projects) {
   const card = join(host, TREE_MANIFEST);
   if (!existsSync(card)) return;
@@ -665,6 +672,7 @@ function install() {
   for (const project of projects) alignCard(project);
   const shellBench = layWebUiBench();
   const benches = new Map(projects.map((project) => [project.id, benchOf(project)]));
+  const environment = resolutionEnvironment();
   const inputs = new Map();
   for (const project of projects) {
     for (const name of buildConfigFiles(project)) {
@@ -677,7 +685,6 @@ function install() {
   mkdirSync(join(targetDir(), PNPM_STORE_DIR), { recursive: true });
   mkdirSync(join(targetDir(), MODULES_DIR), { recursive: true });
   mkdirSync(join(targetDir(), PNPM_HOME_DIR), { recursive: true });
-  const environment = resolutionEnvironment();
   process.stdout.write(`[run-chain] install: host laid at ${shellBench.host} from ${shellBench.tree}\n`);
   for (const name of ['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
     if (existsSync(join(shellBench.tree, name))) continue;
@@ -708,7 +715,7 @@ function install() {
     writeCard(card, `${JSON.stringify({ ...JSON.parse(readFileSync(card, 'utf8')), ...stated }, null, 2)}\n`);
   }
   layHost(shellBench.host, projects);
-  alignHostLock(shellBench.host);
+  alignWorkspaceLock(shellBench.host, environment);
   run(pnpmCommand(), [...HOISTED, '-C', shellBench.host, 'install', '--frozen-lockfile'], 'install', environment);
   const commands = executablePath([shellBench.host], environment);
   for (const artifact of RELEASE_ARTIFACTS) {
