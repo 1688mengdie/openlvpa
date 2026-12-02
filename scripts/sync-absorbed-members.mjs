@@ -13,10 +13,13 @@ import {
   UNLISTED,
   absorbedProjects,
   assertMechanismPairing,
+  crateCardOf,
+  crateDirectoryPath,
   frontendRoots,
   mechanism,
   mirrorMember,
   packageDirectory,
+  productFace,
   settleKeys,
   settleRoot,
   snapshotMemberText,
@@ -540,12 +543,16 @@ function isFilePath(line) {
 }
 
 function crateBase(project) {
-  return [project.root, packageDirectory(project)].filter((segment) => segment !== '').join('/');
+  return [project.root, crateDirectoryPath(project)].filter((segment) => segment !== '').join('/');
+}
+
+function crateMemberEntry(project) {
+  return [crateBase(project), ...crateCardOf(project).split('/')].join('/');
 }
 
 function entryReachesShell(project) {
   const fronts = frontendRoots(project).map((root) => (root === '.' ? project.root : `${project.root}/${root}`));
-  for (const entry of crateTargets(project)) {
+  for (const entry of [...crateTargets(project), ...crateWithheldTargets(project)]) {
     for (const front of fronts) {
       if (entry === front || entry.startsWith(`${front}/`)) return true;
     }
@@ -554,10 +561,21 @@ function entryReachesShell(project) {
 }
 
 function crateTargets(project) {
+  return statedTargets(project, snapshotMemberText(project));
+}
+
+function crateWithheldTargets(project) {
+  const card = project.sync?.crateCard;
+  if (card === undefined) return [];
+  const real = snapshotSections(project).get(card);
+  return real === undefined ? [] : statedTargets(project, real.text);
+}
+
+function statedTargets(project, cardText) {
   const root = project.root;
   const entries = [];
   let holdsTargets = false;
-  for (const line of splitLines(snapshotMemberText(project)).map(contentOf)) {
+  for (const line of splitLines(cardText).map(contentOf)) {
     const trimmed = line.trim();
     const header = trimmed.match(/^\[([^\]]+)\]$/);
     if (header !== null) {
@@ -1527,11 +1545,21 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   }
 
   assertMechanismPairing(project);
-  const crateDirectory = packageDirectory(project);
+  const crateDirectory = crateDirectoryPath(project);
+  const withheld = project.sync?.crateCard;
+  const crateCardText = withheld === undefined
+    ? memberText
+    : snapshotSections(project).get(withheld)?.text;
+  if (crateCardText === undefined) {
+    throw new Error(
+      `[sync-absorbed-members] ${project.id} names \`sync.crateCard\` as ${JSON.stringify(withheld)}, and the snapshot states ` +
+        `no segment for it: the member the mirror carries is read off that card`,
+    );
+  }
   const crateRoot = crateBase(project);
   const crateRole = 'This entry is the backend crate the extension mechanism hands in, never the shell the deshell step takes off: ';
   const crateName = project.sync?.backendPackage;
-  const stripped = strippedAbsence(project);
+  const stripped = productFace(project).kind === 'none' ? null : project.sync?.crateCard;
   if (crateName === undefined) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} names no \`sync.backendPackage\`, so the one member the mirror carries for it ` +
@@ -1552,29 +1580,22 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   if (stripped !== null && entryReachesShell(project)) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} names \`sync.strippedPackageDirectory\`, so the shell is not in the tree this step ` +
-        `reads, and the card at ${JSON.stringify(stripped.segment('Cargo.toml'))} still reaches the frontend at ` +
+        `reads, and the crate card at ${JSON.stringify(stripped)} still reaches the frontend at ` +
         `${JSON.stringify(project.root)}. ` +
         crateRole +
         'a card that reads the frontend once the shell has left is a card the deshell face does not cover',
     );
   }
-  if (stripped !== null && nameOf(memberText) !== crateName) {
+  if (nameOf(crateCardText) !== crateName) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} declares \`sync.backendPackage\` as ${JSON.stringify(crateName)}, and the card ` +
-        `this step reads it from is the one at ${stripped.segment('Cargo.toml')}, which names itself ${JSON.stringify(nameOf(memberText))}: ` +
-        'the deshell face and this member are two different crates',
-    );
-  }
-  if (stripped === null && nameOf(memberText) !== crateName) {
-    throw new Error(
-      `[sync-absorbed-members] ${project.id} declares \`sync.backendPackage\` as ${JSON.stringify(crateName)} and the crate at ` +
-        `${crateDirectory} names itself ${JSON.stringify(nameOf(memberText))}, so the member the mirror carries is not ` +
-        'the crate the extension mechanism hands in',
+        `this step reads it from is the one at ${JSON.stringify(withheld)}, which names itself ${JSON.stringify(nameOf(crateCardText))}: ` +
+        'the member the mirror carries is not the crate the extension mechanism hands in',
     );
   }
   const note = generatedNote(snapshotName);
   return {
-    members: [...note, `"${mirrorMember(project, crateBase(project).slice(project.root.length).replace(/^\//, ''))}",`],
+    members: [...note, `"${mirrorMember(project, crateMemberEntry(project).slice(project.root.length + 1))}",`],
     excludes: [...note],
     data: null,
     dependencies: depended,
