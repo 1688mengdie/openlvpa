@@ -9,7 +9,6 @@ pub mod completion;
 pub mod landing;
 pub mod passage;
 pub mod rename;
-pub mod settle;
 
 pub mod computer_use;
 pub mod desktop;
@@ -254,7 +253,6 @@ pub enum Locate {
     Rename(rename::Rename),
     Surround(rename::Surround),
     Verified(passage::Narrowing),
-    Settle(settle::Settle),
 }
 
 pub enum Landed {
@@ -503,7 +501,6 @@ fn rule_unit(rule: &Rule) -> RuleUnit {
         Locate::Rename(rename) => rename.unit(),
         Locate::Surround(surround) => surround.unit(),
         Locate::Verified(carried) => carried.unit(),
-        Locate::Settle(settle) => settle.unit(),
     }
 }
 
@@ -560,7 +557,7 @@ pub fn trees_state() -> Result<(), String> {
     ))
 }
 
-fn declared_root(spec: &CrateSpec) -> Option<String> {
+pub fn declared_root(spec: &CrateSpec) -> Option<String> {
     let repository = crate::sources::repository_root();
     let (_, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;

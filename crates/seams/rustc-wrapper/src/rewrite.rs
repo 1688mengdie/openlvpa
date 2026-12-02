@@ -711,102 +711,29 @@ fn write_seam_module(
     _read_by: &'static [Rule],
 ) -> std::io::Result<Option<(&'static str, &'static [&'static str])>> {
     let module_dir = crate_src.join(seam.module);
-    let flat_seeds: &'static [&'static str] = &["lib.rs"];
-    let seeds = if seam.seeds.iter().any(|seed| seed.ends_with(".rs")) {
-        seam.seeds
-    } else {
-        flat_seeds
-    };
     let source = if src.extension().is_some_and(|ext| ext == "rs") { src.to_path_buf() } else {
         src.join("lib.rs")
     };
     let held = fs::read_to_string(&source)?;
-    let first_source = source.clone();
     let root_source = crate_src.of_the_crate();
-    if matches!(seam.seed, rules::SeamSeed::Module) {
-        if let Some(seed) = seeds.first().copied().filter(|seed| seed.ends_with(".rs")) {
-            let root_before = fs::read_to_string(&root_source).unwrap_or_default();
-            if declare_module(&root_source, seam.module, footprint).is_ok() {
-                let stated = fs::read_to_string(&root_source).unwrap_or_default();
-                let body = land_seam_source(&held, &source, seam.module)?;
-                if stated != root_before {
-                    write_in_place(&root_source, stated.into_bytes(), footprint)?;
-                }
-                let flat = crate_src.join(seed);
-                write_in_place(&flat, body.into_bytes(), footprint)?;
-                return Ok(Some((seam.module, seam.seeds)));
-            }
-        }
-        let mut stated = match declare_module(&root_source, seam.module, footprint) {
-            Ok(()) => fs::read_to_string(&root_source).unwrap_or_default(),
-            Err(error) => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    format!("{}: {error}", root_source.display()),
-                ))
-            }
-        };
-        let body = land_seam_source(&held, &source, seam.module)?;
-        if !state_the_body(&mut stated, &body, seam.module) {
-            return Err(landing_miss(
-                &root_source,
-                seam.module,
-                "the crate root carries no item the module body continues from",
-            ));
-        }
-        let paths = land_whole_paths(&stated, seam.module);
-        write_in_place(&root_source, paths.into_bytes(), footprint)?;
-        return Ok(Some((seam.module, seam.seeds)));
+    let body = land_seam_source(&held, &source, seam.module)?;
+    if let Err(error) = declare_module(&root_source, seam.module, footprint) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{}: {error}", root_source.display()),
+        ));
     }
-    let root_text = fs::read_to_string(&root_source).unwrap_or_default();
-    let mut landed_one = landing_lists_a_seed(&held, seam.module)
-        || landing_lists_a_seed(&root_text, seam.module);
-    let body = match land_seam_source(&held, &source, seam.module) {
-        Ok(body) => body,
-        Err(error) => {
-            return Err(error);
-        }
-    };
-    if matches!(seam.seed, rules::SeamSeed::Module) {
-        let one = module_dir.join("mod.rs");
-        write_in_place(&one, body.clone().into_bytes(), footprint)?;
-    } else {
-        let crate_dir = source.parent().map(Path::to_path_buf).unwrap_or_else(|| source.clone());
-        for entry in fs::read_dir(&crate_dir)?.flatten() {
-            let path = entry.path();
-            if !path.is_file() || !path.extension().is_some_and(|ext| ext == "rs") {
-                continue;
-            }
-            let Some(name) = path.file_name().and_then(|name| name.to_str()).map(str::to_string) else {
-                continue;
-            };
-            let landed = module_dir.join(match name.as_str() {
-                "lib.rs" => "mod.rs",
-                other => other,
-            });
-            if path == first_source {
-                write_in_place(&landed, body.clone().into_bytes(), footprint)?;
-                continue;
-            }
-            let sibling = fs::read_to_string(&path)?;
-            landed_one = landed_one || landing_lists_a_seed(&sibling, seam.module);
-            let own = land_seam_source(&sibling, &path, seam.module)?;
-            write_in_place(&landed, own.into_bytes(), footprint)?;
-        }
-    }
-    if landed_one {
-        Ok(Some((seam.module, seam.seeds)))
-    } else if declare_module(&root_source, seam.module, footprint).is_ok()
-        && crate_src.join(seam.module).join("mod.rs").is_file()
-    {
-        Ok(Some((seam.module, seam.seeds)))
-    } else {
-        Err(landing_miss(
-            &source,
+    let stated = fs::read_to_string(&root_source).unwrap_or_default();
+    if !landing_lists_a_seed(&stated, seam.module) {
+        return Err(landing_miss(
+            &root_source,
             seam.module,
-            "no source of the covered crate names the seam module, so the module is written where nothing reaches it",
-        ))
+            "the crate root names no module the seam body continues from",
+        ));
     }
+    let landed = land_whole_paths(&body, seam.module);
+    write_in_place(&module_dir.join("mod.rs"), landed.into_bytes(), footprint)?;
+    Ok(Some((seam.module, seam.seeds)))
 }
 
 fn seam_module_paths(
@@ -1151,34 +1078,6 @@ fn strip_seam_tests(text: &str) -> String {
     out
 }
 
-fn state_the_body(text: &mut String, body: &str, module: &str) -> bool {
-    let stated = format!("pub mod {module};");
-    let inline = format!("pub mod {module} {{\n");
-    let mut without_line = text.clone();
-    while let Some(closed) = closing_line(&without_line, module) {
-        without_line = format!("{}{}", &without_line[..closed.open_start], &without_line[closed.after_end..]);
-    }
-
-    let without_line: String = without_line
-        .lines()
-        .filter(|line| line.trim() != stated)
-        .map(|line| format!("{line}\n"))
-        .collect();
-    let mut landed = without_line;
-    if !landed.ends_with('\n') && !landed.is_empty() {
-        landed.push('\n');
-    }
-    landed.push_str(&inline);
-    landed.push('\n');
-    landed.push_str(body.trim_start_matches('\u{feff}'));
-    if !landed.ends_with('\n') {
-        landed.push('\n');
-    }
-    landed.push_str("}\n");
-    *text = landed;
-    true
-}
-
 fn land_whole_paths(text: &str, module: &str) -> String {
     let mut out = String::with_capacity(text.len() + 64);
     let mut at = 0usize;
@@ -1204,32 +1103,6 @@ fn land_whole_paths(text: &str, module: &str) -> String {
     }
     out.push_str(&text[at..]);
     out
-}
-
-struct Closed {
-    open_start: usize,
-    after_end: usize,
-}
-
-fn closing_line(text: &str, module: &str) -> Option<Closed> {
-    let opener = format!("pub mod {module} {{");
-    let mut at = 0usize;
-    let mut open_start: Option<usize> = None;
-    for line in text.split_inclusive('\n') {
-        let body = line.trim();
-        if open_start.is_none() {
-            if body.starts_with(&opener) {
-                open_start = Some(at);
-            }
-        } else if body.starts_with('}') {
-            return Some(Closed {
-                open_start: open_start?,
-                after_end: at + line.len(),
-            });
-        }
-        at += line.len();
-    }
-    None
 }
 
 fn landing_lists_a_seed(text: &str, module: &str) -> bool {
@@ -1434,25 +1307,6 @@ pub fn apply_rule(
         Locate::Rename(rename) => crate::rules::rename::rename(&current, rename),
         Locate::Surround(surround) => crate::rules::rename::surround(&current, surround),
         Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
-        Locate::Settle(carried) => {
-            let seam = match rule_seam(rule) {
-                Some(seam) => seam,
-                None => unreachable_landing(
-                    crate_src_of(path),
-                    Some(rule),
-                    "the seam it is written for is not in the rule table",
-                ),
-            };
-            let state = match workspace_root_path() {
-                Some(root) => root.join(seam.host.as_str()).to_string_lossy().into_owned(),
-                None => unreachable_landing(
-                    crate_src_of(path),
-                    Some(rule),
-                    "the workspace root did not resolve, so the state the seam states cannot be read",
-                ),
-            };
-            crate::rules::settle::settle(&current, carried, &state)
-        }
     };
 
     Ok(match landed {
@@ -1521,7 +1375,6 @@ fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
         Locate::Rename(_) => None,
         Locate::Surround(surround) => Some(surround.seam),
         Locate::Verified(carried) => Some(carried.seam),
-        Locate::Settle(carried) => Some(carried.seam),
     }
 }
 
@@ -1650,24 +1503,6 @@ fn crate_root_above(host: &Path) -> Option<&Path> {
         .find(|at| at.join("Cargo.toml").is_file())
 }
 
-fn seam_body_at(body: PathBuf) -> PathBuf {
-    if body.extension().is_some_and(|ext| ext == "rs") {
-        body
-    } else {
-        body.join("lib.rs")
-    }
-}
-
-fn same_path(one: &Path, two: &Path) -> bool {
-    let (one, two) = match (fs::canonicalize(one), fs::canonicalize(two)) {
-        (Ok(one), Ok(two)) => (one, two),
-        _ => (one.to_path_buf(), two.to_path_buf()),
-    };
-    let (one, two) = (crate::sources::normalize(&one), crate::sources::normalize(&two));
-    let (one, two) = (one.strip_prefix("./").unwrap_or(&one), two.strip_prefix("./").unwrap_or(&two));
-    one.trim_end_matches('/') == two.trim_end_matches('/')
-}
-
 pub fn lay_every_seam() {
     let Some(root) = crate::sources::workspace_root() else {
         return;
@@ -1686,7 +1521,53 @@ pub fn lay_every_seam() {
             laid.push(seam);
         }
     }
+    lay_the_rules_the_mirror_carries();
 }
+
+fn lay_the_rules_the_mirror_carries() {
+    for spec in rules::registered() {
+        let Some(crate_src) = rules::declared_root(spec) else {
+            continue;
+        };
+        let crate_src = PathBuf::from(crate_src);
+        let mut rules_by_file: BTreeMap<PathBuf, Vec<&'static Rule>> = BTreeMap::new();
+        for rule in spec.rules {
+            let file = crate_src.join(rule.file);
+            if !file.is_file() || rules_by_file.keys().any(|held| held == &file) {
+                continue;
+            }
+            rules_by_file.entry(file).or_default().push(rule);
+        }
+        for (file, rules) in rules_by_file {
+            let Ok(held) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let mut current = normalize(&held);
+            let mut landed = false;
+            for rule in rules {
+                let Ok(Some(text)) = apply_rule(&file, rule, Some(&current)) else {
+                    continue;
+                };
+                current = text;
+                landed = true;
+            }
+            if !landed {
+                continue;
+            }
+            let mut footprint = Footprint::default();
+            if let Err(error) = write_in_place(&file, current.into_bytes(), &mut footprint) {
+                eprintln!("[lvpa-wrapper] FATAL: {} cannot carry the rules it states: {error}", file.display());
+                std::process::exit(92);
+            }
+            if let Err(error) = fs::write(&file, &held) {
+                eprintln!("[lvpa-wrapper] FATAL: {} cannot be put back as it stood: {error}", file.display());
+                std::process::exit(92);
+            }
+            footprint.restore();
+        }
+    }
+}
+
 fn same_crate(left: &rules::Seam, right: &rules::Seam, root: &Path) -> bool {
     match (crate_root_above(&root.join(left.host.as_str())), crate_root_above(&root.join(right.host.as_str()))) {
         (Some(one), Some(two)) => one == two,
@@ -1697,9 +1578,12 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
     let Some(crate_root) = crate_root_above(host) else {
         return Err(format!("{} names no crate root to lay the seam in", host.display()));
     };
-    let body = crate::sources::workspace_root()
-        .ok_or_else(|| "the workspace root could not be resolved".to_string())?
-        .join(seam.body.as_str());
+    if !matches!(seam.seed, rules::SeamSeed::Module) {
+        return Err(format!(
+            "seam {} names no module of the crate it lands in",
+            seam.module
+        ));
+    }
     let at = if host.is_dir() {
         host.join("src")
     } else if host.is_file() {
@@ -1707,30 +1591,7 @@ pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
     } else {
         crate_root.join("src")
     };
-    if matches!(seam.seed, rules::SeamSeed::Module) {
-        return land_seam_module(&at, &crate_root, seam);
-    }
-    let seed = seam
-        .seeds
-        .first()
-        .map(|seed| if seed.ends_with(".rs") { seed.to_string() } else { format!("{seed}.rs") })
-        .ok_or_else(|| format!("seam {} names no module of the crate it lands in", seam.module))?;
-    let landing = at.join(&seed);
-    let held = seam_body_at(body);
-    if same_path(&landing, &held) {
-        return Ok(());
-    }
-    let read = fs::read_to_string(&held).map_err(|error| error.to_string())?;
-    let body = land_seam_source(&read, &held, seam.module)
-        .map_err(|error| error.to_string())?;
-    if !at.is_dir() {
-        fs::create_dir_all(&at).map_err(|error| error.to_string())?;
-    }
-    let mut footprint = Footprint::default();
-    write_in_place(&landing, body.into_bytes(), &mut footprint)
-        .map_err(|error| format!("{} cannot carry seam {}: {error}", crate_root.display(), seam.module))?;
-    footprint.restore();
-    Ok(())
+    land_seam_module(&at, &crate_root, seam)
 }
 
 /// Land a seam whose seed is its own module: `crate_src/<module>/` holds the

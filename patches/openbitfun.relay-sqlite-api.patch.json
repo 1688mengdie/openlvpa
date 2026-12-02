@@ -1,6 +1,6 @@
 {
   "landed": "member:openbitfun/src/crates/services/relay-service",
-  "file": "obf/src/crates/services/relay-service/src/page_data.rs",
+  "file": "openbitfun/src/crates/services/relay-service/src/page_data.rs",
   "replacements": [
     {
       "find": "    conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_DB_VALUE_BYTES);\n    conn.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_DB_SQL_BYTES as i32);\n    conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, 128);\n    conn.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 64);\n    conn.set_limit(Limit::SQLITE_LIMIT_COMPOUND_SELECT, 16);\n    conn.set_limit(Limit::SQLITE_LIMIT_FUNCTION_ARG, 32);\n    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);\n    conn.set_limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER, MAX_DB_PARAMS as i32);\n    conn.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 8);\n    conn.set_limit(Limit::SQLITE_LIMIT_WORKER_THREADS, 0);",

@@ -1,6 +1,4 @@
-use super::{
-    CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamBody, SeamDependency, SeamHost, SeamSeed,
-};
+use super::{CrateSpec, Landing, Managed, Seam, SeamBody, SeamDependency, SeamHost, SeamSeed};
 
 const SEAM: &str = "crates/seams/codebuddy-adapter/src/lib.rs";
 
@@ -34,30 +32,5 @@ pub static SPEC: CrateSpec = CrateSpec {
     root: None,
     dependencies: SEAM_DEPENDENCIES,
     seams: SEAMS,
-    rules: &[
-        Rule {
-            id: "codebuddy.finish_reason_degenerate",
-            file: "stream/stream_handler/openai.rs",
-            hold_back_in: None,
-            locate: Locate::Surround(super::rename::Surround {
-                from: "self.inline_think_parser.normalize_response(response)",
-                to: "self.inline_think_parser.normalize_response(response)",
-                seam: "codebuddy_adapter",
-                assembled: None,
-                row: None,
-            }),
-        },
-        Rule {
-            id: "codebuddy.request_identity_headers",
-            file: "providers/openai/chat.rs",
-            hold_back_in: None,
-            locate: Locate::Surround(super::rename::Surround {
-                from: "shared::apply_affinity_headers(client)",
-                to: "shared::apply_affinity_headers(client)",
-                seam: "codebuddy_adapter",
-                assembled: None,
-                row: None,
-            }),
-        },
-    ],
+    rules: &[],
 };

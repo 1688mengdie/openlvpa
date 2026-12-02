@@ -1,6 +1,6 @@
 {
   "landed": "member:openbitfun/src/crates/services/relay-service",
-  "file": "obf/src/crates/services/relay-service/src/db.rs",
+  "file": "openbitfun/src/crates/services/relay-service/src/db.rs",
   "replacements": [
     {
       "find": "\"INSERT INTO users (user_id, username, created_at, updated_at) VALUES (?, ?, ?, ?) \\\n             ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, updated_at = excluded.updated_at \\\n             RETURNING user_id, username, created_at, updated_at\",",

@@ -436,6 +436,12 @@ function applyPatch(name, face, project) {
       fail(`patches/${name} finds ${hits} occurrences of its find text at replacement ${index + 1} in ${face.file}, `
         + 'and one anchor names one place');
     }
+    for (const [earlier, other] of replacements.slice(0, index).entries()) {
+      if (other?.find === replacement.find) {
+        fail(`patches/${name} anchors replacement ${earlier + 1} and replacement ${index + 1} on the same find text in ${face.file}, `
+          + 'and one statement is rewritten in one place');
+      }
+    }
     const at = source.indexOf(replacement.find);
     found.push({ index, at, end: at + replacement.find.length, replace: replacement.replace });
   }
@@ -459,6 +465,10 @@ function mirrorFile(project, stated, name) {
   const root = mirrorRoot(project);
   if (!existsSync(root)) {
     fail(`patches/${name} anchors on ${stated} and ${root} stands nowhere, so the statements it carries rewrite no source`);
+  }
+  const head = stated.split('/')[0];
+  if (head !== project.id && head !== project.root) {
+    fail(`patches/${name} anchors on ${stated}, whose head ${head} is neither the tree ${project.id} nor its root ${project.root}`);
   }
   const file = resolve(join(root, ...stated.split('/').slice(1)));
   const inside = relative(root, file).split('/').join('/');

@@ -59,6 +59,12 @@ impl QoderSigningInput {
             custom_headers: self.custom_headers.clone(),
         }
     }
+
+    /// The three facts the signing path reads, as plain values the host can
+    /// hand back in without naming a type of this crate.
+    pub fn public_values(&self) -> (String, String, Option<std::collections::HashMap<String, String>>) {
+        (self.model.clone(), self.api_key.clone(), self.custom_headers.clone())
+    }
 }
 
 /// The subset of the host's config this seam's signing path reads.

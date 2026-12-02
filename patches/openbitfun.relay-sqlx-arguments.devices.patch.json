@@ -1,6 +1,6 @@
 {
   "landed": "member:openbitfun/src/crates/services/relay-service",
-  "file": "obf/src/crates/services/relay-service/src/routes/devices.rs",
+  "file": "openbitfun/src/crates/services/relay-service/src/routes/devices.rs",
   "replacements": [
     {
       "find": "\"SELECT public_key FROM devices WHERE user_id = ?1 AND device_id = ?2\n         UNION ALL SELECT k.public_key FROM delegated_device_keys k JOIN auth_tokens t ON t.token = k.token\n         WHERE t.user_id = ?1 AND k.controller_id = ?2 AND t.expires_at > unixepoch() LIMIT 1\",",

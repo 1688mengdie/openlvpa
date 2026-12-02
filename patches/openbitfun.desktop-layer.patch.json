@@ -1,6 +1,6 @@
 {
   "landed": "member:openbitfun/src/apps/desktop",
-  "file": "obf/src/apps/desktop/src/desktop_cards/desktop_layer.rs",
+  "file": "openbitfun/src/apps/desktop/src/desktop_cards/desktop_layer.rs",
   "replacements": [
     {
       "find": "            windows::core::Error::from_win32()\n        ));",

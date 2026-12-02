@@ -1,6 +1,6 @@
 {
   "landed": "member:openbitfun/src/crates/services/relay-service",
-  "file": "obf/src/crates/services/relay-service/src/realtime/presence.rs",
+  "file": "openbitfun/src/crates/services/relay-service/src/realtime/presence.rs",
   "replacements": [
     {
       "find": "\"SELECT * FROM devices WHERE user_id=? AND device_id=?\",",

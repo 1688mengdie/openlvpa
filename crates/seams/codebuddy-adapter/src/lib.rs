@@ -19,22 +19,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// value-level seam in the upstream openai chat builder.
 pub const CODEBUDDY_HOST: &str = "copilot.tencent.com";
 
-/// The subset of the host's config this seam's header path reads.
+/// The subset of the host's config the header path reads.
 ///
 /// This is deliberately a local type, not the host's: naming the host's
 /// `AIConfig` across the boundary would drag the host crate into this seam's
 /// dependency graph, so this crate's build would resolve its own instance of
 /// that crate and the two builds would disagree on a type of the same name. Only
 /// the fields the header path consults are carried.
-///
-/// Published because `codebuddy_request_headers`, which consumes this type,
-/// is `pub(crate)` itself: a `pub(crate)` item naming a private type is the
-/// `private_interfaces` lint's own case, and the type has to be at least as
-/// visible as its widest reader to typecheck cleanly.
 pub struct AIConfig {
-    /// Reserved channel carrying the user's `custom_headers` overrides.
     custom_headers: Option<HashMap<String, String>>,
-    /// The user's API key, emitted as `X-Api-Key`.
     api_key: String,
 }
 
@@ -77,6 +70,13 @@ const IDENTITY_HEADER_NAMES: [&str; 6] = [
     "X-Id-Source",
     "X-Auth-Method",
 ];
+
+/// The header the disguise set states its own request on.
+pub const CODEBUDDY_REQUEST_HEADER: &str = "X-CodeBuddy-Request";
+
+/// The value [`CODEBUDDY_REQUEST_HEADER`] carries, stated once so the header
+/// and its value are never written apart.
+const CODEBUDDY_REQUEST_HEADER_VALUE: &str = "1";
 
 /// Whether `url` targets [`CODEBUDDY_HOST`] exactly.
 ///
@@ -176,10 +176,7 @@ struct TurnStateMap {
 }
 
 /// Values that stay constant for every request of one user turn: the request
-/// group id, the trace id, and the parent span id. The official CLI keeps all
-/// three stable across a turn (captured: `captured-multi.jsonl`), while the
-/// span id keeps identifying the individual request and is therefore minted
-/// per call instead of living here.
+/// group id, the trace id, and the parent span id.
 #[derive(Clone)]
 struct TurnState {
     conversation_request_id: String,
@@ -261,13 +258,6 @@ impl AnonymousIdentity {
 /// `len` lowercase hex chars of entropy from the wall clock plus an atomic
 /// counter, so consecutive calls on the same millisecond still differ without
 /// new deps.
-///
-/// The state is an LCG whose low bits have a short period: taking the low
-/// nibble directly per position made `out[i] == out[i + 16]` always hold
-/// (period-16 collision, half the entropy wasted). Fixed by shifting the
-/// whole state by a per-position amount before taking the low nibble, then
-/// folding the counter in, so every nibble draws from a different slice of
-/// the state and no two positions 16 apart coincide.
 fn random_hex(len: usize) -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
@@ -284,9 +274,6 @@ fn random_hex(len: usize) -> String {
         state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        // Shift the full state by a position-dependent amount before taking
-        // the low nibble, then fold the counter in. This keeps positions 16
-        // apart from sharing the same low-bit slice of the LCG.
         let shifted = state >> ((index % 13) * 5);
         let mixed = (shifted & 0x0F) ^ ((counter >> (index % 16 * 4)) & 0x0F);
         *byte = HEX[mixed as usize & 0x0F];
@@ -302,7 +289,6 @@ fn random_request_id() -> String {
 /// RFC 9562 version-7 UUID rendered from the shared hex entropy stream:
 /// 48-bit big-endian millisecond Unix timestamp followed by random bits,
 /// with the version nibble pinned to `7` and the variant nibble in `[89ab]`.
-/// Matches the official CLI id shape (48-bit ms timestamp prefix).
 fn uuid_v7() -> String {
     let hex = random_hex(32);
     let chars: Vec<char> = hex.chars().collect();
@@ -314,11 +300,9 @@ fn uuid_v7() -> String {
         .unwrap_or(0);
     let timestamp = format!("{millis:012x}");
     let mut out = String::with_capacity(36);
-    // 48-bit timestamp fills groups 1+2 (8 hex + dash + 4 hex).
     out.push_str(&timestamp[0..8]);
     out.push('-');
     out.push_str(&timestamp[8..12]);
-    // Group 3: version nibble `7` + 3 random hex; group 4: variant + 3 hex.
     out.push_str("-7");
     out.push_str(&join(0..3));
     out.push('-');
@@ -341,8 +325,6 @@ fn first_user_message_fingerprint(request_body: &str) -> Option<String> {
         .iter()
         .find(|message| message.get("role").and_then(|role| role.as_str()) == Some("user"))?
         .get("content")?;
-    // Content is either a plain string or an array of typed parts; render the
-    // whole value so either shape yields a stable comparison key.
     Some(content.to_string())
 }
 
@@ -363,9 +345,7 @@ pub fn codebuddy_turn_request_id(request_body: &str) -> String {
 /// Returns `(trace_id, parent_span_id)`, both constant for every request of
 /// one user turn, judged from the same request-body fingerprint as
 /// [`codebuddy_turn_request_id`] so the trace group and the request-group id
-/// share one turn boundary and one lifecycle. When the body cannot be parsed
-/// the process-pinned values are returned, matching the fallback the
-/// conversation request id uses.
+/// share one turn boundary and one lifecycle.
 fn codebuddy_turn_trace(request_body: &str) -> (String, String) {
     let state = turn_state_for(request_body);
     (state.trace_id, state.parent_span_id)
@@ -388,53 +368,49 @@ fn turn_state_for(request_body: &str) -> TurnState {
     state.remember(fingerprint, TurnState::generate)
 }
 
-/// Build the full CodeBuddy CLI disguise header set for one request, from the
-/// host facts this seam needs in the seam's own primitive types.
-///
-/// Pure value-level seam input: takes the provider config, target URL, and the
-/// serialized request body the caller resolved the turn-stable request-group id
-/// from, and returns ready-to-apply header pairs, so the upstream caller needs
-/// no reqwest/AIClient dependency here (which would create a dependency cycle).
-///
-/// The host cannot hand over its own config type: it comes from a different
-/// build, so naming it across the boundary would both drag the host tree into
-/// this crate's dependency graph and be rejected as a type mismatch at the call
-/// site. Only two fields are ever read — `custom_headers` and `api_key` — so
-/// those two cross the boundary and the host keeps its struct.
-///
-/// Precedence: user `custom_headers` override the CLI defaults; the turn id
-/// feeds the conversation scope; the request body feeds the turn-stable trace
-/// group (which stays on the process-pinned values when the body cannot define
-/// a turn); fixed values stay fixed; identity headers are only emitted when the
-/// user configured them.
-pub fn codebuddy_request_headers_from(
-    custom_headers: Option<&std::collections::HashMap<String, String>>,
-    api_key: &str,
-    url: &str,
-    turn_request_id: Option<&str>,
-    request_body: &str,
-) -> Vec<(&'static str, String)> {
-    let config = AIConfig {
-        custom_headers: custom_headers.cloned(),
-        api_key: api_key.to_string(),
-    };
-    codebuddy_request_headers(&config, url, turn_request_id, request_body)
+/// The host facts the header path reads, as the host hands them over.
+pub struct RequestFacts<'a> {
+    pub custom_headers: Option<&'a HashMap<String, String>>,
+    pub api_key: &'a str,
 }
 
-/// The header-construction core behind [`codebuddy_request_headers_from`].
+/// The disguise header set on the request builder the host owns, for one
+/// outgoing request.
 ///
-/// Crate-private: [`AIConfig`] is local to this crate, so a caller outside it
-/// must go through the `_from` entry point, which takes the host facts as
-/// primitives instead.
-pub(crate) fn codebuddy_request_headers(
+/// The turn-stable request-group id and the trace group are judged from the
+/// serialized request body, so the caller hands over the body it is about to
+/// send rather than any value it resolved itself. The host cannot hand over its
+/// own config type: it comes from a different build, so naming it across the
+/// boundary would both drag the host tree into this crate's dependency graph
+/// and be rejected as a type mismatch at the call site.
+impl RequestFacts<'_> {
+    pub fn blind_affinity_headers(
+        &self,
+        mut builder: reqwest::RequestBuilder,
+        url: &str,
+        request_body: &str,
+    ) -> reqwest::RequestBuilder {
+        let turn_id = codebuddy_turn_request_id(request_body);
+        let config = AIConfig {
+            custom_headers: self.custom_headers.cloned(),
+            api_key: self.api_key.to_string(),
+        };
+        for (name, value) in codebuddy_request_headers(&config, url, Some(&turn_id), request_body) {
+            builder = builder.header(name, value);
+        }
+        builder
+    }
+}
+
+/// The header-construction core behind [`RequestFacts::blind_affinity_headers`].
+fn codebuddy_request_headers(
     config: &AIConfig,
     url: &str,
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
+    let _ = url;
     let custom = config.custom_headers.as_ref();
-    // Wire order mirrors captured-multi.jsonl (official CLI 2.148.0), with the
-    // header set unchanged through the installed 2.151.0 CLI.
     let mut headers: Vec<(&'static str, String)> = Vec::with_capacity(40);
 
     // --- transport + stainless telemetry ---
@@ -476,19 +452,9 @@ pub(crate) fn codebuddy_request_headers(
             .unwrap_or(DEFAULT_IDE_VERSION)
             .to_string(),
     ));
-    headers.push(("X-CodeBuddy-Request", "1".to_string()));
-    // Added by official CLI 2.148.0 (absent from the 2.147.0 capture); still
-    // present on the installed 2.151.0 CLI, carrying `true` on every request.
+    headers.push(("X-CodeBuddy-Request", CODEBUDDY_REQUEST_HEADER_VALUE.to_string()));
     headers.push(("X-Private-Data", DEFAULT_PRIVATE_DATA.to_string()));
     headers.push(("X-Api-Key", config.api_key.clone()));
-    // Conversation request id: backend usage-stats aggregation key. Official
-    // semantics are turn-level stable (one value across every request of a
-    // user turn, retries included), so the caller passes the id resolved by
-    // [`codebuddy_turn_request_id`], with the process-pinned fallback for
-    // callers that cannot judge the turn; custom headers keep their
-    // override-everything semantics. It does not feed any cache prefix (cache
-    // routing keys off X-Conversation-Id). X-Request-ID and
-    // X-Conversation-Message-ID stay per-request unique.
     let conversation_request_id = configured_value(custom, "X-Conversation-Request-ID")
         .map(str::to_string)
         .or_else(|| {
@@ -497,23 +463,14 @@ pub(crate) fn codebuddy_request_headers(
                 .filter(|turn_id| !turn_id.is_empty())
         })
         .unwrap_or_else(|| anonymous.conversation_request_id.clone());
-    // Per capture: X-Request-ID and X-Conversation-Message-ID carry the same
-    // per-request value.
     let request_id = random_request_id();
     headers.push(("X-Request-ID", request_id.clone()));
     headers.push(("X-Conversation-Message-ID", request_id));
-    // Per capture: X-Root-Request-Id mirrors X-Conversation-Request-ID.
     headers.push(("X-Root-Request-Id", conversation_request_id.clone()));
     headers.push(("X-Conversation-Request-ID", conversation_request_id));
     headers.push(("X-Agent-Type", DEFAULT_AGENT_TYPE.to_string()));
 
     // --- trace propagation set (W3C traceparent + B3 multi-header) ---
-    // Official CLI semantics (captured: `captured-multi.jsonl`, three requests
-    // of one turn): the trace id and the parent span id are constant within a
-    // turn, while the span id identifies the individual request and changes
-    // every time. The turn-stable pair comes from the same turn fingerprint as
-    // the request-group id above, so one turn yields one trace; custom headers
-    // keep their override-everything semantics.
     let (trace_id, parent_span_id) = codebuddy_turn_trace(request_body);
     let trace_id = configured_value(custom, "X-B3-TraceId")
         .unwrap_or(&trace_id)

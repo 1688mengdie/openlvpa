@@ -1,6 +1,6 @@
 {
   "landed": "member:openbitfun/src/crates/services/computer-use",
-  "file": "obf/src/crates/services/computer-use/src/computer_use/screen_ocr.rs",
+  "file": "openbitfun/src/crates/services/computer-use/src/computer_use/screen_ocr.rs",
   "replacements": [
     {
       "find": "w(w(writer.StoreAsync())?.get())?;",
