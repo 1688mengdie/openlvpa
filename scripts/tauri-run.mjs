@@ -53,29 +53,17 @@ export function removeRootConfig() {
   rmSync(APP_ROOT, { recursive: true, force: true });
 }
 
-export function tauriArgv(command, configPath, carrier) {
-  const held = ['--locked', '--jobs', CARGO_JOBS];
-  return command === 'dev'
-    ? ['dev', '--config', configPath, ...carrier, '--', ...held]
-    : ['build', '--config', configPath, ...carrier, '--', ...held];
-}
-
-export function tauriLauncher(command, configPath, carrier) {
-  return {
-    argv: [tauriCli(), ...tauriArgv(command, configPath, carrier)],
-    shell: process.platform === 'win32',
-  };
-}
-
 export function runTauri(command, configPath, carrier) {
   const collected = [];
-  const { argv, shell } = tauriLauncher(command, configPath, carrier);
-  const [program, ...args] = argv;
-  const child = spawn(program, args, {
+  const held = ['--locked', '--jobs', CARGO_JOBS];
+  const argv = command === 'dev'
+    ? ['dev', '--config', configPath, ...carrier, '--', ...held]
+    : ['build', '--config', configPath, ...carrier, '--', ...held];
+  const child = spawn(tauriCli(), argv, {
     cwd: appRoot(),
     env: shellEnvironment(configPath),
     stdio: ['inherit', 'pipe', 'pipe'],
-    shell,
+    shell: process.platform === 'win32',
   });
   const keep = (chunk) => {
     const text = chunk.toString('utf8');
