@@ -33,6 +33,7 @@ const WORKSPACE_CARD = 'pnpm-workspace.yaml';
 const WORKSPACE_CARD_BODY = 'packages:\n';
 const IMPORTERS_TABLE = 'importers:';
 const PACKAGES_TABLE = 'packages:';
+const SNAPSHOTS_TABLE = 'snapshots:';
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 
 function readManifest(text, where) {
@@ -359,6 +360,22 @@ function importerSpan(lines) {
   return { start, stop };
 }
 
+/// The lines one table of the lock holds, counted from its own name down to the name that opens the next one: a name the
+/// lock opens a table with stands at no indentation and a blank line carries none either, so a blank line inside a table
+/// closes nothing, and a line of a table is one indented below the name the last table opened.
+function linesOfTable(lines, table) {
+  const held = [];
+  let inside = false;
+  for (const line of lines) {
+    if (!line.startsWith(' ')) {
+      if (line.trim() !== '') inside = line === table;
+      continue;
+    }
+    if (inside) held.push(line);
+  }
+  return held;
+}
+
 function lockKey(path) {
   const keys = path.split('/').filter((part) => part !== '' && part !== '.');
   return keys.length === 0 ? '.' : keys.join('/');
@@ -418,51 +435,29 @@ function workspaceSpec(specifier) {
   return found === null ? null : { range: found[1], rest: found[2] };
 }
 
-/// The version the lock states for one name, read over the whole lock rather than off the importer entries: an importer
-/// states a version only under the name itself, and a package that reaches a dependency at any other name states it off a
-/// table of its own. Under the `packages` table a version stands in the key that names the package rather than in a line of
-/// its own, so the name this pass asks about is the one the key carries before the `@` that opens its version or its peer
-/// set, and after the `>` a resolution states where a package stands twice. Only a released version is a version a card's
-/// range can be read against, and the released ones stand first: a range states which release it takes, and a peer set
-/// says nothing about that.
+/// The releases the lock states of one package, each read off the key that states it: the `packages` table is the one the
+/// versions are read from, because a package the lock lays out stands there, and the `snapshots` table states the same
+/// releases again as the readings its peers give. What one release is written at is decided by `resolvedReading()`.
 function resolvedVersions(lines) {
-  const resolved = new Map();
-  const hold = (name, version) => {
-    const held = resolved.get(quote(name)) ?? [];
-    if (!held.includes(version)) held.push(version);
-    resolved.set(quote(name), held);
-  };
-  lines.forEach((line, at) => {
-    const stated = line.match(DECLARED_LINE);
-    if (stated === null) return;
-    const version = lines.slice(at + 1, at + 3)
-      .map((held) => held.replace(/^ {8}/u, ''))
-      .find((held) => held.startsWith('version: '));
-    if (version !== undefined) hold(stated[1], version.slice('version: '.length));
-  });
-  for (const line of lines) {
-    const key = line.match(/^ {2}("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s#:][^:]*?):(?: |$)/u);
-    if (key === null) continue;
-    const name = key[1].startsWith("'") ? key[1].slice(1, -1) : key[1].startsWith('"') ? JSON.parse(key[1]) : key[1];
-    const opens = name.lastIndexOf('@');
-    if (opens <= 0) continue;
-    const version = name.slice(opens + 1).split('>')[0];
-    if (version === '' || version === name) continue;
-    hold(name.slice(0, opens), version);
+  const stated = new Map();
+  for (const line of linesOfTable(lines, PACKAGES_TABLE)) {
+    const named = namedBy(line);
+    if (named === null || !RELEASE.test(named.version)) continue;
+    const name = quote(named.name);
+    const held = stated.get(name) ?? [];
+    if (!held.includes(named.version)) held.push(named.version);
+    stated.set(name, held);
   }
-  for (const [name, held] of resolved) {
-    const releases = held.filter((version) => RELEASE.test(version.split('(')[0]));
-    resolved.set(name, [...releases, ...held.filter((version) => !releases.includes(version))]);
-  }
-  return resolved;
+  return stated;
 }
 
 const RELEASE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
 
-/// The version a reading of the lock states, read down to the release it names: a reading closes over its peers after the
-/// `(` that follows the release, and the release it names is the bare version.
+/// The release a reading of the lock states, read down to the version it names: a reading closes over its peers after the
+/// first `(` that follows the release, and a peer of a peer nests further sets inside that one, so the release is what stands
+/// before that first `(` and never before the last.
 function bareVersion(one) {
-  const opens = one.lastIndexOf('(');
+  const opens = one.indexOf('(');
   return opens <= 0 ? one : one.slice(0, opens);
 }
 
@@ -481,39 +476,34 @@ function namedBy(line) {
   return { printed, name: key.slice(0, opens), version, reading: stated };
 }
 
-/// The resolutions the lock states at one version of one name, each read off the key that states it: a key names the
-/// package before the `@` that opens its version and carries its peer set after it, and that whole version — the release and
-/// the peers it stands with — is how the lock says which reading of a dependency is in reach. The versions the lock states on
-/// their own are the ones no key carries a peer set for, and a reading that closes over peers is not one of them.
+/// The reads the lock states of each package, each off the key that states it, the `packages` table apart from the
+/// `snapshots` table: a key of either names the package before the `@` that opens its version, and what stands after that
+/// `@` is the reading it states. A row of the importers is written at one of these readings and at nothing else, because an
+/// install resolves a row against the keys the lock carries and finds none for a reading the lock never stated.
 function resolutionsAt(lines) {
   const stated = new Map();
-  const alone = new Map();
-  for (const line of lines) {
-    const named = namedBy(line);
-    if (named === null) continue;
-    if (!RELEASE.test(named.version)) continue;
-    const held = stated.get(quote(named.name)) ?? [];
-    if (!held.includes(named.reading)) held.push(named.reading);
-    stated.set(quote(named.name), held);
-    if (bareVersion(named.reading) === named.reading) alone.set(quote(named.name), held);
+  for (const [table, held] of [['packages', linesOfTable(lines, PACKAGES_TABLE)], ['snapshots', linesOfTable(lines, SNAPSHOTS_TABLE)]]) {
+    for (const line of held) {
+      const named = namedBy(line);
+      if (named === null || !RELEASE.test(named.version)) continue;
+      const reads = stated.get(quote(named.name)) ?? { packages: [], snapshots: [] };
+      if (!reads[table].includes(named.reading)) reads[table].push(named.reading);
+      stated.set(quote(named.name), reads);
+    }
   }
-  return {
-    at: (name, version) => (stated.get(name) ?? []).filter((held) => bareVersion(held) === version),
-    aloneAt: (name) => alone.get(name) ?? [],
-  };
+  return { keys: (name) => stated.get(name) ?? { packages: [], snapshots: [] } };
 }
 
-/// The reading of one version of one name the lock holds: each key of the `packages` or `snapshots` table states the name
-/// before the `@` that opens the version and the peer set the reading stands with after it. A range names the version and not
-/// the peers, so the row is written at the reading the version is laid at: where the lock states the version on its own that
-/// reading stands first, because a dependency whose peers the card does not declare is laid from the version stated alone, and
-/// where it reaches only readings that close over peers the one closing over the fewest is taken.
-function shareOf(held, alone) {
-  const peers = (one) => (one.includes('(') ? one.length - one.indexOf('(') : Infinity);
-  const stated = [...alone.filter((one) => held.includes(one)), ...held.filter((one) => !one.includes('(') && !alone.includes(one))];
-  const bare = [...new Set(stated)];
-  if (bare.length > 0) return bare[0];
-  return held.reduce((best, one) => (peers(one) < peers(best) ? one : best), held[0]);
+/// The reading a row of the importers is written at, out of the readings the lock states for one package: a row names a
+/// release, and the reading is the key of that release as the lock prints it — the `snapshots` key of that release where the
+/// table states one, because a release laid out with its peers is resolved through that key, and the `packages` key of it
+/// where the snapshots state none, because that release carries no peer set and its key stands in `packages` alone. A
+/// release neither table states is no reading a row is written at.
+function resolvedReading(held, release) {
+  const bare = bareVersion(release);
+  const inSnapshots = held.snapshots.find((one) => bareVersion(one) === bare);
+  if (inSnapshots !== undefined) return inSnapshots;
+  return held.packages.find((one) => bareVersion(one) === bare);
 }
 
 /// The first version a `^` or a `~` range does not reach: a tilde takes every release below the next of the two numbers the
@@ -530,14 +520,16 @@ function upper(op, version) {
 
 const STATED_RANGE = /^(?<op>\^|~|>=|<=|>|<|=)?\s*v?(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/u;
 
-/// The releases of one name a card's range takes, in the order a range names them: the release the range opens at stands
-/// first, and every release the same range reaches after it follows — a caret on a zero major reaches only below the next of
-/// the two numbers the range states, the way npm reads one.
+/// The releases of one name a card's range takes, in the order a range names them: the release the range states stands
+/// first where the lock holds it, and every later release the same range reaches follows — a caret on a zero major reaches
+/// only below the next of the two numbers the range states, the way npm reads one.
 function takenVersions(op, version, releases) {
-  const named = releases.filter((held) => held.split('(')[0] === version);
+  const named = releases.filter((held) => bareVersion(held) === version);
   const bound = upper(op ?? '^', version);
-  const later = releases
-    .filter((held) => compare(held.split('(')[0], version) > 0 && compare(held.split('(')[0], bound) < 0);
+  const later = releases.filter((held) => {
+    const release = bareVersion(held);
+    return compare(release, version) > 0 && compare(release, bound) < 0;
+  });
   return [...named, ...later];
 }
 
@@ -576,17 +568,17 @@ function compare(one, other) {
 /// which member a `workspace:` specifier links to, and what version a dependency is read at. The repository root is an
 /// importer like any other, and its card is the one at the root of this repository. A card states a range, and a range is a
 /// version the card names with a caret, a tilde or a comparison — the version the range names is what that dependency is
-/// waited at, and where the lock carries a resolution of it the row is written at that resolution, peers and all, because a
-/// resolution says which reading of the dependency is in reach. Where the lock carries no resolution of the version the range
-/// names but carries one of a later version the very range takes, that later resolution is the reading of the same range and
-/// the row is written at it: npm reads `^18.3.1` as `18.3.1` up to the version below the next of the two numbers the range
-/// states, and the row states the resolution the lock reaches rather than the number the range opens at. A range the lock
-/// carries no resolution the range takes is written as the range itself, and reported, because no reading the lock holds is
-/// one this range asks for. A specifier that is a version without a caret, a tilde or a comparison is read the same way: the
-/// version is the row where the lock carries it, and its resolution where the lock carries one, because a card naming a
-/// release names exactly that reading. The importer stands at the place the card stands at, which is the entry the workspace
-/// card lists for it: the lock states no place of its own, because the install reads the card and finds the importer the card's
-/// entry names.
+/// waited at, and where the lock states a `packages` key at that release the row is written at the read that key states,
+/// peers and all, because that key is the one an install resolves a row of the importers against. Where the lock carries no
+/// key of the release the range names but carries one of a later release the very range takes, that later release is the
+/// reading of the same range and the row is written at it: npm reads `^18.3.1` as `18.3.1` up to the version below the next
+/// of the two numbers the range states, and the row states the release the lock reaches rather than the number the range
+/// opens at. A range no release the lock states falls within is written as the range itself, and reported, because no
+/// reading the lock holds is one this range asks for. A specifier that is a version without a caret, a tilde or a comparison
+/// is read the same way: the version is the row where the lock carries it, and its read where the lock carries one, because
+/// a card naming a release names exactly that reading. The importer stands at the place the card stands at, which is the
+/// entry the workspace card lists for it: the lock states no place of its own, because the install reads the card and finds
+/// the importer the card's entry names.
 function importerRows(where, nameOfWhere, roots, resolved, keysOf, dropped) {
   const at = where === '.'
     ? join(REPO_ROOT, TREE_PACKAGE_MANIFEST)
@@ -613,21 +605,18 @@ function importerRows(where, nameOfWhere, roots, resolved, keysOf, dropped) {
       }
       const stated = resolved.get(quote(name)) ?? [];
       const range = STATED_RANGE.exec(specifier.trim());
-      if (range === null) {
-        kept.set(quote(name), [specifier, stated.find((held) => held.startsWith(specifier.trim())) ?? specifier]);
-        continue;
-      }
-      const taken = takenVersions(range.groups.op, range.groups.version, stated)[0];
-      if (taken === undefined) {
+      const statedAt = range === null ? specifier.trim() : range.groups.version;
+      const taken = range === null ? [] : takenVersions(range.groups.op, range.groups.version, stated);
+      const read = taken.length === 0 ? undefined : resolvedReading(keysOf.keys(quote(name)), taken[0]);
+      if (read === undefined) {
         kept.set(quote(name), [specifier, specifier]);
         dropped.push(
-          `${where}: ${name} ${specifier} is stated at ${name}@${range.groups.version}, and the lock this pass reads states no ` +
-            'version the range takes',
+          `${where}: ${name} ${specifier} is stated at ${name}@${statedAt}, and the lock this pass reads states no reading of ` +
+            'that release the range takes',
         );
         continue;
       }
-      const held = keysOf.at(quote(name), taken);
-      kept.set(quote(name), [specifier, shareOf(held, keysOf.aloneAt(quote(name))) ?? taken]);
+      kept.set(quote(name), [specifier, read]);
     }
     rows.push(`    ${dependency}:`);
     for (const [name, [specifier, version]] of kept) {
@@ -638,7 +627,6 @@ function importerRows(where, nameOfWhere, roots, resolved, keysOf, dropped) {
     ? [`  ${printed}: {}`]
     : [`  ${printed}:`, ...rows];
 }
-
 /// The name each member of the workspace card is read by, taken off the card the member stands on.
 function memberNames(keys) {
   const names = new Map();
@@ -651,46 +639,6 @@ function memberNames(keys) {
   return names;
 }
 
-/// Each importer the lock carries is the entry one member of this workspace is read at, and a member's key is the place the
-/// workspace card lays it at counted from the root the lock stands at, not from the tree it was taken from: a key that names
-/// the member at a place the card does not lay it at is the same member read at two places, and the install that reads a card
-/// under one key finds the other key stating it instead. The keys the lock already carries are therefore read back at the
-/// place their member stands at, and every other key is carried through as it stands. A key is moved only where the card lays
-/// that member at one place: a card two members declare a name for names no one place, so the key stands where it is.
-function repointKeys(lockText, keys) {
-  const lines = lockText.split(/\r?\n/);
-  const { start, stop } = importerSpan(lines);
-  const placed = new Map();
-  for (const where of keys) {
-    const at = join(REPO_ROOT, ...where.split('/'), TREE_PACKAGE_MANIFEST);
-    if (!existsSync(at)) continue;
-    const name = JSON.parse(readFileSync(at, 'utf8')).name;
-    if (typeof name !== 'string' || name === '') continue;
-    const held = quote(name);
-    placed.set(held, placed.has(held) ? null : where);
-  }
-  const kept = [];
-  let cursor = start + 1;
-  while (cursor < stop) {
-    const key = importerKey(lines[cursor]);
-    if (key === null) {
-      cursor += 1;
-      continue;
-    }
-    const rows = [];
-    let next = cursor + 1;
-    while (next < stop && importerKey(lines[next]) === null) {
-      rows.push(lines[next]);
-      next += 1;
-    }
-    const target = placed.get(quote(key));
-    const written = target === undefined || target === null ? key : target;
-    kept.push(`  ${lockName(written)}:`, ...rows);
-    cursor = next;
-  }
-  return [...lines.slice(0, start + 1), ...kept, ...lines.slice(stop)].join('\n');
-}
-
 /// The importer tree the lock carries is the entry each member of this workspace is read at, and the members are the ones the
 /// workspace card lists beside the root of this repository: a key standing at a place no member is laid at is that same
 /// member read at two places. Every importer is written out of the card it stands on, the repository root's included, because
@@ -698,9 +646,9 @@ function repointKeys(lockText, keys) {
 /// the root at all. A field the card does not declare is left out, because a key that states a field its card does not carry
 /// is that same tree written twice. The version a dependency is read at is the one the lock states for it outside the importer
 /// entries, at the resolution the lock holds for the release the card's range takes: a range states which release it waits at,
-/// and the lock's `packages` and `snapshots` keys say which reading of that release is in reach, peers and all. A member the
-/// card lists whose importer this pass writes no entry for stops the run: the lock would carry the member at no place the
-/// card names, and the install would report the card's entry as a specifier the lock never saw.
+/// and the keys of the `packages` table say which reading of that release is in reach, peers and all. A member the card lists
+/// whose importer this pass writes no entry for stops the run: the lock would carry the member at no place the card names, and
+/// the install would report the card's entry as a specifier the lock never saw.
 function renderLock(lockText, keys, rebase = false) {
   const lines = lockText.split(/\r?\n/);
   const { start, stop } = importerSpan(lines);
@@ -739,27 +687,30 @@ function renderLock(lockText, keys, rebase = false) {
         'it below the importers, so the install finds a version the lock never resolved',
     );
   }
-  return { text: resetMemberLinks(after, names).join('\n'), dropped };
+  return { text: after.join('\n'), dropped };
 }
 
 const RESOLVED_ROW = /^ {8}version: (?!link:)(.+)$/u;
 
-/// The readings a row of the importers names that no entry of the lock below the importers states: an importer row states the
-/// version a dependency is read at, and the lock resolves that reading in an entry named after it, so a row naming a reading the
-/// lock carries no entry for is a dependency no install can lay out, and the install stops rather than falling back to a resolution
-/// of its own. A row that states a range or a tag leaves the reading to the resolver and names no entry of its own.
+/// The readings a row of the importers names that no entry of the lock states: a row names the version a dependency is read
+/// at, and the lock resolves that reading in an entry named after it, peers and all, so a row naming a reading the lock
+/// carries no entry for is a dependency no install can lay out, and the install stops rather than falling back to a
+/// resolution of its own. A row that states a range or a tag leaves the reading to the resolver and names no entry of its
+/// own. The entries are read off the `packages` and `snapshots` tables whole, because the read a row names is a key of one
+/// of the two, printed there exactly as the row states it.
 function missingResolutions(lines) {
-  const { start } = importerSpan(lines);
   const stated = new Set();
-  for (const line of lines.slice(start + 1)) {
-    const entry = namedBy(line);
-    if (entry === null) continue;
-    stated.add(`${entry.name}@${entry.reading}`);
-    if (bareVersion(entry.reading) === entry.version) stated.add(`${entry.name}@${entry.version}`);
+  for (const held of [linesOfTable(lines, PACKAGES_TABLE), linesOfTable(lines, SNAPSHOTS_TABLE)]) {
+    for (const line of held) {
+      const entry = namedBy(line);
+      if (entry === null) continue;
+      stated.add(`${entry.name}@${entry.reading}`);
+      if (bareVersion(entry.reading) === entry.version) stated.add(`${entry.name}@${entry.version}`);
+    }
   }
   const missing = [];
   let dependency = null;
-  for (const line of lines.slice(start + 1)) {
+  for (const line of lines) {
     if (!line.startsWith('  ')) continue;
     if (/^ {6}/u.test(line)) {
       const declared = DECLARED_LINE.exec(line);
@@ -777,58 +728,7 @@ function missingResolutions(lines) {
 
 /// The importer a row of the lock opens, read off the key that stands at the importer's own depth: the name is printed as the
 /// lock prints it, bare where that is unambiguous and quoted where it is a name the lock quotes.
-function importerKey(line) {
-  const key = line.match(/^ {2}("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s#:][^:]*?):(?: |$)/u);
-  if (key === null) return null;
-  return key[1].startsWith('"') ? JSON.parse(key[1]) : key[1].startsWith("'") ? key[1].slice(1, -1) : key[1];
-}
-
 const SPECIFIER_ROW = /^ {8}specifier: /u;
-
-const LINKED_VERSION = /^( {8}version: )link:/u;
-
-/// The rows of the one lock this repository holds, with every `workspace:` link in it counted from the member it stands in to
-/// the member it links: a link counts the places the two cards stand at, read off the one workspace card that names them.
-/// `members` is that card's answer, and a link whose member the card names nowhere stops the run rather than standing counted
-/// from a depth this pass made up.
-function resetMemberLinks(lines, members) {
-  const names = new Map(members);
-  const held = [];
-  const at = new Map();
-  let importer = null;
-  let name = null;
-  for (const line of lines) {
-    const specifier = line.match(DECLARED_LINE);
-    if (importer !== null && specifier !== null) {
-      name = specifier[1].startsWith('"') ? JSON.parse(specifier[1]) : specifier[1].startsWith("'") ? specifier[1].slice(1, -1) : specifier[1];
-      at.set([importer, name].join('\u0000'), held.length);
-      held.push(line);
-      continue;
-    }
-    const linked = line.match(LINKED_VERSION);
-    if (linked !== null && importer !== null && name !== null) {
-      const stated = at.get([importer, name].join('\u0000'));
-      const declared = stated === undefined ? undefined : held[stated + 1]?.trim();
-      if (declared !== undefined && SPECIFIER_ROW.test(declared) && workspaceSpec(declared.slice('specifier: '.length)) !== null) {
-        if (!names.has(name)) {
-          throw new Error(
-            `[sync-absorbed-frontend] ${HOST_LOCK} links \`${name}\` from ${importer} through a \`workspace:\` specifier, and ` +
-              `${HOST_WORKSPACE} names no member that card declares that name at: the link stands counted from a depth nothing states`,
-          );
-        }
-        held.push(`${linked[1]}link:${memberLink(importer, names.get(name))}`);
-        continue;
-      }
-    }
-    const key = keyOf(line);
-    if (key !== null && !line.startsWith('    ')) {
-      importer = key;
-      name = null;
-    }
-    held.push(line);
-  }
-  return held;
-}
 
 /// The places a frontend member is laid at, read off the workspace card this pass writes rather than off the listing it was
 /// written from: the card is what the install reads, so it is what the lock is written against.
@@ -881,20 +781,12 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
   }
   const nextText = render(read, unique);
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
-  const sources = projects.map((one) => join(mirrorRoot(one), 'pnpm-lock.yaml'));
-  const laid = sources.filter((at) => existsSync(at));
-  const roots = projects.map((one) => join(mirrorRoot(one), TREE_PACKAGE_MANIFEST)).filter((at) => existsSync(at));
   const lock = readFileSync(HOST_LOCK, 'utf8');
   const members = laidMembers(nextText);
-  const repointed = repointKeys(lock, members);
-  const rewritten = renderLock(repointed, members);
+  const rewritten = renderLock(lock, members);
   const nextLock = rewritten.text;
-  const relaid = sources.map((at) => ({ at, text: nextLock }));
   for (const note of rewritten.dropped) console.log(`[sync-absorbed-frontend] ${note}`);
-  const settled = relaid;
-  const stale = nextText !== read
-    || nextLock !== lock
-    || settled.some(({ at, text }) => (existsSync(at) ? readFileSync(at, 'utf8') : null) !== text);
+  const stale = nextText !== read || nextLock !== lock;
   if (!stale) {
     if (!quiet) console.log(`[sync-absorbed-frontend] up to date: ${summary}`);
     return { packages: unique.length, projects: carried, changed: false };
@@ -905,9 +797,6 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
         'Run `node scripts/sync-absorbed-frontend.mjs` to rewrite them.',
     );
   }
-/// A card that stands nowhere stands outside this pass's face: the merge writes the card of the host it lands, and this
-/// pass writes the cards of the trees it reads its members from. Writing one here would state the host as a second tree.
-  for (const at of settled.map((one) => one.at)) writeFileSync(at, nextLock, 'utf8');
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
   if (nextLock !== lock) writeFileSync(HOST_LOCK, nextLock, 'utf8');
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace and lock: ${summary}`);

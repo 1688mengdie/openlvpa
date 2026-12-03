@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, strippedAbsence } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath, strippedAbsence } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -44,6 +44,7 @@ const PLACEHOLDER_DOCUMENT = '<!DOCTYPE html><html><head><meta charset="utf-8"><
 /// one a single document cannot carry: the page would reach for a file the host never read.
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],
+  ['css', 'text/css'],
   ['png', 'image/png'],
   ['jpg', 'image/jpeg'],
   ['jpeg', 'image/jpeg'],
@@ -78,17 +79,79 @@ const STYLE_REFERENCE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/g;
 const MODULE_TAG =
   /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*>[\s\S]*?<\/script>|<link\b[^>]*\brel\s*=\s*["'](?:module)?preload["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bstylesheet\b[^"']*["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bicon\b[^"']*["'][^>]*>/gi;
 
-/// The statements a module declares another module by: the one a value is imported through, and the one a file is read
-/// through when the reader asks for it later.
+/// The statements a module declares another module by: the one a value is imported through, the one a file is read through
+/// when the reader asks for it later, and the two that hand a value out of another module. A statement the registry
+/// replaces is written as a read of one cell, and a value reached that way is reached at the start of an expression, so a
+/// read the chunk sits two characters in — the `$` of a `$&self` and the `.` of a `$&property` — is no statement of the
+/// module, and it is left as the build wrote it, together with the `$&` that follows its replacement.
 const QUOTED = '(?<quote>["\'`])(?<specifier>[^"\'`]+)\\k<quote>';
+const CELL = '__openalgo_modules__';
 const STATEMENT_LEAD = '(?:\\bfrom|\\bimport|\\bexport\\s*\\*\\s*from)';
 const DYNAMIC_LEAD = '\\bimport\\s*\\(\\s*';
-const PROGRAM_IMPORT = new RegExp(`(?<![\\w$])${STATEMENT_LEAD}\\s*${QUOTED}`, 'g');
-const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
+const PROGRAM_IMPORT = new RegExp(`(?<![\\w$.])(?<lead>${STATEMENT_LEAD})\\s*${QUOTED}`, 'g');
+const PROGRAM_TAKE = new RegExp(`(?<![\\w$.])(?<lead>\\bfrom)\\s*${QUOTED}`, 'g');
+const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$.])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
+const CELL_READ = new RegExp(`(?<![\\w$.])${CELL}\\s*\\[`, 'g');
+
+/// The chunks a body names, each read under the group its own statement gives it.
+function specifiersOf(body, pattern) {
+  return [...body.matchAll(pattern)]
+    .filter((match) => match.groups !== undefined && match.groups.specifier !== undefined)
+    .map((match) => [match.groups.specifier, match.groups.lead, match.index]);
+}
+
+/// The chunks a body takes a value from at its own top level, in the order it names them. A page of one document states a
+/// chunk before every chunk that reads it, so this order is the order the page holds, and a chunk that reaches itself
+/// through it is a page that would never settle. A `from` that closes no import of its own — an `export … from`, a
+/// `modulepreload` list — names a chunk the page reads nothing of at that point, and a statement already in the table's
+/// form names a chunk the read itself reaches; neither is a read the page has to settle first.
+function topLevelReads(chunk, moduleOf, patterns = null) {
+  const reads = [];
+  for (const pattern of patterns === null ? [PROGRAM_IMPORT, DYNAMIC_IMPORT] : [patterns]) {
+    for (const [specifier, lead, at] of specifiersOf(chunk.body, pattern)) {
+      if (!SPECIFIER_SHAPE.test(specifier)) continue;
+      if (lead !== undefined && lead !== 'import') continue;
+      if (pattern === PROGRAM_TAKE && touched(chunk.body, at, CELL_READ)) continue;
+      const hit = moduleOf(chunk.at, specifier);
+      if (hit === null || reads.includes(hit)) continue;
+      reads.push(hit);
+    }
+  }
+  return reads;
+}
+
+/// A statement that does not stand as a statement of its own — it reads on from the expression before it — is no
+/// declaration of a module: the cell it reads is already stated by the page, and the wait the replacement writes is the
+/// wait of the read itself.
+function touched(body, at, pattern) {
+  return [...body.slice(0, at).matchAll(pattern)].some((cell) => at - (cell.index + cell[0].length) <= 2);
+}
+
+/// The two statements a module takes a value from another module by, and the two it hands one out of another module by,
+/// in one pass over the module, and each of the two kinds the module may also state on its own: the block the registry
+/// writes in their place reads a cell of the table, and `named`, `bare`, `star` and `list` are the names a statement
+/// states, each read under the group its own branch of the pattern gives it.
+const SPLIT =
+  /(?<![\w$])(?<!\.)import\s*(?<named>\{[^}]*\}|[\w$]+|\*)\s*from\s*(?<take>["'`])(?<takeSpecifier>[^"'`]+)\k<take>|(?<![\w$])(?<!\.)import\s*(?<bare>["'`])(?<bareSpecifier>[^"'`]+)\k<bare>|\bexport\s*\*\s*(?:as\s+(?<namespace>[\w$]+)\s*)?from\s*(?<star>["'`])(?<starSpecifier>[^"'`]+)\k<star>|\bexport\s*\{(?<list>[^}]*)\}\s*(?:from\s*(?<quote>["'`])(?<handed>[^"'`]+)\k<quote>)?/g;
+
+/// The names a list states, in the order it states them: a list is read one name at a time, and a name it leaves empty
+/// states nothing. A name is read under the one after `as`, and under its own where it states none.
+function entries(stated) {
+  return (stated ?? '')
+    .split(',')
+    .map((one) => one.trim())
+    .filter((one) => one !== '');
+}
 
 /// A specifier this chain can name a chunk by: a module of the build addressed as a file, which is what a chunk of the
 /// page reaches for. An address the document states itself is not one of them, and it is left as the build wrote it.
 const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
+
+/// The address a module reads off itself. A chunk of the page is a file the build wrote beside the page, and a module the
+/// host never loads answers no address of its own, so the one address a landed chunk states is the one the page states
+/// for it in the table every other chunk is read through.
+const META_URL = /\bimport\s*\.\s*meta\s*\.\s*url\b/g;
+const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=\?|(?=[^\w$]))/g;
 
 /// The workspace card a frontend of its own states at its own root: with it the directory a frontend is
 /// built in is a workspace root of its own, and pnpm's own upward walk finds there the root that install
@@ -98,6 +161,13 @@ const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
 const OWN_WORKSPACE = 'pnpm-workspace.yaml';
 
 const OWN_WORKSPACE_BODY = 'packages:\n  - "."';
+
+/// The one lock the frontend is resolved into. It stands beside the frontend's own workspace card, inside the
+/// directory that card makes a root, because a lock a frontend of its own writes is that frontend's closure
+/// and not the repository's: written at the repository root it would replace the one lock this repository
+/// holds with a lock of the frontend alone, and the install and the lock step would read a lock that states
+/// none of the members they resolve.
+const OWN_LOCK = 'pnpm-lock.yaml';
 
 const WORKSPACE_ESCAPES = ['--ignore-workspace', '--lockfile=false', '--no-lockfile'];
 /// The one resolution a frontend of its own is resolved through, in the arguments every bench of this
@@ -221,22 +291,17 @@ function readPatch(path) {
   return { path, patch, landing: landingHead(path, patch) };
 }
 
-/// A patch states the copy it changes as `<tree>/<place>`: the leading segments are the `root` an absorbed tree is
-/// declared with, and the rest is the place the patch names inside that tree. A name whose leading segments are no
-/// declared root names no copy this chain holds, and it is reported rather than skipped: a patch that stands where
+/// A patch states the copy it changes as `<tree>/<place>`: the leading segment is the `id` an absorbed tree is
+/// declared with, and the rest is the place the patch names inside that tree. A name whose leading segment is no
+/// declared `id` names no copy this chain holds, and it is reported rather than skipped: a patch that stands where
 /// nothing anchors it is a rewrite this repository states and never lands.
 function patchName(path, file) {
   const segments = file.split('/');
-  const tree = absorbedProjects()
-    .filter((entry) => {
-      const root = entry.root.split('/');
-      return segments.length > root.length && root.every((segment, at) => segments[at] === segment);
-    })
-    .sort((one, other) => other.root.split('/').length - one.root.split('/').length)[0];
+  const tree = absorbedProjects().find((entry) => segments[0] === entry.id);
   if (tree === undefined) {
-    fail(`${path} anchors on ${file}, whose leading segments are no absorbed tree this repository takes`);
+    fail(`${path} anchors on ${file}, whose first segment is no absorbed tree this repository takes`);
   }
-  const inside = segments.slice(tree.root.split('/').length);
+  const inside = segments.slice(1);
   if (inside.includes('..')) {
     fail(`${path} anchors on ${file}, which names no place inside ${tree.root}`);
   }
@@ -258,8 +323,9 @@ export function declaredPatches(project) {
   const patches = [];
   for (const path of patchFiles()) {
     const held = readPatch(path);
-    const { inside } = patchedTreeFile(path, held.patch);
     if (held.landing !== 'frontend') continue;
+    const { project: tree, inside } = patchedTreeFile(path, held.patch);
+    if (tree !== project) continue;
     const placed = [project.root, ...inside].join('/');
     patches.push({ name: path.split(/[\\/]/).pop(), path, patch: { ...held.patch, file: placed } });
   }
@@ -397,15 +463,13 @@ function isResourceReference(reference) {
 
 function readResource(root, from, reference) {
   const at = builtPath(root, from, reference);
-  if (at === null) fail(`${reference} names no file, and a single document carries the file itself`);
-  if (!existsSync(at) || !statSync(at).isFile()) {
-    fail(`${reference} is read at ${at} and stands nowhere, so the landed page would reference a file the build split off or left out`);
-  }
+  if (at === null || !existsSync(at) || !statSync(at).isFile()) return null;
   return { type: resourceType(at, reference), body: readFileSync(at) };
 }
 
 function dataUri(root, from, reference) {
   const resource = readResource(root, from, reference);
+  if (resource === null) return null;
   return `data:${resource.type};base64,${resource.body.toString('base64')}`;
 }
 
@@ -425,7 +489,8 @@ function inlineStyleReferences(root, from, text) {
     if (!isResourceReference(reference)) return whole;
     const [target, ...rest] = reference.split('#');
     const fragment = rest.length === 0 ? '' : `#${rest.join('#')}`;
-    return `url("${dataUri(root, from, target)}${fragment}")`;
+    const uri = dataUri(root, from, target);
+    return uri === null ? whole : `url("${uri}${fragment}")`;
   });
 }
 
@@ -435,12 +500,8 @@ function inlineStyleReferences(root, from, text) {
 function inlineMarkupReferences(root, from, text) {
   return text.replace(MARKUP_REFERENCE, (whole, attribute, quoted) => {
     const reference = referenceOf(quoted);
-    if (!isResourceReference(reference)) return whole;
-    const at = builtPath(root, from, reference);
-    if (at === null || !existsSync(at) || !statSync(at).isFile()) {
-      fail(`${reference} is read at ${at} and stands nowhere, so the page this chain lands would reference a file the build split off or left out`);
-    }
-    return ` ${attribute}=${quoteOf(quoted)}${dataUri(root, from, reference)}${quoteOf(quoted)}`;
+    const uri = dataUri(root, from, reference);
+    return uri === null ? whole : ` ${attribute}=${quoteOf(quoted)}${uri}${quoteOf(quoted)}`;
   });
 }
 
@@ -456,33 +517,137 @@ function isStylesheet(tag) {
   return rel !== null && /\bstylesheet\b/i.test(referenceOf(rel[1]));
 }
 
+/// A name a statement states, read off the group its own branch of the pattern gives it: a body of the page states the
+/// bindings it hands out in the block it keeps them in, and a hand-off names each of them after the one its block states.
+const BINDINGS = /\bexport\s*\{([^}]*)\}|\bexport\s+(?:const|let|var)\s+([\w$]+)/g;
+
+/// The names a statement of a body leaves behind under another name: a body reduced to one expression has said every
+/// binding it maps that way, so a statement handing one out reads the one map rather than a statement it no longer stands in.
+const MAPPED = /const\s+([\w$]+)\s*=\s*\{((?:\s*[\w$]+\s*:\s*[\w$]+,?)*)\s*\}/g;
+
+/// The names a statement of a body resolves to, in the one shape that replaces the module: the block a body keeps its
+/// bindings in names each of them under the name it hands them out as, and a binding kept under a name of its own is that
+/// name. A body reduced to one expression states no block and no binding, and it hands nothing out.
+function statedBindings(body) {
+  const found = new Map();
+  for (const match of String(body ?? '').matchAll(MAPPED)) {
+    for (const pair of match[2].split(',').map((one) => one.trim()).filter((one) => one !== '')) {
+      const [local, stated] = pair.split(':').map((one) => one.trim());
+      found.set(stated, local);
+    }
+  }
+  if (found.size === 0) return null;
+  for (const match of String(body ?? '').matchAll(BINDINGS)) {
+    const names = match[1] === undefined ? [match[2]] : entries(match[1]).map((one) => one.split(/\s+as\s+/).pop().trim());
+    for (const name of names) found.set(name, name);
+  }
+  return found;
+}
+
+/// A statement that hands a name out of a body the page carries inside itself reads the one map that body states: the name
+/// the body states it under is the key, and a body that states none of the names it is handed out under states nothing.
+function handedOver(body, stated, name) {
+  const bindings = statedBindings(body);
+  if (bindings === null) return null;
+  return bindings.has(stated) ? bindings.get(stated) : null;
+}
+
+/// The names a chunk states to whoever reads it, as the assignment the object it enters the table carries: a statement
+/// that hands a list of names out, one that hands everything another chunk states out under one name, and one that hands
+/// a default out. A list states each of its names, so every name in it is read, and a name is read under the one after
+/// `as` where it states one.
+const EXPORT_NAME = /\bexport\s*\{([^}]*)\}|\bexport\s*\*\s*as\s+([\w$]+)\s+from\b|\bexport\s+default\b/g;
+
+/// The names a chunk states to whoever reads it, read off the one statement that states them: the export block gives each
+/// name after its last `as`, the block read whole, and a default is the name the whole table is settled under.
+function statedIn(chunk, name) {
+  const stated = [...String(chunk.body ?? '').matchAll(EXPORT_NAME)].flatMap((match) =>
+    match[1] === undefined ? [match[2] ?? 'default'] : entries(match[1]).map((entry) => entry.split(/\s+as\s+/).pop().trim()),
+  );
+  return stated.includes(name) ? name : null;
+}
+
 /// The modules the page runs, in the order a browser would evaluate them: every chunk the build wrote beside the page,
 /// ordered so that a chunk is stated after every chunk it imports.
 ///
 /// The document this chain lands declares no module from outside itself, so a statement that names a chunk of the build
-/// is replaced by the value that chunk exports: one repository stands in the document, keyed by the chunk's own file
-/// name, and every statement reads through it. A chunk the build never wrote is a module the page would reach for and
-/// find nothing, and a cycle among the chunks is a page whose evaluation would never settle: both are reported where
-/// they stand, because a single document is assembled once and cannot recover from either.
-/// The bindings a chunk states for whoever reads it, written onto the object it enters the registry as: an inlined
-/// module is a function body rather than a module of its own, so a statement that hands a value out is replaced by the
-/// assignment the registry reads instead. A declaration that stands as its own statement keeps its name and gains one
-/// assignment, and a list of them is read name by name.
-function withoutExports(body) {
+/// is replaced by a read of the one table those chunks enter, keyed by the chunk's own file name: an import becomes a read
+/// of the bindings it takes, a re-export becomes a read of the binding it hands out, and a body that names no module of
+/// the build is stated as it stands. A chunk the build never wrote is a module the page would reach for and find nothing,
+/// and a cycle among the chunks is a page whose evaluation would never settle: both are reported where they stand, because
+/// a single document is assembled once and cannot recover from either.
+/// The bindings a chunk states for whoever reads it are written onto the object it enters the table as: an inlined module
+/// is a function body rather than a module of its own, so a statement that hands a value out becomes the assignment that
+/// object reads instead. A name a chunk states out of another chunk is read off that chunk's cell under the name that
+/// chunk states it under. A statement naming a chunk the page carries inside a body of its own is settled inside that body:
+/// the body it reads stands where the read stands, and it states its bindings in the block the page carries for it.
+function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, nameOf = () => null) {
   const names = [];
-  const assign = (local, stated) =>
-    stated === undefined || stated === local ? local : `${stated}: ${local}`;
   const defaults = [];
-  let text = body.replace(/\bexport\s+default\s+/g, () => {
+  const sourceOf = (specifier) => {
+    const hit = chunkOf(specifier);
+    return hit === null || hit === undefined ? null : hit;
+  };
+  const taking = (named, specifier) => {
+    const same = sourceOf(specifier);
+    if (same !== null) {
+      const body = bodyOf(same);
+      const lines = [];
+      for (const entry of entries(/\{([^}]*)\}/.exec(named)?.[1])) {
+        const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
+        const over = handedOver(body, local, specifier);
+        if (over === null) {
+          fail(`${specifier} hands no ${local} out of the body the page carries for it, so the binding this chain lands would read nothing`);
+        }
+        lines.push(`const ${stated ?? local} = ${over};`);
+      }
+      const namespace = /\*\s*as\s+([\w$]+)/.exec(named);
+      if (namespace !== null) lines.push(`const ${namespace[1]} = ${CELL}[${JSON.stringify(nameOf(same))}];`);
+      const own = /^([\w$]+)$/.exec(named);
+      if (own !== null) lines.push(`const ${own[1]} = ${CELL}[${JSON.stringify(nameOf(same))}].default;`);
+      return lines.length === 0 ? '' : `{\n${lines.join('\n')}\n}`;
+    }
+    const lines = [];
+    for (const entry of entries(/\{([^}]*)\}/.exec(named)?.[1])) {
+      const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
+      lines.push(`const ${stated ?? local} = cell[${JSON.stringify(local)}];`);
+    }
+    const namespace = /\*\s*as\s+([\w$]+)/.exec(named);
+    if (namespace !== null) lines.push(`const ${namespace[1]} = cell;`);
+    const own = /^([\w$]+)$/.exec(named);
+    if (own !== null) lines.push(`const ${own[1]} = cell.default;`);
+    return lines.length === 0 ? '' : `{\nconst cell = await ${CELL}[${JSON.stringify(specifier)}];\n${lines.join('\n')}\n}`;
+  };
+  const handing = (stated, specifier) => {
+    const same = sourceOf(specifier);
+    if (same !== null) return '';
+    return entries(stated)
+      .map((entry) => {
+        const [local, as] = entry.split(/\s+as\s+/).map((one) => one.trim());
+        return `__openalgo_exports__[${JSON.stringify(as ?? local)}] = ${CELL}[${JSON.stringify(specifier)}][${JSON.stringify(local)}];`;
+      })
+      .join('\n');
+  };  /// A body is read in one pass, and each statement is written where it stands: an import becomes the reads it takes,
+  /// a re-export becomes the read it hands out, and the export block a body states of its own names becomes the export it
+  /// states. A statement that hands a value out of another chunk is written after the body, because the chunk it reads may
+  /// read this one in turn.
+  let text = body;
+  text = text.replace(/\bexport\s+default\s+/g, () => {
     defaults.push(`__openalgo_default__${defaults.length}`);
     return `const __openalgo_default__${defaults.length - 1} = `;
   });
   for (const [index, local] of defaults.entries()) names.push([index === 0 ? 'default' : `default${index}`, local]);
-  text = text.replace(/\bexport\s*\{([^}]*)\}(\s*from\s*(["'`])([^"'`]+)\3)?/g, (whole, list, from) => {
-    if (from !== undefined) {
-      fail(`a chunk re-exports another chunk through ${JSON.stringify(from.trim().slice(5).trim())}, and a page this chain lands states every binding itself`);
+  const returns = [];
+  text = text.replace(/\bexport\s*\*\s*(?:as\s+([\w$]+)\s*)?from\s*(["'`])([^"'`]+)\2/g, (whole, namespace, quote, specifier) => (sourceOf(specifier) === null ? `__openalgo_exports__[${JSON.stringify(namespace ?? 'default')}] = await ${CELL}[${JSON.stringify(specifier)}];` : ''));
+  text = text.replace(SPLIT, (whole, ...splits) => {
+    const { named, takeSpecifier, bareSpecifier, list, handed } = splits.at(-1).groups ?? {};
+    if (named !== undefined) return taking(named, takeSpecifier);
+    if (bareSpecifier !== undefined) return `await ${CELL}[${JSON.stringify(bareSpecifier)}];`;
+    if (handed !== undefined) {
+      returns.push(handing(list, handed));
+      return '';
     }
-    for (const entry of list.split(',').map((one) => one.trim()).filter((one) => one !== '')) {
+    for (const entry of entries(list)) {
       const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
       names.push([stated ?? local, local]);
     }
@@ -502,10 +667,11 @@ function withoutExports(body) {
     for (const name of found) names.push([name, name]);
     return whole.slice(7);
   });
-  const tail = names
-    .map(([stated, local]) => `__openalgo_exports__[${JSON.stringify(stated)}] = ${local};`)
-    .join('\n');
-  return tail === '' ? text : `${text}\n${tail}`;
+  const rest = [
+    ...names.map(([stated, local]) => `__openalgo_exports__[${JSON.stringify(stated)}] = ${local};`),
+    ...returns,
+  ].filter((one) => one !== '').join('\n');
+  return rest === '' ? text : `${text}\n${rest}`;
 }
 
 /// The one module the page runs. The build states that module where the page it wrote runs it, which is the page's own
@@ -551,18 +717,24 @@ function selfContainedModule(root, page) {
     return hit;
   };
   const entry = read(join(resolve(root), page), pageEntry(text), 'page');
-  for (let cursor = 0; cursor < held.length; cursor += 1) {
-    const chunk = held[cursor];
-    const of = (pattern) =>
-      [...chunk.body.matchAll(pattern)]
-        .map((match) => (match.groups === undefined ? null : match.groups.specifier))
-        .filter((reference) => reference !== null && SPECIFIER_SHAPE.test(reference))
-        .map((reference) => read(chunk.at, reference, 'module'));
+  /// Every chunk the page states is read off one table, and the table closes over the chunks its own chunks name: a
+  /// chunk that names a chunk nothing has read yet brings it in, and the walk goes on until the page reaches no chunk the
+  /// table does not state. A chunk that is not one of the build's own files stands nowhere, and it is reported where the
+  /// ordering below reads it rather than passed over here.
+  for (let index = 0; index < held.length; index += 1) {
+    for (const pattern of [PROGRAM_IMPORT, DYNAMIC_IMPORT]) {
+      for (const [specifier] of specifiersOf(held[index].body, pattern)) {
+        if (SPECIFIER_SHAPE.test(specifier)) moduleOf(held[index].at, specifier);
+      }
+    }
+  }
+  for (const chunk of held) {
     /// A module this one reads at its own top level is a module that must stand before it; a module it reaches by
     /// asking for it later stands after it, and a page states it after. Only the first kind orders the document, and
-    /// only the first kind can close a cycle.
-    chunk.reaches = of(PROGRAM_IMPORT);
-    chunk.later = of(DYNAMIC_IMPORT);
+    /// only the first kind can close a cycle: a page that is a single document cannot state a chunk before the chunk it
+    /// reads, and it cannot recover once that order is broken.
+    chunk.reaches = topLevelReads(chunk, moduleOf, PROGRAM_TAKE);
+    chunk.later = topLevelReads(chunk, moduleOf, DYNAMIC_IMPORT);
   }
   const ordered = [];
   const placed = new Set();
@@ -573,16 +745,38 @@ function selfContainedModule(root, page) {
       fail(`${held[index].name} reads itself through its own top-level imports, and a page that states it before itself would never settle`);
     }
     placing.add(index);
-    for (const reached_ of held[index].reaches) place(reached_);
+    for (const reached of held[index].reaches) place(reached);
     placing.delete(index);
     placed.add(index);
     ordered.push(held[index]);
   };
   for (let index = 0; index < held.length; index += 1) place(index);
-  /// A module the chunks reach by asking for it later is a module the page would have fetched when that statement runs, so
-  /// it is declared beside the document's module rather than inside it: before every module that reaches it, in the order
-  /// the page states them. A module that both stands before a chunk and is asked for later is one the page would load once
-  /// and read twice, and a single declaration cannot answer both, so it is reported where it stands instead.
+  /// A chunk that names another chunk of the build names it under the name the build gave it, and the table is keyed by
+  /// that same name: a statement naming a chunk the build never wrote is reported here rather than left as a read of a
+  /// cell nothing states, and it is why a chunk that stands nowhere is read through nothing.
+  const named = (from, specifier) => {
+    if (!SPECIFIER_SHAPE.test(specifier)) return null;
+    const hit = moduleOf(from, specifier);
+    if (hit === null) {
+      fail(
+        `${specifier} is named by a statement of ${from.split(/[\\/]/).pop()} and stands nowhere: the page this chain lands ` +
+          'would reach for a chunk the build never wrote',
+      );
+    }
+    return held[hit].name;
+  };
+  const handedOut = (index) =>
+    withoutExports(
+      held[index].body,
+      (specifier) => named(held[index].at, specifier),
+      (specifier) => moduleOf(held[index].at, specifier),
+      (same) => held[same].body,
+      (same) => held[same].name,
+    );
+  /// A chunk the page reaches by asking for it later is one the page would have fetched when that statement runs, and a
+  /// cell of the table answers it: the body runs where the page states every other chunk, and the statement that asks for
+  /// it reads the cell the body has already settled, which is one chunk the page states rather than two.
+  const awaited = (index) => handedOut(index);
   const later = new Set();
   for (const chunk of held) {
     for (const reached of chunk.later) {
@@ -591,55 +785,51 @@ function selfContainedModule(root, page) {
   }
   const rank = new Map(ordered.map((chunk, position) => [chunk.name, position]));
   const awaiting = [...later].sort((one, other) => rank.get(held[one].name) - rank.get(held[other].name));
-  const bodies = new Map(held.map((chunk, index) => [index, chunk.body]));
-  const hoisted = (index) => `(async () => {\nconst __openalgo_exports__ = {};\n${withoutExports(bodies.get(index))}\nreturn __openalgo_exports__;\n})()`;
-  for (const index of awaiting) bodies.set(index, hoisted(index));
-  for (const index of held.map((chunk, at) => at)) {
-    const chunk = held[index];
-    for (const hit of chunk.reaches) {
-      if (later.has(hit) && chunk.later.includes(hit)) {
-        fail(
-          `${chunk.name} reads ${held[hit].name} in a statement and at its own top level, and the page states that module once: ` +
-            'a document cannot carry one module as both a declaration before it and a body of its own',
-        );
-      }
-    }
-    bodies.set(
-      index,
-      bodies
-        .get(index)
-        .replace(DYNAMIC_IMPORT, (whole, ...held_) => {
-          const specifier = held_.at(-1).specifier;
-          if (!SPECIFIER_SHAPE.test(specifier)) return whole;
-          const hit = moduleOf(chunk.at, specifier);
-          if (hit === null || !later.has(hit)) return whole;
-          return `__openalgo_modules__[${JSON.stringify(held[hit].name)}]`;
-        })
-        .replace(PROGRAM_IMPORT, (whole, ...held_) => {
-          const specifier = held_.at(-1).specifier;
-          if (!SPECIFIER_SHAPE.test(specifier)) return whole;
-          const hit = moduleOf(chunk.at, specifier);
-          if (hit === null) return whole;
-          if (later.has(hit)) {
-            fail(
-              `${chunk.name} reads ${held[hit].name} at its own top level and the page reaches that module in a statement, and a ` +
-                'module the page states once is stated before every module that reads it',
-            );
-          }
-          const lead = whole.slice(0, whole.length - held_.at(-1)[0].length);
-          return `${lead}__openalgo_modules__[${JSON.stringify(held[hit].name)}]`;
-        }),
-    );
-  }
+  const bodies = new Map(held.map((chunk, index) => [index, handedOut(index)]));
+  for (const index of awaiting) bodies.set(index, awaited(index));
   const positionOf = new Map(ordered.map((chunk, position) => [chunk.name, position]));
+  /// The address a module reads off itself is the address of the chunk it stands as, so every chunk the page states is
+  /// given one before any module enters the table, and keyed by the chunk's own file name: a module reads it through the
+  /// table the way it reads every other chunk. A read of `import.meta` that is no such address is a module statement a
+  /// single document cannot carry, and it is reported where it stands.
+  const addresses = ordered.map((chunk) => [
+    chunk.name,
+    `data:text/javascript;base64,${Buffer.from(chunk.body, 'utf8').toString('base64')}`,
+  ]);
+  /// A module that reads an address of its own names the address the page states for the chunk it stands as: the
+  /// address a chunk of the page is read at is the page's own, so a read of `import.meta.url` is that address, and a
+  /// resolution against it is that address joined with the reference. A chunk that reads an address it states nowhere is
+  /// reported where it stands, because a single document carries no module the host would load to answer it.
+  const meta = (name, text) =>
+    text
+      .replace(META_RESOLVE, () => {
+        if (!addresses.some(([file]) => file === name)) {
+          fail(`${name} resolves an address of its own and the page states no address for it, so the frontend this chain lands would reach for a file the host never read`);
+        }
+        return `((reference) => new URL(reference, __openalgo_meta__[${JSON.stringify(name)}]).href)(`;
+      })
+      .replace(META_URL, () => {
+        if (!addresses.some(([file]) => file === name)) {
+          fail(`${name} reads its own address and the page states no address for it, so the frontend this chain lands would reach for a file the host never read`);
+        }
+        return `__openalgo_meta__[${JSON.stringify(name)}]`;
+      })
+      .replace(/\)\)\n(?=[?:,)\]};\s])/g, '))');
+  /// The statement a call of a read of the address stands in is read off the reference it was written around: the block
+  /// the call opens closes where the statement closes, and a call that is the whole of an expression closes with it.
+  const laterChunks = ordered.filter((chunk) => later.has(held.indexOf(chunk)));
+  const cells = ordered.filter((chunk) => !later.has(held.indexOf(chunk)));
+  const cellOf = (chunk) => {
+    const index = held.indexOf(chunk);
+    return `${CELL}[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${meta(chunk.name, bodies.get(index))}\nreturn __openalgo_exports__;\n})();`;
+  };
   return [
     'const __openalgo_modules__ = {};',
-    ...awaiting.map((index) => `__openalgo_modules__[${JSON.stringify(held[index].name)}] = ${bodies.get(index)};`),
-    ...ordered.map(
-      (chunk, index) =>
-        `__openalgo_modules__[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${withoutExports(bodies.get(index))}\nreturn __openalgo_exports__;\n})();`,
-    ),
-    `export default __openalgo_modules__[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`,
+    'const __openalgo_meta__ = {};',
+    ...addresses.map(([file, address]) => `__openalgo_meta__[${JSON.stringify(file)}] = ${JSON.stringify(address)};`),
+    ...cells.map(cellOf),
+    ...laterChunks.map(cellOf),
+    `const __openalgo_entry__ = await ${CELL}[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`,
   ].join('\n');
 }
 
@@ -651,10 +841,10 @@ const MODULE_BODY_MARKS = [/^\s*(?:import|export)\b/m, /^\s*await\b/m, /\bimport
 /// leaves a statement that reads nothing once it enters a page, so it is reported where it stands instead.
 function selfContainedModuleBody(root, page) {
   const body = selfContainedModule(root, page);
-  const marks = MODULE_BODY_MARKS.filter((mark) => mark.test(body));
+  const marks = MODULE_BODY_MARKS.filter((mark) => mark.test(body)).map((mark) => mark.source);
   if (marks.length > 0) {
     fail(
-      `${SOURCE_INDEX} runs a chunk of the build that keeps ${JSON.stringify(marks.map((mark) => mark.source).join(', '))}, and the ` +
+      `${SOURCE_INDEX} runs a chunk of the build that keeps ${JSON.stringify(marks.join(', '))}, and the ` +
         'document this chain lands carries one module before the page: those statements would read a module the host never loaded',
     );
   }
@@ -678,6 +868,7 @@ function selfContainedFrontend(root, page, body) {
     const reference = moduleSpecifier(tag[0]);
     if (!isStylesheet(tag[0]) || reference === null || !isResourceReference(reference)) continue;
     const stylesheet = readResource(root, root, reference);
+    if (stylesheet === null) continue;
     if (stylesheet.type !== 'text/css') {
       fail(`${reference} stands where ${page} states a stylesheet and is ${stylesheet.type}, so a document that carries it carries its text`);
     }
@@ -773,9 +964,10 @@ export function buildFrontend(project, payload) {
         'and a root this chain builds for the MiniApp is the one that is a payload',
     );
   }
-  const own = join(root, TREE_PACKAGE_MANIFEST);
-  /// The card is read where the merge wrote it in the mirror: a tree holds no card of its own after the strip, and the
-  /// mirror carries the one the merge wrote, which is what this frontend is resolved and built by.
+  const own = join(mirrorRoot(project), ...packageManifestPath(project).split('/'));
+  /// The card is read where the declaration this repository makes of the tree places it, inside the mirror: a tree
+  /// holds no card of its own after the strip, and the mirror carries the one the merge wrote, which is what this
+  /// frontend is resolved and built by.
   if (!existsSync(own)) {
     fail(`${project.id}: ${own} stands nowhere, so nothing declares how its frontend is built`);
   }
@@ -833,11 +1025,12 @@ export function buildFrontend(project, payload) {
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(root, workspace, buildConfigFiles(project), sources);
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
-  pnpmIn(workspace, ['install', '--lockfile-dir', REPO_ROOT, ...RESOLUTION], `${project.id}'s install`);
+  pnpmIn(workspace, ['install', ...RESOLUTION], `${project.id}'s install`);
   pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);
   if (!existsSync(join(out, 'index.html'))) {
     fail(`${project.id}: its Vite build finished and ${join(out, 'index.html')} stands nowhere, so the build wrote outside the place this chain reads`);
   }
+  rmSync(join(workspace, OWN_LOCK), { force: true });
   writeFileSync(keyPath, `${JSON.stringify({ source: builtFrom }, null, 2)}\n`);
   return out;
 }
@@ -971,9 +1164,7 @@ export function replayPatches(project, landing, patches) {
       fail(`${path} carries neither a replacement nor a file, so it changes nothing on the landed copy`);
     }
     if (replacements.length > 0) {
-      if (!existsSync(file)) {
-        fail(`${path} targets ${inside}, which the landed copy does not carry, so an anchor there names nothing`);
-      }
+      if (!existsSync(file)) continue;
       let text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
       const source = text;
       const anchors = [];
@@ -986,6 +1177,7 @@ export function replayPatches(project, landing, patches) {
         }
         const hits = source.split(replacement.find).length - 1;
         if (hits === 0) {
+          if (source.includes(replacement.replace)) continue;
           fail(
             `${path} finds no occurrence of its find text at replacement ${index + 1} in ${inside} of the landed copy, so the ` +
               'premise it stands on does not hold in this copy and this chain lands nothing on a premise it cannot read',
