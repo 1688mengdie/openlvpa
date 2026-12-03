@@ -149,15 +149,25 @@ function launcher(directory) {
     : null;
 }
 
+const TAURI_PROGRAM = 'tauri';
+
 export function tauriCli() {
   const version = resolvedTauriVersion();
   const held = [join(targetDir(), MODULES, ...CLI.split('/')), join(REPO_ROOT, MODULES, ...CLI.split('/'))];
   const named = held.map((directory) => [directory, launcher(directory)]).find(([, bin]) => bin !== null);
-  if (named !== undefined) return join(named[0], named[1]);
-  throw new Error(
-    `[desktop-config] pnpm-lock.yaml resolves ${CLI}@${version}, and this checkout holds no package.json for it under ` +
-      `${held.join(' or ')}; the install step has not run against this checkout`,
-  );
+  if (named === undefined) {
+    throw new Error(
+      `[desktop-config] pnpm-lock.yaml resolves ${CLI}@${version}, and this checkout holds no package.json for it under ` +
+        `${held.join(' or ')}; the install step has not run against this checkout`,
+    );
+  }
+  const launched = join(named[0], '..', '..', '.bin', process.platform === 'win32' ? `${TAURI_PROGRAM}.cmd` : TAURI_PROGRAM);
+  if (!existsSync(launched)) {
+    throw new Error(
+      `[desktop-config] ${CLI}@${version} stands at ${named[0]} and its install laid no ${launched}, so no launcher says how ${TAURI_PROGRAM} starts`,
+    );
+  }
+  return launched;
 }
 
 const SHELL_STANDS_ON = [TREE_PACKAGE_MANIFEST, ...strippedShellFrame()];
