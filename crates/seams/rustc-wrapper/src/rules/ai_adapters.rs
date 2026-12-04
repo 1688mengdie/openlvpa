@@ -49,8 +49,6 @@ pub static SPEC: CrateSpec = CrateSpec {
                 from: "let raw = sse.data;",
                 to: ENVELOPE,
                 seam: "",
-                assembled: None,
-                row: None,
             }),
         },
         Rule {
@@ -61,8 +59,6 @@ pub static SPEC: CrateSpec = CrateSpec {
                 from: DEGENERATE_REASON,
                 to: DEGENERATE_REASONS,
                 seam: "",
-                assembled: None,
-                row: None,
             }),
         },
     ],

@@ -18,7 +18,18 @@ pub fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
     let mut out: Vec<(String, PathBuf)> = Vec::new();
     for tree in &trees {
         let root = crate::sources::resolve_root(tree, &repository);
-        for member in crate::sources::taken_members(&repository, tree) {
+        let members = match crate::sources::taken_members(&repository, tree) {
+            Ok(members) => members,
+            Err(error) => {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: the card {} states of its members does not read, so no card of a mirrored \
+                     tree is found and no series it lands stands anywhere: {error}. Nothing is rewritten.",
+                    tree.id
+                );
+                exit(97);
+            }
+        };
+        for member in members {
             let card = root.join(member).join(crate::sources::HOST_MANIFEST);
             let Ok(body) = std::fs::read_to_string(&card) else {
                 continue;

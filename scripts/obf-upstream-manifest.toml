@@ -226,8 +226,8 @@ sqlx = { version = "0.8", default-features = false }
 rusqlite = { version = "0.32", default-features = false }
 
 # Tauri (desktop only)
-tauri = { version = "2.11", default-features = false, features = ["wry", "compression", "dynamic-acl"] }
-wry = { version = "0.56.0", default-features = false }
+tauri = { version = "2.11" }
+wry = { version = "=0.55.1", default-features = false }
 tauri-plugin-opener = "2.5"
 tauri-plugin-dialog = "=2.7.3"
 tauri-plugin-fs = "2.5"
@@ -236,8 +236,8 @@ tauri-plugin-autostart = "2.5"
 tauri-plugin-notification = "2.3"
 tauri-plugin-updater = "2.10"
 tauri-plugin-single-instance = "2.4"
-# tauri-plugin-clipboard-manager 2.4+ requires tauri 2.12, whose window resolves
-# webview2-com 0.39 and windows 0.62; the pinned series below is the one this graph builds.
+# 2.4+ requires tauri 2.12, which pulls webview2-com 0.39 and breaks the
+# webview2-com 0.38 COM types openbitfun-webdriver is built against.
 tauri-plugin-clipboard-manager = "~2.3.3"
 notify-rust = { version = "4.18", default-features = false }
 tauri-build = { version = "2.6", features = [] }
@@ -260,9 +260,9 @@ objc2-app-kit = { version = "0.3", default-features = false }
 objc2-vision = { version = "0.3.2", default-features = false }
 objc2-web-kit = { version = "0.3", default-features = false }
 tempfile = "3"
-webview2-com = "0.39"
-windows = "0.62"
-windows-core = "0.62"
+webview2-com = "0.38"
+windows = "0.61"
+windows-core = "0.61"
 windows-version = "0.1"
 glib = "0.18"
 gtk = "0.18"
@@ -362,6 +362,7 @@ opt-level = "z"
 lto = "fat"
 debug = false
 strip = true
+
 # <<< lvpa-snapshot Cargo.toml
 # >>> lvpa-snapshot json MiniApp/Demo/background-remover/package.json
 {
@@ -372,6 +373,7 @@ strip = true
     "test": "node --test tests/*.test.mjs"
   }
 }
+
 # <<< lvpa-snapshot MiniApp/Demo/background-remover/package.json
 # >>> lvpa-snapshot json MiniApp/Demo/git-graph/package.json
 {
@@ -384,6 +386,7 @@ strip = true
     "simple-git": "^3.27.0"
   }
 }
+
 # <<< lvpa-snapshot MiniApp/Demo/git-graph/package.json
 # >>> lvpa-snapshot json MiniApp/Demo/icon-studio-v2/package.json
 {
@@ -392,6 +395,7 @@ strip = true
   "private": true,
   "scripts": { "build": "node source/build.mjs", "test": "node --test tests/*.test.mjs" }
 }
+
 # <<< lvpa-snapshot MiniApp/Demo/icon-studio-v2/package.json
 # >>> lvpa-snapshot json OpenBitFun-Installer/package.json
 {
@@ -448,6 +452,7 @@ strip = true
     "jsdom": "^29.0.1"
   }
 }
+
 # <<< lvpa-snapshot OpenBitFun-Installer/package.json
 # >>> lvpa-snapshot toml OpenBitFun-Installer/src-tauri/Cargo.toml
 [package]
@@ -495,6 +500,16 @@ openbitfun-services-core = { path = "../../src/crates/services/services-core", f
 winreg = "0.52"
 mslnk = "0.1"
 
+[patch.crates-io]
+# The installer is a standalone Cargo workspace without a committed lockfile.
+# Keep its Tauri runtime family aligned with the main workspace's reviewed fix.
+tauri-runtime = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
+tauri-runtime-wry = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
+tauri-utils = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
+tauri-macros = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
+tauri-codegen = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
+tauri-plugin = { git = "https://github.com/tauri-apps/tauri.git", rev = "7cc68e74ff6981f5c50a52a67d56c5eb2d227188" }
+
 [lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
 unexpected_cfgs = "warn"
@@ -524,6 +539,7 @@ lto = false
 codegen-units = 16
 strip = false
 incremental = true
+
 # <<< lvpa-snapshot OpenBitFun-Installer/src-tauri/Cargo.toml
 # >>> lvpa-snapshot json design-system/apps/design-lab/package.json
 {
@@ -560,6 +576,7 @@ incremental = true
     "node": ">=22.12.0"
   }
 }
+
 # <<< lvpa-snapshot design-system/apps/design-lab/package.json
 # >>> lvpa-snapshot json design-system/package.json
 {
@@ -584,6 +601,7 @@ incremental = true
     "check": "pnpm run build && pnpm run test && pnpm run typography:audit"
   }
 }
+
 # <<< lvpa-snapshot design-system/package.json
 # >>> lvpa-snapshot json design-system/packages/design-tokens/package.json
 {
@@ -627,6 +645,7 @@ incremental = true
     "node": ">=22.12.0"
   }
 }
+
 # <<< lvpa-snapshot design-system/packages/design-tokens/package.json
 # >>> lvpa-snapshot json design-system/packages/theme-openbitfun/package.json
 {
@@ -675,6 +694,7 @@ incremental = true
     "node": ">=22.12.0"
   }
 }
+
 # <<< lvpa-snapshot design-system/packages/theme-openbitfun/package.json
 # >>> lvpa-snapshot json design-system/packages/ui/package.json
 {
@@ -746,6 +766,7 @@ incremental = true
     "node": ">=22.12.0"
   }
 }
+
 # <<< lvpa-snapshot design-system/packages/ui/package.json
 # >>> lvpa-snapshot json design-system/tooling/package-contract/package.json
 {
@@ -760,6 +781,7 @@ incremental = true
     "node": ">=22.12.0"
   }
 }
+
 # <<< lvpa-snapshot design-system/tooling/package-contract/package.json
 # >>> lvpa-snapshot json design-system/tooling/token-engine/package.json
 {
@@ -778,6 +800,7 @@ incremental = true
     "test": "node --test tests/*.test.mjs"
   }
 }
+
 # <<< lvpa-snapshot design-system/tooling/token-engine/package.json
 # >>> lvpa-snapshot json extensions/dsh-openbitfun/package.json
 {
@@ -803,6 +826,7 @@ incremental = true
     }
   }
 }
+
 # <<< lvpa-snapshot extensions/dsh-openbitfun/package.json
 # >>> lvpa-snapshot json package.json
 {
@@ -990,6 +1014,7 @@ incremental = true
     "socket.io-client": "4.8.3"
   }
 }
+
 # <<< lvpa-snapshot package.json
 # >>> lvpa-snapshot json packages/dsh-acp/package.json
 {
@@ -1108,6 +1133,7 @@ incremental = true
     "vitest": "3.2.4"
   }
 }
+
 # <<< lvpa-snapshot packages/dsh-acp/package.json
 # >>> lvpa-snapshot json packages/flow-chat-presentation/package.json
 {
@@ -1155,6 +1181,7 @@ incremental = true
     "type-check": "tsc --noEmit"
   }
 }
+
 # <<< lvpa-snapshot packages/flow-chat-presentation/package.json
 # >>> lvpa-snapshot json sdk/typescript/package.json
 {
@@ -1192,6 +1219,7 @@ incremental = true
     "typescript": "~5.8.3"
   }
 }
+
 # <<< lvpa-snapshot sdk/typescript/package.json
 # >>> lvpa-snapshot toml src/apps/cli/Cargo.toml
 [package]
@@ -1352,6 +1380,7 @@ default = []
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/apps/cli/Cargo.toml
 # >>> lvpa-snapshot toml src/apps/data-tools/Cargo.toml
 [package]
@@ -1388,6 +1417,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/apps/data-tools/Cargo.toml
 # >>> lvpa-snapshot toml src/apps/desktop/Cargo.toml
 [package]
@@ -1549,6 +1579,7 @@ name = "computer_use_native_roundtrip"
 path = "tests/computer_use_native_roundtrip.rs"
 harness = false
 required-features = ["devtools"]
+
 # <<< lvpa-snapshot src/apps/desktop/Cargo.toml
 # >>> lvpa-snapshot json src/apps/extension-host/package.json
 {
@@ -1579,6 +1610,7 @@ required-features = ["devtools"]
     "typescript": "5.8.2"
   }
 }
+
 # <<< lvpa-snapshot src/apps/extension-host/package.json
 # >>> lvpa-snapshot toml src/apps/miniapp-market-server/Cargo.toml
 [package]
@@ -1602,6 +1634,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/apps/miniapp-market-server/Cargo.toml
 # >>> lvpa-snapshot toml src/apps/miniapp-shell/Cargo.toml
 [package]
@@ -1641,6 +1674,7 @@ windows = { workspace = true, features = ["Win32_UI_Shell", "Win32_UI_WindowsAnd
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/apps/miniapp-shell/Cargo.toml
 # >>> lvpa-snapshot toml src/apps/relay-server/Cargo.toml
 [package]
@@ -1693,6 +1727,7 @@ dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
 undocumented_unsafe_blocks = "warn"
+
 # <<< lvpa-snapshot src/apps/relay-server/Cargo.toml
 # >>> lvpa-snapshot toml src/apps/sdk-host/Cargo.toml
 [package]
@@ -1747,6 +1782,7 @@ tokio = { workspace = true, features = ["process"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/apps/sdk-host/Cargo.toml
 # >>> lvpa-snapshot toml src/apps/server/Cargo.toml
 [package]
@@ -1793,6 +1829,7 @@ log = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/apps/server/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/agent-runtime-ipc/Cargo.toml
 [package]
@@ -1828,6 +1865,7 @@ windows = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/agent-runtime-ipc/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/ai-adapters/Cargo.toml
 [package]
@@ -1921,6 +1959,7 @@ tokio = { workspace = true, features = ["io-util", "net", "rt-multi-thread", "te
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/ai-adapters/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/claude-code-adapter/Cargo.toml
 [package]
@@ -1959,6 +1998,7 @@ path = "tests/claude_code_source_contracts.rs"
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/claude-code-adapter/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/codex-adapter/Cargo.toml
 [package]
@@ -1996,6 +2036,7 @@ path = "tests/codex_source_contracts.rs"
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/codex-adapter/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/cursor-adapter/Cargo.toml
 [package]
@@ -2021,6 +2062,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/cursor-adapter/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/dsh-adapter/Cargo.toml
 [package]
@@ -2062,6 +2104,7 @@ path = "tests/dsh_source_adapter.rs"
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/dsh-adapter/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/miniapp-ipc/Cargo.toml
 [package]
@@ -2085,6 +2128,7 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/miniapp-ipc/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/opencode-adapter/Cargo.toml
 [package]
@@ -2146,6 +2190,7 @@ path = "tests/tool_source_contracts.rs"
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/opencode-adapter/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/opencode-plugin-host/Cargo.toml
 [package]
@@ -2179,6 +2224,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/opencode-plugin-host/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/pi-adapter/Cargo.toml
 [package]
@@ -2204,6 +2250,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/pi-adapter/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/static-hook-support/Cargo.toml
 [package]
@@ -2230,6 +2277,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/static-hook-support/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/transport/Cargo.toml
 [package]
@@ -2263,6 +2311,7 @@ tauri-adapter = ["tauri"]
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/transport/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/webdriver/Cargo.toml
 [package]
@@ -2309,6 +2358,7 @@ webkit2gtk = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/webdriver/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/adapters/zcode-adapter/Cargo.toml
 [package]
@@ -2335,6 +2385,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/adapters/zcode-adapter/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/assembly/agent-content/Cargo.toml
 [package]
@@ -2346,6 +2397,7 @@ description = "Immutable built-in Agent prompt content"
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/assembly/agent-content/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/assembly/core/Cargo.toml
 [package]
@@ -2853,6 +2905,7 @@ sha2 = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/assembly/core/Cargo.toml
 # >>> lvpa-snapshot json src/crates/assembly/core/builtin_skills/miniapp-dev/references/examples/demo-git-graph/package.json
 {
@@ -2865,6 +2918,7 @@ workspace = true
     "simple-git": "^3.27.0"
   }
 }
+
 # <<< lvpa-snapshot src/crates/assembly/core/builtin_skills/miniapp-dev/references/examples/demo-git-graph/package.json
 # >>> lvpa-snapshot toml src/crates/assembly/external-sources/Cargo.toml
 [package]
@@ -2894,6 +2948,7 @@ path = "tests/external_source_coordination_contracts.rs"
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/assembly/external-sources/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/assembly/product-capabilities/Cargo.toml
 [package]
@@ -2929,6 +2984,7 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/assembly/product-capabilities/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/contracts/config-contracts/Cargo.toml
 [package]
@@ -2954,6 +3010,7 @@ ts = ["dep:ts-rs", "openbitfun-core-types/ts", "openbitfun-product-domains/ts"]
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/contracts/config-contracts/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/contracts/core-types/Cargo.toml
 [package]
@@ -2986,6 +3043,7 @@ ts = ["dep:ts-rs"]
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/contracts/core-types/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/contracts/events/Cargo.toml
 [package]
@@ -3005,6 +3063,7 @@ log = { workspace = true }
 
 [lints]
 workspace = true
+
 
 # <<< lvpa-snapshot src/crates/contracts/events/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/contracts/product-domains/Cargo.toml
@@ -3080,6 +3139,7 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/contracts/product-domains/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/contracts/runtime-ports/Cargo.toml
 [package]
@@ -3177,6 +3237,7 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/contracts/runtime-ports/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/agent-runtime/Cargo.toml
 [package]
@@ -3314,6 +3375,7 @@ required-features = ["native-hook-settings"]
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/agent-runtime/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/agent-stream/Cargo.toml
 [package]
@@ -3347,6 +3409,7 @@ tokio-stream = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/agent-stream/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/agent-workflows/Cargo.toml
 [package]
@@ -3370,6 +3433,7 @@ path = "tests/deep_research_contracts.rs"
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/agent-workflows/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/office-documents/Cargo.toml
 [package]
@@ -3396,6 +3460,7 @@ zip = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/office-documents/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/plugin-runtime-client/Cargo.toml
 [package]
@@ -3419,6 +3484,7 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/plugin-runtime-client/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/runtime-services/Cargo.toml
 [package]
@@ -3452,6 +3518,7 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/runtime-services/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/tool-contracts/Cargo.toml
 [package]
@@ -3486,6 +3553,7 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/tool-contracts/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/tool-execution/Cargo.toml
 [package]
@@ -3539,6 +3607,7 @@ tokio = { workspace = true, features = ["macros"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/tool-execution/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/execution/tool-provider-groups/Cargo.toml
 [package]
@@ -3570,6 +3639,7 @@ product-full = ["basic", "git", "mcp", "browser-web", "computer-use", "image-ana
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/execution/tool-provider-groups/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/interfaces/acp/Cargo.toml
 [package]
@@ -3647,6 +3717,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/interfaces/acp/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/interfaces/app-server-client/Cargo.toml
 [package]
@@ -3668,6 +3739,7 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/interfaces/app-server-client/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/interfaces/app-server-protocol/Cargo.toml
 [package]
@@ -3702,6 +3774,7 @@ ts = [
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/interfaces/app-server-protocol/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/interfaces/app-server/Cargo.toml
 [package]
@@ -3745,6 +3818,7 @@ workspace = true
 [dev-dependencies]
 async-trait = { workspace = true }
 openbitfun-app-server-client = { path = "../app-server-client" }
+
 # <<< lvpa-snapshot src/crates/interfaces/app-server/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/interfaces/sdk-host/Cargo.toml
 [package]
@@ -3781,6 +3855,7 @@ openbitfun-runtime-ports = { path = "../../contracts/runtime-ports", features = 
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/interfaces/sdk-host/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/computer-use/Cargo.toml
 [package]
@@ -3884,6 +3959,7 @@ futures = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/services/computer-use/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/legacy-migration-adapters/Cargo.toml
 [package]
@@ -3916,6 +3992,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/services/legacy-migration-adapters/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/legacy-migration/Cargo.toml
 [package]
@@ -3972,6 +4049,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/services/legacy-migration/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/miniapp-market-service/Cargo.toml
 [package]
@@ -4018,6 +4096,7 @@ tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/services/miniapp-market-service/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/page-function-runtime/Cargo.toml
 [package]
@@ -4037,6 +4116,7 @@ rquickjs = { version = "0.9", default-features = false, features = ["classes", "
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2"
+
 # <<< lvpa-snapshot src/crates/services/page-function-runtime/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/relay-service/Cargo.toml
 [package]
@@ -4113,6 +4193,7 @@ dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
 undocumented_unsafe_blocks = "warn"
+
 # <<< lvpa-snapshot src/crates/services/relay-service/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/services-core/Cargo.toml
 [package]
@@ -4380,6 +4461,7 @@ required-features = ["local-storage"]
 
 [lints]
 workspace = true
+
 # <<< lvpa-snapshot src/crates/services/services-core/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/services-integrations/Cargo.toml
 [package]
@@ -4947,6 +5029,7 @@ workspace = true
 [[example]]
 name = "relay_realtime_probe"
 required-features = ["remote-connect"]
+
 # <<< lvpa-snapshot src/crates/services/services-integrations/Cargo.toml
 # >>> lvpa-snapshot toml src/crates/services/terminal/Cargo.toml
 [package]
@@ -5015,6 +5098,7 @@ portable-pty = "0.9"
 [lints]
 workspace = true
 
+
 # <<< lvpa-snapshot src/crates/services/terminal/Cargo.toml
 # >>> lvpa-snapshot json src/miniapp-market-web/package.json
 {
@@ -5046,6 +5130,7 @@ workspace = true
     "vitest": "^4.1.0"
   }
 }
+
 # <<< lvpa-snapshot src/miniapp-market-web/package.json
 # >>> lvpa-snapshot json src/mobile-web/package.json
 {
@@ -5114,6 +5199,7 @@ workspace = true
     "ws": "^8.19.0"
   }
 }
+
 # <<< lvpa-snapshot src/mobile-web/package.json
 # >>> lvpa-snapshot json src/web-ui/package.json
 {
@@ -5252,6 +5338,7 @@ workspace = true
     "vitest": "^4.1.0"
   }
 }
+
 # <<< lvpa-snapshot src/web-ui/package.json
 # >>> lvpa-snapshot json tests/e2e/package.json
 {
@@ -5310,6 +5397,7 @@ workspace = true
     "wdio-edgedriver-service": "^3.0.3"
   }
 }
+
 # <<< lvpa-snapshot tests/e2e/package.json
 # >>> lvpa-snapshot toml third_party/eioc/Cargo.toml
 # THIS FILE IS AUTOMATICALLY GENERATED BY CARGO
@@ -5426,6 +5514,22 @@ version = "0.7"
 
 [dependencies.tracing]
 version = "0.1"
+
+[dependencies.url]
+version = "2"
+
+[dev-dependencies.tokio]
+version = "1"
+features = [
+    "macros",
+    "net",
+    "rt",
+    "sync",
+    "time",
+    "full",
+]
+default-features = false
+
 # <<< lvpa-snapshot third_party/eioc/Cargo.toml
 # >>> lvpa-snapshot toml third_party/rfd/Cargo.toml
 # THIS FILE IS AUTOMATICALLY GENERATED BY CARGO
@@ -5700,6 +5804,7 @@ version = "0.2"
 
 [target."cfg(target_os=\"linux\")".dependencies.xcb]
 version = "1.2"
+
 # <<< lvpa-snapshot third_party/screenshots/Cargo.toml
 # >>> lvpa-snapshot toml third_party/tao/Cargo.toml
 # THIS FILE IS AUTOMATICALLY GENERATED BY CARGO
@@ -6122,6 +6227,7 @@ version = "0.1"
 
 [target.'cfg(target_os = "windows")'.dev-dependencies.softbuffer]
 version = "0.4"
+
 # <<< lvpa-snapshot third_party/tao/Cargo.toml
 # >>> lvpa-snapshot toml third_party/wry/Cargo.toml
 # THIS FILE IS AUTOMATICALLY GENERATED BY CARGO
@@ -6553,6 +6659,7 @@ check-cfg = [
     "cfg(linux)",
     "cfg(gtk)",
 ]
+
 # <<< lvpa-snapshot third_party/wry/Cargo.toml
 # >>> lvpa-snapshot json website/package.json
 {
@@ -6570,4 +6677,5 @@ check-cfg = [
     "test": "node --test scripts/site-ui.test.mjs"
   }
 }
+
 # <<< lvpa-snapshot website/package.json

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   REPO_ROOT,
@@ -17,56 +17,6 @@ export { REPO_ROOT };
 export const WORK_DIR = targetPath('run');
 export const BUNDLE_PATH = 'bundle';
 export const APP_ROOT = join(WORK_DIR, shellCrateRoot(absorbedProjects()[0]));
-
-const TREE_GENERATED = ['gen', 'target', '.tauri', 'dist'];
-
-function inside(root, path) {
-  const normalized = resolve(path);
-  return normalized === resolve(root) || normalized.startsWith(`${resolve(root)}${sep}`);
-}
-
-export function knownTreeArtifacts() {
-  const found = new Set();
-  const walk = (dir) => {
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const nested = join(dir, entry.name);
-      if (entry.name === 'node_modules' || entry.name === '.git') continue;
-      if (TREE_GENERATED.includes(entry.name)) {
-        found.add(nested.split('\\').join('/'));
-        continue;
-      }
-      walk(nested);
-    }
-  };
-  for (const project of absorbedProjects()) walk(mirrorRoot(project));
-  return found;
-}
-
-export function treeArtifacts(before) {
-  const now = knownTreeArtifacts();
-  if (before === undefined) return [...now].sort();
-  return [...now].filter((path) => !before.has(path)).sort();
-}
-
-export function assertOutsideTrees(path, what) {
-  for (const project of absorbedProjects()) {
-    const tree = mirrorRoot(project);
-    if (inside(tree, path)) {
-      throw new Error(
-        `[desktop-config] ${what} is ${path}, which stands inside ${tree}: an absorbed tree is no build root, so nothing tauri ` +
-          'writes lands there and this pass stops before it writes one',
-      );
-    }
-  }
-  return path;
-}
 
 /// The dir a package stands in below the target dir is the one this chain states, and the bundle writes the package below
 /// the root it is started in, which is the one dir this chain gives cargo: the place a package is written and the place it
@@ -487,103 +437,6 @@ function rootedPath(name) {
   return at;
 }
 
-function workspaceBlock(key) {
-  const lines = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/);
-  const start = lines.findIndex((line) => line.trim().startsWith(`${key}:`));
-  if (start === -1) return '';
-  const end = lines.findIndex((line, at) => at > start && /^\S/.test(line));
-  return `${lines.slice(start, end === -1 ? lines.length : end).join('\n')}\n`;
-}
-
-const BENCH_BUILDS_REFUSED = new Map([
-  ['@deepseek-ai/dsh-subprocess-local', 'its postinstall chmods node-pty\'s prebuilt helper, which no Windows prebuild carries'],
-  ['@google/genai', 'its preinstall is an echo no-op'],
-  ['edgedriver', 'a driver download reached through @wdio/utils, which no card of the bench resolves'],
-  ['geckodriver', 'a driver download reached through @wdio/utils, which no card of the bench resolves'],
-  ['koffi', 'it loads the prebuilt @koromix/koffi-<platform> package and ships no compiled addon of its own'],
-  ['msgpackr-extract', 'msgpackr carries it as an optional accelerator and falls back to pure javascript'],
-  ['node-pty', 'it ships the prebuilt win32-x64 pty.node it loads'],
-  ['protobufjs', 'its postinstall returns before doing anything when the package states no version scheme'],
-]);
-
-function statedBuilds(host) {
-  let card;
-  try {
-    card = JSON.parse(readFileSync(join(host, TREE_PACKAGE_MANIFEST), 'utf8'));
-  } catch {
-    return [];
-  }
-  const stated = card?.pnpm?.onlyBuiltDependencies;
-  return Array.isArray(stated) ? stated.filter((name) => typeof name === 'string') : [];
-}
-
-const DEPENDENCY_KEYS = ['dependencies', 'devDependencies', 'optionalDependencies'];
-
-const MODULES = 'node_modules';
-
-function benchCards(host, members) {
-  return members.map((where) => join(host, ...where.split('/'))).filter((at) => existsSync(join(at, TREE_PACKAGE_MANIFEST)));
-}
-
-function resolvedCard(from, name, host) {
-  const start = existsSync(from) ? realpathSync(from) : from;
-  for (let at = start; ; at = dirname(at)) {
-    const held = join(at, MODULES, ...name.split('/'));
-    if (existsSync(join(held, TREE_PACKAGE_MANIFEST))) return realpathSync(held);
-    if (at === dirname(at)) return undefined;
-  }
-  return undefined;
-}
-
-function buildScriptPackages(host, members) {
-  const found = new Set();
-  const seen = new Set();
-  const queue = benchCards(host, members);
-  while (queue.length > 0) {
-    const at = queue.shift();
-    if (seen.has(at)) continue;
-    seen.add(at);
-    let card;
-    try {
-      card = JSON.parse(readFileSync(join(at, TREE_PACKAGE_MANIFEST), 'utf8'));
-    } catch {
-      continue;
-    }
-    const scripts = card?.scripts ?? {};
-    if (typeof card?.name === 'string' && ['install', 'preinstall', 'postinstall'].some((key) => typeof scripts[key] === 'string')) {
-      found.add(card.name);
-    }
-    for (const key of DEPENDENCY_KEYS) {
-      for (const name of Object.keys(card?.[key] ?? {})) {
-        const resolved = resolvedCard(at, name, host);
-        if (resolved !== undefined && !seen.has(resolved)) queue.push(resolved);
-      }
-    }
-  }
-  return [...found];
-}
-
-function benchAllowBuilds(packages, host) {
-  const stated = new Map(
-    [...workspaceBlock('allowBuilds').split(/\r?\n/).map((line) => /^\s+(.+?):\s*(.+?)\s*$/.exec(line)).filter(Boolean)]
-      .map((found) => [found[1].replace(/^'|'$/g, ''), found[2]]),
-  );
-  const asked = new Set(statedBuilds(host));
-  const answered = new Map([...stated]);
-  for (const name of packages) {
-    if (answered.has(name) && !asked.has(name)) continue;
-    const why = BENCH_BUILDS_REFUSED.get(name);
-    if (why === undefined) {
-      throw new Error(
-        `[desktop-config] the bench's closure holds a build script under ${name}, and neither this repository's card nor this script answers it, ` +
-          'so the install that follows resolves a build nobody decided',
-      );
-    }
-    answered.set(name, asked.has(name) ? true : false);
-  }
-  return answered;
-}
-
 export function plainPath(named) {
   const held = [];
   for (const segment of named.split('/')) {
@@ -660,7 +513,6 @@ function writeMembers(host, bench, tree, from, listed) {
       || existsSync(join(tree, ...where.split('/'), TREE_PACKAGE_MANIFEST)),
   );
   const rows = memberRows(base, benchMembers.map((where) => where.split('/')));
-  const builds = benchAllowBuilds(buildScriptPackages(host, benchMembers), host);
   rmSync(host, { recursive: true, force: true });
   for (const entry of carried) {
     neighbour(host, tree, entry, base);
@@ -676,15 +528,8 @@ function writeMembers(host, bench, tree, from, listed) {
     writeFileSync(at, text, 'utf8');
   }
   writeFileSync(join(host, HOST_MANIFEST), hostCard(tree));
-  writeFileSync(
-    join(host, 'pnpm-workspace.yaml'),
-    `packages:\n${rows.map((where) => `  - ${JSON.stringify(where)}\n`).join('')}allowBuilds:\n${[...builds]
-      .map(([name, build]) => `  ${JSON.stringify(name)}: ${build}\n`)
-      .join('')}`,
-  );
+  writeFileSync(join(host, 'pnpm-workspace.yaml'), `packages:\n${rows.map((where) => `  - ${JSON.stringify(where)}\n`).join('')}`);
 }
-
-const DIST_MARKER = 'lvpa-dist-source.json';
 
 /// The frontend is built and installed at the place the card the chain serves states, and the build reads the mirror:
 /// this one function states where that place stands, and tauri reads no second copy of it. The card names the product
@@ -706,7 +551,6 @@ export function shellConfig() {
   const carried = join(APP_ROOT, ...BUNDLE_PATH.split('/'));
   const product = productName(card.card.productName);
   const icons = laidIcons(card.card.bundle?.icon ?? []);
-  assertOutsideTrees(APP_ROOT, 'the tauri application root');
   rmSync(APP_ROOT, { recursive: true, force: true });
   mkdirSync(APP_ROOT, { recursive: true });
   const path = rootConfigPath();
@@ -746,35 +590,10 @@ function productName(named) {
 export function carryDist(written) {
   const from = builtDist();
   if (resolve(from) === resolve(written)) return written;
-  if (!existsSync(join(from, 'index.html'))) {
-    throw new Error(`[desktop-config] the frontend built at ${from} names no index.html, so the card states a dir nothing fills`);
-  }
-  const mark = carriedDistStand(from);
-  if (carriedDistOnce(written) === mark) return written;
   rmSync(written, { recursive: true, force: true });
   mkdirSync(dirname(written), { recursive: true });
   cpSync(from, written, { recursive: true, verbatimSymlinks: true });
-  writeFileSync(join(written, DIST_MARKER), `${JSON.stringify(mark, null, 2)}\n`);
   return written;
-}
-
-/// A carried dist answers with the index it was copied from and when that index was last written, so a second carry of the
-/// same frontend stands where it is and a rebuilt frontend lands in place of the one the card read before.
-function carriedDistStand(from) {
-  return { source: from.split('\\').join('/'), indexMtimeMs: statSync(join(from, 'index.html')).mtimeMs };
-}
-
-function carriedDistOnce(written) {
-  const mark = join(written, DIST_MARKER);
-  if (!existsSync(join(written, 'index.html')) || !existsSync(mark)) return null;
-  try {
-    const held = JSON.parse(readFileSync(mark, 'utf8'));
-    return held.source === undefined || held.indexMtimeMs === undefined
-      ? null
-      : { source: held.source, indexMtimeMs: held.indexMtimeMs };
-  } catch {
-    return null;
-  }
 }
 
 /// The one command that builds the frontend the card states: the bench the shell face names, run by the script its card

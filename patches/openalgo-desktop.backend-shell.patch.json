@@ -1,6 +1,10 @@
 {
   "landed": "member:openalgo-desktop/src-tauri",
   "file": "openalgo-desktop/src-tauri/src/lib.rs",
+  "creates": {
+    "path": "openalgo-desktop/Cargo.toml",
+    "from": "openalgo-desktop/src-tauri/Cargo.toml"
+  },
   "replacements": [
     {
       "find": "//! OpenAlgo Desktop: a single-user desktop port of OpenAlgo web.",

@@ -17,55 +17,9 @@ pub const ROOT_BESIDE: &str = "lvpa-root.txt";
 
 pub const REPOSITORY_MARKER: &str = ".git";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceTree {
     pub id: String,
     pub root: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SourcesError {
-    Missing { path: PathBuf },
-    Unreadable { path: PathBuf, detail: String },
-    NoProjects { path: PathBuf },
-    IncompleteEntry { path: PathBuf, index: usize },
-    DuplicateId { value: String },
-    DuplicateRoot { value: String },
-}
-
-impl std::fmt::Display for SourcesError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Missing { path } => write!(
-                f,
-                "the absorbed-source declaration is missing: {}",
-                path.display()
-            ),
-            Self::Unreadable { path, detail } => write!(
-                f,
-                "the absorbed-source declaration {} could not be read: {detail}",
-                path.display()
-            ),
-            Self::NoProjects { path } => write!(
-                f,
-                "{} declares no projects, so there is no tree to resolve against",
-                path.display()
-            ),
-            Self::IncompleteEntry { path, index } => write!(
-                f,
-                "entry {index} of {} carries no `id` and `root`, so it names no tree",
-                path.display()
-            ),
-            Self::DuplicateId { value } => write!(
-                f,
-                "two projects declare the id `{value}`, so a crate naming it cannot be resolved"
-            ),
-            Self::DuplicateRoot { value } => write!(
-                f,
-                "two projects declare the root `{value}`, so a lookup by directory cannot choose"
-            ),
-        }
-    }
 }
 
 pub fn declared_repository_root() -> Option<PathBuf> {
@@ -93,8 +47,7 @@ pub fn workspace_root() -> Option<PathBuf> {
         return Some(declared);
     }
     let mut starts: Vec<PathBuf> = Vec::new();
-    if let Some(declaration) = locate() {
-        let root = repository_of(&declaration);
+    if let Some(root) = locate().map(|declaration| repository_of(&declaration)) {
         if root.is_dir() {
             starts.push(root);
         }
@@ -121,72 +74,26 @@ pub fn workspace_root() -> Option<PathBuf> {
             }
         }
     }
-    if route_is_settled() {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: the run states its repository, and neither that directory nor any directory above it \
-             is a repository. Nothing is rewritten against a root this pass cannot name."
-        );
-        std::process::exit(97);
-    }
     None
-}
-
-fn route_is_settled() -> bool {
-    std::env::var_os(REPOSITORY_ENV).is_some_and(|text| !text.is_empty())
-}
-
-pub fn repository_root() -> PathBuf {
-    workspace_root().unwrap_or_else(|| {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: the workspace root could not be resolved, so no path this pass writes can be \
-             named relative to it. Nothing is rewritten."
-        );
-        std::process::exit(97);
-    })
 }
 
 fn root_beside_the_binary() -> Option<PathBuf> {
     let beside = std::env::current_exe().ok()?.parent()?.join(ROOT_BESIDE);
     let text = std::fs::read_to_string(&beside).ok()?;
     let path = PathBuf::from(text.trim());
-    if path.is_dir() {
-        return Some(path);
-    }
-    eprintln!(
-        "[lvpa-wrapper] FATAL: {} states {path:?} as the workspace root, and that directory does not stand. The \
-         root a run settles is read by every compiler it starts, so a root that no longer stands is no root. \
-         Nothing is rewritten.",
-        beside.display()
-    );
-    std::process::exit(97);
+    path.is_dir().then_some(path)
 }
 
 pub fn state_the_root_beside_the_binary(root: &Path) {
     let Ok(executable) = std::env::current_exe() else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: the executable cannot be named, so the root {root:?} a compiler of the registry \
-             reads stands nowhere. Nothing is rewritten."
-        );
-        std::process::exit(97);
+        return;
     };
     let Some(directory) = executable.parent() else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {} sits in no directory, so the root {root:?} a compiler of the registry reads \
-             stands nowhere. Nothing is rewritten.",
-            executable.display()
-        );
-        std::process::exit(97);
+        return;
     };
     let beside = directory.join(ROOT_BESIDE);
     let _ = std::fs::remove_file(&beside);
-    if let Err(error) = std::fs::write(&beside, root.to_string_lossy().as_ref()) {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {} cannot be written, so the root {root:?} a compiler of the registry reads \
-             stands nowhere: {error}",
-            beside.display()
-        );
-        std::process::exit(97);
-    }
+    let _ = std::fs::write(&beside, root.to_string_lossy().as_ref());
 }
 
 pub fn locate() -> Option<PathBuf> {
@@ -196,12 +103,7 @@ pub fn locate() -> Option<PathBuf> {
         if path.is_file() && declaration_of(&held).is_some() {
             return Some(path);
         }
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {DECLARATION_ENV} states {}, and that file is not the declaration of the \
-             repository it names. Nothing is rewritten against a declaration this pass cannot read.",
-            path.display()
-        );
-        std::process::exit(97);
+        return None;
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(directory) = exe.parent() {
@@ -219,9 +121,7 @@ pub fn locate() -> Option<PathBuf> {
             }
         }
     }
-    let Some(working) = std::env::current_dir().ok() else {
-        return None;
-    };
+    let working = std::env::current_dir().ok()?;
     let mut candidate = working.canonicalize().unwrap_or(working);
     loop {
         let path = candidate.join(DECLARATION_RELATIVE);
@@ -231,10 +131,9 @@ pub fn locate() -> Option<PathBuf> {
         }
         match candidate.parent() {
             Some(parent) => candidate = parent.to_path_buf(),
-            None => break,
+            None => return None,
         }
     }
-    None
 }
 
 pub fn repository_of(declaration: &Path) -> PathBuf {
@@ -242,7 +141,7 @@ pub fn repository_of(declaration: &Path) -> PathBuf {
         .parent()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
-        .unwrap_or_else(repository_root)
+        .unwrap_or_default()
 }
 
 fn declaration_of(repository: &Path) -> Option<PathBuf> {
@@ -250,44 +149,42 @@ fn declaration_of(repository: &Path) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-pub fn trees() -> Result<(PathBuf, Vec<SourceTree>), SourcesError> {
-    let path = locate().ok_or_else(|| SourcesError::Missing {
-        path: repository_root().join(DECLARATION_RELATIVE),
-    })?;
-    let text = std::fs::read_to_string(&path).map_err(|error| SourcesError::Unreadable {
-        path: path.clone(),
-        detail: error.to_string(),
-    })?;
-    let trees = parse_projects(&text, &path)?;
-    Ok((repository_of(&path), trees))
+pub enum SourcesError {
+    Missing(PathBuf),
+    Unreadable { at: PathBuf, reason: String },
 }
 
-fn parse_projects(text: &str, path: &Path) -> Result<Vec<SourceTree>, SourcesError> {
-    let entries = projects_array(text);
-    if entries.is_empty() {
-        return Err(SourcesError::NoProjects {
-            path: path.to_path_buf(),
-        });
-    }
-    let mut trees: Vec<SourceTree> = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
-        let id = string_value(entry, "id").ok_or_else(|| SourcesError::IncompleteEntry {
-            path: path.to_path_buf(),
-            index,
-        })?;
-        let root = string_value(entry, "root").ok_or_else(|| SourcesError::IncompleteEntry {
-            path: path.to_path_buf(),
-            index,
-        })?;
-        if trees.iter().any(|tree| tree.id == id) {
-            return Err(SourcesError::DuplicateId { value: id });
+impl std::fmt::Display for SourcesError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SourcesError::Missing(at) => write!(formatter, "{} stands nowhere", at.display()),
+            SourcesError::Unreadable { at, reason } => write!(formatter, "{} does not read ({reason})", at.display()),
         }
-        if trees.iter().any(|tree| tree.root == root) {
-            return Err(SourcesError::DuplicateRoot { value: root });
-        }
-        trees.push(SourceTree { id, root });
     }
-    Ok(trees)
+}
+
+fn unreadable(at: &Path, error: &std::io::Error) -> SourcesError {
+    SourcesError::Unreadable { at: at.to_path_buf(), reason: error.to_string() }
+}
+
+pub fn trees() -> Result<(PathBuf, Vec<SourceTree>), SourcesError> {
+    let Some(path) = locate() else {
+        return Err(SourcesError::Missing(PathBuf::from(DECLARATION_RELATIVE)));
+    };
+    let text = std::fs::read_to_string(&path).map_err(|error| unreadable(&path, &error))?;
+    Ok((repository_of(&path), parse_projects(&text)))
+}
+
+fn parse_projects(text: &str) -> Vec<SourceTree> {
+    projects_array(text)
+        .iter()
+        .filter_map(|entry| {
+            Some(SourceTree {
+                id: string_value(entry, "id")?,
+                root: string_value(entry, "root")?,
+            })
+        })
+        .collect()
 }
 
 fn projects_array(text: &str) -> Vec<String> {
@@ -435,72 +332,67 @@ pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     repository.join(root)
 }
 
-fn host_members(text: &str) -> Vec<String> {
-    let mut members = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if !inside {
-            if members_opened(trimmed) {
-                inside = true;
-            }
-            continue;
-        }
-        if trimmed.starts_with(']') {
-            break;
-        }
-        if let Some(name) = trimmed.split('"').nth(1) {
-            members.push(name.to_string());
-        }
-    }
-    members
-}
-
-pub fn host_card(repository: &Path, tree: &SourceTree) -> Option<PathBuf> {
+pub fn taken_members(repository: &Path, tree: &SourceTree) -> Result<Vec<String>, SourcesError> {
     let root = resolve_root(tree, repository);
-    if holds_members(&root.join(HOST_MANIFEST)) {
-        return Some(root);
-    }
-    let entries = std::fs::read_dir(&root).ok()?;
-    let mut found: Vec<PathBuf> = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() && holds_members(&path.join(HOST_MANIFEST)) {
-            found.push(path);
-        }
-    }
-    match found.len() {
-        0 => None,
-        1 => found.pop(),
-        _ => {
-            let named: Vec<String> = found.iter().map(|path| path.display().to_string()).collect();
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {} holds its member card under more than one directory ({named:?}), so which \
-                 members that tree hands in cannot be told and no card they are read against stands. Nothing is \
-                 rewritten.",
-                root.display()
-            );
-            std::process::exit(97);
-        }
-    }
+    let place = match host_card(repository, tree)? {
+        Some(place) => place,
+        None => match members_under_root(repository, &root)? {
+            Some(members) => return Ok(members),
+            None => return Ok(Vec::new()),
+        },
+    };
+    let card = place.join(HOST_MANIFEST);
+    let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
+    let below = place
+        .strip_prefix(&root)
+        .map(|held| held.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    let below = below.trim_matches('/');
+    Ok(members_of(&text)
+        .into_iter()
+        .map(|member| match below.is_empty() {
+            true => member,
+            false => format!("{below}/{}", member.trim_start_matches("./")),
+        })
+        .collect())
 }
 
-fn holds_members(card: &Path) -> bool {
-    std::fs::read_to_string(card)
-        .map(|text| text.lines().any(|line| members_opened(line.trim())))
-        .unwrap_or(false)
+fn host_card(repository: &Path, tree: &SourceTree) -> Result<Option<PathBuf>, SourcesError> {
+    let root = resolve_root(tree, repository);
+    if holds_members(&root.join(HOST_MANIFEST))? {
+        return Ok(Some(root));
+    }
+    let read = match std::fs::read_dir(&root) {
+        Ok(read) => read,
+        Err(error) => return Err(unreadable(&root, &error)),
+    };
+    for entry in read {
+        let path = entry.map_err(|error| unreadable(&root, &error))?.path();
+        if path.is_dir() && holds_members(&path.join(HOST_MANIFEST))? {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
-fn members_under_root(repository: &Path, root: &Path) -> Option<Vec<String>> {
+fn holds_members(card: &Path) -> Result<bool, SourcesError> {
+    if !card.is_file() {
+        return Ok(false);
+    }
+    let text = std::fs::read_to_string(card).map_err(|error| unreadable(card, &error))?;
+    Ok(text.lines().any(|line| members_opened(line.trim())))
+}
+
+fn members_under_root(repository: &Path, root: &Path) -> Result<Option<Vec<String>>, SourcesError> {
     let card = repository.join(HOST_MANIFEST);
-    let text = std::fs::read_to_string(&card).ok()?;
+    let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
     let below = root
         .strip_prefix(repository)
         .map(|held| held.to_string_lossy().replace('\\', "/"))
         .unwrap_or_default();
     let below = below.trim_matches('/');
     if below.is_empty() {
-        return None;
+        return Ok(None);
     }
     let held: Vec<String> = members_of(&text)
         .into_iter()
@@ -509,81 +401,7 @@ fn members_under_root(repository: &Path, root: &Path) -> Option<Vec<String>> {
             at == below || at.starts_with(&format!("{below}/"))
         })
         .collect();
-    (!held.is_empty()).then_some(held)
-}
-
-pub fn taken_members(repository: &Path, tree: &SourceTree) -> Vec<String> {
-    let root = resolve_root(tree, repository);
-    let place = match host_card(repository, tree) {
-        Some(place) => place,
-        None => match members_under_root(repository, &root) {
-            Some(members) => return members,
-            None => root.clone(),
-        },
-    };
-    let card = place.join(HOST_MANIFEST);
-    let text = match std::fs::read_to_string(&card) {
-        Ok(held) => held,
-        Err(error) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: the root card of {} did not read ({error}), so the members that tree hands in \
-                 stand nowhere and the host manifest names one member this pass cannot find. Nothing is rewritten.",
-                tree.id
-            );
-            std::process::exit(97);
-        }
-    };
-    let below = place
-        .strip_prefix(&root)
-        .map(|held| held.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
-    let below = below.trim_matches('/');
-    members_of(&text)
-        .into_iter()
-        .map(|member| match below.is_empty() {
-            true => member,
-            false => format!("{below}/{}", member.trim_start_matches("./")),
-        })
-        .collect()
-}
-
-pub fn mirrored_members(repository: &Path, trees: &[SourceTree]) -> Vec<String> {
-    let manifest = repository.join(HOST_MANIFEST);
-    let text = match std::fs::read_to_string(&manifest) {
-        Ok(held) => held,
-        Err(error) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {} did not read ({error}), so the members the mirror carries stand nowhere and \
-                 no series landed in one of their cards can be told from one landed nowhere. Nothing is rewritten.",
-                manifest.display()
-            );
-            std::process::exit(97);
-        }
-    };
-    let roots: Vec<String> = trees
-        .iter()
-        .map(|tree| {
-            resolve_root(tree, repository)
-                .strip_prefix(repository)
-                .map(|held| held.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_else(|_| tree.root.clone())
-                .trim_matches('/')
-                .to_string()
-        })
-        .collect();
-    let mut out: Vec<String> = Vec::new();
-    for member in host_members(&text) {
-        let at = member.replace('\\', "/");
-        let at = at.trim_start_matches("./").trim_end_matches('/').to_string();
-        let under = roots
-            .iter()
-            .any(|root| at == *root || at.starts_with(&format!("{root}/")));
-        if !under || out.contains(&at) {
-            continue;
-        }
-        out.push(at);
-    }
-    out
+    Ok((!held.is_empty()).then_some(held))
 }
 
 const VERBATIM_PREFIX: &str = r"\\?\";

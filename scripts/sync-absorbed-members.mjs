@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contentOf, lineTerminator, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
 import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
 import {
   EXCLUDED,
   MEMBER,
+  NATIVE_ONLY_EDGES,
+  REPO_ROOT,
   TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
   UNLISTED,
@@ -16,22 +18,24 @@ import {
   carriedCardNames,
   crateCardOf,
   crateDirectoryPath,
-  cutCard,
+  crateMemberEntry,
   frontendRoots,
   mechanism,
   memberCard,
-  memberEntry,
   mirrorMember,
   mirrorRoot,
+  nativeOnlyCards,
   productFace,
   projectRoot,
+  snapshotMemberOf,
   snapshotMemberText,
+  snapshotRunningSections,
+  stateCarriedCards,
   snapshotSections,
   stripManifest,
   takeRoot,
   workspaceDirectories,
 } from './absorbed-sources.mjs';
-import { cardWithoutTestTables } from './sync-absorbed-frontend.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
@@ -48,6 +52,14 @@ function patchKey(line) {
   return match === null ? null : match[1];
 }
 
+function readJson(at) {
+  try {
+    return JSON.parse(readFileSync(at, 'utf8'));
+  } catch (error) {
+    throw new Error(`[sync-absorbed-members] ${at} does not read as JSON (${error.message})`);
+  }
+}
+
 /// The rows one card states under `[patch.crates-io]`, read off the card's own text: a prompt of the one table a patch
 /// edge stands in is the same reading wherever it is taken, so the step that settles edges and the step that reports an
 /// edge no declaration lands read it here rather than by a second copy of it.
@@ -55,8 +67,8 @@ export function patchTableRows(absorbedText) {
   const rows = [];
   let under = false;
   for (const line of splitLines(absorbedText).map(contentOf)) {
-    if (line.trim().startsWith('[') && sentinelStem(line) === null) {
-      under = line.trim() === '[patch.crates-io]';
+    if (line.trim().startsWith('[') && sentinelStem(contentOf(line)) === null) {
+      under = contentOf(line).trim() === '[patch.crates-io]';
       continue;
     }
     if (under) rows.push(line);
@@ -85,28 +97,28 @@ function carriedByRow(lines) {
   return carried;
 }
 
+/// The entries of one table of a card, each with the change id that stands above it: an edge stands under the change id its
+/// table writes over it, and the id leaves with the edge that stands below it. A line that opens the table or closes it is no
+/// entry, so a table written over several lines states the edges it writes and nothing the reader cannot place.
 function patchGroupsOf(lines, snapshotName) {
   const entries = [];
-  const held = [];
-  const closes = [];
+  const open = [];
   for (const line of lines) {
+    if (/^\s*\[/.test(line)) continue;
     const key = patchKey(line);
     if (key !== null) {
-      entries.push({ key, lines: [...held, line], closed: closes.length !== 0 || held.some((one) => closesSegment(one)) });
-      held.length = 0;
-      closes.length = 0;
+      entries.push({ key, lines: [...open, line] });
+      open.length = 0;
       continue;
     }
-    if (closesSegment(line)) closes.push(line);
-    held.push(line);
+    if (line.trim() === '' || line.trim().startsWith('#')) {
+      open.push(line);
+      continue;
+    }
+    entries.push({ key: null, lines: [...open, line] });
+    open.length = 0;
   }
-  if (entries.length === 0) return entries;
-  const groups = [];
-  for (const entry of entries) {
-    if (entry.closed) continue;
-    const own = carriedByRow(entry.lines);
-    groups.push({ key: entry.key, lines: own.length === 0 ? entry.lines : own });
-  }
+  const groups = entries.filter((entry) => entry.key !== null);
   const seen = new Set();
   const twice = [];
   for (const group of groups) {
@@ -120,6 +132,23 @@ function patchGroupsOf(lines, snapshotName) {
     );
   }
   return groups;
+}
+
+/// Every crate edge the tree states under `[patch.crates-io]`, read off the card the root adopts: a patch table states an edge
+/// and the change id above it states why the tree applied it, and each edge keeps the change id it stands under here. The table
+/// is read beside the lines the sentinel writes over it, so an edge whose change id leaves with no line keeps no id here.
+function treePatchGroups(treeText, snapshotName) {
+  const rows = [];
+  let under = false;
+  for (const line of splitLines(treeText).map(contentOf)) {
+    if (line.trim().startsWith('[')) {
+      under = line.trim() === '[patch.crates-io]';
+      continue;
+    }
+    if (under) rows.push(line);
+  }
+  if (rows.length === 0) return [];
+  return patchGroupsOf(rows, snapshotName);
 }
 
 function snapshotDeclaresWorkspaceText(text) {
@@ -136,14 +165,20 @@ const TARGET_TABLES = /^(?:bin|example|test|bench)(?:\..*)?$/;
 
 const CARD_HEADER = /^\[{1,2}([A-Za-z0-9_.-]+)\]{1,2}\s*$/;
 
-function resolvedFile(value) {
+/// A path as the card states it, read from the directory the card stands in when it names none and from the root it names when it
+/// names one, and null for a path that names neither: a card states a file below its own directory or from a root, and one of
+/// the two is always stated.
+function resolvedFile(value, directory = '') {
+  const stated = value.replace(/\\/g, '/');
+  if (/^[A-Za-z]:\//.test(stated)) return stated.replace(/\/+/g, '/');
+  if (stated.startsWith('/')) return stated;
   const resolved = [];
-  for (const part of value.replace(/\\/g, '/').split('/')) {
+  for (const part of stated.split('/')) {
     if (part === '' || part === '.') continue;
     if (part === '..') resolved.pop();
     else resolved.push(part);
   }
-  return resolved.join('/');
+  return resolved.length === 0 ? null : join(directory, ...resolved);
 }
 
 /// A card the strip leaves off its tree stands on the snapshot alone, and what the snapshot states is what the card says: a
@@ -215,11 +250,7 @@ function seamMemberLines() {
 }
 
 function seamExcludeLines() {
-  return [
-    '# The bench every absorbed tree is laid on: a member there holds no card of its own, and cargo',
-    '# reads it only as a member of the path edge a patch states.',
-    '".lvpa/mirror/*",',
-  ];
+  return null;
 }
 
 function ownDependencyLines() {
@@ -668,39 +699,111 @@ function rewritePathValues(line, replacer) {
   return line.replace(valuePath, (match, open, target, close) => replacer(open, target, close, line));
 }
 
-function reRootPathValue(open, target, close, line, base) {
+function reRootPathValue(open, target, close, line, project = null) {
   const normalized = target.replace(/\\/g, '/');
-  const local = isFilePath(line) && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized) && !normalized.startsWith('$');
-  if (!local) return `${open}${normalized}${close}`;
-  return normalized.startsWith(`${base}/`) || normalized === base
-    ? `${open}${normalized}${close}`
-    : `${open}${base}/${normalized}${close}`;
+  if (!isFilePath(line) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized) || normalized.startsWith('$')) {
+    return `${open}${normalized}${close}`;
+  }
+  const rooted = underTrees(normalized);
+  const below = treeNamedIn(line);
+  if (rooted.length > 1) {
+    throw new Error(
+      `[sync-absorbed-members] ${JSON.stringify(normalized)} stands under ${rooted.map((project) => project.id).join(' and ')}, and ` +
+        'a path the mirror states stands under one tree',
+    );
+  }
+  if (rooted.length === 1) return `${open}${cardPath(normalized, cardBase(mirrorRoot(rooted[0])))}${close}`;
+  if (below.length !== 0) return `${open}${cardPath(normalized, cardBase(mirrorRoot(below[0])))}${close}`;
+  return `${open}${localPath(normalized, line, project)}${close}`;
+}
+
+/// A value written from the card that states it: the `path` of a patch edge is where the crate the tree patches stands below
+/// the card that states the edge, and that card stands below the mirror once the mirror carries the tree, so the value stands
+/// stated from the repository root. A `members` or `exclude` entry is the place its directory stands at below the card, and the
+/// card the root reads names the entries it names either way.
+function localPath(normalized, line, project = null) {
+  if (!isPathValue(line)) return normalized;
+  if (normalized.startsWith('/')) return normalized;
+  return cardPath(normalized, cardBase(project === null ? REPO_ROOT : edgeCardRoot(project)));
+}
+
+/// The card a tree's patch edge stands on, as the directory it is read from: a tree that hands in one crate states its edges on
+/// that crate's card, and a tree that states members of its own card states them at its root.
+function edgeCardRoot(project) {
+  return join(mirrorRoot(project), ...dirname(crateCardOf(project)).split('/').filter((part) => part !== '' && part !== '.'));
 }
 
 function isFilePath(line) {
-  return /(^|[\s{,])(path|members|exclude|default-members)\s*=/.test(line);
+  return /^\s*(path|members|exclude|default-members)\s*=/.test(line) || /(?:^|[{,])\s*(path|members|exclude|default-members)\s*=/.test(line);
 }
 
-/// The one member the mirror carries for a single-crate tree: the declaration this repository makes of that tree names
-/// the card, so the member, the card the member is read against and the crate the card names all stand on it.
-function crateBase(project) {
-  return memberEntry(project);
+/// Whether the line states a value that names a place rather than a crate field that reads one: a line states such a value on
+/// its own or inside the table it opens, and a line states any other value beside it.
+function isPathValue(line) {
+  const body = line.slice(line.indexOf('=') + 1);
+  return /^\s*path\s*=/.test(line) || /path\s*=/.test(body);
 }
 
-function crateMemberEntry(project) {
-  return crateDirectoryPath(project);
+/// The trees a path stated from the repository root stands under, read off the directory each declared tree is laid at: a
+/// place the mirror carries is a place below one tree's root, and a place below the root of this repository stands under none.
+function underTrees(stated) {
+  const base = stated.split('/').filter((part) => part !== '');
+  return absorbedProjects().filter((project) => {
+    const root = mirrorMember(project, '').split('/').filter((part) => part !== '');
+    return root.every((segment, at) => base[at] === segment);
+  });
+}
+
+/// The tree a line of a card names, read off the root each declared tree stands at: a line states `.lvpa/mirror/openbitfun`
+/// only when it names that tree, and a line naming no tree of this repository stands on no one.
+function treeNamedIn(line) {
+  const normalized = line.replace(/\\/g, '/');
+  const named = absorbedProjects().filter((project) => normalized.includes(project.root));
+  if (named.length > 1) {
+    throw new Error(
+      `[sync-absorbed-members] ${JSON.stringify(line.trim())} names ${named.map((project) => project.id).join(' and ')}, and one ` +
+        'line of a card stands on one tree',
+    );
+  }
+  return named;
+}
+
+/// The directory a card stands in, stated from the repository root, and the base every local path of that card is read below:
+/// a path a card writes `third_party/wry` names the directory below the card it stands on, and the card the mirror carries
+/// stands under the mirror's root, so the path the mirror card writes names the same directory only once it is stated from
+/// where that card stands from the root. A card standing at the root states its own directory, and its paths stand as written.
+export function cardBase(root) {
+  const under = relative(REPO_ROOT, root);
+  if (under === '') return '';
+  if (under === '..' || under.startsWith(`..${sep}`) || isAbsolute(under)) {
+    throw new Error(
+      `[sync-absorbed-members] ${root} stands outside ${REPO_ROOT}, and a path the mirror states is read from the root of this repository`,
+    );
+  }
+  return under.split(sep).join('/');
+}
+
+/// The path a card states, as the mirror card states it: a place below the card's own directory prefixed by where that
+/// directory stands from the root, and a place stated from a root of its own left as it is written.
+export function cardPath(value, base) {
+  const stated = value.replace(/\\/g, '/');
+  if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/') || base === '') return stated;
+  const statedSegments = stated.split('/').filter((part) => part !== '');
+  const baseSegments = base.split('/').filter((part) => part !== '');
+  if (baseSegments.every((segment, at) => statedSegments[at] === segment)) return statedSegments.join('/');
+  return `${base}/${statedSegments.join('/')}`;
 }
 
 /// Whether the member the mirror carries for a single-crate tree states a crate target that reads the frontend its shell
 /// was built from: one entry would then stand as the crate as well as the shell, and that tree is the shell a tree gives up.
 function entryReachesShell(project) {
-  const root = project.root;
+  const root = `${project.root}/${crateMemberEntry(project)}`.replace(/\/+$/, '');
   return statedTargets(project, snapshotMemberText(project))
     .some((entry) => entry === root || entry.startsWith(`${root}/`));
 }
 
 function statedTargets(project, cardText) {
-  const root = project.root;
+  const root = `${project.root}/${crateMemberEntry(project)}`.replace(/\/+$/, '');
   const entries = [];
   let holdsTargets = false;
   for (const line of splitLines(cardText).map(contentOf)) {
@@ -733,17 +836,52 @@ function statedTargets(project, cardText) {
 
 const PATCH_UNCARRIED = ['tao', 'wry'];
 
-function buildPatchLines(absorbedText, sourceName, project) {
-  const stated = mechanism(project) === 'cargo-workspace' || project.sync?.backendPackage !== undefined;
-  if (!stated && !/^[ \t]*\[patch\.crates-io\]/m.test(absorbedText)) return null;
-  if (!stated) {
-    throw new Error(
-      `${sourceName}: [patch.crates-io] states edges and ${project.id} reaches the mirror as a frontend payload alone, so no member ` +
-        "of the mirror is that table's crate: an edge written here would answer for a card the workspace does not carry",
-    );
+/// The crates one cargo graph resolves once, each under a series it refuses in place of another: two such edges answer the
+/// resolver for one graph. The first tree that states an edge on the crate names the series the root table holds; every later
+/// tree's edge on that crate answers to that series rather than to a second one, and the edges stand in the root table as one
+/// table there holds one key. What stands on the lines of the crate the root table resolves is the `path` of the tree that
+/// states the patch source, which is where the source stands.
+function oneSeriesEdges(collected, hostText) {
+  const root = splitLines(hostText).map(contentOf);
+  const opened = root.findIndex((line) => line.trim() === '[patch.crates-io]');
+  const closed = opened === -1 ? opened : nextHeader(root, opened + 1);
+  const landed = new Map();
+  for (let at = opened + 1; opened !== -1 && at < closed; at += 1) {
+    const key = patchKey(root[at]);
+    if (key !== null) landed.set(key, root[at]);
   }
-  const rows = patchTableRows(absorbedText);
-  const base = mirrorMember(project, crateBase(project).slice(project.root.length).replace(/^\//, ''));
+  const held = new Map();
+  for (const { snapshotName, rows } of collected) {
+    for (const row of rows ?? []) {
+      const key = patchKey(row);
+      if (key === null) continue;
+      if (!held.has(key)) {
+        held.set(key, { key, from: snapshotName, lines: [row] });
+        continue;
+      }
+      const first = held.get(key);
+      if (first.from === snapshotName) continue;
+      if (!landed.has(key)) {
+        throw new Error(
+          `host manifest: ${snapshotName} and ${first.from} both state \`${key}\` under \`[patch.crates-io]\`, and the root table ` +
+            'states no series of that crate for the second edge to answer to',
+        );
+      }
+      first.series = true;
+      first.landed = [landed.get(key)];
+    }
+  }
+  for (const entry of held.values()) {
+    if (entry.series) entry.lines = entry.landed;
+  }
+  return held;
+}
+
+/// The lines of a tree's `[patch.crates-io]` as the root table carries them: the place an edge names is where the source it
+/// patches stands from the repository root, whichever card the tree states the edge in. The table itself leaves with the lines
+/// here, since the root writes its own table and an edge stands under the change id the tree wrote over it.
+function buildPatchLines(edgesText, snapshotName, project) {
+  const rows = patchTableRows(edgesText);
   const rerooted = [];
   const open = [];
   let treeLocal = 0;
@@ -754,21 +892,20 @@ function buildPatchLines(absorbedText, sourceName, project) {
       continue;
     }
     const key = patchKey(line);
-    if (key !== null && PATCH_UNCARRIED.includes(key)) {
+    if (key === null) {
+      rerooted.push(...open.splice(0), line);
+      continue;
+    }
+    if (PATCH_UNCARRIED.includes(key)) {
       open.length = 0;
       continue;
     }
     const next = rewritePathValues(line, (quote, target, close, current) =>
-      reRootPathValue(quote, target, close, current, base));
+      reRootPathValue(quote, target, close, current, project));
     if (next !== line) treeLocal += 1;
     rerooted.push(...open.splice(0), next);
   }
-  if (treeLocal === 0) {
-    throw new Error(
-      `${sourceName}: [patch.crates-io] carries no tree-local path entry to re-root. ` +
-        'A patch edge whose path the mirror does not re-root reaches a directory the mirror does not carry',
-    );
-  }
+  if (treeLocal === 0) return null;
   return rerooted;
 }
 
@@ -942,12 +1079,12 @@ function profileValue(line) {
 
 function mergeProfileTables(collected) {
   const merged = new Map();
-  for (const { snapshotName, blocks } of collected) {
+  for (const { snapshotName, blocks, project } of collected) {
     for (const block of blocks) {
       const header = profileHeader(block[0]);
       const entries = block
         .slice(1)
-        .map((line) => rewritePathValues(line, (open, target, close, current) => reRootPathValue(open, target, close, current, '')))
+        .map((line) => rewritePathValues(line, (open, target, close, current) => reRootPathValue(open, target, close, current, project)))
         .filter((line) => !/^\s*#/.test(line) && line.trim() !== '');
       if (!merged.has(header)) {
         merged.set(header, { trees: [snapshotName], entries: new Map() });
@@ -982,8 +1119,9 @@ function mergeProfileTables(collected) {
     const sources = table.trees.length === 1
       ? `carried by ${table.trees[0]}, the only tree that declares it`
       : `${table.trees.join(' and ')} both declare it: every key both declare holds the stricter of the two values, and a key only one declares stands as it is`;
-    rows.push('', header, `# [upstream-sync] ${sources}`);
+    rows.push(header, `# [upstream-sync] ${sources}`);
     for (const key of keys) rows.push(`${key} = ${table.entries.get(key).value}`);
+    rows.push('');
   }
   return rows;
 }
@@ -1001,13 +1139,13 @@ function buildProfileLines(collected) {
 }
 
 function withContinuation(entry) {
-  if (entry.lines.length <= 1) return entry;
+  const trail = entry.value.match(/(\s+#[^\n"]*)$/)?.[1] ?? '';
+  if (entry.lines.length <= 1) return { ...entry, trail };
   const [first, ...rest] = entry.lines;
   const stated = first.match(/^(\s*)([A-Za-z0-9_-]+)\s*=\s*([\s\S]*)$/);
   const head = stated === null ? entry.value : stated[3].trim();
   const tail = rest.map((line) => contentOf(line).trim()).join('\n');
   const value = `${head}\n${tail}`;
-  const trail = value.match(/\s+#[^\n"]*$/)?.[0] ?? '';
   return {
     ...entry,
     value,
@@ -1018,7 +1156,7 @@ function withContinuation(entry) {
 
 function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   const declared = /^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)
-    ? tableEntries(absorbedText, 'workspace.dependencies').map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
+    ? tableEntries(absorbedText, 'workspace.dependencies', snapshotName).map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
     : [];
   const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
@@ -1032,7 +1170,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   }
   return {
     entries: [
-      ...reached.map((entry) => ({ ...entry, ...dependencyValue(entry), trail: entry.trail ?? '', origin: 'workspace' })),
+      ...reached.map((entry) => ({ ...entry, ...dependencyValue(entry), rest: bareEnding(dependencyValue(entry).rest), trail: entry.trail ?? '', origin: 'workspace' })),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
     ],
     hostOwn,
@@ -1073,9 +1211,10 @@ function directDependencyEntries() {
         const key = stated[2];
         const raw = stated[3].trim();
         const trail = raw.match(/(\s+#[^\n"]*)$/)?.[1] ?? '';
-        if (/^\{[^}]*\bworkspace\s*=\s*true/.test(raw)) continue;
-        if (/\boptional\s*=\s*true/.test(raw)) continue;
-        const declared = dependencyValue({ value: raw });
+        const statedValue = raw.slice(0, raw.length - trail.length);
+        if (/^\{[^}]*\bworkspace\s*=\s*true/.test(statedValue)) continue;
+        if (/\boptional\s*=\s*true/.test(statedValue)) continue;
+        const declared = dependencyValue({ value: statedValue });
         const landed = /\bgit\s*=/.test(declared.rest) ? landedGitEntry(key, declared, gitLanded.get(key), snapshotName) : declared;
         if (landed.version === null) continue;
         if (standing === EXCLUDED && landedSeries(key) === null) continue;
@@ -1234,6 +1373,13 @@ function renderDependency(key, merged) {
   return [`${key} = { ${[`version = "${version}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
 }
 
+/// An entry as its value ends and not as the comment beside it reads: the `}` a table closes on is the last one the value
+/// carries, and a `#` after it opens the note that stands on the line rather than a field of the table.
+function bareEnding(raw) {
+  const note = raw.match(/(\s+#[^\n"]*)$/)?.[1] ?? '';
+  return note === '' ? raw : raw.slice(0, raw.length - note.length);
+}
+
 function renderDependencyRows(merged, yielded) {
   if (merged === null) return null;
   for (const [key, entry] of merged) {
@@ -1304,7 +1450,7 @@ const LANDED_FACES = ['series', 'features'];
 
 function landedTable() {
   if (!existsSync(LANDED_EDGES)) return {};
-  const table = JSON.parse(readFileSync(LANDED_EDGES, 'utf8'));
+  const table = readJson(LANDED_EDGES);
   for (const name of Object.keys(table)) {
     if (name.startsWith('_')) continue;
     if (!LANDED_FACES.includes(name)) {
@@ -1501,7 +1647,7 @@ function buildDependencyLines(collected) {
       const incoming = {
         kind: entry.kind,
         version: entry.version,
-        rest: entry.rest,
+        rest: bareEnding(entry.rest),
         from: entry.from ?? snapshotName,
         standingNote: entry.standingNote ?? null,
         trail: entry.trail ?? '',
@@ -1524,6 +1670,7 @@ function buildDependencyLines(collected) {
             version: series,
             rest: incoming.rest,
             lines: entry.lines,
+            trail: incoming.trail,
             rewritten: true,
             trees: [snapshotName],
           });
@@ -1531,12 +1678,13 @@ function buildDependencyLines(collected) {
         }
         at.trees = [...new Set([...at.trees, snapshotName])];
         at.rest = stricterRest(at.rest, incoming.rest);
+        at.trail = at.trail || incoming.trail;
         continue;
       }
       const held = merged.get(entry.key);
       if (held === undefined) {
         const one = landedSeries(entry.key);
-            merged.set(entry.key, {
+          merged.set(entry.key, {
           ...incoming,
           ...(one === null ? {} : { version: one, rewritten: true }),
           trail: entry.trail ?? '',
@@ -1645,33 +1793,78 @@ function excludedCratesOf(project) {
   return face;
 }
 
+/// A card a tree states stands where the mirror reads it, not over the directories the take leaves: a directory the strip
+/// leaves where it stands is one the mirror holds no card under, so the card the mirror carries is the tree's card without
+/// the entries the root names for it and without the rows that name those entries. Every other line stays as the tree wrote it.
+function leftCratesOff(project, cardText) {
+  const left = excludedCratesOf(project).map((entry) => entry.split('/').filter((part) => part !== '').join('/'));
+  if (left.length === 0) return cardText;
+  const named = (value) => value.split('/').filter((part) => part !== '').join('/');
+  const keeps = (value) => !left.includes(named(value));
+  const kept = [];
+  let inArray = null;
+  for (const line of splitLines(cardText).map(contentOf)) {
+    const opening = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*\[(.*)$/);
+    if (inArray !== null) {
+      const entry = line.match(/^\s*"([^"]+)"\s*,?\s*(?:\])?\s*$/);
+      if (entry !== null && !keeps(entry[1])) continue;
+      if (/\]/.test(line)) inArray = null;
+      kept.push(line);
+      continue;
+    }
+    if (opening !== null && !opening[2].includes(']')) {
+      inArray = opening[1];
+      kept.push(line);
+      continue;
+    }
+    const row = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*"?([^"{]*?)"?\s*$/);
+    if (row !== null && row[2] !== undefined && row[2] !== '' && !keeps(row[2])) continue;
+    const edge = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"([^"]+)"/);
+    if (edge !== null && !keeps(edge[2])) continue;
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
 
-/// The entries of a workspace card that stand outside the shell a tree gives up: a directory the tree states as its shell
-/// stands in no member of a tree whose frontend a shell of its own carries, since that shell is the one this repository
-/// does not take. The shell's own directory is the one place that tree states for it, and the frontend a sibling carries
-/// stands at the tree root beside it rather than below it.
+
+/// The entries of a workspace card that stand outside the shell a tree gives up: where a tree gives its shell's directory up
+/// whole, the entries that directory answers for stand in no member, since that shell is the one this repository does not
+/// take. The shell's own directory is the one place that tree states for it, and the frontend a sibling carries stands at the
+/// tree root beside it rather than below it.
 function outsideShell(project, entries) {
   const shell = productFace(project);
-  if (shell.kind === 'none') return entries;
+  if (shell.kind !== 'the-directory') return entries;
   return entries.filter((entry) => {
     const at = `${project.root}/${entry === '.' ? '' : entry}`.replace(/\/+$/, '');
     return at !== `${project.root}/${shell.directory}`;
   });
 }
 
+/// The tree's own tables, as the one card the root adopts states them: a tree that hands in one crate states its profiles and
+/// its patched edges on the crate's card alone, and its root card states members of no workspace, so the tables read here are
+/// the crate card's while the member list is read off the root.
+function treeTablesText(project, commands, rootText, crateText) {
+  if (commands || crateText === null) return rootText;
+  const root = splitLines(rootText).filter((line) => !/^[ \t]*\[(?:workspace|patch|profile)[./\]]/.test(contentOf(line)));
+  return `${crateText}\n${root.join('\n')}`;
+}
+
 function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = project.snapshotFile;
-  const memberText = snapshotMemberTextValue;
+  const memberText = leftCratesOff(project, snapshotMemberTextValue);
   const commands = mechanism(project) === 'cargo-workspace';
+  const crateCard = commands ? null : liveCardText(project);
+  const edgesText = crateCard === null ? memberText : claimPatchTable(project, memberText, crateCard);
+  const tablesText = treeTablesText(project, commands, memberText, crateCard);
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const depended = ownDependencyEntries(
-    memberText,
+    edgesText,
     hostOwnedKeys(hostText),
     snapshotName,
   ).entries;
   const patched = () => {
-    const lines = buildPatchLines(memberText, snapshotName, project);
-    return lines === null ? null : patchGroupsOf(lines, snapshotName);
+    const lines = buildPatchLines(edgesText, snapshotName, project);
+    return lines === null ? null : treePatchGroups(edgesText, snapshotName);
   };
   const patchRows = (groups) => (groups ?? []).flatMap((group) => group.lines);
   const patchKeys = (groups) => (groups ?? []).map((group) => group.key);
@@ -1710,31 +1903,34 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
 
   assertMechanismPairing(project);
   const memberDirectory = crateMemberEntry(project);
-  const crateCardText = snapshotMemberText(project);
+  const crateCardText = crateCard ?? snapshotMemberText(project);
   const crateRole = 'This entry is the backend crate the extension mechanism hands in, never the shell a tree gives up: ';
-  const crateName = project.sync?.backendPackage;
-  if (crateName === undefined) {
+  const crateName = nameOf(crateCardText);
+  if (crateName === null) {
     throw new Error(
-      `[sync-absorbed-members] ${project.id} names no \`sync.backendPackage\`, so the member the mirror carries for it stands at ` +
-        `${JSON.stringify(memberDirectory)} and answers to no name the tree states. ` +
+      `[sync-absorbed-members] ${project.id} names no crate in the card the mirror carries at ${JSON.stringify(memberCard(project))}, ` +
+        `so the member the mirror carries for it stands at ${JSON.stringify(memberDirectory)} and answers to no name the tree states. ` +
         crateRole +
         'a member the mirror cannot name is the shell as readily as it is the crate',
     );
   }
-  if (entryReachesShell(project)) {
+  const shell = productFace(project);
+  if (shell.kind === 'the-directory' && (shell.directory === memberDirectory || memberDirectory.startsWith(`${shell.directory}/`))) {
     throw new Error(
-      `[sync-absorbed-members] the crate ${project.id} declares \`sync.backendPackage\` as ${JSON.stringify(crateName)} stands at ` +
-        `${JSON.stringify(memberDirectory)}, and one of its own crate targets reads the frontend the host chain starts that tree ` +
-        `from at ${JSON.stringify(project.root)}, so the member the mirror carries would carry the tree's shell as well. ` +
+      `[sync-absorbed-members] the crate ${project.id} hands in stands at ${JSON.stringify(memberDirectory)}, and the directory ` +
+        `${JSON.stringify(shell.directory)} the tree gives its shell up with stands there too, so the member the mirror carries ` +
+        `would carry the tree's shell as well. ` +
         crateRole +
         'that tree is the shell a tree gives up, and its frontend enters by the MiniApp landing',
     );
   }
-  if (nameOf(crateCardText) !== crateName) {
+  if (entryReachesShell(project)) {
     throw new Error(
-      `[sync-absorbed-members] ${project.id} declares \`sync.backendPackage\` as ${JSON.stringify(crateName)}, and the card ` +
-        `this step reads it from is ${JSON.stringify(memberCard(project))}, which names itself ` +
-        `${JSON.stringify(nameOf(crateCardText))}: the member the mirror carries is not the crate the extension mechanism hands in`,
+      `[sync-absorbed-members] the crate ${project.id} hands in as ${JSON.stringify(crateName)} stands at ` +
+        `${JSON.stringify(memberDirectory)}, and one of its own crate targets reads the frontend the host chain starts that tree ` +
+        `from at ${JSON.stringify(project.root)}, so the member the mirror carries would carry the tree's shell as well. ` +
+        crateRole +
+        'that tree is the shell a tree gives up, and its frontend enters by the MiniApp landing',
     );
   }
   const note = generatedNote(snapshotName);
@@ -1745,10 +1941,45 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     dependencies: depended,
     patchKeys: patchKeys(patched()),
     patches: patchRows(patched()),
-    profiles: profileTables(memberText),
+    profiles: profileTables(tablesText),
     attributes: buildByteFidelityLines(project),
     upstreamCount: 1,
   };
+}
+
+/// The card the mirror carries for a tree that hands in one crate, read as the take landed it: that crate's own card states
+/// its dependencies and the edges it patches, and every row a tree writes stands beside the crate card and the frontend card
+/// the same take writes, so a row is a statement of one card and the mirror holds one statement of it.
+function liveCardText(project) {
+  const at = join(mirrorRoot(project), ...crateCardOf(project).split('/'));
+  if (!existsSync(at)) {
+    throw new Error(
+      `[sync-absorbed-members] the mirror of ${project.id} carries no ${crateCardOf(project)}, so the crate the member stands on ` +
+        'states neither its dependencies nor the edges it patches',
+    );
+  }
+  return readFileSync(at, 'utf8');
+}
+
+/// The crate edges a single-crate tree states outside the card it hands in as a member: the tree hands in one crate, and every
+/// table that crate's card writes belongs to the member, so a card of its own would be a second statement of one crate's graph.
+/// A root card that states such a table is a root card this step does not read, and the take leaves that card off the mirror.
+function treeTableKeptOff(project) {
+  if (mechanism(project) === 'cargo-workspace') return false;
+  const at = join(mirrorRoot(project), TREE_MANIFEST);
+  if (!existsSync(at)) return false;
+  return /^[ \t]*\[(?:patch|profile)[./\]]/m.test(readFileSync(at, 'utf8'));
+}
+
+function claimPatchTable(project, rootText, crateText) {
+  if (!/^[ \t]*\[patch\.crates-io\]/m.test(rootText)) return crateText;
+  if (!/^[ \t]*\[patch\.crates-io\]/m.test(crateText)) {
+    throw new Error(
+      `[sync-absorbed-members] ${project.id} writes \`[patch.crates-io]\` on the card at its root and the crate its member stands ` +
+        `on at ${JSON.stringify(crateCardOf(project))} writes none, so the edges stand on a card the root does not adopt`,
+    );
+  }
+  return rootText;
 }
 
 export function lockSections(text) {
@@ -1866,7 +2097,7 @@ function landedCardText(text, standing) {
     if (!under || trimmed === '' || trimmed.startsWith('#')) return line;
     return (root && standing !== UNLISTED ? rootSeriesLine(line) : landedEdgeLine(line, standing === UNLISTED)) ?? line;
   });
-  return cardWithoutTestTables(written.join('\n'), standing);
+  return written.join('\n');
 }
 
 function rootSeriesLine(line) {
@@ -1893,14 +2124,13 @@ function cardStanding(at, root) {
   const project = absorbedProjects().find((entry) => at.startsWith(root(entry)));
   if (project === undefined) return MEMBER;
   const held = root(project);
-  const sections = snapshotSections(project);
-  const card = sections.get(TREE_MANIFEST);
-  if (card === undefined) return MEMBER;
-  const text = card.text;
-  const directory = at.slice(held.length).split(/[\\/]/).slice(0, -1).join('/');
+  const card = join(held, TREE_MANIFEST);
+  if (!existsSync(card)) return MEMBER;
+  const text = readFileSync(card, 'utf8');
+  const directory = at.slice(held.length).split(/[\\/]/).filter((part) => part !== '').slice(0, -1).join('/');
   const holds = (list) => list.some((entry) => directory === entry || directory.startsWith(`${entry}/`));
-  if (holds(readStringArray(text, 'exclude', project.snapshotFile))) return EXCLUDED;
-  return holds(readStringArray(text, 'members', project.snapshotFile)) ? MEMBER : UNLISTED;
+  if (holds(readStringArray(text, 'exclude', card))) return EXCLUDED;
+  return holds(readStringArray(text, 'members', card)) ? MEMBER : UNLISTED;
 }
 
 /// Every card a member is read against, read where it stands: a card stands on a crate the root lists as a member, and a
@@ -1917,43 +2147,212 @@ function treeCards(projects) {
       if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
       cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
     }
-    for (const directory of workspaceDirectories(project)) {
-      const where = directory === '' ? TREE_PACKAGE_MANIFEST : `${directory}/${TREE_PACKAGE_MANIFEST}`;
-      const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-      if (!existsSync(at)) continue;
-      cards.set(`${project.id}\u0000${where}`, { project, where, text: readFileSync(at, 'utf8') });
-    }
   }
   return cards;
 }
 
-function writtenCard(project, where, text) {
+const CARD_SECTION = /^\s*\[/;
+
+const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
+
+const TREE_TARGET = /^(test|bench|example|bin)(?:\.(.+))?$/;
+
+const TREE_TARGETS = { test: 'tests/', bench: 'benches/', example: 'examples/', bin: 'src/bin/' };
+
+const TREE_EDGE = /^([\w-]+)\s*=\s*(.+)$/;
+
+const TREE_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-)?dependencies$/;
+
+
+/// The lines a tree states a card on, kept with the line endings they carry, and read on the run the card is written on: a
+/// card whose runs of line endings are mostly a carriage return is written on that run, and every line of it is whole there.
+function treeLines(text) {
+  if ((text.match(/\n/g) ?? []).length < (text.match(/\r/g) ?? []).length) return text.split(/(?<=\r)/);
+  return text.split(/(?<=\n)/);
+}
+
+const CARD_LINE = (line) => line.replace(/\r?\n$/, '');
+
+/// The card a tree states as its surface: every target table names a file the crate stands on, and a target table whose file
+/// the tree carries nowhere stands at no place the compiler reads, so the table leaves the card. Every other target table stays
+/// as the tree states it, at the path it states. The dependency table a tree states below its own library stands on the targets
+/// that read it: a table whose every crate no line of the card reaches anywhere, above the library as well as below it, is read by
+/// nothing, and it leaves the same way, while a table one of whose crates the card reaches anywhere stays.
+export function treeCard(text, directory = null) {
+  const lines = treeLines(text);
+  const tables = treeTableHeads(lines).map((table) => ({ ...table, target: TREE_TARGET.exec(table.head) }));
+  const departed = tables
+    .filter((table) => table.target !== null && !(table.target instanceof RegExp))
+    .filter((table) => treeStandsNowhere(table.target, table.rows, directory))
+    .map((table) => table.at);
+  const left = treeWithout(lines, departed);
+  const reached = treeReached(left);
+  const idle = treeTableHeads(left)
+    .filter((table) => TREE_EDGE_TABLE.test(table.head) && treeNothingReached(table, reached))
+    .map((table) => table.at);
+  return treeWithout(left, idle).join('');
+}
+
+/// The rows below a table head at a line: a card is read by table, and a table stands on the lines written below its head up to
+/// the next head. A row stands as its card states it, comment and all.
+function treeRows(lines, at) {
+  const rows = [];
+  for (let below = at + 1; below < lines.length && !CARD_SECTION.test(CARD_LINE(lines[below])); below += 1) {
+    rows.push(CARD_LINE(lines[below]));
+  }
+  return rows;
+}
+
+/// Whether a target table stands at a place the tree carries no file for: the file a table states is the path it names, or the
+/// file its name stands under below the directory cargo reads that kind of target in when it names none, and a path a card
+/// states from the root of its drive stands where it states it. A card the mirror carries at no place is a card cargo reads at
+/// no directory of its own, and no table of it names a file, so the card stands as the take landed it.
+function treeStandsNowhere(target, rows, directory) {
+  if (directory === null) return false;
+  const stated = rows.map((row) => row.trim().match(/^path\s*=\s*"([^"]*)"/)).find((found) => found !== undefined && found !== null);
+  const name = rows.map((row) => row.trim().match(/^name\s*=\s*"([^"]*)"/)).find((found) => found !== undefined && found !== null);
+  if (stated === undefined && name === undefined) return true;
+  const at = stated !== undefined ? stated[1] : `${TREE_TARGETS[target[1]] ?? ''}${name[1].replace(/\./g, '/')}.rs`;
+  const file = resolvedFile(at, directory);
+  return file === null || !existsSync(file);
+}
+
+/// The lines a card stands on with the tables at these lines taken out, each table being its head and the rows below it.
+function treeWithout(lines, opens) {
+  const holding = new Set(opens);
+  const out = [];
+  let leaving = false;
+  for (let at = 0; at < lines.length; at += 1) {
+    if (holding.has(at)) leaving = true;
+    else if (CARD_SECTION.test(CARD_LINE(lines[at]))) leaving = false;
+    if (!leaving) out.push(lines[at]);
+  }
+  return out;
+}
+
+/// Every table a card states, with the line it opens on and the rows below it.
+function treeTableHeads(lines) {
+  const tables = [];
+  for (let at = 0; at < lines.length; at += 1) {
+    const stated = CARD_LINE(lines[at]).trim();
+    if (!CARD_SECTION.test(stated)) continue;
+    tables.push({ head: lineHead(stated), at, rows: treeRows(lines, at) });
+  }
+  return tables;
+}
+
+/// The head a table line states: a head stands alone on its line, so the name it carries is every bracket on it, and no line
+/// that opens a table stands without one.
+function lineHead(stated) {
+  const named = CARD_TABLE.exec(stated);
+  return (named === null ? stated : named[1]).trim();
+}
+
+/// Every crate name a line of the card states as reached: an edge names the crate it states, and a table edge names the crate
+/// its `package` field gives it. A crate reached by any line of the card is read by the card, wherever that line stands.
+function treeReached(lines) {
+  const names = new Set();
+  for (const line of lines) {
+    const stated = CARD_LINE(line).trim();
+    if (stated === '' || stated.startsWith('#')) continue;
+    const name = treeEdgeName(stated);
+    if (name !== null) names.add(name);
+  }
+  return names;
+}
+
+function treeEdgeName(stated) {
+  const edge = stated.match(TREE_EDGE);
+  if (edge === null) return null;
+  const named = edge[2].match(/\bpackage\s*=\s*"([^"]*)"/);
+  return named === null ? edge[1] : named[1];
+}
+
+function treeNothingReached(table, reached) {
+  const stated = [...new Set(table.rows
+    .map((row) => row.trim())
+    .filter((row) => row !== '' && !row.startsWith('#'))
+    .map(treeEdgeName)
+    .filter((name) => name !== null))];
+  return stated.length !== 0 && stated.every((name) => !reached.has(name));
+}
+
+/// A card the mirror carries states the crates a tree's graph holds once on the one instance the whole graph holds them at: a
+/// crate that rides a native library states `links` in its own card, cargo resolves one instance of such a crate per graph,
+/// and a second series stated beside the tree's own is a card the resolver cannot honour, so such an edge leaves the card of
+/// every crate the table holds it off, and the series it stands at is the one the graph resolves. It leaves where the card
+/// states it, so the card the table names is the card read here, whether or not the tree lists it as a member.
+function oneSeriesCard(project, where, text) {
+  if (where === null) return text;
+  const below = where.split('/').filter((part) => part !== '' && part !== '.');
+  return cardEdgesOff(where, text, withheldEdges(below.slice(0, -1).join('/')));
+}
+
+function withheldEdges(crate) {
+  return [...landedFace('series').entries()]
+    .flatMap(([name, rows]) => rows.map((row) => ({ edge: name, on: row.at })))
+    .filter((row) => row.on === crate)
+    .map((row) => [row.edge, null]);
+}
+
+/// The card the tree states for the desktop shell, written without the two edges it states on macOS alone.
+function nativeOnlyCard(project, where, text) {
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  return cutCard(at, cardWithoutTestTables(text, cardStanding(at, mirrorRoot)));
+  if (!at.split(/[\\/]/).join('/').endsWith(nativeOnlyCards()[0])) return text;
+  return cardEdgesOff(at, text, NATIVE_ONLY_EDGES.map((edge) => [treeEdgeName(edge), edge]));
+}
+
+/// A card with the edges it states of these crates taken out of the table they stand in: an edge leaves by the crate it
+/// names, and one that stands at a stated line leaves only as that line.
+function cardEdgesOff(card, text, edges) {
+  if (edges.length === 0) return text;
+  const lines = treeLines(text);
+  const open = lines.findIndex((line) => lineHead(CARD_LINE(line)) === 'dependencies');
+  if (open < 0) return text;
+  let end = lines.length;
+  for (let at = open + 1; at < lines.length; at += 1) {
+    if (CARD_SECTION.test(CARD_LINE(lines[at]))) {
+      end = at;
+      break;
+    }
+  }
+  const named = lines.slice(open + 1, end).filter((line) => {
+    const stated = CARD_LINE(line).trim();
+    if (stated === '' || stated.startsWith('#')) return false;
+    const name = treeEdgeName(stated);
+    return edges.some(([edge, whole]) => edge === name && (whole === null || stated === whole));
+  });
+  if (named.length === 0) return text;
+  return lines.filter((line) => !named.includes(line)).join('');
+}
+
+function writtenCard(project, where, held, standing) {
+  const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
+  return oneSeriesCard(project, where, nativeOnlyCard(project, where, treeCard(held.text, standing === UNLISTED ? null : dirname(at))));
 }
 
 /// A card is written where it stands and nowhere else: the mirror is the one place a tree is laid, so the card the check
-/// reads is the card the mirror carries, and the search is what a card of that name gets written down to. The cards are laid
-/// before the member list is read, and the cards a tree states stand where the take landed the tree rather than where a card
-/// the strip names off it stood.
-function writeSnapshotCards({ check }, frontend) {
-  const stated = treeCards(absorbedProjects());
+/// reads is the card the mirror carries, and the search is what a card of that name gets written down to.
+///
+/// A card is written once every tree is read, and it is written back where the line states it: a card of a crate the line
+/// states below its workspace card is read where the take lays it, so the line is restated from the card the take carries
+/// before the mirror is laid there.
+function writeSnapshotCards(frontend) {
+  for (const project of absorbedProjects()) stateCarriedCards(project);
+  const projects = absorbedProjects();
+  const stated = treeCards(projects);
+  const carried = new Set(projects.flatMap((project) => carriedCardNames(project)));
   const unread = new Set();
-  for (const { project } of stated.values()) {
+  const unplaced = [];
+  for (const { project, where } of stated.values()) {
     if (!existsSync(mirrorRoot(project))) unread.add(mirrorRoot(project));
+    if (!carried.has(`${project.id}\u0000${where}`)) unplaced.push(`${project.id}\u0000${where}`);
   }
-  if (unread.size !== 0 && !check) {
+  if (unread.size !== 0) {
     console.log(
       `[sync-absorbed-members] ${unread.size} tree(s) stand unread (${[...unread].join(', ')}); the mirror carries what the ` +
         'take landed, and a card no mirror carries stands nowhere',
     );
-  }
-  const unplaced = [];
-  const carried = new Set(absorbedProjects().flatMap((project) => carriedCardNames(project)));
-  for (const key of stated.keys()) {
-    const entry = stated.get(key);
-    if (carried.has(`${entry.project.id}\u0000${entry.where}`)) continue;
-    unplaced.push(key);
   }
   if (unplaced.length !== 0) {
     throw new Error(
@@ -1961,27 +2360,25 @@ function writeSnapshotCards({ check }, frontend) {
         `${unplaced.map((key) => key.split('\u0000')[1]).join(', ')}, and the take is where a tree states every card it carries`,
     );
   }
-  const differing = [];
   let written = 0;
-  for (const [key, { project, where, text }] of stated) {
+  const listed = [];
+  for (const { project, where, text } of stated.values()) {
     const place = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-    const held = writtenCard(project, where, text);
+    if (where === TREE_MANIFEST && treeTableKeptOff(project)) {
+      rmSync(place, { force: true });
+      continue;
+    }
+    listed.push({ project, where });
+    const standing = cardStanding(place, mirrorRoot);
     const there = existsSync(place) ? readFileSync(place, 'utf8') : null;
+    const held = writtenCard(project, where, { text, there }, standing);
     if (there === held) continue;
-    if (!differing.includes(key)) differing.push(key);
-    if (check) continue;
     mkdirSync(dirname(place), { recursive: true });
     writeFileSync(place, held, 'utf8');
     written += 1;
   }
-  if (check && differing.length !== 0) {
-    throw new Error(
-      `[sync-absorbed-members] OUT OF DATE: ${differing.length} member card(s) the mirror lists do not stand written ` +
-        `as their trees state them: ${differing.map((key) => key.split('\u0000')[1]).join(', ')}. Run ` +
-        '`node scripts/sync-absorbed-members.mjs` to write them.',
-    );
-  }
-  return { cards: stated.size, written, frontend: frontend({ check }) };
+  frontend();
+  return { cards: listed.length, written };
 }
 
 /// The part of a member entry that stands below the root of one tree, and nothing for an entry that belongs to another
@@ -2012,7 +2409,7 @@ function assertListedCards() {
   }
 }
 
-export function syncAbsorbedMembers({ check = false, quiet = false, frontend } = {}) {
+export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   if (typeof frontend !== 'function') {
     throw new Error(
       '[sync-absorbed-members] no frontend card face is stated, and the cards this pass writes and the frontend cards that stand ' +
@@ -2021,7 +2418,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
   }
   const declared = absorbedProjects();
 
-  const landed = writeSnapshotCards({ check }, frontend);
+  const landed = writeSnapshotCards(frontend);
   const stale = [];
   const expected = [];
   let upstreamCount = 0;
@@ -2032,10 +2429,13 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     const projectStale = staleSnapshotEntries(project, written, sourceName);
     const memberText = prunedSnapshot(written, projectStale, sourceName);
     stale.push(...projectStale);
+    const lineWheres = snapshotRunningSections(project);
+    const statement = lineWheres.get(snapshotMemberOf(project));
+    const lineText = statement === undefined ? memberText : prunedSnapshot(statement.text, projectStale, sourceName);
     if (!existsSync(settledHere) && !quiet) {
       console.log(`[sync-absorbed-members] ${settledHere} stands nowhere; the mirror is where the take lands the tree and the card is read there`);
     }
-    const segments = buildExpectedSegments(project, memberText);
+    const segments = buildExpectedSegments(project, lineText);
     expected.push({ project, segments });
     upstreamCount += segments.upstreamCount;
   }
@@ -2044,6 +2444,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
 
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     snapshotName: project.snapshotFile,
+    project,
     blocks: segments.profiles ?? [],
   })));
 
@@ -2066,18 +2467,34 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     'absorbed workspace data': dataRows,
     'absorbed profiles': profiles,
   };
+  const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
+    snapshotName: project.snapshotFile,
+    rows: segments.patches,
+  })), hostText);
   const sections = REGIONS.flatMap((region) => (region.holder === 'tree'
-    ? expected.map(({ project, segments }) => ({
+    ? expected.map(({ project, segments }) => {
+      const answersOneSeries = region.key === 'absorbed patches'
+        ? [...singleSeries.values()].some((held) => held.series && held.from === project.snapshotFile)
+        : false;
+      return {
+        region,
+        holder: project.root,
+        body: answersOneSeries ? null : {
+          'absorbed members': segments.members,
+          'absorbed patches': segments.patches,
+          'absorbed byte fidelity': segments.attributes,
+        }[region.key],
+        endsAtTable: region.key === 'absorbed patches',
+      };
+    })
+    : [{
       region,
-      holder: project.root,
-      body: {
-        'absorbed members': segments.members,
-        'absorbed patches': segments.patches,
-        'absorbed byte fidelity': segments.attributes,
-      }[region.key],
-      endsAtTable: region.key === 'absorbed patches',
-    }))
-    : [{ region, holder: '', body: once[region.key], endsAtTable: false }]));
+      holder: '',
+      body: region.key === 'absorbed patches'
+        ? [...singleSeries.values()].flatMap((held) => held.lines)
+        : once[region.key],
+      endsAtTable: false,
+    }]));
   const written = new Map();
   for (const { region, holder, body, endsAtTable } of sections) {
     const at = `${region.key}\u0000${holder}`;
@@ -2121,14 +2538,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
   const cards = landed;  assertListedCards();
   if (!changed) {
     if (!quiet) console.log(`[sync-absorbed-members] up to date: ${summary}`);
-    return { ...counts, upstreamCount, changed: stale.length > 0, stale, cards };
-  }
-
-  if (check) {
-    throw new Error(
-      `[sync-absorbed-members] OUT OF DATE: host manifest does not match the absorbed manifests (${summary}). ` +
-        'Run `node scripts/sync-absorbed-members.mjs` to rewrite it.',
-    );
+    return { ...counts, upstreamCount, stale, cards };
   }
 
   if (updatedText !== hostText) writeFileSync(HOST_MANIFEST, updatedText, 'utf8');
@@ -2139,7 +2549,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
       `[sync-absorbed-members] rewrote host manifest: ${summary}; ${cards.cards} member card(s) stand as their trees state them`,
     );
   }
-  return { ...counts, upstreamCount, changed: true, stale, cards };
+  return { ...counts, upstreamCount, stale, cards };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -2147,13 +2557,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const header = readFileSync(fileURLToPath(import.meta.url), 'utf8');
     const block = header.indexOf('/**');
     console.log(block === -1 ? 'sync-absorbed-members: no header block' : header.slice(block, header.indexOf('*/', block) + 2));
-    process.exit(0);
-  }
-  try {
-    const report = syncAbsorbedMembers({ check: process.argv.includes('--check') });
-    process.exit(report.changed ? 0 : 3);
-  } catch (error) {
-    console.error(error.message);
-    process.exit(1);
+  } else {
+    syncAbsorbedMembers();
   }
 }

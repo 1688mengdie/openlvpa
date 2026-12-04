@@ -1,4 +1,3 @@
-
 export function contentOf(line) {
   return line.endsWith('\r') ? line.slice(0, -1) : line;
 }
@@ -11,12 +10,12 @@ export function splitLines(text) {
   return text.split('\n');
 }
 
-export function tableLines(text, table) {
+export function tableLines(text, table, sourceName) {
   const lines = splitLines(text).map(contentOf);
   const header = `[${table}]`;
   const start = lines.findIndex((line) => line.trim() === header);
   if (start === -1) {
-    throw new Error(`toml-lines: no ${header} table found`);
+    throw new Error(`${sourceName}: no ${header} table found`);
   }
   const body = [];
   for (let i = start + 1; i < lines.length; i += 1) {
@@ -26,15 +25,15 @@ export function tableLines(text, table) {
   return body;
 }
 
-export function tableEntries(text, table) {
-  const body = tableLines(text, table);
+export function tableEntries(text, table, sourceName) {
+  const body = tableLines(text, table, sourceName);
   const entries = [];
   for (const line of body) {
     if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
     const match = line.match(/^(\s*)([A-Za-z0-9_-]+)\s*=\s*(.*)$/);
     if (!match) {
       if (entries.length === 0) {
-        throw new Error(`toml-lines: ${table} starts with a line this reader cannot place: ${line}`);
+        throw new Error(`${sourceName}: ${table} starts with a line this reader cannot place: ${line}`);
       }
       entries[entries.length - 1].lines.push(line);
       continue;

@@ -1,24 +1,16 @@
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 
-use super::{Landed, RuleUnit, TextRange};
+use super::{Landed, TextRange};
 
 pub struct Surround {
     pub from: &'static str,
     pub to: &'static str,
     pub seam: &'static str,
-    pub assembled: Option<&'static str>,
-    pub row: Option<&'static str>,
 }
 
-impl Surround {
-    pub fn unit(&self) -> RuleUnit {
-        RuleUnit::Library
-    }
-
-    fn entry(&self) -> &'static str {
-        self.to.strip_suffix('(').unwrap_or(self.to)
-    }
+fn entry(shape: &Surround) -> &'static str {
+    shape.to.strip_suffix('(').unwrap_or(shape.to)
 }
 
 struct Place {
@@ -41,11 +33,8 @@ impl Places<'_> {
         let Some(opened) = line_start_of(self.text, start) else {
             return;
         };
-        let Some(after) = self.text.get(opened..) else {
-            return;
-        };
-        let indent = &after[..after.len() - after.trim_start_matches([' ', '\t']).len()];
-        if !after[indent.len()..].starts_with(self.from) {
+        let indent = self.indent_at(opened);
+        if !self.text[opened + indent.len()..].starts_with(self.from) {
             return;
         }
         let Some(end) = statement_end_of(self.text, local) else {
@@ -63,8 +52,13 @@ impl Places<'_> {
         if self.sites.iter().any(|known| known.site == site) {
             return;
         }
-        let indent: &'static str = Box::leak(indent.to_owned().into_boxed_str());
+        let indent: &'static str = Box::leak(indent.into_boxed_str());
         self.sites.push(Place { site, indent });
+    }
+
+    fn indent_at(&self, opened: usize) -> String {
+        let after = &self.text[opened..];
+        after[..after.len() - after.trim_start_matches([' ', '\t']).len()].to_string()
     }
 }
 
@@ -110,15 +104,8 @@ fn statement_end_of(text: &str, local: &syn::Local) -> Option<proc_macro2::LineC
     None
 }
 
-fn places_of(written: &str, shape: &Surround) -> Option<Vec<Place>> {
-    let file = match syn::parse_file(written) {
-        Ok(file) => file,
-        Err(error) => {
-            let point = error.span().start();
-            eprintln!("[lvpa-wrapper] unreadable {} at {}+{}: {}", shape.from, point.line, point.column, error);
-            return None;
-        }
-    };
+fn place(written: &str, shape: &Surround) -> Option<Vec<Place>> {
+    let file = syn::parse_file(written).ok()?;
     let mut places = Places {
         text: Box::leak(written.to_owned().into_boxed_str()),
         from: shape.from,
@@ -126,10 +113,10 @@ fn places_of(written: &str, shape: &Surround) -> Option<Vec<Place>> {
     };
     syn::visit::Visit::visit_file(&mut places, &file);
     let places = places.sites;
-    if places.is_empty() || places.iter().any(|place| place.site.bytes(written).is_none()) {
-        return None;
+    match places.is_empty() || places.iter().any(|place| place.site.bytes(written).is_none()) {
+        true => None,
+        false => Some(places),
     }
-    Some(places)
 }
 
 fn rewrite(text: &str, shape: &Surround, places: &[Place]) -> Option<String> {
@@ -137,7 +124,7 @@ fn rewrite(text: &str, shape: &Surround, places: &[Place]) -> Option<String> {
         .iter()
         .map(|place| {
             let (opened, end) = place.site.bytes(text)?;
-            let body = shape.entry().replace('\n', &format!("\n{}", place.indent));
+            let body = entry(shape).replace('\n', &format!("\n{}", place.indent));
             Some((opened, end, format!("{}{}", place.indent, body)))
         })
         .collect::<Option<Vec<_>>>()?;
@@ -157,10 +144,7 @@ fn rewrite(text: &str, shape: &Surround, places: &[Place]) -> Option<String> {
 }
 
 pub fn surround(text: &str, shape: &Surround) -> Landed {
-    let Some(places) = places_of(text, shape) else {
-        return Landed::Unlanded;
-    };
-    match rewrite(text, shape, &places) {
+    match place(text, shape).and_then(|places| rewrite(text, shape, &places)) {
         Some(rewritten) => Landed::Rewritten(rewritten),
         None => Landed::Unlanded,
     }

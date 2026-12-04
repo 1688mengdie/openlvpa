@@ -5,51 +5,30 @@ pub struct Nest {
     pub entry: &'static str,
 }
 
-pub struct Composition {
-    pub text: String,
-    pub appended: bool,
-}
-
-pub enum Nesting {
-    Landed(Composition),
-    Unlanded,
-}
-
-pub fn nest(text: &str, file: &str, seam: &Nest) -> Nesting {
-    let Ok(parsed) = syn::parse_file(text) else {
-        return Nesting::Unlanded;
-    };
-    let Some(envelope) = declared(&parsed, seam.envelope) else {
-        return Nesting::Unlanded;
-    };
+pub fn nest(text: &str, file: &str, seam: &Nest) -> Option<String> {
+    let parsed = syn::parse_file(text).ok()?;
+    let envelope = declared(&parsed, seam.envelope)?;
     if !carries(&envelope.block, seam.entry) {
-        return Nesting::Unlanded;
+        return None;
     }
 
     let opening = envelope.block.brace_token.span.open();
     let closing = envelope.block.brace_token.span.close();
-    let (Some((head, after_open)), Some((_, after_close))) = (
-        crate::rules::TextRange::between(opening.start(), opening.end())
-            .ok()
-            .and_then(|at| at.bytes(text)),
-        crate::rules::TextRange::between(closing.start(), closing.end())
-            .ok()
-            .and_then(|at| at.bytes(text)),
-    ) else {
-        return Nesting::Unlanded;
-    };
+    let (head, after_open) = crate::rules::TextRange::between(opening.start(), opening.end())
+        .ok()?
+        .bytes(text)?;
+    let after_close = crate::rules::TextRange::between(closing.start(), closing.end())
+        .ok()?
+        .bytes(text)?
+        .1;
     if head >= after_close || &text[head..after_open] != "{" {
-        return Nesting::Unlanded;
+        return None;
     }
-    let Ok(body) = std::fs::read_to_string(file) else {
-        return Nesting::Unlanded;
-    };
+    let body = std::fs::read_to_string(file).ok()?;
     if body.trim().is_empty() {
-        return Nesting::Unlanded;
+        return None;
     }
-    let Some(site) = held(&body, seam.entry) else {
-        return Nesting::Unlanded;
-    };
+    let site = held(&body, seam.entry)?;
 
     let inner = indent_at(text, head);
     let entry = envelope.sig.ident.to_string();
@@ -71,10 +50,7 @@ pub fn nest(text: &str, file: &str, seam: &Nest) -> Nesting {
     out.push_str(newline);
     out.push_str(&site);
     out.push_str(&text[after_close + 2..]);
-    Nesting::Landed(Composition {
-        text: out,
-        appended: true,
-    })
+    Some(out)
 }
 
 fn held(body: &str, entry: &str) -> Option<String> {
@@ -102,20 +78,11 @@ fn opening_into_the_entry(items: &[syn::Item], entry: &str) -> Option<String> {
         if function.sig.ident == "open" && calls(&function.block, entry) {
             return Some(function.sig.ident.to_string());
         }
-
     }
     None
 }
 
 fn carries(block: &syn::Block, entry: &str) -> bool {
-    carried_inner(block, entry)
-}
-
-fn calls(block: &syn::Block, entry: &str) -> bool {
-    carried_inner(block, entry)
-}
-
-fn carried_inner(block: &syn::Block, entry: &str) -> bool {
     let mut spilled = proc_macro2::TokenStream::new();
     for statement in &block.stmts {
         spilled.extend(tokens(statement));
@@ -123,7 +90,13 @@ fn carried_inner(block: &syn::Block, entry: &str) -> bool {
     named(spilled, entry)
 }
 
-
+fn calls(block: &syn::Block, entry: &str) -> bool {
+    let mut spilled = proc_macro2::TokenStream::new();
+    for statement in &block.stmts {
+        spilled.extend(tokens(statement));
+    }
+    named(spilled, entry)
+}
 
 fn tokens(statement: &syn::Stmt) -> Vec<proc_macro2::TokenTree> {
     let mut out = Vec::new();
@@ -149,14 +122,14 @@ fn spill(expression: &syn::Expr, out: &mut Vec<proc_macro2::TokenTree>) {
             }
         }
         syn::Expr::Closure(closure) => {
-            let mut inner: proc_macro2::TokenStream = tokens_in(&closure.body).into_iter().collect();
-            out.push(TokenTree::Group(Group::new(Delimiter::Brace, std::mem::take(&mut inner))));
+            let inner: proc_macro2::TokenStream = tokens_in(&closure.body).into_iter().collect();
+            out.push(TokenTree::Group(Group::new(Delimiter::Brace, inner)));
         }
         syn::Expr::Match(matching) => {
             spill(&matching.expr, out);
             for arm in &matching.arms {
-                let mut inner: proc_macro2::TokenStream = tokens_in(&arm.body).into_iter().collect();
-                out.push(TokenTree::Group(Group::new(Delimiter::Brace, std::mem::take(&mut inner))));
+                let inner: proc_macro2::TokenStream = tokens_in(&arm.body).into_iter().collect();
+                out.push(TokenTree::Group(Group::new(Delimiter::Brace, inner)));
             }
         }
         syn::Expr::Block(block) => {
@@ -210,10 +183,6 @@ fn tokens_in(expression: &syn::Expr) -> Vec<proc_macro2::TokenTree> {
     out
 }
 
-
-
-
-
 fn named(stream: proc_macro2::TokenStream, entry: &str) -> bool {
     for token in stream {
         match token {
@@ -245,30 +214,33 @@ fn declared(file: &syn::File, name: &str) -> Option<syn::ItemFn> {
 /// The files a seam body of its own module stands as: `mod.rs` for the body
 /// itself, and one file per `mod name;` it declares, carrying the `name.rs`
 /// that stands beside the body. A `mod name;` whose file stands beside nothing
-/// names a module the body does not carry, and that is a body this pass cannot
-/// land.
-pub fn seam_layout(text: &str, module: &str, body: &Path) -> Result<Vec<(String, String)>, String> {
-    let file = syn::parse_file(text).map_err(|error| error.to_string())?;
-    let beside = body.parent().ok_or_else(|| format!("{} names no directory", body.display()))?;
+/// names a module the body does not carry, and that file is left unwritten.
+pub fn seam_layout(text: &str, module: &str, body: &Path) -> Vec<(String, String)> {
     let mut out = vec![(format!("{module}/mod.rs"), text.to_string())];
+    let Ok(file) = syn::parse_file(text) else {
+        return out;
+    };
+    let Some(beside) = body.parent() else {
+        return out;
+    };
     for item in &file.items {
         let syn::Item::Mod(named) = item else {
             continue;
         };
         let name = named.ident.to_string();
         if named.content.is_some() {
-            return Err(format!(
-                "`mod {name}` stands written into the body, so it names no file of the module"
-            ));
+            continue;
         }
-        let carried = std::fs::read_to_string(beside.join(format!("{name}.rs")))
-            .map_err(|error| format!("a body that names `mod {name}` carries no {name}.rs: {error}"))?;
+        let Ok(carried) = std::fs::read_to_string(beside.join(format!("{name}.rs"))) else {
+            continue;
+        };
         out.push((format!("{module}/{name}.rs"), carried));
     }
-    Ok(out)
+    out
 }
 
-fn declaring_module(items: &[syn::Item]) -> Option<&syn::ItemMod> {    items.iter().find_map(|item| match item {
+fn declaring_module(items: &[syn::Item]) -> Option<&syn::ItemMod> {
+    items.iter().find_map(|item| match item {
         syn::Item::Mod(module) if module.content.is_some() => Some(module),
         _ => None,
     })

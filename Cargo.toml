@@ -86,12 +86,9 @@ exclude = [
 ".lvpa/mirror/openbitfun/third_party/eioc",
 ".lvpa/mirror/openbitfun/third_party/tao",
 ".lvpa/mirror/openbitfun/third_party/wry",
+".lvpa/mirror/openbitfun/third_party/rfd",
 # [upstream-sync] absorbed excludes end
-# [upstream-sync] seam excludes (generated; do not edit by hand)
-# The bench every absorbed tree is laid on: a member there holds no card of its own, and cargo
-# reads it only as a member of the path edge a patch states.
-".lvpa/mirror/*",
-# [upstream-sync] seam excludes end
+# [upstream-sync] seam excludes absent
 ]
 
 [workspace.package]
@@ -208,8 +205,8 @@ urlencoding = "2.1"
 oxc-parse = { version = "0.138.0", package = "oxc",  default-features = false }
 sqlx = { version = "0.8", default-features = false, features = ["macros", "sqlite"] }
 rusqlite = { version = "0.32", default-features = false, features = ["backup", "bundled", "hooks", "limits"] }
-tauri = { version = "2.11", default-features = false, features = ["wry", "compression", "dynamic-acl"] }
-wry = { version = "0.56.0", default-features = false }
+tauri = { version = "2.11" }
+wry = { version = "=0.55.1", default-features = false }
 tauri-plugin-opener = "2.5"
 tauri-plugin-dialog = "=2.7.3"
 tauri-plugin-fs = "2.5"
@@ -238,9 +235,9 @@ objc2-app-kit = { version = "0.3", default-features = false }
 objc2-vision = { version = "0.3.2", default-features = false }
 objc2-web-kit = { version = "0.3", default-features = false }
 tempfile = "3"
-webview2-com = "0.39"
-windows = "0.62"
-windows-core = "0.62"
+webview2-com = "0.38"
+windows = "0.61"
+windows-core = "0.61"
 windows-version = "0.1"
 glib = "0.18"
 gtk = "0.18"
@@ -262,16 +259,7 @@ qrcode = { version = "0.14", default-features = false }
 tokio-tungstenite = { version = "0.29", default-features = false }
 sioc = { version = "0.5.0", default-features = false }
 sherpa-onnx = "1.13.4"
-rmcp = { version = "1.7", default-features = false, features = [
-    "auth",
-    "base64",
-    "client",
-    "elicitation",
-    "macros",
-    "reqwest-tls-no-provider",
-    "schemars",
-    "server",
-] }
+rmcp = { version = "1.7", default-features = false, features = [ "auth", "base64", "client", "elicitation", "macros", "reqwest-tls-no-provider", "schemars", "server", ] }
 agent-client-protocol = { version = "0.12", features = ["unstable"] }
 russh = "0.45"
 russh-sftp = "2.1"
@@ -301,14 +289,13 @@ eioc = { path = ".lvpa/mirror/openbitfun/third_party/eioc" }
 rfd = { path = ".lvpa/mirror/openbitfun/third_party/rfd" }
 # [upstream-sync] absorbed patches: obf end
 # [upstream-sync] absorbed patches: .lvpa/mirror/openalgo-desktop (generated; do not edit by hand)
-genai = { path = ".lvpa/mirror/openalgo-desktop/src-tauri/vendor/genai-0.7.1" }
+genai = { path = "vendor/genai-0.7.1" }
 # [upstream-sync] absorbed patches: .lvpa/mirror/openalgo-desktop end
 
 # [upstream-sync] absorbed profiles (generated; do not edit by hand)
 # Profiles the absorbed crates declare: a profile is a workspace-wide setting, so
 # a crate root cargo would ignore carries each one here instead, and two trees that
 # declare the same profile become one table rather than two answers to one setting.
-
 [profile.dev]
 # [upstream-sync] scripts/obf-upstream-manifest.toml and scripts/openalgo-desktop-upstream-manifest.toml both declare it: every key both declare holds the stricter of the two values, and a key only one declares stands as it is
 debug = "line-tables-only"
@@ -359,4 +346,5 @@ opt-level = 3
 [profile.dev.package.zeroize]
 # [upstream-sync] carried by scripts/openalgo-desktop-upstream-manifest.toml, the only tree that declares it
 opt-level = 3
+
 # [upstream-sync] absorbed profiles end

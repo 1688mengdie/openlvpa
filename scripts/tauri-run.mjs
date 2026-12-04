@@ -1,26 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import {
-  REPO_ROOT,
-  knownTreeArtifacts,
-  rootConfigPath,
-  shellCrateDirectory,
-  shellCrateRoot,
-  tauriCli,
-  treeArtifacts,
-} from './desktop-config.mjs';
+import { REPO_ROOT, rootConfigPath, shellCrateDirectory, shellCrateRoot, tauriCli } from './desktop-config.mjs';
 import { absorbedProjects } from './absorbed-sources.mjs';
-import { compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
+import { compilerEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
-export const ARTIFACTS_BEFORE = knownTreeArtifacts();
-
 const CARGO_JOBS = '4';
-
-export function treeDidNotGrow() {
-  return treeArtifacts(ARTIFACTS_BEFORE);
-}
 
 export function appRoot() {
   return shellCrateDirectory();
@@ -43,10 +29,6 @@ export function tauriEnvironment() {
 
 export function shellEnvironment(configPath) {
   return { ...tauriEnvironment(), TAURI_CONFIG: readFileSync(configPath, 'utf8') };
-}
-
-export function firstCompilerError(lines) {
-  return lines.some((line) => /^error(\[E\d+\])?:/.test(line.trim())) ? lines.join('\n').trim() : null;
 }
 
 export function removeRootConfig() {
@@ -83,7 +65,6 @@ export function runTauri(command, configPath, carrier) {
       spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: true });
     }
     removeRootConfig();
-    process.exit(130);
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
@@ -92,18 +73,15 @@ export function runTauri(command, configPath, carrier) {
 }
 
 export function runTauriToExit(command, configPath, carrier) {
-  const { child, collected } = runTauri(command, configPath, carrier);
+  const { child } = runTauri(command, configPath, carrier);
   return new Promise((settled) => {
     let done = false;
-    const finish = (code) => {
+    const finish = () => {
       if (done) return;
       done = true;
-      settled({ code: code ?? 0, error: firstCompilerError(collected), log: collected.join('\n') });
+      settled();
     };
     child.on('exit', finish);
-    child.on('error', (caught) => {
-      collected.push(`the launch could not start: ${caught.message}`);
-      finish(1);
-    });
+    child.on('error', finish);
   });
 }

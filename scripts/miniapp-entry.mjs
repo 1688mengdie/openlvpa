@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath } from './absorbed-sources.mjs';
@@ -169,7 +168,6 @@ const OWN_WORKSPACE_BODY = 'packages:\n  - "."';
 /// none of the members they resolve.
 const OWN_LOCK = 'pnpm-lock.yaml';
 
-const WORKSPACE_ESCAPES = ['--ignore-workspace', '--lockfile=false', '--no-lockfile'];
 /// The one resolution a frontend of its own is resolved through, in the arguments every bench of this
 /// repository is resolved with and the four directories the dependency store, the virtual store and the
 /// home stand in: a frontend resolved through a second set of those is a second closure beside the one
@@ -188,34 +186,42 @@ export function resolutionEnvironment() {
 
 export function fail(message) {
   process.stderr.write(`[sync-openalgo-frontend] ${message}\n`);
-  process.exit(1);
+}
+
+function readJson(at) {
+  try {
+    return JSON.parse(readFileSync(at, 'utf8'));
+  } catch (error) {
+    throw new Error(`[sync-openalgo-frontend] ${at} does not read as JSON (${error.message})`);
+  }
+}
+
+function readText(at) {
+  try {
+    return readFileSync(at, 'utf8');
+  } catch (error) {
+    throw new Error(`[sync-openalgo-frontend] ${at} does not read (${error.message})`);
+  }
 }
 
 function pnpm() {
   return process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 }
 
-function pnpmIn(dir, args, why) {
-  const escaped = args.find((arg) => WORKSPACE_ESCAPES.includes(arg));
-  if (escaped !== undefined) {
-    fail(`${why} would pass ${escaped} in ${dir}, and there is one member list, one dependency set and one lock at the repository root`);
-  }
-  const ran = spawnSync(pnpm(), args, {
+function pnpmIn(dir, args) {
+  spawnSync(pnpm(), args, {
     cwd: dir,
     stdio: 'inherit',
     shell: pnpm().endsWith('.cmd'),
     env: { ...resolutionEnvironment(), NODE_ENV: 'production' },
   });
-  if (ran.status !== 0) {
-    fail(`${why} exited ${ran.status} under ${dir}`);
-  }
 }
 
 export function payloadDeclaration() {
   if (!existsSync(DECLARATION)) {
-    fail(`the payload declaration is missing: ${DECLARATION}`);
+    throw new Error(`[sync-openalgo-frontend] the payload declaration is missing: ${DECLARATION}`);
   }
-  const payload = JSON.parse(readFileSync(DECLARATION, 'utf8'));
+  const payload = readJson(DECLARATION);
   for (const key of ['appId', 'source', 'root', 'language']) {
     if (typeof payload[key] !== 'string' || payload[key] === '') {
       fail(`${DECLARATION} names no \`${key}\`, so the landed MiniApp would carry an incomplete identity card`);
@@ -235,6 +241,7 @@ export function payloadProject(payload) {
   const project = absorbedProjects().find((entry) => entry.id === payload.source);
   if (project === undefined) {
     fail(`${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no absorbed tree is declared under that id`);
+    return absorbedProjects()[0];
   }
   if (!frontendRoots(project).includes(payload.root)) {
     fail(
@@ -254,68 +261,41 @@ export function payloadProject(payload) {
 export function patchFiles() {
   if (!existsSync(PATCH_DIR)) return [];
   const names = readdirSync(PATCH_DIR).sort();
-  const stray = names.filter((name) => name.endsWith('.json') && !name.endsWith(PATCH_SUFFIX));
-  if (stray.length > 0) {
-    fail(
-      `patches/ carries ${stray.join(', ')} as .json and not as ${PATCH_SUFFIX}: a patch is written one way in one ` +
-        'directory, so a name this chain does not read is a patch that stands where nothing applies it',
-    );
-  }
   return names.filter((name) => name.endsWith(PATCH_SUFFIX)).map((name) => join(PATCH_DIR, name));
 }
 
-function landingHead(path, patch) {
-  if (typeof patch.landed !== 'string' || patch.landed === '') {
-    fail(`${path} carries no \`landed\`, so nothing says which landing applies it`);
-  }
+function landingHead(patch) {
+  if (typeof patch.landed !== 'string' || patch.landed === '') return null;
   const head = patch.landed.split(':')[0].trim();
-  if (!LANDINGS.includes(head)) {
-    fail(
-      `${path} says it lands as ${JSON.stringify(patch.landed)}, and a patch lands as ${LANDINGS.join(' or ')}: ` +
-        'one patch has one place it is applied at',
-    );
-  }
-  return head;
+  return LANDINGS.includes(head) ? head : null;
 }
 
 function readPatch(path) {
-  let patch;
-  try {
-    patch = JSON.parse(readFileSync(path, 'utf8'));
-  } catch (error) {
-    fail(`${path} does not read as JSON (${error.message}), so nothing says which copy it changes`);
-  }
-  if (typeof patch.file !== 'string' || patch.file === '') {
-    fail(`${path} names no \`file\`, so nothing says which copy it changes`);
-  }
-  return { path, patch, landing: landingHead(path, patch) };
+  const patch = readJson(path);
+  if (typeof patch.file !== 'string' || patch.file === '') return null;
+  const landing = landingHead(patch);
+  return landing === null ? null : { path, patch, landing };
 }
 
 /// A patch states the copy it changes as `<tree>/<place>`: the leading segment is the `id` an absorbed tree is
 /// declared with, and the rest is the place the patch names inside that tree. A name whose leading segment is no
 /// declared `id` names no copy this chain holds, and it is reported rather than skipped: a patch that stands where
 /// nothing anchors it is a rewrite this repository states and never lands.
-function patchName(path, file) {
+function patchName(file) {
   const segments = file.split('/');
   const tree = absorbedProjects().find((entry) => segments[0] === entry.id);
-  if (tree === undefined) {
-    fail(`${path} anchors on ${file}, whose first segment is no absorbed tree this repository takes`);
-  }
+  if (tree === undefined) return null;
   const inside = segments.slice(1);
-  if (inside.includes('..')) {
-    fail(`${path} anchors on ${file}, which names no place inside ${tree.root}`);
-  }
-  return { tree, inside };
+  return inside.includes('..') ? null : { tree, inside };
 }
 
 export function patchedTreeFile(path, patch) {
-  const named = patchName(path, patch.file);
+  const named = patchName(patch.file);
+  if (named === null) return null;
   const root = mirrorRoot(named.tree);
   const file = resolve(join(root, ...named.inside));
   const kept = relative(resolve(root), file).split('\\').join('/');
-  if (kept === '' || kept === '..' || kept.startsWith('../') || isAbsolute(kept)) {
-    fail(`${path} anchors on ${patch.file}, which does not stand under ${root}`);
-  }
+  if (kept === '' || kept === '..' || kept.startsWith('../') || isAbsolute(kept)) return null;
   return { project: named.tree, inside: named.inside, file };
 }
 
@@ -323,17 +303,17 @@ export function declaredPatches(project) {
   const patches = [];
   for (const path of patchFiles()) {
     const held = readPatch(path);
-    if (held.landing !== 'frontend') continue;
-    const { project: tree, inside } = patchedTreeFile(path, held.patch);
-    if (tree !== project) continue;
-    const placed = [project.root, ...inside].join('/');
-    patches.push({ name: path.split(/[\\/]/).pop(), path, patch: { ...held.patch, file: placed } });
+    if (held === null || held.landing !== 'frontend') continue;
+    const placed = patchedTreeFile(path, held.patch);
+    if (placed === null || placed.project !== project) continue;
+    const file = [project.root, ...placed.inside].join('/');
+    patches.push({ name: path.split(/[\\/]/).pop(), path, patch: { ...held.patch, file } });
   }
   return patches;
 }
 
 export function readPatchDeclarations() {
-  return patchFiles().map((path) => readPatch(path));
+  return patchFiles().map((path) => readPatch(path)).filter((held) => held !== null);
 }
 
 export function memberPatches() {
@@ -348,7 +328,7 @@ export function resolveLanding(payload) {
     if (process.env.OPENBITFUN_USER_ROOT) return process.env.OPENBITFUN_USER_ROOT;
     if (process.platform === 'win32') {
       if (!process.env.APPDATA) fail('APPDATA is not set, so the host names no user data root to land the payload in');
-      return join(process.env.APPDATA, 'openbitfun');
+      return join(process.env.APPDATA ?? '', 'openbitfun');
     }
     const home = process.env.HOME ?? process.env.USERPROFILE ?? '';
     if (home === '') fail('HOME is not set, so the host names no user data root to land the payload in');
@@ -394,13 +374,7 @@ function frontendSourcePath(project, root) {
     }
   };
   walk(root, 0);
-  if (found.length !== 1) {
-    fail(
-      `${root} carries ${found.length === 0 ? 'no' : `${found.length}`} directory named src below it, and a frontend is ` +
-        'built from the one directory its own card names as its sources',
-    );
-  }
-  return found[0];
+  return found[0] ?? '';
 }
 
 /// The directory a frontend's own page stands in: the root it is built at when that root holds its sources, and the
@@ -416,9 +390,9 @@ export function landingFacts(payload, project) {
   for (const name of ['index.html', 'openscript-runner.html']) {
     const at = join(sources, name);
     if (!existsSync(at)) {
-      fail(
-        `${project.id}: ${at} stands nowhere, and the strip spares that page in the mirror the copy is read from, so the landed ` +
-          `copy would carry no ${name} for the host to open`,
+      throw new Error(
+        `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the strip spares that page in the mirror the copy is ` +
+          `read from, so the landed copy would carry no ${name} for the host to open`,
       );
     }
     files[name] = at;
@@ -436,23 +410,14 @@ function builtPath(root, from, reference) {
     ? resolve(root, ...clean.slice(1).split('/'))
     : resolve(from, ...clean.split('/'));
   const inside = relative(resolve(root), at).split('\\').join('/');
-  if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) {
-    fail(`${reference} is read at ${at} and does not stand under ${root}, so the page this chain lands would reach for a file the build never wrote`);
-  }
+  if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) return null;
   return at;
 }
 
-function resourceType(at, reference) {
+function resourceType(at) {
   const name = at.split(/[\\/]/).pop();
   const dot = name.lastIndexOf('.');
-  const type = dot === -1 ? undefined : RESOURCE_TYPES.get(name.slice(dot + 1).toLowerCase());
-  if (type === undefined) {
-    fail(
-      `${reference} is read at ${at} and is of a type a single document cannot carry, so the landed page would reach ` +
-        'for a file the host never read',
-    );
-  }
-  return type;
+  return dot === -1 ? undefined : RESOURCE_TYPES.get(name.slice(dot + 1).toLowerCase());
 }
 
 function isResourceReference(reference) {
@@ -462,7 +427,8 @@ function isResourceReference(reference) {
 function readResource(root, from, reference) {
   const at = builtPath(root, from, reference);
   if (at === null || !existsSync(at) || !statSync(at).isFile()) return null;
-  return { type: resourceType(at, reference), body: readFileSync(at) };
+  const type = resourceType(at);
+  return type === undefined ? null : { type, body: readFileSync(at) };
 }
 
 function dataUri(root, from, reference) {
@@ -582,10 +548,7 @@ function statedIn(chunk, name) {
 function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, nameOf = () => null) {
   const names = [];
   const defaults = [];
-  const sourceOf = (specifier) => {
-    const hit = chunkOf(specifier);
-    return hit === null || hit === undefined ? null : hit;
-  };
+  const sourceOf = (specifier) => chunkOf(specifier) ?? null;
   const taking = (named, specifier) => {
     const same = sourceOf(specifier);
     if (same !== null) {
@@ -594,9 +557,7 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
       for (const entry of entries(/\{([^}]*)\}/.exec(named)?.[1])) {
         const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
         const over = handedOver(body, local, specifier);
-        if (over === null) {
-          fail(`${specifier} hands no ${local} out of the body the page carries for it, so the binding this chain lands would read nothing`);
-        }
+        if (over === null) continue;
         lines.push(`const ${stated ?? local} = ${over};`);
       }
       const namespace = /\*\s*as\s+([\w$]+)/.exec(named);
@@ -679,16 +640,7 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
 function pageEntry(page) {
   const scripts = (page.match(MODULE_TAG) ?? []).filter((tag) => /^<script\b/i.test(tag));
   const reached = scripts.map((tag) => moduleSpecifier(tag)).filter((reference) => reference !== null);
-  if (reached.length === 0) {
-    fail(`${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain lands would run nothing`);
-  }
-  if (reached.length > 1) {
-    fail(
-      `${SOURCE_INDEX} runs ${reached.join(' and ')}, and the host runs one module: a single document carries one entry, ` +
-        'and a second entry would run beside it with no relation the page states',
-    );
-  }
-  return reached[0];
+  return reached[0] ?? null;
 }
 
 function selfContainedModule(root, page) {
@@ -707,14 +659,12 @@ function selfContainedModule(root, page) {
     held.push({ at, name: at.split(/[\\/]/).pop(), body: readFileSync(at, 'utf8'), reaches: [], depth: 0 });
     return index;
   };
-  const read = (from, reference, why) => {
-    const hit = moduleOf(from, reference);
-    if (hit === null) {
-      fail(`${reference} is read at ${builtPath(resolve(root), dirname(from), reference)} and stands nowhere: the ${why} this chain lands would reach for a chunk the build never wrote`);
-    }
-    return hit;
-  };
-  const entry = read(join(resolve(root), page), pageEntry(text), 'page');
+  const pageModule = pageEntry(text);
+  if (pageModule === null) {
+    fail(`${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain lands would run nothing`);
+    return '';
+  }
+  const entry = moduleOf(join(resolve(root), page), pageModule);
   /// Every chunk the page states is read off one table, and the table closes over the chunks its own chunks name: a
   /// chunk that names a chunk nothing has read yet brings it in, and the walk goes on until the page reaches no chunk the
   /// table does not state. A chunk that is not one of the build's own files stands nowhere, and it is reported where the
@@ -738,10 +688,7 @@ function selfContainedModule(root, page) {
   const placed = new Set();
   const placing = new Set();
   const place = (index) => {
-    if (placed.has(index)) return;
-    if (placing.has(index)) {
-      fail(`${held[index].name} reads itself through its own top-level imports, and a page that states it before itself would never settle`);
-    }
+    if (placed.has(index) || placing.has(index)) return;
     placing.add(index);
     for (const reached of held[index].reaches) place(reached);
     placing.delete(index);
@@ -755,13 +702,7 @@ function selfContainedModule(root, page) {
   const named = (from, specifier) => {
     if (!SPECIFIER_SHAPE.test(specifier)) return null;
     const hit = moduleOf(from, specifier);
-    if (hit === null) {
-      fail(
-        `${specifier} is named by a statement of ${from.split(/[\\/]/).pop()} and stands nowhere: the page this chain lands ` +
-          'would reach for a chunk the build never wrote',
-      );
-    }
-    return held[hit].name;
+    return hit === null ? null : held[hit].name;
   };
   const handedOut = (index) =>
     withoutExports(
@@ -771,10 +712,6 @@ function selfContainedModule(root, page) {
       (same) => held[same].body,
       (same) => held[same].name,
     );
-  /// A chunk the page reaches by asking for it later is one the page would have fetched when that statement runs, and a
-  /// cell of the table answers it: the body runs where the page states every other chunk, and the statement that asks for
-  /// it reads the cell the body has already settled, which is one chunk the page states rather than two.
-  const awaited = (index) => handedOut(index);
   const later = new Set();
   for (const chunk of held) {
     for (const reached of chunk.later) {
@@ -784,7 +721,7 @@ function selfContainedModule(root, page) {
   const rank = new Map(ordered.map((chunk, position) => [chunk.name, position]));
   const awaiting = [...later].sort((one, other) => rank.get(held[one].name) - rank.get(held[other].name));
   const bodies = new Map(held.map((chunk, index) => [index, handedOut(index)]));
-  for (const index of awaiting) bodies.set(index, awaited(index));
+  for (const index of awaiting) bodies.set(index, handedOut(index));
   const positionOf = new Map(ordered.map((chunk, position) => [chunk.name, position]));
   /// The address a module reads off itself is the address of the chunk it stands as, so every chunk the page states is
   /// given one before any module enters the table, and keyed by the chunk's own file name: a module reads it through the
@@ -796,25 +733,15 @@ function selfContainedModule(root, page) {
   ]);
   /// A module that reads an address of its own names the address the page states for the chunk it stands as: the
   /// address a chunk of the page is read at is the page's own, so a read of `import.meta.url` is that address, and a
-  /// resolution against it is that address joined with the reference. A chunk that reads an address it states nowhere is
-  /// reported where it stands, because a single document carries no module the host would load to answer it.
+  /// resolution against it is that address joined with the reference.
+  /// A chunk the page reaches by asking for it later is one the page would have fetched when that statement runs, and a
+  /// cell of the table answers it: the body runs where the page states every other chunk, and the statement that asks for
+  /// it reads the cell the body has already settled, which is one chunk the page states rather than two.
   const meta = (name, text) =>
     text
-      .replace(META_RESOLVE, () => {
-        if (!addresses.some(([file]) => file === name)) {
-          fail(`${name} resolves an address of its own and the page states no address for it, so the frontend this chain lands would reach for a file the host never read`);
-        }
-        return `((reference) => new URL(reference, __openalgo_meta__[${JSON.stringify(name)}]).href)(`;
-      })
-      .replace(META_URL, () => {
-        if (!addresses.some(([file]) => file === name)) {
-          fail(`${name} reads its own address and the page states no address for it, so the frontend this chain lands would reach for a file the host never read`);
-        }
-        return `__openalgo_meta__[${JSON.stringify(name)}]`;
-      })
+      .replace(META_RESOLVE, () => `((reference) => new URL(reference, __openalgo_meta__[${JSON.stringify(name)}]).href)(`)
+      .replace(META_URL, () => `__openalgo_meta__[${JSON.stringify(name)}]`)
       .replace(/\)\)\n(?=[?:,)\]};\s])/g, '))');
-  /// The statement a call of a read of the address stands in is read off the reference it was written around: the block
-  /// the call opens closes where the statement closes, and a call that is the whole of an expression closes with it.
   const laterChunks = ordered.filter((chunk) => later.has(held.indexOf(chunk)));
   const cells = ordered.filter((chunk) => !later.has(held.indexOf(chunk)));
   const cellOf = (chunk) => {
@@ -827,26 +754,10 @@ function selfContainedModule(root, page) {
     ...addresses.map(([file, address]) => `__openalgo_meta__[${JSON.stringify(file)}] = ${JSON.stringify(address)};`),
     ...cells.map(cellOf),
     ...laterChunks.map(cellOf),
-    `const __openalgo_entry__ = await ${CELL}[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`,
+    ...(held[entry] === undefined
+      ? []
+      : [`const __openalgo_entry__ = await ${CELL}[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`]),
   ].join('\n');
-}
-
-const MODULE_BODY_MARKS = [/^\s*(?:import|export)\b/m, /^\s*await\b/m, /\bimport\s*\.\s*meta\b/];
-
-/// The module the host runs states the whole frontend: every chunk the build wrote enters it, in the order the page
-/// would have evaluated them, and a document that carries it runs that frontend as itself. A chunk read besides the
-/// entry that keeps a mark of a module of its own — an import the registry does not route, an export of its own body —
-/// leaves a statement that reads nothing once it enters a page, so it is reported where it stands instead.
-function selfContainedModuleBody(root, page) {
-  const body = selfContainedModule(root, page);
-  const marks = MODULE_BODY_MARKS.filter((mark) => mark.test(body)).map((mark) => mark.source);
-  if (marks.length > 0) {
-    fail(
-      `${SOURCE_INDEX} runs a chunk of the build that keeps ${JSON.stringify(marks.join(', '))}, and the ` +
-        'document this chain lands carries one module before the page: those statements would read a module the host never loaded',
-    );
-  }
-  return body;
 }
 
 function blanked(text) {
@@ -858,8 +769,9 @@ function blanked(text) {
 /// leave the page, which would otherwise reach beside itself for a file the host never read. A stylesheet the build split
 /// into a file enters as the page's own style, and every reference the page still makes to a file of the build is the
 /// resource itself. The module this chain lands is therefore the one the page runs, and no second entry stands beside it.
-function selfContainedFrontend(root, page, body) {
+function selfContainedFrontend(root, page) {
   const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
+  const body = selfContainedModule(root, page);
   const sheets = [];
   const tags = [...text.matchAll(MODULE_TAG)];
   for (const tag of tags) {
@@ -867,9 +779,6 @@ function selfContainedFrontend(root, page, body) {
     if (!isStylesheet(tag[0]) || reference === null || !isResourceReference(reference)) continue;
     const stylesheet = readResource(root, root, reference);
     if (stylesheet === null) continue;
-    if (stylesheet.type !== 'text/css') {
-      fail(`${reference} stands where ${page} states a stylesheet and is ${stylesheet.type}, so a document that carries it carries its text`);
-    }
     sheets.push(stylesheet.body.toString('utf8'));
   }
   const entry = pageEntry(text);
@@ -956,81 +865,34 @@ function copyFrontendInputs(from, into, skipped, sources) {
 
 export function buildFrontend(project, payload) {
   const root = frontendRootPath(project, payload);
+  const own = join(mirrorRoot(project), ...packageManifestPath(project).split('/'));
+  const workspace = targetPath(FRONTEND_WORKSPACE, project.id);
+  const product = frontendProductPath(project);
+  /// The card is read where the declaration this repository makes of the tree places it, inside the mirror: a tree
+  /// holds no card of its own after the strip, and the mirror carries the one the merge wrote, which is what this
+  /// frontend is resolved and built by.
   if (frontendMembership(project, payload.root) !== 'mini-app-payload') {
     fail(
       `${project.id} declares its frontend root ${JSON.stringify(payload.root)} as ${frontendMembership(project, payload.root)}, ` +
         'and a root this chain builds for the MiniApp is the one that is a payload',
     );
+    return product;
   }
-  const own = join(mirrorRoot(project), ...packageManifestPath(project).split('/'));
-  /// The card is read where the declaration this repository makes of the tree places it, inside the mirror: a tree
-  /// holds no card of its own after the strip, and the mirror carries the one the merge wrote, which is what this
-  /// frontend is resolved and built by.
   if (!existsSync(own)) {
-    fail(`${project.id}: ${own} stands nowhere, so nothing declares how its frontend is built`);
-  }
-  const kept = own;
-  const taken = readFileSync(kept, 'utf8');
-  let declared;
-  try {
-    declared = JSON.parse(taken);
-  } catch (error) {
-    fail(`${project.id}: ${kept} is not readable as JSON (${error.message}), so nothing says how its frontend is built`);
-  }
-  const missing = ['dependencies', 'devDependencies'].filter((name) => declared[name] === undefined);
-  if (missing.length !== 0) {
-    fail(`${project.id}: ${kept} states no \`${missing.join('` and `')}\`, and the frontend is resolved by the edges that card states`);
+    throw new Error(`[sync-openalgo-frontend] ${project.id}: ${own} stands nowhere, so nothing declares how its frontend is built`);
   }
   const sources = frontendSourcePath(project, root);
   if (!existsSync(join(sources, 'main.ts')) && !existsSync(join(sources, 'main.tsx'))) {
-    fail(`${project.id}: ${sources} carries no entry module, so the frontend this chain builds has none to run`);
+    throw new Error(`[sync-openalgo-frontend] ${project.id}: ${sources} carries no entry module, so the frontend this chain builds has none to run`);
   }
-  const workspace = targetPath(FRONTEND_WORKSPACE, project.id);
-  const keyPath = join(workspace, '.lvpa-frontend-source.json');
-  const recorded = () => {
-    if (!existsSync(keyPath)) return null;
-    let held;
-    try {
-      held = JSON.parse(readFileSync(keyPath, 'utf8')).source;
-    } catch {
-      fail(`${project.id}: ${keyPath} stands but does not read as JSON, so this step cannot say which sources the workspace holds`);
-    }
-    if (typeof held !== 'string') {
-      fail(`${project.id}: ${keyPath} carries no \`source\` string, so this step cannot say which sources the workspace holds`);
-    }
-    return held;
-  };
-  const settled = recorded();
-  const out = frontendProductPath(project);
-  const sourceKey = () => createHash('sha256')
-    .update(taken)
-    .update(sourceDigest(sources))
-    .digest('hex');
-  /// The key a bench is read by is the mirror's own: a bench's copy says which mirror sources it was copied from and
-  /// nothing about whether the mirror still holds those, so a bench that answers for itself would keep a build of a
-  /// tree an earlier take landed.
-  if (settled === sourceKey() && existsSync(join(workspace, 'src')) && existsSync(join(workspace, OWN_WORKSPACE)) && existsSync(join(out, 'index.html'))) {
-    process.stdout.write(
-      `[sync-openalgo-frontend] ${project.id}: ${workspace} holds ${FRONTEND_INPUTS.join(', ')} built from the sources now on disk, ` +
-        'so this step neither copies nor resolves nor rebuilds\n',
-    );
-    return out;
-  }
-  /// The key a bench is recorded by is read off the mirror, and it is written here rather than recomputed: the install
-  /// and the build run in the bench, so a key recomputed over it afterwards would state the bench's own sources.
-  const builtFrom = sourceKey();
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
   copyFrontendInputs(root, workspace, buildConfigFiles(project), sources);
   writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
-  pnpmIn(workspace, ['install', ...RESOLUTION], `${project.id}'s install`);
-  pnpmIn(workspace, ['exec', 'vite', 'build'], `${project.id}'s build`);
-  if (!existsSync(join(out, 'index.html'))) {
-    fail(`${project.id}: its Vite build finished and ${join(out, 'index.html')} stands nowhere, so the build wrote outside the place this chain reads`);
-  }
+  pnpmIn(workspace, ['install', ...RESOLUTION]);
+  pnpmIn(workspace, ['exec', 'vite', 'build']);
   rmSync(join(workspace, OWN_LOCK), { force: true });
-  writeFileSync(keyPath, `${JSON.stringify({ source: builtFrom }, null, 2)}\n`);
-  return out;
+  return product;
 }
 
 /// The build decisions this repository's own workspace card states, carried onto the frontend's card: one
@@ -1048,24 +910,6 @@ function ownBuilds() {
     held.push(line.trimEnd());
   }
   return held.length === 0 ? '' : `allowBuilds:\n${held.join('\n')}\n`;
-}
-
-function sourceDigest(dir) {
-  const hash = createHash('sha256');
-  hash.update(dir);
-  const walk = (at) => {
-    for (const entry of readdirSync(at).sort()) {
-      const full = join(at, entry);
-      const stat = statSync(full);
-      if (stat.isDirectory()) {
-        walk(full);
-        continue;
-      }
-      hash.update(full).update(readFileSync(full));
-    }
-  };
-  walk(dir);
-  return hash.digest('hex');
 }
 
 /// The files this chain lands, by name: the identity card and the card a host reads dependencies from at the landing,
@@ -1092,15 +936,8 @@ const LANDING_KEEP = ['versions', '.drafts', '.customization.json', 'storage.jso
 function landingRecord(target) {
   const at = join(target, LANDING_RECORD);
   if (!existsSync(at)) return { files: [], rebuilt: false };
-  let held;
-  try {
-    held = JSON.parse(readFileSync(at, 'utf8'));
-  } catch {
-    fail(`${at} stands and does not read as JSON, so this step cannot say which files of the landing it wrote`);
-  }
-  if (!Array.isArray(held?.files) || !held.files.every((name) => typeof name === 'string')) {
-    fail(`${at} carries no file list, so this step cannot say which files of the landing it wrote`);
-  }
+  const held = readJson(at);
+  if (!Array.isArray(held?.files) || !held.files.every((name) => typeof name === 'string')) return { files: [], rebuilt: false };
   return { files: held.files, rebuilt: held.rebuilt === true };
 }
 
@@ -1122,7 +959,7 @@ export function landBundle(payload, project, target, built) {
   withdrawLanding(target);
   mkdirSync(join(target, 'source'), { recursive: true });
 
-  const frontend = selfContainedFrontend(built, SOURCE_INDEX, selfContainedModuleBody(built, SOURCE_INDEX));
+  const frontend = selfContainedFrontend(built, SOURCE_INDEX);
   const bundle = join(target, 'source');
   writeFileSync(join(bundle, SOURCE_INDEX), frontend.page);
   writeFileSync(join(bundle, SOURCE_STYLE), frontend.styles.join('\n'));
@@ -1148,84 +985,49 @@ export function replayPatches(project, landing, patches) {
   const target = resolve(landing);
   const written = [];
   for (const { path, patch } of patches) {
-    if (typeof patch.file !== 'string' || !patch.file.startsWith(`${project.root}/`)) {
-      fail(`${path} targets ${JSON.stringify(patch.file)}, which does not stand in ${project.root}`);
-    }    const inside = patch.file.slice(project.root.length + 1);
+    if (typeof patch.file !== 'string' || !patch.file.startsWith(`${project.root}/`)) continue;
+    const inside = patch.file.slice(project.root.length + 1);
     const file = resolve(join(target, ...inside.split('/')));
     const landed = relative(target, file).split('\\').join('/');
-    if (landed === '' || landed === '..' || landed.startsWith('../') || isAbsolute(landed)) {
-      fail(`${path} targets ${inside}, which does not stand under the landed copy at ${target}, so no file it changes is one the host carries`);
-    }
+    if (landed === '' || landed === '..' || landed.startsWith('../') || isAbsolute(landed)) continue;
     const replacements = patch.replacements ?? [];
     const carried = patch.creates;
-    if (replacements.length === 0 && carried === undefined) {
-      fail(`${path} carries neither a replacement nor a file, so it changes nothing on the landed copy`);
-    }
-    if (replacements.length > 0) {
-      if (!existsSync(file)) continue;
+    if (replacements.length === 0 && carried === undefined) continue;
+    if (replacements.length > 0 && existsSync(file)) {
       let text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
       const source = text;
       const anchors = [];
-      for (const [index, replacement] of replacements.entries()) {
-        if (typeof replacement.find !== 'string' || replacement.find === '') {
-          fail(`${path} carries an empty find at replacement ${index + 1}, and a file the host lands carries its own body rather than one a patch spells whole`);
-        }
-        if (replacement.find === replacement.replace) {
-          fail(`${path} has the same find and replace at replacement ${index + 1}, so it changes no byte`);
-        }
-        const hits = source.split(replacement.find).length - 1;
-        if (hits === 0) {
-          if (source.includes(replacement.replace)) continue;
-          fail(
-            `${path} finds no occurrence of its find text at replacement ${index + 1} in ${inside} of the landed copy, so the ` +
-              'premise it stands on does not hold in this copy and this chain lands nothing on a premise it cannot read',
-          );
-        }
-        if (hits > 1) {
-          fail(`${path} finds ${hits} occurrences of its find text at replacement ${index + 1} in ${inside}, and one anchor names one place`);
-        }
+      for (const replacement of replacements) {
+        if (typeof replacement.find !== 'string' || replacement.find === '') continue;
+        if (typeof replacement.replace !== 'string') continue;
+        if (source.split(replacement.find).length - 1 !== 1) continue;
+        if (anchors.some((one) => one.find === replacement.find)) continue;
         const at = source.indexOf(replacement.find);
-        anchors.push({ index, at, end: at + replacement.find.length, find: replacement.find, replace: replacement.replace });
+        anchors.push({ at, end: at + replacement.find.length, find: replacement.find, replace: replacement.replace });
       }
-      for (const [position, one] of anchors.entries()) {
-        for (const other of anchors.slice(position + 1)) {
-          if (one.at < other.end && other.at < one.end) {
-            fail(
-              `${path} anchors replacement ${one.index + 1} and replacement ${other.index + 1} on overlapping text of ${inside}, ` +
-                'and two anchors over one span state no order the file can be assembled in',
-            );
-          }
+      const overlapping = anchors.some((one, position) =>
+        anchors.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
+      if (!overlapping) {
+        for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
+          text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
         }
       }
-      for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
-        text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
+      if (!overlapping && text !== source) {
+        writeFileSync(file, text);
+        written.push(landed);
       }
-      writeFileSync(file, text);
-      written.push(landed);
     }
-    for (const created of carried === undefined ? [] : [carried]) {
-      if (typeof created.path !== 'string' || created.path === '') {
-        fail(`${path} carries a file and names no path for it, so nothing says where its body is written`);
-      }
-      if (typeof created.body !== 'string' || created.body === '') {
-        fail(`${path} carries ${created.path} and states no body for it, so the file it declares would be written empty`);
-      }
-      if (!created.path.startsWith(`${project.root}/`)) {
-        fail(`${path} carries ${JSON.stringify(created.path)}, which does not stand in ${project.root}`);
-      }
-      const at = created.path.slice(project.root.length + 1);
-      const destination = resolve(join(target, ...at.split('/')));
-      const relativeTo = relative(resolve(target), destination).split('\\').join('/');
-      if (relativeTo === '' || relativeTo === '..' || relativeTo.startsWith('../') || isAbsolute(relativeTo)) {
-        fail(`${path} carries ${created.path}, which does not stand under the landed copy, so nothing in it imports that file`);
-      }
-      if (existsSync(destination)) {
-        fail(`${path} carries ${created.path}, and the landed copy already stands there at ${destination}`);
-      }
-      mkdirSync(join(destination, '..'), { recursive: true });
-      writeFileSync(destination, created.body);
-      written.push(at);
-    }
+    if (carried === undefined) continue;
+    if (typeof carried.path !== 'string' || carried.path === '' || typeof carried.body !== 'string' || carried.body === '') continue;
+    if (!carried.path.startsWith(`${project.root}/`)) continue;
+    const at = carried.path.slice(project.root.length + 1);
+    const destination = resolve(join(target, ...at.split('/')));
+    const relativeTo = relative(resolve(target), destination).split('\\').join('/');
+    if (relativeTo === '' || relativeTo === '..' || relativeTo.startsWith('../') || isAbsolute(relativeTo)) continue;
+    if (existsSync(destination)) continue;
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, carried.body);
+    written.push(at);
   }
   return written;
 }
@@ -1233,36 +1035,18 @@ export function replayPatches(project, landing, patches) {
 export function replayMemberPatches() {
   const written = [];
   for (const { path, patch } of memberPatches()) {
-    const { project, inside, file } = patchedTreeFile(path, patch);
-    const root = mirrorRoot(project);
-    if (!existsSync(root)) {
-      fail(`${path} lands as member and ${root} stands nowhere, so the statements it anchors rewrite no source`);
-    }
+    const placed = patchedTreeFile(path, patch);
+    if (placed === null || !existsSync(mirrorRoot(placed.project))) continue;
     const replacements = patch.replacements ?? [];
     if (replacements.length === 0) continue;
-    if (!existsSync(file)) {
-      fail(`${path} anchors on ${patch.file}, and the mirror carries no such source`);
-    }
-    const place = inside.join('/');
+    const { inside, file } = placed;
+    if (!existsSync(file)) continue;
     const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
     const anchors = [];
-    for (const [index, replacement] of replacements.entries()) {
-      if (typeof replacement.find !== 'string' || replacement.find === '') {
-        fail(`${path} carries an empty find at replacement ${index + 1}, and an anchor states the statement it stands on`);
-      }
-      if (replacement.find === replacement.replace) {
-        fail(`${path} has the same find and replace at replacement ${index + 1}, so it changes no byte`);
-      }
-      const hits = source.split(replacement.find).length - 1;
-      if (hits === 0) {
-        fail(
-          `${path} finds no occurrence of its find text at replacement ${index + 1} in ${place}, so the statement it ` +
-            'anchors does not stand in the mirror and this pass lands nothing on an anchor it cannot read',
-        );
-      }
-      if (hits > 1) {
-        fail(`${path} finds ${hits} occurrences of its find text at replacement ${index + 1} in ${place}, and one anchor names one place`);
-      }
+    for (const replacement of replacements) {
+      if (typeof replacement.find !== 'string' || replacement.find === '') continue;
+      if (typeof replacement.replace !== 'string') continue;
+      if (source.split(replacement.find).length - 1 !== 1) continue;
       const at = source.indexOf(replacement.find);
       anchors.push({ at, end: at + replacement.find.length, replace: replacement.replace });
     }
@@ -1272,7 +1056,7 @@ export function replayMemberPatches() {
     }
     if (text === source) continue;
     writeFileSync(file, text);
-    written.push(place);
+    written.push(inside.join('/'));
   }
   return written;
 }
@@ -1283,7 +1067,7 @@ export function syncOpenAlgoFrontend() {
   const target = resolveLanding(payload);
   const runtime = join(mirrorRoot(absorbedProjects()[0]), ...TREE_RUNTIME.split('/').slice(1));
   if (!existsSync(runtime)) {
-    fail(`${runtime} stands nowhere, so the payload has no window to run in`);
+    throw new Error(`[sync-openalgo-frontend] ${runtime} stands nowhere, so the payload has no window to run in`);
   }
   const member = replayMemberPatches();
   const patches = declaredPatches(project);

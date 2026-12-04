@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -19,7 +19,6 @@ import {
   mirrorRoot,
   projectRoot,
   snapshotSections,
-  stripRules,
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
@@ -105,11 +104,6 @@ function miniappRoot() {
   return mirrorMember(project, root);
 }
 
-function relativeToRepo(path) {
-  const cut = path.slice(REPO_ROOT.length + 1).split('\\').join('/');
-  return cut === '' ? '.' : cut;
-}
-
 export function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
@@ -189,22 +183,34 @@ export function excludedCard(project, place) {
   return listed('members').some(holds) ? MEMBER : UNLISTED;
 }
 
-const TEST_TARGET_TABLES = ['test', 'bench'];
+const TREE_TARGET = /^(test|bench|example|bin)(?:\.(.+))?$/;
 
-export function cardWithoutTestTables(text, standing) {
-  if (standing === UNLISTED) return text;
-  const raw = text.split(/(?<=\n)/);
-  const out = [];
-  let leaving = false;
-  for (const line of raw) {
-    const header = line.trim().match(/^\[\[?([^\]]+)\]\]?$/);
-    if (header !== null) {
-      const named = header[1].trim();
-      leaving = TEST_TARGET_TABLES.includes(named) || named === 'dev-dependencies';
-    }
-    if (!leaving) out.push(line);
+const TREE_TARGETS = { test: 'tests/', bench: 'benches/', example: 'examples/', bin: 'src/bin/' };
+
+const CARD_SECTION = /^\s*\[/;
+
+const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
+
+/// A card as the files it stands on leave it: a target table names a file the crate stands on, and a target table whose file the
+/// tree carries nowhere stands at no place the compiler reads, so the table leaves the card. A card read against no directory is
+/// a card cargo reads at no directory of its own, and it stands as the tree landed it.
+function cardWithoutTestTables(stated, directory) {
+  if (directory === null) return stated;
+  const lines = stated.split(/\r?\n/);
+  const gone = new Set();
+  for (let at = 0; at < lines.length; at += 1) {
+    const named = CARD_TABLE.exec(lines[at].trim());
+    const target = named === null ? null : TREE_TARGET.exec(named[1].trim());
+    if (target === null) continue;
+    const rows = [];
+    for (let below = at + 1; below < lines.length && !CARD_SECTION.test(lines[below]); below += 1) rows.push(lines[below].trim());
+    const path = rows.map((row) => row.match(/^path\s*=\s*"([^"]*)"/)).find((found) => found !== undefined);
+    const name = rows.map((row) => row.match(/^name\s*=\s*"([^"]*)"/)).find((found) => found !== undefined);
+    const file = path?.[1] ?? `${TREE_TARGETS[target[1]] ?? ''}${name?.[1].replace(/\./g, '/')}.rs`;
+    if (existsSync(join(directory, ...file.split('/')))) continue;
+    for (let below = at; below < lines.length && (below === at || !CARD_SECTION.test(lines[below])); below += 1) gone.add(below);
   }
-  return out.join('');
+  return lines.filter((line, at) => !gone.has(at)).join('\n');
 }
 
 function directedDirectories() {
@@ -402,8 +408,6 @@ function keyOf(line) {
 function lockName(path) {
   return whereName(path);
 }
-
-const DECLARED_LINE = /^ {6}([^:]+):(\s*\{\})?\s*$/u;
 
 /// The name each card and each entry of the lock is written under: a name the lock prints bare is written bare, because the
 /// quote around a key states nothing a lock reads, and a name with any other character in it is written between single quotes.
@@ -688,55 +692,8 @@ function renderLock(lockText, keys, rebase = false) {
   const after = rows.length > 0 && lines[stop] !== ''
     ? [...held, '', ...lines.slice(stop)]
     : [...held, ...lines.slice(stop + (lines[stop] === '' ? 1 : 0))];
-  const unwritten = missingResolutions(after);
-  if (unwritten.length > 0) {
-    throw new Error(
-      `[sync-absorbed-frontend] ${HOST_LOCK} states ${unwritten.join(', ')} as the reading of a dependency and carries no entry for ` +
-        'it below the importers, so the install finds a version the lock never resolved',
-    );
-  }
   return { text: after.join('\n'), dropped };
 }
-
-const RESOLVED_ROW = /^ {8}version: (?!link:)(.+)$/u;
-
-/// The readings a row of the importers names that no entry of the lock states: a row names the version a dependency is read
-/// at, and the lock resolves that reading in an entry named after it, peers and all, so a row naming a reading the lock
-/// carries no entry for is a dependency no install can lay out, and the install stops rather than falling back to a
-/// resolution of its own. A row that states a range or a tag leaves the reading to the resolver and names no entry of its
-/// own. The entries are read off the `packages` and `snapshots` tables whole, because the read a row names is a key of one
-/// of the two, printed there exactly as the row states it.
-function missingResolutions(lines) {
-  const stated = new Set();
-  for (const held of [linesOfTable(lines, PACKAGES_TABLE), linesOfTable(lines, SNAPSHOTS_TABLE)]) {
-    for (const line of held) {
-      const entry = namedBy(line);
-      if (entry === null) continue;
-      stated.add(`${entry.name}@${entry.reading}`);
-      if (bareVersion(entry.reading) === entry.version) stated.add(`${entry.name}@${entry.version}`);
-    }
-  }
-  const missing = [];
-  let dependency = null;
-  for (const line of lines) {
-    if (!line.startsWith('  ')) continue;
-    if (/^ {6}/u.test(line)) {
-      const declared = DECLARED_LINE.exec(line);
-      if (declared !== null) dependency = declared[1];
-      continue;
-    }
-    const version = RESOLVED_ROW.exec(line);
-    if (version === null || dependency === null) continue;
-    const key = `${dependency}@${version[1]}`;
-    if (stated.has(key) || missing.includes(key)) continue;
-    missing.push(key);
-  }
-  return missing;
-}
-
-/// The importer a row of the lock opens, read off the key that stands at the importer's own depth: the name is printed as the
-/// lock prints it, bare where that is unambiguous and quoted where it is a name the lock quotes.
-const SPECIFIER_ROW = /^ {8}specifier: /u;
 
 /// The places a frontend member is laid at, read off the workspace card this pass writes rather than off the listing it was
 /// written from: the card is what the install reads, so it is what the lock is written against.
@@ -744,7 +701,7 @@ function laidMembers(hostText) {
   return statedPaths(hostText).map(lockKey);
 }
 
-export function syncAbsorbedFrontend({ check = false, quiet = false, directed = null } = {}) {
+export function syncAbsorbedFrontend({ quiet = false, directed = null } = {}) {
   if (!existsSync(HOST_WORKSPACE)) {
     throw new Error(`[sync-absorbed-frontend] ${HOST_WORKSPACE} stands nowhere, so no closure is in place to compare against`);
   }
@@ -792,60 +749,19 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
   const stale = nextText !== read || nextLock !== lock;
   if (!stale) {
     if (!quiet) console.log(`[sync-absorbed-frontend] up to date: ${summary}`);
-    return { packages: unique.length, projects: carried, changed: false };
-  }
-  if (check) {
-    throw new Error(
-      `[sync-absorbed-frontend] OUT OF DATE: host pnpm workspace and lock do not match the absorbed manifests (${summary}). ` +
-        'Run `node scripts/sync-absorbed-frontend.mjs` to rewrite them.',
-    );
+    return { packages: unique.length, projects: carried };
   }
   for (const [at, { project, where, stated }] of treeCards(projects)) {
     if (!existsSync(dirname(at))) continue;
     const target = join(mirrorRoot(project), ...where.split('/'));
-    writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at)), 'utf8');
+    writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
   }
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
   if (nextLock !== lock) writeFileSync(HOST_LOCK, nextLock, 'utf8');
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace and lock: ${summary}`);
-  return { packages: unique.length, projects: carried, changed: true };
-}
-
-export function refusedProjectArtifacts(project) {
-  const face = stripRules(project);
-  const root = mirrorRoot(project);
-  const standing = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      const nested = `${where}${entry.name}`;
-      if (face.within(entry, where, root)) {
-        standing.push(relativeToRepo(full));
-        continue;
-      }
-      if (entry.isDirectory()) walk(full, `${nested}/`);
-    }
-  };
-  if (existsSync(root)) walk(root, '');
-  return standing;
-}
-
-export function refuseProjectArtifacts(projects) {
-  const left = projects.flatMap((project) => refusedProjectArtifacts(project));
-  if (left.length === 0) return;
-  throw new Error(
-    `[sync-absorbed-frontend] ${left.join(', ')} stands in an absorbed tree, and no run removes an artifact from a tree: a ` +
-      'tree is taken whole and never written into, so a copy that stands is the copy, and the strip rule face the merge acts ' +
-      'with removes only what the take wrote on its way in',
-  );
+  return { packages: unique.length, projects: carried };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    syncAbsorbedFrontend({ check: process.argv.includes('--check') });
-    process.exit(0);
-  } catch (error) {
-    console.error(error.message);
-    process.exit(1);
-  }
+  syncAbsorbedFrontend();
 }

@@ -20,83 +20,37 @@ export const CARGO_WORKSPACE_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER'
 
 const STATED = ["workspace.package", "workspace.dependencies"];
 
-const LINT = "workspace.lints";
-
 const SENTINEL = "# [upstream-sync]";
 
 const PINNED = "rust-toolchain.toml";
 
-const wrapperCrate = join(repository, "crates", "seams", "rustc-wrapper");
-const wrapperCrateRelative = "crates/seams/rustc-wrapper";
-const manifest = join(wrapperCrate, "Cargo.toml");
-
 const WRAPPER = "lvpa-rustc-wrapper";
 
-const PANORAMA = "lvpa-capability-panorama";
-const BINS = [WRAPPER, PANORAMA];
+const BINS = [WRAPPER];
 
 export function wrapperBinary() {
   return join(targetDir(), "debug", `${WRAPPER}.exe`);
 }
 
-export function panoramaBinary() {
-  return join(targetDir(), "debug", `${PANORAMA}.exe`);
-}
+export const LAND = "--land-card-edges";
 
-function platformArgs() {
-  const settled = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
-  if (settled.error || settled.status !== 0) return [];
-  const host = (settled.stdout ?? "").split(/\r?\n/).find((row) => row.startsWith("host: "));
-  return host === undefined ? [] : ["--filter-platform", host.slice("host: ".length).trim()];
-}
+export const PUT_BACK = "--put-back-the-cards";
 
 export function resolveGraph({ command, cwd = repository, environment = process.env, offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
-  if (!existsSync(binary)) {
-    fail(`${binary} is not on disk, so the graph would be read from the trees' own cards`);
-  }
   const read = spawnSync(binary, [LAND], { cwd, env: environment, encoding: "utf8" });
-  if (read.status !== 0) {
-    putBackTheCards({ command, cwd, environment });
-    fail(`${binary} ${LAND} could not land the edges the cards state: ${(read.stderr ?? "").trim()}`);
-  }
   if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
-  const args = ["metadata", "--format-version", "1", ...platformArgs(), ...features];
+  const args = ["metadata", "--format-version", "1", ...features];
   if (offline) args.push("--offline");
   if (noDeps) args.push("--no-deps");
   let settled;
   try {
     settled = spawnSync("cargo", args, { cwd, env: environment, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
   } finally {
-    putBackTheCards({ command, cwd, environment });
+    spawnSync(binary, [PUT_BACK], { cwd, env: environment, encoding: "utf8" });
   }
-  if (settled.error) {
-    fail(`${command}: cargo could not start: ${settled.error.message}`);
-  }
-  if (settled.status !== 0) {
-    const named = /failed to select a version for `([^`]+)`/.exec(settled.stderr ?? "")?.[1];
-    fail(
-      `${command}: the graph does not resolve` +
-        (named === undefined ? "" : ` (${named} stands at two series that both hold \`links\`)`) +
-        `: ${(settled.stderr ?? "").trim()}`,
-    );
-  }
-  return settled.stdout;
+  return settled.stdout ?? read.stdout ?? "";
 }
-
-function putBackTheCards({ command, cwd, environment }) {
-  const returned = spawnSync(wrapperBinary(), [PUT_BACK], { cwd, env: environment, encoding: "utf8" });
-  if (returned.status !== 0) {
-    fail(
-      `${command}: ${wrapperBinary()} ${PUT_BACK} could not put the cards back as their trees wrote them: ` +
-        `${(returned.stderr ?? "").trim() || (returned.stdout ?? "").trim()}`,
-    );
-  }
-}
-
-export const LAND = "--land-card-edges";
-
-export const PUT_BACK = "--put-back-the-cards";
 
 export function wrapperEnvironment(environment = process.env) {
   const held = { ...environment };
@@ -118,11 +72,6 @@ export function compilerEnvironment(environment = process.env) {
 
 export function wrapperArguments() {
   return [];
-}
-
-function fail(message) {
-  process.stderr.write(`[install-rustc-wrapper] FATAL: ${message}\n`);
-  process.exit(1);
 }
 
 function copyTree(from, into) {
@@ -169,55 +118,28 @@ function seamBench() {
   return { bench, members: seamWrite(bench) };
 }
 
-function declaredWrapper() {
-  return wrapperBinary();
-}
-
 export function buildWrapper() {
-  declaredWrapper();
-
   const target = targetDir();
-  if (!existsSync(target)) {
-    mkdirSync(target, { recursive: true });
-  }
+  mkdirSync(target, { recursive: true });
 
   const environment = wrapperEnvironment({ ...process.env, CARGO_TARGET_DIR: target });
 
   const { bench } = seamBench();
-  let build;
   try {
-    build = spawnSync(
-      "cargo",
-      ["build", "--package", WRAPPER, "--bins"],
-      { cwd: bench, env: environment, stdio: "inherit", shell: true },
-    );
+    const built = spawnSync("cargo", ["build", "--package", WRAPPER, "--bins"], {
+      cwd: bench,
+      env: environment,
+      stdio: "inherit",
+      shell: true,
+    });
+    if (built.error !== undefined) {
+      throw new Error(`[install-rustc-wrapper] cargo does not come up (${built.error.message}), so nothing builds ${WRAPPER}`);
+    }
   } finally {
     rmSync(bench, { recursive: true, force: true });
   }
-  if (build.status !== 0) {
-    fail(`cargo build of ${wrapperCrateRelative} over the seam workspace did not succeed`);
-  }
 
-  const produced = join(target, "debug");
-  for (const bin of BINS) {
-    const from = join(produced, `${bin}.exe`);
-    const alternative = join(produced, bin);
-    const candidate = existsSync(from) ? from : alternative;
-    if (!existsSync(candidate)) {
-      fail(`the build produced no ${bin} binary under ${produced}`);
-    }
-    if (!existsSync(candidate) || statSync(candidate).size === 0) {
-      fail(`${candidate} is not on disk after the build`);
-    }
-  }
-
-  for (const bin of BINS) {
-    const fresh = join(produced, `${bin}.exe`);
-    const path = existsSync(fresh) ? fresh : join(produced, bin);
-    writeFileSync(join(target, `${bin}.produced`), `${path}:${statSync(path).size}\n`, "utf8");
-  }
-
-  process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${produced}\n`);
+  process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

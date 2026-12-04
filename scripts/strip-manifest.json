@@ -126,14 +126,6 @@
       ]
     }
   ],
-  "excludedSources": [
-    {
-      "file": "package.json",
-      "declaration": "\"e2e:test\": \"cross-env OPENBITFUN_E2E_APP_MODE=debug pnpm --dir tests/e2e test\",",
-      "guardedBy": "\"e2e:install\":",
-      "directory": "tests/e2e"
-    }
-  ],
   "excludedCrates": [
     "third_party/rfd"
   ]

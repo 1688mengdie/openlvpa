@@ -1,6 +1,6 @@
 use syn::visit::Visit;
 
-use super::{Landed, RuleUnit, TextRange};
+use super::{Landed, TextRange};
 
 pub struct Completion {
     pub seam: &'static str,
@@ -10,22 +10,6 @@ pub struct Completion {
     pub method: &'static str,
     pub source: &'static str,
     pub returns: &'static str,
-}
-
-impl Completion {
-    pub fn unit(&self) -> RuleUnit {
-        RuleUnit::Library
-    }
-
-    pub fn awaited(&self) -> &'static str {
-        self.returns
-    }
-}
-
-pub struct Call {
-    pub module: String,
-    pub trait_name: String,
-    pub method: String,
 }
 
 fn is_wait(call: &syn::ExprMethodCall, awaited: &str) -> bool {
@@ -107,7 +91,7 @@ impl<'ast> Visit<'ast> for Waits<'ast> {
 
 fn waits<'a>(check: &'a Completion, file: &'a syn::File) -> Vec<&'a syn::ExprMethodCall> {
     let mut seen = Waits {
-        awaited: check.awaited(),
+        awaited: check.returns,
         operation: check,
         receivers: Vec::new(),
         sites: Vec::new(),
@@ -116,10 +100,7 @@ fn waits<'a>(check: &'a Completion, file: &'a syn::File) -> Vec<&'a syn::ExprMet
     seen.sites
 }
 
-fn declared_method(trait_item: &syn::ItemTrait, wanted: &str) -> Option<String> {
-    if trait_item.ident != wanted {
-        return None;
-    }
+fn declared_method(trait_item: &syn::ItemTrait) -> Option<String> {
     let mut declared: Vec<String> = Vec::new();
     for item in &trait_item.items {
         if let syn::TraitItem::Fn(function) = item {
@@ -136,8 +117,10 @@ fn declared_trait(items: &[syn::Item], module: &str, wanted: &str) -> Option<Str
     for item in items {
         match item {
             syn::Item::Trait(block) => {
-                if let Some(method) = declared_method(block, wanted) {
-                    return Some(method);
+                if block.ident == wanted {
+                    if let Some(method) = declared_method(block) {
+                        return Some(method);
+                    }
                 }
             }
             syn::Item::Mod(held) if held.ident == module => match &held.content {
@@ -150,109 +133,18 @@ fn declared_trait(items: &[syn::Item], module: &str, wanted: &str) -> Option<Str
     None
 }
 
-fn expected_method(completion: &Completion) -> Result<String, String> {
-    let parsed = read_seam_body(completion)?;
-    let method = declared_trait(&parsed.items, completion.module, completion.trait_name).ok_or_else(|| {
-        format!(
-            "{} declares no trait {} across exactly one method in {} of {}, so the method this seam replaces is not the one it declares",
-            completion.seam, completion.trait_name, completion.module, completion.exports
-        )
-    })?;
-    match method == completion.method {
-        true => Ok(method),
-        false => Err(format!(
-            "{} declares {} in {} of {}, and the rule replaces {}::{}",
-            completion.seam, method, completion.module, completion.exports, completion.trait_name, completion.method
-        )),
-    }
+fn read_seam_body(completion: &Completion) -> Option<syn::File> {
+    let root = crate::sources::workspace_root()?;
+    let body = std::fs::read_to_string(root.join(completion.exports)).ok()?;
+    syn::parse_file(&body).ok()
 }
 
-fn read_seam_body(completion: &Completion) -> Result<syn::File, String> {
-    let root = crate::sources::workspace_root().ok_or_else(|| {
-        "the workspace root could not be resolved, so the seam body it declares cannot be read".to_string()
-    })?;
-    let body = std::fs::read_to_string(root.join(completion.exports)).map_err(|error| {
-        format!(
-            "{} is not readable as the seam body {} declares: {error}",
-            completion.exports, completion.seam
-        )
-    })?;
-    syn::parse_file(&body).map_err(|error| {
-        format!(
-            "{} does not parse as the seam body {} declares: {error}",
-            completion.exports, completion.seam
-        )
-    })
+fn call_of(parsed: &syn::File, completion: &Completion) -> Option<String> {
+    let method = declared_trait(&parsed.items, completion.module, completion.trait_name)?;
+    Some(format!("::{}::{}::{method}(", completion.module, completion.trait_name))
 }
 
-pub fn declares(completion: &Completion) -> Result<(), String> {
-    let root = crate::sources::workspace_root().ok_or_else(|| {
-        "the workspace root could not be resolved, so whether the seam body stands cannot be told".to_string()
-    })?;
-    let body = root.join(completion.exports);
-    if !body.is_file() {
-        return Err(format!(
-            "the seam body {} stands nowhere, and a rule that lands in {} would name a seam nothing holds",
-            completion.exports,
-            completion.seam
-        ));
-    }
-    expected_method(completion).map(|_| ())
-}
-
-fn awaits(exports: &syn::File, trait_name: &str) -> bool {
-    let mut out = Vec::new();
-    collect_impls(&exports.items, &mut out);
-    out.iter().any(|reached| reached == trait_name)
-}
-
-fn call_of(parsed: &syn::File, completion: &Completion) -> Result<Call, String> {
-    let method = declared_trait(&parsed.items, completion.module, completion.trait_name).ok_or_else(|| {
-        format!(
-            "{} declares no trait {} across exactly one method in {} of {}, so the method this seam replaces is not the one it declares",
-            completion.seam, completion.trait_name, completion.module, completion.exports
-        )
-    })?;
-    Ok(Call {
-        module: completion.module.to_string(),
-        trait_name: completion.trait_name.to_string(),
-        method,
-    })
-}
-
-impl Call {
-    pub fn site(&self) -> String {
-        format!("::{}::{}::{}(", self.module, self.trait_name, self.method)
-    }
-
-    pub fn is_awaited_by(&self, exports: &syn::File) -> bool {
-        awaits(exports, &self.trait_name)
-    }
-}
-
-fn collect_impls(items: &[syn::Item], out: &mut Vec<String>) {
-    for item in items {
-        match item {
-            syn::Item::Impl(block) => {
-                let Some((_, reached, _)) = &block.trait_ else {
-                    continue;
-                };
-                let Some(segment) = reached.segments.last() else {
-                    continue;
-                };
-                out.push(segment.ident.to_string());
-            }
-            syn::Item::Mod(module) => {
-                if let Some((_, inner)) = &module.content {
-                    collect_impls(inner, out);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-pub fn wrap(text: &str, completion: &Completion, exports: &str) -> Landed {
+pub fn wrap(text: &str, completion: &Completion) -> Landed {
     let Ok(file) = syn::parse_file(text) else {
         return Landed::Unlanded;
     };
@@ -260,28 +152,12 @@ pub fn wrap(text: &str, completion: &Completion, exports: &str) -> Landed {
     if sites.is_empty() {
         return Landed::Unlanded;
     }
-    let Ok(parsed) = syn::parse_file(exports) else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {} does not parse as the seam body it is declared to be",
-            completion.exports
-        );
+    let Some(parsed) = read_seam_body(completion) else {
         return Landed::Unlanded;
     };
-    let call = match call_of(&parsed, completion) {
-        Ok(call) => call,
-        Err(missing) => {
-            eprintln!("[lvpa-wrapper] FATAL: {missing}");
-            return Landed::Unlanded;
-        }
-    };
-    if !call.is_awaited_by(&parsed) {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {} declares {} in {}, and no impl in that body carries it",
-            completion.seam, call.trait_name, completion.exports
-        );
+    let Some(site) = call_of(&parsed, completion) else {
         return Landed::Unlanded;
-    }
-    let site = call.site();
+    };
     let mut spans: Vec<TextRange> = sites
         .iter()
         .filter_map(|call| TextRange::of_call(call).ok())
