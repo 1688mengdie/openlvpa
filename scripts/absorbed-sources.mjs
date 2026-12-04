@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { targetDir } from './target-dir.mjs';
 
@@ -90,12 +90,10 @@ export function takeRoot(project) {
   return join(targetDir(), 'take', project.id);
 }
 
-export function settleRoot(project) {
-  return join(targetDir(), 'settle', project.id);
-}
-
-export function settleTreesRoot() {
-  return join(targetDir(), 'settle');
+/// The one place the root's lock stands: a crate cargo is started in resolves the card above it, and the card a tree
+/// carries at its root is the one cargo reaches from every crate below, so the lock the root states stands there.
+export function lockPath(root = REPO_ROOT) {
+  return join(root, 'Cargo.lock');
 }
 
 export function snapshotPath(project) {
@@ -108,6 +106,8 @@ export function stripManifestPath(project) {
 
 const SNAPSHOT_OPENS = '# >>> lvpa-snapshot ';
 const SNAPSHOT_CLOSES = '# <<< lvpa-snapshot ';
+const SNAPSHOT_ASIDE = '# >>> lvpa-aside';
+const SNAPSHOT_ENDS = '# <<< lvpa-aside';
 const SNAPSHOT_HEADER_KIND = 'declaration';
 const SNAPSHOT_HEADER_WHERE = 'snapshot';
 const SNAPSHOT_KINDS = ['toml', 'json'];
@@ -134,6 +134,18 @@ function snapshotLayout(lines, path) {
   let open = null;
   for (let at = 0; at < lines.length; at += 1) {
     const line = lines[at];
+    if (line === SNAPSHOT_ASIDE) {
+      if (open !== null) {
+        throw new Error(`${path}:${at + 1}: ${JSON.stringify(line)} stands inside the segment for ${open.where}, and an aside is a segment of its own`);
+      }
+      const close = lines.indexOf(SNAPSHOT_ENDS, at + 1);
+      if (close === -1) {
+        throw new Error(`${path}:${at + 1}: ${JSON.stringify(line)} opens an aside and ${JSON.stringify(SNAPSHOT_ENDS)} closes none`);
+      }
+      sections.push({ kind: 'aside', where: null, header: false, text: lines.slice(at + 1, close).join('\n') });
+      at = close;
+      continue;
+    }
     if (line.startsWith(SNAPSHOT_OPENS)) {
       if (open !== null) {
         throw new Error(`${path}:${at + 1}: a segment opens at # >>> lvpa-snapshot ${line.slice(SNAPSHOT_OPENS.length)} while the segment for ${open.where} is still open`);
@@ -183,7 +195,7 @@ function snapshotLayout(lines, path) {
   return sections;
 }
 
-function declarationOf(project) {
+export function declarationOf(project) {
   const registered = registeredProject(project);
   if (registered === undefined) {
     throw new Error(`[absorbed-sources] no project \`${project?.id}\` is declared, so no snapshot answers to it`);
@@ -191,62 +203,185 @@ function declarationOf(project) {
   return registered;
 }
 
+/// A card the mirror carries is the card the tree states: the take lands the tree at the mirror and the strip and every later
+/// step act on that one copy, so a card is read where it stands in the mirror and written there by a reader that changes it.
+function mirrorCard(project, where) {
+  const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
+  return existsSync(at) ? { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(at, 'utf8') } : null;
+}
+
+/// A card the take writes under its own name is the one card that answers from the declaration: the upstream stores its
+/// frontends in more than one package manager, so a tree's own root card stands in the tree and every directory a frontend
+/// stands at writes one of its own, and two origins do not fetch either of them at the same commit. The tree carries the
+/// card and the take carries its content, so the declaration is where that one card is read. A project that names no such
+/// card answers from the tree alone.
+export function takenCardName(project) {
+  const declared = declarationOf(project);
+  const named = declared?.takenCard;
+  if (named === undefined || named === null) return null;
+  if (typeof named !== 'string' || named === '' || named.includes('/') || named.includes('\\')) {
+    throw new Error(
+      `[absorbed-sources] the project \`${declared?.id}\` names \`takenCard\` as ${JSON.stringify(named)}, and the one card a tree ` +
+        'roots its frontends on is a file name at its root',
+    );
+  }
+  if (named !== TREE_PACKAGE_MANIFEST) {
+    throw new Error(
+      `[absorbed-sources] the project \`${declared?.id}\` names \`takenCard\` as ${JSON.stringify(named)}, and the card the mirror ` +
+        `carries at a tree's root is a ${TREE_PACKAGE_MANIFEST}`,
+    );
+  }
+  return named;
+}
+
+/// The two cards a take writes from the declaration: the card its crates stand under, stated as the place it stands at below
+/// the tree root, and the card its frontends stand under, stated as the file name the take writes at the tree's root.
+function takenCardsOf(project) {
+  const declared = declarationOf(project);
+  const cards = new Set([crateCardOf(declared)]);
+  const named = takenCardName(declared);
+  if (named !== null) cards.add(named);
+  return cards;
+}
+
+/// The header a declaration writes a card under, read as the card it states: a card stands in the file the declaration states
+/// it for, and the body below that header is the card's own text.
+function declaredCard(project, where) {
+  const path = snapshotPath(project);
+  if (!existsSync(path)) {
+    throw new Error(
+      `[absorbed-sources] ${path} stands nowhere, and it is where ${where} of ${project.id} is written: that card is the one ` +
+        'the take carries from the declaration rather than from the tree',
+    );
+  }
+  const read = snapshotLayout(snapshotLines(normalized(readFileSync(path, 'utf8'))), path).slice(1);
+  const held = read.find((section) => section.where === where);
+  if (held === undefined) {
+    throw new Error(
+      `[absorbed-sources] ${path} carries no segment for ${where}, and that is the card the take writes at the root of ` +
+        `${project.id}`,
+    );
+  }
+  if (held.header) {
+    throw new Error(
+      `[absorbed-sources] ${path} carries ${where} as a header rather than as a card, and the take writes the body it states`,
+    );
+  }
+  return { kind: held.kind, text: held.text };
+}
+
+/// The card a tree states at one place: the one the mirror carries where it carries it, the one the declaration states where
+/// that place is one of the two cards the take answers from the declaration, and nothing where neither states one.
+export function statedCard(project, where) {
+  return mirrorCard(project, where) ?? (takenCardsOf(project).has(where) ? declaredCard(project, where) : null);
+}
+
+/// The two cards the take answers from the declaration, as the file states them: the file states a card under the header this
+/// repository writes for it, and the body below that header is the card's own text. A card the take answers from the
+/// declaration and the file states no header for is one the take writes from the card the tree carries as it lands.
+function declaredCards(project) {
+  const path = snapshotPath(project);
+  if (!existsSync(path)) {
+    throw new Error(`[absorbed-sources] ${path} stands nowhere, and it is where the cards of ${project.id} are written`);
+  }
+  const cards = new Map();
+  for (const section of snapshotLayout(snapshotLines(normalized(readFileSync(path, 'utf8'))), path).slice(1)) {
+    if (section.header) {
+      throw new Error(
+        `[absorbed-sources] ${path} carries a declaration header where a card stands, and that header states no card`,
+      );
+    }
+    cards.set(section.where, { kind: section.kind, text: section.text });
+  }
+  return cards;
+}
+
+const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
+
+/// The cards a tree carries below its root that this repository reads, taken from the tree as it is taken: a tree is landed
+/// at the take whole, and the strip takes the cards this repository does not read off it from the mirror alone, so the take is
+/// where every card the tree carries is read at the moment it lands. A tree the take holds no copy of is read at the mirror,
+/// which is where the take lands it and where the cards the strip keeps stand.
+export function carriedCardNames(project) {
+  const take = takeRoot(project);
+  const root = existsSync(join(take, project.root)) ? take : mirrorRoot(project);
+  return carriedByTree(project, root).map((where) => `${project.id}\u0000${where}`);
+}
+
+function carriedByTree(project, root) {
+  const cards = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = where === '' ? entry.name : `${where}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== '.git') walk(join(dir, entry.name), named);
+        continue;
+      }
+      if (SNAPSHOT_CARD_NAMES.includes(entry.name)) cards.push(named);
+    }
+  };  if (existsSync(root)) walk(root, '');
+  return cards;
+}
+
+function cardAt(at, where) {
+  return { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(at, 'utf8') };
+}
+
+/// Every place a tree states a card of its own: the cards the tree carries as the take lands it, and the cards the mirror
+/// carries where the take holds no copy of the tree. The two cards the take answers from the declaration stand at the places
+/// the take writes them at, and a card the mirror carries at its root is one the take states there.
+function statedWheres(project, taken) {
+  const found = carriedByTree(project, takeRoot(project));
+  for (const where of carriedByTree(project, mirrorRoot(project))) {
+    if (!found.includes(where)) found.push(where);
+  }
+  for (const where of taken) if (!found.includes(where)) found.push(where);
+  return [...new Set(found)].sort();
+}
+
+/// The cards a tree states, read where each stands: a card stands on the tree and is the one the mirror carries there. The
+/// declaration states a card's text for the two cards the take answers from the declaration, and for those two alone: a
+/// second reader of the cards the tree states is what makes the mirror and the declaration two statements of one card.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
-  const path = snapshotPath(declared);
-  if (!existsSync(path)) {
-    throw new Error(`[absorbed-sources] ${path} stands nowhere, and it is the snapshot of ${declared.id} the take writes`);
+  const taken = takenCardsOf(declared);
+  const cards = declaredCards(declared);
+  const mirror = mirrorRoot(declared);
+  const kept = [];
+  for (const where of statedWheres(declared, taken)) {
+    const at = join(mirror, ...where.split('/').filter((part) => part !== '' && part !== '.'));
+    if (cards.has(where)) {
+      kept.push([where, cards.get(where)]);
+      continue;
+    }
+    if (existsSync(at)) kept.push([where, cardAt(at, where)]);
   }
-  const read = snapshotLayout(snapshotLines(normalized(readFileSync(path, 'utf8'))), path);
-  const sections = withoutStrippedSections(read, declared);
-  const problem = snapshotReadingProblem(declared, path, sections);
+  const problem = snapshotReadingProblem(declared, kept.map(([where]) => where));
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
-  return new Map(heldSections(sections));
+  return new Map(kept.map(([where, held]) => [snapshotCardKey(where), held]));
 }
 
-function strippedSection(project, where) {
-  const bare = where.startsWith(`${project.root}/`) ? where.slice(project.root.length + 1) : where;
-  const face = stripRules(project);
-  const parts = bare.split('/').slice(0, -1);
-  return parts.some((part, at) => face.within(part, at === 0 ? '' : `${parts.slice(0, at).join('/')}/`, REPO_ROOT));
-}
-
-function withoutStrippedSections(sections, project) {
-  const kept = [sections[0]];
-  const dropped = [];
-  for (const section of sections.slice(1)) {
-    if (strippedSection(project, section.where)) dropped.push(section.where);
-    else kept.push(section);
-  }
-  if (dropped.length === 0) return kept;
-  const named = dropped.slice(0, 8).join(', ');
-  console.log(
-    `[absorbed-sources] ${snapshotPath(project)}: ${dropped.length} segment(s) stand on a face the strip removes from ` +
-      `${project.id} and leave the reading: ${named}${dropped.length > 8 ? `, and ${dropped.length - 8} more` : ''}`,
-  );
-  return kept;
-}
-
-function snapshotReadingProblem(declared, path, sections) {
-  const wheres = sections.slice(1).map((section) => section.where);
+/// The one card a tree states its members in stands in the mirror, and no tree states it twice: a second card of that name
+/// where the tree's own crate card stands is which crate the tree's dependencies stand written in. A tree whose own card is
+/// not read while the mirror holds the tree's cards is a tree taken as it lands, before the take states the card it carries.
+function snapshotReadingProblem(declared, wheres) {
   const why = memberCardProblem(declared, wheres);
   if (why === null) return null;
-  return `${path} states ${why}`;
+  return `${mirrorRoot(declared)} carries ${why}`;
 }
 
 function memberCardProblem(project, wheres) {
   const held = new Set(wheres);
   const own = snapshotMemberOf(project);
-  const second = TREE_MANIFEST;
-  if (!held.has(own)) {
-    return `${own} where the tree's own card stands and no segment for it, so which card the tree states its dependencies in stands nowhere`;
-  }
-  const other = own !== second && held.has(second);
+  if (!held.has(own)) return null;
+  const other = own !== TREE_MANIFEST && held.has(TREE_MANIFEST);
   return other
-    ? `${second} and ${own} both, and a tree states its dependencies in one crate`
+    ? `${TREE_MANIFEST} and ${own} both, and a tree states its dependencies in one crate`
     : null;
 }
 
+/// The card a tree states its members in, read where the tree states it: a tree that states its crates as members of a
+/// workspace states that card at its root, and a tree that states one crate states the card of that crate.
 export function snapshotMemberOf(project) {
   const declared = declarationOf(project);
   return crateCardOf(declared);
@@ -256,124 +391,94 @@ function snapshotCardKey(where) {
   return where;
 }
 
-function heldSections(sections) {
-  return sections.slice(1).map((section) => [snapshotCardKey(section.where), { kind: section.kind, text: section.text }]);
-}
-
 export function snapshotMemberText(project) {
   const declared = declarationOf(project);
   const where = snapshotMemberOf(declared);
   const held = snapshotSections(declared).get(where);
   if (held === undefined) {
     throw new Error(
-      `[absorbed-sources] ${snapshotPath(declared)} carries no segment for ${where}, so the member manifest the mirror ` +
-        `derives from ${declared.id} stands written nowhere`,
+      `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where}, so the member manifest the mirror derives from ` +
+        `${declared.id} stands written nowhere`,
     );
   }
   return held.text;
 }
 
 function deshellWithin(project, name, root, where) {
-  if (!deshellFace(project).names.includes(name)) return stripRules(project).within(name, where);
-  return carriedNames(project, root).includes(name);
-}
-
-export function carriedNames(project, root) {
-  return deshellFace(project).names.filter((name) => existsSync(join(root, ...name.split('/'))));
-}
-
-function windowCardAt(project) {
-  const absence = snapshotStrippedAbsence(project);
-  return absence === null
-    ? shellFrame(project)
-    : [...absence.directories[0].split('/').filter((part) => part !== ''), TREE_MANIFEST].join('/');
+  return stripRules(project).within(name, where, root);
 }
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
-const SETTLE_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST, 'pnpm-workspace.yaml'];
-
-function statedInTree(project) {
-  return [
-    windowCardAt(project),
-    snapshotMemberOf(project),
-    TREE_PACKAGE_MANIFEST,
-    ...buildConfigFiles(project),
-    ...deshellFace(project).inputs,
-  ];
-}
-
-export function settleKeys(project) {
-  const keys = [...statedInTree(project)];
-  for (const [where, section] of snapshotSections(project)) {
-    if (!SETTLE_CARD_NAMES.includes(where.split('/').pop())) continue;
-    if (strippedSection(project, where)) continue;
-    keys.push(where);
+/// The directories a tree reads as workspaces of their own: a directory that carries a card written in the workspace
+/// dialect, and the directory a frontend root of that tree stands under. A command a card states with `--dir` is resolved
+/// from the directory that card stands in, and each of those targets is a directory pnpm and vite read as a workspace of its
+/// own; a tree's set is therefore its own workspaces together with every directory a script of its stated cards reaches.
+export function workspaceDirectories(project) {
+  const sections = snapshotSections(project);
+  const found = new Set();
+  for (const where of sections.keys()) {
+    if (where.split('/').pop() === WORKSPACE_CARD_NAME) found.add(directoryOf(where));
   }
-  return [...new Set(keys.map((key) => key.split('/').filter((part) => part !== '' && part !== '.').join('/')))];
-}
-
-export function settleCargoCards(project) {
-  const cards = [];
-  for (const [where, section] of snapshotSections(project)) {
-    if (where.split('/').pop() !== TREE_MANIFEST) continue;
-    if (strippedSection(project, where)) continue;
-    cards.push(where);
+  for (const root of frontendRoots(project)) {
+    found.add(directoryOf(root === '.' ? TREE_PACKAGE_MANIFEST : `${root}/${TREE_PACKAGE_MANIFEST}`));
   }
-  return cards;
-}
-
-export function settleEntries(project, root) {
-  const cards = new Set(settleKeys(project));
-  const found = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const kept = where === "" ? entry.name : `${where}/${entry.name}`;
-      if (cards.has(kept) || CARRIED_DIRECTORIES.includes(entry.name)) {
-        found.push(kept);
-        continue;
+  let added = true;
+  while (added) {
+    added = false;
+    for (const [where, section] of sections) {
+      if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) continue;
+      const holds = directoryOf(where);
+      if (holds !== '' && !found.has(holds)) continue;
+      for (const target of directoryCommands(section.text)) {
+        const at = resolvedPlace(holds, target);
+        if (at === null || found.has(at)) continue;
+        found.add(at);
+        added = true;
       }
-      if (entry.isDirectory()) walk(join(dir, entry.name), kept);
     }
-  };
-  walk(root, "");
-  for (const card of cards) {
-    if (!existsSync(join(root, ...card.split('/')))) continue;
-    if (!found.includes(card)) found.push(card);
   }
-  return found;
+  return [...found];
 }
 
-export function settleTaken(project) {
-  const root = takeRoot(project);
-  const to = settleRoot(project);
-  if (!existsSync(root)) return [];
-  rmSync(to, { recursive: true, force: true });
-  const entries = settleEntries(project, root);
-  for (const where of entries) {
-    const at = join(root, ...where.split('/'));
-    const held = statSync(at, { throwIfNoEntry: false });
-    if (held === undefined) continue;
-    const landed = join(to, ...where.split('/'));
-    mkdirSync(dirname(landed), { recursive: true });
-    if (held.isDirectory()) cpSync(at, landed, { recursive: true, verbatimSymlinks: true });
-    else writeFileSync(landed, readFileSync(at));
-  }
-  const past = snapshotSections(project);
-  const absent = settleKeys(project).filter((key) => !existsSync(join(to, ...key.split('/'))));
-  for (const key of absent) {
-    const section = past.get(key);
-    if (section === undefined) {
-      throw new Error(
-        `[absorbed-sources] ${project.id} carries ${key} neither in the tree the take landed nor in ${snapshotPath(project)}: ` +
-          'a key settleKeys names stands in one of the two, and a key in neither is a list read off a tree that states nothing there',
-      );
+/// The one card name a directory is written as a workspace of its own under.
+export const WORKSPACE_CARD_NAME = 'pnpm-workspace.yaml';
+
+function directoryOf(where) {
+  return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
+}
+
+/// The place a stated directory command names, read from the directory the card stating it stands in: a target that climbs
+/// above the tree states no directory of that tree.
+export function resolvedPlace(from, target) {
+  const parts = from === '' ? [] : from.split('/').filter((part) => part !== '' && part !== '.');
+  for (const segment of target.replace(/\\/g, '/').split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      if (parts.length === 0) return null;
+      parts.pop();
+      continue;
     }
-    const landed = join(to, ...key.split('/'));
-    mkdirSync(dirname(landed), { recursive: true });
-    writeFileSync(landed, section.text, 'utf8');
+    parts.push(segment);
   }
-  return entries;
+  return parts.join('/');
+}
+
+/// Every directory one card of a tree states as a place its scripts run a command in: the `--dir` a package manager is
+/// handed, which is the one reading the cards of these trees write.
+export function directoryCommands(text) {
+  const held = [];
+  let card;
+  try {
+    card = JSON.parse(text);
+  } catch {
+    return held;
+  }
+  for (const command of Object.values(card.scripts ?? {})) {
+    if (typeof command !== 'string') continue;
+    for (const found of command.matchAll(/--dir\s+(\S+)/gu)) held.push(found[1].replace(/^['"]|['"]$/gu, ''));
+  }
+  return held;
 }
 
 const STRIP_RULE_KEYS = [
@@ -391,6 +496,13 @@ const EXCLUDED_UNDER = 'excludedUnder';
 const EXCLUDED_SOURCES = 'excludedSources';
 
 const EXCLUDED_CARDS = 'excludedCards';
+
+const EXCLUDED_CRATES = 'excludedCrates';
+
+/// The names a tree states for itself at the two levels it is rooted on, and no strip rule takes them: a rule that removes a
+/// directory or a file of one of these names where a tree stands would take the tree's own sources and the cards below them
+/// the mirror is read against, and that face belongs to the tree and not to the strip.
+const TREE_OWN_NAMES = ['src', 'package.json'];
 
 const REACH_KEYS = ['file', 'declaration', 'guardedBy', 'directory'];
 
@@ -418,6 +530,35 @@ function excludedSources(manifest) {
 
 function excludedCards(manifest) {
   return declaredReach(manifest, EXCLUDED_CARDS, CARD_KEYS);
+}
+
+/// The directories a tree carries and does not take: each stands below the tree root with the names it is rooted on, and the
+/// one card of each stands written below it.
+function excludedCrates(manifest) {
+  const face = manifest[EXCLUDED_CRATES];
+  if (face === undefined) return [];
+  if (!Array.isArray(face)) {
+    throw new Error(`[absorbed-sources] ${EXCLUDED_CRATES} in the strip manifest is no array, so no directory states what the take leaves`);
+  }
+  for (const crate of face) {
+    if (typeof crate !== 'string' || crate === '' || crate.startsWith('/') || crate.split('/').includes('..')) {
+      throw new Error(
+        `[absorbed-sources] ${EXCLUDED_CRATES} in the strip manifest names ${JSON.stringify(crate)}, and a directory written there ` +
+          'states a path below the tree root',
+      );
+    }
+  }
+  return face;
+}
+
+/// Whether a step of a tree's path is the directory a take leaves where it stands: the names of that directory are the ones
+/// the tree is rooted on, and every entry below it is part of it.
+function leftByTake(manifest, path) {
+  const parts = path.split('/').filter((part) => part !== '');
+  return excludedCrates(manifest).some((crate) => {
+    const named = crate.split('/').filter((part) => part !== '');
+    return named.length !== 0 && named.length === parts.length && named.every((part, at) => parts[at] === part);
+  });
 }
 
 function declaredLine(rule, card, root) {
@@ -524,11 +665,22 @@ export function stripRules(project) {
   const dirs = new Set(face.excludedDirNames);
   const underTests = (path, root) => reachedOnlyByTests(face, path, root);
   return {
-    within: (entry, where = '', root = '') => !sparedPathNames(face, `${where}${nameOf(entry)}`)
-      && (withinFace(face, dirs, files, entry, where, root)
+    within: (entry, where = '', root = '') => !treeOwnName(entry, where, root)
+      && !sparedPathNames(face, `${where}${nameOf(entry)}`)
+      && (leftByTake(face, `${where}${nameOf(entry)}`)
+        || withinFace(face, dirs, files, entry, where, root)
         || (isDirectoryEntry(entry) && underTests(`${where}${nameOf(entry)}`, root))),
     locks: lockNamesOn(face),
   };
+}
+
+/// Whether an entry stands on a tree's own face: the root the tree is laid at and one level of the tree's own names below
+/// it, which is the two levels its sources and its cards stand on.
+function treeOwnName(entry, where, root) {
+  if (root === '' || !TREE_OWN_NAMES.includes(nameOf(entry))) return false;
+  const parts = root.split(/[\\/]/).filter((part) => part !== '' && part !== '.');
+  const at = where.split('/').filter((part) => part !== '');
+  return at.length === parts.length && parts.every((part, index) => at[index] === part);
 }
 
 function nameOf(entry) {
@@ -620,86 +772,53 @@ function sparesOnFace(face, entry) {
   return isDirectoryEntry(entry) && sparedPathNames(face, entry.name);
 }
 
-export function packageManifestPath(project) {
-  const declared = project?.sync?.packageManifest;
+/// Every place a tree states for itself under `sync` is written as the part of it below `root`, and `root` is the one place
+/// the tree's stand is written: a key that carries the root's own segments states the tree's location a second time, and a
+/// place read down from a root already taken off would find the two statements disagreeing.
+function syncPath(project, key) {
+  const declared = project?.sync?.[key];
   if (typeof declared !== 'string' || declared === '') {
-    throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares no \`sync.packageManifest\``);
+    throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares no \`sync.${key}\``);
   }
-  const root = project?.root;
-  if (typeof root !== 'string' || root === '') {
-    throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares no \`root\``);
-  }
-  const rootSegments = root.replace(/\/+$/, '').split('/');
-  const segments = declared.replace(/\/+$/, '').split('/');
-  const underRoot = segments.length > rootSegments.length && rootSegments.every((segment, index) => segments[index] === segment);
-  if (!underRoot) {
+  if (declared.startsWith('/') || declared.includes('\\') || declared.includes('..')) {
     throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.packageManifest\` as ${JSON.stringify(declared)}, ` +
-        `which does not stand under its declared root \`${root}\``,
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.${key}\` as ${JSON.stringify(declared)}, which is no path ` +
+        'inside its declared root',
     );
   }
-  return segments.slice(rootSegments.length).join('/');
+  const segments = declared.replace(/\/+$/, '').split('/').filter((part) => part !== '' && part !== '.');
+  const root = typeof project?.root === 'string' ? project.root : '';
+  const carried = root.replace(/\/+$/, '').split('/').filter((part) => part !== '');
+  if (carried.length > 0 && segments.length > carried.length && carried.every((segment, index) => segments[index] === segment)) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.${key}\` as ${JSON.stringify(declared)}, which carries the ` +
+        `segments of its declared root \`${root}\`: that key is written as the place below the root, and the root is where the ` +
+        'tree stands',
+    );
+  }
+  return segments.join('/');
 }
 
-export function packageDirectory(project) {
-  const declared = project?.sync?.packageDirectory;
-  if (declared === undefined) return '';
-  if (typeof declared !== 'string' || declared === '' || declared.startsWith('/') || declared.includes('..')) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.packageDirectory\` as ${JSON.stringify(declared)}, ` +
-        'which is not a directory inside its declared root. A tree whose root is the crate leaves the key out.',
-    );
-  }
-  return declared.replace(/\/+$/, '');
+function syncDirectory(project, key) {
+  const declared = project?.sync?.[key];
+  return declared === undefined ? '' : syncPath(project, key);
+}
+
+export function packageManifestPath(project) {
+  return syncPath(project, 'packageManifest');
+}
+
+/// The directory a tree keeps its shell in, stated as the place it stands at below the tree root. A crate card stands in
+/// it, so that directory is the crate's layer and no shell layer beside it: a tree whose shell the mirror does not take
+/// reads its frontend at the tree root and states no such directory.
+export function shellDirectory(project) {
+  return syncDirectory(project, 'shellDirectory');
 }
 
 /// The crate a single-crate tree hands to the extension mechanism stands in one directory that tree states: the member
-/// the mirror carries, the card that member is read against and the crate that card names all stand on it, while what the
-/// deshell step takes off stays the shell's.
-export function backendDirectory(project) {
-  const declared = project?.sync?.backendDirectory;
-  if (declared === undefined) return '';
-  if (typeof declared !== 'string' || declared === '' || declared.startsWith('/') || declared.includes('..')) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.backendDirectory\` as ${JSON.stringify(declared)}, ` +
-        'which is not a directory inside its declared root',
-    );
-  }
-  if (typeof project?.sync?.crateCard !== 'string' || project.sync.crateCard === '') {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.backendDirectory\` and no \`sync.crateCard\`: the card the ` +
-        'member stands on is named there, and a member read against no card stands at no layer',
-    );
-  }
-  return declared.replace(/\/+$/, '');
-}
-
-/// The card of a single-crate tree, stated as the place it stands below the tree root. A tree whose crate stands at its
-/// root, which is a workspace of its own crates, states it once there and names no directory beside it.
-export function crateCardOf(project) {
-  if (project?.sync?.backendDirectory === undefined) return TREE_MANIFEST;
-  const card = project?.sync?.crateCard;
-  if (typeof card !== 'string' || card === '' || card.startsWith('/') || card.includes('\\')) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.crateCard\` as ${JSON.stringify(card)}, which is no path ` +
-        'below its declared root',
-    );
-  }
-  const parts = card.replace(/\/+$/, '').split('/').filter((part) => part !== '');
-  if (parts.length === 0 || parts.includes('..') || parts[parts.length - 1] !== TREE_MANIFEST) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.crateCard\` as ${JSON.stringify(card)}, and the card the ` +
-        `mirror reads a crate on is a ${TREE_MANIFEST} below that tree's root`,
-    );
-  }
-  return parts.join('/');
-}
-
-/// The directory the crate the extension mechanism hands in stands at: the one the tree states in `sync.backendDirectory`,
-/// and the card that reaches that crate stands in it. A tree that names no such directory keeps its crate at its root, and
-/// the card there states no second place for it.
+/// the mirror carries, the card that member is read against and the crate that card names all stand on it.
 export function crateDirectoryPath(project) {
-  const where = backendDirectory(project);
+  const where = syncDirectory(project, 'backendDirectory');
   const declared = crateCardOf(project);
   const at = [where, TREE_MANIFEST].filter((segment) => segment !== '').join('/');
   if (declared !== at) {
@@ -712,121 +831,76 @@ export function crateDirectoryPath(project) {
   return where;
 }
 
+/// The card of a single-crate tree, stated as the place it stands below the tree root. A tree whose crate stands at its
+/// root, which is a workspace of its own crates, states it once there and names no directory beside it.
+export function crateCardOf(project) {
+  if (project?.sync?.backendDirectory === undefined) return TREE_MANIFEST;
+  const parts = syncPath(project, 'crateCard').split('/').filter((part) => part !== '');
+  if (parts.length === 0 || parts[parts.length - 1] !== TREE_MANIFEST) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.crateCard\` as ${JSON.stringify(project?.sync?.crateCard)}, ` +
+        `and the card the mirror reads a crate on is a ${TREE_MANIFEST} below that tree's root`,
+    );
+  }
+  return parts.join('/');
+}
+
 export function memberEntry(project) {
-  return [project?.root, crateDirectoryPath(project)].filter((segment) => segment !== undefined && segment !== '').join('/');
+  return mirrorMember(project, crateDirectoryPath(project));
 }
 
 export function memberCard(project) {
-  return [project?.root, crateCardOf(project)].filter((segment) => segment !== undefined && segment !== '').join('/');
+  return mirrorMember(project, crateCardOf(project));
 }
 
 export function strippedDirectoryPath(project, root = projectRoot(project)) {
-  const declared = project?.sync?.strippedPackageDirectory;
-  if (productFace(project).kind === 'none') {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` carries no shell face of its own, and the directory a tree gives ` +
-        'up is read off the shell face it states',
-    );
-  }
-  if (typeof declared !== 'string' || declared === '' || declared.startsWith('/') || declared.includes('..')) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.strippedPackageDirectory\` as ${JSON.stringify(declared)}, ` +
-        'which is not a directory inside its declared root',
-    );
-  }
-  return join(root, ...declared.replace(/\/+$/, '').split('/').filter(Boolean));
+  return join(root, ...syncPath(project, 'shellDirectory').split('/').filter(Boolean));
 }
 
-/// The card of the shell a single-crate tree gives up. The deshell step reads it off the mirror and the take keeps it
-/// whole, so a copy of the tree keeps the card the deshell face is written against; what the deshell step takes off a
-/// tree is the block face, and the names that face states, and never the card it is read from.
-export function shellFrameCard(project) {
-  return productFace(project).kind === 'none' ? null : shellFrame(project);
-}
-
-export function strippedAbsence(project) {
-  if (productFace(project).kind === 'none') return null;
-  const root = projectRoot(project);
-  const within = strippedDirectoryPath(project, root);
-  const segment = (name) => relative(root, join(within, name)).split('\\').join('/');
-  return { segment, directories: [segment('')] };
-}
-
-export const snapshotStrippedAbsence = strippedAbsence;
-
-/// The directory a tree's shell was built in, read off the two names that tree states for one directory: the shelf the
-/// shell stands in and the shell it gives up. A workspace tree states no window and so no directory of its own. A
-/// single-crate tree names the shell and never the crate alone, since the crate the extension mechanism hands in reads
-/// the frontend at the tree root and stands below the shell.
+/// The directory a tree's shell was built in, read off the one directory that tree states for it: a card of a crate stands
+/// in that directory, so it is the crate's layer and the shell's. A workspace tree states no window and so no directory of
+/// its own.
 export function productFace(project) {
-  const declared = project?.sync?.packageDirectory;
-  const absent = project?.sync?.strippedPackageDirectory;
-  const stated = typeof declared === 'string' && declared !== '';
-  const gave = typeof absent === 'string' && absent !== '';
   if (mechanism(project) === 'cargo-workspace') {
-    if (gave) {
+    if (shellDirectory(project) !== '') {
       throw new Error(
         `[absorbed-sources] the project \`${project?.id}\` states members of its own card and names ` +
-          `\`sync.strippedPackageDirectory\` as ${JSON.stringify(absent)}: a tree that gives no window up gives up no directory`,
+          `\`sync.shellDirectory\` as ${JSON.stringify(project?.sync?.shellDirectory)}: a tree that gives no window up gives up ` +
+          'no directory',
       );
     }
     return { kind: 'none', directory: null };
   }
-  if (!stated || !gave) {
+  const directory = shellDirectory(project);
+  if (directory === '') {
     throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` is a single crate and names ` +
-        `${stated ? '' : 'no `sync.packageDirectory`'}${!stated && !gave ? ' and ' : ''}${gave ? '' : 'no `sync.strippedPackageDirectory`'}: ` +
-        'the shelf its shell stands in and the shell it gives up are two names this step reads',
+      `[absorbed-sources] the project \`${project?.id}\` is a single crate and names no \`sync.shellDirectory\`: the directory ` +
+        'its shell stands in is the directory its card stands in, and that is the layer this step reads',
     );
   }
-  const directory = declared.replace(/\/+$/, '');
-  if (absent.replace(/\/+$/, '') !== directory) {
+  const crate = crateCardOf(project);
+  const within = crate.split('/').slice(0, -1).join('/');
+  if (within !== directory) {
     throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.packageDirectory\` as ${JSON.stringify(declared)} and ` +
-        `\`sync.strippedPackageDirectory\` as ${JSON.stringify(absent)}: one tree gives up one shell, and that is the ` +
-        'shelf its shell stands in',
+      `[absorbed-sources] the project \`${project?.id}\` names \`sync.shellDirectory\` as ${JSON.stringify(directory)} and ` +
+        `\`sync.crateCard\` as ${JSON.stringify(crate)}: a card of a crate stands in the shell's own directory, so a card read ` +
+        'below that directory is the shell read as a shelf of itself',
     );
-  }
-  const crate = crateDirectoryPath(project);
-  if (crate !== directory && !crate.startsWith(`${directory}/`)) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.packageDirectory\` as ${JSON.stringify(declared)} and ` +
-        `the crate the extension mechanism hands in as ${JSON.stringify(crate)}: the crate stands inside the shelf its ` +
-        'shell stands in, and a member the mirror carries outside it is the shell as readily as it is the crate',
-    );
-  }
-  for (const name of deshellFace(project).names) {
-    if (!name.startsWith(`${directory}/`)) {
-      throw new Error(
-        `[absorbed-sources] the project \`${project?.id}\` states ${JSON.stringify(name)} on its shell face, and that name ` +
-          'stands outside the directory the shell was built in',
-      );
-    }
   }
   return { kind: 'the-directory', directory };
 }
 
 export const productShell = productFace;
 
+/// The blocks a take cuts out of a build input, and nothing of the names: a name a face states stands where that directory
+/// stands on the copy, so the strip reads it by the place it stands at, while a block names text inside a file the copy
+/// keeps and that file is read by this face alone.
 export function deshellFace(project) {
   const path = join(SCRIPT_DIR, 'deshell-manifest.json');
   const face = JSON.parse(readFileSync(path, 'utf8'));
   for (const kind of ['files', 'blocks']) {
     if (!Array.isArray(face[kind]) || face[kind].length === 0) {
-      throw new Error(`${path} names no \`${kind}\`, and the face the deshell step takes out of a tree stands written there`);
-    }
-  }
-  const names = [];
-  for (const entry of face.files) {
-    if (typeof entry?.project !== 'string' || entry.project === '') {
-      throw new Error(`${path}: a file face names no \`project\`, so nothing says which tree it is a face of`);
-    }
-    if (!Array.isArray(entry.names) || entry.names.length === 0) {
-      throw new Error(`${path}: the file face of ${entry.project} carries no \`names\`, so that tree gives up nothing by name`);
-    }
-    if (entry.project !== project.id) continue;
-    for (const name of entry.names) {
-      if (!names.includes(name)) names.push(name);
+      throw new Error(`${path} names no \`${kind}\`, and the face the merge takes out of a tree stands written there`);
     }
   }
   const blocks = [];
@@ -840,13 +914,13 @@ export function deshellFace(project) {
     if (block.project === project.id) blocks.push(block);
   }
   const inputs = [...new Set(blocks.map((block) => block.file))];
-  if (names.length === 0 || inputs.length === 0) {
+  if (inputs.length === 0) {
     throw new Error(
-      `${path} names no file face and no block face for ${project.id}, and that tree declares a shell face of its own: ` +
-        'a tree whose names stand nowhere is not a tree that gives no window up',
+      `${path} names no block face for ${project.id}, and that tree carries a build input this face cuts: ` +
+        'a tree whose blocks stand nowhere is a tree whose build inputs are read as they landed',
     );
   }
-  return { path, project: project.id, names, inputs, blocks };
+  return { path, project: project.id, inputs, blocks };
 }
 
 export const SHELL_KEY = '_shell';
@@ -888,29 +962,8 @@ export function shellFrame(project) {
   return frame;
 }
 
-export function hostDerivedPath(project) {
-  const root = join(REPO_ROOT, ...String(project?.root ?? '').split('/').filter(Boolean));
-  return join(root, ...packageManifestPath(project).split('/'));
-}
-
 export function buildConfigFiles(project) {
   return declaredFiles(project, 'buildConfigFiles');
-}
-
-export function verbatimFiles(project) {
-  const files = buildConfigFiles(project);
-  for (const name of deshellFace(project).inputs) {
-    if (files.includes(name)) continue;
-    throw new Error(
-      `[absorbed-sources] ${project.id} carries the shell build input ${name} and \`sync.buildConfigFiles\` names it nowhere, so ` +
-        'the merge derives that face from a file the take never kept and the chain that starts it reads nothing',
-    );
-  }
-  return files;
-}
-
-export function deshellNames(project) {
-  return deshellFace(project).names;
 }
 
 function declaredFiles(project, key) {
@@ -945,29 +998,28 @@ export function mechanism(project) {
   return declared;
 }
 
-export function packageDirectoryRequirement(project) {
-  if (mechanism(project) === 'cargo-workspace') return 'none';
-  return project?.sync?.backendPackage === undefined ? 'none' : 'required';
-}
-
+/// The one crate a single-crate tree hands in stands below its root, and a tree that states its crates as members of its
+/// own card hands in none: the crate a member stands for is a directory that card names, and a crate directory read off a
+/// workspace tree is a second statement of its members.
 export function assertMechanismPairing(project) {
-  const declared = project?.sync?.packageDirectory;
-  const wants = packageDirectoryRequirement(project);
-  const present = typeof declared === 'string' && declared !== '';
-  if (wants === 'none' && present) {
+  const present = crateDirectoryPath(project);
+  if (mechanism(project) === 'cargo-workspace') {
+    if (crateCardOf(project) !== TREE_MANIFEST) {
+      throw new Error(
+        `[absorbed-sources] the project \`${project?.id}\` states members of its own card and names ` +
+          `\`sync.crateCard\` as ${JSON.stringify(project?.sync?.crateCard)}: its own card is the one at its root`,
+      );
+    }
+    return 'none';
+  }
+  if (present === '') {
     throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names no crate below its root, and it names ` +
-        `\`sync.packageDirectory\` as ${JSON.stringify(declared)}: the tree's own crate stands at its root`,
+      `[absorbed-sources] the project \`${project?.id}\` names a crate the extension mechanism hands in and that crate stands ` +
+        'below its root, and it names no `sync.backendDirectory`: the one crate the mirror carries for a single-crate tree ' +
+        'stands at that directory and nowhere else',
     );
   }
-  if (wants === 'required' && !present) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names a crate the deshell step reads and that crate stands below its ` +
-        `root, and it names no \`sync.packageDirectory\`: the one crate the mirror carries for a single-crate tree stands at ` +
-        'that directory and nowhere else',
-    );
-  }
-  return wants;
+  return 'required';
 }
 
 export const ROOT_MEMBERSHIPS = Object.freeze(['pnpm-closure', 'mini-app-payload', 'own-resolver']);

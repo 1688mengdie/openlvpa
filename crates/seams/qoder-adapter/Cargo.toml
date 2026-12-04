@@ -19,3 +19,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tokio = { version = "1", features = ["rt", "time"] }
 wasmi = { version = "0.31.2" }
 getrandom = { version = "0.2" }
+
+[lints.rust]
+unused_imports = { level = "allow", priority = 1 }

@@ -994,7 +994,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 },
             )
         }),
-        // The glue's stack register. The module both reads and writes it -- its
         ("__wbg___wbindgen_is_object_40c5a80572e8f9d3", |linker| {
             reg(
                 linker,
@@ -1266,8 +1265,15 @@ fn installers() -> &'static [(&'static str, Installer)] {
             reg(
                 linker,
                 "__wbg_getRandomValues_d49329ff89a07af1",
-                |caller: Caller<'_, QoderWasmHost>, ptr: i32, len: i32| {
-                    fill_random_memory(caller, ptr as usize, len as usize);
+                |caller: Caller<'_, QoderWasmHost>, _reference: i32, arr_ref: i32| {
+                    tally("random_ref");
+                    if !matches!(
+                        caller.data().refs.get(arr_ref as u32),
+                        Some(JsValue::U8Array(_))
+                    ) {
+                        tally("random_ref_unresolved");
+                    }
+                    fill_random_via_ref(caller, arr_ref);
                 },
             )
         }),
@@ -1277,12 +1283,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 "__wbg_getRandomValues_c44a50d8cfdaebeb",
                 |caller: Caller<'_, QoderWasmHost>, _reference: i32, arr_ref: i32| {
                     tally("random_ref");
-                    if !matches!(
-                        caller.data().refs.get(arr_ref as u32),
-                        Some(JsValue::U8Array(_))
-                    ) {
-                        tally("random_ref_unresolved");
-                    }
                     fill_random_via_ref(caller, arr_ref);
                 },
             )
@@ -1376,7 +1376,7 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 },
             )
         }),
-        // The glue's stack register. The module both reads and writes it -- its
+                // The glue's stack register. The module both reads and writes it -- its
         // own frames do `-N` at entry and `+N` at exit -- so it must be real
         // state both sides share rather than a value the wrapper computes for
         // itself.
@@ -1425,6 +1425,45 @@ impl QoderCaller for Caller<'_, QoderWasmHost> {
     }
 }
 
+/// `Uint8Array.prototype.set.call(dest, src)` -- copies the source view's bytes
+/// into the destination slice of linear memory.
+///
+/// The glue calls this as `set.call(yCA(A, e), Np(t))`: the destination is
+/// positional `(ptr, len)` and the source is a reference.
+fn copy_set_call(caller: &mut Caller<'_, QoderWasmHost>, dest_ptr: i32, src_ref: i32) {
+    let view = match caller.data().refs.get(src_ref as u32) {
+        Some(JsValue::U8Array(U8ArrayData::HostBuf(buffer))) => {
+            let bytes = buffer
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            Some((bytes, None))
+        }
+        Some(JsValue::U8Array(U8ArrayData::MemView { ptr, len })) => {
+            Some((Vec::new(), Some((*ptr, *len))))
+        }
+        _ => None,
+    };
+    let (bytes, memory) = match view {
+        Some((bytes, view)) => match (view, caller.data().memory) {
+            (Some((ptr, len)), Some(memory)) => {
+                let mut buf = vec![0u8; len as usize];
+                match memory.read(&*caller, ptr as usize, &mut buf) {
+                    Ok(()) => (buf, Some(memory)),
+                    Err(_) => (Vec::new(), Some(memory)),
+                }
+            }
+            _ => (bytes, None),
+        },
+        None => (Vec::new(), None),
+    };
+    if let (Some(memory), false) = (memory, bytes.is_empty()) {
+        if let Err(error) = memory.write(caller, dest_ptr as usize, &bytes) {
+            panic!("qoder wasm set.call write failed: {error}");
+        }
+    }
+}
+
 /// Fills `len` bytes at `ptr` in wasm linear memory with CSPRNG data.
 fn fill_random_memory(mut caller: Caller<'_, QoderWasmHost>, ptr: usize, len: usize) {
     let mut buf = vec![0u8; len];
@@ -1442,6 +1481,18 @@ fn fill_random_buffer(buffer: &Arc<Mutex<Vec<u8>>>) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     fill_entropy(&mut data);
+}
+
+/// Fills a `Uint8Array` reference with CSPRNG bytes, whichever of the two shapes
+/// it is.
+fn fill_random_via_ref(caller: Caller<'_, QoderWasmHost>, arr_ref: i32) {
+    match caller.data().refs.get(arr_ref as u32).cloned() {
+        Some(JsValue::U8Array(U8ArrayData::HostBuf(buffer))) => fill_random_buffer(&buffer),
+        Some(JsValue::U8Array(U8ArrayData::MemView { ptr, len })) => {
+            fill_random_memory(caller, ptr as usize, len as usize);
+        }
+        _ => {}
+    }
 }
 
 /// Entropy source for the wasm `crypto.getRandomValues` shim.

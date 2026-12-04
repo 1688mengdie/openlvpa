@@ -26,7 +26,7 @@ pub fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
             let Some(name) = package_of(&body) else {
                 continue;
             };
-            if !out.iter().any(|(held, _)| *held == name) {
+            if !out.iter().any(|(held, _)| crate::edges::same_crate(held, &name)) {
                 out.push((name, card));
             }
         }

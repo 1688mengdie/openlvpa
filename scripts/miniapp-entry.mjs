@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath, strippedAbsence } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -364,9 +364,7 @@ export function resolveLanding(payload) {
 /// tree that keeps its crate at its root has the mirror for the crate's root.
 export function crateRootPath(project) {
   const root = mirrorRoot(project);
-  const at = strippedAbsence(project);
-  if (at === null) return root;
-  return join(root, ...at.directories[0].split('/').filter((part) => part !== ''));
+  return join(root, ...crateDirectoryPath(project).split('/').filter((part) => part !== ''));
 }
 
 /// The root a frontend is built at: the tree's own root, beside the crate the shell was, and a root the declaration names

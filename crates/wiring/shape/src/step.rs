@@ -4,14 +4,13 @@ pub enum Step {
     Take,
     Absorb,
     Merge,
-    Strip,
-    Deshell,
     Patches,
     Install,
     Lock,
     Frontend,
     Dev,
     Build,
+    Start,
 }
 
 impl Step {
@@ -21,13 +20,12 @@ impl Step {
             Step::Take => Some(Step::Wrapper),
             Step::Absorb => Some(Step::Take),
             Step::Merge => Some(Step::Absorb),
-            Step::Strip => Some(Step::Merge),
-            Step::Deshell => Some(Step::Strip),
-            Step::Patches => Some(Step::Deshell),
+            Step::Patches => Some(Step::Merge),
             Step::Install => Some(Step::Patches),
             Step::Lock => Some(Step::Install),
             Step::Frontend => Some(Step::Lock),
             Step::Build => Some(Step::Frontend),
+            Step::Start => Some(Step::Build),
             Step::Dev => Some(Step::Frontend),
         }
     }
@@ -38,14 +36,13 @@ impl Step {
             Step::Take => "take",
             Step::Absorb => "absorb",
             Step::Merge => "merge",
-            Step::Strip => "strip",
-            Step::Deshell => "deshell",
             Step::Patches => "patches",
             Step::Install => "install",
             Step::Lock => "lock",
             Step::Frontend => "frontend",
             Step::Dev => "dev",
             Step::Build => "build",
+            Step::Start => "start",
         }
     }
 }
@@ -55,14 +52,13 @@ pub static ORDER: &[Step] = &[
     Step::Take,
     Step::Absorb,
     Step::Merge,
-    Step::Strip,
-    Step::Deshell,
     Step::Patches,
     Step::Install,
     Step::Lock,
     Step::Frontend,
     Step::Dev,
     Step::Build,
+    Step::Start,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -82,7 +78,7 @@ impl Entrance {
     pub fn terminus(self) -> Step {
         match self {
             Entrance::Dev => Step::Dev,
-            Entrance::Build => Step::Build,
+            Entrance::Build => Step::Start,
         }
     }
 

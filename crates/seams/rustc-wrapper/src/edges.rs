@@ -296,21 +296,18 @@ pub fn card_at(crate_root: &Path) -> PathBuf {
 }
 
 pub fn edges_of_the_seams() -> Vec<Written> {
-    let seams = crate::rules::seam_sources();
     let mut out: Vec<Written> = Vec::new();
     for spec in crate::rules::registered() {
-        let held: Vec<&crate::rules::SeamDependency> = spec
-            .dependencies
-            .iter()
-            .chain(
-                spec.seams
-                    .iter()
-                    .filter(|seam| seams.iter().any(|(module, _)| *module == seam.module))
-                    .flat_map(|seam| seam.dependencies.iter()),
-            )
-            .collect();
+        let mut held: Vec<&crate::rules::SeamDependency> = spec.dependencies.iter().collect();
+        for seam in spec.seams {
+            for dependency in seam.dependencies {
+                if !held.iter().any(|one| std::ptr::eq(*one, dependency)) {
+                    held.push(dependency);
+                }
+            }
+        }
         for dependency in held {
-            out.push(Written {
+            let edge = Written {
                 crate_name: spec.package.to_string(),
                 name: dependency.name.to_string(),
                 path: Some(dependency.path.to_string()),
@@ -320,10 +317,26 @@ pub fn edges_of_the_seams() -> Vec<Written> {
                 scope: Some(dependency.scope_of()).filter(|held| !held.is_empty()),
                 card_key: Some(dependency.declared_name()),
                 stands_down: dependency.stands_down,
-            });
+            };
+            if !out.iter().any(|one| one.lands_as(&edge)) {
+                out.push(edge);
+            }
         }
     }
     out
+}
+
+impl Written {
+    fn lands_as(&self, other: &Self) -> bool {
+        same_crate(&self.crate_name, &other.crate_name)
+            && self.package == other.package
+            && self.scope == other.scope
+            && self.path == other.path
+            && self.version == other.version
+            && self.features == other.features
+            && self.card_key == other.card_key
+            && self.stands_down == other.stands_down
+    }
 }
 
 pub fn edge_key_of(line: &str) -> Option<&str> {
@@ -696,7 +709,7 @@ fn land_the_seam_edges(footprint: &mut Footprint) -> Vec<String> {
             .filter(|edge| !edge.stands_down)
             .collect();
         mine.sort_by(|one, other| one.package.cmp(&other.package));
-        mine.dedup_by(|one, other| one.package == other.package);
+        mine.dedup_by(|one, other| one.lands_as(other));
         for edge in mine {
             let at = (name.clone(), edge.package.clone());
             if done.contains(&at) {

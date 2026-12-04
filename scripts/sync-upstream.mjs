@@ -10,18 +10,16 @@ import {
   TREE_MANIFEST,
   absorbedProjects,
   buildConfigFiles,
-  carriedNames,
+  crateDirectoryPath,
   deshellFace,
   mirrorRoot,
-  settleRoot,
-  settleTaken,
   shellFace,
   shellFrame,
-  shellFrameCard,
+  snapshotSections,
   stripRules,
   takeRoot,
 } from './absorbed-sources.mjs';
-import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { patchTableRows, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { targetDir } from './target-dir.mjs';
 
@@ -143,12 +141,6 @@ function strip(projects) {
     if (!existsSync(root)) {
       fail(`${project.id}: ${root} stands nowhere, and the strip acts on the copy the take stands mirrored at rather than on the tree`);
     }
-    for (const where of stripSnapshots(project, root)) {
-      const at = join(root, ...where.split('/'));
-      if (!existsSync(at)) continue;
-      rmSync(at, { recursive: true, force: true });
-      console.log(`[sync-upstream] ${project.id}: ${where} speaks on its own in a subtree the copy carries, and the copy states it no longer`);
-    }
     const removed = stripFace(project, root);
     if (removed.length > 0) {
       console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
@@ -157,63 +149,22 @@ function strip(projects) {
   }
 }
 
-const SNAPSHOT_TABLE = 'patch.crates-io';
-
-/// A path edge the card in `[patch.crates-io]` names reaches a card of its own, and the copy the strip acts on keeps
-/// every card the take carries: the settle face keeps one card of the tree's own and the edges of the tree root, so
-/// this reads the take rather than a settle face that no longer carries the cards a path edge reaches.
-function stripSnapshots(project, root) {
-  const taken = join(takeRoot(project), TREE_MANIFEST);
-  if (!existsSync(taken)) return [];
-  const rows = readFileSync(taken, 'utf8').split('\n');
-  const open = rows.findIndex((row) => row.trim() === `[${SNAPSHOT_TABLE}]`);
-  if (open === -1) return [];
-  const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
-  const held = [];
-  for (const row of rows.slice(open + 1, close === -1 ? rows.length : close)) {
-    const path = /^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"([^"]+)"/.exec(row);
-    if (path === null) continue;
-    for (const where of pathTree(root, path[2])) held.push(where);
-  }
-  return [...new Set(held)];
-}
-
-function pathTree(root, target) {
-  const at = join(root, ...target.split('/').filter((part) => part !== '' && part !== '.'));
-  if (!existsSync(at)) return [];
-  const inside = [];
-  const walk = (dir, where) => {
-    if (existsSync(join(dir, TREE_MANIFEST))) inside.push(`${where}/${TREE_MANIFEST}`);
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      walk(join(dir, entry.name), `${where}/${entry.name}`);
-    }
-  };
-  walk(at, target);
-  return inside;
-}
-
-function stripTaken(project) {
-  const root = takeRoot(project);
-  if (!existsSync(root)) {
-    fail(`${project.id}: ${root} stands nowhere, and the strip acts on the take rather than on a second copy laid beside it`);
-  }
-  const removed = stripFace(project, root);
-  console.log(`[sync-upstream] ${project.id}: the take stands stripped at ${root}${removed.length === 0 ? '' : `, ${removed.length} entr(ies) removed`}`);
+function crateName(project) {
+  const directory = crateDirectoryPath(project);
+  return directory === '' ? null : directory.split('/')[0];
 }
 
 function stripFace(project, root) {
   const face = stripRules(project);
-  const shell = new Set(carriedNames(project, root));
-  const frame = shellFrameCard(project)?.split('/').filter((part) => part !== '') ?? [];
+  const crate = crateName(project);
+  const frame = shellFrame(project).split('/').filter((part) => part !== '');
   const removed = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       const named = `${where}${entry.name}`;
       const depth = where.split('/').filter((part) => part !== '').length;
-      if (shell.has(entry.name)) continue;
-      if (!(depth === 0 && frame.includes(entry.name)) && face.within(entry, where, root)) {
+      if (!(entry.name === crate) && !(depth === 0 && frame.includes(entry.name)) && face.within(entry, where, root)) {
         rmSync(full, { recursive: true, force: true });
         removed.push(named);
         continue;
@@ -225,7 +176,12 @@ function stripFace(project, root) {
   return removed;
 }
 
-const PATCH_HELD = [];
+/// Every edge a tree states in `[patch.crates-io]` reaches a card, and that card is one the mirror carries once the tree is
+/// laid there: a declaration under `patches/` that rewrites the card settles the edge, and an edge whose card stands nowhere
+/// is written into a tree nothing here ever settled.
+function carriedPatchEdges(project) {
+  return new Set(snapshotSections(project).keys());
+}
 
 function landedRootEdges() {
   const face = existsSync(LANDED_EDGES) ? JSON.parse(readFileSync(LANDED_EDGES, 'utf8')).features : undefined;
@@ -291,64 +247,84 @@ function landEdgeLine(features, held) {
   return `${indent}${named}${assign}{ ${landed}${rest === '' ? '' : `, ${rest}`} }`;
 }
 
-/// The entries that face names leave a tree, and nothing of the block face: a directory the face names is a window
-/// the crate was built around, and a tree root stands rooted at the directory its shell was built in, so a name the
-/// tree does not carry there is a name the strip already took. A tree that keeps its shell in a directory below the
-/// root is read the same way, and its own frontend and build inputs stand whole in the mirror, so the carve answers
-/// the face the strip answers and none of the frontend's inputs leaves twice.
-function dropWindowDirectory(project, root) {
+/// The blocks the strip face cuts out of a build input, and nothing of the names: a name the face states stands where that
+/// directory stands on the copy, so the strip reads it by the place it stands at, while a block names text inside a file the
+/// copy keeps and that file is read here. A block whose text the file no longer carries, and whose own boundary line stands
+/// in it, is a block the take already states without.
+function cutBlocks(project, root) {
   if (!existsSync(root)) return;
   const face = deshellFace(project);
-  const shell = new Set(carriedNames(project, root));
-  for (const name of face.names.filter((one) => !shell.has(one))) {
-    const at = join(root, ...name.split('/'));
-    if (existsSync(at)) rmSync(at, { recursive: true, force: true });
+  cutBlockFace(project, root, face.blocks);
+  cutLineFace(project, root, face.lines ?? []);
+}
+
+function cutBlockFace(project, root, blocksStated) {
+  if (blocksStated.length === 0) return;
+  const byFile = new Map();
+  for (const block of blocksStated) {
+    if (!byFile.has(block.file)) byFile.set(block.file, []);
+    byFile.get(block.file).push(block);
+  }
+  for (const [file, blocks] of byFile) {
+    const at = join(root, ...file.split('/'));
+    if (!existsSync(at)) continue;
+    const text = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
+    const kept = [...new Set(blocks.flatMap((block) => block.retains))];
+    const cuts = [];
+    for (const block of blocks) {
+      const opens = text.indexOf(block.opens);
+      if (opens === -1) {
+        const missing = block.retains.filter((line) => !text.includes(line));
+        if (missing.length > 0) {
+          fail(
+            `${project.id}: ${file} carries neither the block ${block.opens.split('\n')[0].trim()} opens nor the boundary ` +
+              `\`${missing[0]}\` the face names for it, so the face stands off the file it was written against`,
+          );
+        }
+        continue;
+      }
+      const end = blockEnd(text, opens, block.opens.length);
+      if (end === -1) fail(`${project.id}: the block in ${file} closes nowhere, so the face cannot be cut by brace depth`);
+      cuts.push([opens, end]);
+    }
+    for (const line of kept) {
+      if (!text.includes(line)) {
+        fail(`${project.id}: ${file} carries no \`${line}\`, and that line is the boundary the crate stays a member on`);
+      }
+    }
+    let left = text;
+    for (const [opens, end] of [...cuts].sort((one, other) => other[0] - one[0])) {
+      left = `${left.slice(0, opens)}${left.slice(end)}`;
+    }
+    if (left !== text) writeFileSync(at, left, 'utf8');
   }
 }
 
-function deshell(projects) {
-  for (const project of projects) {
-    const root = mirrorRoot(project);
-    const face = deshellFace(project);
-    dropWindowDirectory(project, root);
-    const byFile = new Map();
-    for (const block of face.blocks) {
-      if (!byFile.has(block.file)) byFile.set(block.file, []);
-      byFile.get(block.file).push(block);
+/// An entry a build input states as one line, written as the lines it stands in: the file a copy carries a block the strip
+/// writes back may state one entry across lines, and the entry a tree states is the line that opens it, so the lines that
+/// open it are the lines that carry it and the body below them is no longer the entry's own.
+function cutLineFace(project, root, linesStated) {
+  if (linesStated.length === 0) return;
+  const byFile = new Map();
+  for (const entry of linesStated) {
+    if (!byFile.has(entry.file)) byFile.set(entry.file, []);
+    byFile.get(entry.file).push(entry);
+  }
+  for (const [file, entries] of byFile) {
+    const at = join(root, ...file.split('/'));
+    if (!existsSync(at)) continue;
+    const text = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
+    let left = text;
+    for (const entry of entries) {
+      if (!left.includes(entry.expands)) {
+        fail(
+          `${project.id}: ${file} carries no \`${entry.expands.split('\n')[0].trim()}\` written as the face names it, and that ` +
+            'entry is one the copy states as one line',
+        );
+      }
+      left = left.split(entry.expands).join(entry.head);
     }
-    for (const [file, blocks] of byFile) {
-      const at = join(root, ...file.split('/'));
-      if (!existsSync(at)) fail(`${project.id} states a block face in ${file} and ${at} stands nowhere`);
-      const text = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-      const kept = [...new Set(blocks.flatMap((block) => block.retains))];
-      const cuts = [];
-      for (const block of blocks) {
-        const opens = text.indexOf(block.opens);
-        if (opens === -1) {
-          const missing = block.retains.filter((line) => !text.includes(line));
-          if (missing.length > 0) {
-            fail(
-              `${project.id}: ${file} carries neither the block ${block.opens.split('\n')[0].trim()} opens nor the boundary ` +
-                `\`${missing[0]}\` the face names for it, so the face stands off the file it was written against`,
-            );
-          }
-          continue;
-        }
-        const end = blockEnd(text, opens, block.opens.length);
-        if (end === -1) fail(`${project.id}: the block in ${file} closes nowhere, so the face cannot be cut by brace depth`);
-        cuts.push([opens, end]);
-      }
-      for (const line of kept) {
-        if (!text.includes(line)) {
-          fail(`${project.id}: ${file} carries no \`${line}\`, and that line is the boundary the crate stays a member on`);
-        }
-      }
-      let left = text;
-      for (const [opens, end] of [...cuts].sort((one, other) => other[0] - one[0])) {
-        left = `${left.slice(0, opens)}${left.slice(end)}`;
-      }
-      writeFileSync(at, left, 'utf8');
-    }
+    if (left !== text) writeFileSync(at, left, 'utf8');
   }
 }
 
@@ -484,10 +460,13 @@ function mirrorFile(project, stated, name) {
 function unstatedPatchEdges(project) {
   const at = join(mirrorRoot(project), TREE_MANIFEST);
   if (!existsSync(at)) return [];
-  const held = new Set(PATCH_HELD.map(([crate]) => crate));
+  const stated = carriedPatchEdges(project);
   return patchTableRows(readFileSync(at, 'utf8'))
-    .map((line) => /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1])
-    .filter((key) => key !== undefined && !held.has(key));
+    .map((line) => /^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"([^"]+)"/.exec(line))
+    .filter((edge) => edge !== null)
+    .map((edge) => ({ crate: edge[1], card: [...edge[2].split('/').filter((part) => part !== '' && part !== '.'), TREE_MANIFEST].join('/') }))
+    .filter((edge) => !stated.has(edge.card))
+    .map((edge) => edge.crate);
 }
 
 const LOCK_NAMES = new Set(['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb', 'npm-shrinkwrap.json']);
@@ -506,33 +485,16 @@ function locksUnder(root) {
 }
 
 function takeLocks(project) {
-  const root = settleRoot(project);
+  const root = mirrorRoot(project);
   if (!existsSync(root)) return [];
   const locks = locksUnder(root);
   for (const where of locks) rmSync(join(root, ...where.split('/')), { force: true });
   if (locks.length > 0) {
     console.log(
-      `[sync-upstream] ${project.id}: ${locks.length} lock(s) stand out of the settle face, and the root resolves the one lock: ${locks.join(', ')}`,
+      `[sync-upstream] ${project.id}: ${locks.length} lock(s) stand in the mirror, and the root resolves the one lock: ${locks.join(', ')}`,
     );
   }
   return locks;
-}
-
-function layTaken(project) {
-  const source = takeRoot(project);
-  if (!existsSync(source)) {
-    fail(`${project.id}: ${source} stands nowhere, and the tree is taken whole before anything is read off it`);
-  }
-  writeDerivedFace(project, source);
-}
-
-function settle(project) {
-  if (!existsSync(takeRoot(project))) {
-    fail(`${project.id}: ${takeRoot(project)} stands nowhere, and the snapshot is copied off the take rather than off the tree`);
-  }
-  const settled = settleTaken(project);
-  takeLocks(project);
-  console.log(`[sync-upstream] ${project.id}: ${settled.length} entr(ies) stand settled at ${settleRoot(project)}`);
 }
 
 function take(projects) {
@@ -545,7 +507,7 @@ function landAbsorbedMembers() {
     `[sync-upstream] merge: ${absorbedProjects().map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
       `face stands at ${shellFace().where}\n`,
   );
-  return syncAbsorbedMembers({ check: false, settleRoot, frontend: syncAbsorbedFrontend });
+  return syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
 }
 
 function statedSection(notice, project) {
@@ -580,17 +542,25 @@ function compareWithNotice(projects) {
   }
 }
 
+/// The face the tree states for itself is written on the take before the take is laid at the mirror, and the mirror is then
+/// the one copy the strip and the blocks act on. A copy laid beside the mirror is a second tree the later steps would have to
+/// be pointed at, and nothing this step leaves stands past it: the take is dissolved once the mirror carries the tree.
 function absorb(projects) {
   compareWithNotice(projects);
   for (const project of projects) {
-    layTaken(project);
-    settle(project);
+    const at = takeRoot(project);
+    if (!existsSync(at)) {
+      fail(`${project.id}: ${at} stands nowhere, and the tree is taken whole before anything is read off it`);
+    }
+    writeDerivedFace(project, at);
+    mirrorTake(project);
+    strip([project]);
+    cutBlocks(project, mirrorRoot(project));
+    takeLocks(project);
   }
-  for (const project of projects) stripTaken(project);
 }
 
 function merge(projects) {
-  for (const project of projects) mirrorTake(project);
   landAbsorbedMembers();
 }
 
@@ -598,8 +568,6 @@ const STEPS = new Map([
   ['take', (projects) => take(projects)],
   ['absorb', (projects) => absorb(projects)],
   ['merge', (projects) => merge(projects)],
-  ['strip', (projects) => strip(projects)],
-  ['deshell', (projects) => deshell(projects)],
   ['patches', (projects) => patches(projects)],
 ]);
 
@@ -611,12 +579,11 @@ function runSteps(names) {
     step(projects);
     process.stdout.write(`[sync-upstream] ${name}: done\n`);
   }
-  if (names.includes('strip')) dissolve();
+  if (names.includes('merge')) dissolve();
 }
 
 function dissolve() {
   rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
-  rmSync(join(targetDir(), 'settle'), { recursive: true, force: true });
 }
 
 const requested = process.argv.slice(2);

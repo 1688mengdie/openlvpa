@@ -13,19 +13,23 @@ import {
   UNLISTED,
   absorbedProjects,
   assertMechanismPairing,
+  carriedCardNames,
   crateCardOf,
   crateDirectoryPath,
+  cutCard,
   frontendRoots,
   mechanism,
   memberCard,
   memberEntry,
   mirrorMember,
-  packageDirectory,
-  settleKeys,
-  settleRoot,
+  mirrorRoot,
+  productFace,
+  projectRoot,
   snapshotMemberText,
   snapshotSections,
-  strippedAbsence,
+  stripManifest,
+  takeRoot,
+  workspaceDirectories,
 } from './absorbed-sources.mjs';
 import { cardWithoutTestTables } from './sync-absorbed-frontend.mjs';
 
@@ -37,12 +41,17 @@ const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
 const SENTINEL_PREFIX = '# [upstream-sync]';
 
+const EXCLUDED_CRATES = 'excludedCrates';
+
 function patchKey(line) {
   const match = contentOf(line).match(/^\s*([A-Za-z0-9_-]+)\s*=/);
   return match === null ? null : match[1];
 }
 
-function patchTableRows(absorbedText) {
+/// The rows one card states under `[patch.crates-io]`, read off the card's own text: a prompt of the one table a patch
+/// edge stands in is the same reading wherever it is taken, so the step that settles edges and the step that reports an
+/// edge no declaration lands read it here rather than by a second copy of it.
+export function patchTableRows(absorbedText) {
   const rows = [];
   let under = false;
   for (const line of splitLines(absorbedText).map(contentOf)) {
@@ -117,6 +126,86 @@ function snapshotDeclaresWorkspaceText(text) {
   return /^[ \t]*\[workspace\]/m.test(text);
 }
 
+/// Every entry a `${TREE_MANIFEST}` carries names a file a crate stands on: the build script, the library source, a bin, an
+/// example, a test or a bench. An entry whose file the tree no longer carries names a file that stands nowhere, so it leaves
+/// the card with the file the strip took off the tree. What opens an entry stands or leaves with the entry, and a package
+/// field that names a file leaves the same way. What the snapshot states is what stands: a line the snapshot does not carry
+/// under an entry, a second entry the snapshot does not open, and a package field the snapshot does not state are lines no
+/// tree ever read, and they leave the card the same way.
+const TARGET_TABLES = /^(?:bin|example|test|bench)(?:\..*)?$/;
+
+const CARD_HEADER = /^\[{1,2}([A-Za-z0-9_.-]+)\]{1,2}\s*$/;
+
+function resolvedFile(value) {
+  const resolved = [];
+  for (const part of value.replace(/\\/g, '/').split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') resolved.pop();
+    else resolved.push(part);
+  }
+  return resolved.join('/');
+}
+
+/// A card the strip leaves off its tree stands on the snapshot alone, and what the snapshot states is what the card says: a
+/// line the snapshot does not carry under an entry, a second entry the snapshot does not open, and a package field the
+/// snapshot does not state are lines no tree ever read. Where the tree carries the card, the tree's own file settles the
+/// entry beside the file the card names, and the entry leaves with its file and with every line the entry opens.
+export function prunedTargets(text, project, at = null) {
+  const lines = splitLines(text);
+  const held = ownTargets(lines);
+  const root = at === null ? projectRoot(project) : dirname(at);
+  const gone = new Map();
+  for (const [key, at] of held.fields) {
+    const file = key === 'build' ? resolvedFile(held.values.get(key)) : null;
+    if (file === null || file === '') continue;
+    if (!existsSync(join(root, ...file.split('/')))) gone.set(at, key);
+  }
+  for (const target of held.heads) {
+    const file = target.path === null ? null : resolvedFile(target.path);
+    if (file === null || file === '') continue;
+    const roams = /^(?:bin|example|test|bench)\./.test(target.head) || target.head === 'lib';
+    if (roams || existsSync(join(root, ...file.split('/')))) continue;
+    gone.set(target.open, 'entry');
+    for (const inside of target.inside) gone.set(inside, 'entry');
+    for (let before = target.open - 1; before >= 0 && lines[before].trim() === ''; before -= 1) gone.set(before, 'space');
+    for (let after = target.open + 1; after < lines.length && lines[after].trim() === ''; after += 1) {
+      if (contentOf(lines[after]) === undefined) continue;
+      gone.set(after, 'space');
+      break;
+    }
+  }
+  if (gone.size === 0) return text;
+  return lines.filter((line, at) => !gone.has(at)).join('\n');
+}
+
+function ownTargets(lines) {
+  const heads = [];
+  const fields = new Map();
+  const values = new Map();
+  let table = null;
+  let target = null;
+  for (let at = 0; at < lines.length; at += 1) {
+    const trimmed = contentOf(lines[at]).trim();
+    const header = trimmed.match(CARD_HEADER);
+    if (header !== null) {
+      table = header[1];
+      target = TARGET_TABLES.test(table) ? { open: at, head: table, path: null, inside: [] } : null;
+      if (target !== null) heads.push(target);
+      continue;
+    }
+    const stated = trimmed.match(/^([A-Za-z0-9_.-]+)\s*=\s*"([^"]*)"$/);
+    if (target !== null) {
+      target.inside.push(at);
+      if (stated !== null && stated[1] === 'path') target.path = stated[2];
+      continue;
+    }
+    if (table !== 'package' || stated === null) continue;
+    fields.set(stated[1], at);
+    values.set(stated[1], stated[2]);
+  }
+  return { heads, fields, values };
+}
+
 function seamMemberLines() {
   return [
     '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
@@ -164,6 +253,26 @@ function regionStem(key, holder) {
   return `${key}${holder === '' ? '' : `: ${holder}`}`;
 }
 
+/// One region stands once per holder, and the holder is the tree's root: a marker that names the tree another way — by
+/// the tree's id, or by the directory its root ended in, which is how the segment was named before a root carried a tree
+/// — names the same holder the marker written today names by that root. Both answer for that one holder, so the segment
+/// is written once rather than twice under two names, and the older name leaves with the span it marked.
+function namesHeld(stem, region, holder) {
+  const named = [holder, holder.split('/').filter((part) => part !== '').pop()];
+  for (const project of absorbedProjects()) {
+    if (mirrorMember(project, '') !== holder) continue;
+    named.push(project.id, project.root.split('/').filter((part) => part !== '').pop());
+  }
+  return named.filter((name) => typeof name === 'string' && name !== '').some((name) => stem === `${region.key} ${name}` || stem === `${region.key}: ${name}`);
+}
+
+/// Whether a stroke names its holder the way the segment is written today — by the tree's root — rather than by a name
+/// the tree was written under before a root carried it: the span written by the root is the one a region keeps, and a
+/// span written under an older name is the one that leaves with its own lines.
+function namesHolderByRoot(stem, region, holderIds) {
+  return holderIds.some((holder) => stem === `${region.key} ${holder}` || stem === `${region.key}: ${holder}`);
+}
+
 function holdersOf(region, stem, declared, treeIds) {
   const holders = [];
   for (const holder of declared) {
@@ -171,8 +280,9 @@ function holdersOf(region, stem, declared, treeIds) {
   }
   if (stem === region.key && declared.has('')) holders.push('');
   if (region.holder === 'tree') {
-    for (const treeId of treeIds) {
-      if (stem === `${region.key} ${treeId}` || stem === `${region.key}: ${treeId}`) holders.push(treeId);
+    for (const holder of treeIds) {
+      if (!namesHeld(stem, region, holder) || holders.includes(holder)) continue;
+      holders.push(holder);
     }
     return holders;
   }
@@ -213,8 +323,8 @@ function sentinelStem(line) {
   if (read[1].endsWith(' absent')) {
     return { stem: read[1].slice(0, -' absent'.length), kind: 'absent' };
   }
-  return { stem: read[1], kind: 'note' };}
-
+  return { stem: read[1], kind: 'note' };
+}
 function spansFor(content) {
   const spans = [];
   let cursor = 0;
@@ -267,26 +377,36 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     }
   }
   const claimed = new Set();
+  const held = new Set();
   const found = new Map();
   const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
-  const seen = new Map();
   for (const region of REGIONS) {
-    for (const span of spans.get(region.file)) {
+    const byRoot = (span) => Number(namesHolderByRoot(span.stem, region, treeIds));
+    const ordered = [...spans.get(region.file)].sort((left, right) => byRoot(right) - byRoot(left) || left.from - right.from);
+    const taken = new Map();
+    for (const span of ordered) {
       if (claimed.has(`${region.file}\u0000${span.stem}`)) continue;
-      const holder = holderOf(region, span.stem, namesOf.get(region.key), treeIds, seen.get(`${region.file}\u0000${span.stem}`));
-      if (holder === undefined) continue;
-      const at = `${region.file}\u0000${regionStem(region.key, holder)}`;
-      if (region.holder === 'all' && found.has(at)) {
+      const holders = holdersOf(region, span.stem, namesOf.get(region.key), treeIds);
+      const key = `${region.file}\u0000${region.key}`;
+      const free = holders.find((one) => !(taken.get(key) ?? []).includes(one));
+      if (free === undefined) {
+        const owner = holders.find((one) => !byRoot(span) || one === holders[0]);
+        const target = owner === undefined ? undefined : found.get(`${region.file}\u0000${regionStem(region.key, owner)}`);
+        if (target === undefined) continue;
         claimed.add(`${region.file}\u0000${span.stem}`);
+        target.again.push(span);
         continue;
       }
-      if (found.has(at)) {
-        throw new Error(`host manifest: ${regionStem(region.key, holder)} stands more than once in ${region.file}, and one region stands once`);
-      }
+      taken.set(key, [...(taken.get(key) ?? []), free]);
       claimed.add(`${region.file}\u0000${span.stem}`);
-      const taken = seen.get(`${region.file}\u0000${span.stem}`) ?? [];
-      seen.set(`${region.file}\u0000${span.stem}`, [...taken, holder]);
-      found.set(at, { region, span, holder });
+      const at = `${region.file}\u0000${regionStem(region.key, free)}`;
+      if (held.has(at)) {
+        if (region.holder === 'all') continue;
+        found.get(at).again.push(span);
+        continue;
+      }
+      held.add(at);
+      found.set(at, { region, span, holder: free, again: [] });
     }
   }
   const rank = (file, region, holder) => {
@@ -345,6 +465,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
         live,
         swallowed,
         claimedRows,
+        again: held.flatMap((entry) => entry.again),
         slots: held.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder })),
       });
     }
@@ -382,6 +503,12 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     for (const slot of plan.slots) {
       const rows = plan.blocks.filter((block) => block.holder === slot.holder).flatMap((block) => block.rows);
       edits.push({ file: plan.file, from: slot.from, to: slot.from === plan.span.from ? plan.span.to : slot.to, rows });
+    }
+    if (plan.blocks.length === 0) {
+      edits.push({ file: plan.file, from: plan.span.from, to: plan.span.to, rows: [] });
+    }
+    for (const stale of plan.again ?? []) {
+      edits.push({ file: plan.file, from: stale.from, to: stale.to, rows: [] });
     }
   }
   for (const edit of edits.sort((left, right) => right.from - left.from)) {
@@ -468,16 +595,27 @@ function sectionBlock(section) {
     ? [marker.absent]
     : [
       marker.begin,
-      ...body,
+      ...body.flatMap((line) => line.split('\n')),
       ...Array(section.padding).fill(''),
       marker.end,
     ];
 }
 
+/// Every crate card a tree carries as it is taken, stated as the place it stands at below the tree root: a tree lists the
+/// crates it holds members of, and a member no card answers is a member cargo is handed and finds nothing at.
+function crateCardsBelow(project) {
+  const fronts = frontendRoots(project).map((root) => (root === '.' ? '' : root));
+  return [...snapshotSections(project).keys()].filter((where) => {
+    if (where.split('/').pop() !== TREE_MANIFEST) return false;
+    const directory = where.split('/').slice(0, -1).join('/');
+    return !fronts.some((front) => front === directory || front.startsWith(`${directory}/`));
+  });
+}
+
 function staleSnapshotEntries(project, snapshotText, sourceName) {
   const stale = [];
   if (!snapshotDeclaresWorkspaceText(snapshotText)) return stale;
-  const tree = new Set(settleKeys(project).filter((where) => where.split('/').pop() === TREE_MANIFEST)
+  const tree = new Set(crateCardsBelow(project)
     .map((where) => where.split('/').slice(0, -1).join('/') || '.'));
   for (const array of ['members', 'exclude']) {
     for (const entry of readStringArray(snapshotText, array, sourceName)) {
@@ -554,16 +692,11 @@ function crateMemberEntry(project) {
 }
 
 /// Whether the member the mirror carries for a single-crate tree states a crate target that reads the frontend its shell
-/// was built from: one entry would then stand as the crate as well as the shell, and that tree is the shell the deshell
-/// step takes off.
+/// was built from: one entry would then stand as the crate as well as the shell, and that tree is the shell a tree gives up.
 function entryReachesShell(project) {
-  const fronts = frontendRoots(project).map((root) => (root === '.' ? project.root : `${project.root}/${root}`));
-  for (const entry of statedTargets(project, snapshotMemberText(project))) {
-    for (const front of fronts) {
-      if (entry === front || entry.startsWith(`${front}/`)) return true;
-    }
-  }
-  return false;
+  const root = project.root;
+  return statedTargets(project, snapshotMemberText(project))
+    .some((entry) => entry === root || entry.startsWith(`${root}/`));
 }
 
 function statedTargets(project, cardText) {
@@ -874,7 +1007,13 @@ function withContinuation(entry) {
   const head = stated === null ? entry.value : stated[3].trim();
   const tail = rest.map((line) => contentOf(line).trim()).join('\n');
   const value = `${head}\n${tail}`;
-  return { ...entry, value, lines: [`${stated === null ? entry.key : stated[2]} = ${value.replace(/\s*\n\s*/g, ' ')}`] };
+  const trail = value.match(/\s+#[^\n"]*$/)?.[0] ?? '';
+  return {
+    ...entry,
+    value,
+    trail,
+    lines: [`${stated === null ? entry.key : stated[2]} = ${value.replace(/\s*\n\s*/g, ' ')}`],
+  };
 }
 
 function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
@@ -893,7 +1032,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   }
   return {
     entries: [
-      ...reached.map((entry) => ({ ...entry, ...dependencyValue(entry), origin: 'workspace' })),
+      ...reached.map((entry) => ({ ...entry, ...dependencyValue(entry), trail: entry.trail ?? '', origin: 'workspace' })),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
     ],
     hostOwn,
@@ -933,10 +1072,12 @@ function directDependencyEntries() {
         if (stated === null) continue;
         const key = stated[2];
         const raw = stated[3].trim();
+        const trail = raw.match(/(\s+#[^\n"]*)$/)?.[1] ?? '';
         if (/^\{[^}]*\bworkspace\s*=\s*true/.test(raw)) continue;
         if (/\boptional\s*=\s*true/.test(raw)) continue;
         const declared = dependencyValue({ value: raw });
-        const landed = /\bgit\s*=/.test(declared.rest) ? landedGitEntry(key, declared, gitLanded.get(key), snapshotName) : declared;        if (landed.version === null) continue;
+        const landed = /\bgit\s*=/.test(declared.rest) ? landedGitEntry(key, declared, gitLanded.get(key), snapshotName) : declared;
+        if (landed.version === null) continue;
         if (standing === EXCLUDED && landedSeries(key) === null) continue;
         entries.push({
           key,
@@ -944,6 +1085,7 @@ function directDependencyEntries() {
           value: raw,
           version: landed.version,
           rest: landed.rest,
+          trail,
           lines: [line],
           standing,
           from: snapshotName,
@@ -1084,12 +1226,12 @@ function dependencyValue(entry) {
 }
 
 function renderDependency(key, merged) {
-  const { kind, version, rest, lines, rewritten } = merged;
+  const { kind, version, rest, lines, rewritten, trail } = merged;
   if (!rewritten) return lines;
-  if (kind === 'bare') return [`${key} = "${version}"`];
-  const parts = [`version = "${version}"`];
-  if (rest !== '') parts.push(rest);
-  return [`${key} = { ${parts.join(', ')} }`];
+  const note = trail ?? '';
+  const bare = String(rest).replace(/\}\s*(?:#[^\n"]*)?\s*$/, '').trim();
+  if (kind === 'bare') return [`${key} = "${version}"${note}`];
+  return [`${key} = { ${[`version = "${version}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
 }
 
 function renderDependencyRows(merged, yielded) {
@@ -1362,6 +1504,7 @@ function buildDependencyLines(collected) {
         rest: entry.rest,
         from: entry.from ?? snapshotName,
         standingNote: entry.standingNote ?? null,
+        trail: entry.trail ?? '',
         lines: entry.lines,
       };
       if (entry.origin === 'card') {
@@ -1393,9 +1536,10 @@ function buildDependencyLines(collected) {
       const held = merged.get(entry.key);
       if (held === undefined) {
         const one = landedSeries(entry.key);
-        merged.set(entry.key, {
+            merged.set(entry.key, {
           ...incoming,
           ...(one === null ? {} : { version: one, rewritten: true }),
+          trail: entry.trail ?? '',
           trees: [snapshotName],
           cardStood: entry.origin === 'card',
           cards: entry.origin === 'card' ? [entry.standingNote] : [],
@@ -1416,6 +1560,7 @@ function buildDependencyLines(collected) {
           kind: 'table',
           version: pick.version,
           rest: table.rest,
+          trail: table.trail || (table === held ? incoming.trail : held.trail),
           from: pick.from,
           standingNote: null,
           trees,
@@ -1432,6 +1577,7 @@ function buildDependencyLines(collected) {
         kind: held.kind,
         version: pick.version,
         rest,
+        trail: held.trail || incoming.trail,
         from: pick.from,
         standingNote: null,
         trees,
@@ -1488,11 +1634,28 @@ function statedMember(members, excludes) {
   return held.filter((entry) => !excluded.has(entry));
 }
 
+/// The directories the strip manifest states as carried and not taken: each is a directory the mirror does not lay, so the
+/// root cargo reads hands them in no member it would find nothing at.
+function excludedCratesOf(project) {
+  const face = stripManifest(project)[EXCLUDED_CRATES];
+  if (face === undefined) return [];
+  if (!Array.isArray(face)) {
+    throw new Error(`[sync-absorbed-members] ${project.stripManifest} carries ${EXCLUDED_CRATES} as no array`);
+  }
+  return face;
+}
+
+
+/// The entries of a workspace card that stand outside the shell a tree gives up: a directory the tree states as its shell
+/// stands in no member of a tree whose frontend a shell of its own carries, since that shell is the one this repository
+/// does not take. The shell's own directory is the one place that tree states for it, and the frontend a sibling carries
+/// stands at the tree root beside it rather than below it.
 function outsideShell(project, entries) {
-  const fronts = frontendRoots(project).map((root) => (root === '.' ? project.root : `${project.root}/${root}`));
+  const shell = productFace(project);
+  if (shell.kind === 'none') return entries;
   return entries.filter((entry) => {
     const at = `${project.root}/${entry === '.' ? '' : entry}`.replace(/\/+$/, '');
-    return !fronts.some((front) => front === `${at}/src-tauri` || front.startsWith(`${at}/src-tauri/`));
+    return at !== `${project.root}/${shell.directory}`;
   });
 }
 
@@ -1522,6 +1685,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     }
     const members = readStringArray(memberText, 'members', snapshotName);
     const upstreamExcludes = readStringArray(memberText, 'exclude', snapshotName);
+    const leftCrates = excludedCratesOf(project);
     if (members.length === 0) {
       throw new Error(`${snapshotName}: members array is empty`);
     }
@@ -1529,7 +1693,12 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     const note = generatedNote(snapshotName);
     return {
       members: [...note, ...carried.map((entry) => `"${mirrorMember(project, entry)}",`)],
-      excludes: [...note, ...upstreamExcludes.map((entry) => `"${mirrorMember(project, entry)}",`)],      data: null,
+      excludes: [
+        ...note,
+        ...upstreamExcludes.map((entry) => `"${mirrorMember(project, entry)}",`),
+        ...leftCrates.map((entry) => `"${mirrorMember(project, entry)}",`),
+      ],
+      data: null,
       dependencies: depended,
       patchKeys: patchKeys(patched()),
       patches: patchRows(patched()),
@@ -1542,7 +1711,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   assertMechanismPairing(project);
   const memberDirectory = crateMemberEntry(project);
   const crateCardText = snapshotMemberText(project);
-  const crateRole = 'This entry is the backend crate the extension mechanism hands in, never the shell the deshell step takes off: ';
+  const crateRole = 'This entry is the backend crate the extension mechanism hands in, never the shell a tree gives up: ';
   const crateName = project.sync?.backendPackage;
   if (crateName === undefined) {
     throw new Error(
@@ -1558,7 +1727,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
         `${JSON.stringify(memberDirectory)}, and one of its own crate targets reads the frontend the host chain starts that tree ` +
         `from at ${JSON.stringify(project.root)}, so the member the mirror carries would carry the tree's shell as well. ` +
         crateRole +
-        'that tree is the shell the deshell step takes off, and its frontend enters by the MiniApp landing',
+        'that tree is the shell a tree gives up, and its frontend enters by the MiniApp landing',
     );
   }
   if (nameOf(crateCardText) !== crateName) {
@@ -1614,15 +1783,48 @@ function dependencyFields(text) {
   return fields;
 }
 
+/// A dependency line as the table it stands in states it, read across the lines it is spread over: a value that opens a
+/// bracket carries on until that bracket closes, so a table written over several lines is one entry and not a run of
+/// lines a reader takes for entries, and what is written back is one line that value stands on whole.
+/// A card keeps the terminator its own lines stand on, so the folded entry keeps that one too: a line held whole carries the
+/// terminator of the line it was opened on, and the entry written across several lines carries the same one throughout.
+function wholeLines(content) {
+  const terminator = content.some((line) => line.endsWith('\r')) ? '\r' : '';
+  const body = content.map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
+  const held = [];
+  for (let at = 0; at < body.length; at += 1) {
+    const line = body[at];
+    const opens = (line.match(/[\{\[]/g) ?? []).length - (line.match(/[\}\]]/g) ?? []).length;
+    const stated = line.match(/^\s*[A-Za-z0-9_-]+\s*=/);
+    if (stated === null || opens <= 0) {
+      held.push(`${line}${terminator}`);
+      continue;
+    }
+    let depth = opens;
+    let end = at + 1;
+    while (end < body.length && depth > 0) {
+      depth += (body[end].match(/[\{\[]/g) ?? []).length - (body[end].match(/[\}\]]/g) ?? []).length;
+      end += 1;
+    }
+    const rest = end > at + 1 ? body.slice(at + 1, end).map((one) => one.trim()).join(' ') : '';
+    const folded = rest === '' ? line : `${line.trim()} ${rest}`.replace(/\s+/g, ' ').replace(/\{\s+/, '{ ').replace(/\s+\}/g, ' }').replace(/\[\s+]/, '[]');
+    held.push(`${folded}${terminator}`);
+    at = end - 1;
+  }
+  return held;
+}
+
 function landedEdgeLine(line, pinned) {
   const stated = line.match(/^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/);
   if (stated === null) return null;
-  const [, indent, key, assign, value] = stated;
+  const [, indent, key, assign, held] = stated;
+  const value = held.trim();
+  const trail = value.match(/\s+#[^\n"]*$/)?.[0] ?? '';
   const bare = value.replace(/\s+#[^\n"]*$/, '').trim();
   if (!bare.startsWith('{') && !/^"[^"]*"$/.test(bare)) return null;
   if (/workspace\s*=\s*true/.test(value)) return null;
   const fields = bare.startsWith('{')
-    ? dependencyFields(bare.slice(1).replace(/\}\s*(?:#.*)?$/, ''))
+    ? dependencyFields(bare.slice(1).replace(/\}\s*$/, ''))
     : [];
   const named = fields.find(([field]) => field === 'package');
   const packageName = named === undefined
@@ -1640,16 +1842,16 @@ function landedEdgeLine(line, pinned) {
     : [...kept.filter(([field]) => field !== 'features'), ['features', overlay.slice('features = '.length)]];
   if (pinned === true) {
     const own = series ?? fields.find(([field]) => field === 'version')?.[1];
-    return own === undefined ? null : `${indent}${key}${assign}{ ${[['version', own], ...beside].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
+    return own === undefined ? null : `${indent}${key}${assign}{ ${[['version', own], ...beside].map(([field, held]) => `${field} = ${held}`).join(', ')} }${trail}`;
   }
-  return `${indent}${key}${assign}{ workspace = true${beside.length === 0 ? '' : `, ${beside.map(([field, stated]) => `${field} = ${stated}`).join(', ')}` } }`;
+  return `${indent}${key}${assign}{ workspace = true${beside.length === 0 ? '' : `, ${beside.map(([field, stated]) => `${field} = ${stated}`).join(', ')}` } }${trail}`;
 }
 
 const CARD_DEPENDENCY_TABLES = /^(dependencies|build-dependencies|dev-dependencies)$/;
 
 function landedCardText(text, standing) {
   const raw = splitLines(text);
-  const content = raw.map(contentOf);
+  const content = wholeLines(raw.map(contentOf));
   let under = false;
   let root = false;
   const written = content.map((line) => {
@@ -1664,17 +1866,18 @@ function landedCardText(text, standing) {
     if (!under || trimmed === '' || trimmed.startsWith('#')) return line;
     return (root && standing !== UNLISTED ? rootSeriesLine(line) : landedEdgeLine(line, standing === UNLISTED)) ?? line;
   });
-  return cardWithoutTestTables(raw.map((line, at) => written[at] + line.slice(content[at].length)).join('\n'), standing);
+  return cardWithoutTestTables(written.join('\n'), standing);
 }
 
 function rootSeriesLine(line) {
   const stated = line.match(/^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/);
   if (stated === null) return null;
   const [, indent, key, assign, value] = stated;
+  const trail = value.match(/\s+#[^\n"]*$/)?.[0] ?? '';
   const bare = value.replace(/\s+#[^\n"]*$/, '').trim();
   if (!bare.startsWith('{') && !/^"[^"]*"$/.test(bare)) return null;
   const fields = bare.startsWith('{')
-    ? dependencyFields(bare.slice(1).replace(/\}\s*(?:#.*)?$/, ''))
+    ? dependencyFields(bare.slice(1).replace(/\}\s*$/, ''))
     : [];
   const named = fields.find(([field]) => field === 'package');
   const packageName = named === undefined
@@ -1683,7 +1886,7 @@ function rootSeriesLine(line) {
   const landed = packageName === null ? null : landedSeries(packageName);
   if (landed === null) return null;
   const kept = fields.filter(([field]) => field !== 'version');
-  return `${indent}${key}${assign}{ ${[['version', `"${landed}"`], ...kept].map(([field, held]) => `${field} = ${held}`).join(', ')} }`;
+  return `${indent}${key}${assign}{ ${[['version', `"${landed}"`], ...kept].map(([field, held]) => `${field} = ${held}`).join(', ')} }${trail}`;
 }
 
 function cardStanding(at, root) {
@@ -1700,51 +1903,113 @@ function cardStanding(at, root) {
   return holds(readStringArray(text, 'members', project.snapshotFile)) ? MEMBER : UNLISTED;
 }
 
-function treeCards(projects, root) {
+/// Every card a member is read against, read where it stands: a card stands on a crate the root lists as a member, and a
+/// member the root lists is a directory cargo is handed, so the card is the one the mirror carries there.
+///
+/// A directory a tree reads as a workspace of its own stands on a card of its own the same way: a directory the tree states
+/// as a workspace and no card the mirror carries there is a directory read as having written nothing there.
+function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
-    const keep = new Set(settleKeys(project));
-    for (const [where, section] of snapshotSections(project)) {
+    const sections = snapshotSections(project);
+    for (const [where, section] of sections) {
       const name = where.split('/').pop();
       if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
-      if (!keep.has(where)) continue;
-      cards.set(join(root(project), ...where.split('/')), section.text);
+      cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
+    }
+    for (const directory of workspaceDirectories(project)) {
+      const where = directory === '' ? TREE_PACKAGE_MANIFEST : `${directory}/${TREE_PACKAGE_MANIFEST}`;
+      const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
+      if (!existsSync(at)) continue;
+      cards.set(`${project.id}\u0000${where}`, { project, where, text: readFileSync(at, 'utf8') });
     }
   }
   return cards;
 }
 
+function writtenCard(project, where, text) {
+  const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
+  return cutCard(at, cardWithoutTestTables(text, cardStanding(at, mirrorRoot)));
+}
+
+/// A card is written where it stands and nowhere else: the mirror is the one place a tree is laid, so the card the check
+/// reads is the card the mirror carries, and the search is what a card of that name gets written down to. The cards are laid
+/// before the member list is read, and the cards a tree states stand where the take landed the tree rather than where a card
+/// the strip names off it stood.
 function writeSnapshotCards({ check }, frontend) {
-  const stated = treeCards(absorbedProjects(), settleRoot);
-  const missing = new Map();
-  for (const [at] of stated) {
-    const root = absorbedProjects().map((project) => settleRoot(project)).find((held) => at.startsWith(held));
-    if (root !== undefined && !existsSync(root)) missing.set(root, at);
+  const stated = treeCards(absorbedProjects());
+  const unread = new Set();
+  for (const { project } of stated.values()) {
+    if (!existsSync(mirrorRoot(project))) unread.add(mirrorRoot(project));
   }
-  if (missing.size !== 0 && !check) {
+  if (unread.size !== 0 && !check) {
     console.log(
-      `[sync-absorbed-members] ${missing.size} tree(s) stand unread (${[...missing.keys()].join(', ')}); the merge reads the ` +
-        'snapshot the settle step wrote, and a card no snapshot carries stands nowhere',
+      `[sync-absorbed-members] ${unread.size} tree(s) stand unread (${[...unread].join(', ')}); the mirror carries what the ` +
+        'take landed, and a card no mirror carries stands nowhere',
+    );
+  }
+  const unplaced = [];
+  const carried = new Set(absorbedProjects().flatMap((project) => carriedCardNames(project)));
+  for (const key of stated.keys()) {
+    const entry = stated.get(key);
+    if (carried.has(`${entry.project.id}\u0000${entry.where}`)) continue;
+    unplaced.push(key);
+  }
+  if (unplaced.length !== 0) {
+    throw new Error(
+      `[sync-absorbed-members] ${unplaced.length} card(s) the mirror lists stand at no place the take lands them: ` +
+        `${unplaced.map((key) => key.split('\u0000')[1]).join(', ')}, and the take is where a tree states every card it carries`,
     );
   }
   const differing = [];
   let written = 0;
-  for (const [at, text] of stated) {
-    const landed = landedCardText(text, cardStanding(at, settleRoot));
-    const there = existsSync(at) ? readFileSync(at, 'utf8') : null;
-    if (there === landed) continue;
-    differing.push(at);
+  for (const [key, { project, where, text }] of stated) {
+    const place = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
+    const held = writtenCard(project, where, text);
+    const there = existsSync(place) ? readFileSync(place, 'utf8') : null;
+    if (there === held) continue;
+    if (!differing.includes(key)) differing.push(key);
     if (check) continue;
-    writeFileSync(at, landed, 'utf8');
+    mkdirSync(dirname(place), { recursive: true });
+    writeFileSync(place, held, 'utf8');
     written += 1;
   }
   if (check && differing.length !== 0) {
     throw new Error(
       `[sync-absorbed-members] OUT OF DATE: ${differing.length} member card(s) the mirror lists do not stand written ` +
-        `as their trees state them: ${differing.join(', ')}. Run \`node scripts/sync-absorbed-members.mjs\` to write them.`,
+        `as their trees state them: ${differing.map((key) => key.split('\u0000')[1]).join(', ')}. Run ` +
+        '`node scripts/sync-absorbed-members.mjs` to write them.',
     );
   }
-  return { cards: stated.size, written, differing, frontend: frontend({ check }) };
+  return { cards: stated.size, written, frontend: frontend({ check }) };
+}
+
+/// The part of a member entry that stands below the root of one tree, and nothing for an entry that belongs to another
+/// tree's card: the card of a tree names the tree's own paths below the root the mirror lays it at.
+function belowRoot(entry, project) {
+  const under = mirrorMember(project, '').split('/').filter((part) => part !== '' && part !== '.');
+  const parts = entry.split('/').filter((part) => part !== '' && part !== '.');
+  if (under.some((part, at) => parts[at] !== part)) return null;
+  return parts.slice(under.length).join('/');
+}
+
+/// Every directory the host root lists as a member of a tree is a crate the tree states a card for: the root is written
+/// from those cards, so a member the root lists and no card of that tree answers is a member cargo is handed and finds
+/// nothing at.
+function assertListedCards() {
+  const host = readStringArray(readFileSync(HOST_MANIFEST, 'utf8'), 'members', HOST_MANIFEST);
+  for (const project of absorbedProjects()) {
+    for (const entry of host) {
+      const at = belowRoot(entry, project);
+      if (at === null) continue;
+      if (existsSync(join(mirrorRoot(project), ...at.split('/').filter((part) => part !== ''), TREE_MANIFEST))) continue;
+      throw new Error(
+        `[sync-absorbed-members] ${HOST_MANIFEST} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
+          `carries no ${TREE_MANIFEST} for ${JSON.stringify(at === '' ? '.' : at)}: a member the root lists is a card the tree ` +
+          'states there, and a directory entered without one is a member cargo is handed and finds nothing at',
+      );
+    }
+  }
 }
 
 export function syncAbsorbedMembers({ check = false, quiet = false, frontend } = {}) {
@@ -1756,18 +2021,19 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
   }
   const declared = absorbedProjects();
 
+  const landed = writeSnapshotCards({ check }, frontend);
   const stale = [];
   const expected = [];
   let upstreamCount = 0;
   for (const project of declared) {
     const sourceName = project.snapshotFile;
-    const settledHere = settleRoot(project);
+    const settledHere = mirrorRoot(project);
     const written = snapshotMemberText(project);
     const projectStale = staleSnapshotEntries(project, written, sourceName);
     const memberText = prunedSnapshot(written, projectStale, sourceName);
     stale.push(...projectStale);
     if (!existsSync(settledHere) && !quiet) {
-      console.log(`[sync-absorbed-members] ${settledHere} stands nowhere; the merge reads the snapshot the settle step writes`);
+      console.log(`[sync-absorbed-members] ${settledHere} stands nowhere; the mirror is where the take lands the tree and the card is read there`);
     }
     const segments = buildExpectedSegments(project, memberText);
     expected.push({ project, segments });
@@ -1852,7 +2118,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
     + `${counts.profiles} profile lines, ${counts.byteRules} byte-fidelity rules `
     + `(from ${upstreamCount} upstream entries of ${expected.length} cargo tree(s))`;
 
-  const cards = writeSnapshotCards({ check }, frontend);
+  const cards = landed;  assertListedCards();
   if (!changed) {
     if (!quiet) console.log(`[sync-absorbed-members] up to date: ${summary}`);
     return { ...counts, upstreamCount, changed: stale.length > 0, stale, cards };
@@ -1867,6 +2133,7 @@ export function syncAbsorbedMembers({ check = false, quiet = false, frontend } =
 
   if (updatedText !== hostText) writeFileSync(HOST_MANIFEST, updatedText, 'utf8');
   if (attributesChanged) writeFileSync(HOST_ATTRIBUTES, updatedAttributesText, 'utf8');
+  assertListedCards();
   if (!quiet) {
     console.log(
       `[sync-absorbed-members] rewrote host manifest: ${summary}; ${cards.cards} member card(s) stand as their trees state them`,

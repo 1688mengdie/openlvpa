@@ -6,6 +6,7 @@
       "root": ".lvpa/mirror/openbitfun",
       "url": "https://github.com/GCWing/BitFun.git",
       "branch": "main",
+      "takenCard": "package.json",
       "snapshotFile": "scripts/obf-upstream-manifest.toml",
       "stripManifest": "scripts/strip-manifest.json",
       "sync": {
@@ -50,12 +51,12 @@
       "root": ".lvpa/mirror/openalgo-desktop",
       "url": "https://github.com/marketcalls/openalgo-desktop.git",
       "branch": "master",
+      "takenCard": "package.json",
       "snapshotFile": "scripts/openalgo-desktop-upstream-manifest.toml",
       "stripManifest": "scripts/strip-manifest.json",
       "sync": {
         "mechanism": "single-crate",
-        "packageDirectory": "src-tauri",
-        "strippedPackageDirectory": "src-tauri",
+        "shellDirectory": "src-tauri",
         "backendDirectory": "src-tauri",
         "backendPackage": "openalgo-desktop",
         "crateCard": "src-tauri/Cargo.toml",

@@ -18,28 +18,10 @@
     "targets": "all",
     "publisher": "1688mengdie",
     "icon": [
-      "obf/OpenBitFun-Installer/src-tauri/icons/openbitfun-app-icon.icns",
-      "obf/OpenBitFun-Installer/src-tauri/icons/openbitfun-app-icon.ico",
-      "obf/OpenBitFun-Installer/src-tauri/icons/openbitfun-app-icon.png"
-    ],
-    "macOS": {
-      "entitlements": "obf/src/apps/desktop/Entitlements.plist",
-      "dmg": {
-        "background": "obf/src/apps/desktop/dmg/background.png",
-        "windowSize": {
-          "width": 660,
-          "height": 400
-        },
-        "appPosition": {
-          "x": 180,
-          "y": 170
-        },
-        "applicationFolderPosition": {
-          "x": 480,
-          "y": 170
-        }
-      }
-    }
+      ".lvpa/mirror/openbitfun/src/apps/desktop/icons/openbitfun-app-icon.icns",
+      ".lvpa/mirror/openbitfun/src/apps/desktop/icons/openbitfun-app-icon.ico",
+      ".lvpa/mirror/openbitfun/src/apps/desktop/icons/openbitfun-app-icon.png"
+    ]
   },
   "app": {
     "windows": [],

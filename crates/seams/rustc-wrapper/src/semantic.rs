@@ -1,3 +1,5 @@
+use std::path::Path;
+
 pub struct Nest {
     pub envelope: &'static str,
     pub entry: &'static str,
@@ -241,11 +243,13 @@ fn declared(file: &syn::File, name: &str) -> Option<syn::ItemFn> {
 }
 
 /// The files a seam body of its own module stands as: `mod.rs` for the body
-/// itself, and one file per `mod name;` it declares, the block of each kept
-/// word for word. A `mod name;` with no block beside it names a file the body
-/// does not carry, and that is a body this pass cannot land.
-pub fn seam_layout(text: &str, module: &str) -> Result<Vec<(String, String)>, String> {
+/// itself, and one file per `mod name;` it declares, carrying the `name.rs`
+/// that stands beside the body. A `mod name;` whose file stands beside nothing
+/// names a module the body does not carry, and that is a body this pass cannot
+/// land.
+pub fn seam_layout(text: &str, module: &str, body: &Path) -> Result<Vec<(String, String)>, String> {
     let file = syn::parse_file(text).map_err(|error| error.to_string())?;
+    let beside = body.parent().ok_or_else(|| format!("{} names no directory", body.display()))?;
     let mut out = vec![(format!("{module}/mod.rs"), text.to_string())];
     for item in &file.items {
         let syn::Item::Mod(named) = item else {
@@ -257,7 +261,9 @@ pub fn seam_layout(text: &str, module: &str) -> Result<Vec<(String, String)>, St
                 "`mod {name}` stands written into the body, so it names no file of the module"
             ));
         }
-        out.push((format!("{module}/{name}.rs"), String::new()));
+        let carried = std::fs::read_to_string(beside.join(format!("{name}.rs")))
+            .map_err(|error| format!("a body that names `mod {name}` carries no {name}.rs: {error}"))?;
+        out.push((format!("{module}/{name}.rs"), carried));
     }
     Ok(out)
 }

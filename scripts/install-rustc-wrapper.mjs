@@ -141,10 +141,7 @@ function copyTree(from, into) {
 function seamWrite(bench) {
   const members = OWN_CRATES.map((crate) => {
     const at = join(bench, ...crate.split("/"));
-    mkdirSync(at, { recursive: true });
-    for (const name of readdirSync(join(repository, ...crate.split("/")))) {
-      copyTree(join(repository, ...crate.split("/"), name), join(at, name));
-    }
+    copyTree(join(repository, ...crate.split("/")), at);
     return crate;
   });
   const text = readFileSync(join(repository, "Cargo.toml"), "utf8");

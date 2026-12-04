@@ -14,6 +14,11 @@ use crate::QoderSignedRequest;
 use crate::machine::qoder_machine_id;
 use crate::wasm::QoderWasm;
 
+pub use crate::{
+    X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO, is_qoder_url,
+    qoder_body_override_input, qoder_header_pairs, QoderSigningInput,
+};
+
 /// Gateway host used as the wasm signing endpoint (Qoder CN production).
 pub(crate) const MODEL_BASE_URL: &str = "https://gateway.qoder.com.cn";
 
@@ -26,13 +31,6 @@ pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v
 /// Public OAuth client id of the Qoder CN CLI; not a secret.
 #[allow(dead_code)]
 pub(crate) const CLIENT_ID: &str = "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb";
-
-/// Reserved `custom_headers` key carrying the Qoder `uid`.
-pub(crate) const X_TAIJI_QODER_UID: &str = "x-taiji-qoder-uid";
-/// Reserved `custom_headers` key carrying the wasm `encrypt_user_info`.
-pub(crate) const X_TAIJI_QODER_USER_INFO: &str = "x-taiji-qoder-user-info";
-/// Reserved `custom_headers` key carrying the wasm signing `key`.
-pub(crate) const X_TAIJI_QODER_KEY: &str = "x-taiji-qoder-key";
 
 /// The wasm context version string the CLI pins.
 pub const QODER_COSY_VERSION: &str = "1.1.23";

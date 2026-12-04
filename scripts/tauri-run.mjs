@@ -2,7 +2,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  APP_ROOT,
   REPO_ROOT,
   knownTreeArtifacts,
   rootConfigPath,
@@ -34,6 +33,7 @@ export function hostRoot() {
 export function tauriEnvironment() {
   return {
     ...compilerEnvironment(),
+    CARGO_LOG: 'warn',
     CARGO_TARGET_DIR: targetDir(),
     CARGO_BUILD_JOBS: CARGO_JOBS,
     TAURI_APP_PATH: appRoot(),
@@ -50,7 +50,7 @@ export function firstCompilerError(lines) {
 }
 
 export function removeRootConfig() {
-  rmSync(APP_ROOT, { recursive: true, force: true });
+  rmSync(rootConfigPath(), { force: true });
 }
 
 export function runTauri(command, configPath, carrier) {

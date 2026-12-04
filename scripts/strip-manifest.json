@@ -133,5 +133,8 @@
       "guardedBy": "\"e2e:install\":",
       "directory": "tests/e2e"
     }
+  ],
+  "excludedCrates": [
+    "third_party/rfd"
   ]
 }

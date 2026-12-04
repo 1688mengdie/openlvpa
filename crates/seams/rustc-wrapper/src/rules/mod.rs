@@ -3,18 +3,16 @@ use std::process::exit;
 
 use syn::spanned::Spanned;
 
-pub mod codebuddy;
+pub mod ai_adapters;
 pub mod composition;
 pub mod completion;
-pub mod landing;
-pub mod passage;
-pub mod rename;
-
 pub mod computer_use;
 pub mod desktop;
+pub mod landing;
 pub mod openalgo;
-pub mod qoder;
+pub mod passage;
 pub mod relay_service;
+pub mod rename;
 pub mod webdriver;
 
 macro_rules! specs {
@@ -31,7 +29,7 @@ macro_rules! specs {
     };
 }
 
-specs!(codebuddy, computer_use, desktop, openalgo, qoder, webdriver);
+specs!(ai_adapters, computer_use, desktop, openalgo, webdriver);
 
 pub const DECLARATION: &str = "scripts/absorbed-sources.json";
 
@@ -59,6 +57,10 @@ impl SeamHost {
     pub const fn as_str(&self) -> &'static str {
         self.0
     }
+
+    pub fn at(&self, root: &Path) -> std::path::PathBuf {
+        root.join(self.0)
+    }
 }
 
 impl SeamBody {
@@ -71,17 +73,24 @@ impl SeamBody {
     }
 }
 
-fn workspace_root_path() -> Option<std::path::PathBuf> {
-    crate::sources::workspace_root()
+fn inlines_a_seam(seam: &Seam) -> bool {
+    seam.dependencies
+        .iter()
+        .any(|dependency| matches!(dependency.landing, Landing::SeamModule))
+}
+
+fn tree_root_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
+    let (repository, trees) = crate::sources::trees().ok()?;
+    let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
+    Some(crate::sources::resolve_root(tree, &repository))
 }
 
 pub fn rows_file_of(seam: &str) -> Option<std::path::PathBuf> {
-    let seam_body = registered()
-        .iter()
-        .flat_map(|spec| spec.seams.iter())
-        .find(|body| body.module == seam)
-        .map(|body| body.host.as_str().to_string())?;
-    let at = workspace_root_path()?.join(seam_body);
+    let held = registered()
+        .into_iter()
+        .find(|spec| spec.seams.iter().any(|body| body.module == seam))?;
+    let body = held.seams.iter().find(|body| body.module == seam)?;
+    let at = tree_root_of(held)?.join(body.host.as_str());
     Some(at.with_file_name("lvpa_rows_of_the_program.rs"))
 }
 
@@ -148,18 +157,12 @@ impl SeamDependency {
     pub fn extern_crate(&self) -> Option<String> {
         match self.landing {
             Landing::MemberManifest => None,
-            Landing::SeamModule | Landing::HostManifest => self.alias(),
+            Landing::SeamModule | Landing::HostManifest => Some(self.declared_name()),
         }
     }
 
     pub fn alias(&self) -> Option<String> {
-        match self.declared.is_empty() {
-            true => self
-                .package
-                .strip_prefix("lvpa-")
-                .map(|_| self.name.replace('-', "_")),
-            false => Some(self.name.replace('-', "_")),
-        }
+        Some(self.package.replace('-', "_"))
     }
 
     pub fn declared_name(&self) -> String {
@@ -250,7 +253,6 @@ impl Rule {
 pub enum Locate {
     Composition(composition::Composition),
     Completion(completion::Completion),
-    Rename(rename::Rename),
     Surround(rename::Surround),
     Verified(passage::Narrowing),
 }
@@ -452,12 +454,14 @@ pub fn lands_in(spec: &CrateSpec, crate_root: &str) -> bool {
 
 pub fn declaration_state() -> Result<(), String> {
     let specs = registered();
+    let mut asked = false;
     for spec in &specs {
         for seam in spec.seams {
-            if seam.dependencies.is_empty() {
+            if seam.dependencies.is_empty() || asked {
                 continue;
             }
             landing::read_identity()?;
+            asked = true;
         }
     }
     Ok(())
@@ -466,7 +470,7 @@ pub fn declaration_state() -> Result<(), String> {
 pub fn seam_sources() -> Vec<(&'static str, &'static str)> {
     let mut out: Vec<(&'static str, &'static str)> = Vec::new();
     for spec in registered() {
-        for seam in spec.seams {
+        for seam in spec.seams.iter().filter(|seam| inlines_a_seam(seam)) {
             let pair = (seam.module, seam.host.as_str());
             if !out.contains(&pair) {
                 out.push(pair);
@@ -476,19 +480,40 @@ pub fn seam_sources() -> Vec<(&'static str, &'static str)> {
     out
 }
 
+pub fn seams_named(module: &str) -> Vec<&'static Seam> {
+    let mut out: Vec<&'static Seam> = Vec::new();
+    for spec in registered() {
+        for seam in spec.seams.iter().filter(|seam| inlines_a_seam(seam)) {
+            if seam.module == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
+                out.push(seam);
+            }
+        }
+    }
+    out
+}
+
 pub fn covered_crate_packages() -> Vec<&'static str> {
-    registered().iter().map(|spec| spec.package).collect()
+    let mut out: Vec<&'static str> = Vec::new();
+    for spec in registered() {
+        if !out.contains(&spec.package) {
+            out.push(spec.package);
+        }
+    }
+    out
 }
 
 pub fn covered_crate_rules() -> Vec<(&'static str, String, RuleUnit)> {
     let mut out: Vec<(&'static str, String, RuleUnit)> = Vec::new();
     for spec in registered() {
         for rule in spec.rules {
-            out.push((
+            let held = (
                 spec.package,
                 rule.reported_id(spec.source_tree),
                 rule_unit(rule),
-            ));
+            );
+            if !out.contains(&held) {
+                out.push(held);
+            }
         }
     }
     out
@@ -498,7 +523,6 @@ fn rule_unit(rule: &Rule) -> RuleUnit {
     match &rule.locate {
         Locate::Composition(composition) => composition.unit(),
         Locate::Completion(completion) => completion.unit(),
-        Locate::Rename(rename) => rename.unit(),
         Locate::Surround(surround) => surround.unit(),
         Locate::Verified(carried) => carried.unit(),
     }
@@ -506,9 +530,14 @@ fn rule_unit(rule: &Rule) -> RuleUnit {
 
 pub fn spec_of_crate_root(root: &Path) -> Option<&'static CrateSpec> {
     let root = crate::sources::normalize(root);
-    registered()
+    let claimed = registered()
         .into_iter()
-        .find(|spec| declared_root(spec).is_some_and(|declared| declared == root))
+        .filter(|spec| declared_root(spec).is_some_and(|declared| declared == root))
+        .collect::<Vec<&'static CrateSpec>>();
+    match claimed.as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    }
 }
 
 pub fn unresolved_declarations() -> Vec<(&'static str, String)> {
@@ -528,7 +557,7 @@ pub fn unresolved_declarations() -> Vec<(&'static str, String)> {
     };
     let mut out: Vec<(&'static str, String)> = Vec::new();
     for spec in registered() {
-        if out.iter().any(|(tree, _)| *tree == spec.source_tree) {
+        if out.iter().any(|(declaration, _)| *declaration == spec.source_tree) {
             continue;
         }
         out.push((spec.source_tree, error.clone()));
@@ -631,13 +660,20 @@ pub enum Coverage {
     Claimed(&'static CrateSpec),
     Absorbed,
     Uncovered,
-    Orphan(&'static CrateSpec),
-    Ruleless(&'static CrateSpec),
+    Orphan,
+    Ruleless,
     ForSeams(&'static CrateSpec),
 }
 
 fn claims_only_seams(spec: &CrateSpec) -> bool {
-    spec.rules.is_empty() && !spec.seams.is_empty() && spec.seams.iter().any(|seam| !seam.dependencies.is_empty())
+    spec.rules.is_empty()
+        && spec.seams.iter().any(|seam| inlines_a_seam(seam) || !seam.dependencies.is_empty())
+}
+
+fn lands_a_crate(spec: &CrateSpec) -> bool {
+    !spec.rules.is_empty()
+        || !spec.dependencies.is_empty()
+        || !spec.seams.is_empty()
 }
 
 pub fn cover(crate_src: &str) -> Coverage {
@@ -650,13 +686,15 @@ pub fn cover(crate_src: &str) -> Coverage {
             inside.push(spec);
         }
     }
+    if matches.len() == 1 && inside.is_empty() && !lands_a_crate(matches[0]) {
+        return Coverage::Ruleless;
+    }
     match matches.len() {
-        1 if inside.is_empty() => match matches[0].rules.is_empty() {
-            true if claims_only_seams(matches[0]) => match within_a_tree(crate_src) {
+        1 if inside.is_empty() => match claims_only_seams(matches[0]) {
+            true => match within_a_tree(crate_src) {
                 true => Coverage::Absorbed,
                 false => Coverage::ForSeams(matches[0]),
             },
-            true => Coverage::Ruleless(matches[0]),
             false => Coverage::Claimed(matches[0]),
         },
         0 if inside.is_empty() => {
@@ -666,7 +704,7 @@ pub fn cover(crate_src: &str) -> Coverage {
                 Coverage::Uncovered
             }
         }
-        1 if matches[0].crate_path.ends_with("/src") => Coverage::Orphan(matches[0]),
+        1 if matches[0].crate_path.ends_with("/src") => Coverage::Orphan,
         _ => {
             let paths: Vec<String> = matches
                 .iter()

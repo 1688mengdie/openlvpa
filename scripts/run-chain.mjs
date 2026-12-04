@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  APP_ROOT,
   REPO_ROOT,
-  carriedBundle,
+  ROOT_CONFIG_NAMES,
+  bundleDir,
   carryBundle,
   carryDist,
   laidTree,
@@ -22,17 +24,15 @@ import {
   absorbedProjects,
   buildConfigFiles,
   cutCard,
+  frontendRoots,
+  lockPath,
   mirrorRoot,
-  shellFace,
-  shellFrame,
-  snapshotSections,
 } from './absorbed-sources.mjs';
 import { chainOrder, shapeSteps } from './chain-order.mjs';
 import { buildWrapper, compilerEnvironment, wrapperArguments, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { removeRootConfig, runTauriToExit } from './tauri-run.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir } from './target-dir.mjs';
 import { resolutionEnvironment } from './miniapp-entry.mjs';
-import { restoreTreeCards } from './sync-absorbed-frontend.mjs';
 
 const REPOSITORY_ENV = 'LVPA_REPO_ROOT';
 
@@ -98,18 +98,6 @@ function absorb() {
 
 function merge() {
   step(['merge'], 'merge');
-}
-
-function stripStep() {
-  step(['strip'], 'strip');
-}
-
-function deshellStep() {
-  step(['deshell'], 'deshell');
-}
-
-function mirrorRoots(projects) {
-  return new Map(projects.map((project) => [project.id, mirrorRoot(project)]));
 }
 
 function patches() {
@@ -185,7 +173,6 @@ function layHost(host, projects) {
   }
   hostWorkspace();
   alignHostWorkspace(host);
-  dropForeignShell(host, projects);
 }
 
 const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
@@ -274,28 +261,26 @@ function writeCard(at, text) {
 }
 
 function writeLanded(project, bench) {
-  for (const name of [...moduleDirs(bench), ...workspaceFiles(bench)]) {
+  for (const name of moduleDirs(bench)) {
     rmSync(join(bench, ...name.split('/')), { recursive: true, force: true });
   }
 }
 
-function workspaceFiles(bench) {
-  const found = [];
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === '.git') continue;
-      const nested = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(nested);
-        continue;
-      }
-      if (entry.name === 'pnpm-workspace.yaml' || entry.name === 'pnpm-workspace.yml') {
-        found.push(nested.slice(bench.length + 1).split(sep).join('/'));
-      }
-    }
-  };
-  if (existsSync(bench)) walk(bench);
-  return found;
+/// A directory a tree reads as a workspace of its own stands on a card of its own at the place the tree states it, and no
+/// card of that tree is written here: the mirror carries every one of them, so a directory the workspace card lists and the
+/// mirror carries no card for is a member read at no card.
+function assertWorkspaceCards() {
+  const missing = [];
+  for (const where of lockedFrontendMembers()) {
+    if (existsSync(join(REPO_ROOT, ...where.split('/'), TREE_PACKAGE_MANIFEST))) continue;
+    missing.push(where);
+  }
+  if (missing.length === 0) return;
+  fail(
+    'install',
+    `the workspace card lists ${missing.length} member(s) the mirror carries no card for (${missing.join(', ')}); ` +
+      'each one is a card of that tree, and a member read at no card stands at no package',
+  );
 }
 
 function settleConfigs(project) {
@@ -307,107 +292,9 @@ function settleConfigs(project) {
   return kept;
 }
 
-function alignSettledInputs(projects) {
-  for (const project of projects) {
-    const sections = snapshotSections(project);
-    for (const name of buildConfigFiles(project)) {
-      const settled = join(mirrorRoot(project), ...name.split('/'));
-      const section = sections.get(name);
-      if (section !== undefined && section.kind !== 'lines') {
-        writeCard(settled, section.text);
-        continue;
-      }
-      const under = join(mirrorRoot(project), ...name.split('/'));
-      if (existsSync(under)) writeCard(settled, readFileSync(under, 'utf8'));
-      else rmSync(settled, { force: true });
-    }
-    const own = join(mirrorRoot(project), ...TREE_PACKAGE_MANIFEST.split('/'));
-    const card = sections.get(TREE_PACKAGE_MANIFEST);
-    if (card !== undefined) writeCard(own, card.text);
-  }
-}
-
-/// The crate card the mirror carries is read against the dependencies the workspace root declares: an edge the root states one
-/// way and the crate states another is written at the root's reading, so one dependency has one version face and it is the one
-/// the root states. The crate this pass reads is the one the shell face names, not whichever crate card sorts first, and a tree
-/// that states no root card of its own has no second reading for its crate to be aligned to.
-function alignCard(project) {
-  const sections = snapshotSections(project);
-  const frame = shellFrame(project).split('/').slice(0, -1).join('/');
-  const own = frame === '' ? TREE_MANIFEST : `${frame}/${TREE_MANIFEST}`;
-  const rooted = sections.get(TREE_MANIFEST);
-  const crate = sections.get(own);
-  if (rooted === undefined) return;
-  if (crate === undefined) {
-    throw new Error(
-      `[run-chain] ${project.snapshotFile} keeps no ${own}, and that is the crate card the shell face names in ${project.id}`,
-    );
-  }
-  const rootedDependencies = workspaceSection(rooted.text, 'workspace.dependencies');
-  const crateDependencies = workspaceSection(crate.text, 'dependencies');
-  const kept = [];
-  for (const [key, line] of crateDependencies) {
-    if (!rootedDependencies.has(key)) {
-      kept.push(line);
-      continue;
-    }
-    const stated = rootedDependencies.get(key);
-    if (stated.replace(/\s+/g, ' ') === line.replace(/\s+/g, ' ')) {
-      kept.push(line);
-      continue;
-    }
-    kept.push(stated);
-  }
-  if (kept.length === crateDependencies.size) return;
-  writeCard(join(mirrorRoot(project), ...own.split('/')), withSection(crate.text, 'dependencies', kept));
-}
-
-function workspaceSection(text, table) {
-  const entries = new Map();
-  let inside = false;
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[')) {
-      inside = trimmed === `[${table}]`;
-      continue;
-    }
-    if (!inside) continue;
-    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line)?.[1];
-    if (key !== undefined) entries.set(key, line.replace(/\r$/, ''));
-  }
-  return entries;
-}
-
-function withSection(text, table, lines) {
-  const rows = text.split('\n');
-  const open = rows.findIndex((line) => line.trim() === `[${table}]`);
-  if (open === -1) return text;
-  let close = open + 1;
-  while (close < rows.length && !rows[close].trim().startsWith('[')) close += 1;
-  const body = [];
-  for (const line of rows.slice(open + 1, close)) if (line.trim().startsWith('#') || line.trim() === '') body.push(line);
-  const stated = [...body.filter((line) => line.trim().startsWith('#')), ...lines];
-  return [...rows.slice(0, open + 1), ...stated, ...rows.slice(close)].join('\n');
-}
-
 function alignWorkspaceLock(host, environment) {
   run(pnpmCommand(), [...HOISTED, '--lockfile-dir', REPO_ROOT, '-C', host, 'install', '--lockfile-only'], 'lock', environment);
   rmSync(join(host, ...HOST_LOCK.split('/')), { force: true });
-}
-
-function dropForeignShell(host, projects) {
-  const card = join(host, TREE_MANIFEST);
-  if (!existsSync(card)) return;
-  const shell = `${shellCrateRoot(projects[0])}/`;
-  const lines = readFileSync(card, 'utf8').split('\n');
-  const kept = lines.filter((line) => {
-    const entry = /^\s*"([^"]+)",\s*$/.exec(line)?.[1];
-    if (entry === undefined) return true;
-    const project = projects.find((held) => entry.includes(`/${held.root}/`));
-    if (project === undefined || project === projects[0]) return true;
-    return entry.slice(entry.indexOf(`/${project.root}/`) + project.root.length + 2) === shell.slice(0, -1);
-  });
-  if (kept.length !== lines.length) writeCard(card, kept.join('\n'));
 }
 
 function alignHostWorkspace(host) {
@@ -417,9 +304,11 @@ function alignHostWorkspace(host) {
   const held = readFileSync(card, 'utf8');
   const settled = mirrorRoot(absorbedProjects()[0]);
   const stated = new Map();
-  for (const name of [join(settled, 'Cargo.toml'), join(REPO_ROOT, TREE_MANIFEST)]) {
+  for (const name of [join(settled, TREE_MANIFEST), join(REPO_ROOT, TREE_MANIFEST)]) {
     if (!existsSync(name)) continue;
-    for (const [key, line] of workspaceEntries(readFileSync(name, 'utf8'))) stated.set(key, line);
+    for (const [key, line] of workspaceEntries(readFileSync(name, 'utf8'))) {
+      stated.set(key, name === join(REPO_ROOT, TREE_MANIFEST) ? rerootedLine(line, card) : line);
+    }
   }
   const lines = held.split('\n');
   const rewritten = [];
@@ -505,6 +394,16 @@ function rerootHostPatches(host, project) {
   if (kept !== held) writeCard(card, kept);
 }
 
+function rerootedLine(line, card) {
+  const stated = /\bpath\s*=\s*"([^"]*)"/.exec(line);
+  if (stated === null) return line;
+  const value = stated[1];
+  if (isAbsolute(value)) return line;
+  const held = resolve(REPO_ROOT, value);
+  const here = relative(dirname(card), held).split(sep).join('/');
+  return line.replace(`path = "${value}"`, `path = "${here}"`);
+}
+
 function workspaceEntries(text) {
   const entries = new Map();
   const lines = text.split('\n');
@@ -522,10 +421,8 @@ function workspaceEntries(text) {
 
 function install() {
   const projects = absorbedProjects();
-  restoreTreeCards(projects, mirrorRoots(projects));
-  process.stdout.write('[run-chain] install: the trees the host is laid from carry their cards again\n');
-  alignSettledInputs(projects);
-  for (const project of projects) alignCard(project);
+  process.stdout.write('[run-chain] install: the mirror carries the cards its trees state, and the host is laid from it\n');
+  assertWorkspaceCards();
   const shellBench = layWebUiBench();
   const benches = new Map(projects.map((project) => [project.id, benchOf(project)]));
   const environment = resolutionEnvironment();
@@ -571,6 +468,7 @@ function install() {
     writeCard(card, `${JSON.stringify({ ...JSON.parse(readFileSync(card, 'utf8')), ...stated }, null, 2)}\n`);
   }
   layHost(shellBench.host, projects);
+  alignWorkspaceLock(shellBench.host, environment);
   run(pnpmCommand(), [...HOISTED, '-C', shellBench.host, 'install', '--frozen-lockfile'], 'install', environment);
 }
 
@@ -601,16 +499,22 @@ function takeLocks(project) {
   }
 }
 
+/// The lock the host resolves is written after every card the host reads stands: the entry points the closure resolves and
+/// the cards of the frontend roots the host carries are laid before the lock is taken, so the lock is resolved over them and
+/// not over the places an earlier take left.
 function lock() {
   const projects = absorbedProjects();
   for (const project of projects) takeLocks(project);
   const shellBench = layWebUiBench();
+  for (const project of projects) layLaidCards(shellBench.host, project);
+  settleEdges(wrapperBinary());
+  settleRootLock(shellBench.host);
   alignWorkspaceLock(shellBench.host, resolutionEnvironment());
   const commands = executablePath([shellBench.host], resolutionEnvironment());
   for (const artifact of RELEASE_ARTIFACTS) {
     const built = join(shellBench.host, ...artifact.directory.split('/'));
     if (!existsSync(built)) continue;
-    const project = projects.find((entry) => existsSync(join(mirrorRoot(entry), ...artifact.directory.split('/'))));
+    const project = carrierOf(artifact, shellBench);
     if (project === undefined) continue;
     const card = JSON.parse(landingCard(project));
     layLaidCards(shellBench.host, project);
@@ -621,30 +525,73 @@ function lock() {
   buildShell(shellBench, commands);
 }
 
+/// A product the frontend step builds is read off the tree that carries it, and the bench the shell face names stands on one
+/// of those trees: a directory the bench carries is a member of the tree the bench is laid from, and no other tree's card
+/// states it.
+function carrierOf(artifact, shellBench) {
+  const held = absorbedProjects();
+  const onBench = held.find((entry) => laidTree(entry) === shellBench.host);
+  const carries = (entry) => existsSync(join(mirrorRoot(entry), ...artifact.directory.split('/')));
+  if (onBench !== undefined && carries(onBench)) return onBench;
+  return held.find(carries);
+}
+
+/// The cargo tauri starts is started at the crate it builds, and that crate stands inside the shell tree: cargo walks up
+/// to the tree's own card and resolves that tree's lock, so the tree's lock is written where that card stands and the root
+/// states none over it. The lock is settled after the dependencies and the frontend stand and before any compile opens.
+function settleRootLock(host) {
+  const at = join(host, TREE_MANIFEST);
+  if (!existsSync(at)) return;
+  const ran = spawnSync(cargoCommand(), ['generate-lockfile'], {
+    cwd: host,
+    stdio: 'inherit',
+    shell: cargoCommand().endsWith('.cmd'),
+  });
+  if (ran.error) {
+    fail('lock', `cargo could not start at ${host}: ${ran.error.message}`);
+  }
+  if (ran.status !== 0) {
+    fail('lock', `cargo generate-lockfile exited ${ran.status} over the card at ${at}, and no compile opens on a graph no lock stands over`);
+  }
+  process.stdout.write(`[run-chain] lock: ${lockPath(host)} is the one lock the card at ${at} resolves\n`);
+}
+
+function cargoCommand() {
+  return process.platform === 'win32' ? 'cargo.exe' : 'cargo';
+}
+
+/// The frontend the chain builds is read off the bench, and the bench is read against the locked closure: a directory the
+/// closure lists carries the card the closure resolves it by, and no second card of it is laid here. A command a card of the
+/// bench runs reads the directory that card stands in as a workspace of its own, so a directory above a root that the closure
+/// does not list needs a card of its own, and that card is the one the mirror carries at that place: a directory the mirror
+/// states no card for is a command the closure resolves nothing for. A place only the parts of a root above it reach is no
+/// root: `src` is a step of `src/web-ui` and nothing reads it as a workspace of its own, so a card of its own is no card the
+/// mirror states there.
 function layLaidCards(host, project) {
   const laid = mirrorRoot(project);
-  for (const where of cardsIn(laid)) {
-    const at = join(host, ...where.split('/'));
-    if (existsSync(at)) continue;
-    writeCard(at, readFileSync(join(laid, ...where.split('/')), 'utf8'));
+  if (host !== laid) return;
+  const listed = lockedFrontendMembers();
+  const roots = frontendRoots(project).filter((root) => existsSync(join(laid, ...root.split('/'))));
+  for (const root of roots) {
+    const where = root.split('/').filter((part) => part !== '' && part !== '.').join('/');
+    if (listed.has(`${laid.split('\\').join('/')}/${where}`)) continue;
+    const card = join(laid, ...where.split('/'), TREE_PACKAGE_MANIFEST);
+    if (!existsSync(card)) {
+      throw new Error(
+        `[run-chain] ${card} stands nowhere, and a command a card of ${project.id} runs reads ${where} as a workspace of its ` +
+          'own: the card that directory is read against is the one the mirror carries there',
+      );
+    }
   }
 }
 
-function cardsIn(root) {
-  const cards = [];
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
-      const nested = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(nested);
-        continue;
-      }
-      if (entry.name === TREE_PACKAGE_MANIFEST) cards.push(nested.slice(root.length + 1).split(sep).join('/'));
-    }
-  };
-  if (existsSync(root)) walk(root);
-  return cards;
+function lockedFrontendMembers() {
+  const held = new Set();
+  for (const line of readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/)) {
+    const named = /^\s*-\s*"([^"]+)"\s*$/u.exec(line)?.[1];
+    if (named !== undefined) held.add(named);
+  }
+  return held;
 }
 
 function buildArtifact(artifact, built, card, commands) {
@@ -694,6 +641,7 @@ function buildShell(shellBench, commands) {
   stageDesktopSource(shellBench);
 }
 
+
 function stageDesktopSource(shellBench) {
   const crate = relative(shellBench.host, shellCrateDirectory());
   if (crate === '') {
@@ -716,28 +664,49 @@ function frontend() {
 }
 
 function shell() {
-  const cli = tauriCli();
-  shellFace();
-  return cli;
+  return tauriCli();
 }
 
+const BUILD_STAMP = 'release';
+
+const SHELL_CRATE = shellCrateRoot(absorbedProjects()[0]);
+
+/// An icon the bundle packs is content of the root a launch lays again, and the cargo a launch starts takes a build script for
+/// finished work on the strength of a clock: the stamp of the root a previous launch laid outlives that root, so the script
+/// packs the icon of a dir that stands there no more and the bundler finds none. The stamp is taken off before a launch opens,
+/// so the build that packs the icon is the one this launch starts.
+function settleBuildStamp() {
+  const rooted = join(targetDir(), BUILD_STAMP, ...SHELL_CRATE.split('/'));
+  rmSync(join(rooted, 'build-script-build-script-build.json'), { force: true });
+  rmSync(join(rooted, 'build-script-build-script-build'), { recursive: true, force: true });
+}
+
+/// The root a launch is handed is laid once per launch, and the card standing in it names icons standing beside it. A root
+/// without the card at the place tauri is told the card stands reports a trailing comment carrying what it copied in place
+/// of the card's reason, so a launch starts only off the bytes this chain wrote: every name a tauri of any form writes a card
+/// under leaves the root first, and the card this chain states is the one file of that name left standing. The package stands
+/// in the one dir the bundle is started in, so a build that ends hands over the package it wrote.
 async function launch(command) {
-  const { path } = shellConfig();
+  rmSync(bundleDir(), { recursive: true, force: true });
+  for (const name of ROOT_CONFIG_NAMES) rmSync(join(APP_ROOT, name), { force: true });
+  const { path, written } = shellConfig();
   const carrier = wrapperArguments();
-  rmSync(carriedBundle(), { recursive: true, force: true });
-  let code;
-  try {
-    ({ code } = await LAUNCHERS[command](path, carrier));
-  } catch (caught) {
-    removeRootConfig();
-    throw caught;
+  if (command !== 'dev') {
+    carryDist(written);
+    process.stdout.write(`[run-chain] build: the frontend stands at ${written}, the dir the card this launch states reads\n`);
+    settleBuildStamp();
   }
-  removeRootConfig();
+  const { code } = await LAUNCHERS[command](path, carrier);
   if (code !== 0) {
+    removeRootConfig();
     fail(command, `tauri ${command} exited ${code} over ${path}`);
   }
-  if (command === 'dev') return;
+  if (command === 'dev') {
+    removeRootConfig();
+    return;
+  }
   const bundle = carryBundle();
+  removeRootConfig();
   if (!existsSync(bundle)) {
     fail('build', `tauri build exited 0 over ${path} and ${bundle} stands nowhere, so the one working root holds no package to install`);
   }
@@ -757,19 +726,199 @@ const LAUNCHERS = {
   build: (path, carrier) => runTauriToExit('build', path, carrier),
 };
 
+/// A package this chain hands over is a copy of the product the build wrote, installed at one place under the working root
+/// and started from there: the exe the package holds stands in it, the card this chain states for that exe stands beside it
+/// with every icon the card names, and the dir the product writes through stands inside it, so the run this step reads back
+/// is the run of the copy it installed.
+const PACKAGED_BUNDLE = 'packaged';
+
+const INSTALLED_ROOT = 'product';
+
+const PROFILE_DIR = 'profile';
+
+const LOG_DIR = 'logs';
+
+const START_TIMEOUT_MS = 300_000;
+
+const START_POLL_MS = 500;
+
+const EXIT_TIMEOUT_MS = 120_000;
+
+/// The product opens a run dir under the log root it is handed and one line of that log states the start its setup reached.
+/// The frontend the window shows states its own readiness in the user root once the page it serves has run, and only a live
+/// window writes it: the two files, not the fact that a process started, are what this step reads.
+const STARTED = 'OpenBitFun Desktop started successfully';
+
+const READY = 'lvpa.ready';
+
+function packagedExe(name) {
+  return process.platform === 'win32' ? `${name}.exe` : name;
+}
+
+function bundleProduct(bundle) {
+  const exe = packagedExe(shellCrate());
+  const places = existsSync(join(bundle, exe))
+    ? [exe]
+    : readdirSync(bundle, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${entry.name}/${exe}`)
+      .filter((where) => existsSync(join(bundle, ...where.split('/'))));
+  if (places.length !== 1) {
+    fail(
+      'start',
+      `${bundle} carries ${exe} in ${places.length === 0 ? 'no dir' : places.join(' and ')}, so the package this chain built ` +
+        'holds no one file that starts it',
+    );
+  }
+  return join(bundle, ...places[0].split('/'));
+}
+
+/// A package the chain built is installed as the product it hands over: the exe the package holds stands at the root of the
+/// copy, the card the chain states stands beside it with every icon that card names, and the copy is byte for byte the one
+/// the build wrote.
+function installedProduct(bundle) {
+  const product = bundleProduct(bundle);
+  const { path, config } = shellConfig();
+  const root = targetPath(PACKAGED_BUNDLE, INSTALLED_ROOT);
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, ROOT_CONFIG_NAME), readFileSync(path));
+  for (const icon of config.bundle?.icon ?? []) {
+    const carried = join(root, ...icon.split('/'));
+    mkdirSync(dirname(carried), { recursive: true });
+    writeFileSync(carried, readFileSync(join(dirname(path), ...icon.split('/'))));
+  }
+  const installed = join(root, ...product.split(/[\\/]/).slice(-1));
+  cpSync(product, installed);
+  if (readFileSync(installed).compare(readFileSync(product)) !== 0) {
+    fail('start', `${installed} and ${product} stand apart, so the copy this step starts is no copy of the package`);
+  }
+  return { root, installed };
+}
+
+function readBack(at) {
+  if (!existsSync(at)) {
+    fail('start', `${at} stands nowhere, so the product stated no run under the root this step gave it`);
+  }
+  return readFileSync(at, 'utf8');
+}
+
+const WAIT = (ms) => new Promise((settle) => setTimeout(settle, ms));
+
+function logRoot(root) {
+  return join(root, LOG_DIR);
+}
+
+/// A process handed every file of the package and standing on a log carrying no such line has opened no window, and a run
+/// whose frontend stated no readiness shows no page.
+function stated(logs) {
+  if (!existsSync(logs)) return false;
+  const runs = readdirSync(logs, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  return runs.some((run) =>
+    readdirSync(join(logs, run.name), { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.log'))
+      .some((entry) => readBack(join(logs, run.name, entry.name)).includes(STARTED)),
+  );
+}
+
+function started(root) {
+  return stated(logRoot(root)) && existsSync(join(root, PROFILE_DIR, READY));
+}
+
+async function awaitStartup(child, root, product) {
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      fail('start', `${product} ended on ${child.exitCode} before it started, and the run it left is ${logRoot(root)}`);
+    }
+    if (started(root)) return;
+    await WAIT(START_POLL_MS);
+  }
+  fail('start', `${product} was given ${START_TIMEOUT_MS} ms to open its window and wrote no start under ${root}`);
+}
+
+async function spawned(product, environment) {
+  const child = spawn(product, [], { cwd: dirname(product), env: environment, stdio: ['pipe', 'inherit', 'inherit'] });
+  const fault = await new Promise((settle) => {
+    child.on('error', settle);
+    child.on('spawn', () => settle(null));
+  });
+  if (fault !== null) {
+    fail('start', `${product} could not start: ${fault.message}`);
+  }
+  return child;
+}
+
+/// A product is ended by its user closing what it shows, and it ends on the code its own close handling states. The close
+/// is the console event a window's own close raises on the console it was started from, sent once the window it shows has
+/// stated its start, and a run that takes none hands back no code.
+async function ended(child) {
+  const endedAt = new Promise((settle) => child.on('exit', (code) => settle(code)));
+  const early = await Promise.race([endedAt, WAIT(START_POLL_MS).then(() => undefined)]);
+  if (early !== undefined) {
+    fail('start', `the product at ${child.pid} ended on ${early} the moment it started, so the window it showed stated no run`);
+  }
+  child.stdin.write(String.fromCharCode(3));
+  const code = await Promise.race([endedAt, WAIT(EXIT_TIMEOUT_MS).then(() => undefined)]);
+  if (code === undefined) {
+    child.stdin.write(String.fromCharCode(26));
+    const forced = await Promise.race([endedAt, WAIT(EXIT_TIMEOUT_MS).then(() => undefined)]);
+    if (forced === undefined) {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T']);
+      const killed = await endedAt;
+      fail('start', `the product at ${child.pid} took no close and was ended by this step, which read back ${killed}`);
+    }
+    fail('start', `the product at ${child.pid} took the break of its close and ended on ${forced}`);
+  }
+  return code;
+}
+
+/// A run ends when its process does, and a child the step still holds after its end stands open: this waits on the close
+/// of the process itself instead of taking an event of its own for the end.
+function awaited(child) {
+  return new Promise((settle) => child.on('close', (code) => settle(code)));
+}
+
+/// The product writes its runs, its logs and the user data it would otherwise write beside the user's own under the two dirs
+/// it is handed, and both stand inside the installed copy this step made.
+function launched(root) {
+  const profile = join(root, PROFILE_DIR);
+  mkdirSync(profile, { recursive: true });
+  return {
+    ...process.env,
+    OPENBITFUN_LOG_DIR: logRoot(root),
+    OPENBITFUN_USER_ROOT: profile,
+    OPENBITFUN_HOME: profile,
+  };
+}
+
+/// A package this chain built is installed and started once the chain has it: the copy the package holds stands as the
+/// product, the product states its start in the run it opens, and the code it closes on is the code this step hands the
+/// chain. A run that opens no window, or closes on a code of its own, is no product this chain hands over.
+async function start() {
+  const { root, installed } = installedProduct(carryBundle());
+  const child = await spawned(installed, launched(root));
+  await awaitStartup(child, root, installed);
+  const code = await ended(child);
+  await awaited(child);
+  if (code !== 0) {
+    fail('start', `${installed} closed its window on ${code}, so the package this chain built starts on no run it states`);
+  }
+  process.stdout.write(`[run-chain] start: ${installed} opened its window under ${root} and closed on ${code}\n`);
+}
+
 const RECIPES = new Map([
   ['wrapper', wrapper],
   ['take', takeStep],
   ['absorb', absorb],
   ['merge', merge],
-  ['strip', stripStep],
-  ['deshell', deshellStep],
   ['patches', patches],
   ['install', install],
   ['lock', lock],
   ['frontend', frontend],
   ['dev', dev],
   ['build', build],
+  ['start', start],
 ]);
 
 function recipe(step) {

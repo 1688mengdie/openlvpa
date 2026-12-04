@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   REPO_ROOT,
@@ -15,8 +15,8 @@ import { targetDir, targetPath } from './target-dir.mjs';
 export { REPO_ROOT };
 
 export const WORK_DIR = targetPath('run');
-export const APP_ROOT = join(WORK_DIR, 'app');
 export const BUNDLE_PATH = 'bundle';
+export const APP_ROOT = join(WORK_DIR, shellCrateRoot(absorbedProjects()[0]));
 
 const TREE_GENERATED = ['gen', 'target', '.tauri', 'dist'];
 
@@ -68,36 +68,28 @@ export function assertOutsideTrees(path, what) {
   return path;
 }
 
+/// The dir a package stands in below the target dir is the one this chain states, and the bundle writes the package below
+/// the root it is started in, which is the one dir this chain gives cargo: the place a package is written and the place it
+/// is read are one dir, so what a build leaves is what this chain hands over.
 export function bundleDir() {
   const stated = process.env.BUNDLE_PROFILE;
   if (stated !== undefined && stated !== '' && !/^[A-Za-z0-9_-]+$/.test(stated)) {
     throw new Error(`[desktop-config] BUNDLE_PROFILE is ${JSON.stringify(stated)}, which is no crate profile name, so no package dir stands under it`);
   }
-  return targetPath(stated === undefined || stated === '' ? 'release' : stated, ...BUNDLE_PATH.split('/'));
+  return targetPath(stated === undefined || stated === '' ? BUILD_PROFILE : stated, ...BUNDLE_PATH.split('/'));
 }
 
-export function productPath() {
-  return relative(targetDir(), bundleDir()).split(sep).join('/');
-}
+const BUILD_PROFILE = 'release';
 
-export function carriedBundle() {
-  return join(targetDir(), ...productPath().split('/'));
-}
-
+/// The package is read where tauri wrote it, and a build that wrote none hands over nothing rather than a dir a previous
+/// build left.
 export function carryBundle() {
-  const carried = carriedBundle();
-  const tauri = join(shellCrateDirectory(), TREE_GENERATED[1], 'release', ...BUNDLE_PATH.split('/'));
-  if (existsSync(carried)) {
-    throw new Error(`[desktop-config] ${carried} carries a package before tauri writes one, so the package this chain states would stand over a dir no build made`);
+  const carried = bundleDir();
+  if (!existsSync(carried)) {
+    throw new Error(`[desktop-config] the bundle stands at ${carried} and no build wrote a package there`);
   }
-  if (!existsSync(tauri)) {
-    throw new Error(`[desktop-config] tauri wrote no package at ${tauri}, so this chain carries nothing to ${carried}`);
-  }
-  mkdirSync(dirname(carried), { recursive: true });
-  renameSync(tauri, carried);
   return carried;
 }
-
 
 const CLI = '@tauri-apps/cli';
 
@@ -241,46 +233,63 @@ function assigned(card, key) {
 
 export const ROOT_CONFIG_NAME = 'tauri.conf.json';
 
+/// The card this chain states, and the card a tauri of another name reads beside it: the root is laid again per launch, and a
+/// card of that second name left from a launch behind is a card no step here wrote.
+export const ROOT_CONFIG_NAMES = [ROOT_CONFIG_NAME, 'tauri.conf.json5'];
+
+/// The card the bundle reads states the icon it packs and nothing else of the bundle: every other leaf of that table is
+/// taken off the card the tree ships before it is merged into the root this chain states, so one leaf of the bundle face
+/// stands stated in one place.
+const BUNDLE_FACE_KEYS = ['icon'];
+
+/// The card this chain states is one file, written before tauri reads it and taken off after tauri ends, and the cli is
+/// handed that one file: a card written under one root and handed from another is two statements of one card.
 export function rootConfigPath() {
   return join(APP_ROOT, ROOT_CONFIG_NAME);
 }
 
-function place(path) {
-  return relative(shellCrateDirectory(), path).split('\\').join('/');
-}
+const SHELL_FACE_KEYS = ['productName', 'identifier', 'bundle'];
 
-function anchored(config) {
-  const carried = {
-    'bundle.macOS.entitlements': false,
-    'bundle.icon': true,
-    'bundle.macOS.dmg.background': false,
-  };
-  for (const [path, listed] of Object.entries(carried)) {
-    const held = readByPath(config, path);
-    if (held === undefined) continue;
-    const written = (listed ? held : [held]).map((name) => carry(name));
-    setByPath(config, path, listed ? written : written[0]);
+const ICONS_ROOT = 'icons';
+
+/// The name the bundle reads the packed icon under whatever its own list names: the executable packs the icon by this path,
+/// so a root that carries none there hands the bundler no ico to pack.
+const ICON_NAME = 'icon.ico';
+
+/// An icon the shell face states stands on the tree that carries it, and the root this chain states carries it as content of
+/// the application: the bundle reads every icon below the root it reads the card from, and it reads `icons/icon.ico` there
+/// whether the card names that file or not, so one source stands at the place the card names and at the name the bundle
+/// looks for. A source no tree gives stops the chain here, before tauri reads a card that names an icon standing nowhere.
+function laidIcons(icon) {
+  const laid = icon.map((name) => {
+    const from = rootedPath(name);
+    if (from === null) {
+      throw new Error(`[desktop-config] the shell face names ${name} as an icon, and an icon stands at a file rather than at the product this chain carries`);
+    }
+    return { file: name.split('/').pop(), from };
+  });
+  const source = laid.find((held) => held.file.endsWith('.ico'));
+  if (source === undefined) {
+    throw new Error(`[desktop-config] the shell face names no .ico among ${icon.join(', ')}, and the bundle packs an icon only from ${ICONS_ROOT}/${ICON_NAME}`);
   }
-  return config;
+  if (source.file !== ICON_NAME) laid.push({ file: ICON_NAME, from: source.from });
+  return laid;
 }
 
-function carry(name) {
-  return place(rootedPath(laidTree(absorbedProjects()[0]), name));
+function cardWithout(card, keys) {
+  const held = { ...card };
+  for (const key of keys) delete held[key];
+  return held;
 }
 
-function holderOf(config, path) {
-  const keys = path.split('.');
-  const last = keys.pop();
-  return { holder: keys.reduce((held, key) => (held[key] ??= {}), config), last };
-}
-
-function readByPath(config, path) {
-  return path.split('.').reduce((held, key) => held?.[key], config);
-}
-
-function setByPath(config, path, value) {
-  const { holder, last } = holderOf(config, path);
-  holder[last] = value;
+/// A leaf the shell face states and the card tauri merges over states too is stated once: the face is the one place this
+/// chain states it, so the merged card is taken down to the leaves that face leaves alone.
+export function mergedCard() {
+  const at = join(shellCrateDirectory(), ROOT_CONFIG_NAME);
+  if (!existsSync(at)) {
+    throw new Error(`[desktop-config] ${at} stands nowhere, and it is the card tauri merges this card over`);
+  }
+  return cardWithout(JSON.parse(readFileSync(at, 'utf8')), SHELL_FACE_KEYS);
 }
 
 const BENCH_ARTIFACTS = ['node_modules', '.git'];
@@ -457,17 +466,25 @@ export function layWebUiBench() {
   return webUiBench();
 }
 
-function rootedPath(root, name) {
+/// A name the card writes begins with the root of the tree that card belongs to, and that root is where the take lays the
+/// tree: a name stated `.lvpa/mirror/openbitfun/icons/…` or `.lvpa/mirror/openbitfun/Entitlements.plist` stands on the tree.
+/// A name the card writes without a tree root is a place on the crate the card belongs to, not on the repository root beside
+/// it. A place on the product the chain builds itself falls away: that product is carried to `frontendDist`, and the bundle
+/// carries it there rather than here.
+function rootedPath(name) {
   const segments = name.split('/');
-  const declared = absorbedProjects().find((project) => segments[0] === project.root);
-  if (declared === undefined) {
-    const at = join(REPO_ROOT, ...segments);
-    if (!existsSync(at)) {
-      throw new Error(`[desktop-config] ${name} is written against a tree, and neither this repository nor a shell tree root carries it`);
-    }
-    return at;
+  const declared = absorbedProjects().find((project) => segments
+    .slice(0, project.root.split('/').length)
+    .every((segment, at) => segment === project.root.split('/')[at]));
+  const at = declared === undefined
+    ? resolve(shellCrateDirectory(), name)
+    : join(laidTree(declared), ...segments.slice(declared.root.split('/').length));
+  const product = resolve(builtDist()).toLowerCase();
+  if (at.toLowerCase() === product || at.toLowerCase().startsWith(`${product}\\`)) return null;
+  if (!existsSync(at)) {
+    throw new Error(`[desktop-config] ${name} is written against a tree, and the tree the card belongs to carries none at ${at}`);
   }
-  return join(laidTree(declared), ...segments.slice(1));
+  return at;
 }
 
 function workspaceBlock(key) {
@@ -670,36 +687,58 @@ function writeMembers(host, bench, tree, from, listed) {
 const DIST_MARKER = 'lvpa-dist-source.json';
 
 /// The frontend is built and installed at the place the card the chain serves states, and the build reads the mirror:
-/// this one function states where that place stands, and tauri reads no second copy of it.
+/// this one function states where that place stands, and tauri reads no second copy of it. The card names the product
+/// `mobile-web` beside the bench it is built from, and that product is the one the chain carries to the place the card reads.
+const BUILT_PRODUCT = 'mobile-web';
+
 function builtDist() {
-  const { host } = webUiBench();
-  return join(host, 'dist');
+  return join(dirname(webUiBench().bench), BUILT_PRODUCT, 'dist');
 }
 
+/// The root is handed whole: the bundle writes its package below the root it resolves every relative path from, and a place
+/// written against one root but handed from another puts the package where no step of this chain reads. The bundle does not
+/// write into the tree the root is laid on, so the root is laid there.
 export function shellConfig() {
   const { bench } = webUiBench();
+  const card = shellFace();
   const base = mergedCard();
-  const paths = anchored(base);
   const dist = builtDist();
+  const carried = join(APP_ROOT, ...BUNDLE_PATH.split('/'));
+  const product = productName(card.card.productName);
+  const icons = laidIcons(card.card.bundle?.icon ?? []);
   assertOutsideTrees(APP_ROOT, 'the tauri application root');
   rmSync(APP_ROOT, { recursive: true, force: true });
   mkdirSync(APP_ROOT, { recursive: true });
   const path = rootConfigPath();
-  const written = join(APP_ROOT, ...BUNDLE_PATH.split('/'));
+  rmSync(path, { force: true });
   const config = {
+    ...base,
+    productName: product,
+    identifier: card.card.identifier ?? base.identifier,
     version: crateSeries(),
     mainBinaryName: shellCrate(),
     build: {
       beforeDevCommand: `pnpm --dir ${landedBench(bench)} run dev`,
-      frontendDist: place(written),
+      frontendDist: carried,
     },
     bundle: {
-      ...restatedPaths(paths),
+      ...cardWithout(base.bundle ?? {}, BUNDLE_FACE_KEYS),
+      icon: icons.map((held) => `${ICONS_ROOT}/${held.file}`),
     },
   };
-  assertStated(config, paths);
   writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
-  return { path, config, dist, written };
+  for (const held of icons) {
+    mkdirSync(join(APP_ROOT, ...ICONS_ROOT.split('/')), { recursive: true });
+    writeFileSync(join(APP_ROOT, ...ICONS_ROOT.split('/'), held.file), readFileSync(held.from));
+  }
+  return { path, config, dist, written: carried };
+}
+
+function productName(named) {
+  if (typeof named !== 'string' || named === '') {
+    throw new Error('[desktop-config] the shell face states no productName, so the package tauri writes stands named nowhere');
+  }
+  return named;
 }
 
 /// The frontend is built on the mirror and carried to the place the card states, so tauri reads one dir rather than
@@ -710,11 +749,32 @@ export function carryDist(written) {
   if (!existsSync(join(from, 'index.html'))) {
     throw new Error(`[desktop-config] the frontend built at ${from} names no index.html, so the card states a dir nothing fills`);
   }
+  const mark = carriedDistStand(from);
+  if (carriedDistOnce(written) === mark) return written;
   rmSync(written, { recursive: true, force: true });
   mkdirSync(dirname(written), { recursive: true });
   cpSync(from, written, { recursive: true, verbatimSymlinks: true });
-  writeFileSync(join(written, DIST_MARKER), `${JSON.stringify({ source: from.split('\\').join('/') }, null, 2)}\n`);
+  writeFileSync(join(written, DIST_MARKER), `${JSON.stringify(mark, null, 2)}\n`);
   return written;
+}
+
+/// A carried dist answers with the index it was copied from and when that index was last written, so a second carry of the
+/// same frontend stands where it is and a rebuilt frontend lands in place of the one the card read before.
+function carriedDistStand(from) {
+  return { source: from.split('\\').join('/'), indexMtimeMs: statSync(join(from, 'index.html')).mtimeMs };
+}
+
+function carriedDistOnce(written) {
+  const mark = join(written, DIST_MARKER);
+  if (!existsSync(join(written, 'index.html')) || !existsSync(mark)) return null;
+  try {
+    const held = JSON.parse(readFileSync(mark, 'utf8'));
+    return held.source === undefined || held.indexMtimeMs === undefined
+      ? null
+      : { source: held.source, indexMtimeMs: held.indexMtimeMs };
+  } catch {
+    return null;
+  }
 }
 
 /// The one command that builds the frontend the card states: the bench the shell face names, run by the script its card
@@ -740,71 +800,4 @@ function landedBench(bench) {
     );
   }
   return bench.split('\\').join('/');
-}
-
-const RESTATED_PATHS = ['icon', 'macOS.entitlements', 'macOS.dmg.background', 'resources'];
-
-function restatedPaths(card) {
-  const paths = {};
-  for (const path of RESTATED_PATHS) {
-    const held = readByPath(card.bundle ?? {}, path);
-    if (held !== undefined) setByPath({ bundle: paths }, `bundle.${path}`, path === 'resources' ? restatedResources(held) : held);
-  }
-  return paths;
-}
-
-function restatedResources(resources) {
-  const held = {};
-  for (const [name, placed] of Object.entries(resources)) {
-    if (placed === undefined) {
-      throw new Error(
-        `[desktop-config] the shell face gives ${name} no place under the bundle, and a resource carried into a package stands at a named place`,
-      );
-    }
-    const from = rootedPath(laidTree(absorbedProjects()[0]), name);
-    if (!existsSync(from)) {
-      throw new Error(
-        `[desktop-config] the shell face carries ${name} into the package and ${from} stands nowhere, so the bundle would state a resource no tree gives`,
-      );
-    }
-    held[place(from)] = String(placed);
-  }
-  return held;
-}
-
-const OVERRULED = new Set(['version', 'bundle.icon', 'bundle.macOS.entitlements', 'bundle.macOS.dmg.background', 'bundle.resources']);
-
-function overruled(path) {
-  return [...OVERRULED].some((key) => path === key || path.startsWith(`${key}.`));
-}
-
-function leavesOf(state, prefix = '', held = new Map()) {
-  for (const [key, value] of Object.entries(state)) {
-    const path = prefix === '' ? key : `${prefix}.${key}`;
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      leavesOf(value, path, held);
-      continue;
-    }
-    held.set(path, value);
-  }
-  return held;
-}
-
-function assertStated(config, base) {
-  const stated = leavesOf(base);
-  const repeated = [...leavesOf(config)].filter(([path, value]) => !overruled(path) && stated.has(path) && stated.get(path) === value);
-  if (repeated.length !== 0) {
-    throw new Error(
-      `[desktop-config] the card this chain serves states ${repeated.map(([path]) => path).join(', ')}, and tauri reads that same leaf out of the card it already holds`,
-    );
-  }
-  return config;
-}
-
-function mergedCard() {
-  const at = join(shellCrateDirectory(), ROOT_CONFIG_NAME);
-  if (!existsSync(at)) {
-    throw new Error(`[desktop-config] ${at} stands nowhere, and it is the card tauri merges this card over`);
-  }
-  return JSON.parse(readFileSync(at, 'utf8'));
 }

@@ -50,5 +50,13 @@
       ],
       "opens": "    if let Err(e) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {\n        panic!(\"tauri build failed: {e:#}\");\n    }"
     }
+  ],
+  "lines": [
+    {
+      "project": "openbitfun",
+      "file": "Cargo.toml",
+      "expands": "rmcp = { version = \"1.7\", default-features = false, features = [\n",
+      "head": "rmcp = { version = \"1.7\", default-features = false, features = ["
+    }
   ]
 }

@@ -17,10 +17,11 @@ import {
   frontendRoots,
   mirrorMember,
   mirrorRoot,
+  projectRoot,
   snapshotSections,
   stripRules,
-  strippedAbsence,
 } from './absorbed-sources.mjs';
+import { prunedTargets } from './sync-absorbed-members.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
 
 const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
@@ -114,10 +115,9 @@ export function treeCards(projects) {
   for (const project of projects) {
     for (const [where, section] of snapshotSections(project)) {
       const at = join(mirrorRoot(project), ...where.split('/'));
-      if (where.split('/').pop() === TREE_PACKAGE_MANIFEST) cards.set(at, section.text);
-      if (where.split('/').pop() === TREE_MANIFEST && facesFrontend(project, where) && existsSync(dirname(at))) {
-        cards.set(at, section.text);
-      }
+      const stated = where.split('/').pop() === TREE_MANIFEST ? cardBody(section.text) : section.text;
+      if (where.split('/').pop() === TREE_PACKAGE_MANIFEST) cards.set(at, { project, where, stated });
+      if (where.split('/').pop() === TREE_MANIFEST && facesFrontend(project, where)) cards.set(at, { project, where, stated });
     }
   }
   return cards;
@@ -135,30 +135,50 @@ function facesFrontend(project, where) {
   });
 }
 
-export function restoreTreeCards(projects, laid = new Map()) {
+/// A card is written once, at the mirror, and the crate the mirror lists is handed to cargo as a member: cargo reads that
+/// crate by the place its entry names rather than by the places a card stands below it, so a card below a member's root is no
+/// reading cargo opens. Every card the snapshot states for a crate is written here, and no later step writes a card again: a
+/// second writing of one file is two readings of one card, and the last writing is the one a build would read.
+/// An entry a card carries names a file a crate stands on, and an entry the tree no longer carries leaves the card with the
+/// file: a build script, a lib, a bin, an example, a test or a bench named at a path the tree states nowhere is a card no read
+/// of it agrees with.
+export function restoreTreeCards(projects) {
   let written = 0;
-  for (const [at, text] of treeCards(projects)) {
-    const project = projects.find((entry) => at.startsWith(mirrorRoot(entry)));
-    const copies = [at];
-    const copy = project === undefined ? undefined : laid.get(project.id);
-    if (copy !== undefined && copy !== null) copies.push(join(copy, at.slice(mirrorRoot(project).length)));
-    for (const place of copies) {
-      if (existsSync(place)) continue;
+  for (const project of projects) {
+    for (const [where, section] of snapshotSections(project)) {
+      if (where.split('/').pop() !== TREE_MANIFEST) continue;
+      const place = join(mirrorRoot(project), ...where.split('/'));
+      const outside = prunedTargets(cardBody(section.text), project, place);
       mkdirSync(dirname(place), { recursive: true });
-      writeFileSync(place, cutCard(place, cardWithoutTestTables(text, excludedCard(project, place))), 'utf8');
+      const held = cutCard(place, cardWithoutTestTables(outside, excludedCard(project, place)));
+      if (existsSync(place) && readFileSync(place, 'utf8') === held) continue;
+      writeFileSync(place, held, 'utf8');
       written += 1;
     }
   }
   return written;
 }
 
+function split(text) {
+  return text.replace(/\r\n/g, '\n').split('\n').map((line) => line.replace(/\r$/, ''));
+}
+
+/// The lines a snapshot section states at the file it names: the markers that open and close the section name the file the
+/// snapshot stands over and stand in no card, so a card written from a section opens on the section's first line of text.
+function cardBody(text) {
+  const lines = split(text);
+  const opened = lines[0] !== undefined && /^\s*#\s*>>>\s*lvpa-snapshot\b/.test(lines[0]);
+  const closed = lines.length > 1 && /^\s*#\s*<<<\s*lvpa-snapshot\b/.test(lines[lines.length - 1]);
+  if (!opened) return text;
+  return lines.slice(1, closed ? -1 : undefined).join('\n');
+}
+
 export function excludedCard(project, place) {
   if (project === undefined) return MEMBER;
-  const sections = snapshotSections(project);
-  const root = sections.get(TREE_MANIFEST);
-  if (root === undefined) return MEMBER;
+  const card = join(mirrorRoot(project), TREE_MANIFEST);
+  if (!existsSync(card)) return MEMBER;
+  const text = readFileSync(card, 'utf8');
   const directory = relative(mirrorRoot(project), place).split(sep).slice(0, -1).join('/');
-  const text = root.text;
   const listed = (name) => (text.match(new RegExp(`^${name}\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm'))?.[1] ?? '')
     .split(/\r?\n/)
     .map((line) => /"([^"]+)"/.exec(line)?.[1])
@@ -227,26 +247,19 @@ function closureForProject(project, landing) {
   if (roots.length === 0) return [];
   const byName = snapshotManifests(project);
   const byDirectory = new Map([...byName.values()].map((entry) => [entry.directory, entry]));
-  const absence = strippedAbsence(project);
-  const below = absence === null ? [] : absence.directories[0].split('/').filter((part) => part !== '');
   const wanted = new Set();
   const visited = new Set();
   const queue = [];
   for (const root of roots) {
     if (project.id === landing.id && mirrorMember(project, root) === landing.root) continue;
     if (frontendMembership(project, root) !== 'pnpm-closure') continue;
-    const parts = root.split('/').filter((part) => part !== '' && part !== '.');
-    const same = below.length === 0 || parts.slice(0, below.length).join('/') === below.join('/');
-    const directory = below.length > 0 && same
-      ? parts.slice(below.length).join('/') || '.'
-      : root;
-    if (!byDirectory.has(directory)) {
+    if (!byDirectory.has(root)) {
       throw new Error(
         `[sync-absorbed-frontend] ${project.id}: declared frontend root ${JSON.stringify(root)} carries no package.json in ` +
           'the snapshot the take wrote, so the closure has nothing to start from there',
       );
     }
-    queue.push(directory);
+    queue.push(root);
   }
   while (queue.length > 0) {
     const asked = queue.shift();
@@ -270,12 +283,7 @@ function closureForProject(project, landing) {
       queue.push(name);
     }
   }
-  const under = (directory) => (below.length === 0
-    ? directory
-    : [...below, ...(directory === '.' ? [] : directory.split('/'))].join('/'));
-  return [...wanted]
-    .map(under)
-    .sort();
+  return [...wanted].sort();
 }
 
 function byByNameOrDirectory(byName, byDirectory, asked) {
@@ -609,7 +617,6 @@ function importerRows(where, nameOfWhere, roots, resolved, keysOf, dropped) {
       const taken = range === null ? [] : takenVersions(range.groups.op, range.groups.version, stated);
       const read = taken.length === 0 ? undefined : resolvedReading(keysOf.keys(quote(name)), taken[0]);
       if (read === undefined) {
-        kept.set(quote(name), [specifier, specifier]);
         dropped.push(
           `${where}: ${name} ${specifier} is stated at ${name}@${statedAt}, and the lock this pass reads states no reading of ` +
             'that release the range takes',
@@ -618,6 +625,7 @@ function importerRows(where, nameOfWhere, roots, resolved, keysOf, dropped) {
       }
       kept.set(quote(name), [specifier, read]);
     }
+    if (kept.size === 0) continue;
     rows.push(`    ${dependency}:`);
     for (const [name, [specifier, version]] of kept) {
       rows.push(`      ${name}:`, `        specifier: ${specifier}`, `        version: ${version}`);
@@ -774,11 +782,6 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
         .join('; ')}`,
     );
   }
-  for (const [at, text] of treeCards(projects)) {
-    if (!existsSync(dirname(at))) continue;
-    const project = projects.find((entry) => at.startsWith(mirrorRoot(entry)));
-    writeFileSync(at, cardWithoutTestTables(text, excludedCard(project, at)), 'utf8');
-  }
   const nextText = render(read, unique);
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
   const lock = readFileSync(HOST_LOCK, 'utf8');
@@ -796,6 +799,11 @@ export function syncAbsorbedFrontend({ check = false, quiet = false, directed = 
       `[sync-absorbed-frontend] OUT OF DATE: host pnpm workspace and lock do not match the absorbed manifests (${summary}). ` +
         'Run `node scripts/sync-absorbed-frontend.mjs` to rewrite them.',
     );
+  }
+  for (const [at, { project, where, stated }] of treeCards(projects)) {
+    if (!existsSync(dirname(at))) continue;
+    const target = join(mirrorRoot(project), ...where.split('/'));
+    writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at)), 'utf8');
   }
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
   if (nextLock !== lock) writeFileSync(HOST_LOCK, nextLock, 'utf8');
@@ -827,8 +835,8 @@ export function refuseProjectArtifacts(projects) {
   if (left.length === 0) return;
   throw new Error(
     `[sync-absorbed-frontend] ${left.join(', ')} stands in an absorbed tree, and no run removes an artifact from a tree: a ` +
-      'tree is taken whole and never written into, so a copy that stands is the copy, and a strip rule face removes only what ' +
-      'the take wrote on its way in',
+      'tree is taken whole and never written into, so a copy that stands is the copy, and the strip rule face the merge acts ' +
+      'with removes only what the take wrote on its way in',
   );
 }
 
