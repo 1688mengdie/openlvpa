@@ -59,6 +59,11 @@
         "backendDirectory": "src-tauri",
         "shellDirectory": "src-tauri",
         "packageManifest": "package.json",
+        "workspaceDependencies": {
+          "rusqlite": {
+            "version": "0.41"
+          }
+        },
         "gitEdges": {
           "oa_core": {
             "version": "0.1",

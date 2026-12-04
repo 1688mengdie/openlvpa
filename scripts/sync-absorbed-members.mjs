@@ -45,9 +45,17 @@ const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
 const SENTINEL_PREFIX = '# [upstream-sync]';
 
+const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
+
+const SNAPSHOT_CLOSE = '# <<< lvpa-snapshot';
+
 const EXCLUDED_CRATES = 'excludedCrates';
 
-function patchKey(line) {
+const EXCLUDED_FROM_VENDOR = 'excludedFromVendor';
+
+const VENDOR_DIRECTORY = 'vendor';
+
+export function patchKey(line) {
   const match = contentOf(line).match(/^\s*([A-Za-z0-9_-]+)\s*=/);
   return match === null ? null : match[1];
 }
@@ -62,16 +70,21 @@ function readJson(at) {
 
 /// The rows one card states under `[patch.crates-io]`, read off the card's own text: a prompt of the one table a patch
 /// edge stands in is the same reading wherever it is taken, so the step that settles edges and the step that reports an
-/// edge no declaration lands read it here rather than by a second copy of it.
+/// edge no declaration lands read it here rather than by a second copy of it. The table ends at the segment marker the take
+/// lays a second card inside this one with: that card's own tables are no part of this card's patch table, and the headers
+/// below the marker are that card's rather than an end of this one.
 export function patchTableRows(absorbedText) {
   const rows = [];
   let under = false;
   for (const line of splitLines(absorbedText).map(contentOf)) {
-    if (line.trim().startsWith('[') && sentinelStem(contentOf(line)) === null) {
-      under = contentOf(line).trim() === '[patch.crates-io]';
+    if (line.trim().startsWith('[')) {
+      under = line.trim() === '[patch.crates-io]';
       continue;
     }
-    if (under) rows.push(line);
+    if (under) {
+      if (line.startsWith(SNAPSHOT_MARKER)) break;
+      rows.push(line);
+    }
   }
   return rows;
 }
@@ -134,21 +147,17 @@ function patchGroupsOf(lines, snapshotName) {
   return groups;
 }
 
+/// Every edge a card states under `[patch.crates-io]`, read off the card's own tables: the step that settles which edge the root
+/// writes and the step that reports an edge no declaration lands read a card one way, so the rows are read here once.
+export function patchGroupsOfTable(rows, snapshotName) {
+  return rows.length === 0 ? [] : patchGroupsOf(rows, snapshotName);
+}
+
 /// Every crate edge the tree states under `[patch.crates-io]`, read off the card the root adopts: a patch table states an edge
 /// and the change id above it states why the tree applied it, and each edge keeps the change id it stands under here. The table
 /// is read beside the lines the sentinel writes over it, so an edge whose change id leaves with no line keeps no id here.
 function treePatchGroups(treeText, snapshotName) {
-  const rows = [];
-  let under = false;
-  for (const line of splitLines(treeText).map(contentOf)) {
-    if (line.trim().startsWith('[')) {
-      under = line.trim() === '[patch.crates-io]';
-      continue;
-    }
-    if (under) rows.push(line);
-  }
-  if (rows.length === 0) return [];
-  return patchGroupsOf(rows, snapshotName);
+  return patchGroupsOf(patchTableRows(treeText), snapshotName);
 }
 
 function snapshotDeclaresWorkspaceText(text) {
@@ -718,9 +727,10 @@ function reRootPathValue(open, target, close, line, project = null) {
 }
 
 /// A value written from the card that states it: the `path` of a patch edge is where the crate the tree patches stands below
-/// the card that states the edge, and that card stands below the mirror once the mirror carries the tree, so the value stands
-/// stated from the repository root. A `members` or `exclude` entry is the place its directory stands at below the card, and the
-/// card the root reads names the entries it names either way.
+/// the card that states the edge, and the place a card's edge is read below is the directory that card's crate stands in: an
+/// edge of a member card names a source beside that crate, below the crate's own directory, and the root reads it once the value
+/// stands stated from the repository root. A `members` or `exclude` entry is the place its directory stands at below the card,
+/// and the card the root reads names the entries it names either way.
 function localPath(normalized, line, project = null) {
   if (!isPathValue(line)) return normalized;
   if (normalized.startsWith('/')) return normalized;
@@ -878,8 +888,10 @@ function oneSeriesEdges(collected, hostText) {
 }
 
 /// The lines of a tree's `[patch.crates-io]` as the root table carries them: the place an edge names is where the source it
-/// patches stands from the repository root, whichever card the tree states the edge in. The table itself leaves with the lines
-/// here, since the root writes its own table and an edge stands under the change id the tree wrote over it.
+/// patches stands from the repository root, whichever card the tree states the edge in. The place is read below the card that
+/// stated the edge, and the card a tree states an edge on is the card whose table the edge is read off, so a place a member
+/// card names stands below that member's crate. The table itself leaves with the lines here, since the root writes its own
+/// table and an edge stands under the change id the tree wrote over it.
 function buildPatchLines(edgesText, snapshotName, project) {
   const rows = patchTableRows(edgesText);
   const rerooted = [];
@@ -1216,13 +1228,14 @@ function directDependencyEntries() {
         if (/\boptional\s*=\s*true/.test(statedValue)) continue;
         const declared = dependencyValue({ value: statedValue });
         const landed = /\bgit\s*=/.test(declared.rest) ? landedGitEntry(key, declared, gitLanded.get(key), snapshotName) : declared;
-        if (landed.version === null) continue;
-        if (standing === EXCLUDED && landedSeries(key) === null) continue;
+        const series = landedSeries(key);
+        if (landed.version === null && series === null) continue;
+        if (standing === EXCLUDED && series === null) continue;
         entries.push({
           key,
           indent: stated[1],
           value: raw,
-          version: landed.version,
+          version: series ?? landed.version,
           rest: landed.rest,
           trail,
           lines: [line],
@@ -1864,7 +1877,8 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   ).entries;
   const patched = () => {
     const lines = buildPatchLines(edgesText, snapshotName, project);
-    return lines === null ? null : treePatchGroups(edgesText, snapshotName);
+    takeMemberTable(project);
+    return lines === null ? null : patchGroupsOfTable(lines, snapshotName);
   };
   const patchRows = (groups) => (groups ?? []).flatMap((group) => group.lines);
   const patchKeys = (groups) => (groups ?? []).map((group) => group.key);
@@ -1878,7 +1892,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     }
     const members = readStringArray(memberText, 'members', snapshotName);
     const upstreamExcludes = readStringArray(memberText, 'exclude', snapshotName);
-    const leftCrates = excludedCratesOf(project);
     if (members.length === 0) {
       throw new Error(`${snapshotName}: members array is empty`);
     }
@@ -1888,8 +1901,10 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       members: [...note, ...carried.map((entry) => `"${mirrorMember(project, entry)}",`)],
       excludes: [
         ...note,
-        ...upstreamExcludes.map((entry) => `"${mirrorMember(project, entry)}",`),
-        ...leftCrates.map((entry) => `"${mirrorMember(project, entry)}",`),
+        ...upstreamExcludes
+          .filter((entry) => !excludedCratesOf(project).includes(entry))
+          .map((entry) => `"${mirrorMember(project, entry)}",`),
+        ...excludedCratesOf(project).map((entry) => `"${mirrorMember(project, entry)}",`),
       ],
       data: null,
       dependencies: depended,
@@ -1969,6 +1984,34 @@ function treeTableKeptOff(project) {
   const at = join(mirrorRoot(project), TREE_MANIFEST);
   if (!existsSync(at)) return false;
   return /^[ \t]*\[(?:patch|profile)[./\]]/m.test(readFileSync(at, 'utf8'));
+}
+
+/// A table a single-crate tree states on the card its member stands on leaves that card once the rows are read: the root writes
+/// `[patch.crates-io]` and `[profile.*]` on its own card, and a table those names stand in on the card of a member is a table
+/// cargo reads on no card, which it answers with a warning every run. The rows are read by the callers of this step before it
+/// acts, and the card the member list is read off states no table of those names afterwards. A table leaves whole, header and
+/// body together: the rows below a header are that table's, and a row left behind without its header is a row cargo reads under
+/// the table above it.
+function takeMemberTable(project) {
+  if (mechanism(project) === 'cargo-workspace') return;
+  const at = join(mirrorRoot(project), ...crateCardOf(project).split('/'));
+  if (!existsSync(at)) return;
+  const lines = readFileSync(at, 'utf8').split('\n');
+  const kept = [];
+  let leaving = false;
+  let inside = false;
+  for (const line of lines) {
+    if (line.startsWith(SNAPSHOT_MARKER)) inside = true;
+    else if (line.startsWith(SNAPSHOT_CLOSE)) inside = false;
+    if (inside) {
+      kept.push(line);
+      continue;
+    }
+    if (/^\s*\[/.test(line)) leaving = /^\s*\[(?:patch[.\]]|profile[.\]]|workspace\.)/.test(line);
+    if (!leaving) kept.push(line);
+  }
+  const text = kept.join('\n');
+  if (text !== lines.join('\n')) writeFileSync(at, text, 'utf8');
 }
 
 function claimPatchTable(project, rootText, crateText) {
@@ -2378,7 +2421,43 @@ function writeSnapshotCards(frontend) {
     written += 1;
   }
   frontend();
+  for (const { project } of stated.values()) pruneVendor(project);
   return { cards: listed.length, written };
+}
+
+/// The directories below a tree's `vendor/` the strip leaves where they stand: a directory a `[patch.crates-io]` edge of that tree
+/// names is the source a patch edge is read at, and one no edge names speaks for nothing, so it leaves with the sources the strip
+/// takes. The rows the root reads are the ones the mirror writes, so the reading here is the one the root resolves.
+function pruneVendor(project) {
+  const directory = join(mirrorRoot(project), VENDOR_DIRECTORY);
+  if (!existsSync(directory)) return;
+  const left = stripManifest(project)[EXCLUDED_FROM_VENDOR];
+  if (!Array.isArray(left)) {
+    throw new Error(
+      `[sync-absorbed-members] ${project.stripManifest} carries no \`${EXCLUDED_FROM_VENDOR}\`, so nothing says what a tree's ` +
+        'vendor directory leaves by',
+    );
+  }
+  const patched = new Set(patchSources(project));
+  for (const name of readdirSync(directory)) {
+    if (patched.has(`${VENDOR_DIRECTORY}/${name}`) || !left.some((rule) => rule === name)) continue;
+    rmSync(join(directory, name), { recursive: true, force: true });
+  }
+}
+
+/// Every directory a tree's `[patch.crates-io]` edge names, as the card of that tree writes it, read from the mirror's root card and
+/// from the card the tree hands in.
+function patchSources(project) {
+  const sources = [];
+  for (const where of [TREE_MANIFEST, crateCardOf(project)]) {
+    const at = join(mirrorRoot(project), ...where.split('/'));
+    if (!existsSync(at)) continue;
+    for (const row of patchTableRows(readFileSync(at, 'utf8'))) {
+      const stated = row.match(/\bpath\s*=\s*"([^"]*)"/);
+      if (stated !== null) sources.push(stated[1].replace(/\\/g, '/').replace(/\/+$/, ''));
+    }
+  }
+  return sources;
 }
 
 /// The part of a member entry that stands below the root of one tree, and nothing for an entry that belongs to another

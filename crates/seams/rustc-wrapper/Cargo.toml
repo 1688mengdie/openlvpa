@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 syn = { workspace = true, features = ["visit", "full", "parsing", "printing", "proc-macro", "derive"] }
-proc-macro2 = { workspace = true }
+proc-macro2 = { version = "1" }
+quote = { version = "1" }
 serde = { workspace = true }
 serde_json = { workspace = true }

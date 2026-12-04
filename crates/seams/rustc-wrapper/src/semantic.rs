@@ -5,6 +5,8 @@ pub struct Nest {
     pub entry: &'static str,
 }
 
+/// The entry the envelope opens into carried inside it: the envelope is the function the rule names, the entry is the call
+/// its body makes, and the seam body is pasted in front of that call in place of the body it stands in.
 pub fn nest(text: &str, file: &str, seam: &Nest) -> Option<String> {
     let parsed = syn::parse_file(text).ok()?;
     let envelope = declared(&parsed, seam.envelope)?;
@@ -12,30 +14,23 @@ pub fn nest(text: &str, file: &str, seam: &Nest) -> Option<String> {
         return None;
     }
 
-    let opening = envelope.block.brace_token.span.open();
-    let closing = envelope.block.brace_token.span.close();
-    let (head, after_open) = crate::rules::TextRange::between(opening.start(), opening.end())
-        .ok()?
-        .bytes(text)?;
-    let after_close = crate::rules::TextRange::between(closing.start(), closing.end())
-        .ok()?
-        .bytes(text)?
-        .1;
-    if head >= after_close || &text[head..after_open] != "{" {
-        return None;
-    }
+    let spelled = quote::ToTokens::to_token_stream(&envelope).to_string();
+    let start = crate::rules::search_in(text, &spelled, 0)?;
+    let opening = start + spelled.find('{')?;
+    let body_opens = opening + 1;
+    let closing = closing_brace(text, opening)?;
     let body = std::fs::read_to_string(file).ok()?;
     if body.trim().is_empty() {
         return None;
     }
     let site = held(&body, seam.entry)?;
 
-    let inner = indent_at(text, head);
+    let inner = indent_at(text, start);
     let entry = envelope.sig.ident.to_string();
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out = String::with_capacity(text.len() + body.len() + site.len());
-    out.push_str(&text[..head]);
-    out.push_str("{\n");
+    out.push_str(&text[..body_opens]);
+    out.push('\n');
     for line in body.replace("\r\n", "\n").lines() {
         if line.trim().is_empty() {
             continue;
@@ -49,8 +44,25 @@ pub fn nest(text: &str, file: &str, seam: &Nest) -> Option<String> {
     out.push_str("();");
     out.push_str(newline);
     out.push_str(&site);
-    out.push_str(&text[after_close + 2..]);
+    out.push_str(&text[closing..]);
     Some(out)
+}
+
+fn closing_brace(text: &str, opening: usize) -> Option<usize> {
+    let mut depth = 0i64;
+    for (offset, ch) in text.get(opening..)?.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(opening + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn held(body: &str, entry: &str) -> Option<String> {

@@ -1,45 +1,31 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   REPO_ROOT,
+  TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
+  crateCardOf,
   mirrorRoot,
   shellFace,
   shellFrame,
-  snapshotMemberText,
-  snapshotSections,
 } from './absorbed-sources.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 
 export { REPO_ROOT };
 
-export const WORK_DIR = targetPath('run');
 export const BUNDLE_PATH = 'bundle';
-export const APP_ROOT = join(WORK_DIR, shellCrateRoot(absorbedProjects()[0]));
+export const APP_ROOT = targetPath('run', ...shellCrateRoot(absorbedProjects()[0]).split('/'));
 
-/// The dir a package stands in below the target dir is the one this chain states, and the bundle writes the package below
-/// the root it is started in, which is the one dir this chain gives cargo: the place a package is written and the place it
-/// is read are one dir, so what a build leaves is what this chain hands over.
 export function bundleDir() {
-  const stated = process.env.BUNDLE_PROFILE;
-  if (stated !== undefined && stated !== '' && !/^[A-Za-z0-9_-]+$/.test(stated)) {
-    throw new Error(`[desktop-config] BUNDLE_PROFILE is ${JSON.stringify(stated)}, which is no crate profile name, so no package dir stands under it`);
-  }
-  return targetPath(stated === undefined || stated === '' ? BUILD_PROFILE : stated, ...BUNDLE_PATH.split('/'));
+  return targetPath(BUILD_PROFILE, ...BUNDLE_PATH.split('/'));
+}
+
+export function carryBundle() {
+  return bundleDir();
 }
 
 const BUILD_PROFILE = 'release';
-
-/// The package is read where tauri wrote it, and a build that wrote none hands over nothing rather than a dir a previous
-/// build left.
-export function carryBundle() {
-  const carried = bundleDir();
-  if (!existsSync(carried)) {
-    throw new Error(`[desktop-config] the bundle stands at ${carried} and no build wrote a package there`);
-  }
-  return carried;
-}
 
 const CLI = '@tauri-apps/cli';
 
@@ -93,9 +79,13 @@ function launcher(directory) {
 
 const TAURI_PROGRAM = 'tauri';
 
+const MODULES = 'node_modules';
+
+/// The cli is resolved as a dependency of the repository root, so the install lays it in the root's modules and the launcher
+/// it writes stands in the root's bin: the root is the importer the lock states it under, and no other dir holds it.
 export function tauriCli() {
   const version = resolvedTauriVersion();
-  const held = [join(targetDir(), MODULES, ...CLI.split('/')), join(REPO_ROOT, MODULES, ...CLI.split('/'))];
+  const held = [join(REPO_ROOT, MODULES, ...CLI.split('/'))];
   const named = held.map((directory) => [directory, launcher(directory)]).find(([, bin]) => bin !== null);
   if (named === undefined) {
     throw new Error(
@@ -140,39 +130,51 @@ export function shellCrateDirectory() {
   return join(laidTree(declared), ...shellCrateRoot(declared).split('/'));
 }
 
+/// The card a tree states at one place below its root, read where the mirror lays the tree: the mirror is the one copy the
+/// take lands and every step after it writes, so a card is read off that copy and off no snapshot of the same tree.
+function mirrorCardOf(project, where) {
+  const at = join(mirrorRoot(project), ...where.split('/'));
+  return existsSync(at) ? readFileSync(at, 'utf8') : null;
+}
+
 function crateSeries() {
   const declared = absorbedProjects()[0];
-  const { crate: named } = shellFace();
   const frame = shellCrateRoot(declared);
-  const workspace = snapshotMemberText(declared);
+  const workspace = mirrorCardOf(declared, TREE_MANIFEST);
+  if (workspace === null) {
+    throw new Error(`[desktop-config] the mirror of ${declared.id} carries no ${TREE_MANIFEST}, so the shell crate stands stated nowhere`);
+  }
   const listed = [...workspace.matchAll(/^\s*"([^"]+)"\s*,?\s*$/gmu)].map((found) => found[1]);
   if (!listed.includes(frame)) {
     throw new Error(`[desktop-config] the workspace card ${declared.id} carries lists no ${frame}, so the shell crate stands stated nowhere`);
   }
-  const card = snapshotSections(declared).get(`${frame}/Cargo.toml`)?.text;
-  if (card === undefined) {
-    throw new Error(`[desktop-config] ${declared.snapshotFile} keeps no card for ${frame}/Cargo.toml, so the shell crate stands stated nowhere`);
+  const card = mirrorCardOf(declared, `${frame}/${TREE_MANIFEST}`);
+  if (card !== null) {
+    const name = assigned(card, 'name');
+    const series = assigned(card, 'version') ?? (/^version\.workspace\s*=\s*true/m.test(card) ? workspaceVersion(workspace) : undefined);
+    if (name !== undefined && series !== undefined) return series;
+    throw new Error(`[desktop-config] the card ${frame}/${TREE_MANIFEST} states no package name and series, so no shell is started`);
   }
-  const name = assigned(card, 'name');
-  const inherited = /^version\.workspace\s*=\s*true/m.test(card);
-  const series = assigned(card, 'version') ?? (inherited ? assigned(readFileSync(join(REPO_ROOT, 'Cargo.toml'), 'utf8'), 'version') : undefined);
-  if (name === undefined || series === undefined) {
-    throw new Error(`[desktop-config] the card of ${frame} states no package name and series, so no shell is started`);
+  throw new Error(`[desktop-config] the mirror of ${declared.id} carries no ${frame}/${TREE_MANIFEST}, so the shell crate stands stated nowhere`);
+}
+
+function workspaceVersion(workspace) {
+  const rows = workspace.split(/\r?\n/);
+  const opened = rows.findIndex((row) => row.trim() === '[workspace.package]');
+  if (opened === -1) return undefined;
+  for (const row of rows.slice(opened + 1)) {
+    if (/^\s*\[/.test(row)) return undefined;
+    if (/^\s*version\s*=/.test(row)) return assigned(row, 'version');
   }
-  if (typeof named.name === 'string' && named.name !== name) {
-    throw new Error(`[desktop-config] tauri-face.json names the shell crate ${named.name} and the card of ${frame} names itself ${name}`);
-  }
-  if (typeof named.version === 'string') return named.version;
-  return series;
+  return undefined;
 }
 
 function shellCrate() {
   const declared = absorbedProjects()[0];
-  const frame = shellCrateRoot(declared);
-  const card = snapshotSections(declared).get(`${frame}/Cargo.toml`)?.text ?? '';
-  const name = assigned(card, 'name');
+  const card = mirrorCardOf(declared, `${shellCrateRoot(declared)}/${TREE_MANIFEST}`);
+  const name = card === null ? undefined : assigned(card, 'name');
   if (name === undefined) {
-    throw new Error(`[desktop-config] the card of ${frame} states no package name, so the binary the shell starts stands named nowhere`);
+    throw new Error(`[desktop-config] the mirror of ${declared.id} states no package name for the shell crate, so the binary the shell starts stands named nowhere`);
   }
   return name;
 }
@@ -268,37 +270,6 @@ function hostBase(segments) {
   return segments.slice(0, -2);
 }
 
-function treeDirectories(tree) {
-  const top = new Map();
-  for (const entry of readdirSync(tree, { withFileTypes: true })) {
-    if (!entry.isDirectory() || BENCH_ARTIFACTS.includes(entry.name)) continue;
-    top.set(entry.name, [entry.name]);
-  }
-  return top;
-}
-
-function listedMembers(tree) {
-  const project = treeOfPlace(tree);
-  if (project === undefined) return new Map();
-  const root = mirrorRoot(project).replace(/\\/g, '/');
-  const held = new Map();
-  for (const entry of readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/)) {
-    const where = /^\s*-\s*"([^"]+)"\s*$/u.exec(entry)?.[1];
-    if (where === undefined) continue;
-    if (!where.startsWith(`${root}/`)) continue;
-    const place = where.slice(root.length + 1);
-    const segments = place.split('/');
-    if (!existsSync(join(tree, ...segments, TREE_PACKAGE_MANIFEST))) {
-      throw new Error(
-        `[desktop-config] this repository's workspace lists ${where}, and ${join(tree, ...segments)} carries no card, so the member the` +
-          ' bench would list stands nowhere',
-      );
-    }
-    held.set(place, segments);
-  }
-  return held;
-}
-
 function treeMembers(card) {
   const root = dirname(card);
   const held = new Map();
@@ -307,15 +278,15 @@ function treeMembers(card) {
     if (where === undefined) continue;
     const star = where.indexOf('*');
     if (star === -1) {
-      held.set(where, where.split('/'));
+      held.set(plainPath(where), plainPath(where).split('/'));
       continue;
     }
     const prefix = where.slice(0, where.lastIndexOf('/', star) + 1);
-    const at = join(root, ...prefix.split('/').filter(Boolean));
+    const at = join(root, ...plainPath(prefix).split('/').filter(Boolean));
     if (!existsSync(at)) continue;
     for (const entry of readdirSync(at, { withFileTypes: true })) {
       if (!entry.isDirectory() || BENCH_ARTIFACTS.includes(entry.name)) continue;
-      const place = `${prefix}${entry.name}`;
+      const place = plainPath(`${prefix}${entry.name}`);
       if (!existsSync(join(root, ...place.split('/'), TREE_PACKAGE_MANIFEST))) continue;
       held.set(place, place.split('/'));
     }
@@ -379,8 +350,8 @@ function treeOfPlace(at) {
 
 function hostCard(tree) {
   const project = treeOfPlace(tree);
-  const text = project === undefined ? undefined : snapshotSections(project).get(HOST_MANIFEST)?.text;
-  const named = text === undefined ? undefined : JSON.parse(text).name;
+  const text = project === undefined ? null : mirrorCardOf(project, HOST_MANIFEST);
+  const named = text === null ? undefined : JSON.parse(text).name;
   return `${JSON.stringify({ name: typeof named === 'string' && named !== '' ? named : 'shell-bench', private: true }, null, 2)}\n`;
 }
 
@@ -405,22 +376,14 @@ export function webUiBench() {
     );
   }
   const bench = join(host, ...rest);
-  const from = join(tree, ...rest);
-  if (!existsSync(from)) {
-    throw new Error(`[desktop-config] ${from} stands nowhere, so the shell face has no frontend to build`);
-  }
-  return { bench, card, host, tree, from, place: rest };
-}
-
-export function layWebUiBench() {
-  return webUiBench();
+  return { bench, card, host, tree };
 }
 
 /// A name the card writes begins with the root of the tree that card belongs to, and that root is where the take lays the
-/// tree: a name stated `.lvpa/mirror/openbitfun/icons/…` or `.lvpa/mirror/openbitfun/Entitlements.plist` stands on the tree.
+/// tree: a name stated `.lvpa/mirror/openbitfun/icons/閳ヮ泦 or `.lvpa/mirror/openbitfun/Entitlements.plist` stands on the tree.
 /// A name the card writes without a tree root is a place on the crate the card belongs to, not on the repository root beside
-/// it. A place on the product the chain builds itself falls away: that product is carried to `frontendDist`, and the bundle
-/// carries it there rather than here.
+/// it. A place on the product the chain builds itself falls away: that product is built where the bench stands, and the card
+/// reads it there rather than here.
 function rootedPath(name) {
   const segments = name.split('/');
   const declared = absorbedProjects().find((project) => segments
@@ -437,6 +400,8 @@ function rootedPath(name) {
   return at;
 }
 
+/// A name a card states, read as a place from where the card stands: a target that climbs above the card names no place
+/// this chain lays a member at.
 export function plainPath(named) {
   const held = [];
   for (const segment of named.split('/')) {
@@ -451,6 +416,7 @@ export function plainPath(named) {
   return held.join('/');
 }
 
+/// Every directory one card states as a place its scripts run a command in: the `--dir` a package manager is handed.
 export function dirCommands(text) {
   const held = [];
   let card;
@@ -461,10 +427,18 @@ export function dirCommands(text) {
   }
   for (const command of Object.values(card.scripts ?? {})) {
     if (typeof command !== 'string') continue;
-    for (const found of command.matchAll(/--dir\s+(\S+)/g)) held.push(found[1].replace(/^['"]|['"]$/g, ''));
+    for (const found of command.matchAll(/--dir\s+(\S+)/gu)) held.push(found[1].replace(/^['"]|['"]$/gu, ''));
   }
   return held;
 }
+
+/// The frontend is built where the bench it is built from stands, and the card this chain states reads that dir: one place
+/// states where the product lands, so no step carries a second copy of it to a dir of its own.
+function builtDist() {
+  return join(webUiBench().bench, BUILD_OUTPUT);
+}
+
+const BUILD_OUTPUT = 'dist';
 
 /// A card lists its members by the place each stands at below the card that lists them, so the link a member is read through
 /// counts to that place: `base` is the directory the laid card stands at, and a member outside it is no row that card can
@@ -482,10 +456,20 @@ function memberRows(base, members) {
   });
 }
 
-function writeMembers(host, bench, tree, from, listed) {
-  const reached = new Set();
+function memberCards(tree) {
   const project = treeOfPlace(tree);
-  const cards = project === undefined ? new Map() : snapshotSections(project);
+  const cards = new Map();
+  if (project === undefined) return cards;
+  for (const where of cardsBelow(join(mirrorRoot(project), ...shellCrateRoot(project).split('/')))) {
+    const at = relative(mirrorRoot(project), join(where, TREE_PACKAGE_MANIFEST)).split(sep).join('/');
+    cards.set(at, { text: readFileSync(join(where, TREE_PACKAGE_MANIFEST), 'utf8') });
+  }
+  return cards;
+}
+
+function writeMembers(host, bench, tree, from, listed) {
+  const cards = memberCards(tree);
+  const reached = new Set();
   for (const where of listed.keys()) {
     const text = cards.get(`${where}/${TREE_PACKAGE_MANIFEST}`)?.text;
     if (text === undefined) continue;
@@ -531,40 +515,33 @@ function writeMembers(host, bench, tree, from, listed) {
   writeFileSync(join(host, 'pnpm-workspace.yaml'), `packages:\n${rows.map((where) => `  - ${JSON.stringify(where)}\n`).join('')}`);
 }
 
-/// The frontend is built and installed at the place the card the chain serves states, and the build reads the mirror:
-/// this one function states where that place stands, and tauri reads no second copy of it. The card names the product
-/// `mobile-web` beside the bench it is built from, and that product is the one the chain carries to the place the card reads.
-const BUILT_PRODUCT = 'mobile-web';
-
-function builtDist() {
-  return join(dirname(webUiBench().bench), BUILT_PRODUCT, 'dist');
-}
-
 /// The root is handed whole: the bundle writes its package below the root it resolves every relative path from, and a place
 /// written against one root but handed from another puts the package where no step of this chain reads. The bundle does not
-/// write into the tree the root is laid on, so the root is laid there.
-export function shellConfig() {
+/// write into the tree the root is laid on, so the root is laid there. A launch reads the frontend out of one of two places
+/// and reads nothing from the other, so the card states only the one that launch reads.
+export function shellConfig(command) {
   const { bench } = webUiBench();
   const card = shellFace();
   const base = mergedCard();
-  const dist = builtDist();
-  const carried = join(APP_ROOT, ...BUNDLE_PATH.split('/'));
   const product = productName(card.card.productName);
   const icons = laidIcons(card.card.bundle?.icon ?? []);
   rmSync(APP_ROOT, { recursive: true, force: true });
   mkdirSync(APP_ROOT, { recursive: true });
   const path = rootConfigPath();
   rmSync(path, { force: true });
+  const build = command === 'dev'
+    ? {
+      beforeDevCommand: `pnpm --dir ${landedBench(bench)} run dev`,
+      devUrl: card.card.build?.devUrl,
+    }
+    : { frontendDist: builtDist() };
   const config = {
     ...base,
     productName: product,
     identifier: card.card.identifier ?? base.identifier,
     version: crateSeries(),
     mainBinaryName: shellCrate(),
-    build: {
-      beforeDevCommand: `pnpm --dir ${landedBench(bench)} run dev`,
-      frontendDist: carried,
-    },
+    build,
     bundle: {
       ...cardWithout(base.bundle ?? {}, BUNDLE_FACE_KEYS),
       icon: icons.map((held) => `${ICONS_ROOT}/${held.file}`),
@@ -575,7 +552,7 @@ export function shellConfig() {
     mkdirSync(join(APP_ROOT, ...ICONS_ROOT.split('/')), { recursive: true });
     writeFileSync(join(APP_ROOT, ...ICONS_ROOT.split('/'), held.file), readFileSync(held.from));
   }
-  return { path, config, dist, written: carried };
+  return { path, config, dist: builtDist() };
 }
 
 function productName(named) {
@@ -583,17 +560,6 @@ function productName(named) {
     throw new Error('[desktop-config] the shell face states no productName, so the package tauri writes stands named nowhere');
   }
   return named;
-}
-
-/// The frontend is built on the mirror and carried to the place the card states, so tauri reads one dir rather than
-/// a second checkout of the frontend.
-export function carryDist(written) {
-  const from = builtDist();
-  if (resolve(from) === resolve(written)) return written;
-  rmSync(written, { recursive: true, force: true });
-  mkdirSync(dirname(written), { recursive: true });
-  cpSync(from, written, { recursive: true, verbatimSymlinks: true });
-  return written;
 }
 
 /// The one command that builds the frontend the card states: the bench the shell face names, run by the script its card

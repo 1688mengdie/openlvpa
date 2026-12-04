@@ -1,7 +1,6 @@
-use syn::spanned::Spanned;
 use syn::visit::Visit;
 
-use super::{Landed, TextRange};
+use super::{search_in, Landed, TextRange};
 
 pub struct Surround {
     pub from: &'static str,
@@ -29,7 +28,10 @@ impl Places<'_> {
         let syn::Stmt::Local(local) = statement else {
             return;
         };
-        let start = local.let_token.span().start();
+        let spelled = quote::ToTokens::to_token_stream(&local.let_token).to_string();
+        let Some(start) = search_in(self.text, &spelled, 0) else {
+            return;
+        };
         let Some(opened) = line_start_of(self.text, start) else {
             return;
         };
@@ -40,13 +42,7 @@ impl Places<'_> {
         let Some(end) = statement_end_of(self.text, local) else {
             return;
         };
-        let Ok(site) = TextRange::between(
-            proc_macro2::LineColumn {
-                line: start.line,
-                column: 0,
-            },
-            end,
-        ) else {
+        let Ok(site) = TextRange::of_text(opened, end) else {
             return;
         };
         if self.sites.iter().any(|known| known.site == site) {
@@ -69,35 +65,25 @@ impl<'ast> Visit<'ast> for Places<'_> {
     }
 }
 
-fn line_start_of(text: &str, at: proc_macro2::LineColumn) -> Option<usize> {
-    let mut opened = 0usize;
-    for _ in 1..at.line {
-        opened += text.get(opened..)?.find('\n')? + 1;
+fn line_start_of(text: &str, at: usize) -> Option<usize> {
+    let mut opened = at;
+    while opened > 0 && text.as_bytes()[opened - 1] != b'\n' {
+        opened -= 1;
     }
     Some(opened)
 }
 
-fn statement_end_of(text: &str, local: &syn::Local) -> Option<proc_macro2::LineColumn> {
-    let semi = local.semi_token.span().start();
-    let opened = line_start_of(text, semi)? + semi.column;
+/// The byte the statement a local opens ends at: the semicolon of the local closes a statement whose braces are all closed
+/// by then, and the statement covers that byte.
+fn statement_end_of(text: &str, local: &syn::Local) -> Option<usize> {
+    let semi = quote::ToTokens::to_token_stream(&local.semi_token).to_string();
+    let at = search_in(text, &semi, 0)?;
     let mut depth = 0i64;
-    let mut line = semi.line;
-    let mut column = semi.column;
-    for ch in text.get(opened..)?.chars() {
-        match ch {
-            '\n' => {
-                line += 1;
-                column = 0;
-                continue;
-            }
-            _ => column += ch.len_utf8(),
-        }
+    for (offset, ch) in text.get(at..)?.char_indices() {
         match ch {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth -= 1,
-            ';' if depth == 0 => {
-                return Some(proc_macro2::LineColumn { line, column });
-            }
+            ';' if depth == 0 => return Some(at + offset),
             _ => {}
         }
     }
@@ -113,17 +99,17 @@ fn place(written: &str, shape: &Surround) -> Option<Vec<Place>> {
     };
     syn::visit::Visit::visit_file(&mut places, &file);
     let places = places.sites;
-    match places.is_empty() || places.iter().any(|place| place.site.bytes(written).is_none()) {
-        true => None,
-        false => Some(places),
-    }
+    (!places.is_empty()).then_some(places)
 }
 
 fn rewrite(text: &str, shape: &Surround, places: &[Place]) -> Option<String> {
     let mut found: Vec<(usize, usize, String)> = places
         .iter()
         .map(|place| {
-            let (opened, end) = place.site.bytes(text)?;
+            let (opened, end) = place.site.bytes();
+            if end > text.len() || !text.is_char_boundary(opened) || !text.is_char_boundary(end) {
+                return None;
+            }
             let body = entry(shape).replace('\n', &format!("\n{}", place.indent));
             Some((opened, end, format!("{}{}", place.indent, body)))
         })

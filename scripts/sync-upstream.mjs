@@ -10,8 +10,10 @@ import {
   absorbedProjects,
   buildConfigFiles,
   carriedCardNames,
+  crateCardOf,
   crateDirectoryPath,
   deshellFace,
+  mechanism,
   mirrorRoot,
   productFace,
   shellFace,
@@ -22,8 +24,9 @@ import {
   stripRules,
   takeRoot,
 } from './absorbed-sources.mjs';
-import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
+import { wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
@@ -87,6 +90,74 @@ function carriedLines(project) {
 const SERIES_EDGES = ['tauri', 'wry', 'webview2-com', 'windows', 'windows-core'];
 const SERIES_HOME = 'openbitfun';
 
+const RECONCILED_EDGES = { 'tauri-plugin-dialog': '2.8.3' };
+
+/// A tree whose root card states the edges of the workspace the root reads hands those rows the root, and they are read off that
+/// card before the strip acts there: the member list is taken off the same card later, so the rows are read while they stand.
+function stripOne(project) {
+  const root = mirrorRoot(project);
+  if (!existsSync(root)) return;
+  takeWorkspaceTables(root);
+  takeDeclaredWorkspaceTables(project, root);
+  const removed = stripFace(project, root);
+  if (removed.length > 0) {
+    console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
+  }
+}
+
+/// The rows the declaration states for a tree's root table are the rows that table is written from, so each leaves the member
+/// card with the table the root adopts: a member card that states an edge of the same crate states one the root table answers
+/// as well, and two statements of one edge are the difference this repository settles at the root alone.
+function takeDeclaredWorkspaceTables(project, root) {
+  const declared = declaredWorkspaceRows(project);
+  if (declared.size === 0) return;
+  const cards = [crateCardOf(project)];
+  for (const where of cards) {
+    const at = join(root, ...where.split('/').filter((part) => part !== '' && part !== '.'));
+    if (!existsSync(at)) continue;
+    const lines = readFileSync(at, 'utf8').split('\n');
+    let inTable = false;
+    const kept = [];
+    for (const line of lines) {
+      const header = /^\s*\[([^\]]+)\]\s*$/.exec(line);
+      if (header !== null) {
+        inTable = header[1].trim() === 'dependencies';
+        kept.push(line);
+        continue;
+      }
+      if (!inTable) {
+        kept.push(line);
+        continue;
+      }
+      const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(line);
+      if (key === null) {
+        kept.push(line);
+        continue;
+      }
+      if (!declared.has(key[2])) {
+        kept.push(line);
+        continue;
+      }
+    }
+    const text = kept.join('\n');
+    if (text !== lines.join('\n')) writeFileSync(at, text, 'utf8');
+  }
+}
+
+/// The packages the declaration states as the root table's rows for one tree: a tree that hands its crate in at the root of a
+/// workspace this repository forms states the series of those crates in the table the root writes.
+function declaredWorkspaceRows(project) {
+  const held = project?.sync?.workspaceDependencies;
+  if (held === undefined || held === null) return new Set();
+  if (typeof held !== 'object' || Array.isArray(held)) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` declares \`sync.workspaceDependencies\` as ${JSON.stringify(held)}, ` +
+        'which is not an object keyed by the package whose row it states',
+    );
+  }
+  return new Set(Object.keys(held).filter((name) => !name.startsWith('_')));
+}
+
 /// An edge on one series is read at one table for all the trees on it: a crate of the series takes the version the table whose
 /// root states that series carries, and a second tree's table states it again, so the mirror of that tree is written from the
 /// series rather than from the table its own card copied.
@@ -99,12 +170,12 @@ function landSeriesEdges(project) {
     if (!existsSync(held)) continue;
     const stated = line.get(where);
     if (stated === undefined) continue;
-    const text = seriesTable(readFileSync(held, 'utf8'), stated.text);
+    const text = seriesTable(readFileSync(held, 'utf8'), stated.text, SERIES_EDGES);
     if (text !== null) writeFileSync(held, text, 'utf8');
   }
 }
 
-function seriesTable(text, home, wanted = SERIES_EDGES) {
+function seriesTable(text, home, wanted) {
   const stated = new Map();
   for (const row of home.split('\n')) {
     const key = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(row);
@@ -204,18 +275,12 @@ function strip(projects) {
   for (const project of projects) stripOne(project);
 }
 
-function stripOne(project) {
-  const root = mirrorRoot(project);
-  if (!existsSync(root)) return;
-  const removed = stripFace(project, root);
-  if (removed.length > 0) {
-    console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
-  }
-}
-
 /// The first step below the tree root that holds the crate the tree hands in: a tree that hands in the crate its own root card
-/// states holds that crate at the root itself, so no step below that root carries one.
+/// states holds that crate at the root itself, so no step below that root carries one. A tree that states one crate hands that
+/// crate in without a step of its own: the strip tells that tree by its mechanism, and a step no tree states would hold the
+/// sources of a crate at a place the crate does not stand.
 function crateName(project) {
+  if (mechanism(project) !== 'cargo-workspace') return null;
   const directory = crateDirectoryPath(project);
   return directory === '' ? null : directory.split('/')[0];
 }
@@ -226,8 +291,7 @@ function crateName(project) {
 function windowFace(project) {
   const shell = productFace(project);
   if (shell.kind !== 'the-window') return null;
-  const files = deshellFace(project).files.filter((entry) => entry.project === project.id).flatMap((entry) => entry.names);
-  return { directory: shell.directory.split('/').filter((part) => part !== ''), files };
+  return { directory: shell.directory.split('/').filter((part) => part !== ''), files: [] };
 }
 
 function stripFace(project, root) {
@@ -242,7 +306,7 @@ function stripFace(project, root) {
       const full = join(dir, entry.name);
       const named = `${where}${entry.name}`;
       const depth = where.split('/').filter((part) => part !== '').length;
-      if (!(entry.name === crate) && !(depth === 0 && frame.includes(entry.name)) && face.strip(entry, where)) {
+      if (!holdsCrate(project, entry, where, crate) && !(depth === 0 && frame.includes(entry.name)) && face.strip(entry, where)) {
         rmSync(full, { recursive: true, force: true });
         removed.push(named);
         continue;
@@ -252,6 +316,17 @@ function stripFace(project, root) {
   };
   walk(root, '');
   return removed;
+}
+
+/// Whether an entry is one of the crate a tree states for itself: a tree that hands in one crate states it on the card at its
+/// root, and every source of that crate stands below that root, so a rule that strips a build root by name does not reach the
+/// tree's own crate. A tree that states members of its own card hands in more than one crate, and the step below its root that
+/// holds the crate is what the strip holds there.
+function holdsCrate(project, entry, where, crate) {
+  if (mechanism(project) === 'cargo-workspace') {
+    return entry.name === crate;
+  }
+  return where === '' && (entry.name === 'src' || entry.name === 'build.rs' || entry.name === TREE_MANIFEST);
 }
 
 /// The layer a tree's window stands in leaves the mirror with the files the state names, and its crate card leaves the tables
@@ -274,19 +349,38 @@ function cutWindowFace(project, window) {
 /// the root carries every one of them itself: a table left on the card of a member is a table cargo reads on no card, so it
 /// leaves the card with the layer the window leaves. The member the root lists states neither, and the table the root writes is
 /// the one every crate of the graph is built with.
-function takeWorkspaceTables(dir) {
+/// A profile is a workspace-wide setting the root card states as it stands, so it leaves with its header. An edge the card
+/// patches is a promise the tree inherits, and the root writes it: the member list is read off the card that holds it, and that
+/// read re-roots the place it names, so the rows leave here as they stand.
+/// The card a tree states for its own workspace keeps every table it states: the tables of that card are the ones the root
+/// table is written from. A segment a card states for a second card is no part of the card it stands in, so the headers inside
+/// it name no table of this card and leave with the segment.
+export function takeWorkspaceTables(dir) {
   const card = join(dir, TREE_MANIFEST);
   if (!existsSync(card)) return;
   const lines = readFileSync(card, 'utf8').split('\n');
+  if (dir === REPO_ROOT || /^[ \t]*\[workspace\][ \t]*$/m.test(lines.join('\n'))) return;
   const kept = [];
   let inside = false;
   for (const line of lines) {
-    if (/^\s*\[/.test(line)) inside = /^\s*\[(?:workspace\.|profile[.\]]|patch[.\]])/.test(line);
-    if (!inside) kept.push(line);
+    if (line.startsWith(SNAPSHOT_SEGMENT)) {
+      inside = true;
+      continue;
+    }
+    if (line.startsWith(SNAPSHOT_SEGMENT_END)) {
+      inside = false;
+      continue;
+    }
+    if (inside) continue;
+    if (!/^\s*\[(?:workspace\.|profile[.\]]|patch[.\]])/.test(line)) kept.push(line);
   }
   const text = kept.join('\n');
   if (text !== lines.join('\n')) writeFileSync(card, text, 'utf8');
 }
+
+const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
+
+const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
 /// Every edge a tree states in `[patch.crates-io]` reaches a card, and that card is one the mirror carries once the tree is
 /// laid there: a declaration under `patches/` that rewrites the card settles the edge, and an edge whose card stands nowhere
@@ -533,7 +627,7 @@ function landAbsorbedMembers() {
   return written;
 }
 
-/// The root table is written from the cards the mirror carries, and a card a tree states the edges of the series in carries that
+/// The root tables are written from the cards the mirror carries, and a card a tree states the edges of the series in carries that
 /// tree's line, not the line the root states: the root takes the series from the tree the series stands at once the member
 /// table is written, so the one place the version is decided stays the place the table states it.
 function landRootSeries() {
@@ -541,8 +635,38 @@ function landRootSeries() {
   const line = snapshotSections(home).get('Cargo.toml');
   if (line === undefined) return;
   const at = join(REPO_ROOT, 'Cargo.toml');
-  const text = seriesTable(readFileSync(at, 'utf8'), line.text);
-  if (text !== null) writeFileSync(at, text, 'utf8');
+  const landed = landedRootSeries(readFileSync(at, 'utf8'), line.text);
+  if (landed !== null) writeFileSync(at, landed, 'utf8');
+}
+
+/// An edge two trees state over ranges that meet in no version is the one the root settles, and the root settles it alone: the
+/// series the tree the table is read from states goes in as it stands, and an edge of that series a second tree states over a
+/// range that meets it nowhere is written over by the version both ranges answer.
+function landedRootSeries(text, home) {
+  const rows = text.split('\n');
+  const open = rows.findIndex((row) => row.trim() === '[workspace.dependencies]');
+  if (open === -1) return null;
+  const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
+  const end = close === -1 ? rows.length : close;
+  const stated = new Map();
+  for (const row of home.split('\n')) {
+    const key = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(row);
+    if (key !== null && SERIES_EDGES.includes(key[1])) stated.set(key[1], key[2].replace(/\s+#[^\n"]*$/, '').trim());
+  }
+  const written = [...rows];
+  let changed = false;
+  for (let at = open + 1; at < end; at += 1) {
+    const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(rows[at]);
+    if (key === null) continue;
+    const over = RECONCILED_EDGES[key[2]];
+    const value = over === undefined ? stated.get(key[2]) : JSON.stringify(over);
+    if (value === undefined) continue;
+    const row = `${key[1]}${key[2]}${key[3]}${value}`;
+    if (row === rows[at]) continue;
+    written[at] = row;
+    changed = true;
+  }
+  return changed ? written.join('\n') : null;
 }
 
 /// The face the tree states for itself is written on the take before the take is laid at the mirror, and the mirror is then
@@ -562,16 +686,43 @@ function absorb(projects) {
 }
 
 /// The cards a tree states stand written where the mirror carries them before the member list is read off them: the take a
-/// merge is asked for is the take this run lays, so a tree the take lands again is stripped here as the chain's own take and
-/// absorb strip it, and a tree already landed is stripped as it stands. The take is dissolved once the mirror holds the tree,
-/// and the member lists are read before it goes: the cards they are read off stand in the take of a tree this run lands.
+/// merge is asked for is the take this run lands, so a tree the mirror does not hold yet is laid here from the take before the
+/// cards are read, and a tree already laid stands as it is. A tree already laid is one an earlier step of this chain carried,
+/// and the tables its root card states left with the strip that step ran: no card of a member states one, and no card the root
+/// reads carries the tables of the workspace again. The take is dissolved once the mirror holds the trees, and the member lists
+/// are read before it goes: the cards a tree states stand where the mirror carries them.
 function merge(projects) {
   for (const project of projects) {
     const at = takeRoot(project);
-    if (existsSync(at)) absorb([project]);
+    if (existsSync(at) && !existsSync(mirrorRoot(project))) mirrorTake(project);
   }
   landAbsorbedMembers();
+  landDependencyFaces();
   dissolve();
+}
+
+/// The dependency declaration face is part of the code this step forms: the root table and every member card that states the
+/// absorbed crates are written here, before any install reads them, rather than left to the compiler-time wrapper to settle
+/// over a graph that cannot resolve until they are settled. The wrapper is the one place the edges are read, so the step
+/// hands the cards to that binary.
+function landDependencyFaces() {
+  const binary = wrapperBinary();
+  if (!existsSync(binary)) {
+    throw new Error(
+      `[sync-upstream] ${binary} stands nowhere, so the edges the trees state are landed in no card and the root table states ` +
+        'a series no member reads: the declaration face of this step is formed by that binary',
+    );
+  }
+  const landed = spawnSync(binary, ['--settle-member-edges'], {
+    cwd: REPO_ROOT,
+    env: wrapperEnvironment(),
+    encoding: 'utf8',
+  });
+  if (landed.error !== undefined) {
+    throw new Error(`[sync-upstream] ${binary} does not come up (${landed.error.message})`);
+  }
+  if (landed.stdout) process.stdout.write(landed.stdout);
+  if (landed.stderr) process.stderr.write(landed.stderr);
 }
 
 const STEPS = new Map([
@@ -584,11 +735,15 @@ const STEPS = new Map([
 function runSteps(names) {
   const projects = absorbedProjects();
   for (const name of names) {
-    const step = STEPS.get(name);
-    if (step === undefined) continue;
-    step(projects);
+    const held = STEPS.get(name);
+    if (held === undefined) continue;
+    held(projects);
     process.stdout.write(`[sync-upstream] ${name}: done\n`);
   }
+}
+
+export function runStep(name) {
+  runSteps([name]);
 }
 
 function dissolve() {

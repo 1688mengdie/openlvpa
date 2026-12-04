@@ -106,9 +106,6 @@ pub fn relay_dependencies() -> Vec<(String, String, String)> {
             let Some(package) = row.get("package").and_then(|one| one.as_str()) else {
                 continue;
             };
-            if !SQLITE_DEPENDENCIES.contains(&package) {
-                continue;
-            }
             let Some(version) = row.get("version").and_then(|one| one.as_str()) else {
                 eprintln!(
                     "[lvpa-wrapper] FATAL: {} states `{package}` on `{group}` naming no series, so the library the calls \
@@ -144,6 +141,39 @@ pub fn relay_graph() -> Vec<String> {
 /// The crates the mirror resolves that read `package` under `scope`, which are the crates a row of the `series` face that
 /// names no crate states: one row stands for the whole graph, and only a crate that states the line reads that series.
 pub fn landed_in_rows(crate_name: &str, scope: Option<&str>, package: &str) -> bool {
+    let Some((_, card)) = cards_of_the_trees()
+        .into_iter()
+        .find(|(name, _)| crate::edges::same_crate(name, crate_name))
+    else {
+        return false;
+    };
+    crate::edges::landed_in(&card, scope.unwrap_or("dependencies"), package)
+}
+
+/// The series the table states for one package, read as the crate named resolves it: a row that names a crate stands for that
+/// crate alone, and a row that names none stands for every crate the graph holds. The group a row is written under names the
+/// crates it was written for rather than the crate it settles, so the group is no part of the reading.
+pub fn stated_series_of(
+    landed: &[(String, String, String)],
+    crate_name: &str,
+    package: &str,
+) -> Option<&'static str> {
+    for (stated_crate, stated_package, version) in landed {
+        if stated_package != package {
+            continue;
+        }
+        if !stated_crate.is_empty() && !crate::edges::same_crate(stated_crate, crate_name) {
+            continue;
+        }
+        return Some(Box::leak(version.clone().into_boxed_str()));
+    }
+    None
+}
+
+/// Whether the card one crate stands on states `package` in the table `scope` names, read off the card alone: a row of the
+/// series face that names no crate is one the calls it lands answer to on every card that states the edge, and a card states it
+/// under the table the row names.
+pub fn card_states(crate_name: &str, scope: Option<&str>, package: &str) -> bool {
     let Some((_, card)) = cards_of_the_trees()
         .into_iter()
         .find(|(name, _)| crate::edges::same_crate(name, crate_name))
@@ -250,10 +280,10 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     }
     if let Some((crate_name, _)) = stood_beside.first() {
         let landed_for = relay_dependencies();
-        let mut stated: Vec<&str> = landed_for
+        let mut stated: Vec<&str> = SQLITE_DEPENDENCIES
             .iter()
-            .filter(|(crate_stated, _, _)| crate::edges::same_crate(crate_stated, crate_name))
-            .map(|(_, package, _)| package.as_str())
+            .filter(|package| stated_series_of(&landed_for, crate_name, package).is_some())
+            .copied()
             .collect();
         stated.sort();
         let mut wanted: Vec<&str> = SQLITE_DEPENDENCIES.to_vec();
@@ -270,11 +300,15 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         }
     }
     for (name, card) in cards {
-        let mut mine: Vec<crate::edges::Written> = edges
+        let held_for = edges
             .iter()
             .filter(|edge| crate::edges::same_crate(&name, &edge.crate_name))
             .cloned()
-            .collect();
+            .collect::<Vec<crate::edges::Written>>();
+        if held_for.is_empty() {
+            continue;
+        }
+        let mut mine: Vec<crate::edges::Written> = held_for;
         mine.sort_by(|one, other| one.package.cmp(&other.package));
         let mut deduped: Vec<crate::edges::Written> = Vec::new();
         for edge in mine {
@@ -310,26 +344,32 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                 exit(93);
             }
             let landed_features: &'static [String] = Box::leak(edge.features_at(&card).into_boxed_slice());
-            let Some(series) = edge.version_str() else {
-                eprintln!(
-                    "[lvpa-wrapper] FATAL: {} holds no `series` row for the edge {} the crate {name} states, and {} \
-                     states no version for it either, so the edge that lands promises the resolver nothing. Nothing is \
-                     rewritten.",
-                    crate::edges::TABLE,
-                    edge.package,
-                    card.display()
-                );
-                footprint.restore();
-                exit(93);
+            let series = match edge.version_str() {
+                Some(series) => series,
+                None => match stated_series_of(&relay_dependencies(), &name, &edge.package) {
+                    Some(held) => held,
+                    None => {
+                        eprintln!(
+                            "[lvpa-wrapper] FATAL: {} holds no `series` row for the edge {} the crate {name} states, and {} \
+                             states no version for it either, so the edge that lands promises the resolver nothing. Nothing is \
+                             rewritten.",
+                            crate::edges::TABLE,
+                            edge.package,
+                            card.display()
+                        );
+                        footprint.restore();
+                        exit(93);
+                    }
+                },
             };
             done.push(at);
             let original = std::fs::read(&card).unwrap_or_default();
             let text = String::from_utf8_lossy(&original).into_owned();
-            let landed = match crate::edges::land_one_edge(&text, edge.landed_key(), series, landed_features, &card) {
-                Ok(landed) => landed,
-                Err(error) => {
+            let landed = match crate::edges::land_one_edge(&text, edge.landed_key(), series, landed_features) {
+                Some(landed) => landed,
+                None => {
                     eprintln!(
-                        "[lvpa-wrapper] FATAL: the edge {} the crate {name} states cannot be landed in {}: {error}",
+                        "[lvpa-wrapper] FATAL: the edge {} the crate {name} states stands in no table of {}",
                         edge.package,
                         card.display()
                     );
@@ -354,8 +394,8 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                 }
             }
             landed_here.push(match stood_before {
-                true => format!("{} {} at {} (already stood)", edge.package, edge.version, card.display()),
-                false => format!("{} {} at {}", edge.package, edge.version, card.display()),
+                true => format!("{} {} at {} (already stood)", edge.package, series, card.display()),
+                false => format!("{} {} at {}", edge.package, series, card.display()),
             });
         }
     }

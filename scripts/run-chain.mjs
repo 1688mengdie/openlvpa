@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -9,13 +9,12 @@ import {
   ROOT_CONFIG_NAMES,
   bundleDir,
   carryBundle,
-  carryDist,
   laidTree,
-  layWebUiBench,
   shellBuildCommand,
   shellConfig,
   shellCrateDirectory,
   shellCrateRoot,
+  webUiBench,
 } from './desktop-config.mjs';
 import {
   TREE_MANIFEST,
@@ -30,6 +29,7 @@ import { buildWrapper, compilerEnvironment, wrapperArguments, wrapperBinary, wra
 import { removeRootConfig, runTauriToExit } from './tauri-run.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir } from './target-dir.mjs';
 import { resolutionEnvironment } from './miniapp-entry.mjs';
+import { runStep } from './sync-upstream.mjs';
 
 const REPOSITORY_ENV = 'LVPA_REPO_ROOT';
 
@@ -82,9 +82,9 @@ function stepEnvironment() {
   return environment;
 }
 
-const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock', 'frontend'];
+const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock'];
 
-const RELEASE_ARTIFACTS = [
+const FRONTEND_PRODUCTS = [
   {
     name: 'mobile-web',
     directory: 'src/mobile-web',
@@ -144,7 +144,7 @@ const HOST_LOCK = 'pnpm-lock.yaml';
 function layHost(host, projects) {
   const first = projects[0];
   const stated = { packageManager: readJson(join(REPO_ROOT, TREE_PACKAGE_MANIFEST)).packageManager };
-  const card = { ...readJson(landingCard(first)), ...stated };
+  const card = { ...JSON.parse(landingCard(first)), ...stated };
   writeCard(join(host, TREE_PACKAGE_MANIFEST), `${JSON.stringify(card, null, 2)}\n`);
   for (const project of projects) {
     layLaidCards(host, project);
@@ -377,13 +377,17 @@ function workspaceEntries(text) {
 function install() {
   const projects = absorbedProjects();
   process.stdout.write('[run-chain] install: the mirror carries the cards its trees state, and the host is laid from it\n');
-  const shellBench = layWebUiBench();
+  const shellBench = webUiBench();
   const benches = new Map(projects.map((project) => [project.id, benchOf(project)]));
   const environment = resolutionEnvironment();
   const inputs = new Map();
   for (const project of projects) {
     for (const name of buildConfigFiles(project)) {
-      inputs.set(name, { from: join(mirrorRoot(project), ...name.split('/')), bench: benches.get(project.id) });
+      inputs.set(`${project.id}:${name}`, {
+        name,
+        from: join(mirrorRoot(project), ...name.split('/')),
+        bench: benches.get(project.id),
+      });
     }
   }
   const configs = new Map(
@@ -404,7 +408,7 @@ function install() {
     writeLanded(project, bench);
     writeCard(
       join(bench, TREE_PACKAGE_MANIFEST),
-      `${JSON.stringify({ ...readJson(landingCard(project)), ...stated }, null, 2)}\n`,
+      `${JSON.stringify({ ...JSON.parse(landingCard(project)), ...stated }, null, 2)}\n`,
     );
   }
   for (const [name, text] of configs) {
@@ -412,15 +416,10 @@ function install() {
     const project = projects.find((entry) => entry.id === id);
     writeCard(join(benches.get(project.id), ...rest.join(':').split('/')), text);
   }
-  for (const [name, { from, bench }] of inputs) {
+  for (const { name, from, bench } of inputs.values()) {
     writeCard(join(bench, ...name.split('/')), readFileSync(from, 'utf8'));
   }
   writeCard(join(shellBench.host, '.npmrc'), readFileSync(join(REPO_ROOT, '.npmrc'), 'utf8'));
-  for (const at of [shellBench.host, ...projects.slice(1).map((project) => benches.get(project.id))]) {
-    const card = join(at, TREE_PACKAGE_MANIFEST);
-    if (!existsSync(card)) continue;
-    writeCard(card, `${JSON.stringify({ ...readJson(card), ...stated }, null, 2)}\n`);
-  }
   layHost(shellBench.host, projects);
   alignWorkspaceLock(shellBench.host, environment);
   run(pnpmCommand(), [...HOISTED, '-C', shellBench.host, 'install', '--frozen-lockfile'], environment);
@@ -453,19 +452,11 @@ function takeLocks(project) {
   }
 }
 
-/// The lock the host resolves is written after every card the host reads stands: the entry points the closure resolves and
-/// the cards of the frontend roots the host carries are laid before the lock is taken, so the lock is resolved over them and
-/// not over the places an earlier take left.
-function lock() {
-  const projects = absorbedProjects();
-  for (const project of projects) takeLocks(project);
-  const shellBench = layWebUiBench();
-  for (const project of projects) layLaidCards(shellBench.host, project);
-  settleEdges(wrapperBinary());
-  settleRootLock(shellBench.host);
-  alignWorkspaceLock(shellBench.host, resolutionEnvironment());
+/// A frontend the chain builds beside the shell is read off the shell's own dist, and a dev launch reads no dist at all.
+function frontendProducts() {
+  const shellBench = webUiBench();
   const commands = executablePath([shellBench.host], resolutionEnvironment());
-  for (const artifact of RELEASE_ARTIFACTS) {
+  for (const artifact of FRONTEND_PRODUCTS) {
     const built = join(shellBench.host, ...artifact.directory.split('/'));
     if (!existsSync(built)) continue;
     const project = carrierOf(artifact, shellBench);
@@ -476,6 +467,19 @@ function lock() {
     }
   }
   buildShell(shellBench, commands);
+}
+
+/// The lock the host resolves is written after every card the host reads stands: the entry points the closure resolves and
+/// the cards of the frontend roots the host carries are laid before the lock is taken, so the lock is resolved over them and
+/// not over the places an earlier take left.
+function lock() {
+  const projects = absorbedProjects();
+  for (const project of projects) takeLocks(project);
+  const shellBench = webUiBench();
+  for (const project of projects) layLaidCards(shellBench.host, project);
+  settleEdges(wrapperBinary());
+  settleRootLock(shellBench.host);
+  alignWorkspaceLock(shellBench.host, resolutionEnvironment());
 }
 
 /// A product the frontend step builds is read off the tree that carries it, and the bench the shell face names stands on one
@@ -558,7 +562,7 @@ function buildArtifact(artifact, built, commands) {
 }
 
 function buildShell(shellBench, commands) {
-  const { dist, written } = shellConfig();
+  const { dist } = shellConfig('build');
   const settled = spawnSync(shellBuildCommand(), {
     cwd: REPO_ROOT,
     env: commands,
@@ -568,11 +572,9 @@ function buildShell(shellBench, commands) {
   if (settled.error !== undefined) {
     throw new Error(`[run-chain] ${shellBuildCommand()} does not come up (${settled.error.message})`);
   }
-  const landed = carryDist(written);
-  process.stdout.write(`[run-chain] lock: the frontend built at ${dist} is carried to ${landed}, the dir the card this chain states reads\n`);
+  process.stdout.write(`[run-chain] lock: the frontend stands at ${dist}, the dir the card this chain states reads\n`);
   stageDesktopSource(shellBench);
 }
-
 
 function stageDesktopSource(shellBench) {
   const crate = relative(shellBench.host, shellCrateDirectory());
@@ -580,10 +582,6 @@ function stageDesktopSource(shellBench) {
   const landed = join(shellBench.host, ...crate.split(/[\\/]/));
   if (crate === '' || !existsSync(source) || source !== landed) return;
   process.stdout.write(`[run-chain] lock: the crate at ${landed} stands where the wrapper rewrites it\n`);
-}
-
-function frontend() {
-  run(process.execPath, [join(here, 'sync-openalgo-frontend.mjs')]);
 }
 
 const BUILD_STAMP = 'release';
@@ -604,14 +602,15 @@ function settleBuildStamp() {
 /// without the card at the place tauri is told the card stands reports a trailing comment carrying what it copied in place
 /// of the card's reason, so a launch starts only off the bytes this chain wrote: every name a tauri of any form writes a card
 /// under leaves the root first, and the card this chain states is the one file of that name left standing. The package stands
-/// in the one dir the bundle is started in, so a build that ends hands over the package it wrote.
+/// in the one dir the bundle is started in, so a build that ends hands over the package it wrote. A dev launch reads the
+/// frontend off the dev server and a build reads it off the dir it was built in, so each launch lays the card it reads and
+/// the stamp a build packs its icon with is settled on the build alone.
 async function launch(command) {
   rmSync(bundleDir(), { recursive: true, force: true });
   for (const name of ROOT_CONFIG_NAMES) rmSync(join(APP_ROOT, name), { force: true });
-  const { path, written } = shellConfig();
+  const { path, dist } = shellConfig(command);
   if (command !== 'dev') {
-    carryDist(written);
-    process.stdout.write(`[run-chain] build: the frontend stands at ${written}, the dir the card this launch states reads\n`);
+    process.stdout.write(`[run-chain] build: the frontend stands at ${dist}, the dir the card this launch states reads\n`);
     settleBuildStamp();
   }
   await runTauriToExit(command, path, wrapperArguments());
@@ -628,22 +627,22 @@ const RECIPES = new Map();
 
 const ENTRANCES = new Map([
   ['dev', [...CHAIN, 'dev']],
-  ['build', [...CHAIN, 'build']],
+  ['build', [...CHAIN, 'frontend', 'build']],
 ]);
 
 RECIPES.set('wrapper', wrapper);
-RECIPES.set('take', () => step(['take']));
-RECIPES.set('absorb', () => step(['absorb']));
-RECIPES.set('merge', () => step(['merge']));
-RECIPES.set('patches', () => step(['patches']));
+RECIPES.set('take', () => runStep('take'));
+RECIPES.set('absorb', () => runStep('absorb'));
+RECIPES.set('merge', () => runStep('merge'));
+RECIPES.set('patches', () => runStep('patches'));
 RECIPES.set('install', install);
 RECIPES.set('lock', lock);
-RECIPES.set('frontend', frontend);
+RECIPES.set('frontend', frontendProducts);
 RECIPES.set('dev', () => launch('dev'));
 RECIPES.set('build', () => launch('build'));
 
 export async function runChain(entranceName) {
-  for (const name of ENTRANCES.get(entranceName) ?? []) {
+  for (const name of ENTRANCES.get(entranceName) ?? [entranceName]) {
     await RECIPES.get(name)();
   }
 }

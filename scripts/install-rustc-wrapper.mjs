@@ -18,6 +18,8 @@ export const CARGO_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WRAPPER';
 
 export const CARGO_WORKSPACE_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER';
 
+export const RUSTC_WRAPPER_ENV = 'RUSTC_WRAPPER';
+
 const STATED = ["workspace.package", "workspace.dependencies"];
 
 const SENTINEL = "# [upstream-sync]";
@@ -55,8 +57,7 @@ export function resolveGraph({ command, cwd = repository, environment = process.
 export function wrapperEnvironment(environment = process.env) {
   const held = { ...environment };
   delete held.RUSTC_WRAPPER;
-  delete held.RUSTC_WORKSPACE_WRAPPER;
-  delete held[CARGO_WORKSPACE_WRAPPER_ENV];
+  delete held[CARGO_WRAPPER_ENV];
   held[REPOSITORY_ENV] = repository;
   held[WRAPPER_ENV] = wrapperBinary();
   const inherited = environment[WRAPPER_ENV];
@@ -67,6 +68,9 @@ export function wrapperEnvironment(environment = process.env) {
 export function compilerEnvironment(environment = process.env) {
   const held = wrapperEnvironment(environment);
   held[CARGO_WRAPPER_ENV] = held[WRAPPER_ENV];
+  held.RUSTC_WRAPPER = '';
+  held.RUSTC_WORKSPACE_WRAPPER = '';
+  held[CARGO_WORKSPACE_WRAPPER_ENV] = '';
   return held;
 }
 

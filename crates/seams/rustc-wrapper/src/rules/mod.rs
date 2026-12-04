@@ -1,14 +1,11 @@
 ﻿use std::path::Path;
 use std::process::exit;
 
-use syn::spanned::Spanned;
-
 pub mod ai_adapters;
 pub mod composition;
 pub mod completion;
 pub mod computer_use;
 pub mod desktop;
-pub mod landing;
 pub mod openalgo;
 pub mod passage;
 pub mod relay_service;
@@ -30,8 +27,6 @@ macro_rules! specs {
 }
 
 specs!(ai_adapters, computer_use, desktop, openalgo, webdriver);
-
-pub const DECLARATION: &str = "scripts/absorbed-sources.json";
 
 pub struct CrateSpec {
     pub crate_path: &'static str,
@@ -77,35 +72,6 @@ fn inlines_a_seam(seam: &Seam) -> bool {
     seam.dependencies
         .iter()
         .any(|dependency| matches!(dependency.landing, Landing::SeamModule))
-}
-
-fn tree_root_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
-    let (repository, trees) = crate::sources::trees().ok()?;
-    let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    Some(crate::sources::resolve_root(tree, &repository))
-}
-
-pub fn rows_file_of(seam: &str) -> Option<std::path::PathBuf> {
-    let held = registered()
-        .into_iter()
-        .find(|spec| spec.seams.iter().any(|body| body.module == seam))?;
-    let body = held.seams.iter().find(|body| body.module == seam)?;
-    let at = tree_root_of(held)?.join(body.host.as_str());
-    Some(at.with_file_name("lvpa_rows_of_the_program.rs"))
-}
-
-pub fn hold_the_rows(seam: &str, rows: &str) {
-    let Some(at) = rows_file_of(seam) else {
-        return;
-    };
-    let held = std::fs::read_to_string(&at).unwrap_or_default();
-    if held.trim() == rows.trim() {
-        return;
-    }
-    if let Some(parent) = at.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(&at, rows.trim_end() .to_string() + "\n");
 }
 
 pub struct Seam {
@@ -214,36 +180,6 @@ pub struct Rule {
     pub locate: Locate,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RuleUnit {
-    Any,
-    Library,
-    NonLibrary,
-    TestTarget,
-    UnitTest,
-}
-
-impl std::fmt::Display for RuleUnit {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
-}
-
-impl RuleUnit {
-    pub fn runs_in(self, present: RuleUnit) -> bool {
-        match self {
-            RuleUnit::Any => matches!(
-                present,
-                RuleUnit::Library | RuleUnit::NonLibrary | RuleUnit::UnitTest
-            ),
-            RuleUnit::Library => present == RuleUnit::Library,
-            RuleUnit::NonLibrary => present == RuleUnit::NonLibrary,
-            RuleUnit::TestTarget => present == RuleUnit::TestTarget,
-            RuleUnit::UnitTest => present == RuleUnit::UnitTest,
-        }
-    }
-}
-
 impl Rule {
     pub fn reported_id(&self, source_tree: &str) -> String {
         format!("{source_tree}.{}", self.id)
@@ -262,90 +198,76 @@ pub enum Landed {
     Unlanded,
 }
 
+/// A stretch of the text a file is read from, held as the bytes it stands at: the seams rewrite that text in place, so a
+/// site is a place in the string and never a place a parser reports beside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TextRange {
-    start: proc_macro2::LineColumn,
-    end: proc_macro2::LineColumn,
+    start: usize,
+    end: usize,
 }
 
 impl TextRange {
-    pub fn line(self) -> usize {
-        self.start.line
-    }
-
-    pub fn of_call(call: &syn::ExprMethodCall) -> Result<Self, String> {
+    pub fn of_call(call: &syn::ExprMethodCall, source: &str, cursor: usize) -> Self {
         let mut innermost = call;
-        let mut cursor = call.receiver.as_ref();
-        while let syn::Expr::MethodCall(nested) = cursor {
-            if nested.method != call.method {
-                break;
+        let mut reached = cursor;
+        let mut walked = call.receiver.as_ref();
+        loop {
+            let receiver = spelled_at(source, innermost.receiver.as_ref(), reached, reached);
+            reached = receiver.start;
+            match walked {
+                syn::Expr::MethodCall(nested) if nested.method == call.method => {
+                    innermost = nested;
+                    walked = nested.receiver.as_ref();
+                }
+                _ => break,
             }
-            innermost = nested;
-            cursor = nested.receiver.as_ref();
         }
-        Self::between(innermost.receiver.span().start(), call.span().end())
+        spelled_at(source, &syn::Expr::MethodCall(call.clone()), reached, reached)
     }
 
-    pub fn between(start: proc_macro2::LineColumn, end: proc_macro2::LineColumn) -> Result<Self, String> {
-        match (start.line, end.line) {
-            (0, _) | (_, 0) => Err("a seam site carried no position to rewrite".to_string()),
-            _ if (end.line, end.column) < (start.line, start.column) => {
-                Err("a seam site ended before it began".to_string())
-            }
-            _ => Ok(Self { start, end }),
+    pub fn of_text(start: usize, end: usize) -> Result<Self, String> {
+        match end < start {
+            true => Err("a seam site ended before it began".to_string()),
+            false => Ok(Self { start, end }),
         }
     }
 
-    pub fn at(at: proc_macro2::LineColumn, text: &str) -> Option<usize> {
-        at_text(at, text)
+    pub fn start(self) -> usize {
+        self.start
     }
 
-    pub fn contains(&self, inner: &Self) -> bool {
-        (self.start.line, self.start.column) < (inner.start.line, inner.start.column)
-            && (inner.end.line, inner.end.column) <= (self.end.line, self.end.column)
+    pub fn ends_at(self, at: usize) -> bool {
+        self.end <= at
     }
 
-    pub fn after(self, cursor: usize) -> bool {
-        (self.start.line - 1) * LOWEST_LINE + self.start.column >= cursor && (self.end.line, self.end.column) > (self.start.line, self.start.column)
-    }
-
-    pub fn widened(self, width: usize) -> Self {
-        Self {
-            end: proc_macro2::LineColumn {
-                line: self.end.line,
-                column: self.end.column + width,
-            },
-            start: self.start
-        }
-    }
-
-    pub fn bytes(self, text: &str) -> Option<(usize, usize)> {
-        let start = at_text(self.start, text)?;
-        let end = at_text(self.end, text)?;
-        if start <= end && text.is_char_boundary(start) && text.is_char_boundary(end) {
-            Some((start, end))
-        } else {
-            None
-        }
-    }
-
-}
-
-pub(crate) fn at_text(position: proc_macro2::LineColumn, text: &str) -> Option<usize> {
-    let mut at = 0usize;
-    for _ in 1..position.line {
-        at += text.get(at..)?.find('\n')? + 1;
-    }
-    let at = at + position.column;
-    if at <= text.len() && text.is_char_boundary(at) {
-        Some(at)
-    } else {
-        None
+    pub fn bytes(self) -> (usize, usize) {
+        (self.start, self.end)
     }
 }
 
-const LOWEST_LINE: usize = 1_048_576;
+/// The stretch a piece of the source covers in the text it was read from: a syntax tree carries no place in any text, so
+/// the piece is the name its own tokens spell, found from where the piece before it ended, and a name that stands nowhere
+/// after that place covers the place it was looked for from and nothing past it.
+fn spelled_at(source: &str, piece: &syn::Expr, from: usize, unsettled: usize) -> TextRange {
+    let spelled = quote::ToTokens::to_token_stream(piece).to_string();
+    match search_in(source, &spelled, from) {
+        Some(start) => TextRange {
+            start,
+            end: start + spelled.len(),
+        },
+        None => TextRange {
+            start: unsettled,
+            end: unsettled,
+        },
+    }
+}
 
+/// The place a stretch of source stands at in the text it was read from, after the stretch stated before it: the text a
+/// seam rewrites is the text the parser was handed, so a stretch found nowhere past that place is a site this text does
+/// not carry.
+pub fn search_in(text: &str, spelled: &str, from: usize) -> Option<usize> {
+    text.get(from..)?.find(spelled).map(|at| at + from)
+}
 
 mod decl {
     use std::sync::OnceLock;
@@ -385,7 +307,18 @@ pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     let (repository, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
     let root = crate::sources::resolve_root(tree, &repository);
-    for member in crate::sources::taken_members(&repository, tree) {
+    let members = match crate::sources::taken_members(&repository, tree) {
+        Ok(members) => members,
+        Err(error) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {} does not read the card of the members it lists, so no card of {} is found: \
+                 {error}. Nothing is rewritten.",
+                tree.id, spec.package
+            );
+            exit(97);
+        }
+    };
+    for member in members {
         let card = root.join(&member).join("Cargo.toml");
         let Ok(body) = std::fs::read_to_string(&card) else {
             continue;
@@ -410,7 +343,18 @@ pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
     let mut standing = Vec::new();
     for tree in &trees {
         let root = crate::sources::resolve_root(tree, &repository);
-        for name in crate::sources::taken_members(&repository, tree) {
+        let members = match crate::sources::taken_members(&repository, tree) {
+            Ok(members) => members,
+            Err(error) => {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: {} does not read the card of the members it lists, so the card of {key} is \
+                     told from no other: {error}. Nothing is rewritten.",
+                    tree.id
+                );
+                exit(97);
+            }
+        };
+        for name in members {
             let card = root.join(&name).join("Cargo.toml");
             let Ok(body) = std::fs::read_to_string(&card) else {
                 continue;
@@ -429,57 +373,6 @@ pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
     }
 }
 
-pub fn lands_in(spec: &CrateSpec, crate_root: &str) -> bool {
-    let Some(root) = crate::sources::workspace_root() else {
-        return false;
-    };
-    let subject = crate::sources::normalize(Path::new(crate_root));
-    let cut = subject.trim_end_matches("/src").to_string();
-    let Some(parent) = Path::new(crate_root).parent() else {
-        return false;
-    };
-    let Ok(body) = std::fs::read_to_string(parent.join("Cargo.toml")) else {
-        return false;
-    };
-    let _ = root;
-    let _ = cut;
-    let Some(name) = body
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("name = "))
-    else {
-        return false;
-    };
-    name.trim().trim_matches('"') == spec.package
-}
-
-pub fn declaration_state() -> Result<(), String> {
-    let specs = registered();
-    let mut asked = false;
-    for spec in &specs {
-        for seam in spec.seams {
-            if seam.dependencies.is_empty() || asked {
-                continue;
-            }
-            landing::read_identity()?;
-            asked = true;
-        }
-    }
-    Ok(())
-}
-
-pub fn seam_sources() -> Vec<(&'static str, &'static str)> {
-    let mut out: Vec<(&'static str, &'static str)> = Vec::new();
-    for spec in registered() {
-        for seam in spec.seams.iter().filter(|seam| inlines_a_seam(seam)) {
-            let pair = (seam.module, seam.host.as_str());
-            if !out.contains(&pair) {
-                out.push(pair);
-            }
-        }
-    }
-    out
-}
-
 pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     let mut out: Vec<&'static Seam> = Vec::new();
     for spec in registered() {
@@ -492,42 +385,6 @@ pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     out
 }
 
-pub fn covered_crate_packages() -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = Vec::new();
-    for spec in registered() {
-        if !out.contains(&spec.package) {
-            out.push(spec.package);
-        }
-    }
-    out
-}
-
-pub fn covered_crate_rules() -> Vec<(&'static str, String, RuleUnit)> {
-    let mut out: Vec<(&'static str, String, RuleUnit)> = Vec::new();
-    for spec in registered() {
-        for rule in spec.rules {
-            let held = (
-                spec.package,
-                rule.reported_id(spec.source_tree),
-                rule_unit(rule),
-            );
-            if !out.contains(&held) {
-                out.push(held);
-            }
-        }
-    }
-    out
-}
-
-fn rule_unit(rule: &Rule) -> RuleUnit {
-    match &rule.locate {
-        Locate::Composition(composition) => composition.unit(),
-        Locate::Completion(completion) => completion.unit(),
-        Locate::Surround(surround) => surround.unit(),
-        Locate::Verified(carried) => carried.unit(),
-    }
-}
-
 pub fn spec_of_crate_root(root: &Path) -> Option<&'static CrateSpec> {
     let root = crate::sources::normalize(root);
     let claimed = registered()
@@ -538,52 +395,6 @@ pub fn spec_of_crate_root(root: &Path) -> Option<&'static CrateSpec> {
         [only] => Some(*only),
         _ => None,
     }
-}
-
-pub fn unresolved_declarations() -> Vec<(&'static str, String)> {
-    let error = match crate::sources::workspace_root() {
-        None => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: the workspace root could not be resolved, so neither the absorbed-source \
-                 declaration nor the seam source it points at can be found, and nothing tells a seam that landed \
-                 from one that did not. Nothing is rewritten."
-            );
-            exit(97);
-        }
-        Some(_) => match crate::sources::trees() {
-            Ok(_) => return Vec::new(),
-            Err(error) => error.to_string(),
-        },
-    };
-    let mut out: Vec<(&'static str, String)> = Vec::new();
-    for spec in registered() {
-        if out.iter().any(|(declaration, _)| *declaration == spec.source_tree) {
-            continue;
-        }
-        out.push((spec.source_tree, error.clone()));
-    }
-    out
-}
-
-pub fn trees_state() -> Result<(), String> {
-    let (repository, trees) = match crate::sources::trees() {
-        Ok(read) => read,
-        Err(error) => return Err(error.to_string()),
-    };
-    let absent: Vec<String> = trees
-        .iter()
-        .filter(|tree| !crate::sources::resolve_root(tree, &repository).is_dir())
-        .map(|tree| tree.root.clone())
-        .collect();
-    if absent.is_empty() {
-        return Ok(());
-    }
-    Err(format!(
-        "{} declares source tree(s) this checkout holds no mirror of: {}. The merge step has not run \
-         against this checkout, so no rule can anchor anything.",
-        DECLARATION,
-        absent.join(", ")
-    ))
 }
 
 pub fn declared_root(spec: &CrateSpec) -> Option<String> {
@@ -647,9 +458,10 @@ fn declared_within_tree(spec: &CrateSpec) -> String {
 fn within_a_tree(subject: &str) -> bool {
     if crate::sources::trees().is_err() {
         eprintln!(
-            "[lvpa-wrapper] FATAL: the rule table's declaration `{DECLARATION}` did not resolve, so whether {subject} \
+            "[lvpa-wrapper] FATAL: the rule table's declaration `{}` did not resolve, so whether {subject} \
              is a crate this pass covers cannot be told, and every seam would read as one that need not land. \
-             Nothing is rewritten against an unresolved table."
+             Nothing is rewritten against an unresolved table.",
+            crate::sources::DECLARATION_RELATIVE
         );
         exit(97);
     }
@@ -661,19 +473,12 @@ pub enum Coverage {
     Absorbed,
     Uncovered,
     Orphan,
-    Ruleless,
     ForSeams(&'static CrateSpec),
 }
 
 fn claims_only_seams(spec: &CrateSpec) -> bool {
     spec.rules.is_empty()
         && spec.seams.iter().any(|seam| inlines_a_seam(seam) || !seam.dependencies.is_empty())
-}
-
-fn lands_a_crate(spec: &CrateSpec) -> bool {
-    !spec.rules.is_empty()
-        || !spec.dependencies.is_empty()
-        || !spec.seams.is_empty()
 }
 
 pub fn cover(crate_src: &str) -> Coverage {
@@ -685,9 +490,6 @@ pub fn cover(crate_src: &str) -> Coverage {
         } else if declared_subdirectory(spec, crate_src) {
             inside.push(spec);
         }
-    }
-    if matches.len() == 1 && inside.is_empty() && !lands_a_crate(matches[0]) {
-        return Coverage::Ruleless;
     }
     match matches.len() {
         1 if inside.is_empty() => match claims_only_seams(matches[0]) {

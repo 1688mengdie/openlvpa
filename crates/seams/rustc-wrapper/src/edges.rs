@@ -81,12 +81,23 @@ pub fn declared() -> Vec<Written> {
                 let card_key = field("key");
                 let stands = match crate_name {
                     Some(crate_name) => vec![crate_name],
-                    None => graph_of(&package)
-                        .into_iter()
-                        .filter(|crate_name| {
-                            crate::rules::relay_service::landed_in_rows(crate_name, scope.as_deref(), &package)
-                        })
-                        .collect(),
+                    None => {
+                        let read = graph_of(&package)
+                            .into_iter()
+                            .filter(|crate_name| {
+                                crate::rules::relay_service::landed_in_rows(crate_name, scope.as_deref(), &package)
+                            })
+                            .collect::<Vec<String>>();
+                        match read.is_empty() {
+                            true => crate::rules::relay_service::relay_graph()
+                                .into_iter()
+                                .filter(|crate_name| {
+                                    crate::rules::relay_service::card_states(crate_name, scope.as_deref(), &package)
+                                })
+                                .collect(),
+                            false => read,
+                        }
+                    }
                 };
                 for crate_name in stands {
                     out.push(Written {
@@ -345,7 +356,7 @@ pub fn single_line(key: &str, version: &str, features: &[String]) -> String {
     format!("{key} = {{ {} }}", fields.join(", "))
 }
 
-fn inline_holds(line: &str) -> bool {
+pub fn inline_holds(line: &str) -> bool {
     let Some(body) = line.split_once('=').map(|(_, rest)| rest.trim_start()) else {
         return false;
     };
@@ -372,6 +383,53 @@ fn inline_holds(line: &str) -> bool {
     depth != 0
 }
 
+/// The fields an edge states beside its version, as the card writes them: a card that states the same edge twice states two
+/// statements of one crate, so the table a landed edge stands in keeps the fields the card wrote and none the table did not
+/// name. A `workspace = true` is the card deferring to the root table, so it leaves with the version the table lands.
+pub fn fields_beside(whole: &str) -> Vec<(String, String)> {
+    let Some(cut) = whole.find('=') else {
+        return Vec::new();
+    };
+    let body = whole[cut + 1..].trim();
+    let body = body.strip_prefix('{').unwrap_or(body);
+    let body = body.rsplit_once('}').map(|(head, _)| head).unwrap_or(body);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for part in split_fields(body) {
+        let part = part.trim();
+        let Some((name, value)) = part.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let value = value.trim();
+        if name.is_empty() || name == "version" || name == "workspace" {
+            continue;
+        }
+        if out.iter().any(|(held, _)| held == name) {
+            continue;
+        }
+        out.push((name.to_string(), value.to_string()));
+    }
+    out
+}
+
+fn edge_line(key: &str, version: &str, features: &[String], beside: &[(String, String)]) -> String {
+    let mut fields: Vec<String> = Vec::new();
+    if !version.is_empty() {
+        fields.push(format!("version = \"{version}\""));
+    }
+    if !features.is_empty() {
+        let names: Vec<String> = features.iter().map(|name| format!("\"{name}\"")).collect();
+        fields.push(format!("features = [{}]", names.join(", ")));
+    }
+    for (name, value) in beside {
+        if name == "features" {
+            continue;
+        }
+        fields.push(format!("{name} = {value}"));
+    }
+    format!("{key} = {{ {} }}", fields.join(", "))
+}
+
 pub fn land_one_edge(text: &str, key: &str, version: &str, features: &[String]) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut standing = false;
@@ -395,7 +453,8 @@ pub fn land_one_edge(text: &str, key: &str, version: &str, features: &[String]) 
             standing = true;
             let written = edge_key_of(&whole).unwrap_or(key);
             let ending = if whole.ends_with('\n') { "\n" } else { "" };
-            out.push_str(&format!("{}{ending}", single_line(written, version, features)));
+            let landed = features_at_the_card(&whole, features);
+            out.push_str(&format!("{}{ending}", edge_line(written, version, &landed, &fields_beside(&whole))));
             continue;
         }
         out.push_str(&whole);
@@ -403,52 +462,17 @@ pub fn land_one_edge(text: &str, key: &str, version: &str, features: &[String]) 
     standing.then_some(out)
 }
 
-pub fn keep() -> Footprint {
-    let mut footprint = Footprint::default();
-    let stated = crate::sources::workspace_root().map(|root| stated::Held::take(&root));
-    let landed = crate::rules::relay_service::land_every_card(&mut footprint);
-    for line in &landed {
-        println!("[lvpa-wrapper] edge landed: {line}");
+/// The features the landed edge states: the ones the table names, and the ones the card already wrote where the table names
+/// none, since a field the card carries beside a version the table settles is a promise the card inherits.
+fn features_at_the_card(whole: &str, named: &[String]) -> Vec<String> {
+    if !named.is_empty() {
+        return named.to_vec();
     }
-    drop(stated);
-    footprint
+    features_of(whole)
 }
 
-mod stated {
-    use std::path::{Path, PathBuf};
-
-    use crate::sources;
-
-    pub struct Held(Option<Vec<u8>>);
-
-    fn beside() -> Option<PathBuf> {
-        Some(std::env::current_exe().ok()?.parent()?.join(sources::ROOT_BESIDE))
-    }
-
-    impl Held {
-        pub fn take(root: &Path) -> Self {
-            let Some(beside) = beside() else {
-                return Self(None);
-            };
-            let found = std::fs::read(&beside).ok();
-            sources::state_the_root_beside_the_binary(root);
-            Self(found)
-        }
-    }
-
-    impl Drop for Held {
-        fn drop(&mut self) {
-            let Some(beside) = beside() else {
-                return;
-            };
-            match self.0.take() {
-                Some(bytes) => {
-                    let _ = std::fs::write(&beside, bytes);
-                }
-                None => {
-                    let _ = std::fs::remove_file(&beside);
-                }
-            }
-        }
-    }
+pub fn keep() -> Footprint {
+    let mut footprint = Footprint::default();
+    crate::rules::relay_service::land_every_card(&mut footprint);
+    footprint
 }

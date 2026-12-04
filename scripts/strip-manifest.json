@@ -57,6 +57,11 @@
     "fixtures",
     "proptest-regressions"
   ],
+  "excludedFromVendor": [
+    "dev",
+    "docs",
+    "examples"
+  ],
   "excludedFilePrefixes": [
     ".gitattributes",
     ".gitconfig",
@@ -126,7 +131,5 @@
       ]
     }
   ],
-  "excludedCrates": [
-    "third_party/rfd"
-  ]
+  "excludedCrates": []
 }

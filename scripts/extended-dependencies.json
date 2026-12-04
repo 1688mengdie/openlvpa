@@ -1,23 +1,19 @@
 {
   "series": {
-    "relay-service": [
+    "graph": [
       {
-        "crate": "openbitfun-relay-service",
         "package": "libsqlite3-sys",
-        "version": "0.30",
+        "version": "0.39",
         "scope": "dependencies.libsqlite3-sys"
       },
       {
-        "crate": "openbitfun-relay-service",
         "package": "rusqlite",
-        "version": "0.32",
+        "version": "0.41",
         "scope": "dependencies.rusqlite"
-      }
-    ],
-    "relay-service-and-miniapp-market-service": [
+      },
       {
         "package": "sqlx",
-        "version": "0.8",
+        "version": "0.9",
         "scope": "dependencies.sqlx"
       }
     ]
@@ -50,6 +46,18 @@
           "bundled",
           "hooks",
           "limits"
+        ],
+        "scope": "dependencies.rusqlite"
+      }
+    ],
+    "openalgo-desktop": [
+      {
+        "crate": "openalgo-desktop",
+        "package": "rusqlite",
+        "features": [
+          "bundled",
+          "cache",
+          "fallible_uint"
         ],
         "scope": "dependencies.rusqlite"
       }

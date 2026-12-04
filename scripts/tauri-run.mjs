@@ -1,12 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { REPO_ROOT, rootConfigPath, shellCrateDirectory, shellCrateRoot, tauriCli } from './desktop-config.mjs';
+import { dirname, resolve } from 'node:path';
+import { APP_ROOT, rootConfigPath, shellCrateDirectory, shellCrateRoot, tauriCli } from './desktop-config.mjs';
 import { absorbedProjects } from './absorbed-sources.mjs';
 import { compilerEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
 const CARGO_JOBS = '4';
+
+const TAIL_LINES = 20;
 
 export function appRoot() {
   return shellCrateDirectory();
@@ -23,7 +25,7 @@ export function tauriEnvironment() {
     CARGO_TARGET_DIR: targetDir(),
     CARGO_BUILD_JOBS: CARGO_JOBS,
     TAURI_APP_PATH: appRoot(),
-    TAURI_FRONTEND_PATH: REPO_ROOT,
+    TAURI_FRONTEND_PATH: dirname(APP_ROOT),
   };
 }
 
@@ -72,16 +74,25 @@ export function runTauri(command, configPath, carrier) {
   return { child, collected, path: configPath };
 }
 
+/// A tauri that ends on a status other than zero ends the chain with that status, and the tail of what it wrote is handed
+/// over with it: a launch that stands nowhere reads as no launch at all until the process that saw it says so.
 export function runTauriToExit(command, configPath, carrier) {
-  const { child } = runTauri(command, configPath, carrier);
+  const { child, collected } = runTauri(command, configPath, carrier);
   return new Promise((settled) => {
     let done = false;
-    const finish = () => {
+    const finish = (code, signal) => {
       if (done) return;
       done = true;
+      if (code === 0 && signal === null) {
+        settled();
+        return;
+      }
+      const tail = collected.filter((line) => line !== '').slice(-TAIL_LINES);
+      process.stderr.write(`${tail.map((line) => `${line}\n`).join('')}`);
+      process.exitCode = typeof code === 'number' && code !== 0 ? code : 1;
       settled();
     };
     child.on('exit', finish);
-    child.on('error', finish);
+    child.on('error', () => finish(null, 'error'));
   });
 }

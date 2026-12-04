@@ -20,23 +20,9 @@ fn main() {
         return;
     }
 
-    if args.first().is_some_and(|first| first == METADATA || first == MIRROR) {
-        rewrite::stand_down_before_the_graph();
-        rewrite::lay_every_seam();
-        return;
-    }
-
-    if args.len() == 1 && (args[0] == LAND || args[0] == PUT_BACK) {
-        edges::keep();
-        return;
-    }
-
     let real = args.first().cloned();
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let report = rewrite::apply(&mut args);
-    for id in &report.rewrote {
-        eprintln!("[lvpa-wrapper] seam applied: {id}");
-    }
     let status = forward(real.as_deref(), rest.into_iter());
     rewrite::restore(&report);
     if let Some(code) = status {
@@ -45,7 +31,10 @@ fn main() {
 }
 
 fn forward(program: Option<&str>, rest: impl Iterator<Item = String>) -> Option<i32> {
-    let mut command = Command::new(program?);
+    let Some(program) = program else {
+        return None;
+    };
+    let mut command = Command::new(program);
     command.args(rest);
     if let Some(root) = sources::workspace_root() {
         let declaration = root.join(sources::DECLARATION_RELATIVE);
@@ -59,8 +48,3 @@ fn forward(program: Option<&str>, rest: impl Iterator<Item = String>) -> Option<
 }
 
 const SETTLE: &str = "--settle-member-edges";
-const METADATA: &str = "--entry-table";
-const MIRROR: &str = "--held-seams";
-
-const LAND: &str = "--land-card-edges";
-const PUT_BACK: &str = "--put-back-the-cards";

@@ -136,6 +136,10 @@ pub fn locate() -> Option<PathBuf> {
     }
 }
 
+pub fn repository_root() -> PathBuf {
+    locate().map(|declaration| repository_of(&declaration)).unwrap_or_default()
+}
+
 pub fn repository_of(declaration: &Path) -> PathBuf {
     declaration
         .parent()

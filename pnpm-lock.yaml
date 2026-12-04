@@ -66,46 +66,49 @@ importers:
 
   .lvpa/mirror/openbitfun/packages/flow-chat-presentation:
     dependencies:
-      '@openbitfun/ui':
-        specifier: workspace:^
-        version: link:../../design-system/packages/ui
       '@openbitfun/design-tokens':
         specifier: workspace:^
         version: link:../../design-system/packages/design-tokens
-      '@xterm/xterm':
-        specifier: ^6.1.0-beta.101
-        version: 6.1.0-beta.141
+      '@openbitfun/ui':
+        specifier: workspace:^
+        version: link:../../design-system/packages/ui
       '@xterm/addon-fit':
         specifier: ^0.12.0-beta.103
         version: 0.12.0-beta.141(@xterm/xterm@6.1.0-beta.141)
+      '@xterm/xterm':
+        specifier: ^6.1.0-beta.101
+        version: 6.1.0-beta.141
     devDependencies:
       '@types/react':
         specifier: ^18.3.0
         version: 18.3.32
-      react:
-        specifier: ^18.3.1
-        version: 18.3.1
       '@types/react-dom':
         specifier: ^18.3.0
         version: 18.3.7(@types/react@18.3.32)
-      react-dom:
-        specifier: ^18.3.1
-        version: 18.3.1(react@18.3.1)
       jsdom:
         specifier: ^29.0.1
         version: 29.1.1(@noble/hashes@2.4.0)
-      vitest:
-        specifier: ^4.1.0
-        version: 4.1.12(@types/node@20.19.43)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.108.2)(yaml@2.9.1))
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
       typescript:
         specifier: ~5.8.3
         version: 5.8.3
+      vitest:
+        specifier: ^4.1.0
+        version: 4.1.12(@types/node@20.19.43)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.108.2)(yaml@2.9.1))
 
   .lvpa/mirror/openbitfun/src/miniapp-market-web:
     dependencies:
       '@openbitfun/theme-openbitfun':
         specifier: workspace:^
         version: link:../../design-system/packages/theme-openbitfun
+      '@openbitfun/ui':
+        specifier: workspace:^
+        version: link:../../design-system/packages/ui
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -118,9 +121,6 @@ importers:
       react-dom:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
-      '@openbitfun/ui':
-        specifier: workspace:^
-        version: link:../../design-system/packages/ui
     devDependencies:
       '@types/react':
         specifier: ^18.3.0

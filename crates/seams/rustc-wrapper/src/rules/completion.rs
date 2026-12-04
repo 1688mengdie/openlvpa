@@ -158,10 +158,13 @@ pub fn wrap(text: &str, completion: &Completion) -> Landed {
     let Some(site) = call_of(&parsed, completion) else {
         return Landed::Unlanded;
     };
-    let mut spans: Vec<TextRange> = sites
-        .iter()
-        .filter_map(|call| TextRange::of_call(call).ok())
-        .collect();
+    let mut spans: Vec<TextRange> = Vec::new();
+    let mut cursor = 0usize;
+    for call in &sites {
+        let span = TextRange::of_call(call, text, cursor);
+        cursor = span.bytes().1;
+        spans.push(span);
+    }
     if spans.is_empty() {
         return Landed::Unlanded;
     }
@@ -169,12 +172,10 @@ pub fn wrap(text: &str, completion: &Completion) -> Landed {
     let mut out = String::with_capacity(text.len() + spans.len() * (site.len() + 16));
     let mut cursor = 0usize;
     for span in spans {
-        if !span.after(cursor) {
+        let (start, end) = span.bytes();
+        if !span.ends_at(cursor) || end > text.len() || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
             return Landed::Unlanded;
         }
-        let Some((start, end)) = span.bytes(text) else {
-            return Landed::Unlanded;
-        };
         out.push_str(&text[cursor..start]);
         out.push_str("w(");
         out.push_str(completion.seam);

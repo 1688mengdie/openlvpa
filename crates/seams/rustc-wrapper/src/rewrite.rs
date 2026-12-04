@@ -3,7 +3,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use crate::edges::card_at;
 use crate::rules::{self, Locate, Rule, SeamDependency};
 
 pub struct Restored {
@@ -51,122 +50,6 @@ impl Report {
     }
 }
 
-pub fn stand_down_before_the_graph() {
-    let mut stood: Vec<(&'static str, PathBuf, String)> = Vec::new();
-    for spec in rules::registered() {
-        let mut standing: Vec<&'static rules::SeamDependency> = spec
-            .dependencies
-            .iter()
-            .filter(|dependency| dependency.stands_down)
-            .collect();
-        for seam in spec.seams {
-            standing.extend(seam.dependencies.iter().filter(|dependency| dependency.stands_down));
-        }
-        let Some(card) = rules::card_of(spec) else {
-            continue;
-        };
-        let Ok(manifest) = fs::read_to_string(&card) else {
-            continue;
-        };
-        for dependency in standing {
-            let Some(series) = dependency.version else {
-                continue;
-            };
-            let marker = format!("version = \"{series}\"");
-            for row in manifest.lines() {
-                let row = row.trim();
-                if row.starts_with('#') || row.starts_with('[') {
-                    continue;
-                }
-                let Some((name, rest)) = row.split_once('=') else {
-                    continue;
-                };
-                let name = name.trim();
-                if name.is_empty() || name.contains(char::is_whitespace) {
-                    continue;
-                }
-                if !rest.contains(&marker) {
-                    continue;
-                }
-                if stood
-                    .iter()
-                    .any(|(_, at, taken): &(&'static str, PathBuf, String)| at == &card && taken == name)
-                {
-                    continue;
-                }
-                stood.push((dependency.package, card.clone(), name.to_string()));
-            }
-        }
-    }
-    for (package, at, key) in stood {
-        let Ok(manifest) = fs::read_to_string(&at) else {
-            continue;
-        };
-        let statement = taken_line(&manifest, &package, &key);
-        let kept: Vec<&str> = manifest
-            .lines()
-            .filter(|row| {
-                !crate::edges::edge_key_of(row).is_some_and(|held| {
-                    crate::edges::same_crate(held, &key)
-                        && crate::edges::edge_package_of(row, held, false) == package
-                })
-            })
-            .collect();
-        let mut body = kept.join("\n");
-        body.push('\n');
-        if let Some(line) = statement {
-            body.push_str(&format!("{line}\n"));
-        }
-        fs::write(&at, body).unwrap_or_else(|error| {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {} cannot be read down at `{key}`: {error}",
-                at.display()
-            );
-            exit(93);
-        });
-    }
-}
-fn taken_line(manifest: &str, package: &str, key: &str) -> Option<String> {
-    let landed: Vec<&'static str> = crate::rules::registered()
-        .iter()
-        .flat_map(|spec| spec.dependencies.iter())
-        .filter(|dependency| dependency.package == package && !dependency.stands_down)
-        .filter_map(|dependency| dependency.version)
-        .collect();
-    let own = crate::rules::registered()
-        .iter()
-        .flat_map(|spec| spec.dependencies.iter())
-        .filter(|dependency| dependency.package == package && dependency.stands_down)
-        .collect::<Vec<_>>();
-    let mut features: Vec<String> = Vec::new();
-    let mut carried: Vec<(String, String)> = Vec::new();
-    let mut series = "";
-    for row in manifest.lines() {
-        if crate::edges::edge_key_of(row) != Some(key) || crate::edges::edge_package_of(row, key, false) != package {
-            continue;
-        }
-        if landed.iter().any(|held| row.contains(&format!("version = \"{held}\""))) {
-            return None;
-        }
-        for name in crate::edges::features_of(row) {
-            if !features.contains(&name) {
-                features.push(name);
-            }
-        }
-        for (name, value) in crate::edges::rest_of(row) {
-            if !carried.iter().any(|(held, _)| held == &name) {
-                carried.push((name, value));
-            }
-        }
-    }
-    for dependency in &own {
-        if let Some(held) = dependency.version {
-            series = held;
-        }
-    }
-    Some(crate::edges::single_line(key, series, &carried, &features))
-}
-
 pub fn apply(args: &mut Vec<String>) -> Report {
     let mut report = Report {
         rewrote: Vec::new(),
@@ -174,31 +57,12 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     };
 
     if writes_a_covered_crate() {
-        for (declaration, detail) in rules::unresolved_declarations() {
+        if let Err(error) = crate::sources::trees() {
             eprintln!(
-                "[lvpa-wrapper] FATAL: the rule table's declaration `{declaration}` did not resolve, so \
-                 {detail}. Nothing is rewritten against an unresolved table."
+                "[lvpa-wrapper] FATAL: the trees the rule table is written against do not stand as it \
+                 declares: {error}"
             );
-            exit(97);
-        }
-
-        match rules::trees_state() {
-            Ok(()) => {}
-            Err(reason) => {
-                eprintln!(
-                    "[lvpa-wrapper] FATAL: the trees the rule table is written against do not stand as it \
-                     declares: {reason}"
-                );
-                restore_then_exit(&report, 93);
-            }
-        }
-
-        match rules::declaration_state() {
-            Ok(()) => {}
-            Err(detail) => {
-                eprintln!("[lvpa-wrapper] FATAL: {detail}");
-                restore_then_exit(&report, 95);
-            }
+            restore_then_exit(&report, 93);
         }
     }
 
@@ -238,19 +102,12 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             );
             exit(93);
         }
-        rules::Coverage::Ruleless => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {subject} is a crate this pass names, and no rule and no statement that lands \
-                 in it stands written against it. A spec with nothing to land covers nothing, so the pass stops here."
-            );
-            exit(93);
-        }
     }
     let spec = match rules::cover(&subject) {
         rules::Coverage::Claimed(spec) => spec,
         rules::Coverage::Uncovered => return report,
         rules::Coverage::Absorbed => return report,
-        rules::Coverage::Orphan | rules::Coverage::Ruleless | rules::Coverage::ForSeams(_) => return report,
+        rules::Coverage::Orphan | rules::Coverage::ForSeams(_) => return report,
     };
 
     let tree_root = match tree_root_of(spec) {
@@ -293,8 +150,6 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         restore_then_exit(&report, 93);
     };
     let _ = strip_unc(root);
-
-    crate::edges::settle_cards();
 
     let injected = match inject(&crate_src, spec) {
         Ok(injected) => injected,
@@ -380,7 +235,7 @@ fn inject(
             && dependency.managed.adds_an_edge()
             && !matches!(dependency.landing, rules::Landing::SeamModule)
     }) {
-        cards.entry(card_at(&crate_src.of_the_crate())).or_default().push(dependency);
+        cards.entry(host_manifest.clone()).or_default().push(dependency);
     }
     for seam in carried {
         let Some(host) = tree_root_of(spec).map(|root| seam.host.at(&root)) else {
@@ -461,6 +316,7 @@ fn inject(
                 ),
             };
         }
+        hold_the_sub_dependencies(&mut text, &card);
         write_in_place(&card, text.into_bytes(), &mut footprint)?;
     }
     let mut extern_crates: Vec<String> = Vec::new();
@@ -630,8 +486,7 @@ fn write_seam_module(
         })?;
     let authored = named_for_source(&fs::read_to_string(&held)?, seam.module, &declared);
     let body = land_seam_source(&authored, &held, seam.module)?;
-    let layout = crate::semantic::seam_layout(&body, &declared, &held)
-        .map_err(|error| landing_miss(&held, seam.module, &error))?;
+    let layout = crate::semantic::seam_layout(&body, &declared, &held);
     let root_source = crate_src.of_the_crate();
     if let Err(error) = declare_module(&root_source, &declared, footprint) {
         return Err(std::io::Error::new(
@@ -707,7 +562,7 @@ fn state_the_edge(
 fn settle_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Path) -> String {
     let key = dependency.declared_name();
     let line = match dependency.stands_down {
-        true => crate::edges::single_line(&key, dependency.version.unwrap_or_default(), &[], &[]),
+        true => crate::edges::single_line(&key, dependency.version.unwrap_or_default(), &[]),
         false => manifest_edge_line(dependency, manifest, text).trim_end().to_string(),
     };
     let mut standing = false;
@@ -737,6 +592,110 @@ fn manifest_edge_line(dependency: &rules::SeamDependency, manifest: &Path, card:
         true => line,
         false => format!("{line}\n"),
     }
+}
+
+type EdgeRows = BTreeMap<String, (String, Vec<(String, String)>)>;
+
+fn edge_statements(text: &str) -> Vec<(String, String, EdgeRows)> {
+    let mut rows: EdgeRows = BTreeMap::new();
+    let mut section = String::new();
+    let mut out: Vec<(String, String, EdgeRows)> = Vec::new();
+    let mut at = 0usize;
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    while at < lines.len() {
+        let mut whole = String::from(lines[at]);
+        at += 1;
+        while crate::edges::inline_holds(&whole) && at < lines.len() {
+            whole.push_str(lines[at]);
+            at += 1;
+        }
+        edge_statement(&whole, &mut rows, &mut section);
+        let ending = match whole.ends_with('\n') {
+            true => "\n",
+            false => "",
+        };
+        out.push((whole, ending.to_string(), rows.clone()));
+    }
+    out
+}
+
+fn edge_statement(whole: &str, rows: &mut EdgeRows, section: &mut String) {
+    let trimmed = whole.trim_start_matches('\u{feff}').trim();
+    if trimmed.starts_with('[') {
+        *section = trimmed.trim_matches(|one| one == '[' || one == ']').trim().to_string();
+        return;
+    }
+    let Some(key) = crate::edges::edge_key_of(whole) else {
+        return;
+    };
+    let body = whole.split_once('=').map(|(_, rest)| rest.trim()).unwrap_or("");
+    let read = match body.starts_with('{') {
+        true => crate::edges::fields_beside(whole),
+        false => vec![("version".to_string(), body.to_string())],
+    };
+    rows.insert(key.to_string(), (section.clone(), read));
+}
+
+fn read_held(card: &str) -> EdgeRows {
+    edge_statements(card).pop().map(|(_, _, rows)| rows).unwrap_or_default()
+}
+
+fn states_the_origin(fields: &[(String, String)]) -> bool {
+    fields
+        .iter()
+        .any(|(name, _)| matches!(name.as_str(), "path" | "git" | "workspace"))
+}
+
+fn held_version(fields: &[(String, String)]) -> String {
+    fields
+        .iter()
+        .find(|(name, _)| name == "version")
+        .map(|(_, value)| value.trim_matches(|one| one == '"' || one == '\'').to_string())
+        .unwrap_or_default()
+}
+
+fn is_sub_dependency(section: &str) -> bool {
+    match section.rsplit_once('.') {
+        Some((head, kind)) => head != "workspace" && !head.contains('.') && matches!(kind, "dependencies" | "build-dependencies"),
+        None => false,
+    }
+}
+
+fn hold_the_sub_dependencies(text: &mut String, card: &Path) {
+    let Some(parent) = card.parent().and_then(Path::parent) else {
+        return;
+    };
+    let parent = parent.join(crate::sources::HOST_MANIFEST);
+    let Ok(above) = fs::read_to_string(&parent) else {
+        return;
+    };
+    narrow_the_sub_dependencies(text, &read_held(&above));
+}
+
+fn narrow_the_sub_dependencies(text: &mut String, above: &EdgeRows) {
+    let mut out = String::with_capacity(text.len());
+    for (whole, ending, rows) in edge_statements(text) {
+        let narrowed = crate::edges::edge_key_of(&whole).and_then(|key| {
+            let (section, fields) = rows.get(key)?;
+            if !is_sub_dependency(section) || !states_the_origin(fields) {
+                return None;
+            }
+            let (_, stated) = above.get(key)?;
+            let version = held_version(fields);
+            if !states_the_origin(stated) && !version.is_empty() && held_version(stated) == version {
+                return None;
+            }
+            Some(crate::edges::single_line(key, &held_version(stated), &[]))
+        });
+        match narrowed {
+            Some(line) => {
+                out.push_str(&line);
+                out.push_str(&ending);
+            }
+            None => out.push_str(&whole),
+        }
+    }
+    *text = out;
 }
 fn section_end(text: &str, section: &str) -> Option<usize> {
     let header = format!("[{section}]");
@@ -1174,20 +1133,11 @@ pub fn apply_rule(
                 return Ok(None);
             }
             match crate::rules::composition::wrap(&current, &carried, envelope, entry) {
-                crate::semantic::Nesting::Landed(composed) => {
-                    crate::rules::Landed::Rewritten(composed.text)
-                }
-                crate::semantic::Nesting::Unlanded => crate::rules::Landed::Unlanded,
-            }
-        }
-        Locate::Completion(completion) => {
-            let exports = tree_root_of_the_rule(path)
-                .and_then(|root| fs::read_to_string(root.join(completion.exports)).ok());
-            match exports {
-                Some(exports) => crate::rules::completion::wrap(&current, completion, &exports),
+                Some(composed) => crate::rules::Landed::Rewritten(composed),
                 None => crate::rules::Landed::Unlanded,
             }
         }
+        Locate::Completion(completion) => crate::rules::completion::wrap(&current, completion),
         Locate::Surround(surround) => crate::rules::rename::surround(&current, surround),
         Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
     };
@@ -1348,8 +1298,6 @@ pub fn modules_of(text: &str) -> Vec<String> {
     out
 }
 
-/// A seam crate stands at the `crates/` path its spec states, inside the tree that spec is written against; the
-/// repository root holds declarations and no crate of any tree.
 fn declared_crate_root(dependency: &rules::SeamDependency) -> Option<PathBuf> {
     let tree = tree_of_a_dependency(dependency)?;
     let declared = dependency.path.trim_start_matches("crates/").to_string();
@@ -1378,18 +1326,6 @@ fn edge_key(line: &str) -> Option<&str> {
         return None;
     }
     Some(alias)
-}
-fn edge_package(line: &str) -> Option<String> {
-    let key = edge_key(line)?;
-    let rest = line[key.len()..].trim_start().strip_prefix('=')?;
-    let Some((_, after)) = rest.split_once("package") else {
-        return Some(key.to_string());
-    };
-    let quoted = after.trim_start().strip_prefix('=')?.trim_start();
-    match quoted.chars().next() {
-        Some(quote @ ('"' | '\'')) => quoted[1..].split(quote).next().map(str::to_string),
-        _ => Some(key.to_string()),
-    }
 }
 fn declares_edge(text: &str, dependency: &rules::SeamDependency) -> bool {
     let target = normalized_package(&dependency.package);
@@ -1429,146 +1365,6 @@ fn table_holds(card: &str, table: &str, key: &str) -> bool {
 
 pub fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n")
-}
-
-fn crate_root_above(host: &Path) -> Option<&Path> {
-    host.ancestors()
-        .skip(1)
-        .find(|at| at.join("Cargo.toml").is_file())
-}
-
-pub fn lay_every_seam() {
-    let Some(root) = crate::sources::workspace_root() else {
-        return;
-    };
-    for spec in rules::registered() {
-        let mut laid: Vec<&'static rules::Seam> = Vec::new();
-        for seam in spec.seams {
-            let host = seam.host.at(&root);
-            if laid.iter().any(|held| held.module == seam.module && same_crate(held, seam, &root)) {
-                continue;
-            }
-            if !seam.dependencies.iter().any(|dependency| dependency.stands_down) {
-                laid.push(seam);
-                continue;
-            }
-            if let Err(error) = lay_seam(&host, seam) {
-                eprintln!("[lvpa-wrapper] FATAL: {error}");
-                std::process::exit(92);
-            }
-            laid.push(seam);
-        }
-    }
-    lay_the_rules_the_mirror_carries();
-}
-
-fn lay_the_rules_the_mirror_carries() {
-    let mut rules_by_file: BTreeMap<PathBuf, Vec<&'static Rule>> = BTreeMap::new();
-    for spec in rules::registered() {
-        let Some(crate_src) = rules::declared_root(spec) else {
-            continue;
-        };
-        let crate_src = PathBuf::from(crate_src);
-        for rule in spec.rules {
-            let file = crate_src.join(rule.file);
-            if file.is_file() {
-                rules_by_file.entry(file).or_default().push(rule);
-            }
-        }
-    }
-    for (file, rules) in rules_by_file {
-        let Ok(held) = fs::read_to_string(&file) else {
-            continue;
-        };
-        let mut current = normalize(&held);
-        let mut landed = false;
-        for rule in rules {
-            let Ok(Some(text)) = apply_rule(&file, rule, Some(&current)) else {
-                continue;
-            };
-            current = text;
-            landed = true;
-        }
-        if !landed {
-            continue;
-        }
-        let mut footprint = Footprint::default();
-        if let Err(error) = write_in_place(&file, current.into_bytes(), &mut footprint) {
-            eprintln!("[lvpa-wrapper] FATAL: {} cannot carry the rules it states: {error}", file.display());
-            std::process::exit(92);
-        }
-        if let Err(error) = fs::write(&file, &held) {
-            eprintln!("[lvpa-wrapper] FATAL: {} cannot be put back as it stood: {error}", file.display());
-            std::process::exit(92);
-        }
-        footprint.restore();
-    }
-}
-
-fn same_crate(left: &rules::Seam, right: &rules::Seam, root: &Path) -> bool {
-    match (crate_root_above(&left.host.at(root)), crate_root_above(&right.host.at(root))) {
-        (Some(one), Some(two)) => one == two,
-        _ => false,
-    }
-}
-pub fn lay_seam(host: &Path, seam: &'static rules::Seam) -> Result<(), String> {
-    let Some(crate_root) = crate_root_above(host) else {
-        return Err(format!("{} names no crate root to lay the seam in", host.display()));
-    };
-    if !matches!(seam.seed, rules::SeamSeed::Module) {
-        return Err(format!(
-            "seam {} names no module of the crate it lands in",
-            seam.module
-        ));
-    }
-    let at = if host.is_dir() {
-        host.join("src")
-    } else if host.is_file() {
-        host.parent().map(Path::to_path_buf).unwrap_or_else(|| host.to_path_buf())
-    } else {
-        crate_root.join("src")
-    };
-    land_seam_module(&at, &crate_root, seam)
-}
-
-/// Land a seam whose seed is its own module: `crate_src/<module>/` holds the
-/// body as it stands, and the crate root names the module once.
-fn land_seam_module(crate_src: &Path, crate_root: &Path, seam: &'static rules::Seam) -> Result<(), String> {
-    let Some(named) = declared_module_name(seam) else {
-        return Err(format!(
-            "seam {} states no dependency, so the crate name its module is read by stands nowhere",
-            seam.module
-        ));
-    };
-    let held = crate::sources::workspace_root()
-        .ok_or_else(|| "the workspace root could not be resolved".to_string())?
-        .join(seam.body.as_str());
-    let read = fs::read_to_string(&held).map_err(|error| error.to_string())?;
-    let authored = named_for_source(&read, seam.module, &named);
-    let text = land_seam_source(&authored, &held, seam.module).map_err(|error| error.to_string())?;
-    let body = crate::semantic::seam_layout(&text, &named, &held)
-        .map_err(|error| format!("{} carries seam {} unreadably: {error}", held.display(), seam.module))?;
-    let mut footprint = Footprint::default();
-    for (where_, text) in body {
-        let path = crate_src.join(where_);
-        let carried = match path.file_name().and_then(|name| name.to_str()) {
-            Some("mod.rs") => text,
-            _ => land_seam_source(&land_whole_paths(&text, &named), &held, seam.module)
-                .map_err(|error| error.to_string())?,
-        };
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        write_in_place(&path, carried.into_bytes(), &mut footprint)
-            .map_err(|error| format!("{} cannot carry seam {}: {error}", path.display(), seam.module))?;
-    }
-    let statement = crate_src.of_the_crate();
-    if let Err(error) = declare_module(&statement, &named, &mut footprint) {
-        return Err(format!("{} is not named on the crate root: {error}", seam.module));
-    }
-    let _ = crate_root;
-    footprint.restore();
-    Ok(())
 }
 
 pub fn restore(report: &Report) {
