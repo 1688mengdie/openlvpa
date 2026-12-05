@@ -306,7 +306,7 @@ function namesHeld(stem, region, holder) {
   const named = [holder, holder.split('/').filter((part) => part !== '').pop()];
   for (const project of absorbedProjects()) {
     if (mirrorMember(project, '') !== holder) continue;
-    named.push(project.id, project.root.split('/').filter((part) => part !== '').pop());
+    named.push(project.id, project.root.split('/').filter((part) => part !== '').pop(), ...(project.heldNames ?? []));
   }
   return named.filter((name) => typeof name === 'string' && name !== '').some((name) => stem === `${region.key} ${name}` || stem === `${region.key}: ${name}`);
 }
@@ -331,7 +331,12 @@ function holdersOf(region, stem, declared, treeIds) {
     }
     return holders;
   }
-  if (region.holder === 'all' && stem === region.key) holders.push('');
+  if (region.holder === 'all') {
+    for (const holder of treeIds) {
+      if (namesHeld(stem, region, holder)) holders.push('');
+    }
+    return holders;
+  }
   for (const treeId of treeIds) {
     if (stem === `${region.key} ${treeId}` || stem === `${region.key}: ${treeId}`) holders.push('');
   }
@@ -386,7 +391,7 @@ function spansFor(content) {
     if (close === -1) throw new Error(`host manifest: end sentinel not found for ${content[at]}`);
     const inner = content
       .slice(at + 1, close)
-      .some((line) => sentinelStem(line)?.kind === 'open');
+      .some((line) => sentinelStem(line)?.stem === stem);
     if (inner) {
       cursor = at + 1;
       continue;
@@ -430,7 +435,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     const ordered = [...spans.get(region.file)].sort((left, right) => byRoot(left) - byRoot(right) || left.from - right.from);
     const taken = new Map();
     for (const span of ordered) {
-      if (claimed.has(`${region.file}\u0000${span.stem}`)) continue;
+      if (claimed.has(`${region.file}\u0000${span.stem}\u0000${span.from}`)) continue;
       const holders = holdersOf(region, span.stem, namesOf.get(region.key), treeIds);
       const key = `${region.file}\u0000${region.key}`;
       const free = holders.find((one) => !(taken.get(key) ?? []).includes(one));
@@ -438,15 +443,14 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
         const owner = holders.find((one) => !byRoot(span) || one === holders[0]);
         const target = owner === undefined ? undefined : found.get(`${region.file}\u0000${regionStem(region.key, owner)}`);
         if (target === undefined) continue;
-        claimed.add(`${region.file}\u0000${span.stem}`);
+        claimed.add(`${region.file}\u0000${span.stem}\u0000${span.from}`);
         target.again.push(span);
         continue;
       }
       taken.set(key, [...(taken.get(key) ?? []), free]);
-      claimed.add(`${region.file}\u0000${span.stem}`);
+      claimed.add(`${region.file}\u0000${span.stem}\u0000${span.from}`);
       const at = `${region.file}\u0000${regionStem(region.key, free)}`;
       if (held.has(at)) {
-        if (region.holder === 'all') continue;
         found.get(at).again.push(span);
         continue;
       }

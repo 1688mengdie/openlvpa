@@ -103,6 +103,10 @@ export function takeRoot(project) {
   return join(targetDir(), 'take', project.id);
 }
 
+export function settleRoot(project) {
+  return join(targetDir(), 'settle', project.id);
+}
+
 /// The one place the root's lock stands: a crate cargo is started in resolves the card above it, and the card a tree
 /// carries at its root is the one cargo reaches from every crate below, so the lock the root states stands there.
 export function lockPath(root = REPO_ROOT) {
@@ -407,6 +411,9 @@ export function writeSnapshot(project) {
     const body = normalized(card.text).split('\n').map((line) => bodyHeld(run === RUN_NONE ? line : `${line}${runCharacters(run)}`));
     body.pop();
     lines.push(`# >>> lvpa-snapshot ${card.kind} ${where}`, `${SNAPSHOT_RUNS}${run}`, ...body, `# <<< lvpa-snapshot ${where}`);
+    const settled = join(settleRoot(project), ...where.split('/'));
+    mkdirSync(dirname(settled), { recursive: true });
+    writeFileSync(settled, card.text, 'utf8');
   }
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${lines.join('\n')}\n`, 'utf8');
