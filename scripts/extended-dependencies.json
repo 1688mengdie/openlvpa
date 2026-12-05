@@ -91,14 +91,6 @@
           "state"
         ],
         "scope": "dependencies.socketioxide"
-      },
-      {
-        "crate": "lvpa-openalgo-backend",
-        "package": "socketioxide",
-        "features": [
-          "state"
-        ],
-        "scope": "dependencies.socketioxide"
       }
     ],
     "miniapp-market-service": [
