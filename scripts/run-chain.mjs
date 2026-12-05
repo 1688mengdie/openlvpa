@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { REPO_ROOT, lockPath, resolveTake } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
@@ -136,45 +136,46 @@ const PACKAGED = 'desktop-nsh';
 
 const PROFILE = 'release';
 
-/// The directory the tree's packaging entry roots the platform's output on, as that platform's script states it.
+/// The two bundles a package copies into its application and the profile it carries as a resource, each named as the tree's
+/// packaging scripts name them.
+const NSH_BUNDLE = 'nsh-release';
+
+const WEB_BUNDLE = 'web-release';
+
+const PROFILE_BUNDLE = 'resources/dsh-profile';
+
+/// The platform scripts a tree's packaging entry forwards to, read off that entry: the installer is written by the script of the
+/// host this chain runs on, and that script is the one the tree's own entry names.
+function platformScript(script) {
+  const stated = /const\s+scripts\s*=\s*\{([\s\S]*?)\n\};/u.exec(readFileSync(script, 'utf8'));
+  if (stated === null) {
+    throw new Error(`[run-chain] ${script} names no platform script, so the installer a step reads stands written by nowhere`);
+  }
+  return new Map([...stated[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*['"]([^'"]+)['"]/gu)].map((found) => [found[1], found[2]]));
+}
+
+/// 安装件的名字只有一处正文：Windows 那一个由平台脚本的 `windowsInstallerFilename` 写出，macOS 与 Linux 各自的脚本写出自己那一个盘上的
+/// 镜像，本处只读它们写在那里的名字。
+const INSTALLER = (module) => ({
+  win32: module.windowsInstallerFilename,
+  darwin: /-nsh_.+\.dmg$/u,
+  default: /-nsh_.+-linux\.tar\.gz$/u,
+});
+
+function installationName(module, platform) {
+  const stated = INSTALLER(module);
+  return stated[platform] ?? stated.default;
+}
+
+/// The directory one platform's packaging script roots its own output on, read off that script as the place it joins: what it
+/// writes stays inside it, and the step that reads an installation reads it there.
 function outputOf(script) {
   const stated = /const\s+outDir\s*=\s*join\(([^;]*)\);/u.exec(readFileSync(script, 'utf8'));
   if (stated === null) {
     throw new Error(`[run-chain] ${script} states no output directory, so the place an installation lands stands nowhere`);
   }
   const parts = stated[1].split(',').map((part) => part.trim());
-  if (parts[0] !== 'root') {
-    throw new Error(`[run-chain] ${script} roots its output on ${parts[0]}, and no place below the tree answers that`);
-  }
   return join(targetPath(PACKAGED), ...parts.slice(1).map((part) => part.replace(/^['"]|['"]$/gu, '')));
-}
-
-/// The two names a platform's archive comes out under: the script states both `<stem>_<version>_<arch>` halves itself, and the
-/// installation reads `<stem>-nsh_<version>_<arch>`, so neither name is written here.
-function archiveName(script) {
-  const held = /`\$\{appName\}-nsh_\$\{pkg\.version\}_\$\{arch\}-([^`]*?)\.(tar\.gz|zip)`/u.exec(readFileSync(script, 'utf8'));
-  if (held === null) {
-    throw new Error(`[run-chain] ${script} names no archive, so the installation that comes out of it stands named nowhere`);
-  }
-  return { marker: `-nsh_`, tail: `.${held[2]}` };
-}
-
-/// The installation one platform writes, as that platform's script publishes it: the Windows script states the name a build of
-/// it hands back, the others name their archive and state their own disk image beside it.
-async function installationOf(script) {
-  const module = await import(pathToFileURL(script).href);
-  if (process.platform === 'win32') return module.buildWindowsInstaller;
-  const { marker, tail } = archiveName(script);
-  return (at) => {
-    const named = at.slice(at.lastIndexOf(sep) + 1);
-    const stem = named.slice(0, named.lastIndexOf(marker));
-    const version = stem.slice(stem.lastIndexOf('_') + 1);
-    return at.startsWith(out) && marker !== '' && marker
-      && named.startsWith(`${stem}${marker}`) && named.endsWith(tail)
-      && (process.platform === 'darwin'
-        ? new RegExp(`^${stem}_${version}_[^_]+${tail}$`, 'u').test(named)
-        : new RegExp(`^${stem}_${version}_[^_]+${tail}$`, 'u').test(named));
-  };
 }
 
 /// The packaging script of a tree reads its own cards and the sources the mirror lays, so both stand before it starts: what it
@@ -213,12 +214,13 @@ async function build() {
     throw new Error(`[run-chain] build: ${script} carries no packaging script for ${process.platform}, so no installer lands here`);
   }
   const out = outputOf(join(dirname(script), platform));
+  const declared = await import(pathToFileURL(join(dirname(script), platform)).href);
   stamp();
   const said = await spoken(process.execPath, [script, '--profile', PROFILE], dirname(dirname(script)), cargoEnvironment());
   if (said !== 0) throw new Error(`[run-chain] build: ${script} --profile ${PROFILE} left with ${said}`);
-  const named = installationName(process.platform);
+  const named = installationName(declared, process.platform);
   const wrote = (at) => (typeof named === 'string' ? at.endsWith(named) : named.test(at));
-  const written = existsSync(out) ? deepest(out).find(wrote) : undefined;
+  const written = existsSync(out) ? readdirSync(out).map((one) => join(out, one)).find(wrote) : undefined;
   if (written === undefined) {
     throw new Error(`[run-chain] build: ${out} carries no ${named}, and no package that ships one stands written there`);
   }

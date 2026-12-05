@@ -117,7 +117,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
                 "[lvpa-wrapper] FATAL: the rule table names the source tree {} of covered crate {}, and {} declares no \
                  such tree, so the place a seam of it lands cannot be read.",
                 spec.source_tree,
-                spec.crate_path,
+                spec.package,
                 crate::sources::DECLARATION_RELATIVE
             );
             exit(97);
@@ -135,7 +135,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         for (module, reason) in &missing_seams {
             eprintln!(
                 "[lvpa-wrapper] FATAL: covered crate {} cannot carry seam {module}: {reason}",
-                spec.crate_path
+                spec.package
             );
         }
         restore_then_exit(&report, 93);
