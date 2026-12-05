@@ -894,17 +894,46 @@ export function stripRules(project) {
   const files = new Set(face.excludedFileNames);
   const dirs = new Set(face.excludedDirNames);
   const left = excludedCrates(face);
+  const declared = buildScriptHomes(project);
+  const held = (entry, where) => isDirectoryEntry(entry) && declared.has(`${where}${nameOf(entry)}/`);
   return {
     strip: (entry, where = '') => {
       const name = nameOf(entry);
-      const held = `${where}${name}`;
-      if (name === CRATE_CARD) return leftByTake(face, held, where);
+      const at = `${where}${name}`;
+      if (name === CRATE_CARD) return leftByTake(face, at, where);
       return !treeOwnName(entry, where)
-        && !sparedPathNames(face, held)
-        && (leftByTake(face, held, where) || withinFace(face, dirs, files, entry, where));
+        && !sparedPathNames(face, at)
+        && (leftByTake(face, at, where) || (!held(entry, where) && withinFace(face, dirs, files, entry, where)));
     },
     locks: lockNamesOn(face),
   };
+}
+
+/// The directories the tree's own cards name as the home of the script cargo runs to build the crate: a card that states
+/// `build = "build/main.rs"` builds nothing once that directory leaves, and a rule that strips a build root by name never
+/// reaches a directory a card of the tree declares. The copy the cards are read at is the one the strip acts on.
+function buildScriptHomes(project) {
+  const roots = [...new Set([takeRoot(project), mirrorRoot(project)])].filter((root) => existsSync(root));
+  const homes = new Set();
+  const walk = (root, dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git' || entry.name === 'node_modules') continue;
+      const below = `${where}${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(root, join(dir, entry.name), `${below}/`);
+        continue;
+      }
+      if (entry.name !== CRATE_CARD) continue;
+      const at = join(root, ...below.split('/'));
+      if (!existsSync(at)) continue;
+      const named = readFileSync(at, 'utf8').match(/^\s*build\s*=\s*"([^"]+)"/m);
+      if (named === null) continue;
+      const parts = named[1].split(/[\\/]/).filter((part) => part !== '');
+      if (parts.length > 1) homes.add(`${where}${parts.slice(0, -1).join('/')}/`);
+    }
+  };
+  for (const root of roots) walk(root, root, '');
+  return homes;
 }
 
 /// Whether an entry stands on a tree's own face: the tree's root and one level of the tree's own names below it, which is

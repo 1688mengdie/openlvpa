@@ -109,7 +109,6 @@
     "in": [
       "src/crates/contracts/product-domains/src/miniapp/builtin/assets/ppt-live/",
       "src/crates/contracts/product-domains/src/miniapp/builtin/assets/mind-map/",
-      "third_party/easytier/easytier/",
       "src/crates/assembly/core/builtin_skills/"
     ]
   },
