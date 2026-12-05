@@ -597,7 +597,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   for (const edit of edits.sort((left, right) => right.from - left.from)) {
     files.get(edit.file).lines.splice(edit.from, edit.to - edit.from + 1, ...edit.rows);
   }
-  return { manifest: files.get('manifest').lines.join('\n'), attributes: files.get('attributes').lines.join('\n') };
+  return { manifest: files.get('manifest').lines, attributes: files.get('attributes').lines };
 }
 
 function insertionPoint(lines, region, cursor) {
@@ -1920,35 +1920,22 @@ function treeTablesText(project, commands, rootText, crateText) {
 
 /// Every key a crate card inherits from the root package table is a key the root supplies, and the root's own value is the one
 /// every crate reads. A key the root already states is the row every member is read against, and a table states one row of a key,
-/// so the root's row is left as it stands and the segment states nothing beside it; a key the root states nowhere and a crate card
-/// reads is carried whole, since a card reading a key no row stands on is a card this root cannot be parsed without.
+/// so the root's row is left as it stands and the segment states nothing beside it; a key the root states nowhere is carried whole,
+/// since a card reading a key no row stands on is a card this root cannot be parsed without.
 function packageDataLines(expected, hostText) {
   const rows = [];
-  const from = new Map();
-  for (const entry of liveTableEntries(hostText, 'workspace.package', HOST_MANIFEST)) {
-    from.set(entry.key, { value: entry.value.trim(), tree: null });
-  }
-  const inherited = new Set();
-  for (const { project } of expected) {
-    for (const where of crateCardsBelow(project)) {
-      const text = snapshotSections(project).get(where)?.text;
-      if (text === undefined) continue;
-      for (const key of text.matchAll(/^[ \t]*([A-Za-z0-9_-]+)\.workspace[ \t]*=/gm)) inherited.add(key[1]);
-    }
-  }
+  const from = new Set(liveTableEntries(hostText, 'workspace.package', HOST_MANIFEST).map((entry) => entry.key));
   const carried = new Map();
   for (const { project, segments } of expected) {
     for (const [key, value] of segments.package ?? []) {
       if (from.has(key)) continue;
       const other = carried.get(key);
-      if (other !== undefined) {
-        if (other.value === value) continue;
+      if (other !== undefined && other.value !== value) {
         throw new Error(
           `[sync-absorbed-members] ${project.snapshotFile} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
             `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
         );
       }
-      if (!inherited.has(key)) continue;
       carried.set(key, { value, from: project.id });
     }
   }
@@ -2341,8 +2328,7 @@ function treeCards(projects) {
     const sections = snapshotSections(project);
     for (const [where, section] of sections) {
       const name = where.split('/').pop();
-      if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
-      cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
+      if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;      cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
     }
   }
   return cards;
@@ -2811,9 +2797,9 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   const ordered = sections.map(({ region, holder }) => written.get(`${region.key}\u0000${holder}`));
   const hostAttributesText = readFileSync(HOST_ATTRIBUTES, 'utf8');
   const previous = declared.map((project) => project.root);
-  const rewritten = writeRegions(hostText, hostAttributesText, ordered, previous);
-  const updatedText = rewritten.manifest;
-  const updatedAttributesText = rewritten.attributes;
+  const rows = writeRegions(hostText, hostAttributesText, ordered, previous);
+  const updatedText = rows.manifest.join('\n');
+  const updatedAttributesText = rows.attributes.join('\n');
   const attributesChanged = updatedAttributesText !== hostAttributesText;
 
   const changed = updatedText !== hostText || attributesChanged;
@@ -2833,15 +2819,13 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
 
   const cards = landed;
   assertListedCards();
-  if (!changed) {
-    if (!quiet) console.log(`[sync-absorbed-members] up to date: ${summary}`);
-    return { ...counts, upstreamCount, stale, cards };
-  }
-
   if (updatedText !== hostText) writeFileSync(HOST_MANIFEST, updatedText, 'utf8');
   if (attributesChanged) writeFileSync(HOST_ATTRIBUTES, updatedAttributesText, 'utf8');
   assertListedCards();
-  if (!quiet) {
+  if (!quiet && !changed) {
+    console.log(`[sync-absorbed-members] up to date: ${summary}`);
+  }
+  if (!quiet && changed) {
     console.log(
       `[sync-absorbed-members] rewrote host manifest: ${summary}; ${cards.cards} member card(s) stand as their trees state them`,
     );
