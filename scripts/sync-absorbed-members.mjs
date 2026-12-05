@@ -1318,7 +1318,7 @@ function workspaceTrueDemands() {
   for (const project of compiledProjects()) {
     for (const { text } of memberTexts(project)) {
       for (const line of splitLines(text).map(contentOf)) {
-        const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*workspace\s*=\s*true/);
+        const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*(?:=\s*\{|\.)\s*workspace\s*=\s*true\b/);
         if (match !== null) demanded.add(match[1]);
       }
     }
