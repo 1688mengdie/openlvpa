@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
@@ -24,14 +23,6 @@ const ENTRANCES = new Map([
 const PNPM_LOCK = 'pnpm-lock.yaml';
 
 const PACKAGE_BUILDS = ['esbuild', '@openbitfun/personal-whiteboard'];
-
-const AIM_FILENAME = '.lvpa/mirror/openbitfun';
-
-const PACKAGES = 'package.json';
-
-const HOST_CARD = 'pnpm-workspace.yaml';
-
-const SETTINGS = '# [upstream-sync] absorbed frontend settings';
 
 function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
@@ -91,27 +82,12 @@ function install() {
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
 /// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states. The
 /// same run links the members and builds the two whose scripts produce a file the UI imports.
-///
-/// The tree stands below this repository, so a card above it answers for no member of its own workspace and pnpm lays no module
-/// where its scripts resolve them. pnpm answers from the tree's own card, so the tree is laid in the root card for the one pass
-/// that lays them, its declared modules are named in the dependencies pnpm follows from there, and both cards are put back once
-/// pnpm has answered.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
-  const card = join(REPO_ROOT, ...AIM_FILENAME.split('/'), PACKAGES);
-  const held = readFileSync(card, 'utf8');
-  const declared = JSON.parse(held);
-  const typed = Object.keys({ ...declared.dependencies, ...declared.devDependencies });
-  const dependencies = Object.fromEntries(typed.map((name) => [name, declared.devDependencies?.[name] ?? declared.dependencies?.[name]]));
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
-  writeFileSync(card, JSON.stringify({ ...declared, dependencies: { ...declared.dependencies, ...dependencies } }, null, 2));
-  writeFileSync(HOST_CARD, readFileSync(HOST_CARD, 'utf8').replace(SETTINGS, `  - "${AIM_FILENAME}"\n${SETTINGS}`));
-  run('pnpm', ['install', '--ignore-scripts', '--modules-dir', join(REPO_ROOT, ...AIM_FILENAME.split('/'), 'node_modules')], REPO_ROOT, pnpmEnvironment());
-  writeFileSync(HOST_CARD, readFileSync(HOST_CARD, 'utf8').replace(`  - "${AIM_FILENAME}"\n`, ''));
-  writeFileSync(card, held);
   run('pnpm', ['rebuild', ...PACKAGE_BUILDS], REPO_ROOT, pnpmEnvironment());
-  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote, ${AIM_FILENAME}/node_modules stands laid from the tree's own card, and ${PACKAGE_BUILDS.join(', ')} stand built`);
+  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote, and ${PACKAGE_BUILDS.join(', ')} stand built`);
 }
 
 /// The frontend card is written by the step that lays the members out, and the lock is resolved over those members: the card
