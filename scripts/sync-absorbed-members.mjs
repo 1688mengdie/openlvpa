@@ -304,7 +304,7 @@ function regionStem(key, holder) {
 /// is written once rather than twice under two names, and the older name leaves with the span it marked.
 function namesHeld(stem, region, holder) {
   const named = [holder, holder.split('/').filter((part) => part !== '').pop()];
-  for (const project of absorbedProjects()) {
+  for (const project of compiledProjects()) {
     if (mirrorMember(project, '') !== holder) continue;
     named.push(project.id, project.root.split('/').filter((part) => part !== '').pop(), ...(project.heldNames ?? []));
   }

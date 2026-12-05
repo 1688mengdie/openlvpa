@@ -688,7 +688,7 @@ export function runStep(name) {
 }
 
 function dissolve() {
-  rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
+  for (const kept of ['take', 'settle']) rmSync(join(targetDir(), kept), { recursive: true, force: true });
 }
 
 const requested = process.argv.slice(2);
