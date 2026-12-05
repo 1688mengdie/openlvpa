@@ -15,6 +15,7 @@ import {
   frontendMember,
   frontendMembership,
   frontendRoots,
+  frontend,
   mirrorMember,
   mirrorRoot,
   projectRoot,
@@ -83,25 +84,19 @@ function miniappRoot() {
         'than the one that card names',
     );
   }
-  const declared = absorbedProjects()
-    .flatMap((project) => frontendRoots(project)
-      .filter((root) => frontendMembership(project, root) === 'mini-app-payload')
-      .map((root) => ({ project, root })));
-  if (declared.length !== 1) {
-    throw new Error(
-      `[sync-absorbed-frontend] the declaration names ${declared.length} frontend root(s) as \`mini-app-payload\` ` +
-        `(${declared.map(({ project, root }) => `${project.id}: ${JSON.stringify(root)}`).join(', ') || 'none'}), and a host ` +
-        'carries one MiniApp landing',
-    );
+  const project = absorbedProjects().find((entry) => entry.id === payload.source);
+  if (project === undefined) {
+    throw new Error(`[sync-absorbed-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no baseline tree is declared under that id`);
   }
-  const [{ project, root }] = declared;
-  if (project.id !== payload.source || root !== payload.root) {
-    throw new Error(
-      `[sync-absorbed-frontend] ${DECLARATION} lands ${payload.source}'s ${JSON.stringify(payload.root)}, and the declaration ` +
-        `names ${project.id}'s ${JSON.stringify(root)} as the \`mini-app-payload\`: one payload is one landing`,
-    );
+  const face = frontend(project);
+  if (face === null || !Array.isArray(face.roots)) {
+    throw new Error(`[sync-absorbed-frontend] ${project.id} carries its frontend as a payload section rather than a pnpm closure root, so it lands through the payload step and not through this one`);
   }
-  return mirrorMember(project, root);
+  const root = face.roots.find((entry) => entry.membership === 'mini-app-payload');
+  if (root === undefined) {
+    throw new Error(`[sync-absorbed-frontend] ${project.id} names no \`mini-app-payload\` root among ${face.roots.map((entry) => entry.path).join(', ') || 'none'}`);
+  }
+  return mirrorMember(project, root.path);
 }
 
 export function treeCards(projects) {

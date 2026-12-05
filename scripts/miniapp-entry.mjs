@@ -217,20 +217,23 @@ function pnpmIn(dir, args) {
   });
 }
 
+/// 一份 payload 声明：哪棵树、什么运行时、入口在哪、前端在哪、依赖闭包在哪。
+/// 不参与编译的树由宿主托管运行时跑它，故身份卡里没有「语言」一项——那是 Tauri 时代
+/// 把每棵树都当前端时的写法，与现在的两类树对不上。
 export function payloadDeclaration() {
   if (!existsSync(DECLARATION)) {
-    throw new Error(`[sync-openalgo-frontend] the payload declaration is missing: ${DECLARATION}`);
+    throw new Error(`[payload] the payload declaration is missing: ${DECLARATION}`);
   }
   const payload = readJson(DECLARATION);
-  for (const key of ['appId', 'source', 'root', 'language']) {
+  for (const key of ['appId', 'source', 'entry', 'runtime']) {
     if (typeof payload[key] !== 'string' || payload[key] === '') {
       fail(`${DECLARATION} names no \`${key}\`, so the landed MiniApp would carry an incomplete identity card`);
     }
   }
-  if (payload.language !== 'zh') {
-    fail(`${DECLARATION} names \`language\` as ${JSON.stringify(payload.language)}, and a word table replayed over the landed copy states one language`);
+  if (payload.runtime !== 'python') {
+    fail(`${DECLARATION} names \`runtime\` as ${JSON.stringify(payload.runtime)}, and the one runtime this payload states is python`);
   }
-  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'root', 'language'].includes(key));
+  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime', 'backend', 'frontend'].includes(key));
   if (extra.length > 0) {
     fail(`${DECLARATION} carries ${extra.join(', ')}, and a patch states itself in patches/ rather than a second time here`);
   }

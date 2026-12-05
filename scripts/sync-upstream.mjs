@@ -627,9 +627,10 @@ function take(projects) {
 }
 
 function landAbsorbedMembers() {
+  const face = shellFace();
   process.stdout.write(
     `[sync-upstream] merge: ${absorbedProjects().map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
-      `face stands at ${shellFace().where}\n`,
+      `face ${face === null ? 'stands nowhere, the baseline bringing its own' : `stands at ${face.where}`}\n`,
   );
   const written = syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
   landRootSeries();

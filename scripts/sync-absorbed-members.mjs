@@ -23,6 +23,7 @@ import {
   mechanism,
   memberCard,
   mirrorMember,
+  snapshotPath,
   mirrorRoot,
   nativeOnlyCards,
   productFace,
@@ -2184,6 +2185,9 @@ function cardStanding(at, root) {
 function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
+    /// 无快照卡的树（不参与编译，或快照卡尚未按新基线重写）在此贡献零张卡：
+    /// 它自己带的卡就是承诺面，本仓不向上补写。
+    if (snapshotPath(project) === null || !existsSync(snapshotPath(project))) continue;
     const sections = snapshotSections(project);
     for (const [where, section] of sections) {
       const name = where.split('/').pop();
@@ -2381,8 +2385,9 @@ function writtenCard(project, where, held, standing) {
 /// states below its workspace card is read where the take lays it, so the line is restated from the card the take carries
 /// before the mirror is laid there.
 function writeSnapshotCards(frontend) {
-  for (const project of absorbedProjects()) stateCarriedCards(project);
-  const projects = absorbedProjects();
+  const reading = absorbedProjects().filter((project) => snapshotPath(project) !== null && existsSync(snapshotPath(project)));
+  for (const project of reading) stateCarriedCards(project);
+  const projects = reading;
   const stated = treeCards(projects);
   const carried = new Set(projects.flatMap((project) => carriedCardNames(project)));
   const unread = new Set();
@@ -2420,7 +2425,8 @@ function writeSnapshotCards(frontend) {
     writeFileSync(place, held, 'utf8');
     written += 1;
   }
-  frontend();
+  /// 前端落位不在此步：以 pnpm 闭包声明前端的树由 `frontend` 格落，以 payload 声明前端的树
+  /// 由 payload 步组装，两者都不属于 merge 的合成面。
   for (const { project } of stated.values()) pruneVendor(project);
   return { cards: listed.length, written };
 }
@@ -2495,7 +2501,15 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
         'beside them are one reading: the face is handed in rather than written a second time here',
     );
   }
-  const declared = absorbedProjects();
+  const declared = absorbedProjects().filter((project) => snapshotPath(project) !== null);
+  const withoutCard = declared.filter((project) => !existsSync(snapshotPath(project)));
+  if (withoutCard.length > 0) {
+    const names = withoutCard.map((project) => `${project.id} (${project.snapshotFile})`).join(', ');
+    throw new Error(
+      `[sync-absorbed-members] ${names} carry no snapshot card, and the root card is written from it: `
+        + 'the snapshot step has no writer yet, so a fresh anchor is settled by writing those cards first',
+    );
+  }
 
   const landed = writeSnapshotCards(frontend);
   const stale = [];

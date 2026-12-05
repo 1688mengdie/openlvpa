@@ -919,9 +919,12 @@ const SHELL_INTERNAL = 'bench';
 
 const SHELL_OWN_KEYS = ['_comment', 'crate', 'frame'];
 
+/// 壳面只有 Tauri 时代存在：2.0 的原生外壳 NSH 由上游自己带，本仓不再声明一份壳面，
+/// 也不从树里挑窗口卡。`_shell` 缺省即无壳面，读到壳面的步骤据 `null` 自行歇业。
 export function shellFace() {
   const declared = JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'));
   const named = declared?.[SHELL_KEY];
+  if (named === undefined || named === null) return null;
   if (typeof named !== 'string' || named === '' || named.startsWith('/') || named.includes('..')) {
     throw new Error(
       `[absorbed-sources] ${DECLARATION_PATH} names ${SHELL_KEY} as ${JSON.stringify(named)}, which is no path to a file of ` +
@@ -945,7 +948,9 @@ export function shellFace() {
 }
 
 export function shellFrame(project) {
-  const frame = shellFace().frame?.[project.id];
+  const face = shellFace();
+  if (face === null) return null;
+  const frame = face.frame?.[project.id];
   if (typeof frame !== 'string' || frame === '') {
     throw new Error(`[absorbed-sources] the shell face names no window card for ${project.id}, so that tree's window is drawn from nothing`);
   }

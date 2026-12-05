@@ -1,7 +1,6 @@
 export const OWN_CRATES = [
   'crates/seams/codebuddy-adapter',
   'crates/seams/qoder-adapter',
-  'crates/seams/relay-service-owner',
   'crates/seams/rustc-wrapper',
   'crates/wiring/shape',
 ];
