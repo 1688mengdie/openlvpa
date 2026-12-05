@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
-import { packageDirectories } from './nsh-build-tool.mjs';
 import { PNPM_HOME_DIR, targetDir } from './target-dir.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { runStep } from './sync-upstream.mjs';
@@ -27,6 +26,12 @@ const PNPM_LOCK = 'pnpm-lock.yaml';
 const PACKAGE_BUILDS = ['esbuild', '@openbitfun/personal-whiteboard'];
 
 const AIM_FILENAME = '.lvpa/mirror/openbitfun';
+
+const PACKAGES = 'package.json';
+
+const HOST_CARD = 'pnpm-workspace.yaml';
+
+const SETTINGS = '# [upstream-sync] absorbed frontend settings';
 
 function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
@@ -99,22 +104,30 @@ function frontend() {
   syncAbsorbedFrontend();
 }
 
-/// A tree's own packages answer from the tree's own store: the tree stands below this repository, so neither the root card of
-/// this repository nor any card above the tree resolves one of its members. pnpm reads the tree's own workspace card under the
-/// name it requires, and the directory that card stands in is the directory its modules are laid in.
+/// A tree stands below this repository, so a card above it answers for no member of its own workspace and pnpm never lays the
+/// modules its own scripts import. The member the tree itself is, whose card states those modules, is laid in the root card for
+/// the one install that lays them: the tree is private, so pnpm lays its dependencies beside its card here rather than reaching
+/// for a published package of that name, and the root card is put back once pnpm has answered. The card of the tree stays as the
+/// install wrote it, because the lock the root resolves is the one it resolves against.
 function modules() {
-  const root = join(REPO_ROOT, ...AIM_FILENAME.split('/'));
-  const card = join(root, 'pnpm-workspace.yaml');
-  const held = readFileSync(card, 'utf8');
-  const lines = held.split('\n').map((line) => line.replace(/\r$/, ''));
-  const at = lines.findIndex((line) => /^packages:$/.test(line));
-  const below = lines.findIndex((line, next) => next > at && !/^\s*-/.test(line) && line.trim() !== '');
-  lines.splice(at + 1, below - at - 1, ...packageDirectories().map((where) => `  - "${where === '' ? '.' : where}"`));
-  writeFileSync(card, lines.join('\n'));
-  run('pnpm', ['install', '--ignore-scripts'], root, pnpmEnvironment());
-  writeFileSync(card, held);
-  run('pnpm', ['rebuild', ...PACKAGE_BUILDS], root, pnpmEnvironment());
-  say(`modules: ${join(AIM_FILENAME, 'node_modules')} stands written by pnpm from the card of the tree`);
+  const card = join(REPO_ROOT, ...AIM_FILENAME.split('/'), PACKAGES);
+  const declared = JSON.parse(readFileSync(card, 'utf8'));
+  const typed = Object.keys({ ...declared.dependencies, ...declared.devDependencies });
+  if (declared.private !== true) {
+    throw new Error(`[run-chain] ${AIM_FILENAME}/${PACKAGES} states no private flag, and pnpm would answer that name from a published package`);
+  }
+  const root = join(REPO_ROOT, HOST_CARD);
+  const heldRoot = readFileSync(root, 'utf8');
+  const listed = heldRoot.replace(SETTINGS, `  - "${AIM_FILENAME}"\n${SETTINGS}`);
+  if (listed === heldRoot) {
+    throw new Error(`[run-chain] ${HOST_CARD} states no ${SETTINGS.trim()}, and the member this step lays stands above that line`);
+  }
+  const dependencies = Object.fromEntries(typed.map((name) => [name, declared.devDependencies?.[name] ?? declared.dependencies?.[name]]));
+  writeFileSync(card, JSON.stringify({ ...declared, dependencies: { ...declared.dependencies, ...dependencies } }, null, 2));
+  writeFileSync(root, listed);
+  run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
+  writeFileSync(root, heldRoot);
+  say(`modules: the ${typed.length} packages the tree declares stand laid beside its card from ${HOST_CARD}`);
 }
 
 const RECIPES = new Map([

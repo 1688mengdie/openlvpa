@@ -43,8 +43,9 @@ export function packageDirectories() {
 
 /// A tree stands below this repository, and every card above it belongs to this repository: the cards the tree states are the
 /// ones laid in the working root, where the tree's own workspace directories and the locks they stand under are the tree's and
-/// no card of this repository's answers for one of its members. A card of a directory that publishes a name and a version is
-/// the member's own card and stands where that member stands; a lock stands under the directory that locks it.
+/// no card of this repository's answers for one of its members. A lock stands under the directory that locks it, and so does
+/// the card of the tree root itself, which states the dependencies its own scripts import; a card of a directory that publishes
+/// a name and a version is the member's own card and stands under the tree root as well.
 export function treeCards() {
   const root = treeRoot();
   const host = targetPath('tree');
@@ -55,7 +56,7 @@ export function treeCards() {
       const at = join(root, ...where.split('/'));
       if (!existsSync(at)) continue;
       const text = readFileSync(at, 'utf8');
-      if (PUBLISHED.includes(name) && !MEMBER.test(text)) continue;
+      if (PUBLISHED.includes(name) && dir !== '' && !MEMBER.test(text)) continue;
       const to = join(host, ...where.split('/'));
       mkdirSync(dirname(to), { recursive: true });
       writeFileSync(to, text);
