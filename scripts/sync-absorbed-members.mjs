@@ -403,6 +403,16 @@ function spansFor(content) {
   return spans;
 }
 
+/// The host card as the rows standing outside one region state it: this step replaces a region whole, so the rows a key is read
+/// against are the rows the region leaves, and a row inside it is this step's own statement rather than the root's.
+function hostStatedText(hostText, regionKey) {
+  const lines = splitLines(hostText);
+  const content = lines.map(contentOf);
+  const spans = spansFor(content).filter((span) => span.stem === regionKey);
+  const dropped = new Set(spans.flatMap((span) => [...Array(span.to - span.from + 1).keys()].map((offset) => span.from + offset)));
+  return lines.filter((line, at) => !dropped.has(at)).join('\n');
+}
+
 export function writeRegions(manifestText, attributesText, sections, treeIds) {
   const files = new Map([
     ['manifest', { terminator: lineTerminator(manifestText), lines: splitLines(manifestText) }],
@@ -1919,12 +1929,16 @@ function treeTablesText(project, commands, rootText, crateText) {
 }
 
 /// Every key a crate card inherits from the root package table is a key the root supplies, and the root's own value is the one
-/// every crate reads. A key the root already states is the row every member is read against, and a table states one row of a key,
-/// so the root's row is left as it stands and the segment states nothing beside it; a key the root states nowhere is carried whole,
-/// since a card reading a key no row stands on is a card this root cannot be parsed without.
+/// every crate reads. A key the root states outside this region is the row every member is read against, and a table states one
+/// row of a key, so the root's row is left as it stands and the segment states nothing beside it; a key the root states nowhere is
+/// carried whole, since a card reading a key no row stands on is a card this root cannot be parsed without.
+/// The rows this region holds are the rows this step writes, so they are no statement of what the root supplies: reading them as
+/// the root's own rows leaves a key the region already carries out of the region it is written to, and the write that replaces the
+/// region then drops the row rather than restating it.
 function packageDataLines(expected, hostText) {
   const rows = [];
-  const from = new Set(liveTableEntries(hostText, 'workspace.package', HOST_MANIFEST).map((entry) => entry.key));
+  const from = new Set(liveTableEntries(hostStatedText(hostText, 'absorbed package data'), 'workspace.package', HOST_MANIFEST)
+    .map((entry) => entry.key));
   const carried = new Map();
   for (const { project, segments } of expected) {
     for (const [key, value] of segments.package ?? []) {
