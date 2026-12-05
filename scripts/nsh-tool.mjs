@@ -94,7 +94,7 @@ export async function nsh() {
   return nshBinary();
 }
 
-export function nshEnvironment(binary = nshBinary()) {
+export function nshEnvironment(binary) {
   const current = process.env.PATH ?? process.env.Path ?? '';
   const path = [dirname(binary), current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
   return { ...process.env, PATH: path, ...(process.env.Path === undefined ? {} : { Path: path }) };

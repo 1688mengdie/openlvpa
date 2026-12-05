@@ -1,27 +1,22 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REPO_ROOT, resolveTake } from './absorbed-sources.mjs';
-import { packageDirectories, runNsh, runnerArgs, runnerTargetDir, runnerVersion, treeCards, treeModules } from './nsh-build-tool.mjs';
-import { nshEnvironment, nshRoot, readNshVersion } from './nsh-tool.mjs';
+import { REPO_ROOT, nativeCard, resolveTake } from './absorbed-sources.mjs';
+import { nshEnvironment } from './nsh-tool.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
-
-const TREE = 'openbitfun';
 
 export const PROFILE = 'desktop-dev';
 
 export const BACKEND_CRATE = 'openbitfun-desktop';
 
-export const NATIVE_DIR = 'src/apps/desktop-nsh/native';
+export const NATIVE_DIR = '.lvpa/mirror/openbitfun/src/apps/desktop-nsh/native';
 
 const APP = 'src/apps/desktop-nsh';
 
-export const MIRROR = '.lvpa/mirror/openbitfun';
+const MIRROR = '.lvpa/mirror/openbitfun';
 
 const APP_SKIP = new Set(['.nsh', 'native', 'node_modules', 'test', 'vendor']);
-
-const BUNDLE_LISTS = ['app.json', 'ui-bundle.json'];
 
 function windows(target) {
   return target === undefined ? process.platform === 'win32' : target.includes('windows');
@@ -37,6 +32,10 @@ export function backendLibrary(target) {
 
 export function runnerBinary(target) {
   return staged('openbitfun-nsh', target);
+}
+
+export function runnerTargetDir(target) {
+  return targetPath('desktop-nsh-runner', ...(target === undefined ? [] : [target]));
 }
 
 function builtRunner(target) {
@@ -105,36 +104,53 @@ export function bundleAnswers(out) {
   return null;
 }
 
-async function vendor() {
-  const script = resolveTake(TREE, 'scripts/sync-nsh-vendor-assets.mjs');
+export function stageApp(binary, target = undefined) {
+  const at = join(REPO_ROOT, ...MIRROR.split('/'), ...APP.split('/'));
+  const out = appDir(target);
+  rmSync(out, { recursive: true, force: true });
+  const done = vendor(binary).then(() => bundle(binary, at, out));
+  return { done };
+}
+
+async function vendor(binary) {
+  const script = resolveTake('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
   const child = spawn(process.execPath, [script], {
     cwd: dirname(script),
-    env: nshEnvironment(),
+    env: nshEnvironment(binary),
     stdio: 'inherit',
     windowsHide: true,
   });
-  const code = await new Promise((resolve) => child.on('close', resolve));
-  if (code !== 0) throw new Error(`[desktop-dev] the renderers the UI imports under assets/vendor stand unwritten (${code})`);
+  const code = await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (status, signal) => resolve(status ?? signal));
+  });
+  if (code !== 0) {
+    throw new Error(`[desktop-dev] the renderers the UI imports under assets/vendor stand unwritten (${code})`);
+  }
 }
 
-async function bundle(binary, target) {
-  const out = appDir(target);
-  await runNsh(binary, ['build', join(REPO_ROOT, ...MIRROR.split('/'), ...APP.split('/')), '--out', out]);
+async function bundle(binary, at, out) {
+  const child = spawn(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
+    cwd: REPO_ROOT,
+    env: nshEnvironment(binary),
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  const code = await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (status, signal) => resolve(status ?? signal));
+  });
+  if (code !== 0) throw new Error(`[desktop-dev] nsh build ${at} left with ${code}`);
   const missing = bundleAnswers(out);
   if (missing !== null) throw new Error(missing);
   return out;
 }
 
-export async function stageApp(binary, target = undefined) {
-  await vendor();
-  return bundle(binary, target);
-}
-
-async function cargo(args, { cwd, env }, failure) {
+async function cargo(args, { cwd, env }) {
   process.stdout.write(`$ cargo ${args.join(' ')}\n`);
   const child = spawn('cargo', args, { cwd, env, stdio: 'inherit', windowsHide: true });
-  const code = await new Promise((resolve) => child.on('close', resolve));
-  if (code !== 0) throw new Error(`${failure} (${code})`);
+  const code = await new Promise((resolve) => child.on('close', (status, signal) => resolve(status ?? (signal === null ? 0 : 1))));
+  if (code !== 0) throw new Error(`[desktop-dev] cargo ${args.join(' ')} left with ${code}`);
 }
 
 function buildEnvironment(binary) {
@@ -142,20 +158,28 @@ function buildEnvironment(binary) {
 }
 
 export async function build({ nsh, target = undefined } = {}) {
-  if (readNshVersion(nsh) !== runnerVersion()) {
-    throw new Error(`[desktop-dev] ${nsh} answers ${readNshVersion(nsh) ?? 'no version'} and the runner card states ${runnerVersion()}`);
-  }
-  treeCards();
   const env = buildEnvironment(nsh);
   const ui = stageApp(nsh, target);
   const triple = target === undefined ? [] : ['--target', target];
+  const native = nativeCard();
+  const features = [
+    '-p',
+    'openbitfun-nsh-native',
+    '--features',
+    'runner,dev-server',
+    '--target-dir',
+    runnerTargetDir(target),
+    '--profile',
+    PROFILE,
+    ...triple,
+  ];
   await Promise.all([
-    cargo(['build', '-p', BACKEND_CRATE, '--lib', '--profile', PROFILE, ...triple], { cwd: REPO_ROOT, env }, `[desktop-dev] cargo build -p ${BACKEND_CRATE} --lib left with`),
+    cargo(['build', '-p', BACKEND_CRATE, '--lib', '--profile', PROFILE, ...triple], { cwd: REPO_ROOT, env }),
     (async () => {
-      await cargo(runnerArgs(target), { cwd: REPO_ROOT, env }, '[desktop-dev] the runner stands unbuilt');
+      await cargo(['build', '--manifest-path', relative(REPO_ROOT, native), ...features], { cwd: REPO_ROOT, env });
       copyFileSync(builtRunner(target), runnerBinary(target));
     })(),
-    ui,
+    ui.done,
   ]);
   const app = appDir(target);
   for (const at of [backendLibrary(target), runnerBinary(target), join(app, 'app.json')]) {
@@ -167,9 +191,10 @@ export async function build({ nsh, target = undefined } = {}) {
 export function collectGarbage({ target = undefined, environment = process.env } = {}) {
   if (environment.CI) return;
   if (['0', 'false', 'no'].includes(String(environment.OPENBITFUN_TARGET_GC ?? '1').toLowerCase())) return;
-  const gc = resolveTake(TREE, 'scripts/cargo-target-gc.mjs');
-  for (const dir of [targetDir(), runnerTargetDir(target), treeModules()]) {
-    const child = spawn(process.execPath, [gc, '--profile', PROFILE, ...(target === undefined ? [] : ['--target', target])], {
+  const gc = resolveTake('openbitfun', 'scripts/cargo-target-gc.mjs');
+  for (const dir of [targetDir(), runnerTargetDir(target)]) {
+    const args = [gc, '--profile', PROFILE, ...(target === undefined ? [] : ['--target', target])];
+    const child = spawn(process.execPath, args, {
       cwd: REPO_ROOT,
       env: { ...environment, CARGO_TARGET_DIR: dir },
       stdio: 'ignore',

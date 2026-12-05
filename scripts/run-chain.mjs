@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
-import { PNPM_HOME_DIR, targetDir } from './target-dir.mjs';
+import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { runStep } from './sync-upstream.mjs';
 
@@ -14,7 +14,7 @@ export { REPO_ROOT };
 
 /// 次序的唯一正文是 `crates/wiring/shape/src/step.rs` 的 `Entrance::path`。
 /// 本文件不写第二份次序：两入口各自的格由那处派生，此处只按名派工。
-const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock', 'modules'];
+const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock'];
 
 const ENTRANCES = new Map([
   ['dev', [...CHAIN, 'frontend', 'dev']],
@@ -71,7 +71,7 @@ function cargoEnvironment() {
 function pnpmEnvironment() {
   return {
     ...process.env,
-    PNPM_HOME: join(targetDir(), PNPM_HOME_DIR),
+    PNPM_HOME: targetPath(PNPM_HOME_DIR),
   };
 }
 
@@ -89,12 +89,29 @@ function install() {
 }
 
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
-/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states.
+/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states. The
+/// same run links the members and builds the two whose scripts produce a file the UI imports.
+///
+/// The tree stands below this repository, so a card above it answers for no member of its own workspace and pnpm lays no module
+/// where its scripts resolve them. pnpm answers from the tree's own card, so the tree is laid in the root card for the one pass
+/// that lays them, its declared modules are named in the dependencies pnpm follows from there, and both cards are put back once
+/// pnpm has answered.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
+  const card = join(REPO_ROOT, ...AIM_FILENAME.split('/'), PACKAGES);
+  const held = readFileSync(card, 'utf8');
+  const declared = JSON.parse(held);
+  const typed = Object.keys({ ...declared.dependencies, ...declared.devDependencies });
+  const dependencies = Object.fromEntries(typed.map((name) => [name, declared.devDependencies?.[name] ?? declared.dependencies?.[name]]));
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
-  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote`);
+  writeFileSync(card, JSON.stringify({ ...declared, dependencies: { ...declared.dependencies, ...dependencies } }, null, 2));
+  writeFileSync(HOST_CARD, readFileSync(HOST_CARD, 'utf8').replace(SETTINGS, `  - "${AIM_FILENAME}"\n${SETTINGS}`));
+  run('pnpm', ['install', '--ignore-scripts', '--modules-dir', join(REPO_ROOT, ...AIM_FILENAME.split('/'), 'node_modules')], REPO_ROOT, pnpmEnvironment());
+  writeFileSync(HOST_CARD, readFileSync(HOST_CARD, 'utf8').replace(`  - "${AIM_FILENAME}"\n`, ''));
+  writeFileSync(card, held);
+  run('pnpm', ['rebuild', ...PACKAGE_BUILDS], REPO_ROOT, pnpmEnvironment());
+  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote, ${AIM_FILENAME}/node_modules stands laid from the tree's own card, and ${PACKAGE_BUILDS.join(', ')} stand built`);
 }
 
 /// The frontend card is written by the step that lays the members out, and the lock is resolved over those members: the card
@@ -102,32 +119,6 @@ function lock() {
 function frontend() {
   writeFrontendCard();
   syncAbsorbedFrontend();
-}
-
-/// A tree stands below this repository, so a card above it answers for no member of its own workspace and pnpm never lays the
-/// modules its own scripts import. The member the tree itself is, whose card states those modules, is laid in the root card for
-/// the one install that lays them: the tree is private, so pnpm lays its dependencies beside its card here rather than reaching
-/// for a published package of that name, and the root card is put back once pnpm has answered. The card of the tree stays as the
-/// install wrote it, because the lock the root resolves is the one it resolves against.
-function modules() {
-  const card = join(REPO_ROOT, ...AIM_FILENAME.split('/'), PACKAGES);
-  const declared = JSON.parse(readFileSync(card, 'utf8'));
-  const typed = Object.keys({ ...declared.dependencies, ...declared.devDependencies });
-  if (declared.private !== true) {
-    throw new Error(`[run-chain] ${AIM_FILENAME}/${PACKAGES} states no private flag, and pnpm would answer that name from a published package`);
-  }
-  const root = join(REPO_ROOT, HOST_CARD);
-  const heldRoot = readFileSync(root, 'utf8');
-  const listed = heldRoot.replace(SETTINGS, `  - "${AIM_FILENAME}"\n${SETTINGS}`);
-  if (listed === heldRoot) {
-    throw new Error(`[run-chain] ${HOST_CARD} states no ${SETTINGS.trim()}, and the member this step lays stands above that line`);
-  }
-  const dependencies = Object.fromEntries(typed.map((name) => [name, declared.devDependencies?.[name] ?? declared.dependencies?.[name]]));
-  writeFileSync(card, JSON.stringify({ ...declared, dependencies: { ...declared.dependencies, ...dependencies } }, null, 2));
-  writeFileSync(root, listed);
-  run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
-  writeFileSync(root, heldRoot);
-  say(`modules: the ${typed.length} packages the tree declares stand laid beside its card from ${HOST_CARD}`);
 }
 
 const RECIPES = new Map([
@@ -139,7 +130,6 @@ const RECIPES = new Map([
   ['install', install],
   ['lock', lock],
   ['frontend', frontend],
-  ['modules', modules],
   ['dev', () => desktopDev()],
 ]);
 
