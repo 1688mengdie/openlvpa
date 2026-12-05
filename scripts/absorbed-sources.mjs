@@ -96,6 +96,30 @@ export function compiledProjects() {
 
 /// One root holds one tree, and this is the root the take lands it at, the mirror reads it at, the strip acts on it at
 /// and NOTICE names it by: a declared root that stands anywhere else states a second copy of the same tree.
+export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
+
+/// A file a tree states, read at the two copies the chain keeps: the mirror is the copy every later step reads, and the take
+/// is the only copy a run that has not laid the mirror yet holds. A place both answer is read at the mirror, and a place neither
+/// holds stops the run by name rather than by a read that finds nothing.
+export function resolveTake(id, relative) {
+  const project = absorbedProjects().find((entry) => entry.id === id);
+  if (project === undefined) {
+    throw new Error(`[absorbed-sources] no project \`${id}\` is declared, so ${relative} is read below none`);
+  }
+  const below = relative.split('/').filter((part) => part !== '' && part !== '.');
+  for (const root of [mirrorRoot(project), takeRoot(project)]) {
+    const at = join(root, ...below);
+    if (existsSync(at)) return at;
+  }
+  throw new Error(`[absorbed-sources] neither ${mirrorRoot(project)} nor ${takeRoot(project)} carries ${relative}, so no step reads it`);
+}
+
+/// The runner's own card is the workspace the CLI builds the runner from: it stands below the tree the mirror lays, and the
+/// release the CLI is taken at is the release that card states.
+export function nativeCard() {
+  return resolveTake('openbitfun', NATIVE_CARD);
+}
+
 export function projectRoot(project) {
   return join(REPO_ROOT, ...project.root.split('/'));
 }
