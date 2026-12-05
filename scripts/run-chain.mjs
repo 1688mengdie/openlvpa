@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath } from './absorbed-sources.mjs';
+import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
@@ -102,12 +103,12 @@ const RECIPES = new Map([
   ['install', install],
   ['lock', lock],
   ['frontend', frontend],
+  ['dev', () => desktopDev()],
 ]);
 
 /// 尚未按 2.0 基线写出的格。每一格在此点名，链跑到此停下并说出缺的是什么，
 /// 不以读不到的文件抛 import 错。写出一格即从此表删去，不在别处留别名。
 const UNWRITTEN = new Map([
-  ['dev', '按 2.0 基线的开发入口未写出：2.0 的原生外壳走 scripts/desktop-nsh-dev.mjs，Tauri 已退役。'],
   ['start', '按 2.0 基线的出包入口未写出：2.0 的原生外壳走 scripts/desktop-nsh-package.mjs，Tauri 已退役。'],
 ]);
 
