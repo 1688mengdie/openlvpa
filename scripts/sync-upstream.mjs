@@ -12,11 +12,13 @@ import {
   absorbedProjects,
   buildConfigFiles,
   carriedCardNames,
+  carriedPatchEdges,
   crateCardOf,
   crateDirectoryPath,
   declaredPatchFiles,
   mechanism,
   mirrorRoot,
+  patchedCrateEdges,
   patchSource,
   productFace,
   shellFace,
@@ -66,6 +68,7 @@ export function landTree(project) {
   rmSync(at, { recursive: true, force: true });
   mkdirSync(dirname(at), { recursive: true });
   const cloned = run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT);
+  takeLocks(project);
   carryStatedCards(project, at);
   return at;
 }
@@ -459,6 +462,10 @@ function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
+  for (const project of projects) {
+    const written = carriedEdgeCard(project);
+    if (written !== null) landed.push(written);
+  }
   for (const { name, face, files } of declared) {
     const stated = face?.landed;
     if (typeof stated !== 'string' || !stated.includes(':')) {
@@ -490,6 +497,10 @@ function patches(projects) {
 /// A patch whose landing is the mirror is applied here: the mirror is the copy every later step reads, so a
 /// statement a patch carries stands in the source the compiler is handed and nowhere else. A patch that lands on
 /// the copy the frontend chain builds is not read here, and neither is a patch that states no body.
+///
+/// The body a patch lands is the one the tree states with the patch on it: the merge writes the card a run already carries
+/// back from the take before this step reads it, and a copy the last run landed already carries the replacement. Replacing
+/// a span that already holds the replacement is a second landing, and one declaration lands once.
 function applyPatch(name, face, entry, project) {
   const where = face.landed.split(':')[0].trim();
   if (where !== 'member') return `${name} lands as ${where} and is not read here`;
@@ -497,11 +508,35 @@ function applyPatch(name, face, entry, project) {
   const file = mirrorFile(project, entry.file);
   if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8');
-  const landed = patchSource(source, { replacements: entry.replacements });
+  const landed = patchSource(source, { replacements: entry.replacements.filter((replacement) => !holds(source, replacement)) });
   if (landed.overlapping) return `${name} names two anchors over one span of ${entry.file}, and the file stands as it is`;
   if (landed.idle) return `${name}: its anchors stand 0 times in ${entry.file}, so the file stands as the tree states it`;
   if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
   return `${name} lands ${landed.landed} statement(s) in ${entry.file}`;
+}
+
+/// The crates `patches/` requires written into the card every later step reads: the root card states the series, and the
+/// member card the patch lands its body in reaches it through `workspace = true`.
+function carriedEdgeCard(project) {
+  const written = [];
+  for (const [where, edges] of patchedCrateEdges(project)) {
+    const file = mirrorFile(project, `${project.id}/${where}`);
+    if (edges.length === 0 || file === null) continue;
+    const source = readFileSync(file, 'utf8');
+    const text = carriedPatchEdges(source, edges);
+    if (text === source) continue;
+    writeFileSync(file, text, 'utf8');
+    written.push(`${project.id}/${where}`);
+  }
+  return written.length === 0 ? null : `${written.join(', ')}: the crates patches/ requires stand in the cards they land on`;
+}
+
+/// Whether the source already carries the body a replacement states: the span the declaration names stands as the
+/// declaration asks it to stand, so the landing this run would make is the one the last run made.
+function holds(source, replacement) {
+  return typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string'
+    && source.split(replacement.find).length - 1 === 0
+    && source.split(replacement.replace).length - 1 === 1;
 }
 
 function mirrorFile(project, stated) {

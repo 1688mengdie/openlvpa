@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { targetDir } from './target-dir.mjs';
+import { lineTerminator, splitLines, tableLines } from './toml-lines.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -403,11 +404,13 @@ export function snapshotRunningCards(project) {
 
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
-/// Every card a tree carries, stated as the place it stands at below the tree root: the take is the one copy of the tree at
-/// one commit, so the cards it carries are the cards the declaration states, and the declaration is the one place a card of
-/// that tree is read. A card a directory carries below an installed one speaks for a package no tree states.
+const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
+
+/// The cards a tree carries, stated as the place each stands at below the tree root: the take is the one copy of the tree at
+/// one commit, so the cards it carries are the cards a take lays, and the mirror carries them once the tree is laid there. A
+/// card a directory carries below an installed one speaks for a package no tree states.
 export function carriedCardTexts(project) {
-  const root = takeRoot(project);
+  const root = existsSync(mirrorRoot(project)) ? mirrorRoot(project) : takeRoot(project);
   const held = new Map();
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -426,35 +429,27 @@ export function carriedCardTexts(project) {
 
 const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-/// Whether a crate already stands as a member's own edge: the crate that needs it states it beside the body the patch writes
-/// there, and a second statement in the root table would be one crate resolved from two declarations.
-function isCardAt(project, directory, key) {
-  const at = join(takeRoot(project), ...`${directory}/${TREE_MANIFEST}`.split('/'));
-  if (!existsSync(at)) return false;
-  return new RegExp(`^[ \\t]*${key}[ \\t]*=`, 'mu').test(readFileSync(at, 'utf8'));
-}
-
-/// The root card of a tree with the crates its patches require standing in the table that states the series of every crate
-/// the tree resolves: the members reach one crate through `workspace = true`, so the requirement is an entry of the root table
-/// and no member card is restated to carry it.
-function carriedEdgeCard(text, crates) {
-  const fresh = crates.filter((crate) => !new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu').test(text));
+/// The card of a tree with the crates its patches require standing in it: the root card states the series in the table every
+/// member reaches through `workspace = true`, and the member card a patch lands its body in states that reach.
+export function carriedPatchEdges(text, crates) {
+  const unique = crates.filter((crate, at) => crates.findIndex((one) => one.key === crate.key) === at);
+  const fresh = unique.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
   if (fresh.length === 0) return text;
-  const run = text.includes('\r\n') ? '\r\n' : '\n';
-  const lines = text.split(/\r?\n/u);
-  const at = lines.findIndex((line) => line.trim() === '[workspace.dependencies]');
-  if (at < 0) throw new Error('[absorbed-sources] a requirement lands in the root table of a tree that states none');
-  let end = lines.length;
-  for (let below = at + 1; below < lines.length; below += 1) {
-    if (/^\s*\[/u.test(lines[below])) {
-      end = below;
-      break;
-    }
-  }
-  while (end > at + 1 && lines[end - 1].trim() === '') end -= 1;
-  const rows = [...lines];
-  rows.splice(end, 0, ...fresh.map((crate) => `${crate.key} = { version = "${crate.version}" }`));
-  return rows.join(run);
+  const run = lineTerminator(text) === '' ? '\n' : '\r\n';
+  const root = text.includes('[workspace.dependencies]');
+  const rows = root
+    ? tableLines(text, 'workspace.dependencies', 'the root card')
+    : tableLines(text, WINDOWS_TABLE, 'the member card');
+  const last = rows.findLast((line) => line.trim() !== '' && !line.trim().startsWith('#'));
+  if (last === undefined) throw new Error('[absorbed-sources] a requirement lands in a table of a card that states no entry in it');
+  const head = text.indexOf(root ? '[workspace.dependencies]' : `[${WINDOWS_TABLE}]`);
+  const found = text.indexOf(`${last}${run}`, head);
+  if (found < 0) throw new Error('[absorbed-sources] a card states no line the table holding the requirement keeps');
+  const at = found + last.length + run.length;
+  const stated = fresh.map((crate) => (root
+    ? `${crate.key} = { version = "${crate.version}" }${run}`
+    : `${crate.key} = { workspace = true }${run}`));
+  return `${text.slice(0, at)}${stated.join('')}${text.slice(at)}`;
 }
 
 const SNAPSHOT_HEADER = [
@@ -538,8 +533,9 @@ export function declaredPatchFiles() {
   return held;
 }
 
-/// The crates `patches/` requires for one tree, declaration by declaration: a body and the crates it reads land on the mirror
-/// as one statement, so both are read by one walk over `patches/` and a declaration lands whole or lands nothing.
+/// The crates `patches/` requires for one tree, declaration by declaration: a body is written against a crate the tree's
+/// cards state for one target alone, so the declaration names that crate itself and the requirement lands in the table the
+/// members reach it through.
 export function declaredPatchCrates() {
   const dir = join(SCRIPT_DIR, '..', 'patches');
   if (!existsSync(dir)) return [];
@@ -549,7 +545,7 @@ export function declaredPatchCrates() {
     const files = patchSourceFiles(name, face);
     if (files.length === 0) continue;
     const tree = files[0].file.split('/')[0];
-    for (const crate of patchCrateEdges(name, face)) held.push({ name, tree, ...crate });
+    for (const crate of patchCrateEdges(name, face)) held.push({ name, tree, landed: face.landed, ...crate });
   }
   return held;
 }
@@ -574,7 +570,7 @@ export function patchesAt(project, where) {
 export function patchedCrateEdges(project) {
   const edges = new Map();
   const series = new Map();
-  for (const { tree, key, version } of declaredPatchCrates()) {
+  for (const { tree, key, version, landed } of declaredPatchCrates()) {
     if (tree !== project.id && tree !== project.root) continue;
     const at = series.get(key);
     if (at !== undefined && at !== version) {
@@ -584,9 +580,12 @@ export function patchedCrateEdges(project) {
       );
     }
     series.set(key, version);
-    const held = edges.get(TREE_MANIFEST) ?? [];
+    const where = landed !== undefined && landed.startsWith('member:')
+      ? `${landed.slice('member:'.length).split('/').slice(1).join('/')}/${TREE_MANIFEST}`
+      : TREE_MANIFEST;
+    const held = edges.get(where) ?? [];
     held.push({ key, version });
-    edges.set(TREE_MANIFEST, held);
+    edges.set(where, held);
   }
   return [...edges.entries()];
 }
@@ -598,14 +597,14 @@ export function writeSnapshot(project) {
   const path = snapshotPath(project);
   if (path === null) return 0;
   const root = takeRoot(project);
-  if (!existsSync(root)) {
+  if (!existsSync(root) && !existsSync(mirrorRoot(project))) {
     throw new Error(
       `[absorbed-sources] ${root} stands nowhere, and it is where the cards of ${project.id} are read off: the snapshot ` +
         `${path} is written from the take and from no other copy`,
     );
   }
   const cards = carriedCardTexts(project);
-  const rootEdge = new Map(patchedCrateEdges(project)).get(TREE_MANIFEST) ?? [];
+  const edgesAt = new Map(patchedCrateEdges(project));
   const lines = [
     `# >>> lvpa-snapshot ${SNAPSHOT_HEADER_KIND} ${SNAPSHOT_HEADER_WHERE}`,
     ...SNAPSHOT_HEADER,
@@ -615,7 +614,7 @@ export function writeSnapshot(project) {
   for (const where of [...cards.keys()].sort()) {
     const card = cards.get(where);
     const patched = patchedCard(project, where, card.text);
-    const text = carriedEdgeCard(patched.text, where === TREE_MANIFEST ? rootEdge : []);
+    const text = carriedPatchEdges(patched.text, edgesAt.get(where) ?? []);
     idle.push(...patched.idle);
     const run = cardRun(text);
     const body = normalized(text).split('\n').map((line) => bodyHeld(run === RUN_NONE ? line : `${line}${runCharacters(run)}`));
@@ -642,10 +641,10 @@ export function writeSnapshot(project) {
 function patchedCard(project, where, text) {
   let held = text;
   const idle = [];
-  for (const { name, replacements, file } of patchesAt(project, where)) {
-    const landed = patchSource(held, { replacements });
+  for (const patch of patchesAt(project, where)) {
+    const landed = patchSource(held, patch);
     held = landed.text;
-    if (landed.idle) idle.push({ name, file });
+    if (landed.idle) idle.push({ name: patch.name, file: patch.file });
   }
   return { text: held, idle };
 }
@@ -674,6 +673,7 @@ export function carriedCardNames(project) {
 }
 function carriedByTree(project, root) {
   const cards = [];
+  const { strip } = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
@@ -681,7 +681,9 @@ function carriedByTree(project, root) {
         if (entry.name !== '.git') walk(join(dir, entry.name), named);
         continue;
       }
-      if (SNAPSHOT_CARD_NAMES.includes(entry.name)) cards.push(named);
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name)) continue;
+      if (root === takeRoot(project) && strip(entry, where)) continue;
+      cards.push(named);
     }
   };
   if (existsSync(root)) walk(root, '');
@@ -709,7 +711,6 @@ function statedWheres(project, taken) {
   for (const where of taken) if (!found.includes(where)) found.push(where);
   return found;
 }
-
 /// The cards a tree states, read where each stands: a card stands on the tree and is the one the line the take runs on states
 /// for it. The declaration states a card's text for the cards the take answers from the declaration, and for those alone: a
 /// second reader of the cards the tree states is what makes the mirror and the declaration two statements of one card. A card
@@ -959,6 +960,7 @@ function excludedUnder(manifest, path, kind) {
     if (!above.includes(rule.directory)) continue;
     if (kind === 'directory' && (rule.directories ?? []).includes(named)) return true;
     if (kind === 'file' && (rule.filePrefixes ?? []).some((prefix) => named.startsWith(prefix))) return true;
+    if (kind === 'file' && (rule.fileNames ?? []).includes(named)) return true;
   }
   return false;
 }
@@ -991,7 +993,7 @@ export function stripRules(project) {
     strip: (entry, where = '') => {
       const name = nameOf(entry);
       const at = `${where}${name}`;
-      if (name === CRATE_CARD) return leftByTake(face, at, where);
+      if (name === CRATE_CARD) return leftByTake(face, at, where) || withinFace(face, dirs, files, entry, where);
       return !treeOwnName(entry, where)
         && !sparedPathNames(face, at)
         && (leftByTake(face, at, where) || (!held(entry, where) && withinFace(face, dirs, files, entry, where)));
