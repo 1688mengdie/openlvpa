@@ -1919,34 +1919,58 @@ function treeTablesText(project, commands, rootText, crateText) {
 }
 
 /// Every key a crate card inherits from the root package table is a key the root supplies, and the root's own value is the one
-/// every crate reads. A key the root already states is the row every member is read against, so a tree that states another value
-/// stops the run rather than leaving a member reading a value its tree does not hold; a key the root states nowhere has no row to
-/// stand on and is carried whole. The keys a root table states are the keys it answers; whether a card reads one is that card's
-/// own line, and every key stands here once.
+/// every crate reads. A key the root already states is the row every member is read against, and a table states one row of a key,
+/// so the root's row is left as it stands and the segment states nothing beside it; a key the root states nowhere and a crate card
+/// reads is carried whole, since a card reading a key no row stands on is a card this root cannot be parsed without.
 function packageDataLines(expected, hostText) {
   const rows = [];
   const from = new Map();
   for (const entry of liveTableEntries(hostText, 'workspace.package', HOST_MANIFEST)) {
     from.set(entry.key, { value: entry.value.trim(), tree: null });
   }
-  for (const { project, segments } of expected) {
-    for (const [key, value] of segments.package ?? []) {
-      const held = from.get(key);
-      if (held === undefined) {
-        from.set(key, { value, tree: project.id });
-        rows.push(`# [upstream-sync] carried by ${project.id}, the only tree that declares it`);
-        rows.push(`${key} = ${value}`);
-        continue;
-      }
-      if (held.value === value) continue;
-      throw new Error(
-        `[sync-absorbed-members] ${project.snapshotFile} states \`${key}\` as ${value} under \`[workspace.package]\`, and the ` +
-          `root states it as ${held.value}: one key is one value every inheriting crate reads, and the root's row is the one ` +
-          'every member is read against',
-      );
+  const inherited = new Set();
+  for (const { project } of expected) {
+    for (const where of crateCardsBelow(project)) {
+      const text = snapshotSections(project).get(where)?.text;
+      if (text === undefined) continue;
+      for (const key of text.matchAll(/^[ \t]*([A-Za-z0-9_-]+)\.workspace[ \t]*=/gm)) inherited.add(key[1]);
     }
   }
+  const carried = new Map();
+  for (const { project, segments } of expected) {
+    for (const [key, value] of segments.package ?? []) {
+      if (from.has(key)) continue;
+      const other = carried.get(key);
+      if (other !== undefined) {
+        if (other.value === value) continue;
+        throw new Error(
+          `[sync-absorbed-members] ${project.snapshotFile} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
+            `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
+        );
+      }
+      if (!inherited.has(key)) continue;
+      carried.set(key, { value, from: project.id });
+    }
+  }
+  for (const [key, { value, from: tree }] of carried) {
+    rows.push(`# [upstream-sync] carried by ${tree}, whose cards read it from the root`);
+    rows.push(`${key} = ${value}`);
+  }
   return rows;
+}
+
+/// The name a workspace card states for the members it lists: a member that states `version.workspace = true` reads the series the
+/// root states, and the root's series is the one that member's own place resolves, so the name the tree states of that series is
+/// the one row a member's version stands on.
+function nameOfWorkspace(text) {
+  const lines = splitLines(text).map(contentOf);
+  const start = lines.findIndex((line) => line.trim() === '[workspace.package]');
+  for (let at = start + 1; start !== -1 && at < lines.length; at += 1) {
+    if (/^\s*\[/.test(lines[at])) break;
+    const quoted = lines[at].match(/^\s*name\s*=\s*"([^"]+)"\s*$/);
+    if (quoted !== null) return quoted[1];
+  }
+  return null;
 }
 
 function buildExpectedSegments(project, snapshotMemberTextValue) {
@@ -1957,8 +1981,11 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const edgesText = crateCard === null ? memberText : claimPatchTable(project, memberText, crateCard);
   const tablesText = treeTablesText(project, commands, memberText, crateCard);
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
+  const packageName = commands ? nameOfWorkspace(memberText) : null;
   const packageRows = commands
-    ? entriesOfTables(memberText, /^workspace\.package$/, snapshotName).map((entry) => [entry.key, entry.value.trim()])
+    ? entriesOfTables(memberText, /^workspace\.package$/, snapshotName)
+      .filter((entry) => !(entry.key === 'name' && packageName !== null))
+      .map((entry) => [entry.key, entry.value.trim()])
     : [];
   const depended = ownDependencyEntries(
     edgesText,
@@ -2348,7 +2375,7 @@ const CARD_LINE = (line) => line.replace(/\r?\n$/, '');
 /// as the tree states it, at the path it states. The dependency table a tree states below its own library stands on the targets
 /// that read it: a table whose every crate no line of the card reaches anywhere, above the library as well as below it, is read by
 /// nothing, and it leaves the same way, while a table one of whose crates the card reaches anywhere stays.
-export function treeCard(text, directory = null) {
+export function treeCard(text, directory = null, series = null) {
   const lines = treeLines(text);
   const tables = treeTableHeads(lines).map((table) => ({ ...table, target: TREE_TARGET.exec(table.head) }));
   const departed = tables
@@ -2356,11 +2383,12 @@ export function treeCard(text, directory = null) {
     .filter((table) => treeStandsNowhere(table.target, table.rows, directory))
     .map((table) => table.at);
   const left = treeWithout(lines, departed);
-  const reached = treeReached(left);
-  const idle = treeTableHeads(left)
+  const held = treeLines(memberEdgeSeries(series === null ? left.join('') : memberVersionCard(left.join(''), series)));
+  const reached = treeReached(held);
+  const idle = treeTableHeads(held)
     .filter((table) => TREE_EDGE_TABLE.test(table.head) && treeNothingReached(table, reached))
     .map((table) => table.at);
-  return treeWithout(left, idle).join('');
+  return treeWithout(held, idle).join('');
 }
 
 /// The rows below a table head at a line: a card is read by table, and a table stands on the lines written below its head up to
@@ -2496,9 +2524,59 @@ function cardEdgesOff(card, text, edges) {
   return lines.filter((line) => !named.includes(line)).join('');
 }
 
+/// A card row that states no series of its own is a row the card's root package table answers, and the mirror lays that table as the
+/// root card of another package: the row is written with the series the tree states at the member the card stands on, which is the
+/// cell that tree's root card writes at that member's path, and a card the tree states no cell of keeps the row it states.
+function memberVersionCard(text, series) {
+  if (series === null) return text;
+  return treeLines(text)
+    .map((line) => {
+      const stated = CARD_LINE(line).match(/^(\s*)version\.workspace(\s*=\s*)true(\s*)$/);
+      const end = stated === null ? '' : line.slice(CARD_LINE(line).length);
+      return stated === null ? line : `${stated[1]}version${stated[2]}"${series}"${stated[3]}${end}`;
+    })
+    .join('');
+}
+
+/// A card states a sibling member as an edge carrying that tree's series beside the path, and the path is the whole of what the
+/// mirror answers: the edge is written where the mirror lays that member, so it states the path and leaves the series to the member
+/// the path names.
+function memberEdgeSeries(text) {
+  return treeLines(text)
+    .map((line) => {
+      const stated = CARD_LINE(line).match(/^(\s*[A-Za-z0-9_-]+\s*=\s*\{)([^}]*path\s*=\s*"[^"]+"[^}]*)\}(\s*)$/);
+      if (stated === null) return line;
+      const kept = stated[2].replace(/(^|,)\s*version\s*=\s*"[^"]+"\s*(?=,|$)/, '$1').replace(/^,|,$/g, '').trim();
+      const end = CARD_LINE(line).slice(stated[0].length);
+      return `${stated[1]}${kept === '' ? '' : ` ${kept} `}}${end}${(line.match(/\r?\n$/) ?? [''])[0]}`;
+    })
+    .join('');
+}
+
+/// The series a tree states at one of its members: the cell its root card writes at that member's path, and the series its root
+/// package table states where that member's path is no cell of it.
+function memberSeries(project, where) {
+  const directory = where.split('/').slice(0, -1).join('/');
+  const table = snapshotSections(project).get(crateCardOf(project));
+  if (table === undefined) return null;
+  const lines = table.text.split(/\r?\n/);
+  const at = lines.findIndex((line) => line.startsWith(`"${directory}"`));
+  const row = at < 0 ? lines : [lines[at], lines.slice(at).find((line) => line.trimEnd().endsWith('}')) ?? ''];
+  return row.join(' ').match(/version\s*=\s*"([^"]+)"/)?.[1] ?? packageRow(lines).match(/version\s*=\s*"([^"]+)"/)?.[1] ?? null;
+}
+
+/// The row a card writes in its root package table, up to the next table head on that card.
+function packageRow(lines) {
+  const open = lines.findIndex((line) => line.trim() === '[workspace.package]');
+  if (open < 0) return '';
+  const end = lines.findIndex((line, index) => index > open && line.trim().startsWith('['));
+  return lines.slice(open + 1, end < 0 ? lines.length : end).join(' ');
+}
+
 function writtenCard(project, where, held, standing) {
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  return oneSeriesCard(project, where, nativeOnlyCard(project, where, treeCard(held.text, standing === UNLISTED ? null : dirname(at))));
+  const series = memberSeries(project, where);
+  return oneSeriesCard(project, where, nativeOnlyCard(project, where, treeCard(held.text, standing === UNLISTED ? null : dirname(at), series)));
 }
 
 /// A card is written where it stands and nowhere else: the mirror is the one place a tree is laid, so the card the check
