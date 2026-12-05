@@ -64,6 +64,7 @@ members = [
 # This repository's own seam crates. They take in no absorbed tree, so they are
 # written once here and named after no tree.
 "crates/seams/codebuddy-adapter",
+"crates/seams/openalgo-backend",
 "crates/seams/qoder-adapter",
 "crates/seams/relay-service-owner",
 "crates/seams/rustc-wrapper",

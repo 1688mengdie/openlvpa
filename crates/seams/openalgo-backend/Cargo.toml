@@ -8,8 +8,7 @@ publish = false
 
 [lib]
 name = "lvpa_openalgo_backend"
-path = "../../../.lvpa/mirror/openalgo-desktop/src-tauri/src/lib.rs"
-crate-type = ["lib"]
+crate-type = ["rlib"]
 
 [dependencies]
 tauri = { workspace = true }
