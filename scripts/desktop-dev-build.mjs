@@ -18,6 +18,8 @@ const MIRROR = '.lvpa/mirror/openbitfun';
 
 const APP_SKIP = new Set(['.nsh', 'native', 'node_modules', 'test', 'vendor']);
 
+const BUNDLE_LISTS = ['app.json', 'bundle.js.map'];
+
 function windows(target) {
   return target === undefined ? process.platform === 'win32' : target.includes('windows');
 }
