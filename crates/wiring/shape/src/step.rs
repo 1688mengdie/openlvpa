@@ -1,3 +1,35 @@
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+const CHAIN: &str = include_str!("../chain.json");
+
+#[derive(serde::Deserialize)]
+struct Chain {
+    steps: Vec<Stated>,
+    entrances: Vec<EntranceEntry>,
+}
+
+#[derive(serde::Deserialize)]
+struct Stated {
+    name: String,
+    after: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct EntranceEntry {
+    name: String,
+    terminus: String,
+}
+
+/// 次序与入口只在 `crates/wiring/shape/chain.json` 写一处：本文件把它读成类型，脚本按 `--order` 读同一份。
+fn chain() -> &'static Chain {
+    static HELD: OnceLock<Chain> = OnceLock::new();
+    HELD.get_or_init(|| {
+        serde_json::from_str(CHAIN)
+            .unwrap_or_else(|error| panic!("crates/wiring/shape/chain.json 读不出: {error}"))
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Wrapper,
@@ -5,8 +37,8 @@ pub enum Step {
     Absorb,
     Merge,
     Patches,
-    Install,
     Lock,
+    Install,
     Frontend,
     Dev,
     Build,
@@ -14,22 +46,6 @@ pub enum Step {
 }
 
 impl Step {
-    pub fn after(self) -> Option<Step> {
-        match self {
-            Step::Wrapper => None,
-            Step::Take => Some(Step::Wrapper),
-            Step::Absorb => Some(Step::Take),
-            Step::Merge => Some(Step::Absorb),
-            Step::Patches => Some(Step::Merge),
-            Step::Lock => Some(Step::Patches),
-            Step::Install => Some(Step::Lock),
-            Step::Frontend => Some(Step::Install),
-            Step::Build => Some(Step::Frontend),
-            Step::Start => Some(Step::Build),
-            Step::Dev => Some(Step::Frontend),
-        }
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Step::Wrapper => "wrapper",
@@ -37,13 +53,32 @@ impl Step {
             Step::Absorb => "absorb",
             Step::Merge => "merge",
             Step::Patches => "patches",
-            Step::Install => "install",
             Step::Lock => "lock",
+            Step::Install => "install",
             Step::Frontend => "frontend",
             Step::Dev => "dev",
             Step::Build => "build",
             Step::Start => "start",
         }
+    }
+
+    pub fn of(name: &str) -> Option<Step> {
+        ORDER.iter().copied().find(|step| step.name() == name)
+    }
+
+    fn stated(self) -> &'static Stated {
+        chain()
+            .steps
+            .iter()
+            .find(|stated| stated.name == self.name())
+            .unwrap_or_else(|| panic!("crates/wiring/shape/chain.json 没有写到格 {}", self.name()))
+    }
+
+    pub fn after(self) -> Option<Step> {
+        let held = self.stated().after.as_deref()?;
+        Some(Step::of(held).unwrap_or_else(|| {
+            panic!("crates/wiring/shape/chain.json 把 {} 写在 {held} 之后, 而 {held} 不是一个格", self.name())
+        }))
     }
 }
 
@@ -68,6 +103,14 @@ pub enum Entrance {
 }
 
 impl Entrance {
+    pub fn of(name: &str) -> Option<Entrance> {
+        match name {
+            "dev" => Some(Entrance::Dev),
+            "build" => Some(Entrance::Build),
+            _ => None,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Entrance::Dev => "dev",
@@ -76,14 +119,20 @@ impl Entrance {
     }
 
     pub fn terminus(self) -> Step {
-        match self {
-            Entrance::Dev => Step::Dev,
-            Entrance::Build => Step::Start,
-        }
+        let held = chain()
+            .entrances
+            .iter()
+            .find(|stated| stated.name == self.name())
+            .unwrap_or_else(|| panic!("crates/wiring/shape/chain.json 没有写到入口 {}", self.name()))
+            .terminus
+            .as_str();
+        Step::of(held).unwrap_or_else(|| {
+            panic!("crates/wiring/shape/chain.json 把 {} 的终点写成 {held}, 而 {held} 不是一个格", self.name())
+        })
     }
 
     pub fn path(self) -> Vec<Step> {
-        let mut held = Vec::new();
+        let mut held: Vec<Step> = Vec::new();
         let mut at = Some(self.terminus());
         while let Some(step) = at {
             held.push(step);
@@ -92,4 +141,16 @@ impl Entrance {
         held.reverse();
         held
     }
+}
+
+/// 入口与其格：一步、下一步只由 `chain.json` 答，读它的人不写第二份次序。
+pub fn entrances() -> BTreeMap<&'static str, Vec<&'static str>> {
+    chain()
+        .entrances
+        .iter()
+        .filter_map(|stated| {
+            let entrance = Entrance::of(&stated.name)?;
+            Some((entrance.name(), entrance.path().iter().map(|step| step.name()).collect()))
+        })
+        .collect()
 }

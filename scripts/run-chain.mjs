@@ -12,14 +12,25 @@ import { runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
-/// 次序的唯一正文是 `crates/wiring/shape/src/step.rs` 的 `Entrance::path`。
-/// 本文件不写第二份次序：两入口各自的格由那处派生，此处只按名派工。
-const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock'];
+const ORDER_ARGUMENT = '--order';
 
-const ENTRANCES = new Map([
-  ['dev', [...CHAIN, 'frontend', 'dev']],
-  ['build', [...CHAIN, 'frontend', 'build']],
-]);
+/// 次序与入口的唯一正文是 `crates/wiring/shape/src/step.rs`，它读 `crates/wiring/shape/chain.json`。
+/// 本文件不写第二份：入口的格由那件二进制按 `--order` 读出，此处只按名派工。
+function entrances() {
+  buildWrapper();
+  const read = spawnSync(wrapperBinary(), [ORDER_ARGUMENT], { cwd: REPO_ROOT, encoding: 'utf8' });
+  if (read.error !== undefined) {
+    throw new Error(`[run-chain] ${wrapperBinary()} does not come up (${read.error.message}), so the order stands read nowhere`);
+  }
+  if (read.status !== 0) {
+    throw new Error(`[run-chain] ${wrapperBinary()} ${ORDER_ARGUMENT} left with ${read.status}: ${(read.stderr ?? '').trim()}`);
+  }
+  const held = JSON.parse(read.stdout);
+  if (typeof held !== 'object' || held === null || Array.isArray(held)) {
+    throw new Error(`[run-chain] ${wrapperBinary()} ${ORDER_ARGUMENT} stated ${read.stdout}, which is no entrance and no step of one`);
+  }
+  return new Map(Object.entries(held));
+}
 
 const PNPM_LOCK = 'pnpm-lock.yaml';
 
@@ -201,21 +212,24 @@ async function build() {
   return join(outDir, built.at);
 }
 
+/// 工序与 `crates/wiring/shape/src/step.rs` 的格同名：两处同名而这一处无格，运行到它即停。`start` 与 `build` 收同一份：两者是同一
+/// 包装动作的两个入口格，格各一、动作落在一处。
 const RECIPES = new Map([
   ['wrapper', wrapper],
   ['take', () => runStep('take')],
   ['absorb', () => runStep('absorb')],
   ['merge', () => runStep('merge')],
   ['patches', () => runStep('patches')],
-  ['install', install],
   ['lock', lock],
+  ['install', install],
   ['frontend', frontend],
   ['dev', () => desktopDev({ settle: true })],
   ['build', build],
+  ['start', build],
 ]);
 
 export async function runChain(entranceName) {
-  const wanted = ENTRANCES.get(entranceName) ?? [entranceName];
+  const wanted = entrances().get(entranceName) ?? [entranceName];
   for (const name of wanted) {
     const recipe = RECIPES.get(name);
     if (recipe === undefined) {
@@ -228,7 +242,7 @@ export async function runChain(entranceName) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const requested = process.argv.slice(2);
   if (requested[0] === 'order') {
-    process.stdout.write(`${(ENTRANCES.get(requested[1] ?? 'dev') ?? []).join('\n')}\n`);
+    process.stdout.write(`${(entrances().get(requested[1] ?? 'dev') ?? []).join('\n')}\n`);
   } else {
     runChain(requested[requested[0] === 'step' ? 1 : 0]);
   }

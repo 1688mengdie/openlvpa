@@ -6,9 +6,10 @@
   ],
   "workspaceTablePattern": "^\\s*\\[workspace(\\]|\\.)",
   "workspaceKeyPattern": "^\\s*\"workspaces\"\\s*:\\s*[\\[{]",
-  "excludedFileNames": [
-    "Cargo.toml",
-    "Cargo.lock",
+  "speaksAloneNames": [
+    "package.json",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
     "pnpm-workspace.yaml",
     "pnpm-lock.yaml",
     "pnpm-lock.yml",
@@ -18,56 +19,18 @@
     "release-checks.conf.json",
     "updater-artifacts.conf.json"
   ],
-  "excludedManifests": [
-    "package.json",
-    "package-lock.json",
-    ".npmrc"
-  ],
-  "lockFileNames": [
+  "speaksAloneLocks": [
     "Cargo.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
     "pnpm-lock.yaml",
     "pnpm-lock.yml",
-    "package-lock.json",
     "yarn.lock",
     "bun.lock",
-    "bun.lockb",
-    "npm-shrinkwrap.json"
+    "bun.lockb"
   ],
-  "excludedDirNames": [
-    ".git",
-    ".gitmodules",
-    ".gitattributes",
-    ".gitignore",
-    ".cargo",
-    ".tauri"
-  ],
-  "excludedAtAnyDepth": [
-    ".github",
-    "node_modules",
-    ".pnpm-store",
-    ".turbo",
-    "coverage",
-    "tests",
-    "test",
-    "benches",
-    "__tests__",
-    "__mocks__",
-    "snapshots",
-    "e2e",
-    "fixtures",
-    "proptest-regressions"
-  ],
-  "buildRootNames": [
-    "dist",
-    "build",
-    "target"
-  ],
-  "excludedFromVendor": [
-    "dev",
-    "docs",
-    "examples"
-  ],
-  "excludedFilePrefixes": [
+  "speaksAlonePrefixes": [
+    ".npmrc",
     ".gitattributes",
     ".gitconfig",
     ".gitignore",
@@ -87,9 +50,10 @@
     "karma.conf.",
     "fixtures",
     "conftest.",
-    "benchmark_"
+    "benchmark_",
+    "test_"
   ],
-  "excludedFileSuffixes": [
+  "speaksAloneSuffixes": [
     "_test.rs",
     "_tests.rs",
     ".test.cjs",
@@ -109,17 +73,34 @@
     ".tsbuildinfo",
     ".pyc"
   ],
-  "sparedPathNames": {
-    "names": [
-      "dist"
-    ],
-    "in": [
-      "src/crates/contracts/product-domains/src/miniapp/builtin/assets/ppt-live/",
-      "src/crates/contracts/product-domains/src/miniapp/builtin/assets/mind-map/",
-      "src/crates/assembly/core/builtin_skills/"
-    ]
-  },
-  "excludedUnder": [
+  "speaksAloneDirectoryNames": [
+    ".git",
+    ".gitmodules",
+    ".gitattributes",
+    ".gitignore",
+    ".cargo",
+    ".tauri",
+    ".github",
+    "node_modules",
+    ".pnpm-store",
+    ".turbo",
+    "coverage",
+    "tests",
+    "test",
+    "benches",
+    "__tests__",
+    "__mocks__",
+    "snapshots",
+    "e2e",
+    "fixtures",
+    "proptest-regressions",
+    "dist",
+    "build",
+    "target",
+    "__pycache__",
+    "docs"
+  ],
+  "speaksAloneUnder": [
     {
       "directory": "desktop-nsh",
       "fileNames": [
@@ -146,9 +127,10 @@
       ]
     }
   ],
-  "excludedAtRoot": [
+  "excludedFromVendor": [
+    "dev",
     "docs",
-    "__pycache__"
+    "examples"
   ],
   "excludedCrates": []
 }

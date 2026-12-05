@@ -350,7 +350,7 @@ function takenCardsOf(project) {
 /// line the repository builds on stands unread. The cards the take carries are counted here and written nowhere.
 export function stateCarriedCards(project) {
   const declared = declarationOf(project);
-  return carriedByTree(declared, takeRoot(declared)).length;
+  return carriedByTree(takeRoot(declared), stripRules(declared)).length;
 }
 /// The header a declaration writes a card under, read as the card it states: a card stands in the file the declaration states
 /// it for, and the body below that header is the card's own text.
@@ -406,20 +406,21 @@ const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
 const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
 
-/// The cards a tree carries, stated as the place each stands at below the tree root: the take is the one copy of the tree at
-/// one commit, so the cards it carries are the cards a take lays, and the mirror carries them once the tree is laid there. A
-/// card a directory carries below an installed one speaks for a package no tree states.
+/// The cards a tree carries and the strip leaves: the take is the one copy of the tree at one commit, so a card that answers
+/// `strip` stands in no list — the list and the strip are one predicate read twice, never two answers about one file. A card a
+/// directory carries below an installed one speaks for a package no tree states, so that walk skips the one directory name.
 export function carriedCardTexts(project) {
   const root = existsSync(mirrorRoot(project)) ? mirrorRoot(project) : takeRoot(project);
+  const face = stripRules(project);
   const held = new Map();
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!INSTALLED_DIRECTORIES.includes(entry.name) && entry.name !== '.git') walk(join(dir, entry.name), named);
+        if (!INSTALLED_DIRECTORIES.includes(entry.name) && !face.strip(entry, where)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name)) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where)) continue;
       held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
     }
   };
@@ -666,21 +667,28 @@ function snapshotCardText(project, where) {
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
 
-/// The cards the mirror carries and the take lays, read as the tree states them.
+/// The cards the mirror carries and the take lays, as the tree states them: both copies are read through the one predicate that
+/// decides what leaves, so a card the strip takes is a card this list never states.
 export function carriedCardNames(project) {
-  return [...new Set([...carriedByTree(project, mirrorRoot(project)), ...carriedByTree(project, takeRoot(project))])]
-    .map((where) => `${project.id}\u0000${where}`);
+  const face = stripRules(project);
+  return [...new Set([
+    ...carriedByTree(mirrorRoot(project), face),
+    ...carriedByTree(takeRoot(project), face),
+  ])].map((where) => `${project.id}\u0000${where}`);
 }
-function carriedByTree(project, root) {
+
+/// The cards one copy of one tree states, walked by the same predicate the strip acts with: a card the strip takes is a card
+/// this list never states, so the strip and the list are one answer about one file.
+export function carriedByTree(root, face) {
   const cards = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (entry.name !== '.git') walk(join(dir, entry.name), named);
+        if (!face.strip(entry, where)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name)) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where)) continue;
       cards.push(named);
     }
   };
@@ -701,8 +709,9 @@ function lineCardPlace(project, where) {
 /// laid, and the cards the take carries where it holds a copy of the tree. A card the line states for a crate the tree carries
 /// no card of its own for stands where the line states it.
 function statedWheres(project, taken) {
-  const found = carriedByTree(project, mirrorRoot(project));
-  for (const where of carriedByTree(project, takeRoot(project))) {
+  const face = stripRules(project);
+  const found = carriedByTree(mirrorRoot(project), face);
+  for (const where of carriedByTree(takeRoot(project), face)) {
     if (found.includes(where) || INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name))) continue;
     found.push(where);
   }
@@ -863,34 +872,24 @@ export function directoryCommands(text) {
   return held;
 }
 
-const STRIP_RULE_KEYS = [
-  'excludedFileNames',
-  'excludedManifests',
-  'excludedDirNames',
-  'excludedAtAnyDepth',
-  'excludedAtRoot',
-  'buildRootNames',
-  'excludedFilePrefixes',
-  'excludedFileSuffixes',
-  'lockFileNames',
-];
+/// 剥净面只有一条判据：这一个是能自行发声的件。位置不另立判据，只作这一条谓词的取值面。凡能自行发声的件都在这张面上，
+/// 清单件与锁一件不例外。
+const SPEAKS_ALONE = Object.freeze({
+  names: 'speaksAloneNames',
+  prefixes: 'speaksAlonePrefixes',
+  suffixes: 'speaksAloneSuffixes',
+  directories: 'speaksAloneDirectoryNames',
+  under: 'speaksAloneUnder',
+});
 
-/// The manifests a tree keeps wherever they stand: a source tree's own package card is the one file a build of that project is
-/// read from, and the lock and the settings beside it are resolved against that card rather than commanding the tree. All of them
-/// are read where the project stands and in nothing the chain states for itself.
-const MANIFEST_NAMES = 'excludedManifests';
-
-const SPARED_PATH_NAMES = 'sparedPathNames';
-
-const EXCLUDED_UNDER = 'excludedUnder';
+/// 清单件存废的唯一判据：它的位置与树根、源码树、本仓补写清单的关系。名字只决定它是不是清单件，不决定它去留。
+const CARD_PLACES = Object.freeze({
+  root: 'root',
+  source: 'source',
+  taken: 'taken',
+});
 
 const EXCLUDED_CRATES = 'excludedCrates';
-
-/// The names a tree states for itself at the level it is rooted on, and no strip rule takes them: a rule that removes one of these
-/// where a tree stands would take the tree's own sources and the cards below them the mirror is read against, and that face belongs
-/// to the tree and not to the strip. The root's own package card stands here rather than in the manifest rule, because a tree that
-/// declares a workspace states one there and a project card below that root is the project's own.
-const TREE_OWN_NAMES = ['src', 'package.json'];
 
 /// The directories a tree carries and does not take: each stands below the tree root with the names it is rooted on, and the
 /// one card of each stands written below it.
@@ -924,96 +923,71 @@ function leftByTake(manifest, path, root = '') {
   });
 }
 
-function sparedPathNames(manifest, path) {
-  const face = manifest[SPARED_PATH_NAMES];
-  if (face === undefined) return false;
-  if (face?.names === undefined || face?.in === undefined || !Array.isArray(face.names) || !Array.isArray(face.in)) {
-    throw new Error(
-      `[absorbed-sources] ${SPARED_PATH_NAMES} in the strip manifest carries no \`names\` and \`in\` arrays, so a spared ` +
-        'name would spare nothing and a name written there would state a face nothing reads',
-    );
-  }
-  const parts = path.split('/').filter((part) => part !== '');
-  const named = parts[parts.length - 1];
-  if (!face.names.includes(named)) return false;
-  const where = `${parts.slice(0, -1).join('/')}/`;
-  return face.in.some((directory) => {
-    if (typeof directory !== 'string' || !directory.endsWith('/')) {
-      throw new Error(
-        `[absorbed-sources] ${SPARED_PATH_NAMES} in the strip manifest names ${JSON.stringify(directory)}, and a directory ` +
-          'written there states a prefix of the tree root that ends in a slash',
-      );
+/// 一处目录名、一处文件前缀、一处文件后缀、一处文件名、一处只在某个目录之下作数的说法，同过这一条谓词。
+function speaksAlone(manifest, name, above, directory) {
+  const named = (key) => {
+    const face = manifest[SPEAKS_ALONE[key]];
+    if (!Array.isArray(face)) {
+      throw new Error(`[absorbed-sources] \`${SPEAKS_ALONE[key]}\` in the strip manifest is no array, so a name it states leaves nowhere`);
     }
-    return where.endsWith(directory);
+    return face;
+  };
+  if (directory && named('directories').includes(name)) return true;
+  if (named('names').includes(name) || named('locks').includes(name)) return true;
+  if (directory) return false;
+  if (named('prefixes').some((prefix) => name.startsWith(prefix))) return true;
+  if (named('suffixes').some((suffix) => name.endsWith(suffix))) return true;
+  return named('under').some((rule) => {
+    if (typeof rule?.directory !== 'string' || rule.directory === '') {
+      throw new Error(`[absorbed-sources] a \`${SPEAKS_ALONE.under}\` rule names no \`directory\`, so nothing says where below a rule acts`);
+    }
+    if (!above.includes(rule.directory)) return false;
+    return (rule.filePrefixes ?? []).some((prefix) => name.startsWith(prefix)) || (rule.fileNames ?? []).includes(name);
   });
 }
 
-function excludedUnder(manifest, path, kind) {
-  const face = manifest[EXCLUDED_UNDER];
-  if (face === undefined) return false;
+/// Whether a name is a lock the root resolves: the lock names are the strip's own statement of what speaks on its own, and the
+/// lock the mirror takes is read off that one list rather than a second written beside it.
+export function locksOn(project) {
+  const face = stripManifest(project)[SPEAKS_ALONE.locks];
   if (!Array.isArray(face)) {
-    throw new Error(`[absorbed-sources] ${EXCLUDED_UNDER} in the strip manifest is no array, so no named directory states what leaves below it`);
+    throw new Error(`[absorbed-sources] \`${SPEAKS_ALONE.locks}\` in the strip manifest is no array, so no name says which file is a lock`);
   }
-  const parts = path.split('/').filter((part) => part !== '');
-  const named = parts[parts.length - 1];
-  const above = parts.slice(0, -1);
-  for (const rule of face) {
-    if (typeof rule?.directory !== 'string' || rule.directory === '') {
-      throw new Error(`[absorbed-sources] an ${EXCLUDED_UNDER} rule names no \`directory\`, so nothing says where below a rule acts`);
-    }
-    if (!above.includes(rule.directory)) continue;
-    if (kind === 'directory' && (rule.directories ?? []).includes(named)) return true;
-    if (kind === 'file' && (rule.filePrefixes ?? []).some((prefix) => named.startsWith(prefix))) return true;
-    if (kind === 'file' && (rule.fileNames ?? []).includes(named)) return true;
-  }
-  return false;
+  return new Set(face);
 }
 
-/// The card a crate is built from: the one file the workspace root reads a member at, and the one file the snapshot states a
-/// crate by. A rule that removes a file by name removes this card with every other file of that name, and a member the root
-/// lists answers no card: the card is the promise a member stands on, so it leaves by no name rule and the only cards the take
-/// removes are the ones `excludedCrates` states it does not carry.
-const CRATE_CARD = TREE_MANIFEST;
-
+/// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no
+/// card: the card is the promise a member stands on, so it leaves by no name rule and only `excludedCrates` takes one.
 export function stripManifest(project) {
   return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
 }
 
-export function stripRules(project) {
-  const face = stripManifest(project);
-  for (const key of STRIP_RULE_KEYS) {
-    if (!Array.isArray(face[key])) {
-      throw new Error(
-        `[absorbed-sources] ${project.stripManifest} carries no \`${key}\`, so the strip would act on a rule set that is not there`,
-      );
-    }
-  }
-  const rules = {
-    files: new Set(face.excludedFileNames),
-    manifests: new Set(face[MANIFEST_NAMES]),
-    dirs: new Set(face.excludedDirNames),
-    atDepth: new Set(face.excludedAtAnyDepth),
-    buildRoots: new Set(face.buildRootNames),
-    root: new Set(face.excludedAtRoot),
-  };
-  const left = excludedCrates(face);
-  return {
-    strip: (entry, where = '') => {
-      const name = nameOf(entry);
-      const at = `${where}${name}`;
-      if (name === CRATE_CARD) return leftByTake(face, at, where) || withinFace(face, rules, entry, where);
-      return !treeOwnName(entry, where)
-        && !sparedPathNames(face, at)
-        && (leftByTake(face, at, where) || withinFace(face, rules, entry, where));
-    },
-    locks: lockNamesOn(face),
-  };
+/// 一个清单件站在树的哪个位置：树根、树的源码树内，或本仓补写清单所落的那一处。位置由树自己声明的那几处答。
+function cardPlace(project, where) {
+  if (where === '') return CARD_PLACES.root;
+  const manifestDirectory = directoryOf(packageManifestPath(project));
+  if (manifestDirectory !== '' && (where === manifestDirectory || where.startsWith(`${manifestDirectory}/`))) return CARD_PLACES.source;
+  const taken = [...takenCardsOf(project)].some((card) => directoryOf(card) === where);
+  return taken ? CARD_PLACES.taken : CARD_PLACES.root;
 }
 
-/// Whether an entry stands on a tree's own face: the tree's root and one level of the tree's own names below it, which is
-/// the two levels its sources and its cards stand on.
-function treeOwnName(entry, where) {
-  return where === '' && TREE_OWN_NAMES.includes(nameOf(entry));
+/// 清单件剥不剥只由一处答：源码树内的清单是那一处包管理读的，本仓补写的那一处清单由清单本身收在声明里，树根与其余位置的清单
+/// 只随能自行发声的件一道剥净。
+function cardLeaves(project, entry, where) {
+  const named = nameOf(entry);
+  const stated = stripManifest(project)[SPEAKS_ALONE.names];
+  if (isDirectoryEntry(entry) || !stated.includes(named)) return null;
+  const place = cardPlace(project, where);
+  return place !== CARD_PLACES.source && place !== CARD_PLACES.taken;
+}
+
+export function stripRules(project) {
+  const face = stripManifest(project);
+  return {
+    strip: (entry, where = '') => cardLeaves(project, entry, where)
+      ?? (leftByTake(face, `${where}${nameOf(entry)}`, where)
+        || speaksAlone(face, nameOf(entry), where.split('/').filter((part) => part !== ''), isDirectoryEntry(entry))),
+  };
 }
 
 function nameOf(entry) {
@@ -1070,31 +1044,6 @@ function withinBlock(lines, block) {
     }
   }
   return lines.slice(open + 1, end);
-}
-
-export function lockNamesOn(face) {
-  return new Set(face.lockFileNames);
-}
-
-/// Whether an entry stands on the face the rules name: the name tables are read at the depth each holds at, and every depth
-/// beyond the tree root carries the same faces its baseline does, so a build root or a test face leaves wherever it stands.
-function withinFace(face, rules, entry, where) {
-  const name = nameOf(entry);
-  const depth = where.split('/').filter((part) => part !== '').length;
-  return (
-    rules.files.has(name)
-    || rules.manifests.has(name)
-    || rules.atDepth.has(name)
-    || (depth > 0 && (rules.buildRoots.has(name) || rules.root.has(name)))
-    || (depth === 0 && rules.dirs.has(name))
-    || face.excludedFilePrefixes.some((prefix) => name.startsWith(prefix))
-    || face.excludedFileSuffixes.some((suffix) => name.endsWith(suffix))
-    || excludedUnder(face, `${where}${name}`, isDirectoryEntry(entry) ? 'directory' : 'file')
-  );
-}
-
-function sparesOnFace(face, entry) {
-  return isDirectoryEntry(entry) && sparedPathNames(face, entry.name);
 }
 
 /// Every place a tree states for itself under `sync` is written as the part of it below `root`, and `root` is the one place

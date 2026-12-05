@@ -16,3 +16,4 @@ proc-macro2 = { version = "1" }
 quote = { version = "1" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+lvpa-shape = { path = "../../wiring/shape" }
