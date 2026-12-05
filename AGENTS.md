@@ -139,7 +139,7 @@ issue 与 PR 只承载终态正文：事实与必要信息，且必须正确。�
 
 ## 4.2 合成与 wrapper
 
-吸收树 `obf/` 与 `openalgo-desktop/` 是原料堆，不是 workspace：剥净即定格，只能删、不能改，一字不动；不得作任何构建或运行的起点，其源码不得被直接调用；树内零生成、零新增、零调用，所有生成物、构建产物、依赖产物只落仓根或用户配置目录。剥净后其唯一作用是作补丁原料。**源码只在镜像仓 workspace 里被调用、被编译**：成品代码在生成期的合成步成形，落在镜像仓的全套完整代码；进入编译期后 wrapper 改依赖声明面、携带边改源码，改的也是镜像仓那一份。
+吸收树 `obf/` 与 `openalgo/` 是原料堆，不是 workspace：剥净即定格，只能删、不能改，一字不动；不得作任何构建或运行的起点，其源码不得被直接调用；树内零生成、零新增、零调用，所有生成物、构建产物、依赖产物只落仓根或用户配置目录。剥净后其唯一作用是作补丁原料。**`obf` 只在镜像仓 workspace 里被调用、被编译**：成品代码在生成期的合成步成形，落在镜像仓的全套完整代码；进入编译期后 wrapper 改依赖声明面、携带边改源码，改的也是镜像仓那一份。**`openalgo` 是 Python，不经编译**：它以源码与依赖闭包作 MiniApp payload，由 `obf` 托管 Python 运行，不参与 Rust workspace。
 
 镜像仓 workspace 只有一个，不论多少棵吸收树：一份成员清单、一套依赖、一把锁、一次生成，不逐棵树各生成一次再拼。取件按先合后删：树内 members 与 `exclude`、`[workspace.dependencies]`、`[patch.crates-io]` 先合进仓根对应生成区，树内 `Cargo.lock` 的解析结果先合进仓根 `Cargo.lock`，前端成员闭包与版本先合进仓根 `pnpm-workspace.yaml` 与 `pnpm-lock.yaml`，合完再删净原件。仓根这一套不许有缺口：指不到即为漏合，不许以「那条用不上」为由留在树内。
 
@@ -205,8 +205,8 @@ PR 须链 issue，正文首行 `Closes #<issue号>`；无 issue 的 PR 一律打
 |:--|:--|
 | 公开仓 | `https://github.com/1688mengdie/openlvpa` |
 | 许可证 | AGPL-3.0，MIT 副本随附 |
-| 上游一 | `GCWing/BitFun`，分支 `main`，MIT |
-| 上游二 | `marketcalls/openalgo-desktop`，分支 `master`，AGPL-3.0 |
-| 运行时 | git、gh（`1688mengdie`，https）、cargo、pnpm、PowerShell 5.1（`.ps1` 禁非 ASCII） |
+| 上游一 | `GCWing/BitFun`，分支 `2.0.0-beta-prerelease`，MIT |
+| 上游二 | `marketcalls/openalgo`，分支 `main`，AGPL-3.0 |
+| 运行时 | git、gh（`1688mengdie`，https）、cargo、pnpm、Python（`obf` 托管）、PowerShell 5.1（`.ps1` 禁非 ASCII） |
 
 档末。

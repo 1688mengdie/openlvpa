@@ -6,7 +6,6 @@ pub mod composition;
 pub mod completion;
 pub mod computer_use;
 pub mod desktop;
-pub mod openalgo;
 pub mod passage;
 pub mod relay_service;
 pub mod rename;
@@ -26,7 +25,7 @@ macro_rules! specs {
     };
 }
 
-specs!(ai_adapters, computer_use, desktop, openalgo, webdriver);
+specs!(ai_adapters, computer_use, desktop, webdriver);
 
 pub struct CrateSpec {
     pub crate_path: &'static str,
