@@ -28,12 +28,12 @@ macro_rules! specs {
 specs!(ai_adapters, computer_use, desktop, webdriver);
 
 pub struct CrateSpec {
-    pub crate_path: &'static str,
+    pub crate_root: &'static str,
+    pub source_dir: &'static str,
     pub source_tree: &'static str,
     pub package: &'static str,
     pub crate_name: &'static str,
     pub package_module: Option<&'static str>,
-    pub root: Option<&'static str>,
     pub dependencies: &'static [SeamDependency],
     pub seams: &'static [Seam],
     pub rules: &'static [Rule],
@@ -397,24 +397,15 @@ pub fn spec_of_crate_root(root: &Path) -> Option<&'static CrateSpec> {
 }
 
 pub fn declared_root(spec: &CrateSpec) -> Option<String> {
+    let tree_root = tree_root_of(spec)?;
+    Some(crate::sources::normalize(&tree_root.join(spec.crate_root)))
+}
+
+fn tree_root_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     let repository = crate::sources::repository_root();
     let (_, trees) = crate::sources::trees().ok()?;
     let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    let mirrored = crate::sources::resolve_root(tree, &repository).join(spec.crate_path);
-    match spec.root {
-        Some(root) => Some(crate::sources::normalize(&mirrored.join(root))),
-        None => holds_a_crate_root(&mirrored).then(|| crate::sources::normalize(&mirrored)),
-    }
-}
-
-fn holds_a_crate_root(src: &Path) -> bool {
-    src.read_dir()
-        .map(|entries| {
-            entries.flatten().any(|entry| {
-                entry.path().is_file() && entry.path().extension().is_some_and(|ext| ext == "rs")
-            })
-        })
-        .unwrap_or(false)
+    Some(crate::sources::resolve_root(tree, &repository))
 }
 
 fn within_a_tree_as(subject: &str) -> Option<String> {
@@ -447,11 +438,7 @@ fn declared_subdirectory(spec: &CrateSpec, subject: &str) -> bool {
 }
 
 fn declared_within_tree(spec: &CrateSpec) -> String {
-    let nested = spec.crate_path.trim_matches('/');
-    match spec.root {
-        Some(root) => format!("{nested}/{}", root.trim_matches('/')),
-        None => nested.to_string(),
-    }
+    spec.crate_root.trim_matches('/').to_string()
 }
 
 fn within_a_tree(subject: &str) -> bool {
@@ -505,11 +492,11 @@ pub fn cover(crate_src: &str) -> Coverage {
                 Coverage::Uncovered
             }
         }
-        1 if matches[0].crate_path.ends_with("/src") => Coverage::Orphan,
+        1 if matches[0].source_dir.ends_with("/src") => Coverage::Orphan,
         _ => {
             let paths: Vec<String> = matches
                 .iter()
-                .map(|spec| format!("{} in tree `{}`", spec.crate_path, spec.source_tree))
+                .map(|spec| format!("{} in tree `{}`", spec.crate_root, spec.source_tree))
                 .collect();
             eprintln!(
                 "[lvpa-wrapper] FATAL: {} specs claim the same crate root {crate_src}: {paths:?}. \

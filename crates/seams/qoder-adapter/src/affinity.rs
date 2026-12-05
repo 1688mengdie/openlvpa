@@ -5,12 +5,8 @@
 //! answering the turn's first frame with a `Set-Cookie` carrying its affinity
 //! cookie, and serves the rest of that turn from the node the cookie names. The
 //! host builds every request of a call from the client's static header table and
-//! `reqwest::Request` carries no cookie jar, so the cookie is held here, against
-//! the turn's `conversation_scope`, and stated for every request the turn issues
-//! after it.
-
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+//! `reqwest::Request` carries no cookie jar, so the cookie is held here, and its
+//! only holder is the turn's own session.
 
 /// The cookie the gateway pins a turn with.
 pub const AFFINITY_COOKIE: &str = "affinity";
@@ -56,29 +52,24 @@ impl AffinityCue {
     }
 }
 
-/// The affinity one turn holds: [`affinity_session`] reads it off the response
-/// at the stream's opening, and [`AffinitySession::header`] states it for every
-/// request the turn sends after that.
+/// The affinity one turn holds: [`AffinitySession::follow`] reads it off the
+/// response at the stream's opening, and [`AffinitySession::header`] states it
+/// for every request the turn sends after that.
 #[derive(Debug, Clone, Default)]
 pub struct AffinitySession {
-    turn: Option<String>,
     cue: Option<AffinityCue>,
 }
 
 impl AffinitySession {
-    /// The turn `conversation_scope` names, with no cookie read yet.
-    pub fn of_turn(conversation_scope: Option<&Arc<String>>) -> Self {
-        Self {
-            turn: conversation_scope.map(|scope| scope.as_str().to_string()),
-            cue: None,
-        }
+    /// A turn with no cookie read yet. The cookie's scope is this value: it
+    /// lives as long as the turn does and reaches no other turn.
+    pub fn of_turn() -> Self {
+        Self { cue: None }
     }
 
     /// The `Cookie` header every request of this turn carries from here on.
     pub fn header(&self) -> Option<String> {
-        let turn = self.turn.as_ref()?;
-        let held = held().lock().ok()?.get(turn).cloned();
-        held.or_else(|| self.cue.clone()).map(|cue| cue.header())
+        self.cue.as_ref().map(AffinityCue::header)
     }
 
     /// Keeps the affinity cookie this response set for its turn.
@@ -89,19 +80,8 @@ impl AffinitySession {
             .iter()
             .filter_map(|value| value.to_str().ok())
             .find_map(AffinityCue::of_set_cookie);
-        let Some(cue) = found else {
-            return;
-        };
-        if let Some(turn) = &self.turn {
-            if let Ok(mut held) = held().lock() {
-                held.insert(turn.clone(), cue.clone());
-            }
+        if let Some(cue) = found {
+            self.cue = Some(cue);
         }
-        self.cue = Some(cue);
     }
-}
-
-fn held() -> &'static Mutex<HashMap<String, AffinityCue>> {
-    static HELD: OnceLock<Mutex<HashMap<String, AffinityCue>>> = OnceLock::new();
-    HELD.get_or_init(|| Mutex::new(HashMap::new()))
 }

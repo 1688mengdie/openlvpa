@@ -1,12 +1,12 @@
 use super::{CrateSpec, Locate, Rule};
 
 pub static SPEC: CrateSpec = CrateSpec {
-    crate_path: "src/crates/adapters/webdriver/src",
+    crate_root: "src/crates/adapters/webdriver",
+    source_dir: "src/crates/adapters/webdriver/src",
     source_tree: "openbitfun",
     package: "openbitfun-webdriver",
     crate_name: "openbitfun_webdriver",
     package_module: None,
-    root: None,
     dependencies: &[],
     seams: &[],
     rules: &[Rule {

@@ -32,12 +32,12 @@ const DEGENERATE_REASON: &str = "let finish_reason = finish_reason.filter(|reaso
 const DEGENERATE_REASONS: &str = "let finish_reason = finish_reason.filter(|reason| !lvpa_codebuddy_adapter::drops_degenerate_finish_reason(Some(reason.as_str())));";
 
 pub static SPEC: CrateSpec = CrateSpec {
-    crate_path: "third_party/agent-sdk/src/crates/providers/src",
+    crate_root: "third_party/agent-sdk/src/crates/providers",
+    source_dir: "third_party/agent-sdk/src/crates/providers/src",
     source_tree: "openbitfun",
     package: "obf-agent-providers",
     crate_name: "obf_agent_providers",
     package_module: None,
-    root: None,
     dependencies: ADAPTER_DEPENDENCIES,
     seams: &[],
     rules: &[

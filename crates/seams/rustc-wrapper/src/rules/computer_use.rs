@@ -21,12 +21,12 @@ const AWAIT_OCR: &str = "            let ocr_result = w(w(engine.RecognizeAsync(
 const AWAIT_OCR_JOINED: &str = "            let ocr_result = w(w(engine.RecognizeAsync(&software_bitmap))?.join())?;";
 
 pub static SPEC: CrateSpec = CrateSpec {
-    crate_path: "src/crates/services/computer-use/src",
+    crate_root: "src/crates/services/computer-use",
+    source_dir: "src/crates/services/computer-use/src",
     source_tree: "openbitfun",
     package: "openbitfun-computer-use",
     crate_name: "openbitfun_computer_use",
     package_module: None,
-    root: None,
     dependencies: &[],
     seams: &[],
     rules: &[
