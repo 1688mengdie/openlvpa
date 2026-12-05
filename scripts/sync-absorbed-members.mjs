@@ -1188,6 +1188,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   const declared = /^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)
     ? tableEntries(absorbedText, 'workspace.dependencies', snapshotName).map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
     : [];
+  const home = absorbedProjects().find((project) => project.snapshotFile === snapshotName);
   const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
   for (const entry of declared) {
@@ -1200,7 +1201,13 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   }
   return {
     entries: [
-      ...reached.map((entry) => ({ ...entry, ...dependencyValue(entry), rest: bareEnding(dependencyValue(entry).rest), trail: entry.trail ?? '', origin: 'workspace' })),
+      ...reached.map((entry) => {
+        const value = dependencyValue(entry);
+        const placed = value.kind === 'path' && home !== undefined && !isAbsolute(value.path)
+          ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
+          : value;
+        return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
+      }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
     ],
     hostOwn,
@@ -1396,7 +1403,7 @@ function dependencyValue(entry) {
   /// crate stands, and a series beside it would be a second statement of what that place resolves.
   const held = value.match(/\bpath\s*=\s*"([^"]*)"/);
   if (held !== null) {
-    return { kind: 'path', path: held[1], version: null, rest: value.replace(/\bpath\s*=\s*"[^"]*"\s*,?\s*/g, '').replace(/^\{/, '').replace(/\}$/, '').replace(/,\s*$/, '').trim() };
+    return { kind: 'path', path: held[1].replace(/\\/g, '/'), version: null, rest: value.replace(/\bpath\s*=\s*"[^"]*"\s*,?\s*/g, '').replace(/^\{/, '').replace(/\}$/, '').replace(/,\s*$/, '').trim() };
   }
   return { kind: 'opaque', version: null, rest: value };
 }
