@@ -1,0 +1,12 @@
+{
+  "name": "openlvpa",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "desktop:dev": "node scripts/dev.mjs",
+    "desktop:build": "node scripts/desktop-build.mjs"
+  }
+}

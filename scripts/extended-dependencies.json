@@ -1,0 +1,74 @@
+{
+  "series": {
+    "graph": [
+      {
+        "package": "libsqlite3-sys",
+        "version": "0.30",
+        "scope": "workspace.dependencies.libsqlite3-sys"
+      },
+      {
+        "package": "rusqlite",
+        "version": "0.32",
+        "scope": "workspace.dependencies.rusqlite"
+      },
+      {
+        "package": "sqlx",
+        "version": "0.8",
+        "scope": "workspace.dependencies.sqlx"
+      }
+    ],
+    "one-process": [
+      {
+        "package": "socketioxide",
+        "version": "0.18.7",
+        "scope": "dependencies.socketioxide"
+      }
+    ]
+  },
+  "features": {
+    "relay-service": [
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "libsqlite3-sys",
+        "version": "0.30",
+        "features": [
+          "bundled",
+          "unlock_notify"
+        ],
+        "scope": "dependencies.libsqlite3-sys"
+      },
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "sqlx",
+        "version": "0.8",
+        "features": [
+          "macros",
+          "sqlite"
+        ],
+        "scope": "dependencies.sqlx"
+      },
+      {
+        "crate": "openbitfun-relay-service",
+        "package": "rusqlite",
+        "version": "0.32",
+        "features": [
+          "backup",
+          "bundled",
+          "hooks",
+          "limits"
+        ],
+        "scope": "dependencies.rusqlite"
+      }
+    ],
+    "miniapp-market-service": [
+      {
+        "crate": "openbitfun-miniapp-market-service",
+        "package": "sqlx",
+        "features": [
+          "macros"
+        ],
+        "scope": "dependencies.sqlx"
+      }
+    ]
+  }
+}

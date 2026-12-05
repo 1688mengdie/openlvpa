@@ -1,0 +1,38 @@
+{
+  "landed": "member:openbitfun/src/crates/services/computer-use",
+  "files": [
+    {
+      "file": "openbitfun/src/crates/services/computer-use/src/computer_use/screen_ocr.rs",
+      "replacements": [
+        {
+          "find": "    fn w<T>(r: windows::core::Result<T>) -> OpenBitFunResult<T> {\n        r.map_err(|e| OpenBitFunError::tool(format!(\"Windows OCR: {}\", e)))\n    }\n",
+          "replace": "    fn w<T>(r: windows::core::Result<T>) -> OpenBitFunResult<T> {\n        r.map_err(|e| OpenBitFunError::tool(format!(\"Windows OCR: {}\", e)))\n    }\n    fn settle(info: &IAsyncInfo) -> windows::core::Result<()> {\n        loop {\n            match info.Status()? {\n                AsyncStatus::Started => std::thread::yield_now(),\n                AsyncStatus::Completed => return Ok(()),\n                AsyncStatus::Canceled => {\n                    return Err(windows::core::Error::new(\n                        windows_core::HRESULT(-2147023673),\n                        \"the Windows OCR async operation was canceled\",\n                    ));\n                }\n                _ => {\n                    return Err(windows::core::Error::new(\n                        info.ErrorCode()?,\n                        \"the Windows OCR async operation failed\",\n                    ));\n                }\n            }\n        }\n    }\n    fn waited<TResult>(operation: &IAsyncOperation<TResult>) -> windows::core::Result<TResult> {\n        settle(&windows::core::Interface::cast::<IAsyncInfo>(operation)?)?;\n        operation.GetResults()\n    }\n    fn waited_action(operation: &windows_future::IAsyncAction) -> windows::core::Result<()> {\n        settle(&windows::core::Interface::cast::<IAsyncInfo>(operation)?)?;\n        operation.GetResults()\n    }\n"
+        },
+        {
+          "find": "    use windows::core::HSTRING;",
+          "replace": "    use windows::core::HSTRING;\n    use windows_future::{AsyncStatus, IAsyncInfo, IAsyncOperation};"
+        },
+        {
+          "find": "w(w(writer.StoreAsync())?.get())?",
+          "replace": "w(waited_action(&writer.StoreAsync()?)?)?"
+        },
+        {
+          "find": "w(w(writer.FlushAsync())?.get())?",
+          "replace": "w(waited_action(&writer.FlushAsync()?)?)?"
+        },
+        {
+          "find": "w(w(BitmapDecoder::CreateAsync(&stream))?.get())?",
+          "replace": "w(waited(&BitmapDecoder::CreateAsync(&stream)?)?)?"
+        },
+        {
+          "find": "w(w(decoder.GetSoftwareBitmapAsync())?.get())?",
+          "replace": "w(waited(&decoder.GetSoftwareBitmapAsync()?)?)?"
+        },
+        {
+          "find": "w(w(engine.RecognizeAsync(&software_bitmap))?.get())?",
+          "replace": "w(waited(&engine.RecognizeAsync(&software_bitmap)?)?)?"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+{
+  "tables": [],
+  "workspaceTables": [
+    "[workspace]",
+    "[workspace.*]"
+  ],
+  "workspaceTablePattern": "^\\s*\\[workspace(\\]|\\.)",
+  "workspaceKeyPattern": "^\\s*\"workspaces\"\\s*:\\s*[\\[{]",
+  "excludedFileNames": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "package.json",
+    "pnpm-workspace.yaml",
+    "pnpm-lock.yaml",
+    "pnpm-lock.yml",
+    "package-lock.json",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "npm-shrinkwrap.json",
+    ".npmrc",
+    "release-checks.conf.json",
+    "updater-artifacts.conf.json"
+  ],
+  "lockFileNames": [
+    "Cargo.lock",
+    "pnpm-lock.yaml",
+    "pnpm-lock.yml",
+    "package-lock.json",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "npm-shrinkwrap.json"
+  ],
+  "excludedDirNames": [
+    ".git",
+    ".gitmodules",
+    ".gitattributes",
+    ".gitignore",
+    ".github",
+    ".cargo",
+    ".tauri",
+    "node_modules",
+    ".pnpm-store",
+    "dist",
+    "build",
+    "target",
+    ".turbo",
+    "coverage",
+    "tests",
+    "test",
+    "benches",
+    "__tests__",
+    "__mocks__",
+    "snapshots",
+    "e2e",
+    "fixtures",
+    "proptest-regressions"
+  ],
+  "excludedFromVendor": [
+    "dev",
+    "docs",
+    "examples"
+  ],
+  "excludedFilePrefixes": [
+    ".gitattributes",
+    ".gitconfig",
+    ".gitignore",
+    ".gitmodules",
+    ".yarnrc",
+    ".vite",
+    "vitest.config.",
+    "playwright.config.",
+    "playwright.flow.config.",
+    "wdio.conf",
+    "tsconfig.test.",
+    "jest.config.",
+    "cypress.config.",
+    "pytest.ini",
+    "nextest.toml",
+    ".mocharc",
+    "karma.conf.",
+    "fixtures",
+    "conftest."
+  ],
+  "excludedFileSuffixes": [
+    "_test.rs",
+    "_tests.rs",
+    ".test.cjs",
+    ".test.js",
+    ".test.json",
+    ".test.mjs",
+    ".test.ps1",
+    ".test.py",
+    ".test.ts",
+    ".test.tsx",
+    ".spec.js",
+    ".spec.mjs",
+    ".spec.ts",
+    ".spec.tsx",
+    ".snap",
+    ".snap.new",
+    ".tsbuildinfo"
+  ],
+  "sparedPathNames": {
+    "names": [
+      "dist"
+    ],
+    "in": [
+      "src/crates/contracts/product-domains/src/miniapp/builtin/assets/ppt-live/",
+      "src/crates/assembly/core/builtin_skills/"
+    ]
+  },
+  "excludedUnder": [
+    {
+      "directory": "scripts",
+      "directories": [
+        "ci",
+        "certify",
+        "feed_corpus",
+        "flow_goldens",
+        "perf"
+      ],
+      "filePrefixes": [
+        "test-",
+        "check-",
+        "audit-",
+        "verify-",
+        "validate-",
+        "gen_"
+      ]
+    }
+  ],
+  "excludedCrates": []
+}

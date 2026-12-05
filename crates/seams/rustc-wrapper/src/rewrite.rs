@@ -1,0 +1,1477 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::exit;
+
+use crate::rules::{self, Locate, Rule, SeamDependency};
+
+pub struct Restored {
+    pub path: PathBuf,
+    pub original: Option<Vec<u8>>,
+}
+
+#[derive(Default)]
+pub struct Footprint {
+    pub files: Vec<Restored>,
+    pub dirs: Vec<PathBuf>,
+}
+
+impl Footprint {
+    pub fn restore(&mut self) {
+        for entry in self.files.drain(..).rev() {
+            match entry.original {
+                Some(bytes) => {
+                    let _ = fs::write(&entry.path, bytes);
+                }
+                None => {
+                    let _ = fs::remove_file(&entry.path);
+                }
+            }
+        }
+        for dir in self.dirs.drain(..).rev() {
+            let _ = fs::remove_dir(&dir);
+        }
+    }
+
+    pub fn forget(&mut self) {
+        self.files.clear();
+        self.dirs.clear();
+    }
+}
+
+pub struct Report {
+    pub rewrote: Vec<String>,
+    pub footprint: Footprint,
+}
+
+impl Report {
+    pub fn any(&self) -> bool {
+        !self.rewrote.is_empty()
+    }
+}
+
+pub fn apply(args: &mut Vec<String>) -> Report {
+    let mut report = Report {
+        rewrote: Vec::new(),
+        footprint: Footprint::default(),
+    };
+
+    if writes_a_covered_crate() {
+        if let Err(error) = crate::sources::trees() {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: the trees the rule table is written against do not stand as it \
+                 declares: {error}"
+            );
+            restore_then_exit(&report, 93);
+        }
+    }
+
+    let mut roots = Vec::new();
+    for arg in args.iter() {
+        if !arg.ends_with(".rs") || arg.starts_with('-') {
+            continue;
+        }
+        roots.push(PathBuf::from(arg));
+    }
+    let Some(root) = roots.pop() else {
+        return report;
+    };
+    let root = match fs::canonicalize(&root) {
+        Ok(abs) => strip_unc(abs),
+        Err(_) => root,
+    };
+    let Some(crate_src) = root.parent().map(Path::to_path_buf) else {
+        return report;
+    };
+
+    let subject = subject_of(&crate_src);
+    match rules::cover(&subject) {
+        rules::Coverage::Claimed(_) | rules::Coverage::Uncovered | rules::Coverage::Absorbed => {}
+        rules::Coverage::ForSeams(_) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {subject} sits under the edges a seam states and no crate of a tree stands \
+                 there, so no card of that crate carries the edge it owes"
+            );
+            exit(93);
+        }
+        rules::Coverage::Orphan => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {subject} sits in a tree this pass declares, and no crate declaration names \
+                 it. A crate the declaration does not name would be built without the seam it owes, so the pass \
+                 stops here."
+            );
+            exit(93);
+        }
+    }
+    let spec = match rules::cover(&subject) {
+        rules::Coverage::Claimed(spec) => spec,
+        rules::Coverage::Uncovered => return report,
+        rules::Coverage::Absorbed => return report,
+        rules::Coverage::Orphan | rules::Coverage::ForSeams(_) => return report,
+    };
+
+    let tree_root = match tree_root_of(spec) {
+        Some(root) => root,
+        None => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: the rule table names the source tree {} of covered crate {}, and {} declares no \
+                 such tree, so the place a seam of it lands cannot be read.",
+                spec.source_tree,
+                spec.crate_path,
+                crate::sources::DECLARATION_RELATIVE
+            );
+            exit(97);
+        }
+    };
+    let mut missing_seams: Vec<(&str, String)> = Vec::new();
+    for seam in spec.seams {
+        let source = seam.host.at(&tree_root);
+        if !source.is_dir() && !source.is_file() {
+            let reason = format!("{} is not a readable file", source.display());
+            missing_seams.push((seam.module, reason));
+        }
+    }
+    if !missing_seams.is_empty() {
+        for (module, reason) in &missing_seams {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: covered crate {} cannot carry seam {module}: {reason}",
+                spec.crate_path
+            );
+        }
+        restore_then_exit(&report, 93);
+    }
+
+    let Ok(root) = std::fs::canonicalize(&root) else {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: the covered crate root {subject} declares {package} but the \
+             compiler was handed no file of it, so the seam has nowhere to land",
+            package = spec.package
+        );
+        restore_then_exit(&report, 93);
+    };
+    let _ = strip_unc(root);
+
+    let injected = match inject(&crate_src, spec) {
+        Ok(injected) => injected,
+        Err(error) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: could not inject the seam for {}: {error}",
+                crate_src.display()
+            );
+            restore_then_exit(&report, 93);
+        }
+    };
+    report
+        .rewrote
+        .extend(injected.rules.iter().map(|id| qualified_id(spec, id)));
+    for entry in injected.footprint.files {
+        if report
+            .footprint
+            .files
+            .iter()
+            .any(|saved| saved.path == entry.path)
+        {
+            continue;
+        }
+        report.footprint.files.push(entry);
+    }
+    report.footprint.dirs.extend(injected.footprint.dirs);
+    LIVE_LOCKS.with(|cell| cell.borrow_mut().push(injected.lock));
+
+    report
+}
+
+fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {
+    match spec.rules.iter().find(|rule| rule.id == id) {
+        Some(rule) => rule.reported_id(spec.source_tree),
+        None => format!("{}.{}", spec.source_tree, id),
+    }
+}
+
+struct InjectResult {
+    rules: Vec<String>,
+    footprint: Footprint,
+    lock: InjectionLock,
+}
+
+fn inject(
+    crate_src: &Path,
+    spec: &'static rules::CrateSpec,
+) -> std::io::Result<InjectResult> {
+    let injection_lock = take_injection_lock(crate_src)?;
+    let seams = spec.seams;
+    let mut applied = Vec::new();
+    let mut footprint = Footprint::default();
+    let host_manifest = match crate_src
+        .ancestors()
+        .find(|dir| dir.join("Cargo.toml").is_file())
+        .map(|dir| dir.join("Cargo.toml"))
+    {
+        Some(manifest) => manifest,
+        None => unreachable_landing(
+            crate_src,
+            None,
+            "no manifest stands above the crate, so no edge of its host can be replaced",
+        ),
+    };
+
+    let mut declared_modules: Vec<(&'static str, &'static [&'static str])> = Vec::new();
+    let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
+    let mut wanted: Vec<&'static str> = spec.rules.iter().filter_map(rule_seam_module).collect();
+    let carried: Vec<&'static rules::Seam> = seams
+        .iter()
+        .filter(|seam| wanted.contains(&seam.module))
+        .collect();
+    let held: Vec<&'static SeamDependency> = carried
+        .iter()
+        .flat_map(|seam| seam.dependencies.iter())
+        .collect();
+    let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
+    for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
+        cards.entry(host_manifest.clone()).or_default().push(dependency);
+    }
+    for dependency in held.iter().copied().filter(|dependency| {
+        !dependency.stands_down
+            && dependency.managed.adds_an_edge()
+            && !matches!(dependency.landing, rules::Landing::SeamModule)
+    }) {
+        cards.entry(host_manifest.clone()).or_default().push(dependency);
+    }
+    for seam in carried {
+        let Some(host) = tree_root_of(spec).map(|root| seam.host.at(&root)) else {
+            continue;
+        };
+        let seam_seed = seam.seeds.first().copied().unwrap_or("lib.rs");
+        let flat = seam_seed.ends_with(".rs");
+        let root_states_it = fs::read_to_string(&crate_src.of_the_crate())
+            .map(|text| module_line_in(&normalize(&text), seam.module))
+            .unwrap_or(false);
+        if flat && root_states_it && crate_src.join(seam_seed).is_file() {
+            wanted.retain(|one| *one != seam.module);
+            seam_dependencies.push(seam.dependencies);
+            continue;
+        }
+        if !host.is_file() && !host.is_dir() {
+            return Err(landing_miss(
+                &host,
+                seam.module,
+                "the host the seam is written against is not on the tree",
+            ));
+        }
+        let inlines = seam
+            .dependencies
+            .iter()
+            .any(|dependency| matches!(dependency.landing, rules::Landing::SeamModule));
+        if !inlines {
+            wanted.retain(|one| *one != seam.module);
+            seam_dependencies.push(seam.dependencies);
+            continue;
+        }
+        match write_seam_module(crate_src, seam, &mut footprint) {
+            Ok(Some((module, seeds))) => {
+                declared_modules.push((module, seeds));
+                seam_dependencies.push(seam.dependencies);
+            }
+            Ok(None) => {
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    for (module, _seeds) in &declared_modules {
+        let statement_root = crate_src.of_the_crate();
+        if !statement_root.is_file() {
+            continue;
+        }
+        declare_module(&statement_root, module, &mut footprint)?;
+    }
+
+    for dependency in spec.dependencies.iter().filter(|dependency| {
+        !dependency.stands_down
+            && dependency.managed.adds_an_edge()
+            && !matches!(dependency.landing, rules::Landing::SeamModule)
+            && !seam_dependencies.iter().copied().flatten().any(|one| std::ptr::eq(one, *dependency))
+    }) {
+        let seam_card = declared_crate_root(dependency)
+            .map(|root| root.join(crate::sources::HOST_MANIFEST))
+            .filter(|card| card.is_file());
+        if seam_card.as_deref() == Some(host_manifest.as_path()) {
+            continue;
+        }
+        cards.entry(host_manifest.clone()).or_default().push(dependency);
+    }
+    let mut cards: Vec<(PathBuf, Vec<&'static rules::SeamDependency>)> = cards.into_iter().collect();
+    for (_, dependencies) in &mut cards {
+        dependencies.sort_by(|one, other| one.package.cmp(other.package));
+        dependencies.dedup_by(|one, other| one.package == other.package);
+    }
+    for (card, dependencies) in cards {
+        let mut text = normalize(&fs::read_to_string(&card)?);
+        for dependency in dependencies {
+            text = match state_the_edge(&text, dependency, &card, crate_src) {
+                Ok(text) => text,
+                Err(error) => unreachable_landing(
+                    crate_src,
+                    None,
+                    &format!("dependency.{}.{}: {error}", dependency.package, card.display()),
+                ),
+            };
+        }
+        hold_the_sub_dependencies(&mut text, &card);
+        write_in_place(&card, text.into_bytes(), &mut footprint)?;
+    }
+    let mut extern_crates: Vec<String> = Vec::new();
+    let mut named: Vec<String> = Vec::new();
+    for dependency in seam_dependencies.iter().copied().flatten() {
+        if let Some(name) = dependency.extern_crate() {
+            if !named.contains(&name) {
+                named.push(name.clone());
+            }
+            if !extern_crates.contains(&name) {
+                extern_crates.push(name);
+            }
+        }
+    }
+    let names = if named.is_empty() {
+        String::new()
+    } else if named.len() == 1 {
+        format!("use {};\n", named.join(", "))
+    } else {
+        format!("use {{{}}};\n", named.join(", "))
+    };
+    for path in seam_module_paths(crate_src, &declared_modules) {
+        if !path.is_file() {
+            continue;
+        }
+        let mut module_text = normalize(&fs::read_to_string(&path)?);
+        if !extern_crates.is_empty() {
+            module_text = module_text
+                .lines()
+                .filter(|line| {
+                    !extern_crates.iter().any(|name| line.trim() == format!("extern crate {name};"))
+                })
+                .map(|line| format!("{line}\n"))
+                .collect();
+        }
+        for source in seam_dependencies.iter().copied().flatten() {
+            let declared = source.declared_name();
+            if source.name != declared {
+                module_text = module_text.replace(
+                    &format!("use {}::", source.name.replace('-', "_")),
+                    &format!("use {declared}::"),
+                );
+            }
+        }
+        let mut landed = declare_extern_crates(&module_text, &extern_crates);
+        landed = drop_legacy_bindings(&landed, &extern_crates);
+        if !names.is_empty() {
+            landed = place_names(&landed, &names);
+        }
+        write_in_place(&path, landed.into_bytes(), &mut footprint)?;
+    }
+    if !names.is_empty() {
+        let root = crate_src.of_the_crate();
+        if root.is_file() {
+            let text = normalize(&fs::read_to_string(&root)?);
+            let landed = place_names(&text, &names);
+            if landed != text {
+                write_in_place(&root, landed.into_bytes(), &mut footprint)?;
+            }
+        }
+    }
+    let mut rules_by_file: BTreeMap<PathBuf, Vec<&'static Rule>> = BTreeMap::new();
+    for rule in spec.rules {
+        let file = crate_src.join(rule.file);
+        if !file.is_file() {
+            continue;
+        }
+        rules_by_file.entry(file).or_default().push(rule);
+    }
+    for (file, rules) in rules_by_file {
+        let mut current = normalize(&fs::read_to_string(&file)?);
+        for rule in rules {
+            if let Some(text) = apply_rule(&file, rule, Some(&current))? {
+                current = text;
+                applied.push(rule.id.to_string());
+            }
+        }
+        write_in_place(&file, current.into_bytes(), &mut footprint)?;
+    }
+    Ok(InjectResult {
+        rules: applied,
+        footprint,
+        lock: injection_lock,
+    })
+}
+
+fn unreachable_landing(crate_src: &Path, rule: Option<&Rule>, why: &str) -> ! {
+    match rule {
+        Some(rule) => eprintln!(
+            "[lvpa-wrapper] FATAL: rule {} found no landing in {}: {why}. A rule written for a crate \
+             this pass covers must land, so the pass stops here.",
+            rule.id,
+            crate_src.display()
+        ),
+        None => eprintln!(
+            "[lvpa-wrapper] FATAL: {why}. A seam written for a crate this pass covers either \
+             replaces the edge it is declared against or stops the pass, and it stops here in {}.",
+            crate_src.display()
+        ),
+    }
+    exit(93);
+}
+
+fn relative_manifest_path(crate_dir: &Path, manifest: &Path) -> String {
+    let Some(manifest_dir) = manifest.parent() else {
+        return crate_dir.display().to_string().replace('\\', "/");
+    };
+    let crate_dir = if crate_dir.is_absolute() {
+        crate_dir.to_path_buf()
+    } else {
+        manifest_dir.join(crate_dir)
+    };
+    let crate_dir = crate_dir.as_path();
+    let mut common = manifest_dir.components().count();
+    while common > 0 {
+        let prefix: PathBuf = manifest_dir.components().take(common).collect();
+        if crate_dir.starts_with(&prefix) {
+            break;
+        }
+        common -= 1;
+    }
+    let mut out = String::new();
+    for _ in common..manifest_dir.components().count() {
+        out.push_str("../");
+    }
+    let tail: PathBuf = crate_dir.components().skip(common).collect();
+    out.push_str(&tail.display().to_string().replace('\\', "/"));
+    if out.is_empty() {
+        out.push('.');
+    }
+    out
+}
+
+fn declared_module_name(seam: &rules::Seam) -> Option<String> {
+    seam.dependencies.iter().find_map(|dependency| dependency.alias())
+}
+
+fn named_for_source(text: &str, module: &str, declared: &str) -> String {
+    let body = text.replacen(&format!("mod {module};"), &format!("mod {declared};"), 1);
+    body.split_inclusive('\n')
+        .map(|line| match line.trim_start().starts_with("//") {
+            true => line.to_string(),
+            false => line.replace(&format!("{module}::"), &format!("{declared}::")),
+        })
+        .collect()
+}
+
+fn write_seam_module(
+    crate_src: &Path,
+    seam: &rules::Seam,
+    footprint: &mut Footprint,
+) -> std::io::Result<Option<(&'static str, &'static [&'static str])>> {
+    let Some(declared) = declared_module_name(seam) else {
+        return Err(landing_miss(
+            Path::new(seam.body.as_str()),
+            seam.module,
+            "the seam states no dependency, so the crate name the host reads its module by stands nowhere",
+        ));
+    };
+    let held = crate::sources::workspace_root()
+        .map(|root| root.join(seam.body.as_str()))
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("the workspace root could not be resolved for seam {}", seam.module),
+            )
+        })?;
+    let authored = named_for_source(&fs::read_to_string(&held)?, seam.module, &declared);
+    let body = land_seam_source(&authored, &held, seam.module)?;
+    let layout = crate::semantic::seam_layout(&body, &declared, &held);
+    let root_source = crate_src.of_the_crate();
+    if let Err(error) = declare_module(&root_source, &declared, footprint) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{}: {error}", root_source.display()),
+        ));
+    }
+    let stated = fs::read_to_string(&root_source).unwrap_or_default();
+    if !landing_lists_a_seed(&stated, &declared) {
+        return Err(landing_miss(
+            &root_source,
+            seam.module,
+            "the crate root names no module the seam body continues from",
+        ));
+    }
+    for (where_, text) in layout {
+        let path = crate_src.join(where_);
+        let carried = match path.file_name().and_then(|name| name.to_str()) {
+            Some("mod.rs") => text,
+            _ => land_seam_source(&land_whole_paths(&text, &declared), &held, seam.module)?,
+        };
+        write_in_place(&path, carried.into_bytes(), footprint)?;
+    }
+    Ok(Some((&*Box::leak(declared.into_boxed_str()), seam.seeds)))
+}
+
+fn seam_module_paths(
+    crate_src: &Path,
+    declared: &[(&'static str, &'static [&'static str])],
+) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for (module, seeds) in declared {
+        for seed_at in *seeds {
+            let anchor = crate_src.join(seed_at);
+            if let Some(dir) = anchor.parent() {
+                let landed = dir.join(module).join("mod.rs");
+                if landed.is_file() && !roots.contains(&landed) {
+                    roots.push(landed);
+                }
+            }
+        }
+    }
+    roots
+}
+fn state_the_edge(
+    text: &str,
+    dependency: &rules::SeamDependency,
+    manifest: &Path,
+    crate_src: &Path,
+) -> Result<String, String> {
+    let _ = crate_src;
+    if !declares_edge(text, dependency) {
+        let line = manifest_edge_line(dependency, manifest, text).trim_end().to_string();
+        return Ok(match section_end(text, "dependencies") {
+            Some(at) => {
+                let mut landed = text.to_string();
+                landed.insert_str(at, &format!("{line}\n"));
+                landed
+            }
+            None => {
+                let mut landed = text.to_string();
+                if !landed.ends_with('\n') {
+                    landed.push('\n');
+                }
+                landed.push_str(&format!("[dependencies]\n{line}\n"));
+                landed
+            }
+        });
+    }
+    Ok(settle_the_edge(text, dependency, manifest))
+}
+
+fn settle_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Path) -> String {
+    let key = dependency.declared_name();
+    let line = match dependency.stands_down {
+        true => crate::edges::single_line(&key, dependency.version.unwrap_or_default(), &[]),
+        false => manifest_edge_line(dependency, manifest, text).trim_end().to_string(),
+    };
+    let mut standing = false;
+    let mut out = String::with_capacity(text.len() + line.len() + 1);
+    for held in text.split_inclusive('\n') {
+        let trimmed = held.trim();
+        let at_key = !trimmed.starts_with(['#', '['])
+            && crate::edges::edge_key_of(held).is_some_and(|one| crate::edges::same_crate(one, &key));
+        if !at_key {
+            out.push_str(held);
+            continue;
+        }
+        if standing {
+            continue;
+        }
+        standing = true;
+        let ending = if held.ends_with('\n') { "\n" } else { "" };
+        out.push_str(&format!("{line}{ending}"));
+    }
+    out
+}
+fn manifest_edge_line(dependency: &rules::SeamDependency, manifest: &Path, card: &str) -> String {
+    let workspace = table_holds(card, "workspace.dependencies", &dependency.declared_name())
+        || table_holds(card, "workspace.dependencies", &dependency.package);
+    let line = dependency.line(&inline_origin(dependency, manifest, workspace));
+    match line.ends_with('\n') {
+        true => line,
+        false => format!("{line}\n"),
+    }
+}
+
+type EdgeRows = BTreeMap<String, (String, Vec<(String, String)>)>;
+
+fn edge_statements(text: &str) -> Vec<(String, String, EdgeRows)> {
+    let mut rows: EdgeRows = BTreeMap::new();
+    let mut section = String::new();
+    let mut out: Vec<(String, String, EdgeRows)> = Vec::new();
+    let mut at = 0usize;
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    while at < lines.len() {
+        let mut whole = String::from(lines[at]);
+        at += 1;
+        while crate::edges::inline_holds(&whole) && at < lines.len() {
+            whole.push_str(lines[at]);
+            at += 1;
+        }
+        edge_statement(&whole, &mut rows, &mut section);
+        let ending = match whole.ends_with('\n') {
+            true => "\n",
+            false => "",
+        };
+        out.push((whole, ending.to_string(), rows.clone()));
+    }
+    out
+}
+
+fn edge_statement(whole: &str, rows: &mut EdgeRows, section: &mut String) {
+    let trimmed = whole.trim_start_matches('\u{feff}').trim();
+    if trimmed.starts_with('[') {
+        *section = trimmed.trim_matches(|one| one == '[' || one == ']').trim().to_string();
+        return;
+    }
+    let Some(key) = crate::edges::edge_key_of(whole) else {
+        return;
+    };
+    let body = whole.split_once('=').map(|(_, rest)| rest.trim()).unwrap_or("");
+    let read = match body.starts_with('{') {
+        true => crate::edges::fields_beside(whole),
+        false => vec![("version".to_string(), body.to_string())],
+    };
+    rows.insert(key.to_string(), (section.clone(), read));
+}
+
+fn read_held(card: &str) -> EdgeRows {
+    edge_statements(card).pop().map(|(_, _, rows)| rows).unwrap_or_default()
+}
+
+fn states_the_origin(fields: &[(String, String)]) -> bool {
+    fields
+        .iter()
+        .any(|(name, _)| matches!(name.as_str(), "path" | "git" | "workspace"))
+}
+
+fn held_version(fields: &[(String, String)]) -> String {
+    fields
+        .iter()
+        .find(|(name, _)| name == "version")
+        .map(|(_, value)| value.trim_matches(|one| one == '"' || one == '\'').to_string())
+        .unwrap_or_default()
+}
+
+fn is_sub_dependency(section: &str) -> bool {
+    match section.rsplit_once('.') {
+        Some((head, kind)) => head != "workspace" && !head.contains('.') && matches!(kind, "dependencies" | "build-dependencies"),
+        None => false,
+    }
+}
+
+fn hold_the_sub_dependencies(text: &mut String, card: &Path) {
+    let Some(parent) = card.parent().and_then(Path::parent) else {
+        return;
+    };
+    let parent = parent.join(crate::sources::HOST_MANIFEST);
+    let Ok(above) = fs::read_to_string(&parent) else {
+        return;
+    };
+    narrow_the_sub_dependencies(text, &read_held(&above));
+}
+
+fn narrow_the_sub_dependencies(text: &mut String, above: &EdgeRows) {
+    let mut out = String::with_capacity(text.len());
+    for (whole, ending, rows) in edge_statements(text) {
+        let narrowed = crate::edges::edge_key_of(&whole).and_then(|key| {
+            let (section, fields) = rows.get(key)?;
+            if !is_sub_dependency(section) || !states_the_origin(fields) {
+                return None;
+            }
+            let (_, stated) = above.get(key)?;
+            let version = held_version(fields);
+            if !states_the_origin(stated) && !version.is_empty() && held_version(stated) == version {
+                return None;
+            }
+            Some(crate::edges::single_line(key, &held_version(stated), &[]))
+        });
+        match narrowed {
+            Some(line) => {
+                out.push_str(&line);
+                out.push_str(&ending);
+            }
+            None => out.push_str(&whole),
+        }
+    }
+    *text = out;
+}
+fn section_end(text: &str, section: &str) -> Option<usize> {
+    let header = format!("[{section}]");
+    let mut at = 0usize;
+    let mut found = false;
+    let mut last = 0usize;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim();
+        if body.starts_with('[') {
+            if found {
+                return Some(last);
+            }
+            found = body == header;
+            at += line.len();
+            continue;
+        }
+        at += line.len();
+        if found && !body.is_empty() {
+            last = at;
+        }
+    }
+    found.then_some(last)
+}
+
+fn declare_module(
+    anchor: &Path,
+    module: &str,
+    footprint: &mut Footprint,
+) -> std::io::Result<()> {
+    let Ok(text) = fs::read_to_string(anchor) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "{} is not a file the crate states its modules in, so `mod {module}` has no line to go on",
+                anchor.display()
+            ),
+        ));
+    };
+    let text = normalize(&text);
+    if module_line_in(&text, module) {
+        return Ok(());
+    }
+    let at = declaration_after_inner_attributes(&text);
+    let mut landed = String::with_capacity(text.len() + module.len() + 8);
+    landed.push_str(&text[..at]);
+    if at > 0 && !text[..at].ends_with('\n') {
+        landed.push('\n');
+    }
+    landed.push_str(&format!("pub mod {module};\n"));
+    landed.push_str(&text[at..]);
+    write_in_place(anchor, landed.into_bytes(), footprint)?;
+    Ok(())
+}
+
+fn module_line_in(text: &str, module: &str) -> bool {
+    for line in text.lines() {
+        let body = line.trim_start();
+        let rest = body
+            .strip_prefix("pub mod ")
+            .or_else(|| body.strip_prefix("mod "))
+            .unwrap_or("");
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+            .collect();
+        let tail = rest[name.len()..].trim_start();
+        if name == module && (tail.starts_with(';') || tail.starts_with('{')) {
+            return true;
+        }
+    }
+    false
+}
+
+fn declaration_after_inner_attributes(text: &str) -> usize {
+    let mut at = 0usize;
+    while at < text.len() {
+        let end = match text[at..].find('\n') {
+            Some(offset) => at + offset + 1,
+            None => text.len(),
+        };
+        let body = text[at..end].trim_start_matches('\u{feff}').trim();
+        if body.starts_with("//!") || body.starts_with("#![") {
+            at = end;
+            continue;
+        }
+        if body.is_empty() && at == 0 {
+            at = end;
+            continue;
+        }
+        break;
+    }
+    at
+}
+
+fn declare_extern_crates(text: &str, crates: &[String]) -> String {
+    let held: Vec<&str> = text.split_inclusive('\n').collect();
+    let opened = held
+        .iter()
+        .take_while(|line| {
+            let body = line.trim_start().trim_start_matches('\u{feff}');
+            body.starts_with("//!") || body.trim().is_empty()
+        })
+        .count();
+    let mut head = 0usize;
+    while head < opened {
+        let body = held[head].trim_start_matches('\u{feff}').trim();
+        if body.starts_with("//!") || body.starts_with("#![") {
+            head += 1;
+            continue;
+        }
+        break;
+    }
+    let reused: Vec<&str> = held[head..opened]
+        .iter()
+        .copied()
+        .filter(|line| crates.iter().any(|name| line.trim() == format!("extern crate {name};")))
+        .collect();
+    let cut = head;
+    let mut out_head = String::with_capacity(text.len() + crates.len() * 24);
+    for line in &held[..head] {
+        out_head.push_str(line);
+    }
+    for line in &reused {
+        out_head.push_str(line);
+    }
+    for name in crates {
+        if !reused.iter().any(|line| line.trim() == format!("extern crate {name};")) {
+            out_head.push_str(&format!("extern crate {name};\n"));
+        }
+    }
+    let mut out = out_head;
+    for line in &held[cut..] {
+        out.push_str(line);
+    }
+    out
+}
+
+fn drop_legacy_bindings(text: &str, crates: &[String]) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let body = line.trim();
+        let names_a_module = body
+            .strip_prefix("pub mod ")
+            .or_else(|| body.strip_prefix("mod "))
+            .and_then(|rest| rest.strip_suffix(';'))
+            .is_some_and(|rest| !rest.trim().is_empty() && crates.iter().all(|name| rest.trim() != name));
+        if names_a_module {
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+fn landing_miss(source: &Path, module: &str, detail: &str) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!(
+            "seam {module} cannot be landed from {}: {detail}",
+            source.display()
+        ),
+    )
+}
+
+fn land_seam_source(text: &str, source: &Path, module: &str) -> std::io::Result<String> {
+    let text = strip_seam_tests(text);
+    let text = &text;
+    let crlf = text.contains("\r\n");
+    let lf = text.replace("\r\n", "\n");
+    let probe = drop_own_module_declaration(&lf, module);
+    if let Err(error) = syn::parse_file(&probe) {
+        return Err(landing_miss(
+            source,
+            module,
+            &format!("the seam source does not parse: {error}"),
+        ));
+    }
+    let landed = reanchor_seam_crate_paths(&probe, module);
+    Ok(if crlf {
+        landed.replace('\n', "\r\n")
+    } else {
+        landed
+    })
+}
+fn strip_seam_tests(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0usize;
+    let mut search = 0usize;
+    while let Some(found) = text[search..].find("#[cfg(test)]") {
+        let start = search + found;
+        if start > 0 && !text[..start].ends_with('\n') {
+            search = start + 1;
+            continue;
+        }
+        let Some(open) = text[start..].find('{').map(|offset| start + offset) else {
+            break;
+        };
+        let mut depth = 0i64;
+        let mut end = None;
+        for (offset, ch) in text[open..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(open + offset + 1);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = end else {
+            break;
+        };
+        out.push_str(&text[at..start]);
+        at = end;
+        search = end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+fn land_whole_paths(text: &str, module: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut at = 0usize;
+    let needle = format!("{module}::");
+    let mut depth = 0i64;
+    let mut scanned = 0usize;
+    while let Some(found) = text[at..].find(&needle) {
+        let start = at + found;
+        for ch in text[scanned..start].chars() {
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        scanned = start;
+        out.push_str(&text[at..start]);
+        if depth > 0 {
+            out.push_str("crate::");
+        }
+        out.push_str(&needle);
+        at = start + needle.len();
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+fn landing_lists_a_seed(text: &str, module: &str) -> bool {
+    text.lines().any(|line| {
+        let body = line.trim();
+        body == format!("pub mod {module};") || body == format!("mod {module};")
+    })
+}
+
+fn drop_own_module_declaration(text: &str, module: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let body = line.trim();
+        if body == format!("pub mod {module};") || body == format!("mod {module};") {
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+fn reanchor_seam_crate_paths(text: &str, module: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 64);
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            out.push_str(line);
+            continue;
+        }
+        let mut swapped = line.replace("crate::", "super::");
+        for (from, to) in reach_of_the_root() {
+            swapped = swapped.replace(&format!("crate::{from}"), &to);
+            if !to.starts_with("crate::") {
+                swapped = swapped.replace(&from, &to);
+            }
+        }
+        out.push_str(&swapped);
+    }
+    let _ = module;
+    out
+}
+
+fn reach_of_the_root() -> Vec<(String, String)> {
+    vec![
+        ("sqlx_sqlite::".to_string(), "crate::sqlx_sqlite::".to_string()),
+        ("libsqlite3_sys::".to_string(), "crate::libsqlite3_sys::".to_string()),
+    ]
+}
+
+pub fn place_names(module_text: &str, names: &str) -> String {
+    let stated = names.trim_end_matches('\n');
+    let held: Vec<&str> = module_text.split_inclusive('\n').collect();
+    let opened = held
+        .iter()
+        .take_while(|line| {
+            let body = line.trim_start_matches('\u{feff}').trim();
+            body.starts_with("//!") || body.starts_with("#![") || body.starts_with("extern crate ") || body.is_empty()
+        })
+        .count();
+    if held.iter().any(|line| line.trim() == stated) {
+        return module_text.to_string();
+    }
+    let mut out = String::with_capacity(module_text.len() + names.len());
+    for line in &held[..opened] {
+        out.push_str(line);
+    }
+    out.push_str(names);
+    for line in &held[opened..] {
+        out.push_str(line);
+    }
+    out
+}
+
+fn write_in_place(path: &Path, bytes: Vec<u8>, footprint: &mut Footprint) -> std::io::Result<()> {
+    save_before_write(path, footprint)?;
+    let mut file = fs::File::create(path)?;
+    std::io::Write::write_all(&mut file, &bytes)?;
+    std::io::Write::flush(&mut file)?;
+    drop(file);
+    let held = fs::read(path).unwrap_or_default();
+    if held != bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!(
+                "{} holds {} bytes right after {} were written, so the tree under it is not the file this pass wrote",
+                path.display(),
+                held.len(),
+                bytes.len()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+pub fn save_before_write(path: &Path, footprint: &mut Footprint) -> std::io::Result<()> {
+    if footprint.files.iter().any(|saved| saved.path == path) {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        create_dir_recording(dir, footprint)?;
+    }
+    match fs::read(path) {
+        Ok(original) => footprint.files.push(Restored {
+            path: path.to_path_buf(),
+            original: Some(original),
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            footprint.files.push(Restored {
+                path: path.to_path_buf(),
+                original: None,
+            });
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
+fn create_dir_recording(dir: &Path, footprint: &mut Footprint) -> std::io::Result<()> {
+    let mut walked: Vec<&Path> = Vec::new();
+    let mut cursor = Some(dir);
+    while let Some(path) = cursor {
+        if footprint.dirs.iter().any(|held| held == path) {
+            break;
+        }
+        walked.push(path);
+        cursor = path.parent();
+    }
+    for path in walked.iter().rev() {
+        if !path.is_dir() {
+            fs::create_dir(path)?;
+        }
+        if path.starts_with(dir) && !footprint.dirs.iter().any(|held| held == path) {
+            footprint.dirs.push((*path).to_path_buf());
+        }
+    }
+    Ok(())
+}
+
+pub fn subject_of(crate_src: &Path) -> String {
+    let mut text = crate_src.to_string_lossy().replace('\\', "/");
+    if let Some(rest) = text.strip_prefix("//?/") {
+        text = rest.to_string();
+    }
+    text
+}
+
+fn strip_unc(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
+}
+
+pub fn apply_rule(
+    path: &Path,
+    rule: &Rule,
+    previous: Option<&str>,
+) -> std::io::Result<Option<String>> {
+    let source = read_source(path, previous)?;
+    let crlf = source.contains("\r\n");
+    let current = normalize(&source);
+
+    let landed = match &rule.locate {
+        Locate::Composition(composition) => {
+            let crate::rules::composition::Composition::Envelope {
+                envelope,
+                entry,
+                ..
+            } = composition;
+            let seam = match rule_seam(rule) {
+                Some(seam) => seam,
+                None => unreachable_landing(
+                    crate_src_of(path),
+                    Some(rule),
+                    "the seam it is written for is not in the rule table",
+                ),
+            };
+            let carried = match tree_root_of_the_rule(path) {
+                Some(root) => seam.host.at(&root).to_string_lossy().into_owned(),
+                None => unreachable_landing(
+                    crate_src_of(path),
+                    Some(rule),
+                    "the tree the rule is written against did not resolve, so the seam body cannot be read",
+                ),
+            };
+            if !states_the_targets(&current, &carried) {
+                return Ok(None);
+            }
+            match crate::rules::composition::wrap(&current, &carried, envelope, entry) {
+                Some(composed) => crate::rules::Landed::Rewritten(composed),
+                None => crate::rules::Landed::Unlanded,
+            }
+        }
+        Locate::Completion(completion) => crate::rules::completion::wrap(&current, completion),
+        Locate::Surround(surround) => crate::rules::rename::surround(&current, surround),
+        Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
+    };
+
+    Ok(match landed {
+        crate::rules::Landed::Rewritten(rewritten) => Some(if crlf {
+            rewritten.replace('\n', "\r\n")
+        } else {
+            rewritten
+        }),
+        crate::rules::Landed::Unlanded => None,
+    })
+}
+
+fn read_source(path: &Path, previous: Option<&str>) -> std::io::Result<String> {
+    match previous {
+        Some(text) => Ok(text.to_string()),
+        None => fs::read_to_string(path),
+    }
+}
+
+fn states_the_targets(card: &str, carried: &str) -> bool {
+    let Ok(text) = fs::read_to_string(carried) else {
+        return false;
+    };
+    let mut blocks: Vec<(&str, Vec<&str>)> = Vec::new();
+    for line in card.split_inclusive('\n') {
+        let body = line.trim();
+        if body.starts_with("[[") && body.ends_with("]]") {
+            blocks.push((&body[2..body.len() - 2], Vec::new()));
+            continue;
+        }
+        if let Some((_, body)) = blocks.last_mut() {
+            body.push(line);
+        }
+    }
+    for (kind, body) in blocks {
+        if !kind.split('.').any(|part| matches!(part.trim(), "test" | "bench")) {
+            continue;
+        }
+        let Some(name) = target_name(&body) else {
+            continue;
+        };
+        if text.lines().any(|held| held.trim() == format!("name = \"{name}\"")) {
+            continue;
+        }
+        let field = match kind.trim() {
+            "test" => "tests",
+            _ => "benches",
+        };
+        if text.contains(&format!("{field}/")) || text.contains(&format!("{field}\\")) {
+            continue;
+        }
+        return false;
+    }
+    true
+}
+
+fn target_name(body: &[&str]) -> Option<String> {
+    for held in body {
+        let trimmed = held.trim();
+        let rest = match trimmed.strip_prefix("name") {
+            Some(rest) => rest,
+            None => continue,
+        };
+        let value = rest.trim_start().strip_prefix('=')?.trim();
+        return Some(value.trim_matches(|one| one == '"' || one == '\'').to_string());
+    }
+    None
+}
+
+pub fn edge_key_of(line: &str) -> Option<&str> {
+    let name = line.split('=').next()?.trim();
+    let name = name.split('.').next()?.trim();
+    if name.is_empty() || !name.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-') {
+        return None;
+    }
+    Some(name)
+}
+
+fn crate_src_of(path: &Path) -> &Path {
+    path.parent().unwrap_or(path)
+}
+
+fn crate_root_of(path: &Path) -> Option<&Path> {
+    crate_src_of(path)
+        .ancestors()
+        .find(|at| at.join(crate::sources::HOST_MANIFEST).is_file())
+}
+
+trait RootOfTheCrate {
+    fn of_the_crate(&self) -> PathBuf;
+}
+
+impl RootOfTheCrate for Path {
+    fn of_the_crate(&self) -> PathBuf {
+        let at = match self.file_name().and_then(|name| name.to_str()) {
+            Some("src") => self.to_path_buf(),
+            _ => self.join("src"),
+        };
+        let flat = at.join("lib.rs");
+        if flat.is_file() {
+            flat
+        } else {
+            at.join("lib").join("mod.rs")
+        }
+    }
+}
+
+fn named_seam(module: &'static str) -> Option<&'static str> {
+    (!module.is_empty()).then_some(module)
+}
+
+fn rule_seam(rule: &Rule) -> Option<&'static rules::Seam> {
+    let module = rule_seam_module(rule)?;
+    rules::seams_named(module).into_iter().next()
+}
+
+fn tree_root_of(spec: &'static rules::CrateSpec) -> Option<PathBuf> {
+    let (repository, trees) = crate::sources::trees().ok()?;
+    let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
+    Some(crate::sources::resolve_root(tree, &repository))
+}
+
+fn tree_root_of_the_rule(file: &Path) -> Option<PathBuf> {
+    let spec = rules::spec_of_crate_root(crate_root_of(file)?)?;
+    tree_root_of(spec)
+}
+
+fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
+    match &rule.locate {
+        Locate::Composition(crate::rules::composition::Composition::Envelope { seam, .. }) => {
+            named_seam(seam)
+        }
+        Locate::Completion(completion) => named_seam(completion.seam),
+        Locate::Surround(surround) => named_seam(surround.seam),
+        Locate::Verified(carried) => named_seam(carried.seam),
+    }
+}
+
+pub fn modules_of(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let body = line.trim_start();
+        let rest = body
+            .strip_prefix("pub mod ")
+            .or_else(|| body.strip_prefix("mod "))
+            .unwrap_or("");
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+            .collect();
+        let tail = &rest[name.len()..];
+        if !name.is_empty() && (tail.trim_start().starts_with(';') || tail.trim_start().starts_with('{')) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+fn declared_crate_root(dependency: &rules::SeamDependency) -> Option<PathBuf> {
+    let tree = tree_of_a_dependency(dependency)?;
+    let declared = dependency.path.trim_start_matches("crates/").to_string();
+    Some(tree.join(declared.as_str()))
+}
+
+fn tree_of_a_dependency(dependency: &rules::SeamDependency) -> Option<PathBuf> {
+    let spec = rules::registered().into_iter().find(|spec| {
+        spec.dependencies
+            .iter()
+            .any(|held| held.name == dependency.name && held.path == dependency.path)
+    })?;
+    tree_root_of(spec)
+}
+fn normalized_package(name: &str) -> String {
+    name.replace('-', "_").to_ascii_lowercase()
+}
+fn edge_key(line: &str) -> Option<&str> {
+    let cut = line.find('=')?;
+    let alias = line[..cut].trim();
+    if alias.is_empty()
+        || alias.starts_with('[')
+        || alias.starts_with('#')
+        || alias.contains(char::is_whitespace)
+    {
+        return None;
+    }
+    Some(alias)
+}
+fn declares_edge(text: &str, dependency: &rules::SeamDependency) -> bool {
+    let target = normalized_package(&dependency.package);
+    let key = dependency.declared_name();
+    text.lines().any(|line| {
+        let Some(held) = edge_key(line) else {
+            return false;
+        };
+        crate::edges::same_crate(held, &key) || normalized_package(held) == target
+    })
+}
+fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path, workspace: bool) -> String {
+    if workspace {
+        return dependency.path.to_string();
+    }
+    let root = crate::sources::repository_root();
+    relative_manifest_path(&root.join(&dependency.path), manifest)
+}
+fn table_holds(card: &str, table: &str, key: &str) -> bool {
+    let header = format!("[{table}]");
+    let mut inside = false;
+    for line in card.lines() {
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        if trimmed.starts_with('[') {
+            inside = trimmed == header;
+            continue;
+        }
+        if !inside || !trimmed.contains('=') {
+            continue;
+        }
+        if crate::edges::same_crate(crate::edges::edge_key_of(line).unwrap_or_default(), key) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn normalize(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
+pub fn restore(report: &Report) {
+    for entry in &report.footprint.files {
+        match &entry.original {
+            Some(bytes) => {
+                let _ = fs::write(&entry.path, bytes);
+            }
+            None => {
+                let _ = fs::remove_file(&entry.path);
+            }
+        }
+    }
+    for dir in report.footprint.dirs.iter().rev() {
+        let _ = fs::remove_dir(dir);
+    }
+    release_injection_locks();
+}
+
+fn release_injection_locks() {
+    let mut held: Vec<InjectionLock> = LIVE_LOCKS.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+    for lock in held.iter_mut() {
+        lock.release();
+    }
+}
+
+fn restore_then_exit(report: &Report, code: i32) -> ! {
+    restore(report);
+    exit(code);
+}
+
+fn take_injection_lock(crate_src: &Path) -> std::io::Result<InjectionLock> {
+    let path = injection_lock_path(crate_src);
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)?;
+    file.lock()?;
+    Ok(InjectionLock {
+        path: Some(path),
+        file: Some(file),
+    })
+}
+
+fn injection_lock_path(crate_src: &Path) -> PathBuf {
+    let key = crate_key(crate_src);
+    let name = format!("{SEAM_INJECTION_LOCK}{key}{SEAM_RUN_LOCK_SUFFIX}");
+    std::env::temp_dir().join(name)
+}
+
+fn crate_key(crate_src: &Path) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    crate_src.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+struct InjectionLock {
+    path: Option<PathBuf>,
+    file: Option<fs::File>,
+}
+
+impl InjectionLock {
+    fn release(&mut self) {
+        if let Some(file) = self.file.take() {
+            let _ = file.unlock();
+        }
+        if let Some(path) = self.path.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+impl Drop for InjectionLock {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+fn writes_a_covered_crate() -> bool {
+    covered_crate_root().is_some()
+}
+
+fn covered_crate_root() -> Option<PathBuf> {
+    let mut roots: Vec<String> = std::env::args().skip(1).collect();
+    roots.reverse();
+    let root = roots.into_iter().find(|arg| arg.ends_with(".rs") && !arg.starts_with('-'))?;
+    let source = PathBuf::from(root);
+    let source = match fs::canonicalize(&source) {
+        Ok(abs) => strip_unc(abs),
+        Err(_) => source,
+    };
+    let crate_src = source.parent()?.to_path_buf();
+    let subject = subject_of(&crate_src);
+    match rules::cover(&subject) {
+        rules::Coverage::Claimed(_) => Some(crate_src),
+        _ => None,
+    }
+}
+
+thread_local! {
+    static LIVE_LOCKS: std::cell::RefCell<Vec<InjectionLock>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+const SEAM_RUN_LOCK_SUFFIX: &str = ".lock";
+
+const SEAM_INJECTION_LOCK: &str = ".lvpa-seam-injection.lock";

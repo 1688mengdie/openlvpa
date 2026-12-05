@@ -1,0 +1,10 @@
+{
+  "source": "openalgo",
+  "appId": "openalgo",
+  "entry": "app.py",
+  "runtime": "python",
+  "backend": {
+    "root": ".",
+    "requirements": "requirements.txt"
+  }
+}

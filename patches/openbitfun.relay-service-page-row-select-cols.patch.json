@@ -1,0 +1,30 @@
+{
+  "landed": "member:openbitfun/src/crates/services/relay-service",
+  "file": "openbitfun/src/crates/services/relay-service/src/db.rs",
+  "replacements": [
+    {
+      "find": "    const SELECT_COLS: &'static str =\n        \"user_id, slug, generation, visibility, title, file_count, total_bytes, \\\n             deployed_version_id, created_at, updated_at\";\n\n    /// Ensure a page metadata row exists (draft upload / first save).",
+      "replace": "    /// Ensure a page metadata row exists for the draft upload of a page."
+    },
+    {
+      "find": "        let row = sqlx::query_as::<_, PageRow>(&format!(\n            \"SELECT {} FROM pages WHERE user_id = ? AND slug = ?\",\n            Self::SELECT_COLS\n        ))",
+      "replace": "        let row = sqlx::query_as::<_, PageRow>(\n            \"SELECT user_id, slug, generation, visibility, title, file_count, total_bytes, \\\n             deployed_version_id, created_at, updated_at \\\n             FROM pages WHERE user_id = ? AND slug = ?\",\n        )"
+    },
+    {
+      "find": "        let rows = sqlx::query_as::<_, PageRow>(&format!(\n            \"SELECT {} FROM pages WHERE user_id = ? ORDER BY updated_at DESC\",\n            Self::SELECT_COLS\n        ))",
+      "replace": "        let rows = sqlx::query_as::<_, PageRow>(\n            \"SELECT user_id, slug, generation, visibility, title, file_count, total_bytes, \\\n             deployed_version_id, created_at, updated_at \\\n             FROM pages WHERE user_id = ? ORDER BY updated_at DESC\",\n        )"
+    },
+    {
+      "find": "        let existing = sqlx::query_as::<_, PageRow>(&format!(\n            \"SELECT {} FROM pages WHERE user_id = ? AND slug = ?\",\n            Self::SELECT_COLS\n        ))",
+      "replace": "        let existing = sqlx::query_as::<_, PageRow>(\n            \"SELECT user_id, slug, generation, visibility, title, file_count, total_bytes, \\\n             deployed_version_id, created_at, updated_at \\\n             FROM pages WHERE user_id = ? AND slug = ?\",\n        )"
+    },
+    {
+      "find": "        let updated = sqlx::query_as::<_, PageRow>(&format!(\n            \"SELECT {} FROM pages WHERE user_id = ? AND slug = ? AND generation = ?\",\n            Self::SELECT_COLS\n        ))",
+      "replace": "        let updated = sqlx::query_as::<_, PageRow>(\n            \"SELECT user_id, slug, generation, visibility, title, file_count, total_bytes, \\\n             deployed_version_id, created_at, updated_at \\\n             FROM pages WHERE user_id = ? AND slug = ? AND generation = ?\",\n        )"
+    },
+    {
+      "find": "        let page = sqlx::query_as::<_, PageRow>(&format!(\n            \"SELECT {} FROM pages WHERE user_id = ? AND slug = ? AND generation = ?\",\n            Self::SELECT_COLS\n        ))",
+      "replace": "        let page = sqlx::query_as::<_, PageRow>(\n            \"SELECT user_id, slug, generation, visibility, title, file_count, total_bytes, \\\n             deployed_version_id, created_at, updated_at \\\n             FROM pages WHERE user_id = ? AND slug = ? AND generation = ?\",\n        )"
+    }
+  ]
+}

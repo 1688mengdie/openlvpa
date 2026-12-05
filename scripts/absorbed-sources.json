@@ -1,0 +1,72 @@
+{
+  "rootCardSettings": {
+    "confirmModulesPurge": false
+  },
+  "projects": [
+    {
+      "id": "openbitfun",
+      "root": ".lvpa/mirror/openbitfun",
+      "heldNames": ["obf"],
+      "url": "https://github.com/GCWing/BitFun.git",
+      "branch": "2.0.0-beta-prerelease",
+      "takenCard": "package.json",
+      "snapshotFile": "scripts/obf-upstream-manifest.toml",
+      "stripManifest": "scripts/strip-manifest.json",
+      "sync": {
+        "mechanism": "cargo-workspace",
+        "packageManifest": "package.json",
+        "gitEdges": {},
+        "buildConfigFiles": [
+          "package.json",
+          "src/nsh-ui/index.html",
+          "src/nsh-ui/vite.config.ts",
+          "src/nsh-ui/tsconfig.json",
+          "src/nsh-ui/tsconfig.node.json",
+          "src/apps/desktop-nsh/package.json"
+        ],
+        "frontend": {
+          "roots": [
+            {
+              "path": "src/nsh-ui",
+              "membership": "nsh-app"
+            },
+            {
+              "path": "src/apps/desktop-nsh",
+              "membership": "nsh-app"
+            },
+            {
+              "path": "src/apps/mobile-nsh",
+              "membership": "nsh-app"
+            },
+            {
+              "path": "src/apps/extension-host",
+              "membership": "own-resolver"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "openalgo",
+      "root": ".lvpa/mirror/openalgo",
+      "url": "https://github.com/marketcalls/openalgo.git",
+      "branch": "main",
+      "stripManifest": "scripts/strip-manifest.json",
+      "sync": {
+        "mechanism": "python-payload",
+        "backendRoot": ".",
+        "entry": "app.py",
+        "requirements": "requirements.txt",
+        "frontend": {
+          "roots": [
+            {
+              "path": "frontend",
+              "membership": "mini-app-payload"
+            }
+          ],
+          "build": "dist"
+        }
+      }
+    }
+  ]
+}

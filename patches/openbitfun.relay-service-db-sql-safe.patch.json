@@ -1,0 +1,10 @@
+{
+  "landed": "member:openbitfun/src/crates/services/relay-service",
+  "file": "openbitfun/src/crates/services/relay-service/src/db.rs",
+  "replacements": [
+    {
+      "find": "        sqlx::query(&format!(\"DROP TABLE IF EXISTS {table}\"))\n            .execute(pool)",
+      "replace": "        let drop_table = format!(\"DROP TABLE IF EXISTS {table}\");\n        sqlx::query(sqlx::AssertSqlSafe(drop_table))\n            .execute(pool)"
+    }
+  ]
+}

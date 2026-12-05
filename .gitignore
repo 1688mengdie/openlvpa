@@ -2,13 +2,27 @@
 obf/
 openalgo-desktop/
 
+# 合成后的镜像仓代码与镜像的取件暂存：生成产物，与构建产物同列
+.lvpa/mirror/
+.lvpa/take/
+
+# 由 take 现写的快照卡：源是每次现取的基线树，不在仓内
+scripts/obf-upstream-manifest.toml
+
+# 仓根解析出的锁与前端成员卡：生成产物，由 lock 与 frontend 两格现写，不入本仓
+Cargo.lock
+pnpm-lock.yaml
+pnpm-workspace.yaml
+
 # 编译与安装产物
+.lvpa/
 target/
 node_modules/
 dist/
 *.tsbuildinfo
+.lvpa-seam-run/
 
 # 运行时与临时
-.openlvpa/
 *.log
 *.tmp
+.openbitfun/

@@ -1,0 +1,18 @@
+[package]
+name = "lvpa-rustc-wrapper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "lvpa-rustc-wrapper"
+path = "src/main.rs"
+
+[dependencies]
+syn = { workspace = true, features = ["visit", "full", "parsing", "printing", "proc-macro", "derive"] }
+proc-macro2 = { version = "1" }
+quote = { version = "1" }
+serde = { workspace = true }
+serde_json = { workspace = true }
