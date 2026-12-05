@@ -1,7 +1,6 @@
 {
   "rootCardSettings": {
-    "confirmModulesPurge": false,
-    "publicHoistPattern": ["*"]
+    "confirmModulesPurge": false
   },
   "projects": [
     {

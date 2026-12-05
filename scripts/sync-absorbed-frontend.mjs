@@ -65,6 +65,8 @@ function statedRoots(project) {
 /// rather than one it installs, and the frontend this step carries is the tree's own card alone. A tree's own root stands as a
 /// member beside the ones its card lists, because the card at that root names the packages the tree's own scripts resolve: pnpm
 /// lays a card's dependencies where an importer stands, and a root that stands none of them lays the tree no package of its own.
+/// The entries that install lays beside that root are links to the one store the root of this repository resolves, so the root
+/// carries no second copy of a package.
 function workspaceMembers(project) {
   const at = join(mirrorRoot(project), WORKSPACE_CARD);
   if (!existsSync(at)) return null;
@@ -367,6 +369,18 @@ function renderSettings(settings) {
   return [begin, ...rows, end].join('\n');
 }
 
+/// The packages the root of this repository hoists to its top level are the ones the tree's own root card names: that card is
+/// what the tree's scripts resolve those packages through, so the names answer for one card and are read off it rather than
+/// written down beside the trees. A card the tree stands nowhere names no package, and the row states none.
+function rootHoistPattern(project) {
+  if (project === undefined) return ['publicHoistPattern', '[]', [], []];
+  const at = join(mirrorRoot(project), TREE_PACKAGE_MANIFEST);
+  if (!existsSync(at)) return ['publicHoistPattern', '[]', [], []];
+  const card = JSON.parse(readFileSync(at, 'utf8'));
+  const names = [...new Set(['dependencies', 'devDependencies'].flatMap((field) => Object.keys(card[field] ?? {})))].sort();
+  return ['publicHoistPattern', JSON.stringify(names), [], []];
+}
+
 /// The settings a card states are the rows of that card its members table does not hold, read as they stand: a table keeps the
 /// body written below its name, and a scalar keeps its own row. A row stating a path the tree holds answers from where that path
 /// stands, so it stands in the card of the tree and in no card laid out from it. A setting that orders the workspace the card is
@@ -431,6 +445,7 @@ export function frontendMembers() {
     carried += 1;
     collected.push(...paths.map((path) => frontendMember(project, path)));
   }
+  settings.push(rootHoistPattern(absorbedProjects().find((project) => mechanism(project) === 'cargo-workspace')));
   const unique = [...new Set(collected)].sort();
   const adopted = [...new Set([landing.root, ...frontendRoots(carrier).map((root) => mirrorMember(carrier, root))])];
   const outside = adopted.filter((path) => unique.includes(path));

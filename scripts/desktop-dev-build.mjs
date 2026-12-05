@@ -18,7 +18,7 @@ const MIRROR = '.lvpa/mirror/openbitfun';
 
 const APP_SKIP = new Set(['.nsh', 'native', 'node_modules', 'test', 'vendor']);
 
-const BUNDLE_LISTS = ['app.json', 'bundle.js.map'];
+const BUNDLE_LIST = 'bundle.js.map';
 
 function windows(target) {
   return target === undefined ? process.platform === 'win32' : target.includes('windows');
@@ -75,17 +75,14 @@ function bundleFiles(out) {
 }
 
 function listedIn(out) {
-  for (const name of BUNDLE_LISTS) {
-    const at = join(out, ...name.split('/'));
-    if (!existsSync(at)) continue;
-    const text = readFileSync(at, 'utf8');
-    const listed = new Set(
-      [...text.matchAll(/[A-Za-z0-9_@./-]+\.(?:js|mjs|cjs|tsx?|json|css|html)/g)].map((found) => found[0].replace(/^\.?\//, '')),
-    );
-    const counted = [...text.replace(/"[^"]*"/g, '""').matchAll(/(?<![\w.])(\d+)(?![\w.])/g)].map((found) => Number(found[1]));
-    return { listed: [...listed].filter((one) => !one.startsWith(APP)), counted };
-  }
-  return null;
+  const at = join(out, ...BUNDLE_LIST.split('/'));
+  if (!existsSync(at)) return null;
+  const text = readFileSync(at, 'utf8');
+  const listed = new Set(
+    [...text.matchAll(/[A-Za-z0-9_@./-]+\.(?:js|mjs|cjs|tsx?|json|css|html)/g)].map((found) => found[0].replace(/^\.?\//, '')),
+  );
+  const counted = [...text.replace(/"[^"]*"/g, '""').matchAll(/(?<![\w.])(\d+)(?![\w.])/g)].map((found) => Number(found[1]));
+  return { listed: [...listed].filter((one) => !one.startsWith(APP)), counted };
 }
 
 export function bundleAnswers(out) {
