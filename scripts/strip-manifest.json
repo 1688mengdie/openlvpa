@@ -9,18 +9,19 @@
   "excludedFileNames": [
     "Cargo.toml",
     "Cargo.lock",
-    "package.json",
     "pnpm-workspace.yaml",
     "pnpm-lock.yaml",
     "pnpm-lock.yml",
-    "package-lock.json",
     "yarn.lock",
     "bun.lock",
     "bun.lockb",
-    "npm-shrinkwrap.json",
-    ".npmrc",
     "release-checks.conf.json",
     "updater-artifacts.conf.json"
+  ],
+  "excludedManifests": [
+    "package.json",
+    "package-lock.json",
+    ".npmrc"
   ],
   "lockFileNames": [
     "Cargo.lock",

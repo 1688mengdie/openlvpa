@@ -865,6 +865,7 @@ export function directoryCommands(text) {
 
 const STRIP_RULE_KEYS = [
   'excludedFileNames',
+  'excludedManifests',
   'excludedDirNames',
   'excludedAtAnyDepth',
   'excludedAtRoot',
@@ -874,15 +875,21 @@ const STRIP_RULE_KEYS = [
   'lockFileNames',
 ];
 
+/// The manifests a tree keeps wherever they stand: a source tree's own package card is the one file a build of that project is
+/// read from, and the lock and the settings beside it are resolved against that card rather than commanding the tree. All of them
+/// are read where the project stands and in nothing the chain states for itself.
+const MANIFEST_NAMES = 'excludedManifests';
+
 const SPARED_PATH_NAMES = 'sparedPathNames';
 
 const EXCLUDED_UNDER = 'excludedUnder';
 
 const EXCLUDED_CRATES = 'excludedCrates';
 
-/// The names a tree states for itself at the two levels it is rooted on, and no strip rule takes them: a rule that removes a
-/// directory or a file of one of these names where a tree stands would take the tree's own sources and the cards below them
-/// the mirror is read against, and that face belongs to the tree and not to the strip.
+/// The names a tree states for itself at the level it is rooted on, and no strip rule takes them: a rule that removes one of these
+/// where a tree stands would take the tree's own sources and the cards below them the mirror is read against, and that face belongs
+/// to the tree and not to the strip. The root's own package card stands here rather than in the manifest rule, because a tree that
+/// declares a workspace states one there and a project card below that root is the project's own.
 const TREE_OWN_NAMES = ['src', 'package.json'];
 
 /// The directories a tree carries and does not take: each stands below the tree root with the names it is rooted on, and the
@@ -983,6 +990,7 @@ export function stripRules(project) {
   }
   const rules = {
     files: new Set(face.excludedFileNames),
+    manifests: new Set(face[MANIFEST_NAMES]),
     dirs: new Set(face.excludedDirNames),
     atDepth: new Set(face.excludedAtAnyDepth),
     buildRoots: new Set(face.buildRootNames),
@@ -1075,6 +1083,7 @@ function withinFace(face, rules, entry, where) {
   const depth = where.split('/').filter((part) => part !== '').length;
   return (
     rules.files.has(name)
+    || rules.manifests.has(name)
     || rules.atDepth.has(name)
     || (depth > 0 && (rules.buildRoots.has(name) || rules.root.has(name)))
     || (depth === 0 && rules.dirs.has(name))

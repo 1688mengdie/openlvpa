@@ -18,12 +18,10 @@ const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock
 
 const ENTRANCES = new Map([
   ['dev', [...CHAIN, 'frontend', 'dev']],
-  ['build', [...CHAIN, 'frontend', 'start']],
+  ['build', [...CHAIN, 'frontend', 'build']],
 ]);
 
 const PNPM_LOCK = 'pnpm-lock.yaml';
-
-const PACKAGE_BUILDS = ['esbuild', '@openbitfun/personal-whiteboard'];
 
 function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
@@ -91,22 +89,41 @@ function install() {
 }
 
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
-/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states. The
-/// same run links the members and builds the two whose scripts produce a file the UI imports.
+/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
-  run('pnpm', ['rebuild', ...PACKAGE_BUILDS], REPO_ROOT, pnpmEnvironment());
-  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote, and ${PACKAGE_BUILDS.join(', ')} stand built`);
+  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote`);
 }
 
-/// The frontend card is written by the step that lays the members out, and the lock is resolved over those members: the card
-/// comes first, because the resolution reads it.
+/// The frontend the native UI is built from is the app's own card, which the tree keeps and the root card does not list: nsh
+/// resolves the entry and the packages the renderers are compiled with out of that card, and it stands inside the mirror every
+/// other frontend of the same tree stands in. Its producer is a package of this workspace, laid by the install at the root, so one
+/// link at the root serves both the app card and the script that copies the renderers into it.
 function frontend() {
   writeFrontendCard();
   syncAbsorbedFrontend();
+  run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
+  const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
+  run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app, pnpmEnvironment());
+  say(`frontend: ${APP} stands linked from its own card beside the card this step wrote`);
+  return vendor();
 }
+
+const APP = 'src/apps/desktop-nsh';
+
+/// The frontend a native build ships is read from the card of the app directory it is built for, and the renderers that card names
+/// are what a clone carries the sources of: one producer is a package of this workspace, and the rest are bundles the tree's own
+/// script compiles from the packages the install laid. The vendor writer runs here, once, rather than from inside the packaging
+/// script's parallel build, where it would reach for that producer before anything built it.
+function vendor() {
+  const script = resolveTake('openbitfun', VENDOR_SCRIPT);
+  run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
+  say(`vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
+}
+
+const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';
 
 /// The package a tree's own packaging script writes, read at the place that script roots its output on: the tree's `target/`,
 /// which the working root stands in for.
@@ -138,44 +155,49 @@ function installation(outDir) {
   return { at, missing };
 }
 
-/// The bridge the backend reads out of a package is the one the build stamped, and a package carrying the placeholder instead
-/// answers no DeepSeek session while the product it ships reports every one of them as unstartable.
-function bridge(outDir) {
-  const profile = join(outDir, 'resources', 'dsh-profile');
-  return existsSync(join(profile, 'NOT-BUILT.md')) ? profile : null;
-}
-
 /// The packaging script of a tree reads its own cards and the sources the mirror lays, so both stand before it starts: what it
 /// writes is its own, and the chain reads that at the place this script roots it.
 function packaging() {
   return resolveTake('openbitfun', `scripts/${PACKAGED}.mjs`);
 }
 
+/// The bridge the backend reads out of a package is the profile the packaging script stamps, and the tree ships none until that
+/// script has written one: the profile stands at the place the script roots it once the script ran.
+const PROFILE_SCRIPT = 'scripts/prepare-dsh-profile.mjs';
+
+/// A profile the backend accepts is stamped, and the tree's script stamps none until it has installed and compiled the card the
+/// bridge ships: the install and the compile are that script's own two steps, and the stamp it writes is the only thing the package
+/// reads the profile by.
+function stamp() {
+  const card = dirname(resolveTake('openbitfun', PROFILE_SCRIPT));
+  run('npm', ['ci', '--no-audit', '--no-fund'], join(card, ...BRIDGE.split('/')), { ...process.env });
+  run('npm', ['run', 'build'], join(card, ...BRIDGE.split('/')), { ...process.env });
+  run(process.execPath, [resolveTake('openbitfun', PROFILE_SCRIPT)], card, { ...process.env });
+  say(`profile: the card below ${BRIDGE} stands installed and compiled, and its profile stamped where the package reads it`);
+}
+
+/// The card the profile is compiled from is the one the tree carries beside its own root card: that card states the harness the
+/// bridge is built against, and the profile it writes is what the package carries.
+const BRIDGE = 'packages/dsh-acp';
+
 /// One command takes a clean clone to an installation: the platform's packaging script builds the shell, the backend and the UI
-/// from the mirror and writes them under the working root. The step answers the file an installation comes out of, and stops
-/// on a package that a tool a clean machine lacks has kept from being the archive the product ships.
-async function start() {
+/// from the mirror and writes them under the working root, and the profile is stamped before it runs because the package carries
+/// what is stamped by then. The step answers the file an installation comes out of.
+async function build() {
   const script = packaging();
   const outDir = targetPath(PACKAGED);
   const environment = { ...compilerEnvironment(), CARGO_TARGET_DIR: targetDir() };
-  delete environment.OPENBITFUN_SKIP_DSH_PROFILE;
+  stamp();
   const said = await spoken(process.execPath, [script, '--profile', PROFILE], dirname(dirname(script)), environment);
-  if (said !== 0) throw new Error(`[run-chain] start: ${script} --profile ${PROFILE} left with ${said}`);
+  if (said !== 0) throw new Error(`[run-chain] build: ${script} --profile ${PROFILE} left with ${said}`);
   const built = installation(outDir);
   if (built === null) {
-    throw new Error(`[run-chain] start: ${outDir} carries no installer and no archive, and no package that ships one was written there`);
+    throw new Error(`[run-chain] build: ${outDir} carries no installer and no archive, and no package that ships one was written there`);
   }
   if (built.missing.length > 0) {
-    throw new Error(`[run-chain] start: ${join(outDir, built.at)} stands written and ${built.missing.join(', ')} stand nowhere beside it`);
+    throw new Error(`[run-chain] build: ${join(outDir, built.at)} stands written and ${built.missing.join(', ')} stand nowhere beside it`);
   }
-  const placeholder = bridge(outDir);
-  if (placeholder !== null) {
-    process.stderr.write(
-      `[run-chain] start: ${placeholder} carries no compiled bridge, and the package hands a DeepSeek session to a profile no build stamped\n`,
-    );
-    return null;
-  }
-  say(`start: ${join(outDir, built.at)} is the installation`);
+  say(`build: ${join(outDir, built.at)} is the installation, carrying the profile stamped from ${BRIDGE}`);
   return join(outDir, built.at);
 }
 
@@ -189,7 +211,7 @@ const RECIPES = new Map([
   ['lock', lock],
   ['frontend', frontend],
   ['dev', () => desktopDev({ settle: true })],
-  ['start', start],
+  ['build', build],
 ]);
 
 export async function runChain(entranceName) {
