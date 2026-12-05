@@ -417,10 +417,10 @@ export function carriedCardTexts(project) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!INSTALLED_DIRECTORIES.includes(entry.name) && !face.strip(entry, where)) walk(join(dir, entry.name), named);
+        if (!INSTALLED_DIRECTORIES.includes(entry.name) && face.strip(entry, where) !== true) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where)) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where) !== false) continue;
       held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
     }
   };
@@ -685,10 +685,10 @@ export function carriedByTree(root, face) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!face.strip(entry, where)) walk(join(dir, entry.name), named);
+        if (face.strip(entry, where) !== true) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where)) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where) !== false) continue;
       cards.push(named);
     }
   };
@@ -882,13 +882,6 @@ const SPEAKS_ALONE = Object.freeze({
   under: 'speaksAloneUnder',
 });
 
-/// 清单件存废的唯一判据：它的位置与树根、源码树、本仓补写清单的关系。名字只决定它是不是清单件，不决定它去留。
-const CARD_PLACES = Object.freeze({
-  root: 'root',
-  source: 'source',
-  taken: 'taken',
-});
-
 const EXCLUDED_CRATES = 'excludedCrates';
 
 /// The directories a tree carries and does not take: each stands below the tree root with the names it is rooted on, and the
@@ -933,7 +926,7 @@ function speaksAlone(manifest, name, above, directory) {
     return face;
   };
   if (directory && named('directories').includes(name)) return true;
-  if (named('names').includes(name) || named('locks').includes(name)) return true;
+  if (named('names').includes(name)) return true;
   if (directory) return false;
   if (named('prefixes').some((prefix) => name.startsWith(prefix))) return true;
   if (named('suffixes').some((suffix) => name.endsWith(suffix))) return true;
@@ -946,21 +939,29 @@ function speaksAlone(manifest, name, above, directory) {
   });
 }
 
-/// Whether a name is a lock the root resolves: the lock names are the strip's own statement of what speaks on its own, and the
-/// lock the mirror takes is read off that one list rather than a second written beside it.
-export function locksOn(project) {
-  const face = stripManifest(project)[SPEAKS_ALONE.locks];
-  if (!Array.isArray(face)) {
-    throw new Error(`[absorbed-sources] \`${SPEAKS_ALONE.locks}\` in the strip manifest is no array, so no name says which file is a lock`);
-  }
-  return new Set(face);
+/// Whether a name is a lock the root resolves: an entry speaks on its own where the strip takes it, so the lock the mirror
+/// takes is read off that one answer rather than a second list written beside it.
+export function lockNames(project) {
+  const face = stripRules(project);
+  return LOCKS.filter((named) => face.strip({ name: named, isDirectory: () => false }, ''));
 }
+
+/// The names a lock card is written as: a card every package manager of these trees resolves its packages against, and a name
+/// the strip answers on its own. Which of them stands in a tree is that tree's business; whether one leaves is the strip's.
+const LOCKS = ['Cargo.lock', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 
 /// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no
 /// card: the card is the promise a member stands on, so it leaves by no name rule and only `excludedCrates` takes one.
 export function stripManifest(project) {
   return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
 }
+
+/// 清单件存废的唯一判据：它的位置与树根、源码树、本仓补写清单的关系。名字只决定它是不是清单件，不决定它去留。
+const CARD_PLACES = Object.freeze({
+  root: 'root',
+  source: 'source',
+  taken: 'taken',
+});
 
 /// 一个清单件站在树的哪个位置：树根、树的源码树内，或本仓补写清单所落的那一处。位置由树自己声明的那几处答。
 function cardPlace(project, where) {
