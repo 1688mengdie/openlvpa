@@ -1,10 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { nativeCard } from './absorbed-sources.mjs';
 import { targetPath } from './target-dir.mjs';
 
@@ -67,9 +65,8 @@ async function fetchRelease() {
   const work = mkdtempSync(join(tmpdir(), 'lvpa-nsh-'));
   try {
     const archive = join(work, asset);
-    const response = await fetch(url, { redirect: 'follow' });
-    if (!response.ok) throw new Error(`[nsh-tool] ${url} answers ${response.status}`);
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(archive));
+    const curl = spawnSync('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, url], { stdio: 'inherit', windowsHide: true });
+    if (curl.status !== 0) throw new Error(`[nsh-tool] ${url} does not come down (status ${curl.status ?? curl.error?.message})`);
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     if (digest !== sha256) throw new Error(`[nsh-tool] ${asset} reads ${digest} and the pinned release reads ${sha256}`);
     const tar = spawnSync('tar', ['-xf', archive, '-C', work], { stdio: 'inherit', windowsHide: true });
