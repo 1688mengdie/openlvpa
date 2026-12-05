@@ -349,63 +349,80 @@ function render(paths) {
 
 /// A setting the tree's card states beside its members is a setting the install reading those members applies, and the card the
 /// members stand in carries it: a table of the card that reads the members is written here once, and a card of this repository
-/// that states the same table again would answer one setting twice.
+/// that states the same table again would answer one setting twice. A setting stated here and by no tree is one only the install
+/// of this repository reads, and the card the install reads it from is this one.
 function renderSettings(settings) {
   const { begin, end } = segment(SETTINGS_KEY);
   const rows = [];
-  for (const [key, value] of settings) {
-    if (value === null) {
-      rows.push(`${key}:`);
-      continue;
-    }
-    rows.push(`${key}:`, ...value);
+  for (const [key, stated, body, notes] of carriedSettings(settings)) {
+    rows.push(...notes, stated === '' ? `${key}:` : `${key}: ${stated}`, ...body);
   }
   return [begin, ...rows, end].join('\n');
 }
 
-/// A setting this repository states of its own, in place of the one a tree's card would state: no tree card states this key, and
-/// the install reads it off the card that lists the members — with none stated there, a purge of the modules directory has no
-/// terminal to ask and the install stops.
-const OWN_SETTINGS = new Map([['confirmModulesPurge', [' false']]]);
+const HOST_SETTINGS = [['confirmModulesPurge', 'false', [], []]];
 
-/// The settings a card states, each as the rows it stands on: a name the card opens at no indentation states a setting, a value on
-/// that same line stands it, and the lines written below it stand it as the table they spell, read down to the next name the card
-/// opens at no indentation — a row of a table stands indented, so it closes no table. The tree's `packages` is its member list
-/// rather than a setting, and a key this repository states of its own stands off this card and nowhere else. A setting that names a
-/// path answers from where the card stating it stands, so it stands in the card beside that path and in no card laid out here.
-function workspaceSettings(text) {
-  const lines = text.split('\n').map((line) => line.replace(/\r$/, '').trimEnd());
-  const settings = new Map(OWN_SETTINGS);
-  for (let at = 0; at < lines.length; at += 1) {
-    const named = /^([A-Za-z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*):(\s[^]*|)$/.exec(lines[at]);
-    if (named === null) continue;
-    const table = [];
-    for (let below = at + 1; below < lines.length && (lines[below].trim() === '' || /^\s/.test(lines[below])); below += 1) {
-      table.push(lines[below]);
-    }
-    at += table.length;
-    const stated = table.join('\n').replace(/\n+$/, '');
-    const rows = named[2].trim() !== '' ? [` ${named[2].trim()}`] : stated === '' ? null : stated.split('\n');
-    if (named[1] === 'packages' || OWN_SETTINGS.has(named[1])) continue;
-    if (rows !== null && rows.some((row) => /[/\\]/.test(row))) continue;
-    settings.set(named[1], rows);
-  }
-  return [...settings];
+function carriedSettings(settings) {
+  const stated = new Set(settings.map(([key]) => key));
+  return settings.concat(HOST_SETTINGS.filter(([key]) => !stated.has(key)));
 }
 
-/// The card this repository carries is the one this step lays out, and it is laid out from the trees' cards alone: every row of
-/// it is a member a tree's card lists or a setting a tree's card states, and a row on disk that neither is stands in no card.
+/// The settings a card states are the rows of that card its members table does not hold, read as they stand: a table keeps the
+/// body written below its name, and a scalar keeps its own row. A row stating a path the tree holds answers from where that path
+/// stands, so it stands in the card of the tree and in no card laid out from it.
+function workspaceSettings(project, text) {
+  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
+  const settings = [];
+  for (let at = 0; at < lines.length; at += 1) {
+    const named = /^([A-Za-z][A-Za-z0-9]*):(?:\s+(.*))?$/.exec(lines[at]);
+    if (named === null || named[1] === 'packages') continue;
+    const notes = [];
+    for (let above = at - 1; above >= 0 && /^\s*#/.test(lines[above]); above -= 1) notes.unshift(lines[above]);
+    const value = [];
+    for (let below = at + 1; below < lines.length && (lines[below].trim() === '' || /^\s/.test(lines[below])); below += 1) {
+      value.push(lines[below]);
+    }
+    at += value.length;
+    const body = trimmed(value);
+    if (!declaresPaths(project, body)) settings.push([named[1], named[2] ?? '', body, notes]);
+  }
+  return settings;
+}
+
+function declaresPaths(project, body) {
+  return body.some((row) => row.split(/:(?:\s|$)/).slice(1).some((stated) => treeHolds(project, stated.trim())));
+}
+
+function treeHolds(project, stated) {
+  const bare = quoted(stated) ?? stated;
+  return bare.includes('/') && existsSync(join(mirrorRoot(project), bare));
+}
+
+function quoted(stated) {
+  const held = /^"([^"]*)"$/.exec(stated) ?? /^'([^']*)'$/.exec(stated);
+  return held === null ? null : held[1];
+}
+
+function trimmed(rows) {
+  const held = [...rows];
+  while (held.length > 0 && held[held.length - 1].trim() === '') held.pop();
+  return held;
+}
+
+/// The card this repository carries is the one this step lays out, so it is laid out from the trees' cards alone: a card on disk
+/// is read for nothing, because a row no tree states is no row of that card.
 export function frontendMembers() {
   const carrier = payloadProject(payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
   const collected = [];
-  const settings = new Map(OWN_SETTINGS);
+  const settings = [];
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
     const card = join(mirrorRoot(project), WORKSPACE_CARD);
     if (existsSync(card)) {
-      for (const [key, value] of workspaceSettings(readFileSync(card, 'utf8'))) settings.set(key, value);
+      const text = readFileSync(card, 'utf8');
+      settings.push(...workspaceSettings(project, text));
     }
     const paths = closureForProject(project, landing);
     if (paths.length === 0) continue;
@@ -422,16 +439,16 @@ export function frontendMembers() {
     );
   }
   const nextText = [render(unique), renderSettings(settings)].join('\n\n');
-  return { nextText, unique, carried };
+  return { nextText, unique, carrier, carried };
 }
 
 /// The workspace card is the one this chain states, and it is written before anything reads the closure it lays out: the lock
 /// is resolved over the members the card lists, so the card is settled first and the install is the step that resolves one.
 export function writeFrontendCard() {
   const { nextText, unique } = frontendMembers();
-  const settled = existsSync(HOST_WORKSPACE) && nextText === readFileSync(HOST_WORKSPACE, 'utf8');
-  if (!settled) writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
-  return { packages: unique.length, written: !settled };
+  const written = !existsSync(HOST_WORKSPACE) || readFileSync(HOST_WORKSPACE, 'utf8') !== nextText;
+  writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
+  return { packages: unique.length, written };
 }
 
 function statedPaths(hostText) {
