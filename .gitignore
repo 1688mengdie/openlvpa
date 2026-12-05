@@ -6,6 +6,9 @@ openalgo-desktop/
 .lvpa/mirror/
 .lvpa/take/
 
+# 由 take 现写的快照卡：源是每次现取的基线树，不在仓内
+scripts/obf-upstream-manifest.toml
+
 # 仓根解析出的锁：生成产物，由 lock 格现解，不入本仓
 Cargo.lock
 pnpm-lock.yaml
