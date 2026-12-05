@@ -873,10 +873,9 @@ export function directoryCommands(text) {
 }
 
 /// 剥净面只有一条判据：这一个是能自行发声的件。位置不另立判据，只作这一条谓词的取值面；一棵树要留的那一处由它自己声明，
-/// 判据不按树名分叉。
+/// 判据不按树名分叉。锁是这一条谓词的一个名字，不是一个面：只给名字问去留的读法绕不过每条判据，所以锁名与其余名字同住一处。
 const SPEAKS_ALONE = Object.freeze({
   names: 'speaksAloneNames',
-  locks: 'speaksAloneLocks',
   prefixes: 'speaksAlonePrefixes',
   suffixes: 'speaksAloneSuffixes',
   directories: 'speaksAloneDirectoryNames',
@@ -946,11 +945,11 @@ function speaksAlone(project, manifest, name, above, directory) {
   });
 }
 
-/// Whether a name is a lock the root resolves: a lock speaks on its own, so this answer is the strip's own answer about the name,
-/// and the names a lock is written as stand on that one face rather than in a second list beside it.
+/// A lock speaks on its own and stands nowhere in the mirror, so this answer is the strip's own answer about the name, read off
+/// the one face a name is stated on.
 export function lockNames(project) {
   const face = stripRules(project);
-  return stripManifest(project)[SPEAKS_ALONE.locks].filter((one) => face.strip(one) === true);
+  return stripManifest(project)[SPEAKS_ALONE.names].filter((one) => face.strip(one) === true);
 }
 
 /// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no

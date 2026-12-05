@@ -67,7 +67,6 @@ export function landTree(project) {
   rmSync(at, { recursive: true, force: true });
   mkdirSync(dirname(at), { recursive: true });
   const cloned = run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT);
-  takeLocks(project);
   carryStatedCards(project, at);
   return at;
 }
@@ -565,8 +564,8 @@ function mirrorFile(project, stated) {
   return existsSync(file) ? file : null;
 }
 
-/// A lock speaks on its own and stands nowhere in the mirror once the root resolves the one lock: the strip names the locks and
-/// this step asks it, so a name that decides a lock stands written in one file and in no second.
+/// A lock speaks on its own and stands nowhere in the mirror once the root resolves the one lock: the take lays the tree it
+/// cloned, the mirror is written from that copy, and the lock leaves the mirror as the last act of forming it.
 function takeLocks(project) {
   const locks = lockNames(project);
   const root = mirrorRoot(project);
@@ -655,10 +654,10 @@ function absorb(projects) {
     if (!existsSync(at)) continue;
     writeDerivedFace(project, at);
     mirrorTake(project);
+    takeLocks(project);
   }
   strip(projects);
   for (const project of compiledTrees(projects)) {
-    takeLocks(project);
     landSeriesEdges(project);
   }
 }
