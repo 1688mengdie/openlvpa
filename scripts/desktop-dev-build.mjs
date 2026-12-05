@@ -14,7 +14,7 @@ export const NATIVE_DIR = '.lvpa/mirror/openbitfun/src/apps/desktop-nsh/native';
 
 const APP = 'src/apps/desktop-nsh';
 
-const BUNDLE_LISTS = ['.nsh/bundle.json', '.nsh/manifest.json', 'bundle.json', 'manifest.json', 'app.json'];
+const MIRROR = '.lvpa/mirror/openbitfun';
 
 const APP_SKIP = new Set(['.nsh', 'native', 'node_modules', 'test', 'vendor']);
 
@@ -76,8 +76,7 @@ function listedIn(out) {
     const listed = new Set(
       [...text.matchAll(/[A-Za-z0-9_@./-]+\.(?:js|mjs|cjs|tsx?|json|css|html)/g)].map((found) => found[0].replace(/^\.?\//, '')),
     );
-    const rest = text.replace(/"[^"]*"/g, '""');
-    const counted = [...rest.matchAll(/\b(\d+)\b/g)].map((found) => Number(found[1]));
+    const counted = [...text.replace(/"[^"]*"/g, '""').matchAll(/(?<![\w.])(\d+)(?![\w.])/g)].map((found) => Number(found[1]));
     return { listed: [...listed].filter((one) => !one.startsWith(APP)), counted };
   }
   return null;
@@ -92,18 +91,18 @@ export function bundleAnswers(out) {
   }
   const stated = listedIn(out);
   if (stated === null) return `[desktop-dev] ${out} states no bundle card, so nothing says which sources it carries`;
-  const wanted = sources(join(REPO_ROOT, APP)).filter((one) => /\.(?:tsx?|jsx?)$/.test(one));
+  const wanted = sources(join(REPO_ROOT, ...MIRROR.split('/'), ...APP.split('/'))).filter((one) => /\.(?:tsx?|jsx?)$/.test(one));
   const missing = wanted.filter((one) => !stated.listed.includes(one) && !stated.listed.includes(`${APP}/${one}`));
   if (missing.length > 0) return `[desktop-dev] ${out} states no file for ${missing.join(', ')}, and the bundle carries every source of ${APP}`;
   if (!stated.counted.some((count) => count >= wanted.length)) {
-    return `[desktop-dev] ${out} counts ${stated.counted.join('/')} of nothing it lists, and ${wanted.length} sources of ${APP} stand to be carried`;
+    return `[desktop-dev] ${out} counts none of the ${wanted.length} sources of ${APP} the bundle carries, and a card that counts no file answers for no bundle`;
   }
   return null;
 }
 
-export function stageApp(binary, target) {
+export function stageApp(binary, app, target) {
   const out = appDir(target);
-  const child = spawn(binary, ['build', APP, '--out', relative(REPO_ROOT, out)], {
+  const child = spawn(binary, ['build', app, '--out', relative(REPO_ROOT, out)], {
     cwd: REPO_ROOT,
     env: nshEnvironment(binary),
     stdio: 'inherit',
@@ -113,7 +112,7 @@ export function stageApp(binary, target) {
     child.on('error', rejectPromise);
     child.on('close', (code, signal) => {
       if (code !== 0) {
-        rejectPromise(new Error(`[desktop-dev] nsh build ${APP} left with ${code ?? signal}`));
+        rejectPromise(new Error(`[desktop-dev] nsh build ${app} left with ${code ?? signal}`));
         return;
       }
       const missing = bundleAnswers(out);
@@ -140,7 +139,7 @@ function buildEnvironment(binary) {
 
 export async function build({ nsh, target = undefined } = {}) {
   const env = buildEnvironment(nsh);
-  const ui = stageApp(nsh, target);
+  const ui = stageApp(nsh, `${MIRROR}/${APP}`, target);
   const triple = target === undefined ? [] : ['--target', target];
   await Promise.all([
     cargo(['build', '-p', BACKEND_CRATE, '--lib', '--profile', PROFILE, ...triple], { cwd: REPO_ROOT, env }),
