@@ -1,9 +1,5 @@
 {
   "landed": "member:openalgo-desktop/src-tauri",
   "file": "openalgo-desktop/src-tauri/src/lib.rs",
-  "restore": {
-    "file": "openalgo-desktop/src-tauri/src/lib.rs",
-    "from": "crates/seams/openalgo-backend/src/openalgo_backend/shell.rs"
-  },
   "replacements": []
 }
