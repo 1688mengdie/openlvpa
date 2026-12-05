@@ -19,20 +19,21 @@ export const TREE_PACKAGE_MANIFEST = 'package.json';
 
 export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
 
-function readDeclaration() {
+/// 声明面只有这一处读法：缺件即停，读到的一整份交出去。
+function declaration() {
   if (!existsSync(DECLARATION_PATH)) {
     throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
   }
-  return JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'))?.projects;
+  return JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'));
 }
 
-/// 仓根卡上的设置在这份声明面上有一处位置，与树、补丁、前端根、payload 并列：一条设置由本仓决定而不是由某棵树搬来，
-/// 它就在这里写出。它是 `absorbed-sources.json` 的 `rootCardSettings`，一个键一条，值照该键在卡上应写的标量写。
+function readDeclaration() {
+  return declaration()?.projects;
+}
+
+/// 仓根卡上的设置与树、补丁、前端根、payload 并列在这份声明面上：本仓自己定的一条写在这里，不在任何一棵树里。
 export function rootCardSettings() {
-  if (!existsSync(DECLARATION_PATH)) {
-    throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
-  }
-  const declared = JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'))?.rootCardSettings;
+  const declared = declaration()?.rootCardSettings;
   if (declared === undefined) return [];
   if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
     throw new Error(`[absorbed-sources] ${DECLARATION_PATH} states rootCardSettings as no table of settings`);
@@ -1118,8 +1119,7 @@ const SHELL_OWN_KEYS = ['_comment', 'crate', 'frame'];
 /// 壳面只有 Tauri 时代存在：2.0 的原生外壳 NSH 由上游自己带，本仓不再声明一份壳面，
 /// 也不从树里挑窗口卡。`_shell` 缺省即无壳面，读到壳面的步骤据 `null` 自行歇业。
 export function shellFace() {
-  const declared = JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'));
-  const named = declared?.[SHELL_KEY];
+  const named = declaration()?.[SHELL_KEY];
   if (named === undefined || named === null) return null;
   if (typeof named !== 'string' || named === '' || named.startsWith('/') || named.includes('..')) {
     throw new Error(

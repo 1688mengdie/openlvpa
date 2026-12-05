@@ -354,16 +354,13 @@ function render(paths) {
 /// declaration beside the trees, and the card the install reads it from is this one.
 function renderSettings(settings) {
   const { begin, end } = segment(SETTINGS_KEY);
+  const stated = new Set(settings.map(([key]) => key));
+  const own = rootCardSettings().filter(([key]) => !stated.has(key));
   const rows = [];
-  for (const [key, stated, body, notes] of carriedSettings(settings)) {
-    rows.push(...notes, stated === '' ? `${key}:` : `${key}: ${stated}`, ...body);
+  for (const [key, value, body, notes] of settings.concat(own.map(([key, value]) => [key, value, [], []]))) {
+    rows.push(...notes, value === '' ? `${key}:` : `${key}: ${value}`, ...body);
   }
   return [begin, ...rows, end].join('\n');
-}
-
-function carriedSettings(settings) {
-  const stated = new Set(settings.map(([key]) => key));
-  return settings.concat(rootCardSettings().filter(([key]) => !stated.has(key)).map(([key, stated]) => [key, stated, [], []]));
 }
 
 /// The settings a card states are the rows of that card its members table does not hold, read as they stand: a table keeps the
