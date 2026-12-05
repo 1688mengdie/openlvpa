@@ -16,6 +16,7 @@ import {
   crateCardOf,
   crateDirectoryPath,
   declaredPatchFiles,
+  lockNames,
   mechanism,
   mirrorRoot,
   patchedCrateEdges,
@@ -37,8 +38,6 @@ import { wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
-
-const LANDED_EDGES = join(REPO_ROOT, 'scripts', 'extended-dependencies.json');
 
 function readJson(at) {
   try {
@@ -437,24 +436,6 @@ const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
 
 const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
-/// Every edge a tree states in `[patch.crates-io]` reaches a card, and that card is one the mirror carries once the tree is
-/// laid there: a declaration under `patches/` that rewrites the card settles the edge, and an edge whose card stands nowhere
-/// is written into a tree nothing here ever settled.
-function landedRootEdges() {
-  const face = existsSync(LANDED_EDGES) ? readJson(LANDED_EDGES).features : undefined;
-  const features = new Map();
-  for (const [at, rows] of Object.entries(face ?? {})) {
-    if (at.startsWith('_')) continue;
-    if (!Array.isArray(rows)) continue;
-    for (const row of rows) {
-      if (typeof row?.package !== 'string' || !Array.isArray(row.features) || row.features.length === 0) continue;
-      const held = features.get(row.package) ?? [];
-      features.set(row.package, [...new Set([...held, ...row.features])]);
-    }
-  }
-  return features;
-}
-
 function landRootTable(text, edges) {
   const rows = text.split('\n');
   const open = rows.findIndex((row) => row.trim() === '[workspace.dependencies]');
@@ -584,25 +565,11 @@ function mirrorFile(project, stated) {
   return existsSync(file) ? file : null;
 }
 
-const LOCK_NAMES = new Set(['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb', 'npm-shrinkwrap.json']);
-
-function locksUnder(root) {
-  const found = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const nested = `${where}${entry.name}`;
-      if (entry.isDirectory()) walk(join(dir, entry.name), `${nested}/`);
-      else if (LOCK_NAMES.has(entry.name)) found.push(nested);
-    }
-  };
-  walk(root, '');
-  return found;
-}
-
+/// A lock speaks on its own and stands nowhere in the mirror once the root resolves the one lock: the strip names the locks and
+/// this step asks it, so a name that decides a lock stands written in one file and in no second.
 function takeLocks(project) {
+  const locks = lockNames(project);
   const root = mirrorRoot(project);
-  if (!existsSync(root)) return [];
-  const locks = locksUnder(root);
   for (const where of locks) rmSync(join(root, ...where.split('/')), { force: true });
   if (locks.length > 0) {
     console.log(

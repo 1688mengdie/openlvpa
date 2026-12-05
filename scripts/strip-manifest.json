@@ -79,7 +79,6 @@
     "e2e",
     "fixtures",
     "proptest-regressions",
-    "dist",
     "build",
     "target",
     "__pycache__",
@@ -110,6 +109,12 @@
         "validate-",
         "gen_"
       ]
+    }
+  ],
+  "speaksAloneUnless": [
+    {
+      "tree": "openalgo",
+      "directory": "frontend/dist"
     }
   ],
   "excludedFromVendor": [
