@@ -22,6 +22,8 @@ const ENTRANCES = new Map([
 
 const PNPM_LOCK = 'pnpm-lock.yaml';
 
+const PACKAGE_BUILDS = ['esbuild', '@openbitfun/personal-whiteboard'];
+
 function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
 }
@@ -69,8 +71,8 @@ function wrapper() {
   say(`wrapper: ${wrapperBinary()} is in place`);
 }
 
-/// The packages are fetched before anything is locked: a lock is resolved against the packages that stand in the working
-/// root, and neither tool is handed a lock of an anchor this run does not state.
+/// The packages whose own build script produces a file the UI imports are built by the install, after the linking: a package
+/// with no directory linked under the members answers nothing to the module that reads it.
 function install() {
   run('cargo', ['fetch'], REPO_ROOT, cargoEnvironment());
   say('install: the crates the root card and the mirror list resolve stand fetched');
@@ -80,12 +82,13 @@ function install() {
 
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
 /// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states. The
-/// same run links the packages, because the members' own build scripts read them.
+/// same run links the packages and builds the two whose scripts produce a file the UI imports.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
-  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote`);
+  run('pnpm', ['rebuild', ...PACKAGE_BUILDS], REPO_ROOT, pnpmEnvironment());
+  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote, and ${PACKAGE_BUILDS.join(', ')} stand built`);
 }
 
 /// The frontend card is written by the step that lays the members out, and the lock is resolved over those members: the card

@@ -104,14 +104,14 @@ export function stageApp(binary, app, target) {
   const out = appDir(target);
   const child = spawn(
     process.execPath,
-    [resolveTake('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs')],
+    [join(REPO_ROOT, ...MIRROR.split('/'), 'packages/personal-whiteboard/build.mjs'), '--session'],
     { cwd: REPO_ROOT, env: nshEnvironment(binary), stdio: 'inherit', windowsHide: true },
   );
   const done = new Promise((resolvePromise, rejectPromise) => {
     child.on('error', rejectPromise);
     child.on('close', (code, signal) => {
       if (code !== 0) {
-        rejectPromise(new Error(`[desktop-dev] the vendored UI assets the app imports under assets/vendor stand unwritten (${code ?? signal})`));
+        rejectPromise(new Error(`[desktop-dev] the session whiteboard the UI imports as assets/vendor/session-whiteboard.js stands unbuilt (${code ?? signal})`));
         return;
       }
       const build = spawn(binary, ['build', app, '--out', relative(REPO_ROOT, out)], {
