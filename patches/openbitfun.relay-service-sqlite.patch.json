@@ -3,24 +3,12 @@
   "file": "openbitfun/src/crates/services/relay-service/src/page_data.rs",
   "replacements": [
     {
-      "find": "fn configure_connection(conn: &rusqlite::Connection) {\n    conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_DB_VALUE_BYTES);\n    conn.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_DB_SQL_BYTES as i32);\n    conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, 128);\n    conn.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 64);\n    conn.set_limit(Limit::SQLITE_LIMIT_COMPOUND_SELECT, 16);\n    conn.set_limit(Limit::SQLITE_LIMIT_FUNCTION_ARG, 32);\n    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);\n    conn.set_limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER, MAX_DB_PARAMS as i32);\n    conn.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 8);\n    conn.set_limit(Limit::SQLITE_LIMIT_WORKER_THREADS, 0);\n    let started = Instant::now();\n    conn.progress_handler(\n        1_000,\n        Some(move || started.elapsed() >= MAX_DB_OPERATION_TIME),\n    );\n",
-      "replace": "fn configure_connection(conn: &mut rusqlite::Connection) {\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_DB_VALUE_BYTES);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_DB_SQL_BYTES as i32);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, 128);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 64);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_COMPOUND_SELECT, 16);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_FUNCTION_ARG, 32);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER, MAX_DB_PARAMS as i32);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 8);\n    let _ = conn.set_limit(Limit::SQLITE_LIMIT_WORKER_THREADS, 0);\n    let started = Instant::now();\n    let _ = conn.progress_handler(\n        1_000,\n        Some(move || started.elapsed() >= MAX_DB_OPERATION_TIME),\n    );\n"
+      "find": "fn configure_connection(conn: &rusqlite::Connection) {",
+      "replace": "fn configure_connection(conn: &mut rusqlite::Connection) {"
     },
     {
-      "find": "        configure_connection(&conn);\n        configure_database_quota(self, &conn, user_id, slug, generation, &path)?;",
-      "replace": "        configure_connection(&mut conn);\n        configure_database_quota(self, &conn, user_id, slug, generation, &path)?;"
-    },
-    {
-      "find": "        tx.authorizer(Some(authorize_execute));",
-      "replace": "        let _ = tx.authorizer(Some(authorize_execute));"
-    },
-    {
-      "find": "        tx.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);",
-      "replace": "        let _ = tx.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);"
-    },
-    {
-      "find": "        let conn = rusqlite::Connection::open(&path).map_err(|e| anyhow!(\"open page db: {e}\"))?;\n        configure_connection(&conn);\n        conn.authorizer(Some(authorize_query));",
-      "replace": "        let mut conn = rusqlite::Connection::open(&path).map_err(|e| anyhow!(\"open page db: {e}\"))?;\n        configure_connection(&mut conn);\n        let _ = conn.authorizer(Some(authorize_query));"
+      "find": "    let started = Instant::now();\n    conn.progress_handler(",
+      "replace": "    let started = Instant::now();\n    let _ = conn.progress_handler("
     }
   ]
 }

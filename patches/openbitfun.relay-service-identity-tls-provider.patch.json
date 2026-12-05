@@ -1,0 +1,10 @@
+{
+  "landed": "member:openbitfun",
+  "file": "openbitfun/src/crates/services/relay-service/src/identity.rs",
+  "replacements": [
+    {
+      "find": "        // Standalone relay does not link the workspace service facade. Select\n        // ring for this client without installing a second process provider.\n        let roots =\n            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());\n        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(tls_provider()))\n",
+      "replace": "        let roots =\n            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());\n        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(\n            rustls::crypto::ring::default_provider(),\n        ))\n"
+    }
+  ]
+}

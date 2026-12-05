@@ -87,7 +87,7 @@ function carriedLines(project) {
   return [...snapshotRunningSections(project)].filter(([where]) => where.split('/').pop() === 'Cargo.toml' && !carried.has(where));
 }
 
-const SERIES_EDGES = ['tauri', 'wry', 'webview2-com', 'windows', 'windows-core'];
+const SERIES_EDGES = ['tauri', 'wry', 'webview2-com', 'windows', 'windows-core', 'windows-future'];
 const SERIES_HOME = 'openbitfun';
 
 const RECONCILED_EDGES = { 'tauri-plugin-dialog': '2.8.3' };
@@ -359,7 +359,7 @@ export function takeWorkspaceTables(dir) {
   const card = join(dir, TREE_MANIFEST);
   if (!existsSync(card)) return;
   const lines = readFileSync(card, 'utf8').split('\n');
-  if (dir === REPO_ROOT || /^[ \t]*\[workspace\][ \t]*$/m.test(lines.join('\n'))) return;
+  if (resolve(dir) === resolve(REPO_ROOT) || /^[ \t]*\[workspace\][ \t]*$/m.test(lines.join('\n'))) return;
   const kept = [];
   let inside = false;
   for (const line of lines) {

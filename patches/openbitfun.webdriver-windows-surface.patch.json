@@ -1,0 +1,10 @@
+{
+  "landed": "member:openbitfun/src/crates/adapters/webdriver",
+  "file": "openbitfun/src/crates/adapters/webdriver/Cargo.toml",
+  "replacements": [
+    {
+      "find": "windows-core = { workspace = true }\nwry = { workspace = true }\n",
+      "replace": "windows-core = { workspace = true }\n"
+    }
+  ]
+}

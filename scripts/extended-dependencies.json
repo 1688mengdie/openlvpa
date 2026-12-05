@@ -4,17 +4,34 @@
       {
         "package": "libsqlite3-sys",
         "version": "0.39",
-        "scope": "dependencies.libsqlite3-sys"
+        "scope": "workspace.dependencies.libsqlite3-sys"
       },
       {
         "package": "rusqlite",
         "version": "0.41",
-        "scope": "dependencies.rusqlite"
+        "scope": "workspace.dependencies.rusqlite"
       },
       {
         "package": "sqlx",
         "version": "0.9",
-        "scope": "dependencies.sqlx"
+        "scope": "workspace.dependencies.sqlx"
+      },
+      {
+        "package": "windows-future",
+        "version": "0.3.2",
+        "scope": "workspace.dependencies.windows-future"
+      },
+      {
+        "package": "webview2-com",
+        "version": "0.39",
+        "scope": "workspace.dependencies.webview2-com"
+      }
+    ],
+    "one-process": [
+      {
+        "package": "socketioxide",
+        "version": "0.18.7",
+        "scope": "dependencies.socketioxide"
       }
     ]
   },
@@ -23,6 +40,7 @@
       {
         "crate": "openbitfun-relay-service",
         "package": "libsqlite3-sys",
+        "version": "0.39",
         "features": [
           "bundled",
           "unlock_notify"
@@ -32,6 +50,7 @@
       {
         "crate": "openbitfun-relay-service",
         "package": "sqlx",
+        "version": "0.9",
         "features": [
           "macros",
           "sqlite"
@@ -41,6 +60,7 @@
       {
         "crate": "openbitfun-relay-service",
         "package": "rusqlite",
+        "version": "0.41",
         "features": [
           "backup",
           "bundled",
@@ -59,12 +79,21 @@
           "cache",
           "fallible_uint"
         ],
-        "scope": "dependencies.rusqlite"
+        "scope": "dependencies.rusqlite",
+        "version": "0.41"
       }
     ],
     "socketioxide-everywhere": [
       {
         "crate": "openalgo-desktop",
+        "package": "socketioxide",
+        "features": [
+          "state"
+        ],
+        "scope": "dependencies.socketioxide"
+      },
+      {
+        "crate": "lvpa-openalgo-backend",
         "package": "socketioxide",
         "features": [
           "state"

@@ -62,6 +62,9 @@
         "workspaceDependencies": {
           "rusqlite": {
             "version": "0.41"
+          },
+          "sqlx": {
+            "version": "0.9"
           }
         },
         "gitEdges": {

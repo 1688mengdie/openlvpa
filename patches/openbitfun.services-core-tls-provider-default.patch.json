@@ -1,0 +1,10 @@
+{
+  "landed": "member:openbitfun",
+  "file": "openbitfun/src/crates/services/services-core/src/tls_provider.rs",
+  "replacements": [
+    {
+      "find": "    let _ = rustls::crypto::ring::default_provider().install_default();",
+      "replace": "    let _ = rustls::crypto::CryptoProvider::install_default(\n        rustls::crypto::ring::default_provider(),\n    );"
+    }
+  ]
+}

@@ -620,6 +620,14 @@ function excludedUnder(manifest, path, kind) {
   return false;
 }
 
+/// Whether an entry stands in a directory a crate is handed in from: the card a crate is built from stood in that directory
+/// until the root adopted the tables it stated, and the card beside it names the crate. The strip reads the card, which is the
+/// crate's own face, and the lock beside it is the take's to remove.
+function crateCardSpared(where, name) {
+  const directory = where.replace(/\/+$/, '');
+  return directory === '' ? name === TREE_MANIFEST : `${directory}/${TREE_MANIFEST}` === name;
+}
+
 export function stripManifest(project) {
   return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
 }
@@ -636,10 +644,11 @@ export function stripRules(project) {
   const files = new Set(face.excludedFileNames);
   const dirs = new Set(face.excludedDirNames);
   return {
-    strip: (entry, where = '') => !treeOwnName(entry, where)
-      && !sparedPathNames(face, `${where}${nameOf(entry)}`)
-      && (leftByTake(face, `${where}${nameOf(entry)}`, where)
-        || withinFace(face, dirs, files, entry, where)),
+    strip: (entry, where = '') => crateCardSpared(where, `${where}${nameOf(entry)}`)
+      || (!treeOwnName(entry, where)
+        && !sparedPathNames(face, `${where}${nameOf(entry)}`)
+        && (leftByTake(face, `${where}${nameOf(entry)}`, where)
+          || withinFace(face, dirs, files, entry, where))),
     locks: lockNamesOn(face),
   };
 }
