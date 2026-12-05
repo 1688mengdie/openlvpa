@@ -1686,6 +1686,7 @@ function buildDependencyLines(collected) {
       const incoming = {
         kind: entry.kind,
         version: entry.version,
+        path: entry.path ?? null,
         rest: bareEnding(entry.rest),
         from: entry.from ?? snapshotName,
         standingNote: entry.standingNote ?? null,
