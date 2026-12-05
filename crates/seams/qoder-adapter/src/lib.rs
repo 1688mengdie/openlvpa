@@ -14,6 +14,7 @@
 //! the host's responsibility. `login` exists only to derive signing materials
 //! from a wasm call and to render the host's endpoint profile.
 
+mod affinity;
 mod catalog;
 pub mod glue_spec;
 mod login;
@@ -83,6 +84,7 @@ pub struct AIConfig {
     custom_headers: Option<std::collections::HashMap<String, String>>,
 }
 
+pub use affinity::{AFFINITY_COOKIE, AffinityCue, AffinitySession};
 pub use login::{
     QoderCredential, QoderRequestProfile, QoderSignature, derive_login_materials,
     materials_for_pat, pat_login, refresh_credential, request_profile, suggested,

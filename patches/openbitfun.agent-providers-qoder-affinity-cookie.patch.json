@@ -1,0 +1,18 @@
+{
+  "landed": "member:openbitfun/third_party/agent-sdk/src/crates/providers",
+  "file": "openbitfun/third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
+  "replacements": [
+    {
+      "find": "    execute_sse_request_with_http_fallback(",
+      "replace": "    let mut session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context\n            .as_ref()\n            .and_then(|context| context.conversation_scope.as_ref()),\n    );\n    execute_sse_request_with_http_fallback("
+    },
+    {
+      "find": "        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
+      "replace": "        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            match session.header() {\n                Some(cookie) => builder.header(reqwest::header::COOKIE, cookie),\n                None => builder,\n            }\n        },"
+    },
+    {
+      "find": "        move |response, tx, tx_raw, remaining_ttft_timeout| {\n            handle_openai_stream(",
+      "replace": "        move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            session.follow(&mut response);\n            handle_openai_stream("
+    }
+  ]
+}
