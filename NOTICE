@@ -14,21 +14,24 @@ the obligations that follow from distribution.
 --------------------------------------------------------------------------
 1. OpenBitFun
    Remote:    https://github.com/GCWing/BitFun.git
-   Branch:    main
+   Branch:    2.0.0-beta-prerelease
    Root:      .lvpa/mirror/openbitfun
    License:   MIT
    Copyright (c) 2026 CWing
    The MIT text is in LICENSE-MIT. The MIT notice and permission notice are
    retained for every copy of the OpenBitFun part of this product.
 
-2. OpenAlgo Desktop
-   Remote:    https://github.com/marketcalls/openalgo-desktop.git
-   Branch:    master
-   Root:      .lvpa/mirror/openalgo-desktop
+2. OpenAlgo
+   Remote:    https://github.com/marketcalls/openalgo.git
+   Branch:    main
+   Root:      .lvpa/mirror/openalgo
    License:   GNU Affero General Public License, version 3
    The AGPL-3.0 text is in LICENSE.
+   Its Python source and dependency closure ship as a MiniApp payload run by
+   OpenBitFun's managed Python runtime; its `frontend/` build ships as the
+   MiniApp interface.
 
 --------------------------------------------------------------------------
-The Chinese localization, the assembly layer, the seam faces under crates/
-and the LVPA strategy and presentation work are original to this project and
-are distributed under the same AGPL-3.0.
+The assembly layer, the seam faces under crates/ and the LVPA strategy and
+presentation work are original to this project and are distributed under the
+same AGPL-3.0.

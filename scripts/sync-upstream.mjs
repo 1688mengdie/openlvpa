@@ -19,6 +19,7 @@ import {
   shellFace,
   shellFrame,
   shellIsGivenUp,
+  snapshotPath,
   snapshotRunningSections,
   snapshotSections,
   stripRules,
@@ -70,6 +71,14 @@ export function landTree(project) {
 /// table where the line states it here. A card the tree carries is the tree's own and is not written from here. A line whose
 /// cards the mirror carries still stands a card the mirror states nowhere, and that one is laid the same way.
 function carryStatedCards(project, at) {
+  /// 快照卡是本仓补写树内缺卡的来源，不是树的承诺面。换锚之后快照尚未按新基线重写时，此处不补，
+  /// 让树自己带的卡作数；下一任按新基线重写 `snapshotFile` 之后，补写自然恢复。
+  const path = snapshotPath(project);
+  if (path === null) return;
+  if (!existsSync(path)) {
+    console.log(`[sync-upstream] ${project.id}: ${path} stands nowhere, so the cards the tree carries as it lands are laid alone`);
+    return;
+  }
   const held = new Map(snapshotSections(project));
   for (const [where, section] of carriedLines(project)) {
     if (held.has(where)) continue;

@@ -44,7 +44,13 @@ export function absorbedProjects() {
   const roots = new Set();
   const ids = new Set();
   for (const project of projects.filter((entry) => isProject(entry))) {
-    for (const key of ['id', 'root', 'url', 'branch', 'snapshotFile', 'stripManifest']) {
+    /// 一份声明面有三类树：Rust workspace 树、单 crate 树、以及不参与编译的 Python 树。
+    /// 前两类各有一份快照卡（`snapshotFile`），第三类没有：它不合成、不进 members、不进任何 Cargo 面。
+    const compiled = mechanism(project) !== 'python-payload';
+    const required = compiled
+      ? ['id', 'root', 'url', 'branch', 'snapshotFile', 'stripManifest']
+      : ['id', 'root', 'url', 'branch', 'stripManifest'];
+    for (const key of required) {
       if (typeof project?.[key] !== 'string' || project[key].length === 0) {
         throw new Error(`[absorbed-sources] a project entry is missing \`${key}\`: ${JSON.stringify(project)}`);
       }
@@ -96,7 +102,9 @@ export function lockPath(root = REPO_ROOT) {
   return join(root, 'Cargo.lock');
 }
 
+/// 不参与编译的树没有快照卡：它不合成、不进 members、不进任何 Cargo 面，快照对它无所指。
 export function snapshotPath(project) {
+  if (typeof project?.snapshotFile !== 'string' || project.snapshotFile === '') return null;
   return join(REPO_ROOT, ...project.snapshotFile.split('/'));
 }
 
@@ -967,7 +975,8 @@ function declaredFiles(project, key) {
   return [...declared];
 }
 
-export const MECHANISMS = Object.freeze(['cargo-workspace', 'single-crate']);
+/// 三类树：Rust workspace（多 crate）、单 crate（一 crate 带一份清单）、python-payload（Python 源码与依赖闭包，不编译、不合成、不进 members）。
+export const MECHANISMS = Object.freeze(['cargo-workspace', 'single-crate', 'python-payload']);
 
 export function mechanism(project) {
   const declared = project?.sync?.mechanism;
@@ -1013,6 +1022,16 @@ export function frontend(project) {
   if (typeof declared !== 'object' || Array.isArray(declared)) {
     throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.frontend\` as ${JSON.stringify(declared)}, which is not an object`);
   }
+  /// 不参与编译的树：前端是一处源码目录加它的构建产物目录，不进 pnpm 成员闭包，
+  /// 也不按 `membership` 分类——它整个作 MiniApp payload 的一段落位。
+  if (mechanism(project) === 'python-payload') {
+    for (const key of ['path', 'build']) {
+      if (typeof declared?.[key] !== 'string' || declared[key] === '') {
+        throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.frontend.${key}\` in no place`);
+      }
+    }
+    return { path: declared.path, build: declared.build };
+  }
   const roots = declared.roots;
   if (!Array.isArray(roots) || roots.length === 0) {
     throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.frontend\` with no root, so the key describes nothing`);
@@ -1039,7 +1058,9 @@ export function frontend(project) {
 
 export function frontendRoots(project) {
   const declared = frontend(project);
-  return declared === null ? [] : declared.roots.map((root) => root.path);
+  if (declared === null) return [];
+  if (Array.isArray(declared.roots)) return declared.roots.map((root) => root.path);
+  return [declared.path];
 }
 
 export function frontendMembership(project, root) {
@@ -1047,6 +1068,7 @@ export function frontendMembership(project, root) {
   if (declared === null) {
     throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares no \`sync.frontend\`, so ${JSON.stringify(root)} has no membership`);
   }
+  if (!Array.isArray(declared.roots)) return null;
   const held = declared.roots.find((entry) => entry.path === root);
   if (held === undefined) {
     throw new Error(
