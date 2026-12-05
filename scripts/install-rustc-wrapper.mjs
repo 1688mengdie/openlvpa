@@ -139,6 +139,9 @@ export function buildWrapper() {
     if (built.error !== undefined) {
       throw new Error(`[install-rustc-wrapper] cargo does not come up (${built.error.message}), so nothing builds ${WRAPPER}`);
     }
+    if (built.status !== 0) {
+      throw new Error(`[install-rustc-wrapper] cargo left with status ${built.status}, so nothing builds ${WRAPPER}`);
+    }
   } finally {
     rmSync(bench, { recursive: true, force: true });
   }
