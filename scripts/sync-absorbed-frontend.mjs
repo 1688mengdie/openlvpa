@@ -363,74 +363,49 @@ function renderSettings(settings) {
   return [begin, ...rows, end].join('\n');
 }
 
-const SETTING_TABLES = ['shamefullyHoist', 'strictPeerDependencies', 'autoInstallPeers', 'allowBuilds', 'sideEffectsCache'];
+/// A setting this repository states of its own, in place of the one a tree's card would state: no tree card states this key, and
+/// the install reads it off the card that lists the members — with none stated there, a purge of the modules directory has no
+/// terminal to ask and the install stops.
+const OWN_SETTINGS = new Map([['confirmModulesPurge', [' false']]]);
 
-const SCALAR_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
-
-/// The rows of a card read as the settings the card states: a table whose body is written below its name stands as it is, and a
-/// scalar stands as its own row.
+/// The settings a card states, each as the rows it stands on: a name the card opens at no indentation states a setting, a value on
+/// that same line stands it, and the lines written below it stand it as the table they spell, read down to the next name the card
+/// opens at no indentation — a row of a table stands indented, so it closes no table. The tree's `packages` is its member list
+/// rather than a setting, and a key this repository states of its own stands off this card and nowhere else. A setting that names a
+/// path answers from where the card stating it stands, so it stands in the card beside that path and in no card laid out here.
 function workspaceSettings(text) {
-  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
-  const settings = [];
+  const lines = text.split('\n').map((line) => line.replace(/\r$/, '').trimEnd());
+  const settings = new Map(OWN_SETTINGS);
   for (let at = 0; at < lines.length; at += 1) {
-    const named = /^([A-Za-z][A-Za-z0-9]*):\s*(.*)$/.exec(lines[at]);
-    if (named === null || !SETTING_TABLES.includes(named[1])) continue;
-    if (named[2].trim() !== '') {
-      settings.push([named[1], null]);
-      continue;
-    }
-    const body = [];
+    const named = /^([A-Za-z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*):(\s[^]*|)$/.exec(lines[at]);
+    if (named === null) continue;
+    const table = [];
     for (let below = at + 1; below < lines.length && (lines[below].trim() === '' || /^\s/.test(lines[below])); below += 1) {
-      body.push(lines[below]);
+      table.push(lines[below]);
     }
-    settings.push([named[1], body.length === 0 ? null : body]);
+    at += table.length;
+    const stated = table.join('\n').replace(/\n+$/, '');
+    const rows = named[2].trim() !== '' ? [` ${named[2].trim()}`] : stated === '' ? null : stated.split('\n');
+    if (named[1] === 'packages' || OWN_SETTINGS.has(named[1])) continue;
+    if (rows !== null && rows.some((row) => /[/\\]/.test(row))) continue;
+    settings.set(named[1], rows);
   }
-  return settings;
+  return [...settings];
 }
 
-/// The keys a card answers a build with, stated at its top level beside the members it lists: the card of this repository is laid
-/// out from the trees' cards alone, so every key the trees state is read here and no key any card states is left to a card on disk.
-/// A key stating a path answers from where the card stating it stands, so it stands in the card beside that path and in no card
-/// laid out here.
-function buildAnswers(text) {
-  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
-  const answers = [];
-  for (let at = 0; at < lines.length; at += 1) {
-    const named = /^([^:\s#]+):\s*(.*)$/.exec(lines[at]);
-    if (named === null || !SCALAR_KEY.test(named[1]) || named[1] === 'packages' || SETTING_TABLES.includes(named[1])) continue;
-    const rows = [lines[at]];
-    for (let below = at + 1; named[2].trim() === '' && below < lines.length && (lines[below].trim() === '' || /^\s/.test(lines[below])); below += 1) {
-      rows.push(lines[below]);
-    }
-    at += rows.length - 1;
-    if (rows.slice(1).some((row) => row.includes('/') || row.includes('\\'))) continue;
-    answers.push(trimmed(rows).join('\n'));
-  }
-  return answers;
-}
-
-function trimmed(rows) {
-  const held = [...rows];
-  while (held.length > 1 && held[held.length - 1] === '') held.pop();
-  return held;
-}
-
-/// The card this repository carries is the one this step lays out, so it is laid out from the trees' cards alone: a card on disk
-/// is read for nothing, because a row no tree states is no row of that card.
+/// The card this repository carries is the one this step lays out, and it is laid out from the trees' cards alone: every row of
+/// it is a member a tree's card lists or a setting a tree's card states, and a row on disk that neither is stands in no card.
 export function frontendMembers() {
   const carrier = payloadProject(payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
   const collected = [];
-  const settings = [];
-  const answers = [];
+  const settings = new Map(OWN_SETTINGS);
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
     const card = join(mirrorRoot(project), WORKSPACE_CARD);
     if (existsSync(card)) {
-      const text = readFileSync(card, 'utf8');
-      settings.push(...workspaceSettings(text));
-      answers.push(...buildAnswers(text));
+      for (const [key, value] of workspaceSettings(readFileSync(card, 'utf8'))) settings.set(key, value);
     }
     const paths = closureForProject(project, landing);
     if (paths.length === 0) continue;
@@ -446,16 +421,17 @@ export function frontendMembers() {
         'one frontend closure carries, and one root is resolved by one set of packages',
     );
   }
-  const nextText = [render(unique), ...answers, renderSettings(settings.map(([key, value]) => [key, value === null ? null : trimmed(value)]))].join('\n\n');
-  return { nextText, unique, carrier, carried };
+  const nextText = [render(unique), renderSettings(settings)].join('\n\n');
+  return { nextText, unique, carried };
 }
 
 /// The workspace card is the one this chain states, and it is written before anything reads the closure it lays out: the lock
 /// is resolved over the members the card lists, so the card is settled first and the install is the step that resolves one.
 export function writeFrontendCard() {
   const { nextText, unique } = frontendMembers();
-  writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
-  return { packages: unique.length };
+  const settled = existsSync(HOST_WORKSPACE) && nextText === readFileSync(HOST_WORKSPACE, 'utf8');
+  if (!settled) writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
+  return { packages: unique.length, written: !settled };
 }
 
 function statedPaths(hostText) {
