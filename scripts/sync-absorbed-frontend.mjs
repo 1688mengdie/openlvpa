@@ -343,7 +343,7 @@ function renderRegion(lines, key, rows, anchorPattern) {
 }
 
 function render(hostText, paths) {
-  const lines = renderRegion(hostText.split('\n'), REGION_KEY, paths.map((path) => `  - ${JSON.stringify(path)}`), /^packages:/);
+  const lines = renderRegion(hostText === '' ? [] : hostText.split('\n'), REGION_KEY, paths.map((path) => `  - ${JSON.stringify(path)}`), /^packages:/);
   return lines.join('\n');
 }
 
@@ -352,7 +352,7 @@ function render(hostText, paths) {
 /// that states the same table again would answer one setting twice.
 function renderSettings(hostText, settings) {
   const { begin, end } = segment(SETTINGS_KEY);
-  const lines = hostText.split('\n').map((line) => line.replace(/\r$/, ''));
+  const lines = hostText === '' ? [] : hostText.split('\n').map((line) => line.replace(/\r$/, ''));
   const start = lines.indexOf(begin);
   const stop = lines.indexOf(end);
   const rows = [];
@@ -365,7 +365,7 @@ function renderSettings(hostText, settings) {
   }
   const body = [begin, ...rows, end];
   if (start !== -1 && stop > start) return [...lines.slice(0, start), ...body, ...lines.slice(stop + 1)].join('\n');
-  return [...lines, ...(lines[lines.length - 1] === '' ? [] : ['']), ...body].join('\n');
+  return [...lines, ...(lines[lines.length - 1] === '' || lines.length === 1 ? [] : ['']), ...body].join('\n');
 }
 
 const SETTING_TABLES = ['shamefullyHoist', 'strictPeerDependencies', 'autoInstallPeers', 'allowBuilds', 'sideEffectsCache', 'patchedDependencies'];
@@ -412,11 +412,10 @@ function rowsLeftToTrees(hostText, settings) {
   return kept;
 }
 
+/// The card this repository states is a card this step writes, so a repository that carries none carries no row this step reads
+/// as its own: the regions are laid out from the trees' cards alone, and a card already on disk lays out the same ones again.
 export function frontendMembers() {
-  if (!existsSync(HOST_WORKSPACE)) {
-    throw new Error(`[sync-absorbed-frontend] ${HOST_WORKSPACE} stands nowhere, so no closure is in place to compare against`);
-  }
-  const read = readFileSync(HOST_WORKSPACE, 'utf8');
+  const read = existsSync(HOST_WORKSPACE) ? readFileSync(HOST_WORKSPACE, 'utf8') : '';
   const carrier = payloadProject(payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
   const collected = [];
@@ -446,7 +445,13 @@ export function frontendMembers() {
 
 /// The workspace card is the one this chain states, and it is written before anything reads the closure it lays out: the lock
 /// is resolved over the members the card lists, so the card is settled first and the install is the step that resolves one.
+/// A repository that carries no card yet states the same regions a card on disk states, because both are laid out from the
+/// trees' own cards, so the card is laid out here rather than read.
 export function writeFrontendCard() {
+  if (!existsSync(HOST_WORKSPACE)) {
+    writeFileSync(HOST_WORKSPACE, '', 'utf8');
+    console.log(`[sync-absorbed-frontend] ${HOST_WORKSPACE} stands nowhere and is laid out from the trees' own cards`);
+  }
   const { read, nextText, unique } = frontendMembers();
   if (nextText === read) return { packages: unique.length, written: false };
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
