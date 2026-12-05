@@ -1,10 +1,9 @@
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { REPO_ROOT } from './absorbed-sources.mjs';
+import { REPO_ROOT, resolveTake } from './absorbed-sources.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
 
-export const ENTRY = 'src/apps/desktop-nsh/BundledFontsApp.tsx';
+export const ENTRY = 'src/apps/desktop-nsh/App.tsx';
 
 const ADDRESS = /dev server (ws:\/\/127\.0\.0\.1:\d+\/ws)\b/;
 
@@ -12,8 +11,8 @@ export function devServerArguments(entry = ENTRY) {
   return ['dev', entry, '--server-only', '--host', '127.0.0.1', '--port', '0'];
 }
 
-export function startDevServer({ nsh, app, entry }) {
-  const held = entry ?? join(app, ...ENTRY.split('/'));
+export function startDevServer({ nsh, entry }) {
+  const held = entry ?? resolveTake('openbitfun', ENTRY);
   const server = spawn(nsh, devServerArguments(held), {
     cwd: REPO_ROOT,
     env: nshEnvironment(nsh),

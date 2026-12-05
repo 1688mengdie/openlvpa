@@ -8,8 +8,6 @@ import { targetDir, targetPath } from './target-dir.mjs';
 
 export const PROFILE = 'desktop-dev';
 
-export const BACKEND_CRATE = 'openbitfun-desktop';
-
 export const NATIVE_DIR = '.lvpa/mirror/openbitfun/src/apps/desktop-nsh/native';
 
 const APP = 'src/apps/desktop-nsh';
@@ -26,10 +24,6 @@ function windows(target) {
 
 function staged(file, target) {
   return targetPath(PROFILE, ...(target === undefined ? [] : [target]), windows(target) ? `${file}.exe` : file);
-}
-
-export function backendLibrary(target) {
-  return staged('openbitfun_desktop_lib', target);
 }
 
 export function runnerBinary(target) {
@@ -173,7 +167,6 @@ export async function build({ nsh, target = undefined } = {}) {
     ...triple,
   ];
   await Promise.all([
-    cargo(['build', '-p', BACKEND_CRATE, '--lib', '--profile', PROFILE, ...triple], { cwd: REPO_ROOT, env }),
     (async () => {
       await cargo(['build', '--manifest-path', relative(REPO_ROOT, native), ...features], { cwd: REPO_ROOT, env });
       copyFileSync(builtRunner(target), runnerBinary(target));
@@ -181,10 +174,10 @@ export async function build({ nsh, target = undefined } = {}) {
     ui.done,
   ]);
   const app = appDir(target);
-  for (const at of [backendLibrary(target), runnerBinary(target), join(app, 'app.json')]) {
+  for (const at of [runnerBinary(target), join(app, 'app.json')]) {
     if (!existsSync(at)) throw new Error(`[desktop-dev] ${at} stands nowhere after the build, so the dev chain starts nothing`);
   }
-  return { library: backendLibrary(target), runner: runnerBinary(target), app };
+  return { runner: runnerBinary(target), app };
 }
 
 export function collectGarbage({ target = undefined, environment = process.env } = {}) {
@@ -206,5 +199,5 @@ export function collectGarbage({ target = undefined, environment = process.env }
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { nsh } = await import('./nsh-tool.mjs');
   const built = await build({ nsh: await nsh() });
-  process.stdout.write(`[desktop-dev] ${built.library} and ${built.runner} stand built, and ${built.app} carries the UI bundle\n`);
+  process.stdout.write(`[desktop-dev] ${built.runner} stands built, and ${built.app} carries the UI bundle\n`);
 }

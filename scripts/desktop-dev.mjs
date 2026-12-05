@@ -17,10 +17,10 @@ export function dataEnvironment(args = [], environment = process.env) {
   };
 }
 
-function startRunner({ runner, app, url, environment }) {
+function startRunner({ nsh, runner, app, url, environment }) {
   return spawn(runner, [], {
     cwd: REPO_ROOT,
-    env: { ...nshEnvironment(environment), NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url },
+    env: { ...nshEnvironment(nsh), ...environment, NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url },
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -33,7 +33,7 @@ function closed(child) {
 export async function desktopDev(args = []) {
   const binary = await nsh();
   const built = await build({ nsh: binary });
-  const server = startDevServer({ nsh: binary, app: built.app });
+  const server = startDevServer({ nsh: binary });
   const children = new Set([server]);
   const stop = (signal) => {
     for (const child of children) {
@@ -53,10 +53,11 @@ export async function desktopDev(args = []) {
     const url = await server.url;
     ran = true;
     const runner = startRunner({
+      nsh: binary,
       runner: built.runner,
       app: built.app,
       url,
-      environment: { ...process.env, ...dataEnvironment(args) },
+      environment: dataEnvironment(args),
     });
     children.add(runner);
     return await Promise.race([

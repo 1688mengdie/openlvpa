@@ -114,6 +114,13 @@
   },
   "excludedUnder": [
     {
+      "directory": "desktop-nsh",
+      "fileNames": [
+        "BundledFontsApp.tsx",
+        "bundledFonts.ts"
+      ]
+    },
+    {
       "directory": "scripts",
       "directories": [
         "ci",
