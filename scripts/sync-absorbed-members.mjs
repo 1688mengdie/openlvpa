@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contentOf, lineTerminator, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
 import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
 import {
   EXCLUDED,
@@ -1234,7 +1234,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   };
 }
 
-const DEPENDENCY_TABLES = /^\[(dependencies|build-dependencies)\]$/;
+const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
 function directDependencyEntries() {
   const entries = [];
@@ -1259,7 +1259,7 @@ function directDependencyEntries() {
         const trimmed = line.trim();
         if (trimmed.startsWith('[')) {
           const header = trimmed.match(/^\[([^\]]+)\]$/);
-          under = header !== null && DEPENDENCY_TABLES.test(`[${header[1].trim()}]`);
+          under = header !== null && DEPENDENCY_TABLES.test(header[1].trim());
           continue;
         }
         if (!under) continue;
@@ -1317,9 +1317,9 @@ function workspaceTrueDemands() {
   const demanded = new Set();
   for (const project of compiledProjects()) {
     for (const { text } of memberTexts(project)) {
-      for (const line of splitLines(text).map(contentOf)) {
-        const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*(?:=\s*\{|\.)\s*workspace\s*=\s*true\b/);
-        if (match !== null) demanded.add(match[1]);
+      for (const entry of entriesOfTables(text, DEPENDENCY_TABLES, project.snapshotFile)) {
+        if (!/^\{\s*workspace\s*=\s*true\b/.test(entry.value)) continue;
+        demanded.add(entry.key);
       }
     }
   }
