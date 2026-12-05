@@ -26,6 +26,20 @@ function readDeclaration() {
   return JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'))?.projects;
 }
 
+/// 仓根卡上的设置在这份声明面上有一处位置，与树、补丁、前端根、payload 并列：一条设置由本仓决定而不是由某棵树搬来，
+/// 它就在这里写出。它是 `absorbed-sources.json` 的 `rootCardSettings`，一个键一条，值照该键在卡上应写的标量写。
+export function rootCardSettings() {
+  if (!existsSync(DECLARATION_PATH)) {
+    throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
+  }
+  const declared = JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'))?.rootCardSettings;
+  if (declared === undefined) return [];
+  if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
+    throw new Error(`[absorbed-sources] ${DECLARATION_PATH} states rootCardSettings as no table of settings`);
+  }
+  return Object.entries(declared).map(([key, value]) => [key, JSON.stringify(value)]);
+}
+
 function isProject(project) {
   return typeof project === 'object' && project !== null && !Array.isArray(project) && typeof project.id === 'string';
 }

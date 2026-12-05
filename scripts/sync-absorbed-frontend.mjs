@@ -20,6 +20,7 @@ import {
   mirrorRoot,
   payloadFrontendRoot,
   projectRoot,
+  rootCardSettings,
   snapshotSections,
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
@@ -349,8 +350,8 @@ function render(paths) {
 
 /// A setting the tree's card states beside its members is a setting the install reading those members applies, and the card the
 /// members stand in carries it: a table of the card that reads the members is written here once, and a card of this repository
-/// that states the same table again would answer one setting twice. A setting stated here and by no tree is one only the install
-/// of this repository reads, and the card the install reads it from is this one.
+/// that states the same table again would answer one setting twice. A setting this repository states of its own stands on the
+/// declaration beside the trees, and the card the install reads it from is this one.
 function renderSettings(settings) {
   const { begin, end } = segment(SETTINGS_KEY);
   const rows = [];
@@ -360,11 +361,9 @@ function renderSettings(settings) {
   return [begin, ...rows, end].join('\n');
 }
 
-const HOST_SETTINGS = [['confirmModulesPurge', 'false', [], []]];
-
 function carriedSettings(settings) {
   const stated = new Set(settings.map(([key]) => key));
-  return settings.concat(HOST_SETTINGS.filter(([key]) => !stated.has(key)));
+  return settings.concat(rootCardSettings().filter(([key]) => !stated.has(key)).map(([key, stated]) => [key, stated, [], []]));
 }
 
 /// The settings a card states are the rows of that card its members table does not hold, read as they stand: a table keeps the

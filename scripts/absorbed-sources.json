@@ -1,4 +1,7 @@
 {
+  "rootCardSettings": {
+    "confirmModulesPurge": false
+  },
   "projects": [
     {
       "id": "openbitfun",
