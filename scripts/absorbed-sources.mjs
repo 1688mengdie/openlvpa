@@ -386,6 +386,46 @@ const SNAPSHOT_HEADER = [
   'and a card the declaration does not state is a card no later step reads.',
 ];
 
+/// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
+/// `find` that stands exactly once is the span the patch means, a `find` that stands zero or twice names no span and is
+/// left, and two anchors over one span leave the text as it stands. The snapshot and the mirror are two copies of one
+/// tree, so both are written by this reading rather than each deciding for itself whether a patch is in.
+export function patchSource(source, face) {
+  const replacements = face?.replacements ?? [];
+  const found = [];
+  for (const replacement of replacements) {
+    if (typeof replacement?.find !== 'string' || replacement.find === '') continue;
+    if (typeof replacement.replace !== 'string') continue;
+    if (source.split(replacement.find).length - 1 !== 1) continue;
+    const at = source.indexOf(replacement.find);
+    found.push({ at, end: at + replacement.find.length, replace: replacement.replace });
+  }
+  const overlapping = found.some((one, position) =>
+    found.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
+  if (overlapping) return { text: source, landed: 0, overlapping: true };
+  let text = source;
+  for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
+    text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
+  }
+  return { text, landed: found.length, overlapping: false };
+}
+
+/// The patches `patches/` declares for one place of one tree, keyed by the path the declaration names: a patch states the
+/// file it lands on, and a tree reads only the declarations that name a file of its own.
+export function patchesAt(project, where) {
+  const dir = join(SCRIPT_DIR, '..', 'patches');
+  if (!existsSync(dir)) return [];
+  const held = [];
+  for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.patch.json'))) {
+    const face = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+    if (typeof face?.file !== 'string' || face.file === '') continue;
+    const stated = face.file.replace(/\\/g, '/');
+    if (stated !== `${project.id}/${where}` && stated !== `${project.root}/${where}`) continue;
+    held.push({ name, face });
+  }
+  return held;
+}
+
 /// The snapshot the declaration states, written from the take: every card the tree carries as it lands, under the header this
 /// repository writes for it, in the order the tree states them. A card the take carries twice is one card, and a take that
 /// stands nowhere writes nothing: the mirror is then the only copy the cards are read off.
@@ -407,17 +447,26 @@ export function writeSnapshot(project) {
   ];
   for (const where of [...cards.keys()].sort()) {
     const card = cards.get(where);
-    const run = cardRun(card.text);
-    const body = normalized(card.text).split('\n').map((line) => bodyHeld(run === RUN_NONE ? line : `${line}${runCharacters(run)}`));
+    const text = patchedCard(project, where, card.text);
+    const run = cardRun(text);
+    const body = normalized(text).split('\n').map((line) => bodyHeld(run === RUN_NONE ? line : `${line}${runCharacters(run)}`));
     body.pop();
     lines.push(`# >>> lvpa-snapshot ${card.kind} ${where}`, `${SNAPSHOT_RUNS}${run}`, ...body, `# <<< lvpa-snapshot ${where}`);
     const settled = join(settleRoot(project), ...where.split('/'));
     mkdirSync(dirname(settled), { recursive: true });
-    writeFileSync(settled, card.text, 'utf8');
+    writeFileSync(settled, text, 'utf8');
   }
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${lines.join('\n')}\n`, 'utf8');
   return cards.size;
+}
+
+/// A card as the snapshot states it: the take's own text with every patch this repository declares for that place landed
+/// on it, so the copy settled below `.lvpa/settle/` and the copy the mirror carries are one text read of one patch set.
+function patchedCard(project, where, text) {
+  let held = text;
+  for (const { face } of patchesAt(project, where)) held = patchSource(held, face).text;
+  return held;
 }
 
 /// The card a tree states at one place, read off the line the take runs on: a card a tree states is the card the take writes,

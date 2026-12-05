@@ -14,6 +14,7 @@ import {
   crateDirectoryPath,
   mechanism,
   mirrorRoot,
+  patchSource,
   productFace,
   shellFace,
   shellFrameDirectories,
@@ -478,29 +479,14 @@ function patches(projects) {
 function applyPatch(name, face, project) {
   const where = face.landed.split(':')[0].trim();
   if (where !== 'member') return `${name} lands as ${where} and is not read here`;
-  const replacements = face.replacements ?? [];
-  if (replacements.length === 0) return `${name} states no body and changes no source`;
+  if ((face.replacements ?? []).length === 0) return `${name} states no body and changes no source`;
   const file = mirrorFile(project, face.file);
   if (file === null) return `${name} anchors on ${face.file}, and the mirror carries no such source`;
-  const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-  const found = [];
-  for (const replacement of replacements) {
-    if (typeof replacement?.find !== 'string' || replacement.find === '') continue;
-    if (typeof replacement.replace !== 'string') continue;
-    const hits = source.split(replacement.find).length - 1;
-    if (hits !== 1) continue;
-    const at = source.indexOf(replacement.find);
-    found.push({ at, end: at + replacement.find.length, replace: replacement.replace });
-  }
-  const overlapping = found.some((one, position) =>
-    found.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
-  if (overlapping) return `${name} names two anchors over one span of ${face.file}, and the file stands as it is`;
-  let text = source;
-  for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
-    text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
-  }
-  if (text !== source) writeFileSync(file, text, 'utf8');
-  return `${name} lands ${found.length} statement(s) in ${face.file}`;
+  const source = readFileSync(file, 'utf8');
+  const landed = patchSource(source, face);
+  if (landed.overlapping) return `${name} names two anchors over one span of ${face.file}, and the file stands as it is`;
+  if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
+  return `${name} lands ${landed.landed} statement(s) in ${face.file}`;
 }
 
 function mirrorFile(project, stated) {
