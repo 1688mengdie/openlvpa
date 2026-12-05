@@ -102,28 +102,40 @@ export function bundleAnswers(out) {
 
 export function stageApp(binary, app, target) {
   const out = appDir(target);
-  const child = spawn(binary, ['build', app, '--out', relative(REPO_ROOT, out)], {
-    cwd: REPO_ROOT,
-    env: nshEnvironment(binary),
-    stdio: 'inherit',
-    windowsHide: true,
-  });
+  const child = spawn(
+    process.execPath,
+    [resolveTake('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs')],
+    { cwd: REPO_ROOT, env: nshEnvironment(binary), stdio: 'inherit', windowsHide: true },
+  );
   const done = new Promise((resolvePromise, rejectPromise) => {
     child.on('error', rejectPromise);
     child.on('close', (code, signal) => {
       if (code !== 0) {
-        rejectPromise(new Error(`[desktop-dev] nsh build ${app} left with ${code ?? signal}`));
+        rejectPromise(new Error(`[desktop-dev] the vendored UI assets the app imports under assets/vendor stand unwritten (${code ?? signal})`));
         return;
       }
-      const missing = bundleAnswers(out);
-      if (missing !== null) {
-        rejectPromise(new Error(missing));
-        return;
-      }
-      resolvePromise(out);
+      const build = spawn(binary, ['build', app, '--out', relative(REPO_ROOT, out)], {
+        cwd: REPO_ROOT,
+        env: nshEnvironment(binary),
+        stdio: 'inherit',
+        windowsHide: true,
+      });
+      build.on('error', rejectPromise);
+      build.on('close', (built, how) => {
+        if (built !== 0) {
+          rejectPromise(new Error(`[desktop-dev] nsh build ${app} left with ${built ?? how}`));
+          return;
+        }
+        const missing = bundleAnswers(out);
+        if (missing !== null) {
+          rejectPromise(new Error(missing));
+          return;
+        }
+        resolvePromise(out);
+      });
     });
   });
-  return { child, done };
+  return { done };
 }
 
 async function cargo(args, { cwd, env }) {

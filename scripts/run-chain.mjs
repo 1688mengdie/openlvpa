@@ -79,11 +79,12 @@ function install() {
 }
 
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
-/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states.
+/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states. The
+/// same run links the packages, because the members' own build scripts read them.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
-  run('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
+  run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
   say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote`);
 }
 
