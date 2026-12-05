@@ -268,6 +268,10 @@ rcgen = { version = "0.14", default-features = false }
 tokio-rustls = { version = "0.26", default-features = false }
 # [upstream-sync] absorbed workspace data end
 # [upstream-sync] own workspace data (generated; do not edit by hand)
+# crates/seams/rustc-wrapper
+syn = { version = "2", features = ["visit", "full", "parsing", "printing", "proc-macro", "derive"] }
+proc-macro2 = "1"
+quote = "1"
 # The entries this repository's own crates read through `workspace = true`.
 # They stand outside every absorbed segment: a key written here is a key no take rewrites.
 # [upstream-sync] own workspace data end

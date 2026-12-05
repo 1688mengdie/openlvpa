@@ -264,12 +264,15 @@ function seamExcludeLines() {
   return null;
 }
 
-function ownDependencyLines() {
+function ownDependencyLines(taken) {
   const rows = [];
   for (const [crate, entries] of OWN_DEPENDENCIES) {
+    const fresh = entries.filter(([key]) => !taken.has(key));
+    if (fresh.length === 0) continue;
     rows.push(`# ${crate}`);
-    for (const [key, value] of entries) rows.push(`${key} = ${value}`);
+    for (const [key, value] of fresh) rows.push(`${key} = ${value}`);
   }
+  if (rows.length === 0) return null;
   return [
     ...rows,
     '# The entries this repository\'s own crates read through `workspace = true`.',
@@ -1788,7 +1791,7 @@ function buildDependencyLines(collected) {
 }
 
 function hostOwnedKeys(text) {
-  const keys = new Set(OWN_DEPENDENCIES.values().flatMap((entries) => entries.map(([key]) => key)));
+  const keys = new Set();
   const content = splitLines(text).map(contentOf);
   const opened = content.findIndex((line) => line.trim() === '[workspace.dependencies]');
   if (opened === -1) {
@@ -2589,7 +2592,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     'seam members': seamMemberLines(),
     'seam excludes': seamExcludeLines(),
     'absorbed excludes': expected[0].segments.excludes,
-    'own workspace data': ownDependencyLines(),
+    'own workspace data': ownDependencyLines(new Set((dataRows ?? []).map((line) => line.match(/^([A-Za-z0-9_-]+)\s*=/)?.[1]).filter((key) => key !== undefined))),
     'absorbed workspace data': dataRows,
     'absorbed profiles': profiles,
   };
