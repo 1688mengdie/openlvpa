@@ -387,9 +387,11 @@ const SNAPSHOT_HEADER = [
 ];
 
 /// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
-/// `find` that stands exactly once is the span the patch means, a `find` that stands zero or twice names no span and is
-/// left, and two anchors over one span leave the text as it stands. The snapshot and the mirror are two copies of one
-/// tree, so both are written by this reading rather than each deciding for itself whether a patch is in.
+/// `find` that stands exactly once is the span the patch means, and a `find` that stands zero or twice names no span. A
+/// declaration that states bodies and lands none of them answers `idle`, so a patch whose anchors no longer stand in
+/// the source it names reads as that and not as a patch that changed nothing because it had nothing to change. The
+/// snapshot and the mirror are two copies of one tree, so both are written by this reading rather than each deciding
+/// for itself whether a patch is in.
 export function patchSource(source, face) {
   const replacements = face?.replacements ?? [];
   const found = [];
@@ -400,14 +402,18 @@ export function patchSource(source, face) {
     const at = source.indexOf(replacement.find);
     found.push({ at, end: at + replacement.find.length, replace: replacement.replace });
   }
+  const stated = replacements.filter(
+    (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
+  ).length;
+  const idle = stated > 0 && found.length === 0;
   const overlapping = found.some((one, position) =>
     found.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
-  if (overlapping) return { text: source, landed: 0, overlapping: true };
+  if (overlapping) return { text: source, landed: 0, stated, idle: false, overlapping: true };
   let text = source;
   for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
     text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
   }
-  return { text, landed: found.length, overlapping: false };
+  return { text, landed: found.length, stated, idle, overlapping: false };
 }
 
 /// The patches `patches/` declares for one place of one tree, keyed by the path the declaration names: a patch states the
@@ -445,9 +451,12 @@ export function writeSnapshot(project) {
     ...SNAPSHOT_HEADER,
     `# <<< lvpa-snapshot ${SNAPSHOT_HEADER_WHERE}`,
   ];
+  const idle = [];
   for (const where of [...cards.keys()].sort()) {
     const card = cards.get(where);
-    const text = patchedCard(project, where, card.text);
+    const patched = patchedCard(project, where, card.text);
+    const text = patched.text;
+    idle.push(...patched.idle);
     const run = cardRun(text);
     const body = normalized(text).split('\n').map((line) => bodyHeld(run === RUN_NONE ? line : `${line}${runCharacters(run)}`));
     body.pop();
@@ -458,15 +467,27 @@ export function writeSnapshot(project) {
   }
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${lines.join('\n')}\n`, 'utf8');
+  for (const missed of idle) {
+    process.stdout.write(
+      `[absorbed-sources] patches/${missed.name}: its anchors stand 0 times in ${missed.file}, so the snapshot card stands as the tree states it\n`,
+    );
+  }
   return cards.size;
 }
 
 /// A card as the snapshot states it: the take's own text with every patch this repository declares for that place landed
 /// on it, so the copy settled below `.lvpa/settle/` and the copy the mirror carries are one text read of one patch set.
+/// A declaration whose anchors stand nowhere in the card leaves the card as it is and comes back named, so the run says
+/// which declaration missed rather than reading as a patch that changed nothing.
 function patchedCard(project, where, text) {
   let held = text;
-  for (const { face } of patchesAt(project, where)) held = patchSource(held, face).text;
-  return held;
+  const idle = [];
+  for (const { name, face } of patchesAt(project, where)) {
+    const landed = patchSource(held, face);
+    held = landed.text;
+    if (landed.idle) idle.push({ name, file: face.file });
+  }
+  return { text: held, idle };
 }
 
 /// The card a tree states at one place, read off the line the take runs on: a card a tree states is the card the take writes,

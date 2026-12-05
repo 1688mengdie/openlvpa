@@ -458,11 +458,21 @@ function patches(projects) {
   const landed = [];
   for (const name of files) {
     const face = readJson(join(REPO_ROOT, 'patches', name));
-    if (typeof face?.landed !== 'string' || !face.landed.includes(':')) continue;
-    if (typeof face.file !== 'string' || face.file === '') continue;
+    const stated = face?.landed;
+    if (typeof stated !== 'string' || !stated.includes(':')) {
+      landed.push(`${name}: states no \`landed\`, so it names no place and is read by no step`);
+      continue;
+    }
+    if (typeof face.file !== 'string' || face.file === '') {
+      landed.push(`${name}: states no \`file\`, so it names no source and is read by no step`);
+      continue;
+    }
     const anchored = face.file.split('/')[0];
     const project = projects.find((one) => one.id === anchored || one.root === anchored);
-    if (project === undefined) continue;
+    if (project === undefined) {
+      landed.push(`${name}: names ${face.file}, and no declared tree stands at ${anchored}`);
+      continue;
+    }
     claimed.add(project.id);
     landed.push(applyPatch(name, face, project));
   }
@@ -485,6 +495,7 @@ function applyPatch(name, face, project) {
   const source = readFileSync(file, 'utf8');
   const landed = patchSource(source, face);
   if (landed.overlapping) return `${name} names two anchors over one span of ${face.file}, and the file stands as it is`;
+  if (landed.idle) return `${name}: its anchors stand 0 times in ${face.file}, so the file stands as the tree states it`;
   if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
   return `${name} lands ${landed.landed} statement(s) in ${face.file}`;
 }
