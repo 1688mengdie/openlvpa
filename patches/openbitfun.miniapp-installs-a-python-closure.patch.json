@@ -1,0 +1,10 @@
+{
+  "landed": "member:openbitfun/src/crates/contracts/product-domains",
+  "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/worker.rs",
+  "replacements": [
+    {
+      "find": "pub fn install_command_for_runtime(kind: &RuntimeKind, pnpm_available: bool) -> InstallCommand {\n    match kind {\n        RuntimeKind::Bun => InstallCommand {\n            program: \"bun\",\n            args: &[\"install\", \"--production\"],\n        },\n        RuntimeKind::Node if pnpm_available => InstallCommand {\n            program: \"pnpm\",\n            args: &[\"install\", \"--prod\"],\n        },\n        RuntimeKind::Node => InstallCommand {\n            program: \"npm\",\n            args: &[\"install\", \"--production\"],\n        },\n    }\n}",
+      "replace": "pub fn install_command_for_runtime(kind: &RuntimeKind, pnpm_available: bool) -> InstallCommand {\n    match kind {\n        RuntimeKind::Bun => InstallCommand {\n            program: \"bun\",\n            args: &[\"install\", \"--production\"],\n        },\n        RuntimeKind::Node if pnpm_available => InstallCommand {\n            program: \"pnpm\",\n            args: &[\"install\", \"--prod\"],\n        },\n        RuntimeKind::Node => InstallCommand {\n            program: \"npm\",\n            args: &[\"install\", \"--production\"],\n        },\n        RuntimeKind::Python => InstallCommand {\n            program: \"python\",\n            args: &[\"-m\", \"pip\", \"install\", \"--requirement\", \"requirements.txt\"],\n        },\n    }\n}"
+    }
+  ]
+}

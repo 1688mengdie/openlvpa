@@ -797,6 +797,30 @@ function selfContainedFrontend(root, page) {
   return { page: inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`), styles: sheets };
 }
 
+/// The entry a MiniApp's backend stands at inside its own landing, refused here rather than carried: a program named
+/// outside the landing is a program the host reads from a place this chain never wrote.
+function backendInside(payload) {
+  const inside = (held) => {
+    const parts = String(held).split(/[\\/]/).filter((part) => part !== '' && part !== '.');
+    return parts.some((part) => part === '..') ? null : parts.join('/');
+  };
+  const backend = payload.backend;
+  if (backend === undefined || backend === null) return undefined;
+  const entry = typeof backend.entry === 'string' ? inside(backend.entry) : null;
+  const root = backend.root === undefined ? '' : inside(backend.root);
+  const requirements = backend.requirements === undefined ? '' : inside(backend.requirements);
+  if (entry === null || entry === '' || root === null || requirements === null) {
+    fail(
+      `${DECLARATION} names a backend whose entry, root or requirements escapes the landing: ` +
+        `${JSON.stringify(backend)}, and the host starts a backend from the landing it read`,
+    );
+    return undefined;
+  }
+  return { entry, root, requirements };
+}
+
+/// The frontend the host compiles from the landing, and the backend it starts from the same landing: the entry, the root
+/// the program starts in and the requirements file the closure is read from.
 function identityCard(payload) {
   return JSON.stringify(
     {
@@ -816,6 +840,7 @@ function identityCard(payload) {
         node: { enabled: false, max_memory_mb: 128, timeout_ms: 5000 },
       },
       ai_context: null,
+      backend: backendInside(payload),
     },
     null,
     2,
