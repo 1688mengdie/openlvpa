@@ -38,6 +38,7 @@ const IMPORTERS_TABLE = 'importers:';
 const PACKAGES_TABLE = 'packages:';
 const SNAPSHOTS_TABLE = 'snapshots:';
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
+const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
 /// The roots a tree's frontend is read at, each as the one this step may carry: a root is the directory its card stands at, and
 /// a tree that stands no card there states no packages this step lays out. A root whose membership is `pnpm-closure` is the one
@@ -365,13 +366,15 @@ function renderSettings(settings) {
 
 /// The settings a card states are the rows of that card its members table does not hold, read as they stand: a table keeps the
 /// body written below its name, and a scalar keeps its own row. A row stating a path the tree holds answers from where that path
-/// stands, so it stands in the card of the tree and in no card laid out from it.
+/// stands, so it stands in the card of the tree and in no card laid out from it. A setting that orders the workspace the card is
+/// the card of answers for that workspace alone, and a card laid out from it lays its own members out: the setting is the tree's
+/// own and is carried nowhere, because a card of this repository that states it orders a workspace the tree's card never stated.
 function workspaceSettings(project, text) {
   const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
   const settings = [];
   for (let at = 0; at < lines.length; at += 1) {
     const named = /^([A-Za-z][A-Za-z0-9]*):(?:\s+(.*))?$/.exec(lines[at]);
-    if (named === null || named[1] === 'packages') continue;
+    if (named === null || named[1] === 'packages' || TREE_WORKSPACE_ONLY.has(named[1])) continue;
     const notes = [];
     for (let above = at - 1; above >= 0 && /^\s*#/.test(lines[above]); above -= 1) notes.unshift(lines[above]);
     const value = [];
