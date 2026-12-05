@@ -387,11 +387,11 @@ const SNAPSHOT_HEADER = [
 ];
 
 /// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
-/// `find` that stands exactly once is the span the patch means, and a `find` that stands zero or twice names no span. A
-/// declaration that states bodies and lands none of them answers `idle`, so a patch whose anchors no longer stand in
-/// the source it names reads as that and not as a patch that changed nothing because it had nothing to change. The
-/// snapshot and the mirror are two copies of one tree, so both are written by this reading rather than each deciding
-/// for itself whether a patch is in.
+/// `find` that stands exactly once is the span the patch means, and a `find` that stands zero or twice names no span, and
+/// one span of text is replaced once however many replacements name it. A declaration that states bodies and lands none
+/// of them answers `idle`, so a patch whose anchors no longer stand in the source it names reads as that and not as a
+/// patch that changed nothing because it had nothing to change. The snapshot and the mirror are two copies of one tree,
+/// so both are written by this reading rather than each deciding for itself whether a patch is in.
 export function patchSource(source, face) {
   const replacements = face?.replacements ?? [];
   const found = [];
@@ -399,6 +399,7 @@ export function patchSource(source, face) {
     if (typeof replacement?.find !== 'string' || replacement.find === '') continue;
     if (typeof replacement.replace !== 'string') continue;
     if (source.split(replacement.find).length - 1 !== 1) continue;
+    if (found.some((one) => source.slice(one.at, one.end) === replacement.find)) continue;
     const at = source.indexOf(replacement.find);
     found.push({ at, end: at + replacement.find.length, replace: replacement.replace });
   }
@@ -430,8 +431,6 @@ export function patchSourceFiles(name, face) {
   return [{ name, file: face.file.replace(/\\/g, '/'), replacements: face.replacements ?? [] }];
 }
 
-/// Every source `patches/` names, declaration by declaration, so a caller walks the whole set without reading the two
-/// shapes itself and without reading the directory a second time.
 /// Every source `patches/` names, declaration by declaration, so a caller walks the whole set without reading the two
 /// shapes itself and without reading the directory a second time.
 export function declaredPatchFiles() {

@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath, patchSourceFiles } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath, patchSource, patchSourceFiles } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -1001,26 +1001,10 @@ export function replayPatches(project, landing, patches) {
       const carried = patch.creates;
       if (replacements.length === 0 && carried === undefined) continue;
       if (replacements.length > 0 && existsSync(file)) {
-        let text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-        const source = text;
-        const anchors = [];
-        for (const replacement of replacements) {
-          if (typeof replacement.find !== 'string' || replacement.find === '') continue;
-          if (typeof replacement.replace !== 'string') continue;
-          if (source.split(replacement.find).length - 1 !== 1) continue;
-          if (anchors.some((one) => one.find === replacement.find)) continue;
-          const at = source.indexOf(replacement.find);
-          anchors.push({ at, end: at + replacement.find.length, find: replacement.find, replace: replacement.replace });
-        }
-        const overlapping = anchors.some((one, position) =>
-          anchors.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
-        if (!overlapping) {
-          for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
-            text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
-          }
-        }
-        if (!overlapping && text !== source) {
-          writeFileSync(file, text);
+        const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+        const landedText = patchSource(source, { replacements });
+        if (!landedText.overlapping && landedText.text !== source) {
+          writeFileSync(file, landedText.text);
           written.push(landed);
         }
       }
@@ -1051,20 +1035,9 @@ export function replayMemberPatches() {
       const { inside, file } = placed;
       if (!existsSync(file)) continue;
       const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-      const anchors = [];
-      for (const replacement of replacements) {
-        if (typeof replacement.find !== 'string' || replacement.find === '') continue;
-        if (typeof replacement.replace !== 'string') continue;
-        if (source.split(replacement.find).length - 1 !== 1) continue;
-        const at = source.indexOf(replacement.find);
-        anchors.push({ at, end: at + replacement.find.length, replace: replacement.replace });
-      }
-      let text = source;
-      for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
-        text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
-      }
-      if (text === source) continue;
-      writeFileSync(file, text);
+      const landedText = patchSource(source, { replacements });
+      if (landedText.overlapping || landedText.text === source) continue;
+      writeFileSync(file, landedText.text);
       written.push(inside.join('/'));
     }
   }
