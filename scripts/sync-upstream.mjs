@@ -12,18 +12,18 @@ import {
   carriedCardNames,
   crateCardOf,
   crateDirectoryPath,
-  deshellFace,
   mechanism,
   mirrorRoot,
   productFace,
   shellFace,
-  shellFrame,
+  shellFrameDirectories,
   shellIsGivenUp,
   snapshotPath,
   snapshotRunningSections,
   snapshotSections,
   stripRules,
   takeRoot,
+  writeSnapshot,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
@@ -212,12 +212,16 @@ function seriesTable(text, home, wanted) {
   return changed ? rows.join('\n') : null;
 }
 
+/// The window card a tree's shell is written from is the one face the take reads, and a declaration that names no shell face
+/// draws no window: the step stands down at this door rather than at each reader of the path, because a path no face states is
+/// a path no caller can hold.
 function writeDerivedFace(project, tree) {
-  const frame = shellFrame(project);
-  const at = join(tree, ...frame.split('/'));
+  const face = shellFace();
+  if (face === null) return;
+  const at = join(tree, ...shellFrameDirectories(project));
   if (!existsSync(at)) return;
   const stated = readJson(at);
-  const window = derivedWindow(project, tree);
+  const window = derivedWindow(face, project, tree);
   writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
 }
 
@@ -236,21 +240,21 @@ function resourceAt(at, source) {
   return relative(at, join(REPO_ROOT, ...segments)).split('\\').join('/');
 }
 
-function derivedWindow(project, tree) {
-  const { card } = shellFace();
+function derivedWindow(face, project, tree) {
+  const { card } = face;
   const resources = card.bundle?.resources;
   if (resources === undefined) return card;
   return {
     ...card,
     bundle: {
       ...card.bundle,
-      resources: Object.fromEntries(restated(resources, resourceRoot(project, tree))),
+      resources: Object.fromEntries(restated(resources, resourceRoot(card, tree))),
     },
   };
 }
 
-function resourceRoot(project, tree) {
-  const [root] = String(Object.keys(shellFace().card.bundle.resources)[0] ?? '').split('/');
+function resourceRoot(card, tree) {
+  const [root] = String(Object.keys(card.bundle.resources)[0] ?? '').split('/');
   const declared = absorbedProjects().find((entry) => entry.root === root);
   return join(targetDir(), BENCH, declared === undefined ? root : declared.id);
 }
@@ -307,7 +311,7 @@ function stripFace(project, root) {
   const face = stripRules(project);
   const crate = crateName(project);
   const window = windowFace(project);
-  const frame = shellIsGivenUp(project) ? shellFrame(project).split('/').filter((part) => part !== '') : [];
+  const frame = shellIsGivenUp(project) ? shellFrameDirectories(project) : [];
   const removed = [];
   removed.push(...cutWindowFace(project, window));
   const walk = (dir, where) => {
@@ -447,90 +451,6 @@ function landEdgeLine(features, held) {
   return `${indent}${named}${assign}{ ${landed}${rest === '' ? '' : `, ${rest}`} }`;
 }
 
-/// The blocks the strip face cuts out of a build input, and nothing of the names: a name the face states stands where that
-/// directory stands on the copy, so the strip reads it by the place it stands at, while a block names text inside a file the
-/// copy keeps and that file is read here. A block whose text the file no longer carries, and whose own boundary line stands
-/// in it, is a block the take already states without.
-function cutBlocks(project, root) {
-  if (!existsSync(root)) return;
-  const face = deshellFace(project);
-  cutBlockFace(project, root, face.blocks);
-  cutLineFace(project, root, face.lines ?? []);
-}
-
-function cutBlockFace(project, root, blocksStated) {
-  if (blocksStated.length === 0) return;
-  const byFile = new Map();
-  for (const block of blocksStated) {
-    if (!byFile.has(block.file)) byFile.set(block.file, []);
-    byFile.get(block.file).push(block);
-  }
-  for (const [file, blocks] of byFile) {
-    const at = join(root, ...file.split('/'));
-    if (!existsSync(at)) {
-      throw new Error(`[sync-upstream] ${project.id}: ${at} stands nowhere, and the strip states a block it cuts there`);
-    }
-    const text = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-    const cuts = [];
-    for (const block of blocks) {
-      const opens = text.indexOf(block.opens);
-      if (opens === -1) continue;
-      const end = blockEnd(text, opens, block.opens.length);
-      if (end === -1) continue;
-      cuts.push([opens, end]);
-    }
-    let left = text;
-    for (const [opens, end] of [...cuts].sort((one, other) => other[0] - one[0])) {
-      left = `${left.slice(0, opens)}${left.slice(end)}`;
-    }
-    if (left !== text) writeFileSync(at, left, 'utf8');
-  }
-}
-
-/// An entry a build input states as one line, written as the lines it stands in: the file a copy carries a block the strip
-/// writes back may state one entry across lines, and the entry a tree states is the line that opens it, so the lines that
-/// open it are the lines that carry it and the body below them is no longer the entry's own.
-function cutLineFace(project, root, linesStated) {
-  if (linesStated.length === 0) return;
-  const byFile = new Map();
-  for (const entry of linesStated) {
-    if (!byFile.has(entry.file)) byFile.set(entry.file, []);
-    byFile.get(entry.file).push(entry);
-  }
-  for (const [file, entries] of byFile) {
-    const at = join(root, ...file.split('/'));
-    if (!existsSync(at)) {
-      throw new Error(`[sync-upstream] ${project.id}: ${at} stands nowhere, and the strip states a line it writes back there`);
-    }
-    const text = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-    let left = text;
-    for (const entry of entries) {
-      if (!left.includes(entry.expands)) continue;
-      left = left.split(entry.expands).join(entry.head);
-    }
-    if (left !== text) writeFileSync(at, left, 'utf8');
-  }
-}
-
-function blockEnd(text, from, opensLength) {
-  const limit = from + opensLength;
-  let at = from;
-  while (at < limit && text[at] !== '{') at += 1;
-  if (at >= limit) {
-    at = text.indexOf('{', limit);
-    if (at < 0) return limit;
-  }
-  let depth = 0;
-  for (; at < text.length; at += 1) {
-    if (text[at] === '{') depth += 1;
-    else if (text[at] === '}') {
-      depth -= 1;
-      if (depth === 0) return Math.max(at + 1, limit);
-    }
-  }
-  return limit;
-}
-
 function patches(projects) {
   const files = readdirSync(join(REPO_ROOT, 'patches')).filter((name) => name.endsWith('.patch.json'));
   const claimed = new Set();
@@ -622,7 +542,10 @@ function takeLocks(project) {
 }
 
 function take(projects) {
-  for (const project of projects) landTree(project);
+  for (const project of projects) {
+    landTree(project);
+    writeSnapshot(project);
+  }
   return { projects };
 }
 
@@ -679,6 +602,13 @@ function landedRootSeries(text, home) {
   return changed ? written.join('\n') : null;
 }
 
+/// The trees this step acts on are the ones that compile: a tree outside the Rust workspace reaches no Cargo face, so the
+/// strip, the lock take and the series edges speak about it nowhere. The mechanism is read once here, at the door, and every
+/// step below is handed a compiling tree by construction.
+function compiledTrees(projects) {
+  return projects.filter((project) => mechanism(project) !== 'python-payload');
+}
+
 /// The face the tree states for itself is written on the take before the take is laid at the mirror, and the mirror is then
 /// the one copy the strip and the blocks act on. A copy laid beside the mirror is a second tree the later steps would have to
 /// be pointed at, and nothing this step leaves stands past it: the take is dissolved once the mirror carries the tree.
@@ -688,8 +618,9 @@ function absorb(projects) {
     if (!existsSync(at)) continue;
     writeDerivedFace(project, at);
     mirrorTake(project);
+  }
+  for (const project of compiledTrees(projects)) {
     stripOne(project);
-    cutBlocks(project, mirrorRoot(project));
     takeLocks(project);
     landSeriesEdges(project);
   }

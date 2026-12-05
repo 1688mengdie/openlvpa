@@ -19,6 +19,7 @@ import {
   crateCardOf,
   crateDirectoryPath,
   crateMemberEntry,
+  compiledProjects,
   frontendRoots,
   mechanism,
   memberCard,
@@ -423,7 +424,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
   for (const region of REGIONS) {
     const byRoot = (span) => Number(namesHolderByRoot(span.stem, region, treeIds));
-    const ordered = [...spans.get(region.file)].sort((left, right) => byRoot(right) - byRoot(left) || left.from - right.from);
+    const ordered = [...spans.get(region.file)].sort((left, right) => byRoot(left) - byRoot(right) || left.from - right.from);
     const taken = new Map();
     for (const span of ordered) {
       if (claimed.has(`${region.file}\u0000${span.stem}`)) continue;
@@ -475,14 +476,27 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
         holder: section.holder,
         rows: sectionBlock(section).map((line) => line + file.terminator),
       }));
-      if (held.length === 0) {
+      const declaring = new Set(owned.filter((section) => section.body !== null).map((section) => section.holder));
+      const kept = held.filter((entry) => declaring.has(entry.holder));
+      if (kept.length === 0 || live === 0) {
         const at = insertionPoint(file.lines, region, cursor);
-        plans.push({ file: name, region, blocks, at: at.at, span: null, live, swallowed: [], claimedRows: [] });
+        plans.push({
+          file: name,
+          region,
+          blocks,
+          at: at.at,
+          span: null,
+          live,
+          swallowed: [],
+          claimedRows: [],
+          again: [...held].flatMap((entry) => [entry, ...entry.again]),
+        });
         if (live > 0) cursor = at.at;
         continue;
       }
-      const from = held[0].span.from;
-      const to = held[held.length - 1].span.to;
+      const standing = kept;
+      const from = standing[0].span.from;
+      const to = standing[standing.length - 1].span.to;
       const header = region.table === null ? -1 : file.lines.findIndex((line) => contentOf(line).trim() === `[${region.table}]`);
       const inner = header !== -1 && header > from && header < to
         ? closingBracket(file.lines.map(contentOf), header, to + 1)
@@ -495,7 +509,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
         (entry) =>
           entry.region.file === name &&
           entry.region.key !== region.key &&
-          held.some((own) => entry.span.from > own.span.from && entry.span.to <= own.span.to),
+          standing.some((own) => entry.span.from > own.span.from && entry.span.to <= own.span.to),
       );
       plans.push({
         file: name,
@@ -506,8 +520,8 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
         live,
         swallowed,
         claimedRows,
-        again: held.flatMap((entry) => entry.again),
-        slots: held.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder })),
+        again: [...held.filter((entry) => !standing.includes(entry)).flatMap((entry) => [entry, ...entry.again]), ...standing.flatMap((entry) => entry.again)],
+        slots: standing.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder })),
       });
     }
   }
@@ -536,8 +550,14 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   for (const plan of plans) {
     if (plan.span === null) {
       const rows = plan.blocks.flatMap((block) => block.rows);
-      if (rows.length > 0) {
+      const absentRow = plan.blocks.length === 1 && plan.blocks[0].rows.length === 1 && plan.live === 0;
+      if (rows.length > 0 && !absentRow) {
         edits.push({ file: plan.file, from: plan.at + 1, to: plan.at, rows });
+      }
+      if (!absentRow) {
+        for (const stale of plan.again ?? []) {
+          edits.push({ file: plan.file, from: stale.from, to: stale.to, rows: [] });
+        }
       }
       continue;
     }
@@ -568,7 +588,8 @@ function insertionPoint(lines, region, cursor) {
     throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
   }
   const close = nextHeader(content, header);
-  if (region.array === null) return { kind: 'at', at: Math.max(cursor, close - 1) };
+  const last = close - 1;
+  if (region.array === null) return { kind: 'at', at: Math.min(Math.max(cursor, header), last) };
   const opened = arrayAnchor(content, region.array, header);
   if (opened === -1) {
     throw new Error(`host manifest: ${region.key} stands nowhere and its array ${region.array} = [ is not in the table`);
@@ -577,7 +598,7 @@ function insertionPoint(lines, region, cursor) {
   if (shut === -1) {
     throw new Error(`host manifest: ${region.array} = [ is never closed in the table`);
   }
-  const at = Math.max(cursor, shut - 1);
+  const at = Math.min(Math.max(cursor, shut - 1), last);
   return { kind: 'at', at };
 }
 
@@ -889,15 +910,14 @@ function oneSeriesEdges(collected, hostText) {
 }
 
 /// The lines of a tree's `[patch.crates-io]` as the root table carries them: the place an edge names is where the source it
-/// patches stands from the repository root, whichever card the tree states the edge in. The place is read below the card that
-/// stated the edge, and the card a tree states an edge on is the card whose table the edge is read off, so a place a member
-/// card names stands below that member's crate. The table itself leaves with the lines here, since the root writes its own
-/// table and an edge stands under the change id the tree wrote over it.
+/// patches stands from the repository root. The place is read below the card that stated the edge, and the card a tree states
+/// an edge on is the card whose table the edge is read off, so a place a member card names stands below that member's crate.
+/// The root writes its own table, so every edge the tree states stands there and an edge stands under the change id the tree
+/// wrote over it: a table the root adopts is a table no member states, whichever card the tree wrote it on.
 function buildPatchLines(edgesText, snapshotName, project) {
   const rows = patchTableRows(edgesText);
   const rerooted = [];
   const open = [];
-  let treeLocal = 0;
   for (const line of rows) {
     if (line.trim() === '') continue;
     if (line.trim().startsWith('#')) {
@@ -913,13 +933,10 @@ function buildPatchLines(edgesText, snapshotName, project) {
       open.length = 0;
       continue;
     }
-    const next = rewritePathValues(line, (quote, target, close, current) =>
-      reRootPathValue(quote, target, close, current, project));
-    if (next !== line) treeLocal += 1;
-    rerooted.push(...open.splice(0), next);
+    rerooted.push(...open.splice(0), rewritePathValues(line, (quote, target, close, current) =>
+      reRootPathValue(quote, target, close, current, project)));
   }
-  if (treeLocal === 0) return null;
-  return rerooted;
+  return rerooted.length === 0 ? null : rerooted;
 }
 
 function profileTables(absorbedText) {
@@ -1194,7 +1211,7 @@ const DEPENDENCY_TABLES = /^\[(dependencies|build-dependencies)\]$/;
 
 function directDependencyEntries() {
   const entries = [];
-  for (const project of absorbedProjects()) {
+  for (const project of compiledProjects()) {
     const snapshotName = project.snapshotFile;
     const gitLanded = landedGitEdges(project);
     const cards = memberTexts(project);
@@ -1271,7 +1288,7 @@ function memberTexts(project) {
 
 function workspaceTrueDemands() {
   const demanded = new Set();
-  for (const project of absorbedProjects()) {
+  for (const project of compiledProjects()) {
     for (const { text } of memberTexts(project)) {
       for (const line of splitLines(text).map(contentOf)) {
         const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*\{\s*workspace\s*=\s*true/);
@@ -1375,6 +1392,12 @@ function dependencyValue(entry) {
   }
   const bare = value.match(/^"([^"]*)"$/);
   if (bare !== null) return { kind: 'bare', version: bare[1], rest: '' };
+  /// An edge that names a place rather than a series is a crate of this repository's own: the place it names is where the
+  /// crate stands, and a series beside it would be a second statement of what that place resolves.
+  const held = value.match(/\bpath\s*=\s*"([^"]*)"/);
+  if (held !== null) {
+    return { kind: 'path', path: held[1], version: null, rest: value.replace(/\bpath\s*=\s*"[^"]*"\s*,?\s*/g, '').replace(/^\{/, '').replace(/\}$/, '').replace(/,\s*$/, '').trim() };
+  }
   return { kind: 'opaque', version: null, rest: value };
 }
 
@@ -1384,6 +1407,7 @@ function renderDependency(key, merged) {
   const note = trail ?? '';
   const bare = String(rest).replace(/\}\s*(?:#[^\n"]*)?\s*$/, '').trim();
   if (kind === 'bare') return [`${key} = "${version}"${note}`];
+  if (kind === 'path') return [`${key} = { ${[`path = "${merged.path}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
   return [`${key} = { ${[`version = "${version}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
 }
 
@@ -1397,6 +1421,7 @@ function bareEnding(raw) {
 function renderDependencyRows(merged, yielded) {
   if (merged === null) return null;
   for (const [key, entry] of merged) {
+    if (entry.kind === 'path') continue;
     if (entry.version === null || entry.version === undefined) {
       throw new Error(
         `workspace data: \`${key}\` stands in the mirror with no version, and an entry written off it states no series: ` +
@@ -2385,7 +2410,7 @@ function writtenCard(project, where, held, standing) {
 /// states below its workspace card is read where the take lays it, so the line is restated from the card the take carries
 /// before the mirror is laid there.
 function writeSnapshotCards(frontend) {
-  const reading = absorbedProjects().filter((project) => snapshotPath(project) !== null && existsSync(snapshotPath(project)));
+  const reading = compiledProjects().filter((project) => snapshotPath(project) !== null && existsSync(snapshotPath(project)));
   for (const project of reading) stateCarriedCards(project);
   const projects = reading;
   const stated = treeCards(projects);
@@ -2480,7 +2505,7 @@ function belowRoot(entry, project) {
 /// nothing at.
 function assertListedCards() {
   const host = readStringArray(readFileSync(HOST_MANIFEST, 'utf8'), 'members', HOST_MANIFEST);
-  for (const project of absorbedProjects()) {
+  for (const project of compiledProjects()) {
     for (const entry of host) {
       const at = belowRoot(entry, project);
       if (at === null) continue;
@@ -2501,7 +2526,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
         'beside them are one reading: the face is handed in rather than written a second time here',
     );
   }
-  const declared = absorbedProjects().filter((project) => snapshotPath(project) !== null);
+  const declared = compiledProjects().filter((project) => snapshotPath(project) !== null);
   const withoutCard = declared.filter((project) => !existsSync(snapshotPath(project)));
   if (withoutCard.length > 0) {
     const names = withoutCard.map((project) => `${project.id} (${project.snapshotFile})`).join(', ');
@@ -2586,7 +2611,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
       body: region.key === 'absorbed patches'
         ? [...singleSeries.values()].flatMap((held) => held.lines)
         : once[region.key],
-      endsAtTable: false,
+      endsAtTable: region.key === 'absorbed patches',
     }]));
   const written = new Map();
   for (const { region, holder, body, endsAtTable } of sections) {
@@ -2628,7 +2653,8 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     + `${counts.profiles} profile lines, ${counts.byteRules} byte-fidelity rules `
     + `(from ${upstreamCount} upstream entries of ${expected.length} cargo tree(s))`;
 
-  const cards = landed;  assertListedCards();
+  const cards = landed;
+  assertListedCards();
   if (!changed) {
     if (!quiet) console.log(`[sync-absorbed-members] up to date: ${summary}`);
     return { ...counts, upstreamCount, stale, cards };
