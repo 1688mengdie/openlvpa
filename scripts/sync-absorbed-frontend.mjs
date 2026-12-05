@@ -342,19 +342,16 @@ function renderRegion(lines, key, rows, anchorPattern) {
   return head.concat(body, kept.slice(anchor + 1));
 }
 
-function render(hostText, paths) {
-  const lines = renderRegion(hostText === '' ? [] : hostText.split('\n'), REGION_KEY, paths.map((path) => `  - ${JSON.stringify(path)}`), /^packages:/);
+function render(paths) {
+  const lines = renderRegion([], REGION_KEY, paths.map((path) => `  - ${JSON.stringify(path)}`), /^packages:/);
   return lines.join('\n');
 }
 
 /// A setting the tree's card states beside its members is a setting the install reading those members applies, and the card the
 /// members stand in carries it: a table of the card that reads the members is written here once, and a card of this repository
 /// that states the same table again would answer one setting twice.
-function renderSettings(hostText, settings) {
+function renderSettings(settings) {
   const { begin, end } = segment(SETTINGS_KEY);
-  const lines = hostText === '' ? [] : hostText.split('\n').map((line) => line.replace(/\r$/, ''));
-  const start = lines.indexOf(begin);
-  const stop = lines.indexOf(end);
   const rows = [];
   for (const [key, value] of settings) {
     if (value === null) {
@@ -363,12 +360,12 @@ function renderSettings(hostText, settings) {
     }
     rows.push(`${key}:`, ...value);
   }
-  const body = [begin, ...rows, end];
-  if (start !== -1 && stop > start) return [...lines.slice(0, start), ...body, ...lines.slice(stop + 1)].join('\n');
-  return [...lines, ...(lines[lines.length - 1] === '' || lines.length === 1 ? [] : ['']), ...body].join('\n');
+  return [begin, ...rows, end].join('\n');
 }
 
-const SETTING_TABLES = ['shamefullyHoist', 'strictPeerDependencies', 'autoInstallPeers', 'allowBuilds', 'sideEffectsCache', 'patchedDependencies'];
+const SETTING_TABLES = ['shamefullyHoist', 'strictPeerDependencies', 'autoInstallPeers', 'allowBuilds', 'sideEffectsCache'];
+
+const SCALAR_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
 
 /// The rows of a card read as the settings the card states: a table whose body is written below its name stands as it is, and a
 /// scalar stands as its own row.
@@ -377,7 +374,7 @@ function workspaceSettings(text) {
   const settings = [];
   for (let at = 0; at < lines.length; at += 1) {
     const named = /^([A-Za-z][A-Za-z0-9]*):\s*(.*)$/.exec(lines[at]);
-    if (named === null || named[1] === 'packages' || named[1] === 'patchedDependencies' || !SETTING_TABLES.includes(named[1])) continue;
+    if (named === null || !SETTING_TABLES.includes(named[1])) continue;
     if (named[2].trim() !== '') {
       settings.push([named[1], null]);
       continue;
@@ -391,40 +388,50 @@ function workspaceSettings(text) {
   return settings;
 }
 
-/// The card of this repository with the keys the tree states written once: a key the tree's card states belongs to that card's
-/// segment, so the row the host states outside it leaves as the segment is written, and a key the tree states nowhere keeps the
-/// host's own row.
-function rowsLeftToTrees(hostText, settings) {
-  const { begin, end } = segment(SETTINGS_KEY);
-  const lines = hostText.split('\n').map((line) => line.replace(/\r$/, ''));
-  const stated = new Set(settings.map(([key]) => key));
-  const kept = [];
+/// The keys a card answers a build with, stated at its top level beside the members it lists: the card of this repository is laid
+/// out from the trees' cards alone, so every key the trees state is read here and no key any card states is left to a card on disk.
+/// A key stating a path answers from where the card stating it stands, so it stands in the card beside that path and in no card
+/// laid out here.
+function buildAnswers(text) {
+  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
+  const answers = [];
   for (let at = 0; at < lines.length; at += 1) {
-    if (lines[at] === begin || lines[at] === end) return kept;
-    const named = /^([A-Za-z][A-Za-z0-9]*):/.exec(lines[at]);
-    if (named === null || !stated.has(named[1])) {
-      kept.push(lines[at]);
-      continue;
+    const named = /^([^:\s#]+):\s*(.*)$/.exec(lines[at]);
+    if (named === null || !SCALAR_KEY.test(named[1]) || named[1] === 'packages' || SETTING_TABLES.includes(named[1])) continue;
+    const rows = [lines[at]];
+    for (let below = at + 1; named[2].trim() === '' && below < lines.length && (lines[below].trim() === '' || /^\s/.test(lines[below])); below += 1) {
+      rows.push(lines[below]);
     }
-    for (at += 1; at < lines.length && lines[at].trim() !== '' && /^\s/.test(lines[at]); at += 1);
-    at -= 1;
+    at += rows.length - 1;
+    if (rows.slice(1).some((row) => row.includes('/') || row.includes('\\'))) continue;
+    answers.push(trimmed(rows).join('\n'));
   }
-  return kept;
+  return answers;
 }
 
-/// The card this repository states is a card this step writes, so a repository that carries none carries no row this step reads
-/// as its own: the regions are laid out from the trees' cards alone, and a card already on disk lays out the same ones again.
+function trimmed(rows) {
+  const held = [...rows];
+  while (held.length > 1 && held[held.length - 1] === '') held.pop();
+  return held;
+}
+
+/// The card this repository carries is the one this step lays out, so it is laid out from the trees' cards alone: a card on disk
+/// is read for nothing, because a row no tree states is no row of that card.
 export function frontendMembers() {
-  const read = existsSync(HOST_WORKSPACE) ? readFileSync(HOST_WORKSPACE, 'utf8') : '';
   const carrier = payloadProject(payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
   const collected = [];
   const settings = [];
+  const answers = [];
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
     const card = join(mirrorRoot(project), WORKSPACE_CARD);
-    if (existsSync(card)) settings.push(...workspaceSettings(readFileSync(card, 'utf8')));
+    if (existsSync(card)) {
+      const text = readFileSync(card, 'utf8');
+      settings.push(...workspaceSettings(text));
+      answers.push(...buildAnswers(text));
+    }
     const paths = closureForProject(project, landing);
     if (paths.length === 0) continue;
     carried += 1;
@@ -439,23 +446,16 @@ export function frontendMembers() {
         'one frontend closure carries, and one root is resolved by one set of packages',
     );
   }
-  const nextText = renderSettings(render(rowsLeftToTrees(read, settings).join('\n'), unique), settings);
-  return { read, nextText, unique, carrier, carried };
+  const nextText = [render(unique), ...answers, renderSettings(settings.map(([key, value]) => [key, value === null ? null : trimmed(value)]))].join('\n\n');
+  return { nextText, unique, carrier, carried };
 }
 
 /// The workspace card is the one this chain states, and it is written before anything reads the closure it lays out: the lock
 /// is resolved over the members the card lists, so the card is settled first and the install is the step that resolves one.
-/// A repository that carries no card yet states the same regions a card on disk states, because both are laid out from the
-/// trees' own cards, so the card is laid out here rather than read.
 export function writeFrontendCard() {
-  if (!existsSync(HOST_WORKSPACE)) {
-    writeFileSync(HOST_WORKSPACE, '', 'utf8');
-    console.log(`[sync-absorbed-frontend] ${HOST_WORKSPACE} stands nowhere and is laid out from the trees' own cards`);
-  }
-  const { read, nextText, unique } = frontendMembers();
-  if (nextText === read) return { packages: unique.length, written: false };
+  const { nextText, unique } = frontendMembers();
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
-  return { packages: unique.length, written: true };
+  return { packages: unique.length };
 }
 
 function statedPaths(hostText) {
@@ -840,14 +840,14 @@ export function syncAbsorbedFrontend({ quiet = false, directed = null } = {}) {
         'resolutions of that lock: the lock is resolved before its importer table is written',
     );
   }
-  const { read, nextText, unique, carried } = frontendMembers();
+  const { nextText, unique, carried } = frontendMembers();
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
   const lock = readFileSync(HOST_LOCK, 'utf8');
   const members = laidMembers(nextText);
   const rewritten = renderLock(lock, members);
   const nextLock = rewritten.text;
   for (const note of rewritten.dropped) console.log(`[sync-absorbed-frontend] ${note}`);
-  const stale = nextText !== read || nextLock !== lock;
+  const stale = !existsSync(HOST_WORKSPACE) || nextText !== readFileSync(HOST_WORKSPACE, 'utf8') || nextLock !== lock;
   if (!stale) {
     if (!quiet) console.log(`[sync-absorbed-frontend] up to date: ${summary}`);
     return { packages: unique.length, projects: carried };
