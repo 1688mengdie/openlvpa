@@ -1,3 +1,3 @@
 pub mod step;
 
-pub use step::{Entrance, Step, ORDER};
+pub use step::entrances;

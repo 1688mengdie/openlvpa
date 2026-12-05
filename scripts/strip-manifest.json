@@ -14,6 +14,16 @@
     "release-checks.conf.json",
     "updater-artifacts.conf.json"
   ],
+  "speaksAloneLocks": [
+    "Cargo.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "pnpm-lock.yml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb"
+  ],
   "speaksAlonePrefixes": [
     ".npmrc",
     ".gitattributes",

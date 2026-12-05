@@ -876,6 +876,7 @@ export function directoryCommands(text) {
 /// 判据不按树名分叉。
 const SPEAKS_ALONE = Object.freeze({
   names: 'speaksAloneNames',
+  locks: 'speaksAloneLocks',
   prefixes: 'speaksAlonePrefixes',
   suffixes: 'speaksAloneSuffixes',
   directories: 'speaksAloneDirectoryNames',
@@ -949,12 +950,8 @@ function speaksAlone(project, manifest, name, above, directory) {
 /// and the names a lock is written as stand on that one face rather than in a second list beside it.
 export function lockNames(project) {
   const face = stripRules(project);
-  return LOCK_CARDS.filter((one) => face.strip(one) === true);
+  return stripManifest(project)[SPEAKS_ALONE.locks].filter((one) => face.strip(one) === true);
 }
-
-/// The names a lock is written as: a card every package manager of these trees resolves its packages against, and every one of
-/// them speaks on its own. Which of them stands in a tree is that tree's business; whether one leaves is the strip's.
-const LOCK_CARDS = ['Cargo.lock', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 
 /// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no
 /// card: the card is the promise a member stands on, so it leaves by no name rule and only `excludedCrates` takes one.
@@ -962,32 +959,27 @@ export function stripManifest(project) {
   return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
 }
 
-/// 清单件存废的唯一判据：它的位置与树根、源码树、本仓补写清单的关系。名字只决定它是不是清单件，不决定它去留。
+/// 清单件存废的唯一判据：包管理器在它站着的那一处开根。名字只决定它是不是清单件，不决定它去留。
 const CARD_PLACES = Object.freeze({
   root: 'root',
   source: 'source',
-  taken: 'taken',
 });
 
-/// 一个清单件站在树的哪个位置：树根、树的源码树内，或本仓补写清单所落的那一处。位置由树自己声明的那几处答；一棵树不声明源码
-/// 树的那一处，即没有一处清单归它读的。本仓不写清单的树没有补写的那一处，清单只分源码树内与其余两处。
+/// 一个清单件站在树的哪个位置：源码树自己的清单，或包管理器在树根与构建根开根的那一张。树根、构建根、源码树内三处都由树自己那几处
+/// 声明答：树根是 `sync.packageManifest` 的目录，构建根是树声明的 `sync.buildConfigFiles` 里清单件的目录，源码树内是其下的其余各处。
 function cardPlace(project, where) {
-  if (where === '') return CARD_PLACES.root;
-  const manifestDirectory = project?.sync?.packageManifest === undefined ? '' : directoryOf(packageManifestPath(project));
-  if (manifestDirectory !== '' && (where === manifestDirectory || where.startsWith(`${manifestDirectory}/`))) return CARD_PLACES.source;
-  if (snapshotPath(project) === null) return CARD_PLACES.root;
-  const taken = [...takenCardsOf(project)].some((card) => directoryOf(card) === where);
-  return taken ? CARD_PLACES.taken : CARD_PLACES.root;
+  const rootCard = packageManifestPath(project);
+  if (where === directoryOf(rootCard)) return CARD_PLACES.root;
+  const buildRoots = (project?.sync?.buildConfigFiles ?? []).map(directoryOf);
+  return buildRoots.includes(where) ? CARD_PLACES.root : CARD_PLACES.source;
 }
 
-/// 清单件剥不剥只由一处答：源码树内的清单是那一处包管理读的，本仓补写的那一处清单由清单本身收在声明里，树根与其余位置的清单
-/// 只随能自行发声的件一道剥净。
+/// 清单件剥不剥只由一处答：包管理器开根的那一处清单随能自行发声的件一道剥净，源码树自己的清单不动。
 function cardLeaves(project, entry, where) {
   const named = nameOf(entry);
   const stated = stripManifest(project)[SPEAKS_ALONE.names];
   if (isDirectoryEntry(entry) || !stated.includes(named)) return undefined;
-  const place = cardPlace(project, where);
-  return place !== CARD_PLACES.source && place !== CARD_PLACES.taken;
+  return cardPlace(project, where) !== CARD_PLACES.source;
 }
 
 /// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。
@@ -996,7 +988,7 @@ export function stripRules(project) {
   return {
     strip: (entry, where = '') => {
       const named = nameOf(entry);
-      const at = typeof entry === 'string' ? '' : where;
+      const at = where === '' ? directoryOf(packageManifestPath(project)) : where;
       return cardLeaves(project, entry, at)
         ?? (leftByTake(face, `${at}${named}`, at)
           || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry)));

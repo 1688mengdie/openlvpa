@@ -12,24 +12,18 @@ import { runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
-const ORDER_ARGUMENT = '--order';
+const SHAPE = new URL('../crates/wiring/shape/chain.json', import.meta.url);
 
-/// 次序与入口的唯一正文是 `crates/wiring/shape/src/step.rs`，它读 `crates/wiring/shape/chain.json`。
-/// 本文件不写第二份：入口的格由那件二进制按 `--order` 读出，此处只按名派工。
+/// 次序与入口的唯一正文是 `crates/wiring/shape/chain.json`：本文件读它，不写第二份。
 function entrances() {
-  buildWrapper();
-  const read = spawnSync(wrapperBinary(), [ORDER_ARGUMENT], { cwd: REPO_ROOT, encoding: 'utf8' });
-  if (read.error !== undefined) {
-    throw new Error(`[run-chain] ${wrapperBinary()} does not come up (${read.error.message}), so the order stands read nowhere`);
-  }
-  if (read.status !== 0) {
-    throw new Error(`[run-chain] ${wrapperBinary()} ${ORDER_ARGUMENT} left with ${read.status}: ${(read.stderr ?? '').trim()}`);
-  }
-  const held = JSON.parse(read.stdout);
-  if (typeof held !== 'object' || held === null || Array.isArray(held)) {
-    throw new Error(`[run-chain] ${wrapperBinary()} ${ORDER_ARGUMENT} stated ${read.stdout}, which is no entrance and no step of one`);
-  }
-  return new Map(Object.entries(held));
+  const held = JSON.parse(readFileSync(SHAPE, 'utf8'));
+  return new Map(
+    held.entrances.map(({ name, terminus }) => {
+      const path = [];
+      for (let at = terminus; at !== null; at = held.steps.find((step) => step.name === at)?.after ?? null) path.unshift(at);
+      return [name, path];
+    }),
+  );
 }
 
 const PNPM_LOCK = 'pnpm-lock.yaml';
@@ -142,56 +136,45 @@ const PACKAGED = 'desktop-nsh';
 
 const PROFILE = 'release';
 
-/// The two bundles a package copies into its application and the profile it carries as a resource, each named as the tree's
-/// packaging scripts name them.
-const NSH_BUNDLE = 'nsh-release';
-
-const WEB_BUNDLE = 'web-release';
-
-const PROFILE_BUNDLE = 'resources/dsh-profile';
-
-/// The platform scripts a tree's packaging entry forwards to, read off that entry: the installer is written by the script of the
-/// host this chain runs on, and that script is the one the tree's own entry names.
-function platformScript(script) {
-  const stated = /const\s+scripts\s*=\s*\{([\s\S]*?)\n\};/u.exec(readFileSync(script, 'utf8'));
-  if (stated === null) {
-    throw new Error(`[run-chain] ${script} names no platform script, so the installer a step reads stands written by nowhere`);
-  }
-  return new Map([...stated[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*['"]([^'"]+)['"]/gu)].map((found) => [found[1], found[2]]));
-}
-
-/// The installer a platform writes, as the tree's packaging scripts write it: the step reads it by the name those scripts state
-/// it under.
-const INSTALLER = {
-  win32: '-windows-installer.exe',
-  darwin: /-nsh_.+\.dmg$/u,
-  default: /-nsh_.+-linux\.tar\.gz$/u,
-};
-
-function installationName(platform) {
-  return INSTALLER[platform] ?? INSTALLER.default;
-}
-
-/// The directory one platform's packaging script roots its own output on, read off that script as the place it joins: what it
-/// writes stays inside it, and the step that reads an installation reads it there.
+/// The directory the tree's packaging entry roots the platform's output on, as that platform's script states it.
 function outputOf(script) {
   const stated = /const\s+outDir\s*=\s*join\(([^;]*)\);/u.exec(readFileSync(script, 'utf8'));
   if (stated === null) {
     throw new Error(`[run-chain] ${script} states no output directory, so the place an installation lands stands nowhere`);
   }
   const parts = stated[1].split(',').map((part) => part.trim());
+  if (parts[0] !== 'root') {
+    throw new Error(`[run-chain] ${script} roots its output on ${parts[0]}, and no place below the tree answers that`);
+  }
   return join(targetPath(PACKAGED), ...parts.slice(1).map((part) => part.replace(/^['"]|['"]$/gu, '')));
 }
 
-/// A directory's files, as places below it, so a build is read by what it wrote and never by where that stands.
-function deepest(directory) {
-  const held = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const at = join(directory, entry.name);
-    if (entry.isDirectory()) held.push(...deepest(at));
-    else if (entry.isFile()) held.push(at);
+/// The two names a platform's archive comes out under: the script states both `<stem>_<version>_<arch>` halves itself, and the
+/// installation reads `<stem>-nsh_<version>_<arch>`, so neither name is written here.
+function archiveName(script) {
+  const held = /`\$\{appName\}-nsh_\$\{pkg\.version\}_\$\{arch\}-([^`]*?)\.(tar\.gz|zip)`/u.exec(readFileSync(script, 'utf8'));
+  if (held === null) {
+    throw new Error(`[run-chain] ${script} names no archive, so the installation that comes out of it stands named nowhere`);
   }
-  return held;
+  return { marker: `-nsh_`, tail: `.${held[2]}` };
+}
+
+/// The installation one platform writes, as that platform's script publishes it: the Windows script states the name a build of
+/// it hands back, the others name their archive and state their own disk image beside it.
+async function installationOf(script) {
+  const module = await import(pathToFileURL(script).href);
+  if (process.platform === 'win32') return module.buildWindowsInstaller;
+  const { marker, tail } = archiveName(script);
+  return (at) => {
+    const named = at.slice(at.lastIndexOf(sep) + 1);
+    const stem = named.slice(0, named.lastIndexOf(marker));
+    const version = stem.slice(stem.lastIndexOf('_') + 1);
+    return at.startsWith(out) && marker !== '' && marker
+      && named.startsWith(`${stem}${marker}`) && named.endsWith(tail)
+      && (process.platform === 'darwin'
+        ? new RegExp(`^${stem}_${version}_[^_]+${tail}$`, 'u').test(named)
+        : new RegExp(`^${stem}_${version}_[^_]+${tail}$`, 'u').test(named));
+  };
 }
 
 /// The packaging script of a tree reads its own cards and the sources the mirror lays, so both stand before it starts: what it
@@ -255,8 +238,8 @@ async function build() {
   return written;
 }
 
-/// 工序与 `crates/wiring/shape/src/step.rs` 的格同名：两处同名而这一处无格，运行到它即停。`start` 与 `build` 收同一份：两者是同一
-/// 包装动作的两个入口格，格各一、动作落在一处。
+/// 工序与 `crates/wiring/shape/chain.json` 的格同名：两处同名而这一处无格，运行到它即停。`build` 是入口名，`start` 是它跑到
+/// 的那一格，一个动作一个格一个名。
 const RECIPES = new Map([
   ['wrapper', wrapper],
   ['take', () => runStep('take')],

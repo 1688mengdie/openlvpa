@@ -1,5 +1,4 @@
 use lvpa_rustc_wrapper::{edges, rewrite, sources};
-use lvpa_shape::entrances;
 
 use std::env;
 use std::process::{exit, Command};
@@ -18,12 +17,6 @@ fn main() {
 
     if args.len() == 1 && args[0] == SETTLE {
         edges::keep();
-        return;
-    }
-
-    if args.len() == 1 && args[0] == ORDER {
-        let stated = serde_json::to_string(&entrances()).expect("the entrance of every step is a name");
-        print!("{stated}");
         return;
     }
 
@@ -55,5 +48,3 @@ fn forward(program: Option<&str>, rest: impl Iterator<Item = String>) -> Option<
 }
 
 const SETTLE: &str = "--settle-member-edges";
-
-const ORDER: &str = "--order";

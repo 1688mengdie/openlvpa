@@ -9,8 +9,7 @@
     { "name": "install", "after": "lock" },
     { "name": "frontend", "after": "install" },
     { "name": "dev", "after": "frontend" },
-    { "name": "build", "after": "frontend" },
-    { "name": "start", "after": "build" }
+    { "name": "start", "after": "frontend" }
   ],
   "entrances": [
     { "name": "dev", "terminus": "dev" },
