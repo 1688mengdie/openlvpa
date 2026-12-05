@@ -1129,7 +1129,7 @@ function profileValue(line) {
 
 function mergeProfileTables(collected) {
   const merged = new Map();
-  for (const { snapshotName, blocks, project } of collected) {
+  for (const { project, blocks } of collected) {
     for (const block of blocks) {
       const header = profileHeader(block[0]);
       const entries = block
@@ -1137,14 +1137,14 @@ function mergeProfileTables(collected) {
         .map((line) => rewritePathValues(line, (open, target, close, current) => reRootPathValue(open, target, close, current, project)))
         .filter((line) => !/^\s*#/.test(line) && line.trim() !== '');
       if (!merged.has(header)) {
-        merged.set(header, { trees: [snapshotName], entries: new Map() });
+        merged.set(header, { trees: [project.id], entries: new Map() });
       }
       const table = merged.get(header);
-      if (!table.trees.includes(snapshotName)) table.trees.push(snapshotName);
+      if (!table.trees.includes(project.id)) table.trees.push(project.id);
       for (const line of entries) {
         const { key, value } = profileValue(line);
         if (!table.entries.has(key)) {
-          table.entries.set(key, { value, from: snapshotName });
+          table.entries.set(key, { value, from: project.id });
           continue;
         }
         const held = table.entries.get(key);
@@ -1152,7 +1152,7 @@ function mergeProfileTables(collected) {
         if (better === null) {
           throw new Error(
             `profile: ${header} \`${key}\` is ${JSON.stringify(held.value)} in ${held.from} and ${JSON.stringify(value)} in ` +
-              `${snapshotName}, and neither is the stricter value, so the two trees cannot be one profile`,
+              `${project.id}, and neither is the stricter value, so the two trees cannot be one profile`,
           );
         }
         table.entries.set(key, { value: better, from: held.from });
@@ -2589,7 +2589,6 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   const noted = (lines) => (lines ?? []).filter((line) => typeof line === 'string' && !line.startsWith('#')).length;
 
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
-    snapshotName: project.snapshotFile,
     project,
     blocks: segments.profiles ?? [],
   })));
