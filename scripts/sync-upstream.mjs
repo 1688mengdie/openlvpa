@@ -12,6 +12,7 @@ import {
   carriedCardNames,
   crateCardOf,
   crateDirectoryPath,
+  declaredPatchFiles,
   mechanism,
   mirrorRoot,
   patchSource,
@@ -453,31 +454,32 @@ function landEdgeLine(features, held) {
 }
 
 function patches(projects) {
-  const files = readdirSync(join(REPO_ROOT, 'patches')).filter((name) => name.endsWith('.patch.json'));
+  const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
-  for (const name of files) {
-    const face = readJson(join(REPO_ROOT, 'patches', name));
+  for (const { name, face, files } of declared) {
     const stated = face?.landed;
     if (typeof stated !== 'string' || !stated.includes(':')) {
       landed.push(`${name}: states no \`landed\`, so it names no place and is read by no step`);
       continue;
     }
-    if (typeof face.file !== 'string' || face.file === '') {
-      landed.push(`${name}: states no \`file\`, so it names no source and is read by no step`);
+    if (files.length === 0) {
+      landed.push(`${name}: names no source, so it is read by no step`);
       continue;
     }
-    const anchored = face.file.split('/')[0];
-    const project = projects.find((one) => one.id === anchored || one.root === anchored);
-    if (project === undefined) {
-      landed.push(`${name}: names ${face.file}, and no declared tree stands at ${anchored}`);
-      continue;
+    for (const entry of files) {
+      const anchored = entry.file.split('/')[0];
+      const project = projects.find((one) => one.id === anchored || one.root === anchored);
+      if (project === undefined) {
+        landed.push(`${name}: names ${entry.file}, and no declared tree stands at ${anchored}`);
+        continue;
+      }
+      claimed.add(project.id);
+      landed.push(applyPatch(name, face, entry, project));
     }
-    claimed.add(project.id);
-    landed.push(applyPatch(name, face, project));
   }
   console.log(
-    `[sync-upstream] patches: ${files.length} declaration(s) stand under patches/, `
+    `[sync-upstream] patches: ${declared.length} declaration(s) stand under patches/, `
       + `landing in ${[...claimed].join(', ') || 'no tree'}`,
   );
   for (const where of landed) console.log(`[sync-upstream] patches: ${where}`);
@@ -486,18 +488,18 @@ function patches(projects) {
 /// A patch whose landing is the mirror is applied here: the mirror is the copy every later step reads, so a
 /// statement a patch carries stands in the source the compiler is handed and nowhere else. A patch that lands on
 /// the copy the frontend chain builds is not read here, and neither is a patch that states no body.
-function applyPatch(name, face, project) {
+function applyPatch(name, face, entry, project) {
   const where = face.landed.split(':')[0].trim();
   if (where !== 'member') return `${name} lands as ${where} and is not read here`;
-  if ((face.replacements ?? []).length === 0) return `${name} states no body and changes no source`;
-  const file = mirrorFile(project, face.file);
-  if (file === null) return `${name} anchors on ${face.file}, and the mirror carries no such source`;
+  if (entry.replacements.length === 0) return `${name} states no body in ${entry.file} and changes no source`;
+  const file = mirrorFile(project, entry.file);
+  if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8');
-  const landed = patchSource(source, face);
-  if (landed.overlapping) return `${name} names two anchors over one span of ${face.file}, and the file stands as it is`;
-  if (landed.idle) return `${name}: its anchors stand 0 times in ${face.file}, so the file stands as the tree states it`;
+  const landed = patchSource(source, { replacements: entry.replacements });
+  if (landed.overlapping) return `${name} names two anchors over one span of ${entry.file}, and the file stands as it is`;
+  if (landed.idle) return `${name}: its anchors stand 0 times in ${entry.file}, so the file stands as the tree states it`;
   if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
-  return `${name} lands ${landed.landed} statement(s) in ${face.file}`;
+  return `${name} lands ${landed.landed} statement(s) in ${entry.file}`;
 }
 
 function mirrorFile(project, stated) {

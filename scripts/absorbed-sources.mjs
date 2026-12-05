@@ -416,18 +416,42 @@ export function patchSource(source, face) {
   return { text, landed: found.length, stated, idle, overlapping: false };
 }
 
-/// The patches `patches/` declares for one place of one tree, keyed by the path the declaration names: a patch states the
-/// file it lands on, and a tree reads only the declarations that name a file of its own.
-export function patchesAt(project, where) {
+/// What one declaration says it changes, read off the two shapes `patches/` states it in: a declaration names one source
+/// and its replacements, or names a `files` list of them where one patch reaches several sources. Both shapes name the
+/// same thing — a source and the spans of it a patch means — so every reader of `patches/` asks this and none of them
+/// expands the shapes for itself.
+export function patchSourceFiles(name, face) {
+  if (Array.isArray(face?.files)) {
+    return face.files
+      .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
+      .map((entry) => ({ name, file: entry.file.replace(/\\/g, '/'), replacements: entry.replacements ?? [] }));
+  }
+  if (typeof face?.file !== 'string' || face.file === '') return [];
+  return [{ name, file: face.file.replace(/\\/g, '/'), replacements: face.replacements ?? [] }];
+}
+
+/// Every source `patches/` names, declaration by declaration, so a caller walks the whole set without reading the two
+/// shapes itself and without reading the directory a second time.
+export function declaredPatchFiles() {
   const dir = join(SCRIPT_DIR, '..', 'patches');
   if (!existsSync(dir)) return [];
   const held = [];
   for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.patch.json'))) {
     const face = JSON.parse(readFileSync(join(dir, name), 'utf8'));
-    if (typeof face?.file !== 'string' || face.file === '') continue;
-    const stated = face.file.replace(/\\/g, '/');
-    if (stated !== `${project.id}/${where}` && stated !== `${project.root}/${where}`) continue;
-    held.push({ name, face });
+    held.push({ name, face, files: patchSourceFiles(name, face) });
+  }
+  return held;
+}
+
+/// The patches `patches/` declares for one place of one tree, read off the same expansion every other reader uses: a tree
+/// reads only the declarations that name a file of its own.
+export function patchesAt(project, where) {
+  const held = [];
+  for (const { name, face, files } of declaredPatchFiles()) {
+    for (const entry of files) {
+      if (entry.file !== `${project.id}/${where}` && entry.file !== `${project.root}/${where}`) continue;
+      held.push({ name, face, file: entry.file, replacements: entry.replacements });
+    }
   }
   return held;
 }
@@ -482,10 +506,10 @@ export function writeSnapshot(project) {
 function patchedCard(project, where, text) {
   let held = text;
   const idle = [];
-  for (const { name, face } of patchesAt(project, where)) {
-    const landed = patchSource(held, face);
+  for (const { name, replacements, file } of patchesAt(project, where)) {
+    const landed = patchSource(held, { replacements });
     held = landed.text;
-    if (landed.idle) idle.push({ name, file: face.file });
+    if (landed.idle) idle.push({ name, file });
   }
   return { text: held, idle };
 }
