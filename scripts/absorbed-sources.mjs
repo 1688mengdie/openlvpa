@@ -673,7 +673,6 @@ export function carriedCardNames(project) {
 }
 function carriedByTree(project, root) {
   const cards = [];
-  const { strip } = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
@@ -682,7 +681,6 @@ function carriedByTree(project, root) {
         continue;
       }
       if (!SNAPSHOT_CARD_NAMES.includes(entry.name)) continue;
-      if (root === takeRoot(project) && strip(entry, where)) continue;
       cards.push(named);
     }
   };
@@ -792,10 +790,6 @@ function snapshotCardKey(where) {
   return where;
 }
 
-function deshellWithin(project, name, where, root) {
-  return stripRules(project).strip(name, where, root);
-}
-
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 /// The directories a tree reads as workspaces of their own: a directory that carries a card written in the workspace
@@ -872,6 +866,9 @@ export function directoryCommands(text) {
 const STRIP_RULE_KEYS = [
   'excludedFileNames',
   'excludedDirNames',
+  'excludedAtAnyDepth',
+  'excludedAtRoot',
+  'buildRootNames',
   'excludedFilePrefixes',
   'excludedFileSuffixes',
   'lockFileNames',
@@ -984,49 +981,25 @@ export function stripRules(project) {
       );
     }
   }
-  const files = new Set(face.excludedFileNames);
-  const dirs = new Set(face.excludedDirNames);
+  const rules = {
+    files: new Set(face.excludedFileNames),
+    dirs: new Set(face.excludedDirNames),
+    atDepth: new Set(face.excludedAtAnyDepth),
+    buildRoots: new Set(face.buildRootNames),
+    root: new Set(face.excludedAtRoot),
+  };
   const left = excludedCrates(face);
-  const declared = buildScriptHomes(project);
-  const held = (entry, where) => isDirectoryEntry(entry) && declared.has(`${where}${nameOf(entry)}/`);
   return {
     strip: (entry, where = '') => {
       const name = nameOf(entry);
       const at = `${where}${name}`;
-      if (name === CRATE_CARD) return leftByTake(face, at, where) || withinFace(face, dirs, files, entry, where);
+      if (name === CRATE_CARD) return leftByTake(face, at, where) || withinFace(face, rules, entry, where);
       return !treeOwnName(entry, where)
         && !sparedPathNames(face, at)
-        && (leftByTake(face, at, where) || (!held(entry, where) && withinFace(face, dirs, files, entry, where)));
+        && (leftByTake(face, at, where) || withinFace(face, rules, entry, where));
     },
     locks: lockNamesOn(face),
   };
-}
-
-/// The directories the tree's own cards name as the home of the script cargo runs to build the crate: a card that states
-/// `build = "build/main.rs"` builds nothing once that directory leaves, and a rule that strips a build root by name never
-/// reaches a directory a card of the tree declares. The copy the cards are read at is the one the strip acts on.
-function buildScriptHomes(project) {
-  const roots = [...new Set([takeRoot(project), mirrorRoot(project)])].filter((root) => existsSync(root));
-  const homes = new Set();
-  const walk = (root, dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === '.git' || entry.name === 'node_modules') continue;
-      const below = `${where}${entry.name}`;
-      if (entry.isDirectory()) {
-        walk(root, join(dir, entry.name), `${below}/`);
-        continue;
-      }
-      if (entry.name !== CRATE_CARD) continue;
-      const at = join(root, ...below.split('/'));
-      if (!existsSync(at)) continue;
-      const named = readFileSync(at, 'utf8').match(/^\s*build\s*=\s*"([^"]+)"/m);
-      if (named === null) continue;
-      const parts = named[1].split(/[\\/]/).filter((part) => part !== '');
-      if (parts.length > 1) homes.add(`${where}${parts.slice(0, -1).join('/')}/`);
-    }
-  };
-  for (const root of roots) walk(root, root, '');
-  return homes;
 }
 
 /// Whether an entry stands on a tree's own face: the tree's root and one level of the tree's own names below it, which is
@@ -1095,34 +1068,19 @@ export function lockNamesOn(face) {
   return new Set(face.lockFileNames);
 }
 
-export function lockFiles(project, root = projectRoot(project)) {
-  if (!existsSync(root)) return [];
-  const names = lockNamesOn(stripManifest(project));
-  const found = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const nested = `${where}${entry.name}`;
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!names.has(entry.name) && !deshellWithin(project, entry.name, where, root)) walk(full, `${nested}/`);
-        continue;
-      }
-      if (names.has(entry.name)) found.push(nested);
-    }
-  };
-  walk(root, '');
-  return found;
-}
-
-function withinFace(face, dirs, files, entry, where) {
+/// Whether an entry stands on the face the rules name: the name tables are read at the depth each holds at, and every depth
+/// beyond the tree root carries the same faces its baseline does, so a build root or a test face leaves wherever it stands.
+function withinFace(face, rules, entry, where) {
   const name = nameOf(entry);
-  const held = `${where}${name}`;
+  const depth = where.split('/').filter((part) => part !== '').length;
   return (
-    dirs.has(name)
-    || files.has(name)
+    rules.files.has(name)
+    || rules.atDepth.has(name)
+    || (depth > 0 && (rules.buildRoots.has(name) || rules.root.has(name)))
+    || (depth === 0 && rules.dirs.has(name))
     || face.excludedFilePrefixes.some((prefix) => name.startsWith(prefix))
     || face.excludedFileSuffixes.some((suffix) => name.endsWith(suffix))
-    || excludedUnder(face, held, isDirectoryEntry(entry) ? 'directory' : 'file')
+    || excludedUnder(face, `${where}${name}`, isDirectoryEntry(entry) ? 'directory' : 'file')
   );
 }
 

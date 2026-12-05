@@ -291,6 +291,8 @@ function mirrorPatchSources(project, to) {
   }
 }
 
+/// The strip acts on every tree: reaching a Cargo face decides what the lock take and the series edges read, and no compiler
+/// reading a tree leaves the faces its baseline carries standing in the mirror.
 function strip(projects) {
   for (const project of projects) stripOne(project);
 }
@@ -319,6 +321,7 @@ function stripFace(project, root) {
   const crate = crateName(project);
   const window = windowFace(project);
   const frame = shellIsGivenUp(project) ? shellFrameDirectories(project) : [];
+  const homes = buildScriptHomes(root);
   const removed = [];
   removed.push(...cutWindowFace(project, window));
   const walk = (dir, where) => {
@@ -326,7 +329,10 @@ function stripFace(project, root) {
       const full = join(dir, entry.name);
       const named = `${where}${entry.name}`;
       const depth = where.split('/').filter((part) => part !== '').length;
-      if (!holdsCrate(project, entry, where, crate) && !(depth === 0 && frame.includes(entry.name)) && face.strip(entry, where)) {
+      const held = crateEntry(project, entry, where, crate)
+        || givenUpFrame(entry, where, depth, frame)
+        || (entry.isDirectory() && homes.has(`${named}/`));
+      if (!held && face.strip(entry, where)) {
         rmSync(full, { recursive: true, force: true });
         removed.push(named);
         continue;
@@ -340,13 +346,42 @@ function stripFace(project, root) {
 
 /// Whether an entry is one of the crate a tree states for itself: a tree that hands in one crate states it on the card at its
 /// root, and every source of that crate stands below that root, so a rule that strips a build root by name does not reach the
-/// tree's own crate. A tree that states members of its own card hands in more than one crate, and the step below its root that
-/// holds the crate is what the strip holds there.
-function holdsCrate(project, entry, where, crate) {
+/// tree's own crate. A tree that states members of its own card is told by a step below its root alone, which is one name
+/// short of the step: the tree's own crate is a step one level below the crate's step.
+function crateEntry(project, entry, where, crate) {
   if (mechanism(project) === 'cargo-workspace') {
     return entry.name === crate;
   }
   return where === '' && (entry.name === 'src' || entry.name === 'build.rs' || entry.name === TREE_MANIFEST);
+}
+
+/// Whether an entry is the window card layer the shell is given up with: the frame stands at the tree root, and the strip holds
+/// it there rather than at each reader of the path, so the directory a frame names is walked as the tree states it.
+function givenUpFrame(entry, where, depth, frame) {
+  return depth === 0 && frame.includes(entry.name);
+}
+
+/// The directories a card of the tree states as the home of the script cargo runs to build its crate: a card that names
+/// `build = "build/main.rs"` builds nothing once that directory leaves, and the script is a source the tree carries, so the
+/// directory is walked as the tree states it. The card is read off the mirror, which is the copy the strip acts on.
+function buildScriptHomes(root) {
+  const homes = new Set();
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = `${where}${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(join(dir, entry.name), `${named}/`);
+        continue;
+      }
+      if (entry.name !== TREE_MANIFEST) continue;
+      const stated = readFileSync(join(dir, entry.name), 'utf8').match(/^\s*build\s*=\s*"([^"]+)"/m);
+      if (stated === null) continue;
+      const parts = stated[1].split(/[\\/]/).filter((part) => part !== '');
+      if (parts.length > 1) homes.add(`${where}${parts.slice(0, -1).join('/')}/`);
+    }
+  };
+  walk(root, '');
+  return homes;
 }
 
 /// The layer a tree's window stands in leaves the mirror with the files the state names, and its crate card leaves the tables
@@ -638,8 +673,8 @@ function landedRootSeries(text, home) {
 }
 
 /// The trees this step acts on are the ones that compile: a tree outside the Rust workspace reaches no Cargo face, so the
-/// strip, the lock take and the series edges speak about it nowhere. The mechanism is read once here, at the door, and every
-/// step below is handed a compiling tree by construction.
+/// lock take and the series edges speak about it nowhere. The mechanism is read once here, at the door, and every step below
+/// is handed a compiling tree by construction.
 function compiledTrees(projects) {
   return projects.filter((project) => mechanism(project) !== 'python-payload');
 }
@@ -654,8 +689,8 @@ function absorb(projects) {
     writeDerivedFace(project, at);
     mirrorTake(project);
   }
+  strip(projects);
   for (const project of compiledTrees(projects)) {
-    stripOne(project);
     takeLocks(project);
     landSeriesEdges(project);
   }

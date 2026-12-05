@@ -37,14 +37,13 @@
     ".gitmodules",
     ".gitattributes",
     ".gitignore",
-    ".github",
     ".cargo",
-    ".tauri",
+    ".tauri"
+  ],
+  "excludedAtAnyDepth": [
+    ".github",
     "node_modules",
     ".pnpm-store",
-    "dist",
-    "build",
-    "target",
     ".turbo",
     "coverage",
     "tests",
@@ -56,6 +55,11 @@
     "e2e",
     "fixtures",
     "proptest-regressions"
+  ],
+  "buildRootNames": [
+    "dist",
+    "build",
+    "target"
   ],
   "excludedFromVendor": [
     "dev",
@@ -81,7 +85,8 @@
     ".mocharc",
     "karma.conf.",
     "fixtures",
-    "conftest."
+    "conftest.",
+    "benchmark_"
   ],
   "excludedFileSuffixes": [
     "_test.rs",
@@ -100,7 +105,8 @@
     ".spec.tsx",
     ".snap",
     ".snap.new",
-    ".tsbuildinfo"
+    ".tsbuildinfo",
+    ".pyc"
   ],
   "sparedPathNames": {
     "names": [
@@ -138,6 +144,10 @@
         "gen_"
       ]
     }
+  ],
+  "excludedAtRoot": [
+    "docs",
+    "__pycache__"
   ],
   "excludedCrates": []
 }
