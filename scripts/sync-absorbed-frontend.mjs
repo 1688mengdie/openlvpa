@@ -347,15 +347,13 @@ function render(paths) {
   return lines.join('\n');
 }
 
-/// The state this repository's install is read at, written here once: the settings this repository states of its own — no tree
-/// card states these keys, and with none stated the install stops on a purge of the modules directory it has no terminal to ask —
-/// beside the ones a tree's card states for the members it lists, because a setting a tree's card states answers for that tree's
-/// members and one stated here answers for the card this step lays out. A card of this repository that states the same setting
-/// again would answer one setting twice.
+/// A setting the tree's card states beside its members is a setting the install reading those members applies, and the card the
+/// members stand in carries it: a table of the card that reads the members is written here once, and a card of this repository
+/// that states the same table again would answer one setting twice.
 function renderSettings(settings) {
   const { begin, end } = segment(SETTINGS_KEY);
   const rows = [];
-  for (const [key, value] of [...OWN_SETTINGS, ...settings]) {
+  for (const [key, value] of settings) {
     if (value === null) {
       rows.push(`${key}:`);
       continue;
@@ -365,18 +363,19 @@ function renderSettings(settings) {
   return [begin, ...rows, end].join('\n');
 }
 
-/// The settings this repository states of its own, in place of the one a tree's card would state: no tree card states these keys,
-/// and the install reads them off the card that lists the members.
+/// A setting this repository states of its own, in place of the one a tree's card would state: no tree card states this key, and
+/// the install reads it off the card that lists the members — with none stated there, a purge of the modules directory has no
+/// terminal to ask and the install stops.
 const OWN_SETTINGS = new Map([['confirmModulesPurge', [' false']]]);
 
-/// The settings a tree's card states, each as the rows it stands on: a name the card opens at no indentation states a setting, a
-/// value on that same line stands it, and the lines written below it stand it as the table they spell, read down to the next
-/// name the card opens at no indentation — a row of a table stands indented, so it closes no table. The tree's `packages` is its
-/// member list rather than a setting, a key this repository states of its own stands off this card, and a setting that names a
+/// The settings a card states, each as the rows it stands on: a name the card opens at no indentation states a setting, a value on
+/// that same line stands it, and the lines written below it stand it as the table they spell, read down to the next name the card
+/// opens at no indentation — a row of a table stands indented, so it closes no table. The tree's `packages` is its member list
+/// rather than a setting, and a key this repository states of its own stands off this card and nowhere else. A setting that names a
 /// path answers from where the card stating it stands, so it stands in the card beside that path and in no card laid out here.
 function workspaceSettings(text) {
   const lines = text.split('\n').map((line) => line.replace(/\r$/, '').trimEnd());
-  const carried = [];
+  const settings = new Map(OWN_SETTINGS);
   for (let at = 0; at < lines.length; at += 1) {
     const named = /^([A-Za-z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*):(\s[^]*|)$/.exec(lines[at]);
     if (named === null) continue;
@@ -389,24 +388,25 @@ function workspaceSettings(text) {
     const rows = named[2].trim() !== '' ? [` ${named[2].trim()}`] : stated === '' ? null : stated.split('\n');
     if (named[1] === 'packages' || OWN_SETTINGS.has(named[1])) continue;
     if (rows !== null && rows.some((row) => /[/\\]/.test(row))) continue;
-    carried.push([named[1], rows]);
+    settings.set(named[1], rows);
   }
-  return carried;
+  return [...settings];
 }
 
 /// The card this repository carries is the one this step lays out, and it is laid out from the trees' cards alone: every row of
-/// it is a member a tree's card lists or a setting this repository states for the install it resolves, and a row on disk that
-/// neither is stands in no card.
+/// it is a member a tree's card lists or a setting a tree's card states, and a row on disk that neither is stands in no card.
 export function frontendMembers() {
   const carrier = payloadProject(payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
   const collected = [];
-  const settings = [];
+  const settings = new Map(OWN_SETTINGS);
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
     const card = join(mirrorRoot(project), WORKSPACE_CARD);
-    if (existsSync(card)) settings.push(...workspaceSettings(readFileSync(card, 'utf8')));
+    if (existsSync(card)) {
+      for (const [key, value] of workspaceSettings(readFileSync(card, 'utf8'))) settings.set(key, value);
+    }
     const paths = closureForProject(project, landing);
     if (paths.length === 0) continue;
     carried += 1;
