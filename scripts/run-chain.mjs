@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath } from './absorbed-sources.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
-import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir, targetPath } from './target-dir.mjs';
+import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { runStep } from './sync-upstream.mjs';
 
@@ -12,7 +12,7 @@ export { REPO_ROOT };
 
 /// 次序的唯一正文是 `crates/wiring/shape/src/step.rs` 的 `Entrance::path`。
 /// 本文件不写第二份次序：两入口各自的格由那处派生，此处只按名派工。
-const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock'];
+const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'lock', 'install'];
 
 const ENTRANCES = new Map([
   ['dev', [...CHAIN, 'frontend', 'dev']],
@@ -54,13 +54,11 @@ function cargoEnvironment() {
   return { ...compilerEnvironment(), CARGO_TARGET_DIR: targetDir() };
 }
 
+/// The store and the home the packages stand in are the two directories pnpm reads its own configuration for: a store named
+/// by an npm variable is a store pnpm never opens, so the one variable stated here is the one it resolves the store from.
 function pnpmEnvironment() {
   return {
     ...process.env,
-    npm_config_store_dir: targetPath(PNPM_STORE_DIR),
-    npm_config_virtual_store_dir: targetPath(STORE_VIRTUAL_DIR),
-    npm_config_modules_dir: targetPath(MODULES_DIR),
-    npm_config_state_dir: targetPath(PNPM_HOME_DIR),
     PNPM_HOME: targetPath(PNPM_HOME_DIR),
   };
 }
