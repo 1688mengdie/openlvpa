@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { dirname } from 'node:path';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
-import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
+import { packageDirectories } from './nsh-build-tool.mjs';
+import { PNPM_HOME_DIR, targetDir } from './target-dir.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { runStep } from './sync-upstream.mjs';
 
@@ -13,7 +15,7 @@ export { REPO_ROOT };
 
 /// 次序的唯一正文是 `crates/wiring/shape/src/step.rs` 的 `Entrance::path`。
 /// 本文件不写第二份次序：两入口各自的格由那处派生，此处只按名派工。
-const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock'];
+const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock', 'modules'];
 
 const ENTRANCES = new Map([
   ['dev', [...CHAIN, 'frontend', 'dev']],
@@ -23,6 +25,8 @@ const ENTRANCES = new Map([
 const PNPM_LOCK = 'pnpm-lock.yaml';
 
 const PACKAGE_BUILDS = ['esbuild', '@openbitfun/personal-whiteboard'];
+
+const AIM_FILENAME = '.lvpa/mirror/openbitfun';
 
 function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
@@ -62,7 +66,7 @@ function cargoEnvironment() {
 function pnpmEnvironment() {
   return {
     ...process.env,
-    PNPM_HOME: targetPath(PNPM_HOME_DIR),
+    PNPM_HOME: join(targetDir(), PNPM_HOME_DIR),
   };
 }
 
@@ -80,14 +84,12 @@ function install() {
 }
 
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
-/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states. The
-/// same run links the members and builds the two whose scripts produce a file the UI imports.
+/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
-  run('pnpm', ['rebuild', ...PACKAGE_BUILDS], REPO_ROOT, pnpmEnvironment());
-  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote, and ${PACKAGE_BUILDS.join(', ')} stand built`);
+  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote`);
 }
 
 /// The frontend card is written by the step that lays the members out, and the lock is resolved over those members: the card
@@ -95,6 +97,24 @@ function lock() {
 function frontend() {
   writeFrontendCard();
   syncAbsorbedFrontend();
+}
+
+/// A tree's own packages answer from the tree's own store: the tree stands below this repository, so neither the root card of
+/// this repository nor any card above the tree resolves one of its members. pnpm reads the tree's own workspace card under the
+/// name it requires, and the directory that card stands in is the directory its modules are laid in.
+function modules() {
+  const root = join(REPO_ROOT, ...AIM_FILENAME.split('/'));
+  const card = join(root, 'pnpm-workspace.yaml');
+  const held = readFileSync(card, 'utf8');
+  const lines = held.split('\n').map((line) => line.replace(/\r$/, ''));
+  const at = lines.findIndex((line) => /^packages:$/.test(line));
+  const below = lines.findIndex((line, next) => next > at && !/^\s*-/.test(line) && line.trim() !== '');
+  lines.splice(at + 1, below - at - 1, ...packageDirectories().map((where) => `  - "${where === '' ? '.' : where}"`));
+  writeFileSync(card, lines.join('\n'));
+  run('pnpm', ['install', '--ignore-scripts'], root, pnpmEnvironment());
+  writeFileSync(card, held);
+  run('pnpm', ['rebuild', ...PACKAGE_BUILDS], root, pnpmEnvironment());
+  say(`modules: ${join(AIM_FILENAME, 'node_modules')} stands written by pnpm from the card of the tree`);
 }
 
 const RECIPES = new Map([
@@ -106,6 +126,7 @@ const RECIPES = new Map([
   ['install', install],
   ['lock', lock],
   ['frontend', frontend],
+  ['modules', modules],
   ['dev', () => desktopDev()],
 ]);
 
