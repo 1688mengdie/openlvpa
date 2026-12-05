@@ -287,27 +287,27 @@ screenshots = { path = ".lvpa/mirror/openbitfun/third_party/screenshots" }
 # a crate root cargo would ignore carries each one here instead, and two trees that
 # declare the same profile become one table rather than two answers to one setting.
 [profile.dev]
-# [upstream-sync] carried by scripts/obf-upstream-manifest.toml, the only tree that declares it
+# [upstream-sync] carried by openbitfun, the only tree that declares it
 debug = "line-tables-only"
 
 [profile.desktop-dev]
-# [upstream-sync] carried by scripts/obf-upstream-manifest.toml, the only tree that declares it
+# [upstream-sync] carried by openbitfun, the only tree that declares it
 inherits = "dev"
 
 [profile.desktop-dev.package."*"]
-# [upstream-sync] carried by scripts/obf-upstream-manifest.toml, the only tree that declares it
+# [upstream-sync] carried by openbitfun, the only tree that declares it
 opt-level = 3
 debug-assertions = false
 overflow-checks = false
 
 [profile.release]
-# [upstream-sync] carried by scripts/obf-upstream-manifest.toml, the only tree that declares it
+# [upstream-sync] carried by openbitfun, the only tree that declares it
 opt-level = 3
 strip = true
 lto = "thin"
 
 [profile.release-fast]
-# [upstream-sync] carried by scripts/obf-upstream-manifest.toml, the only tree that declares it
+# [upstream-sync] carried by openbitfun, the only tree that declares it
 strip = false
 lto = false
 incremental = true
