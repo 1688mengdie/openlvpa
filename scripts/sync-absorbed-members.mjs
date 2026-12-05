@@ -429,6 +429,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   const claimed = new Set();
   const held = new Set();
   const found = new Map();
+  const orphans = [];
   const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
   for (const region of REGIONS) {
     const byRoot = (span) => Number(namesHolderByRoot(span.stem, region, treeIds));
@@ -456,6 +457,15 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
       }
       held.add(at);
       found.set(at, { region, span, holder: free, again: [] });
+    }
+    if (region.holder !== 'tree') continue;
+    const live = namesOf.get(region.key) ?? new Set();
+    for (const span of ordered) {
+      if (claimed.has(`${region.file}\u0000${span.stem}\u0000${span.from}`)) continue;
+      if (!span.stem.startsWith(`${region.key}: `)) continue;
+      if (live.has(span.stem.slice(region.key.length + 2))) continue;
+      claimed.add(`${region.file}\u0000${span.stem}\u0000${span.from}`);
+      orphans.push({ file: region.file, span });
     }
   }
   const rank = (file, region, holder) => {
@@ -554,6 +564,9 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     }
   }
   const edits = [];
+  for (const orphan of orphans) {
+    edits.push({ file: orphan.file, from: orphan.span.from, to: orphan.span.to, rows: [] });
+  }
   for (const plan of plans) {
     if (plan.span === null) {
       const rows = plan.blocks.flatMap((block) => block.rows);
