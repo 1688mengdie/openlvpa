@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { REPO_ROOT } from './absorbed-sources.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
@@ -11,8 +12,9 @@ export function devServerArguments(entry = ENTRY) {
   return ['dev', entry, '--server-only', '--host', '127.0.0.1', '--port', '0'];
 }
 
-export function startDevServer({ nsh, entry = ENTRY } = {}) {
-  const server = spawn(nsh, devServerArguments(entry), {
+export function startDevServer({ nsh, app, entry }) {
+  const held = entry ?? join(app, ...ENTRY.split('/'));
+  const server = spawn(nsh, devServerArguments(held), {
     cwd: REPO_ROOT,
     env: nshEnvironment(nsh),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -44,7 +46,7 @@ export function startDevServer({ nsh, entry = ENTRY } = {}) {
     }
     server.on('error', (error) => settle(new Error(`[dev-server] ${nsh} does not come up (${error.message})`)));
     exited.then(({ code, signal }) =>
-      settle(new Error(`[dev-server] ${nsh} ${devServerArguments(entry).join(' ')} left with ${code ?? signal} and named no address`)),
+      settle(new Error(`[dev-server] ${nsh} ${devServerArguments(held).join(' ')} left with ${code ?? signal} and named no address`)),
     );
   });
   return {

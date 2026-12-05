@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT, nativeCard, resolveTake } from './absorbed-sources.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
@@ -36,6 +36,10 @@ export function runnerBinary(target) {
 
 export function runnerTargetDir(target) {
   return targetPath('desktop-nsh-runner', ...(target === undefined ? [] : [target]));
+}
+
+function builtRunner(target) {
+  return join(runnerTargetDir(target), ...(target === undefined ? [] : [target]), PROFILE, basename(runnerBinary(target)));
 }
 
 export function appDir(target) {
@@ -100,42 +104,63 @@ export function bundleAnswers(out) {
   return null;
 }
 
-export function stageApp(binary, app, target) {
+export function stageApp(binary, target = undefined) {
+  const at = join(REPO_ROOT, ...MIRROR.split('/'), ...APP.split('/'));
   const out = appDir(target);
-  const child = spawn(
-    process.execPath,
-    [join(REPO_ROOT, ...MIRROR.split('/'), 'packages/personal-whiteboard/build.mjs'), '--session'],
-    { cwd: REPO_ROOT, env: nshEnvironment(binary), stdio: 'inherit', windowsHide: true },
-  );
-  const done = new Promise((resolvePromise, rejectPromise) => {
-    child.on('error', rejectPromise);
-    child.on('close', (code, signal) => {
-      if (code !== 0) {
-        rejectPromise(new Error(`[desktop-dev] the session whiteboard the UI imports as assets/vendor/session-whiteboard.js stands unbuilt (${code ?? signal})`));
-        return;
-      }
-      const build = spawn(binary, ['build', app, '--out', relative(REPO_ROOT, out)], {
-        cwd: REPO_ROOT,
-        env: nshEnvironment(binary),
-        stdio: 'inherit',
-        windowsHide: true,
-      });
-      build.on('error', rejectPromise);
-      build.on('close', (built, how) => {
-        if (built !== 0) {
-          rejectPromise(new Error(`[desktop-dev] nsh build ${app} left with ${built ?? how}`));
-          return;
-        }
-        const missing = bundleAnswers(out);
-        if (missing !== null) {
-          rejectPromise(new Error(missing));
-          return;
-        }
-        resolvePromise(out);
-      });
-    });
-  });
+  rmSync(out, { recursive: true, force: true });
+  const done = whiteboard(binary).then(() => vendor(binary)).then(() => bundle(binary, at, out));
   return { done };
+}
+
+async function whiteboard(binary) {
+  const script = resolveTake('openbitfun', 'packages/personal-whiteboard/build.mjs');
+  const child = spawn(process.execPath, [script, '--session'], {
+    cwd: dirname(script),
+    env: nshEnvironment(binary),
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  const code = await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (status, signal) => resolve(status ?? signal));
+  });
+  if (code !== 0) {
+    throw new Error(`[desktop-dev] the session whiteboard the UI imports as assets/vendor/session-whiteboard.js stands unbuilt (${code})`);
+  }
+}
+
+async function vendor(binary) {
+  const script = resolveTake('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
+  const child = spawn(process.execPath, [script], {
+    cwd: dirname(script),
+    env: nshEnvironment(binary),
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  const code = await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (status, signal) => resolve(status ?? signal));
+  });
+  if (code !== 0) {
+    throw new Error(`[desktop-dev] the renderers the UI imports under assets/vendor stand unwritten (${code})`);
+  }
+}
+
+async function bundle(binary, at, out) {
+  const child = spawn(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
+    cwd: REPO_ROOT,
+    env: nshEnvironment(binary),
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  const code = await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (status, signal) => resolve(status ?? signal));
+  });
+  if (code !== 0) throw new Error(`[desktop-dev] nsh build ${at} left with ${code}`);
+  const missing = bundleAnswers(out);
+  if (missing !== null) throw new Error(missing);
+  return out;
 }
 
 async function cargo(args, { cwd, env }) {
@@ -151,25 +176,26 @@ function buildEnvironment(binary) {
 
 export async function build({ nsh, target = undefined } = {}) {
   const env = buildEnvironment(nsh);
-  const ui = stageApp(nsh, `${MIRROR}/${APP}`, target);
+  const ui = stageApp(nsh, target);
   const triple = target === undefined ? [] : ['--target', target];
+  const native = nativeCard();
+  const features = [
+    '-p',
+    'openbitfun-nsh-native',
+    '--features',
+    'runner,dev-server',
+    '--target-dir',
+    runnerTargetDir(target),
+    '--profile',
+    PROFILE,
+    ...triple,
+  ];
   await Promise.all([
     cargo(['build', '-p', BACKEND_CRATE, '--lib', '--profile', PROFILE, ...triple], { cwd: REPO_ROOT, env }),
-    cargo(
-      [
-        'build',
-        '--manifest-path',
-        relative(REPO_ROOT, nativeCard()),
-        '--features',
-        'runner,dev-server',
-        '--target-dir',
-        runnerTargetDir(target),
-        '--profile',
-        PROFILE,
-        ...triple,
-      ],
-      { cwd: REPO_ROOT, env: { ...env, CARGO_TARGET_DIR: runnerTargetDir(target) } },
-    ),
+    (async () => {
+      await cargo(['build', '--manifest-path', relative(REPO_ROOT, native), ...features], { cwd: REPO_ROOT, env });
+      copyFileSync(builtRunner(target), runnerBinary(target));
+    })(),
     ui.done,
   ]);
   const app = appDir(target);

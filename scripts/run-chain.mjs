@@ -13,7 +13,7 @@ export { REPO_ROOT };
 
 /// 次序的唯一正文是 `crates/wiring/shape/src/step.rs` 的 `Entrance::path`。
 /// 本文件不写第二份次序：两入口各自的格由那处派生，此处只按名派工。
-const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'lock', 'install'];
+const CHAIN = ['wrapper', 'take', 'absorb', 'merge', 'patches', 'install', 'lock'];
 
 const ENTRANCES = new Map([
   ['dev', [...CHAIN, 'frontend', 'dev']],
@@ -71,8 +71,7 @@ function wrapper() {
   say(`wrapper: ${wrapperBinary()} is in place`);
 }
 
-/// The packages whose own build script produces a file the UI imports are built by the install, after the linking: a package
-/// with no directory linked under the members answers nothing to the module that reads it.
+/// The packages stand fetched before anything is locked: a lock is resolved against the packages the working root holds.
 function install() {
   run('cargo', ['fetch'], REPO_ROOT, cargoEnvironment());
   say('install: the crates the root card and the mirror list resolve stand fetched');
@@ -82,7 +81,7 @@ function install() {
 
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
 /// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states. The
-/// same run links the packages and builds the two whose scripts produce a file the UI imports.
+/// same run links the members and builds the two whose scripts produce a file the UI imports.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());

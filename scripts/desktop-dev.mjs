@@ -33,7 +33,7 @@ function closed(child) {
 export async function desktopDev(args = []) {
   const binary = await nsh();
   const built = await build({ nsh: binary });
-  const server = startDevServer({ nsh: binary });
+  const server = startDevServer({ nsh: binary, app: built.app });
   const children = new Set([server]);
   const stop = (signal) => {
     for (const child of children) {
@@ -42,7 +42,10 @@ export async function desktopDev(args = []) {
       else child.kill(signal);
     }
   };
-  const onSignal = (signal) => stop(signal);
+  const onSignal = (signal) => {
+    stop(signal);
+    process.exitCode = signal === 'SIGINT' ? 130 : 143;
+  };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   let ran = false;
