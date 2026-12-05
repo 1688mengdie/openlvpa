@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath, patchSourceFiles } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -275,9 +275,11 @@ function landingHead(patch) {
 
 function readPatch(path) {
   const patch = readJson(path);
-  if (typeof patch.file !== 'string' || patch.file === '') return null;
+  const name = path.split(/[\\/]/).pop();
+  const files = patchSourceFiles(name, patch);
+  if (files.length === 0) return null;
   const landing = landingHead(patch);
-  return landing === null ? null : { path, patch, landing };
+  return landing === null ? null : { path, name, patch, files, landing };
 }
 
 /// A patch states the copy it changes as `<tree>/<place>`: the leading segment is the `id` an absorbed tree is
@@ -292,8 +294,8 @@ function patchName(file) {
   return inside.includes('..') ? null : { tree, inside };
 }
 
-export function patchedTreeFile(path, patch) {
-  const named = patchName(patch.file);
+export function patchedTreeFile(namedFile) {
+  const named = patchName(namedFile);
   if (named === null) return null;
   const root = mirrorRoot(named.tree);
   const file = resolve(join(root, ...named.inside));
@@ -304,13 +306,14 @@ export function patchedTreeFile(path, patch) {
 
 export function declaredPatches(project) {
   const patches = [];
-  for (const path of patchFiles()) {
-    const held = readPatch(path);
-    if (held === null || held.landing !== 'frontend') continue;
-    const placed = patchedTreeFile(path, held.patch);
-    if (placed === null || placed.project !== project) continue;
-    const file = [project.root, ...placed.inside].join('/');
-    patches.push({ name: path.split(/[\\/]/).pop(), path, patch: { ...held.patch, file } });
+  for (const held of readPatchDeclarations()) {
+    if (held.landing !== 'frontend') continue;
+    for (const file of held.files) {
+      const placed = patchedTreeFile(file.file);
+      if (placed === null || placed.project !== project) continue;
+      const named = [project.root, ...placed.inside].join('/');
+      patches.push({ name: held.name, path: held.path, patch: held.patch, files: [{ file: named, replacements: file.replacements }] });
+    }
   }
   return patches;
 }
@@ -987,39 +990,42 @@ export function landBundle(payload, project, target, built) {
 export function replayPatches(project, landing, patches) {
   const target = resolve(landing);
   const written = [];
-  for (const { path, patch } of patches) {
-    if (typeof patch.file !== 'string' || !patch.file.startsWith(`${project.root}/`)) continue;
-    const inside = patch.file.slice(project.root.length + 1);
-    const file = resolve(join(target, ...inside.split('/')));
-    const landed = relative(target, file).split('\\').join('/');
-    if (landed === '' || landed === '..' || landed.startsWith('../') || isAbsolute(landed)) continue;
-    const replacements = patch.replacements ?? [];
-    const carried = patch.creates;
-    if (replacements.length === 0 && carried === undefined) continue;
-    if (replacements.length > 0 && existsSync(file)) {
-      let text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-      const source = text;
-      const anchors = [];
-      for (const replacement of replacements) {
-        if (typeof replacement.find !== 'string' || replacement.find === '') continue;
-        if (typeof replacement.replace !== 'string') continue;
-        if (source.split(replacement.find).length - 1 !== 1) continue;
-        if (anchors.some((one) => one.find === replacement.find)) continue;
-        const at = source.indexOf(replacement.find);
-        anchors.push({ at, end: at + replacement.find.length, find: replacement.find, replace: replacement.replace });
-      }
-      const overlapping = anchors.some((one, position) =>
-        anchors.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
-      if (!overlapping) {
-        for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
-          text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
+  for (const { patch, files } of patches) {
+    for (const entry of files) {
+      if (!entry.file.startsWith(`${project.root}/`)) continue;
+      const inside = entry.file.slice(project.root.length + 1);
+      const file = resolve(join(target, ...inside.split('/')));
+      const landed = relative(target, file).split('\\').join('/');
+      if (landed === '' || landed === '..' || landed.startsWith('../') || isAbsolute(landed)) continue;
+      const replacements = entry.replacements;
+      const carried = patch.creates;
+      if (replacements.length === 0 && carried === undefined) continue;
+      if (replacements.length > 0 && existsSync(file)) {
+        let text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+        const source = text;
+        const anchors = [];
+        for (const replacement of replacements) {
+          if (typeof replacement.find !== 'string' || replacement.find === '') continue;
+          if (typeof replacement.replace !== 'string') continue;
+          if (source.split(replacement.find).length - 1 !== 1) continue;
+          if (anchors.some((one) => one.find === replacement.find)) continue;
+          const at = source.indexOf(replacement.find);
+          anchors.push({ at, end: at + replacement.find.length, find: replacement.find, replace: replacement.replace });
+        }
+        const overlapping = anchors.some((one, position) =>
+          anchors.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
+        if (!overlapping) {
+          for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
+            text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
+          }
+        }
+        if (!overlapping && text !== source) {
+          writeFileSync(file, text);
+          written.push(landed);
         }
       }
-      if (!overlapping && text !== source) {
-        writeFileSync(file, text);
-        written.push(landed);
-      }
     }
+    const carried = patch.creates;
     if (carried === undefined) continue;
     if (typeof carried.path !== 'string' || carried.path === '' || typeof carried.body !== 'string' || carried.body === '') continue;
     if (!carried.path.startsWith(`${project.root}/`)) continue;
@@ -1037,29 +1043,30 @@ export function replayPatches(project, landing, patches) {
 
 export function replayMemberPatches() {
   const written = [];
-  for (const { path, patch } of memberPatches()) {
-    const placed = patchedTreeFile(path, patch);
-    if (placed === null || !existsSync(mirrorRoot(placed.project))) continue;
-    const replacements = patch.replacements ?? [];
-    if (replacements.length === 0) continue;
-    const { inside, file } = placed;
-    if (!existsSync(file)) continue;
-    const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-    const anchors = [];
-    for (const replacement of replacements) {
-      if (typeof replacement.find !== 'string' || replacement.find === '') continue;
-      if (typeof replacement.replace !== 'string') continue;
-      if (source.split(replacement.find).length - 1 !== 1) continue;
-      const at = source.indexOf(replacement.find);
-      anchors.push({ at, end: at + replacement.find.length, replace: replacement.replace });
+  for (const { files } of memberPatches()) {
+    for (const { file: named, replacements } of files) {
+      const placed = patchedTreeFile(named);
+      if (placed === null || !existsSync(mirrorRoot(placed.project))) continue;
+      if (replacements.length === 0) continue;
+      const { inside, file } = placed;
+      if (!existsSync(file)) continue;
+      const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+      const anchors = [];
+      for (const replacement of replacements) {
+        if (typeof replacement.find !== 'string' || replacement.find === '') continue;
+        if (typeof replacement.replace !== 'string') continue;
+        if (source.split(replacement.find).length - 1 !== 1) continue;
+        const at = source.indexOf(replacement.find);
+        anchors.push({ at, end: at + replacement.find.length, replace: replacement.replace });
+      }
+      let text = source;
+      for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
+        text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
+      }
+      if (text === source) continue;
+      writeFileSync(file, text);
+      written.push(inside.join('/'));
     }
-    let text = source;
-    for (const anchor of [...anchors].sort((one, other) => other.at - one.at)) {
-      text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
-    }
-    if (text === source) continue;
-    writeFileSync(file, text);
-    written.push(inside.join('/'));
   }
   return written;
 }

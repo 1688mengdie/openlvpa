@@ -432,6 +432,8 @@ export function patchSourceFiles(name, face) {
 
 /// Every source `patches/` names, declaration by declaration, so a caller walks the whole set without reading the two
 /// shapes itself and without reading the directory a second time.
+/// Every source `patches/` names, declaration by declaration, so a caller walks the whole set without reading the two
+/// shapes itself and without reading the directory a second time.
 export function declaredPatchFiles() {
   const dir = join(SCRIPT_DIR, '..', 'patches');
   if (!existsSync(dir)) return [];
@@ -443,8 +445,8 @@ export function declaredPatchFiles() {
   return held;
 }
 
-/// The patches `patches/` declares for one place of one tree, read off the same expansion every other reader uses: a tree
-/// reads only the declarations that name a file of its own.
+/// The patches `patches/` declares for one place of one tree: a tree reads only the declarations that name a file of
+/// its own.
 export function patchesAt(project, where) {
   const held = [];
   for (const { name, face, files } of declaredPatchFiles()) {
