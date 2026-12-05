@@ -18,6 +18,7 @@ import {
   mechanism,
   mirrorMember,
   mirrorRoot,
+  payloadFrontendRoot,
   projectRoot,
   snapshotSections,
 } from './absorbed-sources.mjs';
@@ -38,8 +39,9 @@ const SNAPSHOTS_TABLE = 'snapshots:';
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 
 /// The roots a tree's frontend is read at, each as the one this step may carry: a root is the directory its card stands at, and
-/// a tree that stands no card there states no packages this step lays out. A declaration naming such a root is a place no
-/// closure starts from, so it is said so where it is read and the roots the tree states are the ones carried.
+/// a tree that stands no card there states no packages this step lays out. A root whose membership is `pnpm-closure` is the one
+/// whose card the tree must stand: `nsh` compiles an `nsh-app` root and `pnpm` resolves no dependency of it, so it stands no
+/// card and the closure is read off the roots the tree states cards for.
 function statedRoots(project) {
   const byName = snapshotManifests(project);
   const stated = new Set([...byName.values()].map((entry) => entry.directory));
@@ -143,7 +145,7 @@ function miniappRoot(payload) {
   if (project === undefined) {
     throw new Error(`[sync-absorbed-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no baseline tree is declared under that id`);
   }
-  return mirrorMember(project, payload.frontend.root);
+  return mirrorMember(project, payloadFrontendRoot(project));
 }
 
 export function treeCards(projects) {

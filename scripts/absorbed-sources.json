@@ -25,15 +25,15 @@
           "roots": [
             {
               "path": "src/nsh-ui",
-              "membership": "pnpm-closure"
+              "membership": "nsh-app"
             },
             {
               "path": "src/apps/desktop-nsh",
-              "membership": "pnpm-closure"
+              "membership": "nsh-app"
             },
             {
-              "path": "src/mobile-nsh",
-              "membership": "pnpm-closure"
+              "path": "src/apps/mobile-nsh",
+              "membership": "nsh-app"
             },
             {
               "path": "src/apps/extension-host",
@@ -55,7 +55,12 @@
         "entry": "app.py",
         "requirements": "requirements.txt",
         "frontend": {
-          "path": "frontend",
+          "roots": [
+            {
+              "path": "frontend",
+              "membership": "mini-app-payload"
+            }
+          ],
           "build": "dist"
         }
       }

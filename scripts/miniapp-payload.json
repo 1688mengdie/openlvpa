@@ -6,9 +6,5 @@
   "backend": {
     "root": ".",
     "requirements": "requirements.txt"
-  },
-  "frontend": {
-    "root": "frontend",
-    "build": "dist"
   }
 }

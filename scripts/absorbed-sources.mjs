@@ -290,9 +290,11 @@ export function takenCardName(project) {
 
 /// The cards a take answers from the declaration: the card its crates stand under, stated as the place it stands at below the
 /// tree root, the card its frontends stand under, stated as the file name the take writes at the tree's root, and the member
-/// card of a crate the tree states no card of its own for, stated where the line states it.
+/// card of a crate the tree states no card of its own for, stated where the line states it. A tree landed as a payload reaches
+/// no Cargo face and answers no card at all.
 function takenCardsOf(project) {
   const declared = declarationOf(project);
+  if (mechanism(declared) === 'python-payload') return new Set();
   const cards = new Set([crateCardOf(declared)]);
   const named = takenCardName(declared);
   if (named !== null) cards.add(named);
@@ -343,6 +345,7 @@ export function statedCard(project, where) {
 /// A tree the take holds no copy of is read where the declaration states the cards it carries.
 export function snapshotRunningCards(project) {
   const path = snapshotPath(project);
+  if (path === null) return new Map();
   if (!existsSync(path)) {
     throw new Error(`[absorbed-sources] ${path} stands nowhere, and it is where the cards of ${project.id} are written`);
   }
@@ -521,6 +524,7 @@ function patchedCard(project, where, text) {
 /// and a place the line states no card at stands on no card of that tree.
 function snapshotCardText(project, where) {
   const path = snapshotPath(project);
+  if (path === null) return null;
   if (!existsSync(path)) {
     throw new Error(
       `[absorbed-sources] ${path} stands nowhere, and it is where the card ${where} of ${project.id} is read`,
@@ -637,7 +641,7 @@ function memberCardProblem(project, wheres) {
 /// the line the take runs on: a tree taken as it lands states its members in the card at its root and the mirror carries them
 /// once the tree is laid there.
 export function snapshotMemberOf(project) {
-  return crateCardOf(project);
+  return mechanism(project) === 'python-payload' ? '' : crateCardOf(project);
 }
 
 export function snapshotMemberText(project) {
@@ -1020,6 +1024,12 @@ export function crateDirectoryPath(project) {
 /// the tree hands in its sources as they stand, so a card kept beside them and a member listed at the directory that carries
 /// it name one crate, and a card kept anywhere else names a crate the tree does not carry.
 export function crateCardOf(project) {
+  if (mechanism(project) === 'python-payload') {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` carries no crate card: a tree landed as a payload reaches no Cargo ` +
+        'face, so no members, no dependency table and no lock of it stand written anywhere',
+    );
+  }
   const directory = crateDirectoryPath(project);
   if (project?.sync?.backendDirectory !== undefined && project.sync.backendDirectory !== directory) {
     throw new Error(
@@ -1185,7 +1195,7 @@ export function assertMechanismPairing(project) {
   return 'required';
 }
 
-export const ROOT_MEMBERSHIPS = Object.freeze(['pnpm-closure', 'mini-app-payload', 'own-resolver']);
+export const ROOT_MEMBERSHIPS = Object.freeze(['pnpm-closure', 'mini-app-payload', 'own-resolver', 'nsh-app']);
 
 export function frontendDestinations(project) {
   const declared = frontend(project);
@@ -1196,21 +1206,13 @@ export function frontendDestinations(project) {
   }));
 }
 
+/// 一棵树声明它把哪一处前端交给本仓，只有一种形状：`roots[]` 每项带 `membership`。编译树与不参与编译的树的差别
+/// 只在成员取值上，不在基数上，故读者不再按 `Array.isArray` 分两路读同一个键。
 export function frontend(project) {
   const declared = project?.sync?.frontend;
   if (declared === undefined || declared === null) return null;
   if (typeof declared !== 'object' || Array.isArray(declared)) {
     throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.frontend\` as ${JSON.stringify(declared)}, which is not an object`);
-  }
-  /// 不参与编译的树：前端是一处源码目录加它的构建产物目录，不进 pnpm 成员闭包，
-  /// 也不按 `membership` 分类——它整个作 MiniApp payload 的一段落位。
-  if (mechanism(project) === 'python-payload') {
-    for (const key of ['path', 'build']) {
-      if (typeof declared?.[key] !== 'string' || declared[key] === '') {
-        throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.frontend.${key}\` in no place`);
-      }
-    }
-    return { path: declared.path, build: declared.build };
   }
   const roots = declared.roots;
   if (!Array.isArray(roots) || roots.length === 0) {
@@ -1233,14 +1235,39 @@ export function frontend(project) {
       );
     }
   }
+  if (mechanism(project) === 'python-payload') {
+    if (typeof declared.build !== 'string' || declared.build === '') {
+      throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.frontend.build\` in no place`);
+    }
+    return { roots: roots.map((root) => ({ path: root.path, membership: root.membership })), build: declared.build };
+  }
   return { roots: roots.map((root) => ({ path: root.path, membership: root.membership })) };
 }
 
 export function frontendRoots(project) {
   const declared = frontend(project);
   if (declared === null) return [];
-  if (Array.isArray(declared.roots)) return declared.roots.map((root) => root.path);
-  return [declared.path];
+  return declared.roots.map((root) => root.path);
+}
+
+/// 作 MiniApp payload 落位的那一处前端根：一树只有一处，两处即一处落位与另一处声明不相符。
+export function payloadFrontendRoot(project) {
+  const declared = frontend(project);
+  if (declared === null) return null;
+  const held = declared.roots.filter((root) => root.membership === 'mini-app-payload');
+  if (held.length === 0) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names no \`sync.frontend\` root as \`mini-app-payload\`, ` +
+        'so no root of it is landed as the MiniApp',
+    );
+  }
+  if (held.length > 1) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` names ${held.map((root) => JSON.stringify(root.path)).join(', ')} as ` +
+        '`mini-app-payload`, and one root has one destination',
+    );
+  }
+  return held[0].path;
 }
 
 export function frontendMembership(project, root) {
@@ -1248,7 +1275,6 @@ export function frontendMembership(project, root) {
   if (declared === null) {
     throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares no \`sync.frontend\`, so ${JSON.stringify(root)} has no membership`);
   }
-  if (!Array.isArray(declared.roots)) return null;
   const held = declared.roots.find((entry) => entry.path === root);
   if (held === undefined) {
     throw new Error(

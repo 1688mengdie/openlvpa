@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath, patchSource, patchSourceFiles } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, mirrorRoot, packageManifestPath, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -246,17 +246,13 @@ export function payloadProject(payload) {
     fail(`${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no absorbed tree is declared under that id`);
     return absorbedProjects()[0];
   }
-  if (!frontendRoots(project).includes(payload.root)) {
+  const root = payloadFrontendRoot(project);
+  if (root === null) {
     fail(
-      `${project.id} names no frontend root ${JSON.stringify(payload.root)} among ${frontendRoots(project).join(', ')}, ` +
-        'so the payload would be landed from a place that tree does not carry',
+      `${project.id} declares no \`sync.frontend\` root, and ${DECLARATION} lands one of its roots as the MiniApp: ` +
+        'the payload is landed from a place that tree does not carry',
     );
-  }
-  if (frontendMembership(project, payload.root) !== 'mini-app-payload') {
-    fail(
-      `${project.id} declares ${JSON.stringify(payload.root)} as ${frontendMembership(project, payload.root)}, and ${DECLARATION} ` +
-        'lands that root as the MiniApp: one root has one destination',
-    );
+    return absorbedProjects()[0];
   }
   return project;
 }
@@ -353,11 +349,12 @@ export function crateRootPath(project) {
   return join(root, ...crateDirectoryPath(project).split('/').filter((part) => part !== ''));
 }
 
-/// The root a frontend is built at: the tree's own root, beside the crate the shell was, and a root the declaration names
-/// stands below that one.
+/// The root a frontend is built at: the tree's own root, beside the crate the shell was, and the root the tree declares as
+/// its payload stands below that one. The root is the one the tree's own declaration states, and this is its one reading.
 export function frontendRootPath(project, payload) {
   const root = mirrorRoot(project);
-  return payload.root === '.' ? root : join(root, ...payload.root.split('/'));
+  const held = payloadFrontendRoot(project);
+  return held === '.' ? root : join(root, ...held.split('/'));
 }
 
 /// Where a frontend's sources stand: the one directory below the root it is built at that is named for them, since a
@@ -870,6 +867,7 @@ function copyFrontendInputs(from, into, skipped, sources) {
 }
 
 export function buildFrontend(project, payload) {
+  const held = payloadFrontendRoot(project);
   const root = frontendRootPath(project, payload);
   const own = join(mirrorRoot(project), ...packageManifestPath(project).split('/'));
   const workspace = targetPath(FRONTEND_WORKSPACE, project.id);
@@ -877,9 +875,9 @@ export function buildFrontend(project, payload) {
   /// The card is read where the declaration this repository makes of the tree places it, inside the mirror: a tree
   /// holds no card of its own after the strip, and the mirror carries the one the merge wrote, which is what this
   /// frontend is resolved and built by.
-  if (frontendMembership(project, payload.root) !== 'mini-app-payload') {
+  if (frontendMembership(project, held) !== 'mini-app-payload') {
     fail(
-      `${project.id} declares its frontend root ${JSON.stringify(payload.root)} as ${frontendMembership(project, payload.root)}, ` +
+      `${project.id} declares its frontend root ${JSON.stringify(held)} as ${frontendMembership(project, held)}, ` +
         'and a root this chain builds for the MiniApp is the one that is a payload',
     );
     return product;
