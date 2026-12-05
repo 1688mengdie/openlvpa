@@ -143,7 +143,7 @@ issue 与 PR 只承载终态正文：事实与必要信息，且必须正确。�
 
 镜像仓 workspace 只有一个，不论多少棵吸收树：一份成员清单、一套依赖、一把锁、一次生成，不逐棵树各生成一次再拼。取件按先合后删：树内 members 与 `exclude`、`[workspace.dependencies]`、`[patch.crates-io]` 先合进仓根对应生成区，树内 `Cargo.lock` 的解析结果先合进仓根 `Cargo.lock`，前端成员闭包与版本先合进仓根 `pnpm-workspace.yaml` 与 `pnpm-lock.yaml`，合完再删净原件。仓根这一套不许有缺口：指不到即为漏合，不许以「那条用不上」为由留在树内。
 
-我方改动只落 `crates/seams/`、`crates/wiring/`、wrapper 与其余扩展机制、`patches/`、树外声明面。后端源码不改，对后端的补丁改动只经 wrapper、`mod`、插件等扩展机制发生。wrapper 只在仓根构建期存在：其二进制落工作根 `.lvpa/` 之下，`target/` 由 `scripts/target-dir.mjs` 依仓根派生；经 `CARGO_BUILD_RUSTC_WRAPPER` 环境变量传给 `cargo`，取值面是 `crates/wiring/shape` 的 `Step` 声明与该变量本身。`.cargo/` 与吸收树内构建根同属剥离对象，仓内不存这一件。
+**我方代码只留生成类代码：生成器、接缝件、wrapper、`patches/`、树外声明面。** 合成后的镜像仓代码与构建产物同属生成产物，不入远端，`.gitignore` 整层挡下。**凡生成产物皆不入仓**，仓内只留造它的那一份源。我方改动只落 `crates/seams/`、`crates/wiring/`、wrapper 与其余扩展机制、`patches/`、树外声明面。后端源码不改，对后端的补丁改动只经 wrapper、`mod`、插件等扩展机制发生。wrapper 只在仓根构建期存在：其二进制落工作根 `.lvpa/` 之下，`target/` 由 `scripts/target-dir.mjs` 依仓根派生；经 `CARGO_BUILD_RUSTC_WRAPPER` 环境变量传给 `cargo`，取值面是 `crates/wiring/shape` 的 `Step` 声明与该变量本身。`.cargo/` 与吸收树内构建根同属剥离对象，仓内不存这一件。
 
 ## 4.3 接缝
 
@@ -195,7 +195,7 @@ PR 须链 issue，正文首行 `Closes #<issue号>`；无 issue 的 PR 一律打
 
 | 路径 | 内容 |
 |:--|:--|
-| `E:/openlvpa` | 产品源码与最终产物，公开仓 |
+| `E:/openlvpa` | 生成类源码，公开仓；最终产物落 `.lvpa/`，不入仓 |
 | `G:/taiji-custom/lnfu` | 旧 LNFU 面，已封存，只作取材与参照 |
 | `G:/external-references` | 外部参考区，只读取材 |
 

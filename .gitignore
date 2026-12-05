@@ -2,6 +2,11 @@
 obf/
 openalgo-desktop/
 
+# 合成后的镜像仓代码：生成产物，与构建产物同列
+.lvpa/mirror/
+.lvpa/take/
+.lvpa/settle/
+
 # 编译与安装产物
 .lvpa/
 target/
