@@ -1243,11 +1243,6 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
-      ...patchedEdgeEntries().map((entry) => {
-        const series = landedSeries(entry.key);
-        if (series !== null) return { ...entry, version: series };
-        return entry;
-      }),
     ],
     hostOwn,
   };
@@ -1759,7 +1754,7 @@ function buildDependencyLines(collected) {
         trail: entry.trail ?? '',
         lines: entry.lines,
       };
-      if (entry.origin === 'card') {
+      if (entry.origin === 'card' || entry.origin === 'edge') {
         const series = landedSeries(entry.key);
         if (series === null) {
           console.log(

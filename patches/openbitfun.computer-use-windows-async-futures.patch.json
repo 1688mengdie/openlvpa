@@ -1,12 +1,15 @@
 {
   "landed": "member:openbitfun/src/crates/services/computer-use",
-  "crates": [
-    {
-      "key": "windows-future",
-      "version": "0.2"
-    }
-  ],
   "files": [
+    {
+      "file": "openbitfun/src/crates/services/computer-use/Cargo.toml",
+      "replacements": [
+        {
+          "find": "windows-core = { workspace = true }",
+          "replace": "windows-core = { workspace = true }\nwindows-future = { version = \"0.2\" }"
+        }
+      ]
+    },
     {
       "file": "openbitfun/src/crates/services/computer-use/src/computer_use/screen_ocr.rs",
       "replacements": [
