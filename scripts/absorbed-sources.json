@@ -1,11 +1,10 @@
 {
-  "_shell": "scripts/tauri-face.json",
   "projects": [
     {
       "id": "openbitfun",
       "root": ".lvpa/mirror/openbitfun",
       "url": "https://github.com/GCWing/BitFun.git",
-      "branch": "main",
+      "branch": "2.0.0-beta-prerelease",
       "takenCard": "package.json",
       "snapshotFile": "scripts/obf-upstream-manifest.toml",
       "stripManifest": "scripts/strip-manifest.json",
@@ -15,27 +14,24 @@
         "gitEdges": {},
         "buildConfigFiles": [
           "package.json",
-          "src/apps/desktop/build.rs",
-          "src/apps/desktop/tauri.conf.json",
-          "src/apps/desktop/Entitlements.plist",
-          "src/web-ui/index.html",
-          "src/web-ui/vite.config.ts",
-          "src/web-ui/vite.config.version-plugin.ts",
-          "src/web-ui/tsconfig.json",
-          "src/web-ui/tsconfig.node.json"
+          "src/nsh-ui/index.html",
+          "src/nsh-ui/vite.config.ts",
+          "src/nsh-ui/tsconfig.json",
+          "src/nsh-ui/tsconfig.node.json",
+          "src/apps/desktop-nsh/package.json"
         ],
         "frontend": {
           "roots": [
             {
-              "path": "src/web-ui",
+              "path": "src/nsh-ui",
               "membership": "pnpm-closure"
             },
             {
-              "path": "src/mobile-web",
+              "path": "src/apps/desktop-nsh",
               "membership": "pnpm-closure"
             },
             {
-              "path": "src/miniapp-market-web",
+              "path": "src/mobile-nsh",
               "membership": "pnpm-closure"
             },
             {
@@ -47,59 +43,19 @@
       }
     },
     {
-      "id": "openalgo-desktop",
-      "root": ".lvpa/mirror/openalgo-desktop",
-      "url": "https://github.com/marketcalls/openalgo-desktop.git",
-      "branch": "master",
-      "takenCard": "package.json",
-      "snapshotFile": "scripts/openalgo-desktop-upstream-manifest.toml",
+      "id": "openalgo",
+      "root": ".lvpa/mirror/openalgo",
+      "url": "https://github.com/marketcalls/openalgo.git",
+      "branch": "main",
       "stripManifest": "scripts/strip-manifest.json",
       "sync": {
-        "mechanism": "single-crate",
-        "backendDirectory": "src-tauri",
-        "shellDirectory": "src-tauri",
-        "packageManifest": "package.json",
-        "workspaceDependencies": {
-          "rusqlite": {
-            "version": "0.41"
-          },
-          "sqlx": {
-            "version": "0.9"
-          }
-        },
-        "gitEdges": {
-          "oa_core": {
-            "version": "0.1",
-            "features": [],
-            "why": "The tree names an upstream commit; the registry carries the crate that commit publishes as 0.1.0, so the series stands and the pin does not."
-          },
-          "whatsapp-rust": {
-            "version": "0.6",
-            "features": [
-              "tokio-runtime",
-              "tokio-transport"
-            ],
-            "why": "The tree names an upstream commit; the registry carries the crate that commit publishes as 0.6.0, so the series stands and the pin does not."
-          }
-        },
-        "buildConfigFiles": [
-          "package.json",
-          "vite.config.ts",
-          "tsconfig.json",
-          "tsconfig.app.json",
-          "tsconfig.node.json",
-          "index.html",
-          "openscript-runner.html",
-          "src-tauri/build.rs",
-          "src-tauri/tauri.conf.json"
-        ],
+        "mechanism": "python-payload",
+        "backendRoot": ".",
+        "entry": "app.py",
+        "requirements": "requirements.txt",
         "frontend": {
-          "roots": [
-            {
-              "path": ".",
-              "membership": "mini-app-payload"
-            }
-          ]
+          "path": "frontend",
+          "build": "dist"
         }
       }
     }

@@ -1,6 +1,14 @@
 {
-  "source": "openalgo-desktop",
-  "root": ".",
-  "appId": "openalgo-desktop",
-  "language": "zh"
+  "source": "openalgo",
+  "appId": "openalgo",
+  "entry": "app.py",
+  "runtime": "python",
+  "backend": {
+    "root": ".",
+    "requirements": "requirements.txt"
+  },
+  "frontend": {
+    "root": "frontend",
+    "build": "dist"
+  }
 }
