@@ -65,8 +65,10 @@ function statedRoots(project) {
 /// rather than one it installs, and the frontend this step carries is the tree's own card alone. A tree's own root stands as a
 /// member beside the ones its card lists, because the card at that root names the packages the tree's own scripts resolve: pnpm
 /// lays a card's dependencies where an importer stands, and a root that stands none of them lays the tree no package of its own.
-/// The entries that install lays beside that root are links to the one store the root of this repository resolves, so the root
-/// carries no second copy of a package.
+/// The root stands in the member list because the packages its card names exist in the install only where an importer declares
+/// them: the lock builds every package from an importer, so a root outside the list carries the tree's own scripts no package of
+/// its own and leaves the hoist nothing to lift. Every importer of one workspace resolves the same store, so the root stands no
+/// copy beside this repository's root.
 function workspaceMembers(project) {
   const at = join(mirrorRoot(project), WORKSPACE_CARD);
   if (!existsSync(at)) return null;
