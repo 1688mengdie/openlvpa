@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync }
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT, nativeCard, resolveTake } from './absorbed-sources.mjs';
+import { compilerEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 
@@ -147,7 +148,7 @@ async function cargo(args, { cwd, env }) {
 }
 
 function buildEnvironment(binary) {
-  return { ...nshEnvironment(binary), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() };
+  return { ...compilerEnvironment(nshEnvironment(binary)), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() };
 }
 
 export async function build({ nsh, target = undefined } = {}) {

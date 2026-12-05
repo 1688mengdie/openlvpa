@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
-import { dirname } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_ROOT, lockPath } from './absorbed-sources.mjs';
+import { REPO_ROOT, lockPath, resolveTake } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
@@ -51,6 +52,16 @@ function run(command, args, cwd, environment) {
   return settled;
 }
 
+/// The output of a step that has to be read while it runs lands on this process's own streams: a step whose pipes fill stands
+/// still, and its close is then a line that never comes.
+function spoken(command, args, cwd, environment) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env: environment, stdio: 'inherit', windowsHide: true });
+    child.on('error', (error) => reject(new Error(`[run-chain] ${command} does not come up (${error.message})`)));
+    child.on('close', (code, signal) => resolve(code ?? (signal === null ? 0 : 1)));
+  });
+}
+
 /// The packages a build of this workspace reads are the ones the root card and the mirror it lists resolve to: the install
 /// fetches them into the working root, and the artifacts of a link read there as well.
 function cargoEnvironment() {
@@ -97,6 +108,77 @@ function frontend() {
   syncAbsorbedFrontend();
 }
 
+/// The package a tree's own packaging script writes, read at the place that script roots its output on: the tree's `target/`,
+/// which the working root stands in for.
+const PACKAGED = 'desktop-nsh';
+
+const PROFILE = 'release';
+
+/// A directory's files, as places below it, so a build is read by what it wrote and never by where that stands.
+function deepest(directory) {
+  const held = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const at = join(directory, entry.name);
+    if (entry.isDirectory()) held.push(...deepest(at));
+    else if (entry.isFile()) held.push(at);
+  }
+  return held;
+}
+
+/// The file an installation comes out of, as the place it stands below the output directory: the installer Windows ships, or
+/// the archive the other platforms write, each beside the two bundles the package copies into the application.
+function installation(outDir) {
+  if (!existsSync(outDir)) return null;
+  const below = deepest(outDir).map((at) => relative(outDir, at).split('\\').join('/'));
+  const at = below.find((one) => one.endsWith('-windows-installer.exe')) ?? below.find((one) => /\.(?:zip|tar\.gz|dmg)$/.test(one));
+  if (at === undefined) return null;
+  const missing = [join('nsh-release', 'app.json'), join('web-release', 'index.html')].filter(
+    (one) => !existsSync(join(outDir, ...one.split('/'))),
+  );
+  return { at, missing };
+}
+
+/// The bridge the backend reads out of a package is the one the build stamped, and a package carrying the placeholder instead
+/// answers no DeepSeek session while the product it ships reports every one of them as unstartable.
+function bridge(outDir) {
+  const profile = join(outDir, 'resources', 'dsh-profile');
+  return existsSync(join(profile, 'NOT-BUILT.md')) ? profile : null;
+}
+
+/// The packaging script of a tree reads its own cards and the sources the mirror lays, so both stand before it starts: what it
+/// writes is its own, and the chain reads that at the place this script roots it.
+function packaging() {
+  return resolveTake('openbitfun', `scripts/${PACKAGED}.mjs`);
+}
+
+/// One command takes a clean clone to an installation: the platform's packaging script builds the shell, the backend and the UI
+/// from the mirror and writes them under the working root. The step answers the file an installation comes out of, and stops
+/// on a package that a tool a clean machine lacks has kept from being the archive the product ships.
+async function start() {
+  const script = packaging();
+  const outDir = targetPath(PACKAGED);
+  const environment = { ...compilerEnvironment(), CARGO_TARGET_DIR: targetDir() };
+  delete environment.OPENBITFUN_SKIP_DSH_PROFILE;
+  const said = await spoken(process.execPath, [script, '--profile', PROFILE], dirname(dirname(script)), environment);
+  if (said !== 0) throw new Error(`[run-chain] start: ${script} --profile ${PROFILE} left with ${said}`);
+  const built = installation(outDir);
+  if (built === null) {
+    throw new Error(`[run-chain] start: ${outDir} carries no installer and no archive, and no package that ships one was written there`);
+  }
+  if (built.missing.length > 0) {
+    throw new Error(`[run-chain] start: ${join(outDir, built.at)} stands written and ${built.missing.join(', ')} stand nowhere beside it`);
+  }
+  const placeholder = bridge(outDir);
+  if (placeholder !== null) {
+    process.stderr.write(
+      `[run-chain] start: ${placeholder} carries no compiled bridge, and the package hands a DeepSeek session to a profile no build stamped\n`,
+    );
+    return null;
+  }
+  say(`start: ${join(outDir, built.at)} is the installation`);
+  return join(outDir, built.at);
+}
+
 const RECIPES = new Map([
   ['wrapper', wrapper],
   ['take', () => runStep('take')],
@@ -106,21 +188,13 @@ const RECIPES = new Map([
   ['install', install],
   ['lock', lock],
   ['frontend', frontend],
-  ['dev', () => desktopDev()],
-]);
-
-/// 尚未按 2.0 基线写出的格。每一格在此点名，链跑到此停下并说出缺的是什么，
-/// 不以读不到的文件抛 import 错。写出一格即从此表删去，不在别处留别名。
-const UNWRITTEN = new Map([
-  ['start', '按 2.0 基线的出包入口未写出：2.0 的原生外壳走 scripts/desktop-nsh-package.mjs，Tauri 已退役。'],
+  ['dev', () => desktopDev({ settle: true })],
+  ['start', start],
 ]);
 
 export async function runChain(entranceName) {
   const wanted = ENTRANCES.get(entranceName) ?? [entranceName];
   for (const name of wanted) {
-    if (UNWRITTEN.has(name)) {
-      throw new Error(`[run-chain] ${name}: ${UNWRITTEN.get(name)}`);
-    }
     const recipe = RECIPES.get(name);
     if (recipe === undefined) {
       throw new Error(`[run-chain] ${name} is in the order and has no recipe`);

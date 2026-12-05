@@ -30,7 +30,20 @@ function closed(child) {
   return new Promise((resolve) => child.on('close', (code, signal) => resolve(code ?? (signal === null ? 0 : 1))));
 }
 
-export async function desktopDev(args = []) {
+/// Whether the window came up on the server it was handed: a window still running at this answer has started, so this settles
+/// at once and the session goes on; a window that leaves before it settles with the code it left with.
+function started(child) {
+  return new Promise((resolve) => {
+    const settle = (code) => {
+      child.off('close', settle);
+      resolve(code);
+    };
+    child.on('close', settle);
+    resolve(0);
+  });
+}
+
+export async function desktopDev(args = [], { settle = false } = {}) {
   const binary = await nsh();
   const built = await build({ nsh: binary });
   const server = startDevServer({ nsh: binary });
@@ -60,6 +73,16 @@ export async function desktopDev(args = []) {
       environment: dataEnvironment(args),
     });
     children.add(runner);
+    if (settle) {
+      const code = await Promise.race([
+        started(runner),
+        server.exited.then(({ code, signal }) => {
+          throw new Error(`[desktop-dev] the dev server left with ${code ?? signal}, so the window it fed stands closed`);
+        }),
+      ]);
+      if (code !== 0) throw new Error(`[desktop-dev] ${built.runner} left with ${code} as it started`);
+      return 0;
+    }
     return await Promise.race([
       closed(runner),
       server.exited.then(({ code, signal }) => {
