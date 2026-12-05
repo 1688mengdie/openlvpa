@@ -62,11 +62,14 @@ function statedRoots(project) {
 /// The members a tree lays out for the install: the paths its own workspace card lists, read as the directories they stand for —
 /// a pattern names every directory below it that carries a package card, and a pattern that names no directory stands in the card
 /// but names no member. A tree that lists none stands no member of its own: every card below it is a package the tree carries
-/// rather than one it installs, and the frontend this step carries is the tree's own card alone.
+/// rather than one it installs, and the frontend this step carries is the tree's own card alone. A tree's own root stands as a
+/// member beside the ones its card lists, because the card at that root names the packages the tree's own scripts resolve: pnpm
+/// lays a card's dependencies where an importer stands, and a root that stands none of them lays the tree no package of its own.
 function workspaceMembers(project) {
   const at = join(mirrorRoot(project), WORKSPACE_CARD);
   if (!existsSync(at)) return null;
   const listed = [];
+  if (existsSync(join(mirrorRoot(project), TREE_PACKAGE_MANIFEST))) listed.push('.');
   for (const line of readFileSync(at, 'utf8').split('\n')) {
     const entry = line.trim().match(/^-\s*"([^"]*)"\s*$/);
     if (entry === null) continue;
