@@ -424,6 +424,43 @@ export function carriedCardTexts(project) {
   return held;
 }
 
+const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
+
+const CARRIED_EDGE_HEAD = /^(#[ \t]*)?([A-Za-z0-9_-]+)([ \t]*=[ \t]*)(.*)$/u;
+
+/// One card with the crates the patches of that tree require standing in it: a body is written against a crate the card
+/// states for one target alone, so the crate stands in every table the card already spells a native target in, and a card
+/// that spells none takes the edge under `cfg(windows)`, where the body it serves is compiled.
+function carriedEdgeCard(text, crates) {
+  const fresh = crates.filter((crate) => !new RegExp(`^[ \\t]*["']?${crate.key}["']?[ \\t]*=`, 'mu').test(text));
+  if (fresh.length === 0) return text;
+  const run = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/u);
+  const heads = lines
+    .map((line, at) => ({ at, named: line.trim().match(/^\[([^\[\]]+)\]$/u)?.[1]?.trim() ?? '' }))
+    .filter((head) => CARRIED_EDGE_TABLES.test(head.named));
+  const tables = heads.length === 0 ? ['target.\'cfg(windows)\'.dependencies'] : heads.map((head) => head.named);
+  const at = (named) => lines.findIndex((line) => line.trim() === `[${named}]`);
+  const writes = (crate) => (at('dependencies') < 0 ? `${crate.key} = { version = "${crate.version}" }` : `${crate.key} = { workspace = true }`);
+  const kept = [...lines];
+  const born = tables.filter((named) => at(named) < 0);
+  for (const named of [...tables.filter((named) => at(named) >= 0)].sort((one, other) => at(other) - at(one))) {
+    let end = kept.length;
+    for (let below = at(named) + 1; below < kept.length; below += 1) {
+      if (/^\s*\[/u.test(kept[below])) {
+        end = below;
+        break;
+      }
+    }
+    while (end > at(named) + 1 && kept[end - 1].trim() === '') end -= 1;
+    kept.splice(end, 0, ...fresh.map(writes));
+  }
+  if (born.length === 0) return kept.join(run);
+  const bornRows = born.flatMap((named) => ['', `[${named}]`, ...fresh.map(writes)]);
+  const tail = kept.length > 0 && kept[kept.length - 1] === '' ? kept.length - 1 : kept.length;
+  return [...kept.slice(0, tail), ...bornRows, ...kept.slice(tail)].join(run);
+}
+
 const SNAPSHOT_HEADER = [
   'Settled from the take of the tree, card for card, as the tree states each one.',
   'This is the one place a card of that tree is read: the mirror carries what the strip leaves,',
@@ -461,6 +498,23 @@ export function patchSource(source, face) {
   return { text, landed: found.length, stated, idle, overlapping: false };
 }
 
+/// The crates one declaration requires beyond what a source of it names: a body is written against crates the tree's cards
+/// state for one target alone, so the declaration names them itself and this is the one reader of that list.
+export function patchCrateEdges(name, face) {
+  if (face?.crates === undefined) return [];
+  if (!Array.isArray(face.crates)) {
+    throw new Error(`[absorbed-sources] patches/${name} states \`crates\` as no list of the crates its bodies read`);
+  }
+  return face.crates.map((crate) => {
+    if (typeof crate?.key !== 'string' || crate.key === '' || crate.key.includes(' ') || typeof crate?.version !== 'string' || crate.version === '') {
+      throw new Error(
+        `[absorbed-sources] patches/${name} states a crate as ${JSON.stringify(crate)}, and a crate is named by its key and the series it resolves at`,
+      );
+    }
+    return { key: crate.key, version: crate.version };
+  });
+}
+
 /// What one declaration says it changes, read off the two shapes `patches/` states it in: a declaration names one source
 /// and its replacements, or names a `files` list of them where one patch reaches several sources. Both shapes name the
 /// same thing — a source and the spans of it a patch means — so every reader of `patches/` asks this and none of them
@@ -486,6 +540,46 @@ export function declaredPatchFiles() {
     held.push({ name, face, files: patchSourceFiles(name, face) });
   }
   return held;
+}
+
+/// The crates `patches/` requires for one tree, declaration by declaration: a body and the crates it reads land on the mirror
+/// as one statement, so both are read by one walk over `patches/` and a declaration lands whole or lands nothing.
+export function declaredPatchCrates() {
+  const dir = join(SCRIPT_DIR, '..', 'patches');
+  if (!existsSync(dir)) return [];
+  const held = [];
+  for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.patch.json'))) {
+    const face = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+    const files = patchSourceFiles(name, face);
+    if (files.length === 0) continue;
+    const tree = files[0].file.split('/')[0];
+    for (const crate of patchCrateEdges(name, face)) held.push({ name, tree, ...crate });
+  }
+  return held;
+}
+
+/// The crates every declaration of one tree requires, keyed by the tree's card they land in, turned into an edge once and read
+/// by every place that states a card of that tree. Two declarations requiring one crate at two series stop the run: one graph
+/// resolves one series of a crate.
+export function patchedCrateEdges(project) {
+  const edges = new Map();
+  const series = new Map();
+  for (const { tree, key, version } of declaredPatchCrates()) {
+    if (tree !== project.id && tree !== project.root) continue;
+    const at = series.get(key);
+    if (at !== undefined && at !== version) {
+      throw new Error(
+        `[absorbed-sources] two patches of ${project.id} require \`${key}\` at ${JSON.stringify(at)} and ${JSON.stringify(version)}, ` +
+          'and one graph resolves one series of a crate',
+      );
+    }
+    series.set(key, version);
+    const card = crateCardOf(project);
+    const held = edges.get(card) ?? [];
+    held.push({ key, version });
+    edges.set(card, held);
+  }
+  return [...edges.entries()];
 }
 
 /// The patches `patches/` declares for one place of one tree: a tree reads only the declarations that name a file of
@@ -514,7 +608,8 @@ export function writeSnapshot(project) {
         `${path} is written from the take and from no other copy`,
     );
   }
-  const cards = carriedCardTexts(project);
+  const cards = carriedByTree(project, root);
+  const edges = new Map(patchedCrateEdges(project));
   const lines = [
     `# >>> lvpa-snapshot ${SNAPSHOT_HEADER_KIND} ${SNAPSHOT_HEADER_WHERE}`,
     ...SNAPSHOT_HEADER,
@@ -524,7 +619,7 @@ export function writeSnapshot(project) {
   for (const where of [...cards.keys()].sort()) {
     const card = cards.get(where);
     const patched = patchedCard(project, where, card.text);
-    const text = patched.text;
+    const text = carriedEdgeCard(patched.text, edges.get(where) ?? []);
     idle.push(...patched.idle);
     const run = cardRun(text);
     const body = normalized(text).split('\n').map((line) => bodyHeld(run === RUN_NONE ? line : `${line}${runCharacters(run)}`));

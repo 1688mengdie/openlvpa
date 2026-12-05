@@ -1,5 +1,11 @@
 {
   "landed": "member:openbitfun/src/crates/adapters/opencode-adapter",
+  "crates": [
+    {
+      "key": "rusqlite",
+      "version": "0.32"
+    }
+  ],
   "file": "openbitfun/src/crates/adapters/opencode-adapter/src/session.rs",
   "replacements": [
     {

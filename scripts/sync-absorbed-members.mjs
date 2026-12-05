@@ -27,6 +27,7 @@ import {
   snapshotPath,
   mirrorRoot,
   nativeOnlyCards,
+  patchedCrateEdges,
   productFace,
   projectRoot,
   snapshotMemberOf,
@@ -291,6 +292,7 @@ const REGIONS = [
   { key: 'absorbed patches', file: 'manifest', holder: 'tree', table: 'patch.crates-io', array: null, padding: 0 },
   { key: 'absorbed profiles', file: 'manifest', holder: 'all', table: null, array: null, padding: 0 },
   { key: 'absorbed byte fidelity', file: 'attributes', holder: 'tree', table: null, array: null, padding: 0 },
+  { key: 'patched crate edges', file: 'manifest', holder: 'tree', table: 'workspace.dependencies', array: null, padding: 0 },
 ];
 
 const MARKER_OPEN = ' (generated; do not edit by hand)';
@@ -1241,12 +1243,37 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
+      ...patchedEdgeEntries().map((entry) => {
+        const series = landedSeries(entry.key);
+        if (series !== null) return { ...entry, version: series };
+        return entry;
+      }),
     ],
     hostOwn,
   };
 }
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
+
+function patchedEdgeEntries() {
+  const entries = [];
+  for (const project of compiledProjects()) {
+    for (const { key, version } of patchedCrateEdges(project)) {
+      entries.push({
+        key,
+        version,
+        rest: '',
+        trail: '',
+        lines: [],
+        standing: MEMBER,
+        origin: 'edge',
+        from: project.snapshotFile,
+        standingNote: `${project.snapshotFile} at the edge a patch of \`${key}\` requires`,
+      });
+    }
+  }
+  return entries;
+}
 
 function directDependencyEntries() {
   const entries = [];
@@ -2778,6 +2805,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
           'absorbed members': segments.members,
           'absorbed patches': segments.patches,
           'absorbed byte fidelity': segments.attributes,
+          'patched crate edges': segments.edges,
         }[region.key],
         endsAtTable: region.key === 'absorbed patches',
       };

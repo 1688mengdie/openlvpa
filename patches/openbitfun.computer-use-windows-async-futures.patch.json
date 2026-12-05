@@ -1,5 +1,11 @@
 {
   "landed": "member:openbitfun/src/crates/services/computer-use",
+  "crates": [
+    {
+      "key": "windows-future",
+      "version": "0.2"
+    }
+  ],
   "files": [
     {
       "file": "openbitfun/src/crates/services/computer-use/src/computer_use/screen_ocr.rs",

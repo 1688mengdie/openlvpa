@@ -1,5 +1,11 @@
 {
   "landed": "member:openbitfun/src/crates/adapters/codex-adapter",
+  "crates": [
+    {
+      "key": "rusqlite",
+      "version": "0.32"
+    }
+  ],
   "file": "openbitfun/src/crates/adapters/codex-adapter/src/session/sqlite_history.rs",
   "replacements": [
     {
