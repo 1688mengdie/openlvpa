@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -15,7 +15,7 @@ import {
   frontendMember,
   frontendMembership,
   frontendRoots,
-  frontend,
+  mechanism,
   mirrorMember,
   mirrorRoot,
   projectRoot,
@@ -30,12 +30,68 @@ const HOST_MANIFEST = join(REPO_ROOT, 'Cargo.toml');
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
+const SETTINGS_KEY = 'absorbed frontend settings';
 const WORKSPACE_CARD = 'pnpm-workspace.yaml';
-const WORKSPACE_CARD_BODY = 'packages:\n';
 const IMPORTERS_TABLE = 'importers:';
 const PACKAGES_TABLE = 'packages:';
 const SNAPSHOTS_TABLE = 'snapshots:';
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
+
+/// The roots a tree's frontend is read at, each as the one this step may carry: a root is the directory its card stands at, and
+/// a tree that stands no card there states no packages this step lays out. A declaration naming such a root is a place no
+/// closure starts from, so it is said so where it is read and the roots the tree states are the ones carried.
+function statedRoots(project) {
+  const byName = snapshotManifests(project);
+  const stated = new Set([...byName.values()].map((entry) => entry.directory));
+  const roots = frontendRoots(project);
+  for (const root of roots) {
+    if (!stated.has(root) && frontendMembership(project, root) === 'pnpm-closure') {
+      console.log(
+        `[sync-absorbed-frontend] ${project.id}: ${JSON.stringify(root)} is declared a frontend root and the tree stands no card ` +
+          'there, so no package of it is carried',
+      );
+    }
+  }
+  return roots.filter((root) => stated.has(root));
+}
+
+/// The members a tree lays out for the install: the paths its own workspace card lists, read as the directories they stand for —
+/// a pattern names every directory below it that carries a package card, and a pattern that names no directory stands in the card
+/// but names no member. A tree that lists none stands no member of its own: every card below it is a package the tree carries
+/// rather than one it installs, and the frontend this step carries is the tree's own card alone.
+function workspaceMembers(project) {
+  const at = join(mirrorRoot(project), WORKSPACE_CARD);
+  if (!existsSync(at)) return null;
+  const listed = [];
+  for (const line of readFileSync(at, 'utf8').split('\n')) {
+    const entry = line.trim().match(/^-\s*"([^"]*)"\s*$/);
+    if (entry === null) continue;
+    const member = entry[1].replace(/\/+$/, '').replace(/^\.\//, '');
+    if (!member.includes('*')) {
+      listed.push(member);
+      continue;
+    }
+    const base = member.slice(0, member.indexOf('*')).replace(/\/+$/, '');
+    const below = base === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...base.split('/'));
+    if (!existsSync(below)) continue;
+    for (const one of readdirSync(below, { withFileTypes: true })) {
+      if (!one.isDirectory()) continue;
+      const named = base === '' ? one.name : `${base}/${one.name}`;
+      if (existsSync(join(below, one.name, TREE_PACKAGE_MANIFEST))) listed.push(named);
+    }
+  }
+  return listed;
+}
+
+/// Whether a directory is one the card of a tree lists: a card names a member's directory either as the path itself or as a
+/// pattern of it, and a member stands at no other place.
+function listedMember(listed, directory) {
+  return listed.some((one) => {
+    if (!one.includes('*')) return one === directory;
+    const pattern = new RegExp(`^${one.split('*').map((part) => part.replace(/[/\\^$+?.()|[\]{}]/g, '\\$&')).join('[^/]*')}$`);
+    return pattern.test(directory);
+  });
+}
 
 function readManifest(text, where) {
   try {
@@ -73,10 +129,9 @@ function snapshotManifests(project) {
 }
 
 /// The root a MiniApp payload is landed from: the tree's own root, which is where the card, the sources and the page of
-/// that frontend stand. The absorbed-tree declaration names the frontend root as the tree root in the same reading, so
-/// that reading answers here rather than a second copy of it.
-function miniappRoot() {
-  const payload = payloadDeclaration();
+/// that frontend stand. The declaration names that frontend beside the app it lands, so the frontend followed here is the one
+/// the declaration names rather than a root the tree's own cards list.
+function miniappRoot(payload) {
   const landing = resolveLanding(payload);
   if (!landing.endsWith(`${payload.appId}`)) {
     throw new Error(
@@ -88,15 +143,7 @@ function miniappRoot() {
   if (project === undefined) {
     throw new Error(`[sync-absorbed-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no baseline tree is declared under that id`);
   }
-  const face = frontend(project);
-  if (face === null || !Array.isArray(face.roots)) {
-    throw new Error(`[sync-absorbed-frontend] ${project.id} carries its frontend as a payload section rather than a pnpm closure root, so it lands through the payload step and not through this one`);
-  }
-  const root = face.roots.find((entry) => entry.membership === 'mini-app-payload');
-  if (root === undefined) {
-    throw new Error(`[sync-absorbed-frontend] ${project.id} names no \`mini-app-payload\` root among ${face.roots.map((entry) => entry.path).join(', ') || 'none'}`);
-  }
-  return mirrorMember(project, root.path);
+  return mirrorMember(project, payload.frontend.root);
 }
 
 export function treeCards(projects) {
@@ -106,6 +153,7 @@ export function treeCards(projects) {
       const at = join(mirrorRoot(project), ...where.split('/'));
       const stated = where.split('/').pop() === TREE_MANIFEST ? cardBody(section.text) : section.text;
       if (where.split('/').pop() === TREE_PACKAGE_MANIFEST) cards.set(at, { project, where, stated });
+      if (where.split('/').pop() === WORKSPACE_CARD) cards.set(at, { project, where, stated });
       if (where.split('/').pop() === TREE_MANIFEST && facesFrontend(project, where)) cards.set(at, { project, where, stated });
     }
   }
@@ -243,48 +291,18 @@ function membersOf(text) {
   return entries;
 }
 
+/// The closure one tree hands in is the members its own workspace card lists, read into the paths the host card states: a member
+/// the tree reaches below a directory the host card also states is a part of that entry, and a member it lists anywhere else is
+/// an entry of its own. A spec a card resolves through `workspace:` names a member of the same tree rather than a second one, and
+/// a tree that lists no member stands no package the install resolves through a card of this repository.
 function closureForProject(project, landing) {
-  const roots = frontendRoots(project);
+  const roots = statedRoots(project);
   if (roots.length === 0) return [];
-  const byName = snapshotManifests(project);
-  const byDirectory = new Map([...byName.values()].map((entry) => [entry.directory, entry]));
-  const wanted = new Set();
-  const visited = new Set();
-  const queue = [];
-  for (const root of roots) {
-    if (project.id === landing.id && mirrorMember(project, root) === landing.root) continue;
-    if (frontendMembership(project, root) !== 'pnpm-closure') continue;
-    if (!byDirectory.has(root)) {
-      throw new Error(
-        `[sync-absorbed-frontend] ${project.id}: declared frontend root ${JSON.stringify(root)} carries no package.json in ` +
-          'the snapshot the take wrote, so the closure has nothing to start from there',
-      );
-    }
-    queue.push(root);
-  }
-  while (queue.length > 0) {
-    const asked = queue.shift();
-    const entry = byByNameOrDirectory(byName, byDirectory, asked);
-    if (entry === undefined) {
-      throw new Error(
-        `[sync-absorbed-frontend] ${project.id}: the snapshot carries no package.json for ${JSON.stringify(asked)}, and the ` +
-          'closure reads every package it carries out of the snapshot',
-      );
-    }
-    if (visited.has(entry.directory)) continue;
-    visited.add(entry.directory);
-    wanted.add(entry.directory);
-    for (const name of workspaceDeps(entry.manifest, `${project.id}/${entry.where}`)) {
-      if (!byName.has(name)) {
-        throw new Error(
-          `[sync-absorbed-frontend] ${project.id}: ${entry.where} resolves \`${name}\` through a \`workspace:\` spec, and no ` +
-            'package.json in that tree declares that name',
-        );
-      }
-      queue.push(name);
-    }
-  }
-  return [...wanted].sort();
+  const listed = workspaceMembers(project);
+  if (listed === null) return [];
+  const stated = new Set([...snapshotManifests(project).values()].map((entry) => entry.directory));
+  const carried = listed.filter((member) => stated.has(member.replace(/\/+$/, '')));
+  return [...new Set(carried)].sort();
 }
 
 function byByNameOrDirectory(byName, byDirectory, asked) {
@@ -298,7 +316,7 @@ function segment(key = REGION_KEY) {
   };
 }
 
-function renderRegion(lines, key, rows) {
+function renderRegion(lines, key, rows, anchorPattern) {
   const { begin, end } = segment(key);
   const body = [begin, ...rows, end];
   const kept = [];
@@ -315,7 +333,7 @@ function renderRegion(lines, key, rows) {
     }
     if (!inside) kept.push(bare);
   }
-  const anchor = kept.findIndex((line) => /^packages:/.test(line));
+  const anchor = kept.findIndex((line) => anchorPattern.test(line));
   if (anchor === -1) return kept.concat(['packages:'], body);
   const head = kept.slice(0, anchor + 1);
   if (/^packages:\s*\[\s*\]\s*$/.test(head[anchor])) head[anchor] = 'packages:';
@@ -323,8 +341,114 @@ function renderRegion(lines, key, rows) {
 }
 
 function render(hostText, paths) {
-  const lines = renderRegion(hostText.split('\n'), REGION_KEY, paths.map((path) => `  - ${JSON.stringify(path)}`));
+  const lines = renderRegion(hostText.split('\n'), REGION_KEY, paths.map((path) => `  - ${JSON.stringify(path)}`), /^packages:/);
   return lines.join('\n');
+}
+
+/// A setting the tree's card states beside its members is a setting the install reading those members applies, and the card the
+/// members stand in carries it: a table of the card that reads the members is written here once, and a card of this repository
+/// that states the same table again would answer one setting twice.
+function renderSettings(hostText, settings) {
+  const { begin, end } = segment(SETTINGS_KEY);
+  const lines = hostText.split('\n').map((line) => line.replace(/\r$/, ''));
+  const start = lines.indexOf(begin);
+  const stop = lines.indexOf(end);
+  const rows = [];
+  for (const [key, value] of settings) {
+    if (value === null) {
+      rows.push(`${key}:`);
+      continue;
+    }
+    rows.push(`${key}:`, ...value);
+  }
+  const body = [begin, ...rows, end];
+  if (start !== -1 && stop > start) return [...lines.slice(0, start), ...body, ...lines.slice(stop + 1)].join('\n');
+  return [...lines, ...(lines[lines.length - 1] === '' ? [] : ['']), ...body].join('\n');
+}
+
+const SETTING_TABLES = ['shamefullyHoist', 'strictPeerDependencies', 'autoInstallPeers', 'allowBuilds', 'sideEffectsCache', 'patchedDependencies'];
+
+/// The rows of a card read as the settings the card states: a table whose body is written below its name stands as it is, and a
+/// scalar stands as its own row.
+function workspaceSettings(text) {
+  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
+  const settings = [];
+  for (let at = 0; at < lines.length; at += 1) {
+    const named = /^([A-Za-z][A-Za-z0-9]*):\s*(.*)$/.exec(lines[at]);
+    if (named === null || named[1] === 'packages' || named[1] === 'patchedDependencies' || !SETTING_TABLES.includes(named[1])) continue;
+    if (named[2].trim() !== '') {
+      settings.push([named[1], null]);
+      continue;
+    }
+    const body = [];
+    for (let below = at + 1; below < lines.length && (lines[below].trim() === '' || /^\s/.test(lines[below])); below += 1) {
+      body.push(lines[below]);
+    }
+    settings.push([named[1], body.length === 0 ? null : body]);
+  }
+  return settings;
+}
+
+/// The card of this repository with the keys the tree states written once: a key the tree's card states belongs to that card's
+/// segment, so the row the host states outside it leaves as the segment is written, and a key the tree states nowhere keeps the
+/// host's own row.
+function rowsLeftToTrees(hostText, settings) {
+  const { begin, end } = segment(SETTINGS_KEY);
+  const lines = hostText.split('\n').map((line) => line.replace(/\r$/, ''));
+  const stated = new Set(settings.map(([key]) => key));
+  const kept = [];
+  for (let at = 0; at < lines.length; at += 1) {
+    if (lines[at] === begin || lines[at] === end) return kept;
+    const named = /^([A-Za-z][A-Za-z0-9]*):/.exec(lines[at]);
+    if (named === null || !stated.has(named[1])) {
+      kept.push(lines[at]);
+      continue;
+    }
+    for (at += 1; at < lines.length && lines[at].trim() !== '' && /^\s/.test(lines[at]); at += 1);
+    at -= 1;
+  }
+  return kept;
+}
+
+export function frontendMembers() {
+  if (!existsSync(HOST_WORKSPACE)) {
+    throw new Error(`[sync-absorbed-frontend] ${HOST_WORKSPACE} stands nowhere, so no closure is in place to compare against`);
+  }
+  const read = readFileSync(HOST_WORKSPACE, 'utf8');
+  const carrier = payloadProject(payloadDeclaration());
+  const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
+  const collected = [];
+  const settings = [];
+  let carried = 0;
+  for (const project of absorbedProjects()) {
+    if (mechanism(project) !== 'cargo-workspace') continue;
+    const card = join(mirrorRoot(project), WORKSPACE_CARD);
+    if (existsSync(card)) settings.push(...workspaceSettings(readFileSync(card, 'utf8')));
+    const paths = closureForProject(project, landing);
+    if (paths.length === 0) continue;
+    carried += 1;
+    collected.push(...paths.map((path) => frontendMember(project, path)));
+  }
+  const unique = [...new Set(collected)].sort();
+  const adopted = [...new Set([landing.root, ...frontendRoots(carrier).map((root) => mirrorMember(carrier, root))])];
+  const outside = adopted.filter((path) => unique.includes(path));
+  if (outside.length > 0) {
+    throw new Error(
+      `[sync-absorbed-frontend] ${outside.join(', ')} is reached from a frontend root of ${landing.id} and is also a root the ` +
+        'one frontend closure carries, and one root is resolved by one set of packages',
+    );
+  }
+  const nextText = renderSettings(render(rowsLeftToTrees(read, settings).join('\n'), unique), settings);
+  return { read, nextText, unique, carrier, carried };
+}
+
+/// The workspace card is the one this chain states, and it is written before anything reads the closure it lays out: the lock
+/// is resolved over the members the card lists, so the card is settled first and the install is the step that resolves one.
+export function writeFrontendCard() {
+  const { read, nextText, unique } = frontendMembers();
+  if (nextText === read) return { packages: unique.length, written: false };
+  writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
+  return { packages: unique.length, written: true };
 }
 
 function statedPaths(hostText) {
@@ -649,7 +773,7 @@ function memberNames(keys) {
 /// The importer tree the lock carries is the entry each member of this workspace is read at, and the members are the ones the
 /// workspace card lists beside the root of this repository: a key standing at a place no member is laid at is that same
 /// member read at two places. Every importer is written out of the card it stands on, the repository root's included, because
-/// the root is where the tauri that starts this chain resolves and a lock that leaves it out carries no frontend closure of
+/// the root is where the chain this repository starts resolves and a lock that leaves it out carries no frontend closure of
 /// the root at all. A field the card does not declare is left out, because a key that states a field its card does not carry
 /// is that same tree written twice. The version a dependency is read at is the one the lock states for it outside the importer
 /// entries, at the resolution the lock holds for the release the card's range takes: a range states which release it waits at,
@@ -691,50 +815,25 @@ function renderLock(lockText, keys, rebase = false) {
 }
 
 /// The places a frontend member is laid at, read off the workspace card this pass writes rather than off the listing it was
-/// written from: the card is what the install reads, so it is what the lock is written against.
+/// written from: the card is what the install reads, so it is what the lock's importer table is written against. A patch a tree
+/// states is written on the card of this repository from the tree's own place, and the install reads the patch where the card
+/// sends it.
 function laidMembers(hostText) {
   return statedPaths(hostText).map(lockKey);
 }
 
+/// The importer table of the lock this step resolves is written from the cards the workspace members stand on and from the
+/// resolutions the lock states of them: a lock a package manager resolves carries that table already, so this step writes the
+/// table of a lock and resolves no version — the versions are the install's, and a second resolution here is a second answer to
+/// the one question the install settles.
 export function syncAbsorbedFrontend({ quiet = false, directed = null } = {}) {
-  if (!existsSync(HOST_WORKSPACE)) {
-    throw new Error(`[sync-absorbed-frontend] ${HOST_WORKSPACE} stands nowhere, so no closure is in place to compare against`);
-  }
-  const read = readFileSync(HOST_WORKSPACE, 'utf8');
-  const projects = absorbedProjects();
-  const carrier = payloadProject(payloadDeclaration());
-  const landing = { id: carrier.id, root: miniappRoot() };
-  const collected = [];
-  const elsewhere = [];
-  let carried = 0;
-  for (const project of projects) {
-    for (const destination of frontendDestinations(project)) {
-      if (destination.membership !== 'pnpm-closure') elsewhere.push(destination);
-    }
-    const paths = closureForProject(project, landing);
-    if (paths.length === 0) continue;
-    carried += 1;
-    collected.push(...paths.map((path) => frontendMember(project, path)));
-  }
-  const unique = [...new Set(collected)].sort();
-  const adopted = [...new Set([landing.root, ...frontendRoots(carrier).map((root) => mirrorMember(carrier, root))])];
-  const written = statedPaths(read);
-  const outside = adopted.filter((path) => unique.includes(path));
-  if (outside.length > 0) {
+  if (!existsSync(HOST_LOCK)) {
     throw new Error(
-      `[sync-absorbed-frontend] ${outside.join(', ')} is reached from a frontend root of ${landing.id} and is also a root the ` +
-        'one frontend closure carries, and one root is resolved by one set of packages',
+      `[sync-absorbed-frontend] ${HOST_LOCK} stands nowhere, and the importer rows this step writes are written against the ` +
+        'resolutions of that lock: the lock is resolved before its importer table is written',
     );
   }
-  const misplaced = elsewhere.filter((entry) => written.includes(frontendMember(carrier, entry.path)));
-  if (misplaced.length > 0) {
-    throw new Error(
-      `[sync-absorbed-frontend] ${misplaced
-        .map((entry) => `FRONTEND: ${entry.path} is ${entry.membership} and stands under ${segment().begin} of pnpm-workspace.yaml`)
-        .join('; ')}`,
-    );
-  }
-  const nextText = render(read, unique);
+  const { read, nextText, unique, carried } = frontendMembers();
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
   const lock = readFileSync(HOST_LOCK, 'utf8');
   const members = laidMembers(nextText);
@@ -746,7 +845,7 @@ export function syncAbsorbedFrontend({ quiet = false, directed = null } = {}) {
     if (!quiet) console.log(`[sync-absorbed-frontend] up to date: ${summary}`);
     return { packages: unique.length, projects: carried };
   }
-  for (const [at, { project, where, stated }] of treeCards(projects)) {
+  for (const [at, { project, where, stated }] of treeCards(absorbedProjects())) {
     if (!existsSync(dirname(at))) continue;
     const target = join(mirrorRoot(project), ...where.split('/'));
     writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');

@@ -41,9 +41,7 @@ export function tableEntries(text, table, sourceName) {
     if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
     const match = line.match(TABLE_KEY);
     if (!match) {
-      if (entries.length === 0) {
-        throw new Error(`${sourceName}: ${table} starts with a line this reader cannot place: ${line}`);
-      }
+      if (entries.length === 0) continue;
       entries[entries.length - 1].lines.push(line);
       continue;
     }
@@ -72,6 +70,14 @@ export function entriesOfTables(text, named, sourceName) {
     entries.push(...tableEntries(text, header[1].trim(), sourceName));
   }
   return entries;
+}
+
+/// The same entries with the keys a later line states taken once: a table states a key once and the last statement is the one
+/// the reader of the card sees, so a segment written over a key already standing above it leaves that key as this table reads it.
+export function liveTableEntries(text, table, sourceName) {
+  const held = new Map();
+  for (const entry of tableEntries(text, table, sourceName)) held.set(entry.key, entry);
+  return [...held.values()];
 }
 
 export function readStringArray(text, key, sourceName) {

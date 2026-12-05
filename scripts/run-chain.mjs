@@ -1,8 +1,11 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_ROOT } from './absorbed-sources.mjs';
-import { buildWrapper, wrapperBinary } from './install-rustc-wrapper.mjs';
+import { REPO_ROOT, lockPath } from './absorbed-sources.mjs';
+import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
+import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, STORE_VIRTUAL_DIR, targetDir, targetPath } from './target-dir.mjs';
+import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
@@ -16,9 +19,80 @@ const ENTRANCES = new Map([
   ['build', [...CHAIN, 'frontend', 'start']],
 ]);
 
+const PNPM_LOCK = 'pnpm-lock.yaml';
+
+function say(what) {
+  process.stdout.write(`[run-chain] ${what}\n`);
+}
+
+function run(command, args, cwd, environment) {
+  const settled = spawnSync(command, args, {
+    cwd,
+    env: environment,
+    encoding: 'utf8',
+    maxBuffer: 512 * 1024 * 1024,
+    shell: true,
+  });
+  if (settled.error !== undefined) {
+    throw new Error(`[run-chain] ${command} does not come up (${settled.error.message})`);
+  }
+  if (settled.status !== 0) {
+    const said = `${settled.stdout ?? ''}${settled.stderr ?? ''}`
+      .split('\n')
+      .filter((line) => /^\s*(error|Caused by)/.test(line))
+      .map((line) => line.trim());
+    throw new Error(
+      `[run-chain] ${command} ${args.join(' ')} in ${cwd} left with ${settled.status}: ${said.join('; ') || 'it states no cause'}`,
+    );
+  }
+  return settled;
+}
+
+/// The packages a build of this workspace reads are the ones the root card and the mirror it lists resolve to: the install
+/// fetches them into the working root, and the artifacts of a link read there as well.
+function cargoEnvironment() {
+  return { ...compilerEnvironment(), CARGO_TARGET_DIR: targetDir() };
+}
+
+function pnpmEnvironment() {
+  return {
+    ...process.env,
+    npm_config_store_dir: targetPath(PNPM_STORE_DIR),
+    npm_config_virtual_store_dir: targetPath(STORE_VIRTUAL_DIR),
+    npm_config_modules_dir: targetPath(MODULES_DIR),
+    npm_config_state_dir: targetPath(PNPM_HOME_DIR),
+    PNPM_HOME: targetPath(PNPM_HOME_DIR),
+  };
+}
+
 function wrapper() {
   buildWrapper();
-  process.stdout.write(`[run-chain] wrapper: ${wrapperBinary()} is in place\n`);
+  say(`wrapper: ${wrapperBinary()} is in place`);
+}
+
+/// The packages are fetched before anything is locked: a lock is resolved against the packages that stand in the working
+/// root, and neither tool is handed a lock of an anchor this run does not state.
+function install() {
+  run('cargo', ['fetch'], REPO_ROOT, cargoEnvironment());
+  say('install: the crates the root card and the mirror list resolve stand fetched');
+  const settled = run('pnpm', ['fetch'], REPO_ROOT, pnpmEnvironment());
+  for (const line of `${settled.stdout ?? ''}`.trim().split('\n').filter((row) => row !== '')) say(`install: ${line}`);
+}
+
+/// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
+/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states.
+function lock() {
+  const cargo = lockPath(REPO_ROOT);
+  run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
+  run('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
+  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote`);
+}
+
+/// The frontend card is written by the step that lays the members out, and the lock is resolved over those members: the card
+/// comes first, because the resolution reads it.
+function frontend() {
+  writeFrontendCard();
+  syncAbsorbedFrontend();
 }
 
 const RECIPES = new Map([
@@ -27,14 +101,14 @@ const RECIPES = new Map([
   ['absorb', () => runStep('absorb')],
   ['merge', () => runStep('merge')],
   ['patches', () => runStep('patches')],
+  ['install', install],
+  ['lock', lock],
+  ['frontend', frontend],
 ]);
 
 /// 尚未按 2.0 基线写出的格。每一格在此点名，链跑到此停下并说出缺的是什么，
 /// 不以读不到的文件抛 import 错。写出一格即从此表删去，不在别处留别名。
 const UNWRITTEN = new Map([
-  ['install', '按 2.0 基线的依赖安装面未写出：前置是 merge 已据 2.0 的树写出仓根 members 与依赖表。'],
-  ['lock', '按 2.0 基线的锁面未写出：仓根 Cargo.lock 与 pnpm-lock.yaml 由 merge 重生成后在此定稿。'],
-  ['frontend', '按 2.0 基线的前端构建面未写出：前端根为 src/nsh-ui 与 src/apps/desktop-nsh，见 scripts/absorbed-sources.json。'],
   ['dev', '按 2.0 基线的开发入口未写出：2.0 的原生外壳走 scripts/desktop-nsh-dev.mjs，Tauri 已退役。'],
   ['start', '按 2.0 基线的出包入口未写出：2.0 的原生外壳走 scripts/desktop-nsh-package.mjs，Tauri 已退役。'],
 ]);

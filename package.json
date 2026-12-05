@@ -1,7 +1,6 @@
 {
   "name": "openlvpa",
   "private": true,
-  "packageManager": "pnpm@11.9.0",
   "engines": {
     "node": ">=22.12.0"
   },

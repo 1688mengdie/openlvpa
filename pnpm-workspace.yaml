@@ -1,17 +1,31 @@
 packages:
 # [upstream-sync] absorbed frontend packages (generated; do not edit by hand)
+  - ".lvpa/mirror/openbitfun/design-system"
+  - ".lvpa/mirror/openbitfun/design-system/apps/design-lab"
   - ".lvpa/mirror/openbitfun/design-system/packages/design-tokens"
   - ".lvpa/mirror/openbitfun/design-system/packages/theme-openbitfun"
   - ".lvpa/mirror/openbitfun/design-system/packages/ui"
+  - ".lvpa/mirror/openbitfun/design-system/tooling/package-contract"
   - ".lvpa/mirror/openbitfun/design-system/tooling/token-engine"
   - ".lvpa/mirror/openbitfun/packages/flow-chat-presentation"
+  - ".lvpa/mirror/openbitfun/packages/personal-whiteboard"
+  - ".lvpa/mirror/openbitfun/sdk/typescript"
   - ".lvpa/mirror/openbitfun/src/miniapp-market-web"
-  - ".lvpa/mirror/openbitfun/src/mobile-web"
-  - ".lvpa/mirror/openbitfun/src/web-ui"
+  - ".lvpa/mirror/openbitfun/website"
 # [upstream-sync] absorbed frontend packages end
-allowBuilds:
-  '@openuidev/lang-core': false
-  '@parcel/watcher': false
-  es5-ext: false
-  esbuild: true
 confirmModulesPurge: false
+
+# [upstream-sync] absorbed frontend settings (generated; do not edit by hand)
+shamefullyHoist:
+strictPeerDependencies:
+autoInstallPeers:
+allowBuilds:
+  "@parcel/watcher": false
+  esbuild: false
+  sharp: false
+
+sideEffectsCache:
+  exclude:
+    - "@excalidraw/excalidraw@0.18.1"
+
+# [upstream-sync] absorbed frontend settings end

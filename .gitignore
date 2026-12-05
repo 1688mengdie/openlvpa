@@ -2,10 +2,13 @@
 obf/
 openalgo-desktop/
 
-# 合成后的镜像仓代码：生成产物，与构建产物同列
+# 合成后的镜像仓代码与镜像的取件暂存：生成产物，与构建产物同列
 .lvpa/mirror/
 .lvpa/take/
-.lvpa/settle/
+
+# 仓根解析出的锁：生成产物，由 lock 格现解，不入本仓
+Cargo.lock
+pnpm-lock.yaml
 
 # 编译与安装产物
 .lvpa/

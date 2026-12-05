@@ -17,6 +17,8 @@ export const TREE_MANIFEST = 'Cargo.toml';
 
 export const TREE_PACKAGE_MANIFEST = 'package.json';
 
+export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
+
 function readDeclaration() {
   if (!existsSync(DECLARATION_PATH)) {
     throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
@@ -357,7 +359,7 @@ export function snapshotRunningCards(project) {
   return cards;
 }
 
-const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
+const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST, TREE_WORKSPACE_CARD];
 
 /// Every card a tree carries, stated as the place it stands at below the tree root: the take is the one copy of the tree at
 /// one commit, so the cards it carries are the cards the declaration states, and the declaration is the one place a card of

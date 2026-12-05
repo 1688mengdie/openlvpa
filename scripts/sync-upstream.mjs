@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
   TREE_MANIFEST,
+  TREE_PACKAGE_MANIFEST,
+  TREE_WORKSPACE_CARD,
   absorbedProjects,
   buildConfigFiles,
   carriedCardNames,
@@ -28,7 +30,7 @@ import {
   writeSnapshot,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
-import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
+import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
 
@@ -550,13 +552,12 @@ function take(projects) {
 
 function landAbsorbedMembers() {
   const face = shellFace();
-  process.stdout.write(
+  console.log(
     `[sync-upstream] merge: ${absorbedProjects().map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
-      `face ${face === null ? 'stands nowhere, the baseline bringing its own' : `stands at ${face.where}`}\n`,
+      `face ${face === null ? 'stands nowhere, the baseline bringing its own' : `stands at ${face.where}`}`,
   );
-  const written = syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
+  syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
   landRootSeries();
-  return written;
 }
 
 /// The root tables are written from the cards the mirror carries, and a card a tree states the edges of the series in carries that
@@ -629,16 +630,69 @@ function absorb(projects) {
 /// merge is asked for is the take this run lands, so a tree the mirror does not hold yet is laid here from the take before the
 /// cards are read, and a tree already laid stands as it is. A tree already laid is one an earlier step of this chain carried,
 /// and the tables its root card states left with the strip that step ran: no card of a member states one, and no card the root
-/// reads carries the tables of the workspace again. The take is dissolved once the mirror holds the trees, and the member lists
-/// are read before it goes: the cards a tree states stand where the mirror carries them.
+/// reads carries the tables of the workspace again. A card the strip leaves is laid here as the take states it, because a step
+/// that reads the cards of a tree reads the ones the tree carries rather than the ones the strip kept.
 function merge(projects) {
   for (const project of projects) {
     const at = takeRoot(project);
     if (existsSync(at) && !existsSync(mirrorRoot(project))) mirrorTake(project);
+    restoreStatedCards(project, at);
   }
+  const card = writeFrontendCard();
+  console.log(
+    `[sync-upstream] merge: ${card.packages} frontend member(s) stand in ${card.written ? 'a card this run wrote' : 'the card this run read'}`,
+  );
   landAbsorbedMembers();
   landDependencyFaces();
   dissolve();
+}
+
+/// A card the strip leaves off the mirror is stated by the take, and the steps that read the cards of a tree read the tree's
+/// cards: a card the tree carries is laid where the mirror carries it before any reader stands there, so the card a later step
+/// opens is the one the tree states at that commit. A card the take lays at a place the mirror carries no directory for is the
+/// card's own place: the tree states a frontend card below a member the strip names by a pattern, and the mirror stands that
+/// member at the one directory the pattern matches, so the card is laid there rather than at the place the pattern is written.
+function restoreStatedCards(project, at) {
+  if (!existsSync(at)) return;
+  for (const where of carriedCardsBelow(at)) {
+    for (const laid of [join(mirrorRoot(project), ...where.split('/')), ...matchedCards(project, where)]) {
+      if (existsSync(dirname(laid)) === false) continue;
+      if (existsSync(laid)) continue;
+      writeFileSync(laid, readFileSync(join(at, ...where.split('/'))));
+    }
+  }
+}
+
+/// The places a card the take lays below a member the strip names by a pattern stands at in the mirror: the member is the one
+/// directory the pattern matches, and the card follows it there.
+function matchedCards(project, where) {
+  const parts = where.split('/');
+  const pattern = parts.filter((part) => part.includes('*'));
+  if (pattern.length !== 1) return [];
+  const member = pattern[0].replace(/\/+$/, '');
+  const below = member.slice(0, member.indexOf('*')).replace(/\/+$/, '');
+  const base = below === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...below.split('/'));
+  if (!existsSync(base)) return [];
+  return readdirSync(base, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(base, entry.name, ...parts.slice(parts.indexOf(member) + 1)));
+}
+
+const STATED_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST, TREE_WORKSPACE_CARD];
+function carriedCardsBelow(root) {
+  const cards = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = where === '' ? entry.name : `${where}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== '.git' && entry.name !== 'node_modules') walk(join(dir, entry.name), named);
+        continue;
+      }
+      if (STATED_CARD_NAMES.includes(entry.name)) cards.push(named);
+    }
+  };
+  walk(root, '');
+  return cards;
 }
 
 /// The dependency declaration face is part of the code this step forms: the root table and every member card that states the
