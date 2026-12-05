@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath, resolveTake } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
@@ -61,8 +61,8 @@ function run(command, args, cwd, environment) {
   return settled;
 }
 
-/// The output of a step that has to be read while it runs lands on this process's own streams: a step whose pipes fill stands
-/// still, and its close is then a line that never comes.
+/// A step that has to be read while it runs writes on this process's own streams: a step whose pipes fill stands still, and its
+/// close is a line that never comes.
 function spoken(command, args, cwd, environment) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env: environment, stdio: 'inherit', windowsHide: true });
@@ -142,147 +142,45 @@ const PACKAGED = 'desktop-nsh';
 
 const PROFILE = 'release';
 
-/// The place one packaging script roots its own output on, and the files it states below that place: the directory it joins its
-/// output from, the two directories it builds into, and the installer it names. A script stating none of them stops the step by
-/// name rather than leaving this file a second copy of the names it writes.
-function outputOf(script) {
-  const text = readFileSync(script, 'utf8');
-  const joined = (name) => {
-    const stated = new RegExp(`const\\s+${name}\\s*=\\s*join\\(([^;]*)\\);`, 'u').exec(text);
-    if (stated === null) {
-      throw new Error(`[run-chain] ${script} states no \`${name}\`, so the place this step reads an installation at stands nowhere`);
-    }
-    return stated[1].split(',').map((part) => part.trim());
-  };
-  const nsh = joined('nshOut').at(-1);
-  const web = joined('webOut').at(-1);
-  const named = /const\s+outputPath\s*=\s*join\(outputDir,\s*([A-Za-z]+)\(\{[^}]*\}\)\);/u.exec(text);
-  if (named === null) {
-    throw new Error(`[run-chain] ${script} states no installer it writes, so the file an installation comes out of stands nowhere`);
-  }
-  const stated = new RegExp(`export\\s+function\\s+${named[1]}\\(([^)]*)\\)\\s*\\{[\\s\\S]*?return\\s+\`([^\`]*)\`;`, 'u').exec(text);
+/// The two bundles a package copies into its application and the profile it carries as a resource, each named as the tree's
+/// packaging scripts name them.
+const NSH_BUNDLE = 'nsh-release';
+
+const WEB_BUNDLE = 'web-release';
+
+const PROFILE_BUNDLE = 'resources/dsh-profile';
+
+/// The platform scripts a tree's packaging entry forwards to, read off that entry: the installer is written by the script of the
+/// host this chain runs on, and that script is the one the tree's own entry names.
+function platformScript(script) {
+  const stated = /const\s+scripts\s*=\s*\{([\s\S]*?)\n\};/u.exec(readFileSync(script, 'utf8'));
   if (stated === null) {
-    throw new Error(`[run-chain] ${script} names ${named[1]} and states no name it answers with, so the installer stands nowhere`);
+    throw new Error(`[run-chain] ${script} names no platform script, so the installer a step reads stands written by nowhere`);
   }
-  const fields = [...stated[1].matchAll(/([A-Za-z]+)\s*=/gu)].map((found) => found[1]);
-  const spelled = stated[2].replace(/\$\{([^}]*)\}/gu, (_, inside) => {
-    const named2 = inside.trim().replace(/^[A-Za-z]+\./u, '');
-    const at = fields.indexOf(named2);
-    if (at < 0) {
-      throw new Error(`[run-chain] ${script} names \`${inside}\` in the installer it writes and reads no place of it, so that name stands unread`);
-    }
-    return '{}';
-  });
-  return {
-    out: join(targetPath(PACKAGED), ...joined('outDir').slice(1)),
-    nsh: join(targetPath(PACKAGED), nsh, 'app.json'),
-    web: join(targetPath(PACKAGED), web),
-    installer: new RegExp(`^${spelled.split('{}').map((one) => one.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('.+')}$`, 'u'),
-  };
+  return new Map([...stated[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*['"]([^'"]+)['"]/gu)].map((found) => [found[1], found[2]]));
 }
 
-/// The two bundles a package copies beside its installation, and the card that says the profile was stamped rather than left as
-/// the placeholder the tree writes when nothing was compiled into it.
-const PROFILE_FACE = 'resources/dsh-profile';
-
-const PROFILE_STAMP = '.openbitfun-bridge.json';
-
-const PLACEHOLDER = 'NOT-BUILT.md';
-
-/// The packaging script of a tree reads its own cards and the sources the mirror lays, so both stand before it starts: what it
-/// writes is its own, and the chain reads that at the place this script roots it.
-function packaging() {
-  return resolveTake('openbitfun', `scripts/${PACKAGED}.mjs`);
-}
-
-/// The card the profile is compiled from is the one the tree carries beside its own root card: that card states the harness the
-/// bridge is built against, and the profile it writes is what the package carries.
-const BRIDGE = 'packages/dsh-acp';
-
-/// The bridge the backend reads out of a package is the profile the packaging script stamps, and the tree's build writes none
-/// until that script has compiled the card it ships: the install and the compile are the script's own steps, and the stamp is the
-/// only thing a package reads a profile by.
-const PROFILE_SCRIPT = 'scripts/prepare-dsh-profile.mjs';
-
-function stamp() {
-  const card = dirname(resolveTake('openbitfun', PROFILE_SCRIPT));
-  run('npm', ['ci', '--no-audit', '--no-fund'], join(card, ...BRIDGE.split('/')), { ...process.env });
-  run('npm', ['run', 'build'], join(card, ...BRIDGE.split('/')), { ...process.env });
-  run(process.execPath, [resolveTake('openbitfun', PROFILE_SCRIPT)], card, { ...process.env });
-  say(`profile: the card below ${BRIDGE} stands installed and compiled, and its profile stamped where the package reads it`);
-}
-
-async function build() {
-  const script = packaging();
-  const platform = dirname(script);
-  const face = outputOf(resolveTake('openbitfun', `scripts/${PKG[process.platform]}`));
-  stamp();
-  await spoken(process.execPath, [script, '--profile', PROFILE], dirname(platform), { ...compilerEnvironment(), CARGO_TARGET_DIR: targetDir() });
-  const written = deepest(face.out).find((at) => face.installer.test(at.split('\\').at(-1)));
-  if (written === undefined) {
-    throw new Error(`[run-chain] build: ${face.out} carries no ${face.installer}, and no package that ships one was written there`);
-  }
-  const shipped = {
-    profile: join(face.out, ...PKG_BUNDLES, PROFILE_FACE),
-    nsh: face.nsh,
-    web: face.web,
-  };
-  const missing = Object.entries(shipped).filter(([, at]) => !existsSync(at)).map(([one]) => one);
-  if (missing.length > 0) {
-    throw new Error(`[run-chain] build: ${written} stands written and the ${missing.join(', ')} it ships stand nowhere beside it`);
-  }
-  if (existsSync(join(shipped.profile, PLACEHOLDER)) || !existsSync(join(shipped.profile, PROFILE_STAMP))) {
-    throw new Error(`[run-chain] build: ${written} ships a profile at ${shipped.profile} that carries no stamp, and the backend reads a bridge at none`);
-  }
-  say(`build: ${written} is the installation, carrying the profile stamped from ${BRIDGE}`);
-  return written;
-}
-
-/// 包装动作落在一处，入口格各一：`start` 与 `build` 收同一份。
-const BUILD = {
-  package: 'desktop-nsh-package.mjs',
-  windows: 'package-desktop-nsh-windows.mjs',
-  macos: 'package-desktop-nsh-macos.mjs',
-  linux: 'package-desktop-nsh-linux.mjs',
+/// The installer a platform writes, as the tree's packaging scripts write it: the step reads it by the name those scripts state
+/// it under.
+const INSTALLER = {
+  win32: '-windows-installer.exe',
+  darwin: /-nsh_.+\.dmg$/u,
+  default: /-nsh_.+-linux\.tar\.gz$/u,
 };
 
-const BUNDLES = { profile: 'resources/dsh-profile', nsh: 'nsh-release', web: 'web-release' };
+function installationName(platform) {
+  return INSTALLER[platform] ?? INSTALLER.default;
+}
 
-/// The place one platform's packaging script roots its own output on, and the names it states below that place: the directory
-/// it joins its output from, the two directories it builds into, and the installer it answers with. A script stating neither
-/// stops the step by name rather than leaving this file a second copy of the names it writes.
+/// The directory one platform's packaging script roots its own output on, read off that script as the place it joins: what it
+/// writes stays inside it, and the step that reads an installation reads it there.
 function outputOf(script) {
-  const text = readFileSync(script, 'utf8');
-  const joined = (name) => {
-    const stated = new RegExp(`const\\s+${name}\\s*=\\s*join\\(([^;]*)\\);`, 'u').exec(text);
-    if (stated === null) {
-      throw new Error(`[run-chain] ${script} states no \`${name}\`, so the place an installation lands stands nowhere`);
-    }
-    return stated[1].split(',').map((part) => part.trim());
-  };
-  const out = joined('outDir');
-  const named = /const\s+outputPath\s*=\s*join\(outputDir,\s*([A-Za-z]+)\(\{[^}]*\}\)\);/u.exec(text);
-  if (named === null) {
-    throw new Error(`[run-chain] ${script} states no installer it writes, so the file an installation comes out of stands nowhere`);
-  }
-  const stated = new RegExp(`export\\s+function\\s+${named[1]}\\(([^)]*)\\)\\s*\\{[\\s\\S]*?return\\s+\`([^\`]*)\`;`, 'u').exec(text);
+  const stated = /const\s+outDir\s*=\s*join\(([^;]*)\);/u.exec(readFileSync(script, 'utf8'));
   if (stated === null) {
-    throw new Error(`[run-chain] ${script} names ${named[1]} and states no name it answers with, so the installer stands nowhere`);
+    throw new Error(`[run-chain] ${script} states no output directory, so the place an installation lands stands nowhere`);
   }
-  const fields = [...stated[1].matchAll(/([A-Za-z]+)/gu)].map((found) => found[1]);
-  const spelled = stated[2].replace(/\$\{([^}]*)\}/gu, (whole, inside) => {
-    if (!fields.includes(inside.trim().replace(/^[A-Za-z]+\./u, ''))) {
-      throw new Error(`[run-chain] ${script} writes \`${whole}\` into the installer it names and states no such place, so that name stands unread`);
-    }
-    return '{}';
-  });
-  const root = join(targetPath(PACKAGED), ...out.slice(1));
-  return {
-    out: root,
-    nsh: join(root, joined('nshOut').at(-1), 'app.json'),
-    web: join(root, joined('webOut').at(-1)),
-    installer: new RegExp(`^${spelled.split('{}').map((one) => one.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('.+')}$`, 'u'),
-  };
+  const parts = stated[1].split(',').map((part) => part.trim());
+  return join(targetPath(PACKAGED), ...parts.slice(1).map((part) => part.replace(/^['"]|['"]$/gu, '')));
 }
 
 /// A directory's files, as places below it, so a build is read by what it wrote and never by where that stands.
@@ -299,7 +197,7 @@ function deepest(directory) {
 /// The packaging script of a tree reads its own cards and the sources the mirror lays, so both stand before it starts: what it
 /// writes is its own, and the chain reads that at the place this script roots it.
 function packaging() {
-  return resolveTake('openbitfun', `scripts/${BUILD.package}`);
+  return resolveTake('openbitfun', `scripts/${PACKAGED}.mjs`);
 }
 
 /// The card the profile is compiled from is the one the tree carries beside its own root card: that card states the harness the
@@ -308,11 +206,10 @@ const BRIDGE = 'packages/dsh-acp';
 
 /// The bridge the backend reads out of a package is the profile the packaging script stamps, and the tree's build writes none
 /// until that script has compiled the card it ships: the install and the compile are the script's own steps, and the stamp is the
-/// only thing a package reads a profile by. A package left with the tree's placeholder ships no bridge while reading like one.
+/// only thing a package reads a profile by. A package that carries the tree's placeholder ships no bridge while reading like one.
 const PROFILE_SCRIPT = 'scripts/prepare-dsh-profile.mjs';
 
 const UNSTAMPED = 'NOT-BUILT.md';
-
 const STAMP = '.openbitfun-bridge.json';
 
 function stamp() {
@@ -323,24 +220,30 @@ function stamp() {
   say(`profile: the card below ${BRIDGE} stands installed and compiled, and its profile stamped where the package reads it`);
 }
 
-const PROFILE = 'release';
-
 /// One command takes a clean clone to an installation: the platform's packaging script builds the shell, the backend and the UI
 /// from the mirror and writes them under the working root, and the profile is stamped before it runs because the package carries
-/// what is stamped by then. The step answers the file an installation comes out of.
+/// what is stamped by then. The step answers the file an installation comes out of, read at the place that script roots it.
 async function build() {
   const script = packaging();
-  const face = outputOf(resolveTake('openbitfun', `scripts/${BUILD[process.platform]}`));
-  stamp();
-  await spoken(process.execPath, [script, '--profile', PROFILE], dirname(dirname(script)), {
-    ...compilerEnvironment(),
-    CARGO_TARGET_DIR: targetDir(),
-  });
-  const written = existsSync(face.out) ? deepest(face.out).find((at) => face.installer.test(at.split('\\').at(-1))) : undefined;
-  if (written === undefined) {
-    throw new Error(`[run-chain] build: ${face.out} carries no ${face.installer}, and no package that ships one stands written there`);
+  const platform = platformScript(script).get(process.platform);
+  if (platform === undefined) {
+    throw new Error(`[run-chain] build: ${script} carries no packaging script for ${process.platform}, so no installer lands here`);
   }
-  const shipped = { nsh: face.nsh, web: face.web, profile: join(face.out, BUNDLES.profile) };
+  const out = outputOf(join(dirname(script), platform));
+  stamp();
+  const said = await spoken(process.execPath, [script, '--profile', PROFILE], dirname(dirname(script)), cargoEnvironment());
+  if (said !== 0) throw new Error(`[run-chain] build: ${script} --profile ${PROFILE} left with ${said}`);
+  const named = installationName(process.platform);
+  const wrote = (at) => (typeof named === 'string' ? at.endsWith(named) : named.test(at));
+  const written = existsSync(out) ? deepest(out).find(wrote) : undefined;
+  if (written === undefined) {
+    throw new Error(`[run-chain] build: ${out} carries no ${named}, and no package that ships one stands written there`);
+  }
+  const shipped = {
+    nsh: join(out, ...NSH_BUNDLE.split('/'), 'app.json'),
+    web: join(out, ...WEB_BUNDLE.split('/')),
+    profile: join(out, ...PROFILE_BUNDLE.split('/')),
+  };
   const missing = Object.entries(shipped).filter(([, at]) => !existsSync(at)).map(([one]) => one);
   if (missing.length > 0) {
     throw new Error(`[run-chain] build: ${written} stands written and the ${missing.join(', ')} it ships stand nowhere beside it`);
