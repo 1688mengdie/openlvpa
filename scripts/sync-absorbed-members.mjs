@@ -417,8 +417,12 @@ export function writeRegions(manifestText, attributesText, sections, treeIds, re
     if (region.table !== null && !content.some((line) => line.trim() === `[${region.table}]`)) {
       throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
     }
-    if (region.array !== null && arrayAnchor(content, region.array, region.table === null ? 0 : content.findIndex((line) => line.trim() === `[${region.table}]`) + 1) === -1) {
-      throw new Error(`host manifest: ${region.key} stands nowhere and its array ${region.array} = [ is not in the file`);
+    if (region.array !== null) {
+      const opened = arrayAnchor(content, region.array, region.table === null ? 0 : content.findIndex((line) => line.trim() === `[${region.table}]`) + 1);
+      if (opened === -1) throw new Error(`host manifest: ${region.key} stands nowhere and its array ${region.array} = [ is not in the file`);
+      if (closingOf(content, opened, nextHeader(content, opened + 1)) <= opened) {
+        throw new Error(`host manifest: ${region.key} names the array ${region.array} closed on the line it opens at ${opened + 1}, and a region stands inside the array it writes`);
+      }
     }
   }
   const claimed = new Set();
@@ -520,21 +524,9 @@ function insertionPoint(lines, region, cursor) {
   if (region.table !== null && header === 0) {
     throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
   }
-  return { inserted: Math.min(Math.max(cursor, header), nextHeader(content, header) - 1), header };
-}
-
-function closingBracket(content, from, limit) {
-  let depth = 0;
-  for (let i = from; i < limit; i += 1) {
-    for (const character of content[i]) {
-      if (character === '[') depth += 1;
-      if (character === ']') {
-        depth -= 1;
-        if (depth === 0) return i;
-      }
-    }
-  }
-  return -1;
+  const opened = region.array === null ? -1 : arrayAnchor(content, region.array, header);
+  if (opened === -1) return { inserted: Math.min(Math.max(cursor, header), nextHeader(content, header) - 1), header };
+  return { inserted: Math.min(Math.max(closingOf(content, opened, nextHeader(content, opened + 1)), cursor + 1), nextHeader(content, header) - 1), header };
 }
 
 function nextHeader(content, from) {
@@ -571,6 +563,18 @@ function arrayAnchor(content, name, from) {
     if (open.test(content[i])) return i;
   }
   return -1;
+}
+
+/// The line a bracket opened at closes on: a `[` a string or a comment carries opens nothing and a `]` those carry closes nothing.
+function closingOf(lines, from, limit) {
+  let depth = 0;
+  for (let at = from; at < limit; at += 1) {
+    const opened = [...lines[at]].filter((character) => character === '[').length;
+    const shut = [...lines[at]].filter((character) => character === ']').length;
+    depth += opened - shut;
+    if (depth === 0) return at;
+  }
+  throw new Error(`host manifest: the array opening at line ${from + 1} stands unterminated`);
 }
 
 function sectionBlock(section, terminator) {
