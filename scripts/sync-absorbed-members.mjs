@@ -1121,14 +1121,26 @@ function cardFields(body) {
 }
 
 function fieldsOf(stated) {
-  const value = typeof stated === 'string' ? stated.replace(/\s*\n\s*/g, ' ') : JSON.stringify(stated);
+  if (typeof stated !== 'string') {
+    throw new Error(`workspace data: a row is read off the card that states it, and ${JSON.stringify(stated)} is no stated row`);
+  }
+  const value = stated.replace(/\s*\n\s*/g, ' ');
   const read = /^["']/.test(value) ? new Map([['version', value]]) : cardFields(value);
   const placed = new Map([...read].filter(([field, held]) => field !== 'features').map(([field, held]) => [field, bare(held)]));
   if (!placed.has('path') !== !placed.has('version')) throwForm(placed);
   const fields = new Map([...placed, ['features', featureNames(read.get('features') ?? '')]]);
   return placed.has('path')
     ? { form: 'Path', fields, path: pathStated(placed.get('path')), stated: JSON.stringify(stated) }
-    : { form: 'Table', fields, path: null, stated: fields.get('version') ?? null };
+    : { form: 'Table', fields, path: null, stated: value };
+}
+
+function landedRow({ version, features }, rest) {
+  const fields = new Map([
+    ...(version === null ? [] : [['version', version]]),
+    ...Object.entries(rest),
+    ['features', features],
+  ]);
+  return { form: 'Table', fields, path: null, stated: version };
 }
 
 function throwForm(placed) {
@@ -1139,7 +1151,6 @@ function throwForm(placed) {
 }
 
 const FIELD_FORMS = new Map([
-  ['version', (held) => JSON.stringify(held)],
   ['features', (held) => `[${held.map((name) => JSON.stringify(name)).join(', ')}]`],
 ]);
 
@@ -1214,7 +1225,7 @@ function landedGitEdge(key, read, edge) {
         'crate publishes, and a take names no other',
     );
   }
-  return { ...read, form: 'Table', fields: fieldsOf(landed).fields, stated: landed.version ?? null };
+  return landedRow(landed);
 }
 
 const PATH_FIRST = (fields, path) => new Map([['path', path], ...[...fields].filter(([field]) => field !== 'path')]);
@@ -1352,7 +1363,7 @@ function landedSeries() {
     const series = row.at === 'graph' && typeof row.version === 'string' ? row.version : null;
     const features = ownedFeatures(row.at === 'graph' ? 'one-series' : row.lands, row.package);
     if (series === null && features.length === 0) continue;
-    held[row.package] = fieldsOf(series === null ? { features } : { version: series, features });
+    held[row.package] = landedRow(series === null ? { version: null, features } : { version: series, features });
   }
   return held;
 }
@@ -1416,7 +1427,7 @@ function mergedFields(one, other, series) {
   const version = series ?? one.get('version') ?? other.get('version') ?? null;
   const rest = [...one, ...[...other].filter(([field]) => !one.has(field))]
     .filter(([field]) => field !== 'version' && field !== 'features');
-  return fieldsOf({ ...(version === null ? {} : { version }), features: [...features], ...Object.fromEntries(rest) });
+  return landedRow({ version, features: [...features] }, Object.fromEntries(rest));
 }
 
 /// A row the host root states for itself stands in no region of the card these lines are written into, and a row a tree's take
@@ -1449,7 +1460,7 @@ function buildDependencyLines(collected, run) {
               'one key stands once in the root table',
           );
         }
-        merged.set(entry.key, { ...fieldsOf(fields), trail: entry.trail, trees: [snapshotName] });
+        merged.set(entry.key, { ...fields, trail: entry.trail, trees: [snapshotName] });
         continue;
       }
       const incoming = { ...entry, fields, from };
