@@ -357,7 +357,9 @@ function regionPlans(name, file, located, sections, dropped, regions) {
     dropped.push(...held.filter((entry) => !holders.has(entry.holder)));
     const standing = held.filter((entry) => holders.has(entry.holder));
     if (standing.length === 0) {
-      const at = insertionPoint(file.lines, region, cursor).inserted;
+      const placed = insertionPoint(file.lines, region, cursor);
+      const at = placed.inserted;
+      const header = region.table === null ? [] : [placed.header];
       plans.push({
         file: name,
         region,
@@ -367,10 +369,10 @@ function regionPlans(name, file, located, sections, dropped, regions) {
         live,
         swallowed: [],
         claimedRows: [],
-        headers: [],
+        headers: header,
         again: [],
       });
-      if (live > 0) cursor = at;
+      if (live > 0) cursor = at + header.length;
       continue;
     }
     const content = file.lines.map(contentOf);
@@ -477,11 +479,13 @@ export function writeRegions(manifestText, attributesText, sections, treeIds, re
     );
   }
   const claim = new Map();
+  const gap = plans.filter((plan) => plan.live !== 0 && plan.span === null).flatMap((plan) => [...plan.headers, plan.at]);
   for (const plan of plans) {
     if (plan.live === 0) continue;
     const held = plan.claimedRows.length === 0 ? [...plan.headers, plan.at] : [...plan.claimedRows, ...plan.headers];
     const rows = plan.span === null ? [...held, plan.at] : held;
     for (const at of rows) {
+      if (gap.includes(at) && plan.span === null) continue;
       const atHeld = claim.get(`${plan.file}\u0000${at}`);
       if (atHeld === undefined) {
         claim.set(`${plan.file}\u0000${at}`, plan);
@@ -497,11 +501,12 @@ export function writeRegions(manifestText, attributesText, sections, treeIds, re
   }
   const edits = orphans.map((orphan) => ({ file: orphan.file, from: orphan.span.from, to: orphan.span.to, rows: [] }));
   for (const entry of dropped) edits.push({ file: entry.region.file, from: entry.span.from, to: entry.span.to, rows: [''] });
+  const fresh = [];
   for (const plan of plans) {
     if (plan.span === null) {
       const rows = plan.blocks.flatMap((block) => block.rows);
       const absentRow = plan.blocks.length === 1 && plan.blocks[0].rows.length === 1 && plan.live === 0;
-      if (rows.length > 0 && !absentRow) edits.push({ file: plan.file, from: plan.at + 1, to: plan.at, rows });
+      if (rows.length > 0 && !absentRow) fresh.push({ file: plan.file, at: plan.at, rows: plan.headers.length === 0 ? rows : [...plan.headers.map((header) => files.get(plan.file).lines[header]), ...rows] });
       if (!absentRow) for (const stale of plan.again) edits.push({ file: plan.file, from: stale.from, to: stale.to, rows: [] });
       continue;
     }
@@ -514,18 +519,19 @@ export function writeRegions(manifestText, attributesText, sections, treeIds, re
   for (const edit of edits.sort((left, right) => right.from - left.from)) {
     files.get(edit.file).lines.splice(edit.from, edit.to - edit.from + 1, ...edit.rows);
   }
+  for (const write of fresh.sort((left, right) => right.at - left.at)) {
+    files.get(write.file).lines.splice(write.at + 1, 0, ...write.rows);
+  }
   return { manifest: files.get('manifest').lines, attributes: files.get('attributes').lines };
 }
 
 function insertionPoint(lines, region, cursor) {
   const content = lines.map(contentOf);
-  const header = region.table === null
-    ? content.length
-    : content.findIndex((line) => line.trim() === `[${region.table}]`) + 1;
-  if (header <= 0) {
+  const header = region.table === null ? 0 : content.findIndex((line) => line.trim() === `[${region.table}]`) + 1;
+  if (region.table !== null && header === 0) {
     throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
   }
-  return { inserted: Math.min(Math.max(cursor, header), nextHeader(content, header) - 1) };
+  return { inserted: Math.min(Math.max(cursor, header), nextHeader(content, header) - 1), header };
 }
 
 function closingBracket(content, from, limit) {
@@ -1042,7 +1048,7 @@ function ownDependencyEntries(absorbedText, snapshotName, edge) {
             'from a table above it, and the root table is the one table above every member: a key the root states is stated there once',
         );
       }
-      const placed = value.form === 'Path' && home !== undefined && !isAbsolute(value.path)
+      const placed = value.form === 'Path' && home !== undefined
         ? { ...value, path: relative(REPO_ROOT, resolve(mirrorRoot(home), value.path)).split(sep).join('/') }
         : value;
       return { key: entry.key, form: placed.form, fields: placed.fields, path: placed.path, stated: placed.stated, trail: entry.trail ?? '' };
@@ -1564,6 +1570,7 @@ function buildDependencyLines(collected, taken) {
       const base = merged.get(entry.key);
       const trees = [...new Set([...(base?.trees ?? []), snapshotName])];
       const incoming = { ...entry, ...read, from: snapshotName };
+      if (incoming.form === 'Path' && isAbsolute(String(incoming.path))) continue;
       merged.set(entry.key, {
         ...(base === undefined ? incoming : mergeDependency(entry.key, base, incoming)),
         trail: base === undefined ? incoming.trail : base.trail || (base.form === 'Table' ? incoming.trail : base.trail),
