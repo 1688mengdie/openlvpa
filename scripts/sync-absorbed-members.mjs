@@ -1122,7 +1122,7 @@ function fieldsOf(stated) {
   const value = stated.replace(/\s*\n\s*/g, ' ');
   const read = /^["']/.test(value) ? new Map([['version', value]]) : cardFields(value);
   const placed = new Map([...read].filter(([field, held]) => field !== 'features').map(([field, held]) => [field, bare(held)]));
-  if (!placed.has('path') !== !placed.has('version')) throwForm(placed);
+  if (placed.has('path') && placed.has('version')) throwForm(placed);
   const fields = new Map([...placed, ['features', featureNames(read.get('features') ?? '')]]);
   return rowOf(fields);
 }
