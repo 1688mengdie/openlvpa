@@ -8,8 +8,7 @@
     { "name": "patches", "after": "merge" },
     { "name": "payload", "after": "patches" },
     { "name": "lock", "after": "payload" },
-    { "name": "install", "after": "lock" },
-    { "name": "frontend", "after": "install" },
+    { "name": "frontend", "after": "lock" },
     { "name": "dissolve", "after": "frontend" },
     { "name": "dev", "after": "dissolve" },
     { "name": "start", "after": "dissolve" }

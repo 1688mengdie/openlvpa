@@ -20,15 +20,47 @@ function shape() {
   return JSON.parse(readFileSync(SHAPE, 'utf8'));
 }
 
-function entrances() {
+const STANDSTILL = 'this run stands still';
+
+function noStep(what) {
+  return new Error(`[run-chain] ${what}: ${STANDSTILL}`);
+}
+
+/// The one reading of the card this file and every entrance take: a step stands once by its name, its `after` names a step the
+/// card states or opens the chain, the steps close into no cycle, and an entrance ends on a step the card states. A recipe stands
+/// under every step the card states and under no other name, so the card and the recipes answer one question once here, before
+/// the run has started, rather than at the step the run reaches after the work above it is already done.
+///
+/// The entrance the run asks for is the one the card states, and the step the card stands at a name is that name alone: what the
+/// run reaches is one path, read off the card rather than guessed at as the name asked for.
+function readShape() {
   const held = shape();
-  return new Map(
-    held.entrances.map(({ name, terminus }) => {
-      const path = [];
-      for (let at = terminus; at !== null; at = held.steps.find((step) => step.name === at)?.after ?? null) path.unshift(at);
-      return [name, path];
-    }),
-  );
+  const steps = held.steps ?? [];
+  const names = new Set();
+  for (const { name } of steps) {
+    if (names.has(name)) throw noStep(`the card states the step named ${name} twice`);
+    names.add(name);
+  }
+  for (const { name, after } of steps) {
+    if (after !== null && !names.has(after)) throw noStep(`the card stands the step named ${name} after ${after}, which it does not state`);
+  }
+  const below = (terminus) => {
+    const seen = new Set();
+    for (let at = terminus; at !== null; at = steps.find((step) => step.name === at)?.after ?? null) {
+      if (seen.has(at)) throw noStep(`the card closes the steps below ${terminus} into a cycle at ${at}`);
+      seen.add(at);
+    }
+    return [...seen].reverse();
+  };
+  const unrecipe = [...names].filter((name) => RECIPES.get(name) === undefined);
+  if (unrecipe.length !== 0) throw noStep(`no recipe stands under the step named ${unrecipe.join(', ')}`);
+  const unfound = [...RECIPES.keys()].filter((name) => !names.has(name));
+  if (unfound.length !== 0) throw noStep(`a recipe stands under no step of the card: ${unfound.join(', ')}`);
+  return (asked) => {
+    const stated = (held.entrances ?? []).find(({ name }) => name === asked);
+    if (stated !== undefined) return [...below(stated.terminus), stated.terminus];
+    return names.has(asked) ? [...below(asked), asked] : below(asked);
+  };
 }
 
 function say(what) {
@@ -78,8 +110,9 @@ function wrapper() {
 }
 
 /// The one lock this step resolves is the crates': `generate-lockfile` reads the dependency declarations the merge cut into the
-/// root card and the edges the patches landed beside them, so this step stands below both and above every build. The pnpm lock
-/// is resolved by the merge, which writes the card of the closure it locks, and this step names that one nowhere a second time.
+/// root card and the edges the patches landed beside them, so this step stands below both and above every build. It reads the
+/// index and asks no package to stand here, which is why no fetch stands above it. The pnpm lock is resolved by the merge, which
+/// writes the card of the closure it locks, and this step names that one nowhere a second time.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
@@ -96,7 +129,9 @@ function payload() {
 /// The frontend the native UI is built from is the app's own card, which the tree keeps and the root card does not list: nsh
 /// resolves the entry and the packages the renderers are compiled with out of that card, and it stands inside the mirror every
 /// other frontend of the same tree stands in. The install lays the packages that card and the root card name, and it stands below
-/// the lock, which settled the root card before anything is built from it.
+/// the lock, which settled the root card before anything is built from it. It fetches as it lays: nothing the walk below it reads
+/// asks a package to stand here before the crates' lock is resolved, and a fetch of its own would be a second, earlier answer to
+/// the question this step settles.
 function frontend() {
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
   const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
@@ -184,7 +219,7 @@ async function build() {
   return written;
 }
 
-/// 工序与 `crates/wiring/shape/chain.json` 的格同名。`build` 是入口名，`start` 是它跑到的那一格，一个动作一个格一个名。
+/// 工序与 `crates/wiring/shape/chain.json` 的格同名，一格一份：`build` 是入口名，`start` 是它跑到的那一格。
 const RECIPES = new Map([
   ['wrapper', wrapper],
   ['take', () => runStep('take')],
@@ -201,19 +236,11 @@ const RECIPES = new Map([
 ]);
 
 export async function runChain(entranceName) {
-  const wanted = entrances().get(entranceName) ?? [entranceName];
-  for (const name of wanted) {
-    const recipe = RECIPES.get(name);
-    if (recipe === undefined) throw new Error(`[run-chain] no recipe stands under the step named ${name}`);
-    await recipe();
-  }
+  for (const name of readShape()(entranceName)) await RECIPES.get(name)();
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const requested = process.argv.slice(2);
-  if (requested[0] === 'order') {
-    process.stdout.write(`${(entrances().get(requested[1] ?? 'dev') ?? []).join('\n')}\n`);
-  } else {
-    runChain(requested[requested[0] === 'step' ? 1 : 0]);
-  }
+  if (requested[0] === 'order') process.stdout.write(`${readShape()(requested[1] ?? 'dev').join('\n')}\n`);
+  else runChain(requested[requested[0] === 'step' ? 1 : 0]);
 }
