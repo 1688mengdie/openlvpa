@@ -237,6 +237,7 @@ function crateName(project) {
 function cratePlaces(project, key) {
   const places = [];
   const root = takeRoot(project);
+  const mirror = mirrorRoot(project);
   const face = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -248,13 +249,15 @@ function cratePlaces(project, key) {
       for (const table of dependencyTables(text)) {
         for (const stated of tableEntries(text, table, `${project.id}/${named}`)) {
           const found = stated.key === key ? stated.value.match(/\bpath\s*=\s*"([^"]*)"/u) : null;
-          if (found !== null) places.push({ table, path: found[1].replace(/\\/gu, '/') });
+          if (found === null) continue;
+          const path = found[1].replace(/\\/gu, '/');
+          places.push({ table, path, at: resolve(mirror, directoryOf(named), path).replace(/\\/gu, '/') });
         }
       }
     }
   };
   if (existsSync(root)) walk(root, '');
-  const stated = new Set(places.map((one) => one.path));
+  const stated = new Set(places.map((one) => one.at));
   if (stated.size > 1) {
     throw new Error(
       `[absorbed-sources] ${project.id} states \`${key}\` at ${[...stated].join(' and ')}, and a crate patches/ requires stands at ` +
@@ -264,7 +267,7 @@ function cratePlaces(project, key) {
   return places;
 }
 
-/// The place a required crate stands at below the mirror, as the row of it a card of that tree states names it.
+/// The place a required crate stands at below the mirror, as the place the row the tree states resolves to at the mirror root.
 export function cratePlacePath(project, key) {
   const place = cratePlaces(project, key)[0];
   if (place === undefined) {
@@ -273,7 +276,7 @@ export function cratePlacePath(project, key) {
         'requirement stands on the row the tree states, and no row of it stands anywhere',
     );
   }
-  return mirrorMember(project, place.path);
+  return relative(REPO_ROOT, place.at).split('\\').join('/');
 }
 
 /// The row the root table states for one required crate: the place the crate stands at below the mirror and the features the

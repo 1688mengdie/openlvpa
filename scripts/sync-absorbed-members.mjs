@@ -1014,10 +1014,11 @@ function withContinuation(entry) {
 }
 
 function ownDependencyEntries(absorbedText, snapshotName, edge) {
+  const directory = snapshotName.split('/')[0];
   const declared = /^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)
     ? tableEntries(absorbedText, 'workspace.dependencies', snapshotName).map(withContinuation)
     : [];
-  const home = absorbedProjects().find((project) => project.id === snapshotName.split('/')[0]);
+  const home = absorbedProjects().find((project) => project.id === directory);
   const demanded = workspaceTrueDemands();
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.text)));
   for (const entry of declared) {
@@ -1038,7 +1039,7 @@ function ownDependencyEntries(absorbedText, snapshotName, edge) {
         );
       }
       const placed = value.form === 'Path' && home !== undefined && !isAbsolute(value.path)
-        ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
+        ? { ...value, path: relative(REPO_ROOT, resolve(mirrorRoot(home), cardPath(value.path, cardBase(mirrorRoot(home))))).split(sep).join('/') }
         : value;
       return { key: entry.key, form: placed.form, fields: placed.fields, path: placed.path, stated: placed.stated, trail: entry.trail ?? '' };
     }),
