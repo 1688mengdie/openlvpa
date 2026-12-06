@@ -1431,20 +1431,11 @@ function mergedFields(one, other, series) {
 
 /// A row the host root states for itself stands in no region of the card these lines are written into, and a row a tree's take
 /// enters stands in that tree's region: the region a row stands in is the whole answer to which of the two it is.
-function settlesHostRow(run, key) {
-  return run.get(key)?.region === null;
-}
-
-function opensDependencies(content, at) {
-  const opened = arrayAnchor(content, DEPENDENCIES_TABLE, at);
-  return opened !== -1 && opened < nextHeader(content, at + 1);
-}
-
 function buildDependencyLines(collected, run) {
   const charted = landedGraph();
   const landed = landedSeries();
   const merged = new Map([...charted.keys()]
-    .filter((packageName) => !settlesHostRow(run, packageName))
+    .filter((packageName) => run.get(packageName)?.region !== null)
     .map((packageName) => [packageName, { ...landed[packageName], trail: '', trees: [SERIES_HOME] }]));
   const cards = new Map();
   for (const { snapshotName, origin, entries } of collected) {
@@ -2002,7 +1993,7 @@ function assertListedCards(seedPath) {
 }
 
 /// The one reading of `[workspace.dependencies]`, keyed by row, each row told apart by the marker region it stands in and by
-/// nothing else: which region a row stands in is the whole of what `settlesHostRow()` reads.
+/// nothing else: a row whose region is `null` is one the host root states for itself.
 function dependencyRows(text, sourceName) {
   const content = contentLines(text);
   const opened = content.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
@@ -2049,7 +2040,6 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   }
   const declared = compiledProjects();
   const landed = writeSnapshotCards();
-  const seedText = readFileSync(ROOT_SEED, 'utf8');
   const stale = [];
   const expected = [];
   for (const project of declared) {
@@ -2138,21 +2128,9 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   }
   const roots = declared.map((project) => project.root);
   const rows = writeRegions(hostText, hostAttributes, [...written.values()], roots);
-  const run = dependencyRows(rows.manifest.join('\n'), ROOT_MANIFEST);
-  const kept = [...dependencyRows(seedText, ROOT_SEED)]
-    .filter(([key]) => settlesHostRow(run, key))
-    .flatMap(([, entry]) => entry.rows);
-  const manifest = kept.length === 0 ? rows.manifest : writeRegions(
-    rows.manifest.join('\n'),
-    rows.attributes.join('\n'),
-    [...written.values()].map((place) => (place.key === 'own workspace data' && place.holder === ''
-      ? { ...place, body: [...generatedNote(), ...kept] }
-      : place)),
-    roots,
-  ).manifest;
   const attributes = rows.attributes.join('\n');
   if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
-  writeFileSync(ROOT_MANIFEST, manifest.join('\n'), 'utf8');
+  writeFileSync(ROOT_MANIFEST, rows.manifest.join('\n'), 'utf8');
   if (!quiet) {
     console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);
   }
