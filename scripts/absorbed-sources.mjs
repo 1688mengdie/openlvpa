@@ -46,12 +46,24 @@ function isProject(project) {
   return typeof project === 'object' && project !== null && !Array.isArray(project) && typeof project.id === 'string';
 }
 
+/// 一棵树落在哪里只有一处答：`root`。旧键 `heldNames` 只写这棵树的旧名，落位靠 `root` 末段巧合相同才成立，读它的地方
+/// 只会把一个真名当成第二个 root，故读到即停，改在声明面上。
+function rejectLegacyHeldNames(project) {
+  if (project?.heldNames === undefined) return;
+  throw new Error(
+    `[absorbed-sources] the project \`${project?.id}\` states \`heldNames\`, and a tree's place is its \`root\` alone: ` +
+      'write the root the tree stands at and drop the name list',
+  );
+}
+
 function registeredProject(project) {
   const projects = readDeclaration();
   if (!Array.isArray(projects)) {
     throw new Error(`[absorbed-sources] ${DECLARATION_PATH} declares no projects, so no entry is there to read`);
   }
-  return projects.find((entry) => entry?.id === project?.id);
+  const held = projects.find((entry) => entry?.id === project?.id);
+  if (held !== undefined) rejectLegacyHeldNames(held);
+  return held;
 }
 
 export function absorbedProjects() {
@@ -62,11 +74,8 @@ export function absorbedProjects() {
   const roots = new Set();
   const ids = new Set();
   for (const project of projects.filter((entry) => isProject(entry))) {
-    const compiled = mechanism(project) !== 'python-payload';
-    const required = compiled
-      ? ['id', 'root', 'url', 'branch', 'stripManifest']
-      : ['id', 'root', 'url', 'branch', 'stripManifest'];
-    for (const key of required) {
+    rejectLegacyHeldNames(project);
+    for (const key of ['id', 'root', 'url', 'branch', 'stripManifest']) {
       if (typeof project?.[key] !== 'string' || project[key].length === 0) {
         throw new Error(`[absorbed-sources] a project entry is missing \`${key}\`: ${JSON.stringify(project)}`);
       }

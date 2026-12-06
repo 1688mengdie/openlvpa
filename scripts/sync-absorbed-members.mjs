@@ -247,7 +247,7 @@ function namesHeld(stem, region, holder) {
   const named = [holder, holder.split('/').filter((part) => part !== '').pop()];
   for (const project of compiledProjects()) {
     if (mirrorMember(project, '') !== holder) continue;
-    named.push(project.id, project.root.split('/').filter((part) => part !== '').pop(), ...(project.heldNames ?? []));
+    named.push(project.id, project.root.split('/').filter((part) => part !== '').pop());
   }
   return named.filter((name) => typeof name === 'string' && name !== '').some((name) => stem === `${region.key} ${name}` || stem === `${region.key}: ${name}`);
 }
