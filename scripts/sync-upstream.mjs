@@ -22,6 +22,7 @@ import {
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
+  settleRoot,
   snapshotSections,
   stripRules,
   takeCards,

@@ -853,6 +853,7 @@ function laidMembers(hostText) {
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { nextText, unique, carried } = frontendMembers();
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
+  restoreTreeCards(absorbedProjects());
   const members = laidMembers(nextText);
   for (const [at, { project, where, stated }] of treeCards(absorbedProjects())) {
     if (!existsSync(dirname(at))) continue;
