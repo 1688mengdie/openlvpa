@@ -31,13 +31,6 @@
         "version": "0.61",
         "scope": "workspace.dependencies.windows-future"
       }
-    ],
-    "one-process": [
-      {
-        "package": "socketioxide",
-        "version": "0.18.7",
-        "scope": "dependencies.socketioxide"
-      }
     ]
   },
   "features": {
