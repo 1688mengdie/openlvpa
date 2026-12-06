@@ -16,7 +16,7 @@ import {
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { contentOf, splitLines } from './toml-lines.mjs';
+import { contentOf, lineTerminator, splitLines } from './toml-lines.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { STEPS } from './sync-upstream.mjs';
@@ -133,19 +133,24 @@ function dev() {
 /// index and asks no package to stand here, which is why no fetch stands above it. The pnpm lock is resolved by the merge, which
 /// writes the card of the closure it locks, and this step names that one nowhere a second time.
 ///
-/// The card cargo resolves this workspace from is the one the merge writes, and that card states every entry as a place below
-/// the repository root: the card stands at the root, the lock stands beside it, and a member the root lists is a member one
-/// card answers there. A member no card answers stops this step by name rather than as a lock resolved over half the workspace.
+/// The card cargo resolves this workspace from is the one the merge writes, and that card stands one directory below the root it
+/// states every member and every `path` row from: the card is read as it stands, the lock stands beside it, and the members are
+/// the rows alone, since a row already counts from the directory the card stands in. A member no card answers stops this step by
+/// name rather than as a lock resolved over half the workspace.
 function lock() {
-  const root = dirname(lockPath(REPO_ROOT));
-  const card = join(root, TREE_MANIFEST);
-  const members = cardMembers(readFileSync(card, 'utf8'), root);
-  writeFileSync(card, memberRows(readFileSync(card, 'utf8'), members, root), 'utf8');
+  const card = targetPath(TREE_MANIFEST);
+  const source = join(REPO_ROOT, TREE_MANIFEST);
+  const root = dirname(card);
+  const members = cardMembers(readFileSync(source, 'utf8'));
+  writeFileSync(card, memberRows(readFileSync(source, 'utf8'), members), 'utf8');
   const resolved = run('cargo', ['generate-lockfile'], root, cargoEnvironment());
   if (resolved.status !== 0) {
     throw new Error(`[run-chain] ${card} resolves no lock: ${(resolved.stderr ?? '').trim()}`);
   }
-  const cargo = lockPath(REPO_ROOT);
+  const cargo = lockPath();
+  if (!existsSync(cargo)) {
+    throw new Error(`[run-chain] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
+  }
   const held = (readFileSync(cargo, 'utf8').match(/^\[\[package\]\]/gmu) ?? []).length;
   if (held < members.length) {
     throw new Error(`[run-chain] ${cargo} states ${held} package(s) and ${card} lists ${members.length} member(s): a lock under the workspace it resolves is no lock`);
@@ -153,32 +158,46 @@ function lock() {
   say(`lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}`);
 }
 
-/// The rows a card states inside its `members` array, as the place each one stands at below the root the card stands at.
-function cardMembers(text, root) {
-  const rows = splitLines(text).map(contentOf);
-  const open = rows.findIndex((row) => /^\s*members\s*=\s*\[/u.test(row));
+/// The rows a card states inside its `members` array, as the place each one stands at in the card itself: a row is counted from the
+/// directory its card stands at, which is the directory the command below runs on, and this step writes every row as a place a
+/// card there can be read at, so the rows are the places the card names and no root is read into them a second time.
+function cardMembers(text) {
+  const rows = splitLines(text);
+  const open = rows.findIndex((row) => /^\s*members\s*=\s*\[/u.test(contentOf(row)));
   if (open < 0) throw new Error('[run-chain] the root card states no members array, and this workspace resolves from one');
-  const shut = rows.findIndex((row, below) => below > open && /^\s*\]/u.test(row));
+  const shut = rows.findIndex((row, below) => below > open && /^\s*\]/u.test(contentOf(row)));
   return rows.slice(open + 1, shut < 0 ? rows.length : shut)
-    .map((row) => /^\s*"([^"]+)"\s*,?\s*$/u.exec(row)?.[1])
+    .map((row) => /^\s*"([^"]+)"\s*,?\s*$/u.exec(contentOf(row))?.[1])
     .filter((entry) => entry !== undefined)
-    .map((entry) => treeMember(cardPath(entry, cardBase(root))));
+    .map((entry) => treeMember(entry));
 }
 
-/// The card with each member row written as the place the member stands at below the card: the row a card states is read as
-/// the place it names, and no second reading of that place stands beside it.
-function memberRows(text, members, root) {
+/// The card with each member row written as the place the member stands at in it, and every line carrying the terminator it came
+/// in with so a card read back is the card this write left. A member the card states past what the count asked for leaves with
+/// the row it stood on, and a row the count names past the rows the card states is written one row per place. A member written
+/// below the working root is how the merge states it, and a member card there is read from the directory the card that names it
+/// stands at, so the row leaves that root off.
+function memberRows(text, members) {
   const rows = splitLines(text);
-  const open = rows.findIndex((row) => /^\s*members\s*=\s*\[/u.test(row));
-  const shut = rows.findIndex((row, below) => below > open && /^\s*\]/u.test(row));
+  const terminator = lineTerminator(text);
+  const open = rows.findIndex((row) => /^\s*members\s*=\s*\[/u.test(contentOf(row)));
+  if (open < 0) throw new Error('[run-chain] the root card states no members array, and this workspace resolves from one');
+  const shut = rows.findIndex((row, below) => below > open && /^\s*\]/u.test(contentOf(row)));
+  const closing = shut < 0 ? rows.length : shut;
+  const base = `${cardBase(targetDir())}/`;
+  const inside = members.map((member) => (treeMember(member).startsWith(base) ? treeMember(member).slice(base.length) : treeMember(member)));
   let cursor = 0;
-  return rows.map((row, at) => {
-    if (at <= open || (shut >= 0 && at >= shut) || cursor >= members.length) return row;
-    if (!/^\s*"[^"]+"\s*,?\s*$/u.test(row)) return row;
-    const held = members[cursor];
+  const kept = rows.map((row, at) => {
+    if (at <= open || at >= closing) return row;
+    if (/^\s*"([^"]+)"\s*,?\s*$/u.exec(contentOf(row)) === null) return row;
+    if (cursor >= inside.length) return row.replace(contentOf(row), '');
+    const held = inside[cursor];
     cursor += 1;
-    return `"${held}",`;
-  }).join('\n');
+    return `"${held}",${terminator}`;
+  });
+  const extra = inside.slice(cursor).map((member) => `"${member}",${terminator}`);
+  if (extra.length !== 0) kept.splice(closing, 0, ...extra);
+  return kept.join('\n');
 }
 
 /// The MiniApp a clean clone ships is landed where the installer carries it, and the host releases that copy into the app

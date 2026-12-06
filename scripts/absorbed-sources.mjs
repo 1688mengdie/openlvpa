@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { targetDir } from './target-dir.mjs';
+import { targetDir, targetPath } from './target-dir.mjs';
 import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -185,9 +185,9 @@ export function settleRoot(project) {
 }
 
 /// The one place the root's lock stands: a crate cargo is started in resolves the card above it, and the card a tree
-/// carries at its root is the one cargo reaches from every crate below, so the lock the root states stands there.
-export function lockPath(root = REPO_ROOT) {
-  return join(root, 'Cargo.lock');
+/// carries at its root is the one cargo reaches from every crate below, so the lock stands beside the card the merge writes.
+export function lockPath() {
+  return join(dirname(targetPath(TREE_MANIFEST)), 'Cargo.lock');
 }
 
 export function stripManifestPath(project) {
