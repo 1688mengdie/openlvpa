@@ -43,67 +43,67 @@ const SNAPSHOTS_TABLE = 'snapshots:';
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
-/// The roots a tree's frontend is read at, each as the one this step may carry: a root is the directory its card stands at, and
-/// a tree that stands no card there states no packages this step lays out. A root whose membership is `pnpm-closure` is the one
-/// whose card the tree must stand: `nsh` compiles an `nsh-app` root and `pnpm` resolves no dependency of it, so it stands no
-/// card and the closure is read off the roots the tree states cards for.
-function statedRoots(project) {
-  const stated = new Set(frontendDirectories(project).values());
-  const roots = frontendRoots(project);
-  for (const root of roots) {
-    if (!stated.has(root) && frontendMembership(project, root) === 'pnpm-closure') {
-      console.log(
-        `[sync-absorbed-frontend] ${project.id}: ${JSON.stringify(root)} is declared a frontend root and the tree stands no card ` +
-          'there, so no package of it is carried',
-      );
-    }
-  }
-  return roots.filter((root) => stated.has(root));
-}
-
 /// The members a tree lays out for the install: the paths its own workspace card lists, read as the directories they stand for —
 /// a pattern names every directory below it that carries a package card, and a pattern that names no directory stands in the card
-/// but names no member. A tree that lists none stands no member of its own: every card below it is a package the tree carries
-/// rather than one it installs, and the frontend this step carries is the tree's own card alone. A tree's own root stands as a
-/// member beside the ones its card lists, because the card at that root names the packages the tree's own scripts resolve: pnpm
-/// lays a card's dependencies where an importer stands, and a root that stands none of them lays the tree no package of its own.
-/// The root stands in the member list because the packages its card names exist in the install only where an importer declares
-/// them: the lock builds every package from an importer, so a root outside the list carries the tree's own scripts no package of
-/// its own and leaves the hoist nothing to lift. Every importer of one workspace resolves the same store, so the root stands no
-/// copy beside this repository's root.
+/// but names no member. The list is the tree's own statement of what its install resolves, and it is read whole: a frontend root
+/// of the tree says where a payload or an `nsh` app stands, and no root says which member the tree installs. A tree that lists
+/// none stands no member of its own: every card below it is a package the tree carries rather than one it installs, and the
+/// frontend this step carries is the tree's own card alone. A tree's own root stands as a member beside the ones its card lists,
+/// because the card at that root names the packages the tree's own scripts resolve: pnpm lays a card's dependencies where an
+/// importer stands, and a root that stands none of them lays the tree no package of its own. The root stands in the member list
+/// because the packages its card names exist in the install only where an importer declares them: the lock builds every package
+/// from an importer, so a root outside the list carries the tree's own scripts no package of its own and leaves the hoist nothing
+/// to lift. Every importer of one workspace resolves the same store, so the root stands no copy beside this repository's root.
+/// The rows are the ones the `packages` table states and no row of a later table: a setting's sequence stands beside that
+/// setting's name, and a card read whole carries it as a member the tree installs nowhere.
 function workspaceMembers(project) {
   const at = join(mirrorRoot(project), WORKSPACE_CARD);
   if (!existsSync(at)) return null;
   const listed = [];
   if (existsSync(join(mirrorRoot(project), TREE_PACKAGE_MANIFEST))) listed.push('.');
-  for (const line of readFileSync(at, 'utf8').split('\n')) {
-    const entry = line.trim().match(/^-\s*"([^"]*)"\s*$/);
-    if (entry === null) continue;
-    const member = entry[1].replace(/\/+$/, '').replace(/^\.\//, '');
-    if (!member.includes('*')) {
-      listed.push(member);
+  let table = null;
+  for (const line of split(readFileSync(at, 'utf8'))) {
+    const named = /^([A-Za-z][A-Za-z0-9]*):(?:\s+(.*))?$/.exec(line);
+    if (named !== null) {
+      table = named[1];
+      if (table === 'packages' && named[2] !== undefined) listed.push(...statedList(named[2]));
       continue;
     }
-    const base = member.slice(0, member.indexOf('*')).replace(/\/+$/, '');
+    if (table !== 'packages' || !/^\s*-\s+\S/.test(line)) continue;
+    const entry = /^\s*-\s+(?:"([^"]*)"|'([^']*)'|([^#'"]*?))\s*(?:#.*)?$/.exec(line);
+    if (entry === null) continue;
+    listed.push(entry[1] ?? entry[2] ?? entry[3]);
+  }
+  const members = [];
+  for (const one of listed) {
+    if (!one.includes('*')) {
+      members.push(one.replace(/\/+$/, '').replace(/^\.\//, ''));
+      continue;
+    }
+    const base = one.slice(0, one.indexOf('*')).replace(/\/+$/, '');
     const below = base === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...base.split('/'));
     if (!existsSync(below)) continue;
-    for (const one of readdirSync(below, { withFileTypes: true })) {
-      if (!one.isDirectory()) continue;
-      const named = base === '' ? one.name : `${base}/${one.name}`;
-      if (existsSync(join(below, one.name, TREE_PACKAGE_MANIFEST))) listed.push(named);
+    for (const entry of readdirSync(below, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const named = base === '' ? entry.name : `${base}/${entry.name}`;
+      if (existsSync(join(below, entry.name, TREE_PACKAGE_MANIFEST))) members.push(named);
     }
   }
-  return listed;
+  return members;
 }
 
-/// Whether a directory is one the card of a tree lists: a card names a member's directory either as the path itself or as a
-/// pattern of it, and a member stands at no other place.
-function listedMember(listed, directory) {
-  return listed.some((one) => {
-    if (!one.includes('*')) return one === directory;
-    const pattern = new RegExp(`^${one.split('*').map((part) => part.replace(/[/\\^$+?.()|[\]{}]/g, '\\$&')).join('[^/]*')}$`);
-    return pattern.test(directory);
-  });
+/// The rows a `packages` table states on its own name: a table written as no sequence states none, and one written in the flow
+/// form states the rows between its brackets.
+function statedList(stated) {
+  const held = stated.replace(/(^|\s)#.*$/, '').trim();
+  if (held === '') return [];
+  if (!held.startsWith('[') || !held.endsWith(']')) {
+    throw new Error(
+      `[sync-absorbed-frontend] a tree states \`packages:\` ${JSON.stringify(stated)}, which is no sequence of members, so the ` +
+        'members its install resolves stand unread',
+    );
+  }
+  return held.slice(1, -1).split(',').map((one) => one.trim()).filter((one) => one !== '');
 }
 
 function readManifest(text, where) {
@@ -313,16 +313,9 @@ function membersOf(text) {
 /// the tree reaches below a directory the host card also states is a part of that entry, and a member it lists anywhere else is
 /// an entry of its own. A spec a card resolves through `workspace:` names a member of the same tree rather than a second one, and
 /// a tree that lists no member stands no package the install resolves through a card of this repository.
-function closureForProject(project, landing) {
-  const roots = statedRoots(project);
-  if (roots.length === 0) return [];
-  const listed = workspaceMembers(project);
-  if (listed === null) return [];
-  const stated = new Set([...snapshotManifests(project).values()].map((entry) => entry.directory));
-  const carried = listed.filter((member) => stated.has(member.replace(/\/+$/, '')));
-  return [...new Set(carried)].sort();
+function closureForProject(project) {
+  return workspaceMembers(project) ?? [];
 }
-
 function byByNameOrDirectory(byName, byDirectory, asked) {
   return byName.get(asked) ?? byDirectory.get(asked);
 }
@@ -449,7 +442,7 @@ export function frontendMembers() {
       const text = readFileSync(card, 'utf8');
       settings.push(...workspaceSettings(project, text));
     }
-    const paths = closureForProject(project, landing);
+    const paths = closureForProject(project);
     if (paths.length === 0) continue;
     carried += 1;
     collected.push(...paths.map((path) => frontendMember(project, path)));
