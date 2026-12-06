@@ -87,15 +87,12 @@ impl Header {
     fn of_a_name(name: &str) -> Option<Self> {
         let mut segments = name.split('.').map(segment_of).collect::<Option<Vec<String>>>()?.into_iter();
         let head = segments.next()?;
-        let mut storage = Storage::Workspace;
-        let mut named: Vec<String> = match head.as_str() {
-            "target" => {
-                storage = Storage::Target(segments.next()?);
-                Vec::new()
-            }
-            "workspace" | "dependencies" | "dev-dependencies" | "build-dependencies" => vec![head],
+        let storage = match head.as_str() {
+            "target" => Storage::Target(segments.next()?),
+            "workspace" | "dependencies" | "dev-dependencies" | "build-dependencies" => Storage::Workspace,
             _ => return None,
         };
+        let mut named = vec![head];
         let mut sub: Option<Key> = None;
         for segment in segments {
             match sub {
@@ -108,11 +105,15 @@ impl Header {
     }
 
     fn table(&self) -> Option<TableName> {
-        let name = match &self.sub {
-            Some(_) => self.named.last()?,
-            None => self.named.first()?,
-        };
-        TableName::of(name)
+        match self.storage {
+            Storage::Target(_) => TableName::of(self.named.last()?),
+            Storage::Workspace => {
+                let stated = self.named.join(".");
+                let whole = matches!(stated.as_str(), "workspace.dependencies" | "dependencies");
+                let under = whole && (self.sub.is_some() || self.named.len() == 1);
+                under.then(|| TableName::of(&stated)).flatten()
+            }
+        }
     }
 }
 
