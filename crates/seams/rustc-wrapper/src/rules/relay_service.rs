@@ -128,19 +128,6 @@ pub fn relay_dependencies() -> Vec<(Option<String>, String, String)> {
     out
 }
 
-/// The crates the mirror resolves: one series row states one package for the whole graph, so a row that names no crate
-/// stands for every crate the graph holds, and that set is exactly the cards the trees list.
-pub fn relay_graph() -> Vec<crate::edges::Settled> {
-    static HELD: std::sync::OnceLock<Vec<crate::edges::Settled>> = std::sync::OnceLock::new();
-    HELD.get_or_init(|| {
-        cards_of_the_trees()
-            .into_iter()
-            .filter_map(|(name, _)| crate::edges::Settled::named(name))
-            .collect()
-    })
-    .clone()
-}
-
 /// The series the table states for one package, read as the crate named resolves it: the row that settles it for that crate
 /// is the one that names that crate or names none, and one of the two settles it. The group a row is written under names the
 /// crates it was written for rather than the crate it settles, so the group is no part of the reading.
@@ -321,17 +308,6 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         for edge in mine {
             let at = (name.clone(), edge.package.clone());
             if done.contains(&at) {
-                continue;
-            }
-            let stood = edge.version_str().is_none().then(relay_dependencies);
-            let table_lands = |edge: &crate::edges::Written| {
-                stood
-                    .iter()
-                    .flatten()
-                    .any(|(_, package, _)| *package == edge.package)
-                    || crate::edges::graph_states(&edge.package)
-            };
-            if !table_lands(&edge) {
                 continue;
             }
             let table = edge.scope_str();

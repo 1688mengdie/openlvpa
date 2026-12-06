@@ -51,12 +51,6 @@ fn groups(face: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     rows
 }
 
-pub fn graph_states(package: &str) -> bool {
-    crate::rules::relay_service::relay_dependencies()
-        .iter()
-        .any(|(_, held, _)| held == package)
-}
-
 pub fn declared() -> Vec<Written> {
     let Some(root) = crate::sources::workspace_root() else {
         return Vec::new();
@@ -103,19 +97,12 @@ pub fn declared() -> Vec<Written> {
                 let card_key = field("key");
                 let stands = match crate_name {
                     Some(crate_name) => vec![crate_name],
-                    None => {
-                        let read = graph_of(&package)
-                            .into_iter()
-                            .filter(|crate_name| {
-                                crate::rules::relay_service::card_states(crate_name.as_str(), scope.as_deref(), &package)
-                            })
-                            .collect::<Vec<Settled>>();
-                        match (read.is_empty(), graph_states(&package)) {
-                            (false, _) => read,
-                            (true, true) => crate::rules::relay_service::relay_graph(),
-                            (true, false) => Vec::new(),
-                        }
-                    }
+                    None => graph_of(&package)
+                        .into_iter()
+                        .filter(|crate_name| {
+                            crate::rules::relay_service::card_states(crate_name.as_str(), scope.as_deref(), &package)
+                        })
+                        .collect::<Vec<Settled>>(),
                 };
                 for crate_name in stands {
                     out.push(Written {
@@ -136,20 +123,42 @@ pub fn declared() -> Vec<Written> {
     out
 }
 
+/// The crates the mirror resolves that state `package`, read off the cards: a row that names no crate lands on the cards
+/// that state the edge, and a card that does not state it answers to a library the row never settles.
 fn graph_of(package: &str) -> Vec<Settled> {
-    crate::rules::relay_service::relay_graph()
+    crate::rules::relay_service::cards_of_the_trees()
         .into_iter()
-        .filter(|crate_name| {
-            crate::rules::registered().iter().any(|spec| {
-                same_crate(crate_name.as_str(), spec.package)
-                    && spec
-                        .dependencies
-                        .iter()
-                        .chain(spec.seams.iter().flat_map(|seam| seam.dependencies.iter()))
-                        .any(|dependency| dependency.package == package)
-            })
-        })
+        .filter(|(_, card)| states_package(card, package))
+        .filter_map(|(name, _)| Settled::named(name))
         .collect()
+}
+
+fn states_package(card: &Path, package: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(card) else {
+        return false;
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let trimmed = lines[at].trim_start_matches('\u{feff}').trim();
+        let stated = !trimmed.starts_with(['#', '[']) && trimmed.contains('=');
+        let mut whole = lines[at].to_string();
+        at += 1;
+        while stated && inline_holds(&whole) && at < lines.len() {
+            whole.push(' ');
+            whole.push_str(lines[at]);
+            at += 1;
+        }
+        if !stated || whole.contains("path =") || !whole.contains(package) {
+            continue;
+        }
+        if let Some(key) = edge_key_of(&whole) {
+            if edge_package_of(&whole, key, false) == package {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub fn written_features(card: &Path, name: &str, package: &str) -> Vec<String> {
