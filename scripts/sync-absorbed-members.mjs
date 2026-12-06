@@ -25,15 +25,12 @@ import {
   mechanism,
   memberCard,
   mirrorMember,
-  snapshotPath,
   mirrorRoot,
   nativeOnlyCards,
   patchedCrateEdges,
   productFace,
   snapshotMemberOf,
   snapshotMemberText,
-  snapshotRunningSections,
-  stateCarriedCards,
   snapshotSections,
   stripManifest,
   takeRoot,
@@ -1164,7 +1161,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
   const declared = /^[ \t]*\[workspace\.dependencies\]/m.test(absorbedText)
     ? tableEntries(absorbedText, 'workspace.dependencies', snapshotName).map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
     : [];
-  const home = absorbedProjects().find((project) => project.snapshotFile === snapshotName);
+  const home = absorbedProjects().find((project) => project.id === snapshotName.split('/')[0]);
   const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
   for (const entry of declared) {
@@ -1205,8 +1202,8 @@ function patchedEdgeEntries() {
         lines: [],
         standing: MEMBER,
         origin: 'edge',
-        from: project.snapshotFile,
-        standingNote: `${project.snapshotFile} at the edge a patch of \`${key}\` requires`,
+        from: `${project.id}/${crateCardOf(project)}`,
+        standingNote: `${project.id}/${crateCardOf(project)} at the edge a patch of \`${key}\` requires`,
       });
     }
   }
@@ -1216,7 +1213,7 @@ function patchedEdgeEntries() {
 function directDependencyEntries() {
   const entries = [];
   for (const project of compiledProjects()) {
-    const snapshotName = project.snapshotFile;
+    const snapshotName = `${project.id}/${crateCardOf(project)}`;
     const gitLanded = landedGitEdges(project);
     const cards = memberTexts(project);
     const root = cards.find((card) => card.where === TREE_MANIFEST);
@@ -1294,7 +1291,7 @@ function workspaceTrueDemands() {
   const demanded = new Set();
   for (const project of compiledProjects()) {
     for (const { text } of memberTexts(project)) {
-      for (const entry of entriesOfTables(text, DEPENDENCY_TABLES, project.snapshotFile)) {
+      for (const entry of entriesOfTables(text, DEPENDENCY_TABLES, `${project.id}/${crateCardOf(project)}`)) {
         if (!/^\{\s*workspace\s*=\s*true\b/.test(entry.value)) continue;
         demanded.add(entry.key);
       }
@@ -1926,7 +1923,7 @@ function packageDataLines(expected, hostText) {
       const other = carried.get(key);
       if (other !== undefined && other.value !== value) {
         throw new Error(
-          `[sync-absorbed-members] ${project.snapshotFile} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
+          `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
             `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
         );
       }
@@ -1955,7 +1952,7 @@ function nameOfWorkspace(text) {
 }
 
 function buildExpectedSegments(project, snapshotMemberTextValue) {
-  const snapshotName = project.snapshotFile;
+  const snapshotName = `${project.id}/${crateCardOf(project)}`;
   const memberText = leftCratesOff(project, snapshotMemberTextValue);
   const commands = mechanism(project) === 'cargo-workspace';
   const crateCard = commands ? null : liveCardText(project);
@@ -2280,9 +2277,6 @@ function rootSeriesLine(line) {
 function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
-    /// 无快照卡的树（不参与编译，或快照卡尚未按新基线重写）在此贡献零张卡：
-    /// 它自己带的卡就是承诺面，本仓不向上补写。
-    if (snapshotPath(project) === null || !existsSync(snapshotPath(project))) continue;
     const sections = snapshotSections(project);
     for (const [where, section] of sections) {
       const name = where.split('/').pop();
@@ -2507,16 +2501,8 @@ function writtenCard(project, where, held) {
   return oneSeriesCard(project, where, nativeOnlyCard(project, where, treeCard(held.text, series)));
 }
 
-/// A card is written where it stands and nowhere else: the mirror is the one place a tree is laid, so the card the check
-/// reads is the card the mirror carries, and the search is what a card of that name gets written down to.
-///
-/// A card is written once every tree is read, and it is written back where the line states it: a card of a crate the line
-/// states below its workspace card is read where the take lays it, so the line is restated from the card the take carries
-/// before the mirror is laid there.
 function writeSnapshotCards(frontend) {
-  const reading = compiledProjects().filter((project) => snapshotPath(project) !== null && existsSync(snapshotPath(project)));
-  for (const project of reading) stateCarriedCards(project);
-  const projects = reading;
+  const projects = compiledProjects();
   const stated = treeCards(projects);
   const carried = new Set(projects.flatMap((project) => carriedCardNames(project)));
   const unread = new Set();
@@ -2629,34 +2615,23 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
         'beside them are one reading: the face is handed in rather than written a second time here',
     );
   }
-  const declared = compiledProjects().filter((project) => snapshotPath(project) !== null);
-  const withoutCard = declared.filter((project) => !existsSync(snapshotPath(project)));
-  if (withoutCard.length > 0) {
-    const names = withoutCard.map((project) => `${project.id} (${project.snapshotFile})`).join(', ');
-    throw new Error(
-      `[sync-absorbed-members] ${names} carry no snapshot card, and the root card is written from it: `
-        + 'the snapshot step has no writer yet, so a fresh anchor is settled by writing those cards first',
-    );
-  }
+  const declared = compiledProjects();
 
   const landed = writeSnapshotCards(frontend);
   const stale = [];
   const expected = [];
   let upstreamCount = 0;
   for (const project of declared) {
-    const sourceName = project.snapshotFile;
+    const sourceName = `${project.id}/${snapshotMemberOf(project)}`;
     const settledHere = mirrorRoot(project);
     const written = snapshotMemberText(project);
     const projectStale = staleSnapshotEntries(project, written, sourceName);
     const memberText = prunedSnapshot(written, projectStale, sourceName);
     stale.push(...projectStale);
-    const lineWheres = snapshotRunningSections(project);
-    const statement = lineWheres.get(snapshotMemberOf(project));
-    const lineText = statement === undefined ? memberText : prunedSnapshot(statement.text, projectStale, sourceName);
     if (!existsSync(settledHere) && !quiet) {
       console.log(`[sync-absorbed-members] ${settledHere} stands nowhere; the mirror is where the take lands the tree and the card is read there`);
     }
-    const segments = buildExpectedSegments(project, lineText);
+    const segments = buildExpectedSegments(project, memberText);
     expected.push({ project, segments });
     upstreamCount += segments.upstreamCount;
   }
@@ -2669,14 +2644,14 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })));
 
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
-    snapshotName: project.snapshotFile,
+    snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
   })));
   const landedRest = new Map([...new Set(landedEdges().map((edge) => edge.package))]
     .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
   const dataRows = data === null
     ? null
-    : [...dataNote(expected.map(({ project }) => project.snapshotFile)), ...renderDependencyRows(data, landedRest)];
+    : [...dataNote(expected.map(({ project }) => `${project.id}/${crateCardOf(project)}`)), ...renderDependencyRows(data, landedRest)];
 
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const packageRows = packageDataLines(expected, hostText);
@@ -2690,13 +2665,13 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     'absorbed profiles': profiles,
   };
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
-    snapshotName: project.snapshotFile,
+    snapshotName: `${project.id}/${crateCardOf(project)}`,
     rows: segments.patches,
   })), hostText);
   const sections = REGIONS.flatMap((region) => (region.holder === 'tree'
     ? expected.map(({ project, segments }) => {
       const answersOneSeries = region.key === 'absorbed patches'
-        ? [...singleSeries.values()].some((held) => held.series && held.from === project.snapshotFile)
+        ? [...singleSeries.values()].some((held) => held.series && held.from === `${project.id}/${crateCardOf(project)}`)
         : false;
       return {
         region,

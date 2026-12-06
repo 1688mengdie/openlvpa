@@ -25,8 +25,6 @@ import {
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
-  snapshotPath,
-  snapshotRunningSections,
   snapshotSections,
   stripRules,
   takeRoot,
@@ -71,19 +69,11 @@ export function landTree(project) {
   return at;
 }
 
-/// A card of a workspace the tree states no member list of its own for is the member list the line states for that workspace:
+/// A card of a workspace the tree states no member list of its own for is the member list the take states for that workspace:
 /// a tree that states no card of its crates writes the edges of the crates it carries in one table, and the take lays that
-/// table where the line states it here. A card the tree carries is the tree's own and is not written from here. A line whose
-/// cards the take carries still stands a card the take states nowhere, and that one is laid the same way.
+/// table where the declaration states it here. A card the tree carries is the tree's own and is not written from here.
 function carryStatedCards(project, at) {
-  /// 快照卡是本仓补写树内缺卡的来源，不是树的承诺面。换锚之后快照尚未按新基线重写时，此处不补，
-  /// 让树自己带的卡作数；下一任按新基线重写 `snapshotFile` 之后，补写自然恢复。
-  const path = snapshotPath(project);
-  if (path === null) return;
-  if (!existsSync(path)) {
-    console.log(`[sync-upstream] ${project.id}: ${path} stands nowhere, so the cards the tree carries as it lands are laid alone`);
-    return;
-  }
+  if (mechanism(project) === 'python-payload') return;
   const held = snapshotSections(project);
   for (const [where, section] of carriedLines(project)) {
     if (held.has(where)) continue;
@@ -94,11 +84,12 @@ function carryStatedCards(project, at) {
   }
 }
 
-/// The cards the line states below the cards the take carries: a line stands a segment for every card a tree carries, and a
-/// segment whose place the take holds no copy of is the line's own statement of that crate, written where it stands.
+/// The cards the declaration states below the cards the take carries: a declaration stands a segment for every card a tree
+/// carries, and a segment whose place the take holds no copy of is the declaration's own statement of that crate, written
+/// where it stands.
 function carriedLines(project) {
   const carried = new Set(carriedCardNames(project).map((key) => key.split('\u0000')[1]));
-  return [...snapshotRunningSections(project)].filter(([where]) => where.split('/').pop() === 'Cargo.toml' && !carried.has(where));
+  return [...snapshotSections(project)].filter(([where]) => where.split('/').pop() === 'Cargo.toml' && !carried.has(where));
 }
 
 const SERIES_EDGES = ['tauri', 'wry', 'webview2-com', 'windows', 'windows-core', 'windows-future'];
@@ -180,8 +171,8 @@ function declaredWorkspaceRows(project) {
 function landSeriesEdges(project, root) {
   if (project.id === SERIES_HOME) return;
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
-  const line = new Map(snapshotRunningSections(home));
-  for (const where of snapshotRunningSections(project).keys()) {
+  const line = new Map(snapshotSections(home));
+  for (const where of snapshotSections(project).keys()) {
     const held = join(root, ...where.split('/').filter((part) => part !== '' && part !== '.'));
     if (!existsSync(held)) continue;
     const stated = line.get(where);
@@ -586,6 +577,8 @@ function takeLocks(project) {
   return locks;
 }
 
+/// 取料与快照是同一步的两半，答的是同一份卡：树落到 take 后立刻按 `stateCarriedCards()` 说出的那些卡写快照，
+/// 卡片内容取自这一轮刚落下的 take，镜像落没落都不进这一答。
 function take(projects) {
   for (const project of projects) {
     landTree(project);

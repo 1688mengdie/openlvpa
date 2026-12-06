@@ -64,11 +64,9 @@ export function absorbedProjects() {
   const roots = new Set();
   const ids = new Set();
   for (const project of projects.filter((entry) => isProject(entry))) {
-    /// 一份声明面有三类树：Rust workspace 树、单 crate 树、以及不参与编译的 Python 树。
-    /// 前两类各有一份快照卡（`snapshotFile`），第三类没有：它不合成、不进 members、不进任何 Cargo 面。
     const compiled = mechanism(project) !== 'python-payload';
     const required = compiled
-      ? ['id', 'root', 'url', 'branch', 'snapshotFile', 'stripManifest']
+      ? ['id', 'root', 'url', 'branch', 'stripManifest']
       : ['id', 'root', 'url', 'branch', 'stripManifest'];
     for (const key of required) {
       if (typeof project?.[key] !== 'string' || project[key].length === 0) {
@@ -90,9 +88,7 @@ export function absorbedProjects() {
   return projects.filter((entry) => isProject(entry));
 }
 
-/// The trees that reach a Cargo face: a tree the workspace compiles, which is every tree but the one landed as a payload. A
-/// payload tree has no snapshot card, no members and no lock, so a reader of those reads this list and never the whole
-/// declaration: the mechanism decides the reader here, once, rather than at each place a card is read.
+/// The trees that reach a Cargo face: a tree the workspace compiles, which is every tree but the one landed as a payload.
 export function compiledProjects() {
   return absorbedProjects().filter((project) => mechanism(project) !== 'python-payload');
 }
@@ -154,125 +150,8 @@ export function lockPath(root = REPO_ROOT) {
   return join(root, 'Cargo.lock');
 }
 
-/// 不参与编译的树没有快照卡：它不合成、不进 members、不进任何 Cargo 面，快照对它无所指。
-export function snapshotPath(project) {
-  if (typeof project?.snapshotFile !== 'string' || project.snapshotFile === '') return null;
-  return join(REPO_ROOT, ...project.snapshotFile.split('/'));
-}
-
 export function stripManifestPath(project) {
   return join(REPO_ROOT, ...project.stripManifest.split('/'));
-}
-
-const SNAPSHOT_OPENS = '# >>> lvpa-snapshot ';
-const SNAPSHOT_CLOSES = '# <<< lvpa-snapshot ';
-const SNAPSHOT_ASIDE = '# >>> lvpa-aside';
-const SNAPSHOT_ENDS = '# <<< lvpa-aside';
-const SNAPSHOT_HEADER_KIND = 'declaration';
-const SNAPSHOT_HEADER_WHERE = 'snapshot';
-const SNAPSHOT_KINDS = ['toml', 'json'];
-
-function normalized(text) {
-  return text.split('\r\n').join('\n');
-}
-
-function snapshotLines(text) {
-  if (text.includes('\r')) {
-    throw new Error('the snapshot states its lines with a CR in them, and an original carried through it would lose that');
-  }
-  const lines = text.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  return lines;
-}
-
-function snapshotBody(text) {
-  return text.endsWith('\n') ? text.slice(0, -1) : text;
-}
-
-/// The line ending a card is written on: the snapshot holds one run and a card holds the one its tree states it on, so the
-/// run a card was taken on is named by the segment and put back on every line of the card the reader hands out. The name is
-/// the run spelled out, since a run written as itself would end the line that states it.
-const SNAPSHOT_RUNS = '# lvpa-run ';
-const RUN_CRLF = 'crlf';
-const RUN_NONE = 'lf';
-
-function cardRun(text) {
-  return text.includes('\r\n') ? RUN_CRLF : RUN_NONE;
-}
-
-function runCharacters(run) {
-  if (run === RUN_NONE) return '';
-  if (run === RUN_CRLF) return '\r';
-  throw new Error(`[absorbed-sources] a segment names the run ${JSON.stringify(run)}, and the runs a card is written on are ${RUN_NONE} and ${RUN_CRLF}`);
-}
-
-/// The closes a card's own body states, each put behind a marker no reader takes for a segment: a card of these trees writes
-/// the very marker this file writes a segment with, so the line is held apart here and put back by the reader.
-const SNAPSHOT_BODY = '# lvpa-body ';
-
-/// A body line as the snapshot writes it: one that would open or close a segment is held behind the body marker, and one that
-/// stands as it is stands as it is.
-function bodyHeld(line) {
-  return line.startsWith(SNAPSHOT_OPENS) || line.startsWith(SNAPSHOT_CLOSES) ? `${SNAPSHOT_BODY}${line}` : line;
-}
-
-function bodyBack(line) {
-  return line.startsWith(SNAPSHOT_BODY) ? line.slice(SNAPSHOT_BODY.length) : line;
-}
-
-/// The first line that closes the segment opened for this where: the close stands at the end of the segment, so the search is
-/// a forward walk from the header and the first marker naming that where closes it. A body line states no marker here.
-function segmentClose(lines, from, where) {
-  for (let at = from + 1; at < lines.length; at += 1) {
-    const closes = lines[at].startsWith(SNAPSHOT_CLOSES) ? lines[at].slice(SNAPSHOT_CLOSES.length) : null;
-    if (closes === null) continue;
-    if (closes === where || (where === null && !closes.includes(' '))) return at;
-  }
-  return -1;
-}
-
-function snapshotLayout(lines, path) {
-  const sections = [];
-  for (let at = 0; at < lines.length; at += 1) {
-    const line = lines[at];
-    if (line === SNAPSHOT_ASIDE) {
-      const close = lines.indexOf(SNAPSHOT_ENDS, at + 1);
-      if (close === -1) {
-        throw new Error(`${path}:${at + 1}: ${JSON.stringify(line)} opens an aside and ${JSON.stringify(SNAPSHOT_ENDS)} closes none`);
-      }
-      sections.push({ kind: 'aside', where: null, header: false, openAt: at, closeAt: close, body: lines.slice(at + 1, close), tailAt: close - 1 });
-      at = close;
-      continue;
-    }
-    if (!line.startsWith(SNAPSHOT_OPENS)) {
-      throw new Error(`${path}:${at + 1}: this line stands outside every segment, and a snapshot is segments alone: ${JSON.stringify(line)}`);
-    }
-    const [kind, where, ...rest] = line.slice(SNAPSHOT_OPENS.length).split(' ');
-    if (rest.length !== 0) {
-      throw new Error(`${path}:${at + 1}: the header ${JSON.stringify(line)} carries more than a kind and a where`);
-    }
-    if (where === undefined) {
-      throw new Error(`${path}:${at + 1}: the header ${JSON.stringify(line)} names no where`);
-    }
-    const header = kind === SNAPSHOT_HEADER_KIND && where === SNAPSHOT_HEADER_WHERE;
-    if (!header && !SNAPSHOT_KINDS.includes(kind)) {
-      throw new Error(`${path}:${at + 1}: the header ${JSON.stringify(line)} names the kind ${JSON.stringify(kind)}, which is not one of ${SNAPSHOT_KINDS.join(', ')}`);
-    }
-    const close = segmentClose(lines, at, header ? null : where);
-    if (close === -1) {
-      throw new Error(`${path}: the segment for ${where} opens at # >>> lvpa-snapshot ${kind} ${where} and no # <<< lvpa-snapshot ${where} closes it`);
-    }
-    const held = lines.slice(at + 1, close);
-    const ran = held[0]?.startsWith(SNAPSHOT_RUNS);
-    const runStated = ran ? held[0].slice(SNAPSHOT_RUNS.length) : RUN_NONE;
-    const body = (ran ? held.slice(1) : held).map(bodyBack);
-    if (body.length === 0) {
-      throw new Error(`${path}: no original stands between the header for ${where} and its close, so that segment carries nothing`);
-    }
-    sections.push({ kind, where, header, openAt: at, closeAt: close, body, run: runStated });
-    at = close;
-  }
-  return sections;
 }
 
 export function declarationOf(project) {
@@ -281,26 +160,6 @@ export function declarationOf(project) {
     throw new Error(`[absorbed-sources] no project \`${project?.id}\` is declared, so no snapshot answers to it`);
   }
   return registered;
-}
-
-/// The text a segment carries, read as the card its tree wrote: the snapshot holds one line ending and the card holds the one
-/// it was taken on, so the run the segment names is put back on every line of the body here and nowhere else. A card ends on
-/// the line its tree ends it with, so the body ends on that line and one run alone closes it.
-function snapshotText(section) {
-  const characters = runCharacters(section.run);
-  const lines = characters === '' ? section.body : section.body.map((line) => `${line}${characters}`);
-  return [...lines, section.run === RUN_NONE ? '' : characters.slice(1)].join('\n');
-}
-
-function closersOf(line) {
-  return line.startsWith(SNAPSHOT_CLOSES) ? line.slice(SNAPSHOT_CLOSES.length) : null;
-}
-
-/// A card the mirror carries is the card the tree states: the take lands the tree at the mirror and the strip and every later
-/// step act on that one copy, so a card is read where it stands in the mirror and written there by a reader that changes it.
-function mirrorCard(project, where) {
-  const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  return existsSync(at) ? { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(at, 'utf8') } : null;
 }
 
 /// A card the take writes under its own name is the one card that answers from the declaration: the upstream stores its
@@ -340,72 +199,17 @@ function takenCardsOf(project) {
   return cards;
 }
 
-/// A card the take lays is stated in the declaration it was laid from, and the card itself stays beside the tree's sources: the
-/// declaration is the one place a card written from the tree is read, so a card the tree carries and the take lays is the card
-/// the declaration states, segment for segment. A card the line states at a place the take lays stands as the take states it,
-/// and a card of a crate the tree carries a workspace card for is the line's own statement of that crate.
-/// The cards the take lays are the cards the declaration states, and the declaration is the one place a card is read: the take is a
-/// copy of the upstream tree at one commit, so a card written back off it states what the upstream stated at that commit and the
-/// line the repository builds on stands unread. The cards the take carries are counted here and written nowhere.
+/// The places a take the tree carries no copy of lays a card at: the reply states one of those, and it is counted here.
 export function stateCarriedCards(project) {
   const declared = declarationOf(project);
   return carriedByTree(takeRoot(declared), stripRules(declared)).length;
 }
-/// The header a declaration writes a card under, read as the card it states: a card stands in the file the declaration states
-/// it for, and the body below that header is the card's own text.
-function declaredCard(project, where) {
-  const held = snapshotRunningCards(project).get(where);
-  if (held === undefined) {
-    throw new Error(
-      `[absorbed-sources] ${snapshotPath(project)} carries no segment for ${where}, and that is the card the take writes at the ` +
-        `root of ${project.id}`,
-    );
-  }
-  if (held.header) {
-    throw new Error(
-      `[absorbed-sources] ${snapshotPath(project)} carries ${where} as a header rather than as a card, and the take writes the ` +
-        'body it states',
-    );
-  }
-  return held;
-}
-
-/// The card a tree states at one place: the one the mirror carries where it carries it, the one the declaration states where
-/// that place is one of the two cards the take answers from the declaration, and nothing where neither states one.
-export function statedCard(project, where) {
-  return mirrorCard(project, where) ?? (takenCardsOf(project).has(where) ? declaredCard(project, where) : null);
-}
-
-/// The two cards the take answers from the declaration, as the file states them: the file states a card under the header this
-/// repository writes for it, and the body below that header is the card's own text. A card the take answers from the
-/// declaration and the file states no header for is one the take writes from the card the tree carries as it lands.
-/// A card the mirror carries is the card the tree states: the take lands the tree at the mirror and the strip and every later
-/// step act on that one copy, so a card is read where it stands in the mirror and written there by a reader that changes it.
-/// A tree the take holds no copy of is read where the declaration states the cards it carries.
-export function snapshotRunningCards(project) {
-  const path = snapshotPath(project);
-  if (path === null) return new Map();
-  if (!existsSync(path)) {
-    throw new Error(`[absorbed-sources] ${path} stands nowhere, and it is where the cards of ${project.id} are written`);
-  }
-  const cards = new Map();
-  const lines = snapshotLines(normalized(readFileSync(path, 'utf8')));
-  for (const section of snapshotLayout(lines, path).slice(1)) {
-    if (section.header) {
-      throw new Error(
-        `[absorbed-sources] ${path} carries a declaration header where a card stands, and that header states no card`,
-      );
-    }
-    cards.set(section.where, { kind: section.kind, text: snapshotText(section) });
-  }
-  return cards;
-}
-
-const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
 /// 一处凭据边落进的那张表：卡片自己的 `[dependencies]`，卡片另带 windows 表时落在该表。落点只此一处答。
 const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
 const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
+
+const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
 /// A card a tree carries and the strip leaves stands on the take, which is the copy the strip acts on: the take is the one copy
 /// of the tree at one commit, so a card that answers `strip` stands in no list — the list and the strip are one predicate read
@@ -461,12 +265,6 @@ function memberEdgeOf(crate, run) {
   const held = ['workspace = true', ...(crate.features.length === 0 ? [] : [`features = [${crate.features.map((name) => JSON.stringify(name)).join(', ')}]`])];
   return `${crate.key} = { ${held.join(', ')} }${run}`;
 }
-
-const SNAPSHOT_HEADER = [
-  'Settled from the take of the tree, card for card, as the tree states each one.',
-  'This is the one place a card of that tree is read: the mirror carries what the strip leaves,',
-  'and a card the declaration does not state is a card no later step reads.',
-];
 
 /// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
 /// `find` that stands exactly once is the span the patch means, and a `find` that stands zero or twice names no span.
@@ -594,42 +392,28 @@ export function patchedCrateEdges(project) {
   return [...edges.entries()];
 }
 
-/// The snapshot the declaration states, written from the take: every card the tree carries as it lands, under the header this
-/// repository writes for it, in the order the tree states them. A card the take carries twice is one card, and a take that
-/// stands nowhere stops the run: no copy of the tree stands past it, the mirror being the copy the strip leaves.
+/// 快照只有这一处答：树这一轮落下的卡连同我方补丁，写到 `.lvpa/settle/<树名>/` 的同一份文本。写与读说的是一份，
+/// 故 `snapshotSections()` 读回的是这里写下的那一处，镜像落没落都不改这一答。
 export function writeSnapshot(project) {
-  const path = snapshotPath(project);
-  if (path === null) return 0;
   const root = takeRoot(project);
   if (!existsSync(root)) {
     throw new Error(
-      `[absorbed-sources] ${root} stands nowhere, and it is where the cards of ${project.id} are read off: the snapshot ` +
-        `${path} is written from the take and from no other copy`,
+      `[absorbed-sources] ${root} stands nowhere, and it is where the cards of ${project.id} are read off: the snapshot of ` +
+        `${settleRoot(project)} is written from the take and from no other copy`,
     );
   }
   const cards = carriedCardTexts(project);
   const edgesAt = new Map(patchedCrateEdges(project));
-  const lines = [
-    `# >>> lvpa-snapshot ${SNAPSHOT_HEADER_KIND} ${SNAPSHOT_HEADER_WHERE}`,
-    ...SNAPSHOT_HEADER,
-    `# <<< lvpa-snapshot ${SNAPSHOT_HEADER_WHERE}`,
-  ];
   const missed = [];
   for (const where of [...cards.keys()].sort()) {
     const card = cards.get(where);
     const patched = patchedCard(project, where, card.text);
     const text = carriedPatchEdges(patched.text, edgesAt.get(where) ?? []);
     missed.push(...patched.missed);
-    const run = cardRun(text);
-    const body = normalized(text).split('\n').map((line) => bodyHeld(run === RUN_NONE ? line : `${line}${runCharacters(run)}`));
-    body.pop();
-    lines.push(`# >>> lvpa-snapshot ${card.kind} ${where}`, `${SNAPSHOT_RUNS}${run}`, ...body, `# <<< lvpa-snapshot ${where}`);
     const settled = join(settleRoot(project), ...where.split('/'));
     mkdirSync(dirname(settled), { recursive: true });
     writeFileSync(settled, text, 'utf8');
   }
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${lines.join('\n')}\n`, 'utf8');
   for (const lost of missed) {
     process.stdout.write(
       `[absorbed-sources] patches/${lost.name}: ${lost.find} stands ${lost.count} times in ${lost.file}, so the snapshot card stands as the tree states it\n`,
@@ -651,21 +435,6 @@ function patchedCard(project, where, text) {
     for (const one of landed.lost) missed.push({ name: patch.name, file: patch.file, ...one });
   }
   return { text: held, missed };
-}
-
-/// The card a tree states at one place, read off the line the take runs on: a card a tree states is the card the take writes,
-/// and a place the line states no card at stands on no card of that tree.
-function snapshotCardText(project, where) {
-  const path = snapshotPath(project);
-  if (path === null) return null;
-  if (!existsSync(path)) {
-    throw new Error(
-      `[absorbed-sources] ${path} stands nowhere, and it is where the card ${where} of ${project.id} is read`,
-    );
-  }
-  const held = snapshotLayout(snapshotLines(normalized(readFileSync(path, 'utf8'))), path)
-    .find((section) => section.where === where);
-  return held === undefined || held.header ? null : snapshotText(held);
 }
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
@@ -695,15 +464,6 @@ export function carriedByTree(root, face) {
   return cards;
 }
 
-function cardAt(at, where) {
-  return { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(at, 'utf8') };
-}
-
-/// The place a card the line states stands at when neither the mirror nor the take carries it: the place the mirror lays it.
-function lineCardPlace(project, where) {
-  return join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-}
-
 /// Every place a tree states a card of its own: the cards the take carries, since the take is the one copy the strip acts on and
 /// a card the strip takes is a card this list never states. A card the line states for a crate the tree carries no card of its
 /// own for stands where the line states it.
@@ -714,40 +474,32 @@ function statedWheres(project, taken) {
   for (const where of taken) if (!found.includes(where)) found.push(where);
   return found;
 }
-/// The cards a tree states, read where each stands: a card stands on the tree and is the one the line the take runs on states
-/// for it. The declaration states a card's text for the cards the take answers from the declaration, and for those alone: a
-/// second reader of the cards the tree states is what makes the take and the declaration two statements of one card. A card the
-/// take carries no copy of stands as the line states it.
+
+/// The cards a tree states, read at the one place they are written: the take of this round with every patch this repository
+/// declares for a card landed on it. `stateCarriedCards()` states those places and `writeSnapshot()` writes them, so a card read
+/// here is a card already written this round. A tree the take holds no copy of answers the cards the declaration writes, and no
+/// reader of a card reaches the mirror, which the strip lays from that same take.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const taken = takenCardsOf(declared);
-  const cards = snapshotRunningCards(declared);
+  const root = takeRoot(declared);
   const wheres = statedWheres(declared, taken);
   const problem = snapshotReadingProblem(declared, wheres);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
   const kept = [];
   for (const where of wheres.sort()) {
     const below = where.split('/').filter((part) => part !== '' && part !== '.');
-    const held = cards.get(where);
-    if (held !== undefined) {
-      kept.push([where, held]);
-      continue;
-    }
-    if (!existsSync(join(takeRoot(declared), ...below))) {
+    const at = join(root, ...below);
+    const held = existsSync(at) ? patchedCard(declared, where, readFileSync(at, 'utf8')).text : null;
+    if (held === null && !taken.has(where)) {
       throw new Error(
-        `[absorbed-sources] ${takeRoot(declared)} carries no ${where}, and the snapshot states no card of ${declared.id} there: ` +
-          'the take lands the tree and the snapshot states its cards, so a card neither states stands written nowhere',
+        `[absorbed-sources] ${root} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
+          'the take lands the tree and the declaration states its cards, so a card neither states stands written nowhere',
       );
     }
-    kept.push([where, cardAt(join(takeRoot(declared), ...below), where)]);
+    kept.push([where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: held ?? '' }]);
   }
   return new Map(kept.map(([where, held]) => [snapshotCardKey(where), held]));
-}
-
-/// The line a card is read on: every card the declaration states, as the declaration states it.
-export function snapshotRunningSections(project) {
-  const declared = declarationOf(project);
-  return snapshotRunningCards(declared);
 }
 
 /// The one card a tree states its members in stands on the take, and no tree states it twice: a second card of that name
@@ -771,9 +523,7 @@ function memberCardProblem(project, wheres) {
 
 /// The card a tree states its members in stands where the crate that tree hands in stands, read off the same declaration the
 /// member is: a tree whose crate stands at its root states the card at that root, and a tree whose crate stands below the
-/// directory its shell was built in states the card at that directory, below the tree's own frontend card. That card is read off
-/// the line the take runs on: a tree taken as it lands states its members in the card at its root and the mirror carries them
-/// once the tree is laid there.
+/// directory its shell was built in states the card at that directory, below the tree's own frontend card.
 export function snapshotMemberOf(project) {
   return mechanism(project) === 'python-payload' ? '' : crateCardOf(project);
 }
@@ -782,13 +532,13 @@ export function snapshotMemberText(project) {
   const declared = declarationOf(project);
   const where = snapshotMemberOf(declared);
   const held = snapshotSections(declared).get(where);
-  if (held !== undefined) return held.text;
-  const line = snapshotCardText(declared, where);
-  if (line !== null) return line;
-  throw new Error(
-    `[absorbed-sources] neither the mirror of ${declared.id} nor the line the take runs on carries ${where}, so the member manifest ` +
+  if (held === undefined || held.text === '') {
+    throw new Error(
+      `[absorbed-sources] neither the mirror of ${declared.id} nor the line the take runs on carries ${where}, so the member manifest ` +
       `the mirror derives from ${declared.id} stands written nowhere`,
-  );
+    );
+  }
+  return held.text;
 }
 
 function snapshotCardKey(where) {
@@ -1177,8 +927,8 @@ export function declaredWorkspaceEdges(project) {
         value: `{ path = "${mirrorMember(project, path)}" }`,
         lines: [],
         standing: MEMBER,
-        from: project.snapshotFile,
-        standingNote: `${project.snapshotFile} at the row \`${key}\` its \`sync.workspaceDependencies\` states`,
+        from: `${project.id}/${crateCardOf(project)}`,
+        standingNote: `${project.id}/${crateCardOf(project)} at the row \`${key}\` its \`sync.workspaceDependencies\` states`,
       };
     });
 }

@@ -10,7 +10,6 @@
       "url": "https://github.com/GCWing/BitFun.git",
       "branch": "2.0.0-beta-prerelease",
       "takenCard": "package.json",
-      "snapshotFile": "scripts/obf-upstream-manifest.toml",
       "stripManifest": "scripts/strip-manifest.json",
       "sync": {
         "mechanism": "cargo-workspace",
