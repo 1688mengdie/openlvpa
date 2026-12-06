@@ -1005,7 +1005,7 @@ function ownDependencyEntries(absorbedText, snapshotName, edge) {
       const placed = value.form === 'Path' && home !== undefined && !isAbsolute(value.path)
         ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
         : value;
-      return { key: entry.key, ...placed, trail: entry.trail ?? '' };
+      return { key: entry.key, form: placed.form, fields: placed.fields, path: placed.path, stated: placed.stated, trail: entry.trail ?? '' };
     }),
     ...directDependencyEntries(),
   ];
@@ -1467,9 +1467,8 @@ function mergedRow(one, other, series) {
   return rowOf(fields);
 }
 
-function mergeDependency(key, base, incoming) {
-  return mergedRow(base, incoming, settledSeries(key, base.fields.get('version') ?? null,
-    incoming.fields.get('version') ?? null, base, incoming));
+function mergeDependency(key, left, right, base, incoming) {
+  return { ...mergedRow(base, incoming, settledSeries(key, left, right, base, incoming)), from: base.from };
 }
 
 /// A row the host root states for itself stands in no region of the card these lines are written into, and a row a tree's take
@@ -1523,7 +1522,8 @@ function buildDependencyLines(collected, run) {
         continue;
       }
       const trees = [...new Set([...held.trees, snapshotName])];
-      const kept = mergeDependency(entry.key, held, incoming);
+      const kept = mergeDependency(entry.key, held.fields.get('version') ?? null, held.fields.get('version') ?? null,
+        held, incoming);
       merged.set(entry.key, {
         ...kept,
         trail: held.trail || (held.form === 'Table' ? incoming.trail : held.trail),
