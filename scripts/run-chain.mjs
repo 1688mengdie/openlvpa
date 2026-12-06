@@ -3,13 +3,13 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_ROOT, lockPath, resolveTake } from './absorbed-sources.mjs';
+import { REPO_ROOT, absorbedProjects, lockPath, resolveTake } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
-import { runStep } from './sync-upstream.mjs';
+import { STEPS } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
@@ -52,9 +52,9 @@ function readShape() {
     }
     return [...seen].reverse();
   };
-  const unrecipe = [...names].filter((name) => RECIPES.get(name) === undefined);
+  const unrecipe = [...names].filter((name) => stepAt(name) === undefined);
   if (unrecipe.length !== 0) throw noStep(`no recipe stands under the step named ${unrecipe.join(', ')}`);
-  const unfound = [...RECIPES.keys()].filter((name) => !names.has(name));
+  const unfound = [...RECIPES.keys(), ...STEPS.keys()].filter((name) => !names.has(name));
   if (unfound.length !== 0) throw noStep(`a recipe stands under no step of the card: ${unfound.join(', ')}`);
   return (asked) => {
     const stated = (held.entrances ?? []).find(({ name }) => name === asked);
@@ -231,21 +231,22 @@ async function build() {
 /// 工序与 `crates/wiring/shape/chain.json` 的格同名，一格一份：`build` 是入口名，`start` 是它跑到的那一格。
 const RECIPES = new Map([
   ['wrapper', wrapper],
-  ['take', () => runStep('take')],
-  ['snapshot', () => runStep('snapshot')],
-  ['absorb', () => runStep('absorb')],
-  ['merge', () => runStep('merge')],
-  ['patches', () => runStep('patches')],
   ['payload', payload],
   ['lock', lock],
   ['frontend', frontend],
-  ['dissolve', () => runStep('dissolve')],
   ['dev', dev],
   ['start', build],
 ]);
 
+function stepAt(name) {
+  return RECIPES.get(name) ?? STEPS.get(name);
+}
+
 export async function runChain(entranceName) {
-  for (const name of readShape()(entranceName)) await RECIPES.get(name)();
+  let grounded = new Set();
+  for (const name of readShape()(entranceName)) {
+    grounded = (await stepAt(name)(absorbedProjects(), grounded)) ?? grounded;
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

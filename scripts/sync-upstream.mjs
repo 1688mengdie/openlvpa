@@ -687,7 +687,7 @@ function landDependencyFaces() {
   if (landed.stderr) process.stderr.write(landed.stderr);
 }
 
-const STEPS = new Map([
+export const STEPS = new Map([
   ['take', (projects) => take(projects)],
   ['snapshot', (projects) => snapshot(projects)],
   ['absorb', (projects) => absorb(projects)],
@@ -701,7 +701,7 @@ function runSteps(names) {
   let grounded = new Set();
   for (const name of names) {
     const held = STEPS.get(name);
-    if (held === undefined) continue;
+    if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
     grounded = held(projects, grounded) ?? grounded;
     process.stdout.write(`[sync-upstream] ${name}: done\n`);
   }
@@ -713,6 +713,5 @@ export function runStep(name) {
 
 const requested = process.argv.slice(2);
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  if (requested.length === 0) runSteps([...STEPS.keys()]);
-  else runSteps(requested);
+  runSteps(requested.length === 0 ? [...STEPS.keys()] : requested);
 }
