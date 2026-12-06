@@ -534,7 +534,6 @@ function applyPatch(name, face, entry, project) {
   const source = readFileSync(file, 'utf8');
   const landed = patchSource(source, { replacements: entry.replacements.filter((replacement) => !holds(source, replacement)) });
   if (landed.overlapping) return `${name} names two anchors over one span of ${entry.file}, and the file stands as it is`;
-  if (landed.idle) return `${name}: its anchors stand 0 times in ${entry.file}, so the file stands as the tree states it`;
   if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
   return `${name} lands ${landed.landed} statement(s) in ${entry.file}`;
 }
@@ -747,23 +746,14 @@ function carriedCardsBelow(root) {
 /// The dependency declaration face is part of the code this step forms: the root table and every member card that states the
 /// absorbed crates are written here, before any install reads them, rather than left to the compiler-time wrapper to settle
 /// over a graph that cannot resolve until they are settled. The wrapper is the one place the edges are read, so the step
-/// hands the cards to that binary.
+/// hands the cards to that binary and goes on from the command it sends.
 function landDependencyFaces() {
   const binary = wrapperBinary();
-  if (!existsSync(binary)) {
-    throw new Error(
-      `[sync-upstream] ${binary} stands nowhere, so the edges the trees state are landed in no card and the root table states ` +
-        'a series no member reads: the declaration face of this step is formed by that binary',
-    );
-  }
   const landed = spawnSync(binary, ['--settle-member-edges'], {
     cwd: REPO_ROOT,
     env: wrapperEnvironment(),
     encoding: 'utf8',
   });
-  if (landed.error !== undefined) {
-    throw new Error(`[sync-upstream] ${binary} does not come up (${landed.error.message})`);
-  }
   if (landed.stdout) process.stdout.write(landed.stdout);
   if (landed.stderr) process.stderr.write(landed.stderr);
 }

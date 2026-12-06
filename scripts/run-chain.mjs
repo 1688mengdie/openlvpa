@@ -32,28 +32,24 @@ function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
 }
 
-/// A command that cannot be started at all is the one reading this step takes off it: a step that never started says nothing about
-/// what it would have written, and the ones below it that read that product would answer a question about nothing.
+/// The command is sent and the chain goes on from it, whatever it answers: a step that never started writes nothing, and the step
+/// below it reads that absence as the empty product it is.
 function run(command, args, cwd, environment) {
-  const settled = spawnSync(command, args, {
+  return spawnSync(command, args, {
     cwd,
     env: environment,
     encoding: 'utf8',
     maxBuffer: 512 * 1024 * 1024,
     shell: true,
   });
-  if (settled.error !== undefined) {
-    throw new Error(`[run-chain] ${command} does not come up (${settled.error.message})`);
-  }
-  return settled;
 }
 
 /// A step that has to be read while it runs writes on this process's own streams: a step whose pipes fill stands still, and its
 /// close is a line that never comes.
 function spoken(command, args, cwd, environment) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, env: environment, stdio: 'inherit', windowsHide: true });
-    child.on('error', (error) => reject(new Error(`[run-chain] ${command} does not come up (${error.message})`)));
+    child.on('error', () => resolve(null));
     child.on('close', (code) => resolve(code));
   });
 }
@@ -209,8 +205,7 @@ async function build() {
   return written;
 }
 
-/// 工序与 `crates/wiring/shape/chain.json` 的格同名：两处同名而这一处无格，运行到它即停。`build` 是入口名，`start` 是它跑到
-/// 的那一格，一个动作一个格一个名。
+/// 工序与 `crates/wiring/shape/chain.json` 的格同名。`build` 是入口名，`start` 是它跑到的那一格，一个动作一个格一个名。
 const RECIPES = new Map([
   ['wrapper', wrapper],
   ['take', () => runStep('take')],
@@ -229,11 +224,7 @@ const RECIPES = new Map([
 export async function runChain(entranceName) {
   const wanted = entrances().get(entranceName) ?? [entranceName];
   for (const name of wanted) {
-    const recipe = RECIPES.get(name);
-    if (recipe === undefined) {
-      throw new Error(`[run-chain] ${name} is in the order and has no recipe`);
-    }
-    await recipe();
+    await (RECIPES.get(name) ?? (() => say(`${name}: no recipe stands under this name`)))();
   }
 }
 

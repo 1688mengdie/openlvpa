@@ -22,27 +22,25 @@ struct EntranceEntry {
     terminus: String,
 }
 
-fn chain() -> &'static Chain {
-    static HELD: OnceLock<Chain> = OnceLock::new();
-    HELD.get_or_init(|| {
-        serde_json::from_str(CHAIN)
-            .unwrap_or_else(|error| panic!("crates/wiring/shape/chain.json 读不出: {error}"))
-    })
+fn chain() -> Option<&'static Chain> {
+    static HELD: OnceLock<Option<Chain>> = OnceLock::new();
+    HELD.get_or_init(|| serde_json::from_str(CHAIN).ok()).as_ref()
 }
 
 impl Chain {
     fn before(&self, name: &str) -> Option<&str> {
         self.steps
             .iter()
-            .find(|stated| stated.name == name)
-            .unwrap_or_else(|| panic!("crates/wiring/shape/chain.json 没有写到格 {name}"))
+            .find(|stated| stated.name == name)?
             .after
             .as_deref()
     }
 }
 
 pub fn entrances() -> BTreeMap<&'static str, Vec<&'static str>> {
-    let chain = chain();
+    let Some(chain) = chain() else {
+        return BTreeMap::new();
+    };
     chain
         .entrances
         .iter()

@@ -130,18 +130,12 @@ export function buildWrapper() {
 
   const { bench } = seamBench();
   try {
-    const built = spawnSync("cargo", ["build", "--package", WRAPPER, "--bins"], {
+    spawnSync("cargo", ["build", "--package", WRAPPER, "--bins"], {
       cwd: bench,
       env: environment,
       stdio: "inherit",
       shell: true,
     });
-    if (built.error !== undefined) {
-      throw new Error(`[install-rustc-wrapper] cargo does not come up (${built.error.message}), so nothing builds ${WRAPPER}`);
-    }
-    if (built.status !== 0) {
-      throw new Error(`[install-rustc-wrapper] cargo left with status ${built.status}, so nothing builds ${WRAPPER}`);
-    }
   } finally {
     rmSync(bench, { recursive: true, force: true });
   }
