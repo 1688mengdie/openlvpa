@@ -121,29 +121,28 @@ pub struct Scope {
 }
 
 impl Scope {
-    pub fn parse(stated: &str) -> Option<Self> {
-        let (table, key) = Dotted::of(stated)?.holding()?;
-        Some(Self { table, key })
-    }
-
-    pub fn of(line: &str, table: Dotted) -> Option<Self> {
-        Some(Self { table, key: Key::of(key_of(line)?)? })
+    pub fn of(named: &str) -> Option<Self> {
+        let Dotted(table) = Dotted::of(named)?;
+        let key = match table.split_last()? {
+            (key, []) => key,
+            (key, _) => return Dotted::of(key)?.holding().map(|(_, key)| key),
+        };
+        Some(Self { table: Dotted(table), key: Key::of(key)? })
     }
 }
 
 impl CardAnchors {
     pub fn holds(&self, row: &TableEdge) -> bool {
-        match &row.scope {
-            Some(scope) => self.rows.iter().any(|one| one.table.segments == scope.table && one.key() == scope.key.as_str()),
-            None => true,
-        }
+        self.rows
+            .iter()
+            .any(|one| one.table.segments == row.scope.table && one.key() == row.scope.key.as_str())
     }
 }
 
 pub struct TableEdge {
     pub card: Option<CrateName>,
     pub package: Package,
-    pub scope: Option<Scope>,
+    pub scope: Scope,
     pub version: Stated<Version>,
     pub features: Stated<Vec<String>>,
     pub path: Option<String>,
@@ -174,8 +173,38 @@ pub fn same_crate(card_name: &str, table_name: &str) -> bool {
 }
 
 pub fn single_line(key: &str, version: &Version, features: &[String]) -> String {
-    let in_a_list: Vec<String> = vec![quoted_in_a_list(features)];
-    land_the_line(&format!("{key} = {{ }}"), key, &[("version", &[quoted(version.as_str())]), ("features", &in_a_list)])
+    let in_a_list = quoted_in_a_list(features);
+    land_the_line(&format!("{key} = {{ }}"), key, &[("version", quoted(version.as_str())), ("features", in_a_list)])
+}
+
+pub fn landed(text: &str, row: &CardEdge, version: &Version) -> Option<String> {
+    let in_a_list = quoted_in_a_list(&row.features);
+    Some(land_the_line(text, row.key(), &[("version", quoted(version.as_str())), ("features", in_a_list)]))
+}
+
+fn land_the_line(text: &str, key: &str, fields: &[(&str, String)]) -> String {
+    let landed = fields
+        .iter()
+        .filter_map(|(name, value)| (!value.is_empty()).then(|| format!("{name} = {value}")))
+        .collect::<Vec<String>>()
+        .join(", ");
+    let replacement = format!("{key} = {{ {landed} }}");
+    let mut out = String::with_capacity(text.len() + landed.len());
+    let mut standing = false;
+    for line in rows_stated(text) {
+        let opening = line.trim_start_matches('\u{feff}').trim();
+        match !opening.starts_with(['[', '#']) && opening.starts_with(key) && !standing {
+            true => {
+                standing = true;
+                out.push_str(&replacement);
+                if line.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            false => out.push_str(&line),
+        }
+    }
+    out
 }
 
 fn quoted(value: &str) -> String {
@@ -201,11 +230,16 @@ pub fn declared() -> Vec<TableEdge> {
     for (face, names_the_crate) in [("features", true), ("series", false)] {
         for row in rows_of(table.get(face)) {
             let field = |name: &str| row.get(name).and_then(|one| one.as_str()).map(str::to_string);
-            let Some(package) = field("package").and_then(|one| Package::of(&one)) else {
-                continue;
+            let Some(scope) = field("scope").as_deref().and_then(Scope::of) else {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: a row of {} states {row} and no scope this pass can read, so nothing says \
+                     which card it lands on and which card it names. Nothing is rewritten.",
+                    TABLE
+                );
+                exit(97);
             };
+            let package = Package::of(scope.key.as_str()).unwrap_or_else(|| Package(scope.key.as_str().to_string()));
             let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
-            let scope = field("scope").as_deref().and_then(Scope::parse);
             let features = features_of_a_row(&row);
             let (version, path) = (Stated::from(field("version").as_deref()), field("path"));
             match out.entry((card.clone(), package.clone())) {
@@ -284,8 +318,8 @@ fn edges_of(card: &Path) -> Vec<CardEdge> {
     let mut table: Option<Dotted> = None;
     for line in rows_stated(&text) {
         let trimmed = line.trim_start_matches('\u{feff}').trim();
-        if trimmed.starts_with('[') {
-            table = Dotted::of(trimmed.trim_matches(['[', ']']).trim());
+        if let Some(header) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            table = Dotted::of(header);
             continue;
         }
         let Some(row) = table.as_ref().and_then(|table| edge_of(trimmed, table)) else {
@@ -297,13 +331,16 @@ fn edges_of(card: &Path) -> Vec<CardEdge> {
 }
 
 fn edge_of(line: &str, table: &Dotted) -> Option<CardEdge> {
-    let scope = Scope::of(line, table.clone()).filter(|scope| scope.table.states_a_dependency())?;
+    let scope = Scope::of(&format!("{}.{}", table.0.join("."), key_of(line)?))?;
+    if !scope.table.states_a_dependency() {
+        return None;
+    }
     let package = Package::of(scope.key.as_str())?;
     Some(CardEdge {
         origin: Some(line.to_string()),
         version: stated_version(line),
         features: features_of(line),
-        table: TableName { segments: scope.table, key: scope.key.as_str().to_string() },
+        table: TableName { segments: table.clone(), key: scope.key.as_str().to_string() },
         path: None,
         package,
     })
@@ -333,39 +370,6 @@ pub fn cards_of_a_row(row: &TableEdge, anchors: &[CardAnchors]) -> BTreeSet<&str
             .map(|one| one.crate_name.as_str())
             .collect(),
     }
-}
-
-pub fn landed(text: &str, row: &CardEdge, version: &Version) -> Option<String> {
-    let in_a_list: Vec<String> = vec![quoted_in_a_list(&row.features)];
-    Some(land_the_line(text, row.key(), &[("version", &[quoted(version.as_str())]), ("features", &in_a_list)]))
-}
-
-fn land_the_line(text: &str, key: &str, fields: &[(&str, &[String])]) -> String {
-    let landed = fields
-        .iter()
-        .filter_map(|(name, names)| {
-            let value = names.join(", ");
-            (!value.is_empty()).then(|| format!("{name} = {value}"))
-        })
-        .collect::<Vec<String>>()
-        .join(", ");
-    let replacement = format!("{key} = {{ {landed} }}");
-    let mut out = String::with_capacity(text.len() + landed.len());
-    let mut standing = false;
-    for line in rows_stated(text) {
-        let opening = line.trim_start_matches('\u{feff}').trim();
-        match !opening.starts_with(['[', '#']) && opening.starts_with(key) && !standing {
-            true => {
-                standing = true;
-                out.push_str(&replacement);
-                if line.ends_with('\n') {
-                    out.push('\n');
-                }
-            }
-            false => out.push_str(&line),
-        }
-    }
-    out
 }
 
 pub fn stated_version(line: &str) -> Stated<Version> {
