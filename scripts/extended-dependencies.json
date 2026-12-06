@@ -99,13 +99,6 @@
         ],
         "scope": "dependencies.rusqlite",
         "lands": "workspace.dependencies.rusqlite"
-      },
-      {
-        "crate": "openbitfun-computer-use",
-        "package": "windows-future",
-        "features": [],
-        "scope": "dependencies.windows-future",
-        "lands": "workspace.dependencies.windows-future"
       }
     ],
     "miniapp-market-service": [
