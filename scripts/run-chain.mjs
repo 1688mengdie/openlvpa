@@ -124,7 +124,7 @@ function dev() {
 /// writes the card of the closure it locks, and this step names that one nowhere a second time.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
-  run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
+  run('cargo', ['generate-lockfile'], dirname(cargo), cargoEnvironment());
   say(`lock: ${cargo} stands resolved over the cards the merge wrote and the edges the patches landed`);
 }
 

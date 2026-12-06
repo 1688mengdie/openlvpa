@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OWN_CRATES, OWN_DEPENDENCIES } from "./own-crates.mjs";
 import { targetDir, targetPath } from "./target-dir.mjs";
@@ -30,15 +30,14 @@ const RELATIVE = /=\s*\{\s*path\s*=\s*([^,}"]+)/;
 
 const PATH_INTO_MIRROR = /^\.lvpa\/mirror\/[^/]+\//;
 
-const CARRIED_PATH = /third_party\/|^\.\.\/hack$|^\.\.\/\.\.\/\.\.\/\.\.\/third_party\//;
-
 const ROOTED_PATH = /^(?:\/|[A-Za-z]:[\\/])/;
 
 function staysOut(bench, line) {
   const at = AT_PATH.exec(line)?.[1] ?? RELATIVE.exec(line)?.[1].trim();
   if (at === undefined) return null;
   if (ROOTED_PATH.test(at)) return at;
-  return existsSync(join(bench, at.replace(PATH_INTO_MIRROR, ""))) || CARRIED_PATH.test(at) ? null : at;
+  const inside = relative(repository, resolve(bench, at.replace(PATH_INTO_MIRROR, ""))).split(sep);
+  return inside[0] === ".." ? at : null;
 }
 
 const SENTINEL = "# [upstream-sync]";
