@@ -42,7 +42,7 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
 const SEED_MANIFEST = join(HOST_ROOT, 'Cargo.toml');
-const HOST_MANIFEST = targetPath('Cargo.toml');
+const ROOT_MANIFEST = targetPath('Cargo.toml');
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
@@ -1928,7 +1928,7 @@ function treeTablesText(project, commands, rootText) {
 /// region then drops the row rather than restating it.
 function packageDataLines(expected, hostText) {
   const rows = [];
-  const from = new Set(liveTableEntries(hostStatedText(hostText, 'absorbed package data'), 'workspace.package', HOST_MANIFEST)
+  const from = new Set(liveTableEntries(hostStatedText(hostText, 'absorbed package data'), 'workspace.package', ROOT_MANIFEST)
     .map((entry) => entry.key));
   const carried = new Map();
   for (const { project, segments } of expected) {
@@ -1972,7 +1972,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const crateCard = liveCardText(project);
   const edgesText = claimPatchTable(project, memberText, crateCard);
   const tablesText = treeTablesText(project, commands, memberText);
-  const hostText = readFileSync(HOST_MANIFEST, 'utf8');
+  const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageName = commands ? nameOfWorkspace(memberText) : null;
   const packageRows = commands
     ? entriesOfTables(memberText, /^workspace\.package$/, snapshotName)
@@ -2605,14 +2605,14 @@ function belowRoot(entry, project) {
 /// from those cards, so a member the root lists and no card of that tree answers is a member cargo is handed and finds
 /// nothing at.
 function assertListedCards() {
-  const host = readStringArray(readFileSync(HOST_MANIFEST, 'utf8'), 'members', HOST_MANIFEST);
+  const host = readStringArray(readFileSync(ROOT_MANIFEST, 'utf8'), 'members', ROOT_MANIFEST);
   for (const project of compiledProjects()) {
     for (const entry of host) {
       const at = belowRoot(entry, project);
       if (at === null) continue;
       if (existsSync(join(mirrorRoot(project), ...at.split('/').filter((part) => part !== ''), TREE_MANIFEST))) continue;
       throw new Error(
-        `[sync-absorbed-members] ${HOST_MANIFEST} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
+        `[sync-absorbed-members] ${ROOT_MANIFEST} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
           `carries no ${TREE_MANIFEST} for ${JSON.stringify(at === '' ? '.' : at)}: a member the root lists is a card the tree ` +
           'states there, and a directory entered without one is a member cargo is handed and finds nothing at',
       );
@@ -2663,7 +2663,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
   const dataRows = data === null ? null : [...dataNote(declared[0]), ...renderDependencyRows(data, landedRest)];
 
-  const hostText = readFileSync(HOST_MANIFEST, 'utf8');
+  const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageRows = packageDataLines(expected, hostText);
   const once = {
     'seam members': seamMemberLines(),
@@ -2747,7 +2747,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
 
   const cards = landed;
   assertListedCards();
-  if (mirrorText !== seedText) writeFileSync(HOST_MANIFEST, mirrorText, 'utf8');
+  if (mirrorText !== seedText) writeFileSync(ROOT_MANIFEST, mirrorText, 'utf8');
   if (attributesChanged) writeFileSync(HOST_ATTRIBUTES, updatedAttributesText, 'utf8');
   assertListedCards();
   if (!quiet && !changed) {
