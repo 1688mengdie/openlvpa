@@ -221,7 +221,6 @@ const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/
 /// here.
 export function carriedPatchEdges(text, crates) {
   if (crates.length === 0) return text;
-  if (text.includes('[workspace.dependencies]')) return text;
   const fresh = crates.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
   if (fresh.length === 0) return text;
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';

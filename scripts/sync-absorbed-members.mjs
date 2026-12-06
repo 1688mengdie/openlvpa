@@ -20,6 +20,7 @@ import {
   crateDirectoryPath,
   crateMemberEntry,
   compiledProjects,
+  declaredPatchFiles,
   declaredWorkspaceEdges,
   frontendRoots,
   mechanism,
@@ -27,6 +28,7 @@ import {
   mirrorMember,
   mirrorRoot,
   nativeOnlyCards,
+  patchedCrateEdges,
   productFace,
   snapshotMemberOf,
   snapshotMemberText,
@@ -1193,7 +1195,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
-      ...(settled === null ? [] : carriedEdgesOn(settled, demanded, hostOwn, snapshotName)),
+      ...(settled === null ? [] : carriedEdgesOn(settled, demanded, hostOwn, snapshotName, home)),
     ],
     hostOwn,
   };
@@ -1201,21 +1203,24 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-/// The edges `patches/` requires as the cards of the snapshot carry them: `writeSnapshot()` states a requirement in the card
-/// it lands on, and `takeCards()` answers the root card of no tree that states `[workspace]`, so every requirement that lands
-/// there is read here. A card that states one is a root card the mirror writes the table from, and its row stands as that card
-/// states it where the root table supplies the crate, so a key the root owns is one row and not two.
-function carriedEdgesOn(settled, demanded, hostOwn, snapshotName) {
+/// The edges `patches/` requires as the card the snapshot writes carries them: `writeSnapshot()` states a requirement in the
+/// card it lands on, and the root card of a tree that states `[workspace]` is laid the mirror while the take keeps none, so a
+/// requirement that lands there is read here. A card that states one is the root card the root table is written from, and a
+/// row stands as that card states it where the root table supplies the crate, so a key the root owns is one row and not two.
+/// A row states a place below the tree's root, and a tree that hands its crate in below that root names a place the root
+/// writes: the place it names is the one the mirror lays that crate at.
+function carriedEdgesOn(settled, demanded, hostOwn, snapshotName, home) {
   const entries = [];
-  for (const [where, section] of settled) {
-    if (where !== TREE_MANIFEST) continue;
-    for (const entry of tableEntries(section.text, 'workspace.dependencies', `${snapshotName}:${where}`).map(withContinuation)) {
-      if (hostOwn.has(entry.key)) continue;
-      if (!demanded.has(entry.key) && !demanded.has(renamedPackage(entry.value))) continue;
-      const value = dependencyValue(entry);
-      if (value.kind === 'path' && isAbsolute(value.path)) continue;
-      entries.push({ ...entry, ...value, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'card' });
-    }
+  const root = settled.get(TREE_MANIFEST);
+  if (root === undefined) return entries;
+  for (const entry of tableEntries(root.text, 'workspace.dependencies', `${snapshotName}:${TREE_MANIFEST}`).map(withContinuation)) {
+    if (hostOwn.has(entry.key)) continue;
+    if (!demanded.has(entry.key) && !demanded.has(renamedPackage(entry.value))) continue;
+    const value = dependencyValue(entry);
+    const placed = value.kind === 'path' && !isAbsolute(value.path)
+      ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
+      : value;
+    entries.push({ ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'card' });
   }
   return entries;
 }
@@ -1442,13 +1447,6 @@ function renderDependencyRows(merged, yielded) {
   }
   const rows = [];
   for (const [key, entry] of merged) {
-    if (entry.cardStood && entry.cards.length !== 0) {
-      console.log(
-        `[sync-absorbed-members] \`${key}\` is stated by ${entry.cards.join(' and ')} as a member's own edge and by the ` +
-          `[workspace.dependencies] table: the host manifests are written from the tables alone, so the member cards keep ` +
-          `the words ${JSON.stringify(entry.version)} that the mirror's graph resolves`,
-      );
-    }
     if (entry.trees.length > 1) {
       rows.push(
         `# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ` +
@@ -1689,6 +1687,7 @@ function stricterRest(held, incoming) {
 
 function buildDependencyLines(collected) {
   const merged = new Map();
+  const patched = new Set(compiledProjects().flatMap((project) => patchedCrateEdges(project)).flat().map((edge) => edge.key));
   const yielded = new Map([...new Set(landedEdges().map((edge) => edge.package))]
     .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
   const landed = new Map();
@@ -1704,7 +1703,7 @@ function buildDependencyLines(collected) {
         trail: entry.trail ?? '',
         lines: entry.lines,
       };
-      if (entry.origin === 'card') {
+      if (entry.origin === 'card' && !patched.has(entry.key)) {
         const series = landedSeries(entry.key);
         if (series === null && entry.kind === 'path') {
           const at = landed.get(entry.key);
@@ -1755,8 +1754,6 @@ function buildDependencyLines(collected) {
           ...(one === null ? {} : { version: one, rewritten: true }),
           trail: entry.trail ?? '',
           trees: [snapshotName],
-          cardStood: entry.origin === 'card',
-          cards: entry.origin === 'card' ? [entry.standingNote] : [],
         });
         continue;
       }
@@ -1780,8 +1777,6 @@ function buildDependencyLines(collected) {
           trees,
           lines: table.lines,
           rewritten: true,
-          cardStood: held.cardStood || incoming.cardStood,
-          cards: [...(held.cards ?? []), ...(incoming.cards ?? [])],
         });
         continue;
       }
@@ -1797,8 +1792,6 @@ function buildDependencyLines(collected) {
         trees,
         lines: held.lines,
         rewritten: true,
-        cardStood: held.cardStood || incoming.cardStood,
-        cards: [...(held.cards ?? []), ...(incoming.cards ?? [])],
       });
     }
   }
@@ -1969,7 +1962,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const memberText = leftCratesOff(project, snapshotMemberTextValue);
   const commands = mechanism(project) === 'cargo-workspace';
   const crateCard = liveCardText(project);
-  const edgesText = claimPatchTable(project, memberText, crateCard);
+  const edgesText = settledEdgesOff(claimPatchTable(project, memberText, crateCard), patchedCrateEdges(project));
   const tablesText = treeTablesText(project, commands, memberText);
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageName = commands ? nameOfWorkspace(memberText) : null;
@@ -2130,6 +2123,27 @@ function claimPatchTable(project, rootText, crateText) {
     );
   }
   return rootText;
+}
+
+/// A requirement `patches/` lands in the root card settles in no table of that card: the root writes the table every member
+/// reaches, and a series stated beside it is a second answer to the one series the graph resolves, which no tree adopts. Two
+/// rules reach the keys of that card, `writeSnapshot()` before the merge up to the keys the root owns and this step over them,
+/// so a requirement lands where the root writes the table and nowhere else.
+function settledEdgesOff(text, edges) {
+  if (edges.length === 0) return text;
+  const kept = new Set(edges.map((edge) => edge.key));
+  const lines = splitLines(text);
+  let under = false;
+  const held = lines.filter((line) => {
+    const stated = contentOf(line).trim();
+    if (stated.startsWith('[')) {
+      under = stated === '[workspace.dependencies]';
+      return true;
+    }
+    const key = under ? rowKey(contentOf(line)) : null;
+    return key === null || !kept.has(key);
+  });
+  return held.length === lines.length ? text : held.join('\n');
 }
 
 function dependencyFields(text) {
@@ -2715,8 +2729,8 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   }
   const ordered = sections.map(({ region, holder }) => written.get(`${region.key}\u0000${holder}`));
   const hostAttributesText = readFileSync(HOST_ATTRIBUTES, 'utf8');
-  const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
-  const rows = writeRegions(hostText, hostAttributesText, ordered, declared.map((project) => project.root));
+  const hostRowsText = readFileSync(ROOT_MANIFEST, 'utf8');
+  const rows = writeRegions(hostRowsText, hostAttributesText, ordered, declared.map((project) => project.root));
   writeFileSync(ROOT_MANIFEST, rows.manifest.join('\n'), 'utf8');
   const updatedAttributesText = rows.attributes.join('\n');
   if (updatedAttributesText !== hostAttributesText) writeFileSync(HOST_ATTRIBUTES, updatedAttributesText, 'utf8');
