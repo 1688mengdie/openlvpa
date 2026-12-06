@@ -44,8 +44,19 @@ pub struct TableName(Vec<String>);
 
 impl TableName {
     fn of(segments: impl IntoIterator<Item = String>) -> Option<Self> {
-        let stated: Vec<String> = segments.into_iter().map(|one| named(&one).map(str::to_string)).collect::<Option<Vec<String>>>()?;
+        let mut stated: Vec<String> = Vec::new();
+        for segment in segments {
+            stated.push(named(segment.trim_matches(|held| held == '\'' || held == '"'))?.to_string());
+        }
         (!stated.is_empty()).then_some(Self(stated))
+    }
+
+    fn holds(&self, header: &str) -> bool {
+        header
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+            .and_then(|named| Self::of(named.split('.').map(str::to_string)))
+            .is_some_and(|table| table.rank() == self.rank())
     }
 
     pub fn rank(&self) -> Self {
@@ -143,8 +154,8 @@ impl TableEdge {
         let mut inside = false;
         for line in rows_stated(card) {
             let trimmed = line.trim_start_matches('\u{feff}').trim();
-            if let Some(header) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-                inside = TableName::of(header.split('.')).is_some_and(|table| table == self.table);
+            if trimmed.starts_with('[') {
+                inside = self.table.holds(trimmed);
                 continue;
             }
             if inside && key_of(trimmed).is_some_and(|key| key == self.key.as_str()) {
@@ -190,33 +201,20 @@ pub fn same_crate(card_name: &str, table_name: &str) -> bool {
     card_name.replace('-', "_") == table_name.replace('-', "_")
 }
 
-pub fn single_line(key: &str, version: &Version, features: &[String]) -> String {
-    let in_a_list = quoted_in_a_list(features);
-    let row = CardEdge::of(&TableName::of(["dependencies".to_string()]).expect("a dependency table this pass writes"), &Key::of(key).expect("a dependency key this pass writes"), "");
-    land_the_line(&format!("{key} = {{ }}"), &row, &[("version", quoted(version.as_str())), ("features", in_a_list)])
+pub fn single_line(line: &str, version: &Version, features: &[String]) -> String {
+    let landed = stated_fields(&[("version", quoted(version.as_str())), ("features", quoted_in_a_list(features))]);
+    format!("{} = {{ {landed} }}", key_of(line).unwrap_or_default())
 }
 
 pub fn landed(text: &str, row: &CardEdge, version: &Version) -> String {
     let in_a_list = quoted_in_a_list(&row.features);
-    land_the_line(text, row, &[("version", quoted(version.as_str())), ("features", in_a_list)])
-}
-
-fn land_the_line(text: &str, row: &CardEdge, fields: &[(&str, String)]) -> String {
-    let landed = fields
-        .iter()
-        .filter_map(|(name, value)| (!value.is_empty()).then(|| format!("{name} = {value}")))
-        .collect::<Vec<String>>()
-        .join(", ");
+    let landed = stated_fields(&[("version", quoted(version.as_str())), ("features", in_a_list)]);
     let replacement = format!("{} = {{ {landed} }}", row.key());
     let mut out = String::with_capacity(text.len() + landed.len());
-    let mut inside = false;
     let mut standing = false;
     for line in rows_stated(text) {
         let opening = line.trim_start_matches('\u{feff}').trim();
-        if let Some(header) = opening.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            inside = TableName::of(header.split('.')).is_some_and(|named| named.rank() == row.table.rank());
-        }
-        let at_the_row = inside && !standing && key_of(opening).is_some_and(|key| key == row.key());
+        let at_the_row = !standing && row.table.holds(opening) && key_of(opening).is_some_and(|key| key == row.key());
         match at_the_row {
             true => {
                 standing = true;
@@ -229,6 +227,14 @@ fn land_the_line(text: &str, row: &CardEdge, fields: &[(&str, String)]) -> Strin
         }
     }
     out
+}
+
+fn stated_fields(fields: &[(&str, String)]) -> String {
+    fields
+        .iter()
+        .filter_map(|(name, value)| (!value.is_empty()).then(|| format!("{name} = {value}")))
+        .collect::<Vec<String>>()
+        .join(", ")
 }
 
 fn quoted(value: &str) -> String {
@@ -342,7 +348,17 @@ fn edges_of(card: &Path, rows: &[TableEdge]) -> Vec<CardEdge> {
 }
 
 fn edge_of(card: &str, row: &TableEdge) -> Option<CardEdge> {
-    row.line_in(card).map(|line| CardEdge::of(&row.table, &row.key, line))
+    let Some(line) = row.line_in(card) else {
+        eprintln!(
+            "[lvpa-wrapper] SKIP: {} states the edge {} of the row `{}`, and the card states no such line, so that row \
+             lands nowhere and the card stands as it was.",
+            TABLE,
+            row.package.as_str(),
+            row.key.as_str()
+        );
+        return None;
+    };
+    Some(CardEdge::of(&row.table, &row.key, line))
 }
 
 fn rows_stated(text: &str) -> Vec<String> {

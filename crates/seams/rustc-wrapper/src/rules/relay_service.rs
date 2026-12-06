@@ -117,17 +117,16 @@ pub fn land_every_card(mut footprint: Footprint) -> Footprint {
         let original = std::fs::read(path).unwrap_or_default();
         let mut text = String::from_utf8_lossy(&original).into_owned();
         for row in rows_on(card, &rows, &anchors) {
-            let Some(series) = series_of(&rows, name, &row.package) else {
+            let Some(edge) = card.rows.iter().find(|stated| stated.table.rank() == row.table.rank()) else {
                 continue;
             };
-            match card.rows.iter().find(|one| one.table == row.table) {
-                Some(edge) => text = crate::edges::landed(&text, edge, series),
+            match series_of(&rows, name, &row.package) {
+                Some(series) => text = crate::edges::landed(&text, edge, series),
                 None => eprintln!(
-                    "[lvpa-wrapper] SKIP: the edge {} the table row `{}` of {} names stands in no line of {}, so that row lands nowhere and the card stands as it was.",
-                    row.package.as_str(),
-                    row.key.as_str(),
+                    "[lvpa-wrapper] SKIP: {} states the series of {} for none of the rows of {name}, so `{}` stands as it was.",
                     crate::edges::TABLE,
-                    path.display()
+                    row.package.as_str(),
+                    edge.key()
                 ),
             }
         }
