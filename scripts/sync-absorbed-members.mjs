@@ -174,16 +174,14 @@ export function prunedTargets(text) {
   return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join('\n');
 }
 
-/// The own segment names only the keys the root table carries not: the absorbed segment writes every key its trees demand, so a
-/// key written there again is a second statement of one key in one table. The root card this reads is the seed, which carries no
-/// absorbed segment: read off the card a take left, a key would be held back because a take already wrote it, and the next take
-/// would carry it no more.
-function ownDependencyLines() {
+function ownDependencyLines(taken) {
   const blocks = [];
   const built = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    for (const [key, value] of entries) built.set(key, statedValue(value));
-    blocks.push([`# ${crate}`, ...entries.map(([key]) => key)]);
+    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !taken.has(key));
+    if (fresh.length === 0) continue;
+    for (const [key, value] of fresh) built.set(key, value);
+    blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
   }
   const foot = [
     '# The entries this repository\'s own crates read through `workspace = true`.',
@@ -2133,7 +2131,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     entries: segments.dependencies ?? [],
   })), new Map());
   const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines();
+  const owned = ownDependencyLines(new Set(data.keys()));
   for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
   const once = {
     'seam members': [
