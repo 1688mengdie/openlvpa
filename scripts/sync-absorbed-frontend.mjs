@@ -30,7 +30,7 @@ import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-en
 
 const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
 const HOST_LOCK = join(REPO_ROOT, 'pnpm-lock.yaml');
-const HOST_MANIFEST = join(REPO_ROOT, 'Cargo.toml');
+const HOST_MANIFEST = targetPath('Cargo.toml');
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
