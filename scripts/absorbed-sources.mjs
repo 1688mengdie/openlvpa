@@ -229,13 +229,16 @@ function requiredCrates(project) {
   return [...held.values()];
 }
 
-/// The place a required crate stands, read off the cards a tree states in the snapshot of this round: the one place those
-/// cards name, and no place where none of them names one. Two places state one crate twice, and no rewrite of this step
-/// decides between them.
+/// The place a required crate stands, read off the cards the tree states in the mirror: the row a card of the tree states
+/// stands at a place of the tree, so the copy a card is read at is the copy the tree stands at. The snapshot of this round is
+/// the text `carriedRootRows()` writes below, so a row read off it answers where that write has been, not where the crate stands.
 function cratePlaces(project, key) {
   const places = [];
-  for (const card of snapshotSections(project).values()) {
-    for (const [table, body] of Object.entries(cardStatements(card.text))) {
+  const root = mirrorRoot(project);
+  for (const where of statedWheres(project)) {
+    const at = join(root, ...where.split('/').filter((part) => part !== '' && part !== '.'));
+    if (!existsSync(at)) continue;
+    for (const [table, body] of Object.entries(cardStatements(readFileSync(at, 'utf8')))) {
       for (const stated of body) {
         if (keyOf(stated) !== key) continue;
         const found = stated.match(/\bpath\s*=\s*"([^"]*)"/u);
@@ -243,10 +246,10 @@ function cratePlaces(project, key) {
       }
     }
   }
-  const named = new Set(places.map((one) => one.path));
-  if (named.size > 1) {
+  const stated = new Set(places.map((one) => one.path));
+  if (stated.size > 1) {
     throw new Error(
-      `[absorbed-sources] ${project.id} states \`${key}\` at ${[...named].join(' and ')}, and a crate patches/ requires stands at ` +
+      `[absorbed-sources] ${project.id} states \`${key}\` at ${[...stated].join(' and ')}, and a crate patches/ requires stands at ` +
         'one place',
     );
   }
