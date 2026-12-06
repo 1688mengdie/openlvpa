@@ -299,19 +299,21 @@ function regionKeyOf(stem) {
 /// region it names over the one line it stands on.
 function spansFor(content) {
   const spans = [];
+  const shut = new Set();
   for (let index = 0; index < content.length; index += 1) {
     const marker = sentinelStem(content[index]);
     if (marker === null || !['Opened', 'Absent', 'Closed'].includes(marker.sentinel)) continue;
     const key = regionKeyOf(marker.stem);
     if (marker.sentinel === 'Opened') {
-      const close = content.findIndex((line, below) => below > index && line === `${SENTINEL_PREFIX} ${marker.stem}${SENTINEL_END}`);
-      if (close === -1) throw new Error(`host manifest: end sentinel not found for ${content[index]}`);
+      const close = content.findIndex((line, below) => below > index && contentOf(line) === `${SENTINEL_PREFIX} ${marker.stem}${SENTINEL_END}`);
+      if (close === -1) throw new Error(`host manifest: end sentinel not found for ${contentOf(content[index])}`);
       spans.push({ from: index, to: close, stem: marker.stem, key });
+      shut.add(close);
       index = close;
       continue;
     }
-    const shut = content.findIndex((line, above) => above < index && sentinelStem(line)?.sentinel === 'Closed' && sentinelStem(line).stem === marker.stem);
-    spans.push(shut === -1 ? { from: index, to: index, stem: marker.stem, key } : { from: shut, to: index, stem: marker.stem, key });
+    if (marker.sentinel === 'Closed' && shut.has(index)) continue;
+    spans.push({ from: index, to: index, stem: marker.stem, key });
   }
   return spans;
 }
@@ -343,8 +345,8 @@ function regionPlans(name, file, located, sections, dropped, regions) {
       rows: sectionBlock(section, file.terminator),
     }));
     const holders = new Set(blocks.map((block) => block.holder));
-    dropped.push(...held.filter((entry) => !holders.has(entry.holder)));
     const standing = held.filter((entry) => holders.has(entry.holder));
+    dropped.push(...held.filter((entry) => !holders.has(entry.holder)));
     if (standing.length === 0) {
       const placed = insertionPoint(file.lines, region, cursor);
       const at = placed.inserted;
@@ -374,28 +376,36 @@ function regionPlans(name, file, located, sections, dropped, regions) {
       const table = `[${region.table}]`;
       heads.set(slot, region.table === null || content[slot.from].trim() !== table ? [] : [slot.from]);
       const inner = header !== -1 && header > slot.from && header < slot.to
-        ? closingBracket(content, header, slot.to + 1)
+        ? closingOf(content, header, slot.to + 1)
         : -1;
       brackets.set(slot, []);
       if (inner === -1) continue;
       ends.set(slot, inner);
       for (let at = slot.from; at <= inner; at += 1) brackets.get(slot).push(at);
     }
-    plans.push(...slots.map((slot) => ({
+    plans.push({
       file: name,
       region,
       blocks,
-      at: slot.from,
-      span: { from: region.endsAtTable && ends.has(slot) ? ends.get(slot) : slot.from, to: slot.to },
+      at: slots[0].from,
+      span: slots.length === 1
+        ? { from: region.endsAtTable && ends.has(slots[0]) ? ends.get(slots[0]) : slots[0].from, to: slots[0].to }
+        : null,
       live,
       swallowed: [...located.values()].flat().filter(
-        (entry) => entry.region.key !== region.key && entry.span.from > slot.from && entry.span.to <= slot.to,
+        (entry) => entry.region.key !== region.key && slots.some((slot) => entry.span.from > slot.from && entry.span.to <= slot.to),
       ),
-      claimedRows: brackets.get(slot),
-      headers: heads.get(slot),
-      again: slot.again,
-      slots: [slot],
-    })));
+      claimedRows: slots.flatMap((slot) => brackets.get(slot)),
+      headers: slots.flatMap((slot) => heads.get(slot)),
+      again: slots.flatMap((slot) => slot.again),
+      slots: slots.map((slot) => ({
+        from: slot.from,
+        to: slot.to,
+        holder: slot.holder,
+        at: slot.from,
+        span: { from: region.endsAtTable && ends.has(slot) ? ends.get(slot) : slot.from, to: slot.to },
+      })),
+    });
   }
   return plans;
 }
