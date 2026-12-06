@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
+use crate::edges::{CardAnchors, CardEdge, Package, TableEdge};
 use crate::rewrite::Footprint;
 
 pub fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
@@ -31,10 +33,7 @@ pub fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
         };
         for member in members {
             let card = root.join(member).join(crate::sources::HOST_MANIFEST);
-            let Ok(body) = std::fs::read_to_string(&card) else {
-                continue;
-            };
-            let Some(name) = package_of(&body) else {
+            let Some(name) = crate::edges::card_name(&card) else {
                 continue;
             };
             if !out.iter().any(|(held, _)| crate::edges::same_crate(held, &name)) {
@@ -62,124 +61,15 @@ pub const ONE_SQLITE_LIBRARY: [&str; 4] = [
     "src/routes/devices.rs",
 ];
 
-/// The rows of the `series` face as the table writes them: the crate a row names, the package it settles, and the version it
-/// states. A row that names no crate is one the whole graph resolves, and which cards that row lands on is read by the one
-/// place that reads a row as cards.
-pub fn relay_dependencies() -> Vec<(Option<String>, String, String)> {
-    let at = crate::sources::repository_root().join(crate::edges::TABLE);
-    let Ok(text) = std::fs::read_to_string(&at) else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {} cannot be read, so the series `{}` stands on states nowhere and the calls this \
-             rule lands answer to no library. Nothing is rewritten.",
-            at.display(),
-            RELAY_CRATE
-        );
-        exit(97);
-    };
-    let Ok(held) = serde_json::from_str::<serde_json::Value>(&text) else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {} does not read as the table that lands series, so the calls this rule lands answer \
-             to no library. Nothing is rewritten.",
-            at.display()
-        );
-        exit(97);
-    };
-    let mut out: Vec<(Option<String>, String, String)> = Vec::new();
-    let Some(groups) = held.get("series").and_then(|face| face.as_object()) else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {} carries no `series` face, so nothing says the series `{RELAY_CRATE}` resolves and \
-             the calls this rule lands answer to no library. Nothing is rewritten.",
-            at.display()
-        );
-        exit(97);
-    };
-    for (group, rows) in groups {
-        if group.starts_with('_') {
-            continue;
-        }
-        let Some(rows) = rows.as_array() else {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {} states `series.{group}` as no list of rows, so the series it lands cannot be \
-                 read and the calls this rule lands answer to no library. Nothing is rewritten.",
-                at.display()
-            );
-            exit(97);
-        };
-        for row in rows {
-            let Some(package) = row.get("package").and_then(|one| one.as_str()) else {
-                continue;
-            };
-            let Some(version) = row.get("version").and_then(|one| one.as_str()) else {
-                eprintln!(
-                    "[lvpa-wrapper] FATAL: {} states `{package}` on `{group}` naming no series, so the library the calls \
-                     of `{}` answer to stands nowhere. Nothing is rewritten.",
-                    at.display(),
-                    SQLITE_DEPENDENCIES.join("` and `")
-                );
-                exit(97);
-            };
-            let stated = row.get("crate").and_then(|one| one.as_str()).map(str::to_string);
-            let line = (stated, package.to_string(), version.to_string());
-            if !out.contains(&line) {
-                out.push(line);
-            }
-        }
-    }
-    out
-}
-
-/// The series the table states for one package, read as the crate named resolves it: the row that settles it for that crate
-/// is the one that names that crate or names none, and one of the two settles it. The group a row is written under names the
-/// crates it was written for rather than the crate it settles, so the group is no part of the reading.
-pub fn stated_series_of<'a>(
-    landed: &'a [(Option<String>, String, String)],
-    crate_name: &str,
-    package: &str,
-) -> Option<&'a str> {
-    for (stated_crate, stated_package, version) in landed {
-        if stated_package != package {
-            continue;
-        }
-        if stated_crate.as_deref().is_some_and(|name| !crate::edges::same_crate(name, crate_name)) {
-            continue;
-        }
-        return Some(version);
-    }
-    None
-}
-
-fn package_of(card: &str) -> Option<String> {
-    let mut inside = false;
-    for line in card.lines() {
-        let trimmed = line.trim_start_matches('\u{feff}').trim();
-        if trimmed.starts_with('[') {
-            inside = trimmed == "[package]";
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        let Some(rest) = trimmed.strip_prefix("name") else {
-            continue;
-        };
-        let Some(rest) = rest.trim_start().strip_prefix('=') else {
-            continue;
-        };
-        return Some(rest.trim().trim_matches(|one| one == '"' || one == '\'').to_string());
-    }
-    None
-}
-
-/// Answers the crate the directory of one of `ONE_SQLITE_LIBRARY` reads as its own, and stops the build when that
-/// crate is not the one `relay_dependencies()` states: the statements these sources carry are rewritten for one
-/// library, and a source whose nearest card names another crate answers to another library too.
-pub fn crate_of_a_landed_source(held: &Path) -> Option<String> {
+/// Answers the crate the directory of one of `ONE_SQLITE_LIBRARY` reads as its own, and stops the build when the table
+/// states no series of it: the statements these sources carry are rewritten for one library.
+pub fn crate_of_a_landed_source(held: &Path, rows: &[TableEdge]) -> Option<String> {
     let mut at = held.parent();
     let mut stood = None;
     while let Some(directory) = at {
         let card = directory.join(crate::sources::HOST_MANIFEST);
-        if let Ok(body) = std::fs::read_to_string(&card) {
-            stood = package_of(&body).map(|name| (name, directory.to_path_buf()));
+        if card.is_file() {
+            stood = crate::edges::card_name(&card).map(|name| (name, directory.to_path_buf()));
             break;
         }
         at = directory.parent();
@@ -192,11 +82,11 @@ pub fn crate_of_a_landed_source(held: &Path) -> Option<String> {
         );
         exit(97);
     };
-    let stated = relay_dependencies()
-        .into_iter()
-        .any(|(crate_name, _, _)| {
-            crate_name.is_none_or(|crate_name| crate::edges::same_crate(&crate_name, &name))
-        });
+    let stated = rows.iter().any(|row| {
+        row.card
+            .as_ref()
+            .is_none_or(|card| crate::edges::same_crate(card.as_str(), &name))
+    });
     if !stated {
         eprintln!(
             "[lvpa-wrapper] FATAL: {} stands under {}, which states `{name}`, and {} names no series of `{}`, so the \
@@ -212,159 +102,41 @@ pub fn crate_of_a_landed_source(held: &Path) -> Option<String> {
 }
 
 pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
-    let edges = crate::edges::declared();
-    if edges.is_empty() {
+    let rows = crate::edges::declared();
+    if rows.is_empty() {
         return Vec::new();
     }
-    let mut landed_here = Vec::new();
-    let mut done: Vec<(String, String)> = Vec::new();
     let cards = cards_of_the_trees();
-    let mut stood_beside: Vec<(String, String)> = Vec::new();
     for (name, card) in &cards {
         if crate::edges::same_crate(name, RELAY_CRATE) {
-            for source in ONE_SQLITE_LIBRARY {
-                let at = card.parent().unwrap_or(Path::new(".")).join(source);
-                if !at.is_file() {
-                    continue;
-                }
-                let Some(of_the_source) = crate_of_a_landed_source(&at) else {
-                    continue;
-                };
-                if !crate::edges::same_crate(&of_the_source, name) {
-                    eprintln!(
-                        "[lvpa-wrapper] FATAL: {source} stands under the card {}, which states {name:?}, and the card this \
-                         pass reads beside it states {of_the_source:?}: the calls that source carries answer to one library \
-                         and the card that lands them to another",
-                        card.display()
-                    );
-                    footprint.restore();
-                    exit(97);
-                }
-                stood_beside.push((name.clone(), of_the_source));
-            }
+            state_one_sqlite_library(name, card, &rows, footprint);
         }
     }
-    if let Some((crate_name, _)) = stood_beside.first() {
-        let landed_for = relay_dependencies();
-        let mut stated: Vec<&str> = SQLITE_DEPENDENCIES
-            .iter()
-            .filter(|package| stated_series_of(&landed_for, crate_name, package).is_some())
-            .copied()
-            .collect();
-        stated.sort();
-        let mut wanted: Vec<&str> = SQLITE_DEPENDENCIES.to_vec();
-        wanted.sort();
-        if stated != wanted {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {} states the series of {stated:?} for `{crate_name}`, and the calls of {} are \
-                 rewritten for {wanted:?} alone",
-                crate::edges::TABLE,
-                ONE_SQLITE_LIBRARY.join(", ")
-            );
-            footprint.restore();
-            exit(97);
-        }
-    }
-    for (name, card) in cards {
-        let held_for = edges
-            .iter()
-            .filter(|edge| crate::edges::same_crate(&name, edge.crate_name.as_str()))
-            .cloned()
-            .collect::<Vec<crate::edges::Written>>();
-        if held_for.is_empty() {
-            continue;
-        }
-        let mut mine: Vec<crate::edges::Written> = held_for;
-        mine.sort_by(|one, other| one.package.cmp(&other.package));
-        let mut deduped: Vec<crate::edges::Written> = Vec::new();
-        for edge in mine {
-            let shared = edge.place.is_none() && !edge.version.is_empty();
-            let at = deduped.iter().position(|one| {
-                one.package == edge.package
-                    && (!shared || one.version.is_empty() || one.version == edge.version)
-            });
-            match at {
-                Some(at) => {
-                    let place = deduped[at].place.take();
-                    deduped[at] = edge;
-                    if deduped[at].place.is_none() {
-                        deduped[at].place = place;
-                    }
-                }
-                None => deduped.push(edge),
-            }
-        }
-        let mine = deduped;
-        if mine.is_empty() {
-            continue;
-        }
-        for edge in mine {
-            let at = (name.clone(), edge.package.clone());
-            if done.contains(&at) {
+    let anchors: Vec<CardAnchors> = cards
+        .iter()
+        .map(|(name, card)| crate::edges::anchors_of(name, card))
+        .collect();
+    let mut landed_here = Vec::new();
+    let mut done: Vec<(String, String)> = Vec::new();
+    for (card, (at, path)) in anchors.iter().zip(cards.iter()) {
+        for row in rows_on(card, &rows, &anchors) {
+            let landed_at = (at.clone(), row.package.as_str().to_string());
+            if done.contains(&landed_at) {
                 continue;
             }
-            let landed_at = match edge.place.as_deref() {
-                Some(place) => match crate::edges::edge_line_of(&card, place, &edge.package) {
-                    Some(line) => line,
-                    None => {
-                        eprintln!(
-                            "[lvpa-wrapper] FATAL: {} names `{place}` as where {} stands, and the card {} states that crate \
-                             under no such table: the series {} lands for it would stand over no line",
-                            crate::edges::TABLE,
-                            edge.package,
-                            card.display(),
-                            edge.version
-                        );
-                        footprint.restore();
-                        exit(93);
-                    }
-                },
-                None => match crate::edges::card_name(&card) {
-                    Some(card_name) if crate::edges::same_crate(&card_name, &edge.package) => card_name,
-                    _ => {
-                        eprintln!(
-                            "[lvpa-wrapper] FATAL: {} names no place for {}, and the card {} states no table of its own to hold \
-                             it: the series {} lands for it would stand over no line",
-                            crate::edges::TABLE,
-                            edge.package,
-                            card.display(),
-                            edge.version
-                        );
-                        footprint.restore();
-                        exit(93);
-                    }
-                },
+            let Some(series) = series_of(&rows, at, &row.package) else {
+                continue;
             };
-            let landed_features: &'static [String] = Box::leak(edge.features_at(&card).into_boxed_slice());
-            let landed_for = relay_dependencies();
-            let series = match edge.version_str() {
-                Some(series) => series,
-                None => match stated_series_of(&landed_for, &name, &edge.package) {
-                    Some(held) => held,
-                    None => {
-                        eprintln!(
-                            "[lvpa-wrapper] FATAL: {} holds no `series` row for the edge {} the crate {name} states, and {} \
-                             states no version for it either, so the edge that lands promises the resolver nothing. Nothing is \
-                             rewritten.",
-                            crate::edges::TABLE,
-                            edge.package,
-                            card.display()
-                        );
-                        footprint.restore();
-                        exit(93);
-                    }
-                },
-            };
-            done.push(at);
-            let original = std::fs::read(&card).unwrap_or_default();
+            done.push(landed_at);
+            let original = std::fs::read(path).unwrap_or_default();
             let text = String::from_utf8_lossy(&original).into_owned();
-            let landed = match crate::edges::land_one_edge(&text, &landed_at, series, landed_features) {
+            let landed = match crate::edges::landed(&text, row, series, &row.features) {
                 Some(landed) => landed,
                 None => {
                     eprintln!(
-                        "[lvpa-wrapper] FATAL: the edge {} the crate {name} states stands in no table of {}",
-                        edge.package,
-                        card.display()
+                        "[lvpa-wrapper] FATAL: the edge {} the crate {at} states stands in no table of {}",
+                        row.package.as_str(),
+                        path.display()
                     );
                     footprint.restore();
                     exit(93);
@@ -373,26 +145,109 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             let stood_before = landed.as_bytes() == original.as_slice();
             if !stood_before {
                 footprint.files.push(crate::rewrite::Restored {
-                    path: card.clone(),
+                    path: path.clone(),
                     original: Some(original),
                 });
-                if let Err(error) = std::fs::write(&card, landed.as_bytes()) {
+                if let Err(error) = std::fs::write(path, landed.as_bytes()) {
                     eprintln!(
-                        "[lvpa-wrapper] FATAL: the edge {} the crate {name} states cannot be landed in {}: {error}",
-                        edge.package,
-                        card.display()
+                        "[lvpa-wrapper] FATAL: the edge {} the crate {at} states cannot be landed in {}: {error}",
+                        row.package.as_str(),
+                        path.display()
                     );
                     footprint.restore();
                     exit(93);
                 }
             }
             landed_here.push(match stood_before {
-                true => format!("{} {} at {} (already stood)", edge.package, series, card.display()),
-                false => format!("{} {} at {}", edge.package, series, card.display()),
+                true => format!("{} {series} at {} (already stood)", row.package.as_str(), path.display()),
+                false => format!("{} {series} at {}", row.package.as_str(), path.display()),
             });
         }
     }
     landed_here
 }
 
+/// The rows one card lands: every row the table settles for the crate that card states, one per package, dropped where the
+/// card does not state the key that row names. A row that lands nowhere lands on no card and stops nothing.
+fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> Vec<&CardEdge> {
+    let name = card.crate_name.as_str();
+    let mut out: Vec<&CardEdge> = Vec::new();
+    for row in rows {
+        if !crate::edges::cards_of_a_row(row, anchors).contains(name) {
+            continue;
+        }
+        let Some(scope) = row.scope.as_ref() else {
+            continue;
+        };
+        let Some(key) = card.key_at(scope) else {
+            continue;
+        };
+        let Some(stated) = card
+            .rows
+            .iter()
+            .find(|held| held.package == row.package && crate::edges::same_crate(held.key(), key.as_str()))
+        else {
+            continue;
+        };
+        match out.iter().position(|one| one.package == row.package) {
+            Some(_) if row.version.is_empty() => continue,
+            Some(at) => out[at] = stated,
+            None => out.push(stated),
+        }
+    }
+    out.sort_by(|one, other| one.package.as_str().cmp(other.package.as_str()));
+    out
+}
 
+/// The version the table states for one package as the crate named resolves it: the row that settles it for that crate is
+/// the one that names that crate or names none, and one of the two settles it.
+pub fn series_of<'a>(rows: &'a [TableEdge], crate_name: &str, package: &Package) -> Option<&'a str> {
+    rows.iter()
+        .find(|row| {
+            row.package == *package
+                && row
+                    .card
+                    .as_ref()
+                    .is_none_or(|card| crate::edges::same_crate(card.as_str(), crate_name))
+        })
+        .map(|row| row.version.as_str())
+}
+
+/// Stops the build when the crate this rule rewrites for one library answers to another.
+fn state_one_sqlite_library(name: &str, card: &Path, rows: &[TableEdge], footprint: &mut Footprint) {
+    for source in ONE_SQLITE_LIBRARY {
+        let at = card.parent().unwrap_or(Path::new(".")).join(source);
+        if !at.is_file() {
+            continue;
+        }
+        let Some(of_the_source) = crate_of_a_landed_source(&at, rows) else {
+            continue;
+        };
+        if !crate::edges::same_crate(&of_the_source, name) {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {source} stands under the card {}, which states {name:?}, and the card this pass reads \
+                 beside it states {of_the_source:?}: the calls that source carries answer to one library and the card that \
+                 lands them to another",
+                card.display()
+            );
+            footprint.restore();
+            exit(97);
+        }
+    }
+    let stated: BTreeSet<&str> = SQLITE_DEPENDENCIES
+        .iter()
+        .copied()
+        .filter(|package| series_of(rows, name, &Package::of(package).unwrap()).is_some())
+        .collect();
+    let wanted: BTreeSet<&str> = SQLITE_DEPENDENCIES.iter().copied().collect();
+    if stated != wanted {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {} states the series of {stated:?} for `{name}`, and the calls of {} are rewritten for \
+             {wanted:?} alone",
+            crate::edges::TABLE,
+            ONE_SQLITE_LIBRARY.join(", ")
+        );
+        footprint.restore();
+        exit(97);
+    }
+}
