@@ -99,20 +99,17 @@ export function compiledProjects() {
 /// and NOTICE names it by: a declared root that stands anywhere else states a second copy of the same tree.
 export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
 
-/// A file a tree states, read at the two copies the chain keeps: the mirror is the copy every later step reads, and the take
-/// is the only copy a run that has not laid the mirror yet holds. A place both answer is read at the mirror, and a place neither
-/// holds stops the run by name rather than by a read that finds nothing.
+/// A file a tree states, read at the one copy the chain keeps past its formation: the mirror is the copy every step of the
+/// chain reads, and the take the strip acts on is dissolved with it. A place the mirror holds no copy of stops the run by name
+/// rather than by a read that finds nothing.
 export function resolveTake(id, relative) {
   const project = absorbedProjects().find((entry) => entry.id === id);
   if (project === undefined) {
     throw new Error(`[absorbed-sources] no project \`${id}\` is declared, so ${relative} is read below none`);
   }
-  const below = relative.split('/').filter((part) => part !== '' && part !== '.');
-  for (const root of [mirrorRoot(project), takeRoot(project)]) {
-    const at = join(root, ...below);
-    if (existsSync(at)) return at;
-  }
-  throw new Error(`[absorbed-sources] neither ${mirrorRoot(project)} nor ${takeRoot(project)} carries ${relative}, so no step reads it`);
+  const at = join(mirrorRoot(project), ...relative.split('/').filter((part) => part !== '' && part !== '.'));
+  if (existsSync(at)) return at;
+  throw new Error(`[absorbed-sources] ${mirrorRoot(project)} carries no ${relative}, so no step reads it`);
 }
 
 /// The runner's own card is the workspace the CLI builds the runner from: it stands below the tree the mirror lays, and the
@@ -406,11 +403,12 @@ const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
 const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
 
-/// The cards a tree carries and the strip leaves: the take is the one copy of the tree at one commit, so a card that answers
-/// `strip` stands in no list — the list and the strip are one predicate read twice, never two answers about one file. A card a
-/// directory carries below an installed one speaks for a package no tree states, so that walk skips the one directory name.
+/// A card a tree carries and the strip leaves stands on the take, which is the copy the strip acts on: the take is the one copy
+/// of the tree at one commit, so a card that answers `strip` stands in no list — the list and the strip are one predicate read
+/// twice, never two answers about one file. A card a directory carries below an installed one speaks for a package no tree
+/// states, so that walk skips the one directory name.
 export function carriedCardTexts(project) {
-  const root = existsSync(mirrorRoot(project)) ? mirrorRoot(project) : takeRoot(project);
+  const root = takeRoot(project);
   const face = stripRules(project);
   const held = new Map();
   const walk = (dir, where) => {
@@ -593,12 +591,12 @@ export function patchedCrateEdges(project) {
 
 /// The snapshot the declaration states, written from the take: every card the tree carries as it lands, under the header this
 /// repository writes for it, in the order the tree states them. A card the take carries twice is one card, and a take that
-/// stands nowhere writes nothing: the mirror is then the only copy the cards are read off.
+/// stands nowhere stops the run: no copy of the tree stands past it, the mirror being the copy the strip leaves.
 export function writeSnapshot(project) {
   const path = snapshotPath(project);
   if (path === null) return 0;
   const root = takeRoot(project);
-  if (!existsSync(root) && !existsSync(mirrorRoot(project))) {
+  if (!existsSync(root)) {
     throw new Error(
       `[absorbed-sources] ${root} stands nowhere, and it is where the cards of ${project.id} are read off: the snapshot ` +
         `${path} is written from the take and from no other copy`,
@@ -667,14 +665,10 @@ function snapshotCardText(project, where) {
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
 
-/// The cards the mirror carries and the take lays, as the tree states them: both copies are read through the one predicate that
-/// decides what leaves, so a card the strip takes is a card this list never states.
+/// Every card one copy of one tree carries, walked by the same predicate the strip acts with: a card the strip takes is a card
+/// this list never states, so the strip and the list are one answer about one file.
 export function carriedCardNames(project) {
-  const face = stripRules(project);
-  return [...new Set([
-    ...carriedByTree(mirrorRoot(project), face),
-    ...carriedByTree(takeRoot(project), face),
-  ])].map((where) => `${project.id}\u0000${where}`);
+  return carriedByTree(takeRoot(project), stripRules(project)).map((where) => `${project.id}\u0000${where}`);
 }
 
 /// The cards one copy of one tree states, walked by the same predicate the strip acts with: a card the strip takes is a card
@@ -705,23 +699,20 @@ function lineCardPlace(project, where) {
   return join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
 }
 
-/// Every place a tree states a card of its own: the cards the mirror carries, since the mirror is the one place a tree is
-/// laid, and the cards the take carries where it holds a copy of the tree. A card the line states for a crate the tree carries
-/// no card of its own for stands where the line states it.
+/// Every place a tree states a card of its own: the cards the take carries, since the take is the one copy the strip acts on and
+/// a card the strip takes is a card this list never states. A card the line states for a crate the tree carries no card of its
+/// own for stands where the line states it.
 function statedWheres(project, taken) {
-  const face = stripRules(project);
-  const found = carriedByTree(mirrorRoot(project), face);
-  for (const where of carriedByTree(takeRoot(project), face)) {
-    if (found.includes(where) || INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name))) continue;
-    found.push(where);
-  }
+  const found = carriedByTree(takeRoot(project), stripRules(project)).filter(
+    (where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)),
+  );
   for (const where of taken) if (!found.includes(where)) found.push(where);
   return found;
 }
 /// The cards a tree states, read where each stands: a card stands on the tree and is the one the line the take runs on states
 /// for it. The declaration states a card's text for the cards the take answers from the declaration, and for those alone: a
-/// second reader of the cards the tree states is what makes the mirror and the declaration two statements of one card. A card
-/// the mirror carries no copy of stands as the line states it.
+/// second reader of the cards the tree states is what makes the take and the declaration two statements of one card. A card the
+/// take carries no copy of stands as the line states it.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const taken = takenCardsOf(declared);
@@ -737,13 +728,13 @@ export function snapshotSections(project) {
       kept.push([where, held]);
       continue;
     }
-    if (!existsSync(join(mirrorRoot(declared), ...below))) {
+    if (!existsSync(join(takeRoot(declared), ...below))) {
       throw new Error(
-        `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where}, and the snapshot states no card of ${declared.id} there: ` +
+        `[absorbed-sources] ${takeRoot(declared)} carries no ${where}, and the snapshot states no card of ${declared.id} there: ` +
           'the take lands the tree and the snapshot states its cards, so a card neither states stands written nowhere',
       );
     }
-    kept.push([where, cardAt(join(mirrorRoot(declared), ...below), where)]);
+    kept.push([where, cardAt(join(takeRoot(declared), ...below), where)]);
   }
   return new Map(kept.map(([where, held]) => [snapshotCardKey(where), held]));
 }
@@ -754,13 +745,13 @@ export function snapshotRunningSections(project) {
   return snapshotRunningCards(declared);
 }
 
-/// The one card a tree states its members in stands in the mirror, and no tree states it twice: a second card of that name
+/// The one card a tree states its members in stands on the take, and no tree states it twice: a second card of that name
 /// where the tree's own crate card stands is which crate the tree's dependencies stand written in. A tree whose own card is
-/// not read while the mirror holds the tree's cards is a tree taken as it lands, before the take states the card it carries.
+/// not read while the take holds the tree's cards is a tree taken as it lands, before the take states the card it carries.
 function snapshotReadingProblem(declared, wheres) {
   const why = memberCardProblem(declared, wheres);
   if (why === null) return null;
-  return `${mirrorRoot(declared)} carries ${why}`;
+  return `${takeRoot(declared)} carries ${why}`;
 }
 
 function memberCardProblem(project, wheres) {
@@ -967,17 +958,30 @@ const CARD_PLACES = Object.freeze({
 /// 一个清单件站在树的哪个位置：源码树自己的清单，或包管理器在树根与构建根开根的那一张。树根、构建根、源码树内三处都由树自己那几处
 /// 声明答：树根是 `sync.packageManifest` 的目录，构建根是树声明的 `sync.buildConfigFiles` 里清单件的目录，源码树内是其下的其余各处。
 function cardPlace(project, where) {
-  const rootCard = packageManifestPath(project);
-  if (where === directoryOf(rootCard)) return CARD_PLACES.root;
-  const buildRoots = (project?.sync?.buildConfigFiles ?? []).map(directoryOf);
-  return buildRoots.includes(where) ? CARD_PLACES.root : CARD_PLACES.source;
+  const roots = [packageManifestPath(project), ...(project?.sync?.buildConfigFiles ?? [])].map(directoryOf);
+  return roots.includes(where) ? CARD_PLACES.root : CARD_PLACES.source;
 }
 
-/// 清单件剥不剥只由一处答：包管理器开根的那一处清单随能自行发声的件一道剥净，源码树自己的清单不动。
+/// 一张清单的锁与它同生共死：名字只说明它是锁，去留由同一处位置判法答。原地解析的锁随树带走，包管理器在根上解析的锁随根上的清单走。
+const LOCK_NAMES = new Set(['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'yarn.lock', 'bun.lock', 'bun.lockb']);
+
+function siblingOfLock(named) {
+  return named
+    .replace(/^pnpm-lock\.ya?ml$/u, 'pnpm-workspace.yaml')
+    .replace(/^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST);
+}
+
+/// 清单件剥不剥只由一处答：包管理器开根的那一处清单与它的锁一道剥净，源码树自己的清单与它的锁一并留存。
 function cardLeaves(project, entry, where) {
   const named = nameOf(entry);
+  if (isDirectoryEntry(entry)) return undefined;
   const stated = stripManifest(project)[SPEAKS_ALONE.names];
-  if (isDirectoryEntry(entry) || !stated.includes(named)) return undefined;
+  if (LOCK_NAMES.has(named)) {
+    const twin = siblingOfLock(named);
+    if (twin === named || !stated.includes(twin)) return true;
+    return cardPlace(project, where) !== CARD_PLACES.source;
+  }
+  if (!stated.includes(named)) return undefined;
   return cardPlace(project, where) !== CARD_PLACES.source;
 }
 

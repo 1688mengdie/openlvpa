@@ -8,8 +8,9 @@
     { "name": "lock", "after": "patches" },
     { "name": "install", "after": "lock" },
     { "name": "frontend", "after": "install" },
-    { "name": "dev", "after": "frontend" },
-    { "name": "start", "after": "frontend" }
+    { "name": "dissolve", "after": "frontend" },
+    { "name": "dev", "after": "dissolve" },
+    { "name": "start", "after": "dissolve" }
   ],
   "entrances": [
     { "name": "dev", "terminus": "dev" },

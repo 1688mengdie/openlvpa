@@ -74,7 +74,7 @@ export function landTree(project) {
 /// A card of a workspace the tree states no member list of its own for is the member list the line states for that workspace:
 /// a tree that states no card of its crates writes the edges of the crates it carries in one table, and the take lays that
 /// table where the line states it here. A card the tree carries is the tree's own and is not written from here. A line whose
-/// cards the mirror carries still stands a card the mirror states nowhere, and that one is laid the same way.
+/// cards the take carries still stands a card the take states nowhere, and that one is laid the same way.
 function carryStatedCards(project, at) {
   /// 快照卡是本仓补写树内缺卡的来源，不是树的承诺面。换锚之后快照尚未按新基线重写时，此处不补，
   /// 让树自己带的卡作数；下一任按新基线重写 `snapshotFile` 之后，补写自然恢复。
@@ -84,7 +84,7 @@ function carryStatedCards(project, at) {
     console.log(`[sync-upstream] ${project.id}: ${path} stands nowhere, so the cards the tree carries as it lands are laid alone`);
     return;
   }
-  const held = new Map(snapshotSections(project));
+  const held = snapshotSections(project);
   for (const [where, section] of carriedLines(project)) {
     if (held.has(where)) continue;
     const place = join(at, ...where.split('/').filter((part) => part !== '' && part !== '.'));
@@ -94,8 +94,8 @@ function carryStatedCards(project, at) {
   }
 }
 
-/// The cards the line states below the cards the mirror carries: a line stands a segment for every card a tree carries, and a
-/// segment whose place the mirror holds no copy of is the line's own statement of that crate, written where it stands.
+/// The cards the line states below the cards the take carries: a line stands a segment for every card a tree carries, and a
+/// segment whose place the take holds no copy of is the line's own statement of that crate, written where it stands.
 function carriedLines(project) {
   const carried = new Set(carriedCardNames(project).map((key) => key.split('\u0000')[1]));
   return [...snapshotRunningSections(project)].filter(([where]) => where.split('/').pop() === 'Cargo.toml' && !carried.has(where));
@@ -106,14 +106,16 @@ const SERIES_HOME = 'openbitfun';
 
 const RECONCILED_EDGES = { 'tauri-plugin-dialog': '2.8.3' };
 
-/// A tree whose root card states the edges of the workspace the root reads hands those rows the root, and they are read off that
-/// card before the strip acts there: the member list is taken off the same card later, so the rows are read while they stand.
+/// The strip acts on the take and writes the tree it leaves as the copy the mirror carries: the take lands the tree whole, the
+/// rules run over that one copy, and the mirror is a copy of what stands after them, so no later step reads a tree the rules
+/// have not run over.
 function stripOne(project) {
-  const root = mirrorRoot(project);
-  if (!existsSync(root)) return;
-  takeWorkspaceTables(root);
-  takeDeclaredWorkspaceTables(project, root);
-  const removed = stripFace(project, root);
+  const take = takeRoot(project);
+  if (!existsSync(take)) throw new Error(`[sync-upstream] ${take} stands nowhere, and the strip acts on the take alone`);
+  takeWorkspaceTables(take);
+  takeDeclaredWorkspaceTables(project, take);
+  const removed = stripFace(project, take);
+  mirrorTake(project, take);
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
@@ -173,14 +175,14 @@ function declaredWorkspaceRows(project) {
 }
 
 /// An edge on one series is read at one table for all the trees on it: a crate of the series takes the version the table whose
-/// root states that series carries, and a second tree's table states it again, so the mirror of that tree is written from the
+/// root states that series carries, and a second tree's table states it again, so the take of that tree is written from the
 /// series rather than from the table its own card copied.
-function landSeriesEdges(project) {
+function landSeriesEdges(project, root) {
   if (project.id === SERIES_HOME) return;
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   const line = new Map(snapshotRunningSections(home));
   for (const where of snapshotRunningSections(project).keys()) {
-    const held = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
+    const held = join(root, ...where.split('/').filter((part) => part !== '' && part !== '.'));
     if (!existsSync(held)) continue;
     const stated = line.get(where);
     if (stated === undefined) continue;
@@ -264,14 +266,15 @@ function resourceRoot(card, tree) {
   return join(targetDir(), BENCH, declared === undefined ? root : declared.id);
 }
 
-function mirrorTake(project) {
-  const from = takeRoot(project);
+/// The mirror is the copy of the tree the strip left: the rules run on the take, and what the later steps read is that copy laid
+/// where the whole chain reads it.
+function mirrorTake(project, from) {
   const to = mirrorRoot(project);
   rmSync(to, { recursive: true, force: true });
   mkdirSync(dirname(to), { recursive: true });
   copyTree(from, to);
   mirrorPatchSources(project, to);
-  console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}`);
+  console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}, carrying what the strip left`);
 }
 
 function mirrorPatchSources(project, to) {
@@ -293,6 +296,12 @@ function mirrorPatchSources(project, to) {
 /// reading a tree leaves the faces its baseline carries standing in the mirror.
 function strip(projects) {
   for (const project of projects) stripOne(project);
+}
+
+/// The series edges are landed on the take, before the take is laid as the mirror: the mirror is then the copy every later step
+/// reads, and no step writes the tables of a tree twice.
+function landSeries(projects) {
+  for (const project of compiledTrees(projects)) landSeriesEdges(project, takeRoot(project));
 }
 
 /// The first step below the tree root that holds the crate the tree hands in: a tree that hands in the crate its own root card
@@ -564,15 +573,15 @@ function mirrorFile(project, stated) {
   return existsSync(file) ? file : null;
 }
 
-/// A lock speaks on its own and stands nowhere in the mirror once the root resolves the one lock: the take lays the tree it
-/// cloned, the mirror is written from that copy, and the lock leaves the mirror as the last act of forming it.
+/// A lock speaks on its own and stands nowhere in the take the strip acts on, and the mirror is a copy of what that leaves: the
+/// take lands the tree it cloned, the lock the tree carries leaves that copy, and the root resolves the one lock.
 function takeLocks(project) {
   const locks = lockNames(project);
-  const root = mirrorRoot(project);
+  const root = takeRoot(project);
   for (const where of locks) rmSync(join(root, ...where.split('/')), { force: true });
   if (locks.length > 0) {
     console.log(
-      `[sync-upstream] ${project.id}: ${locks.length} lock(s) stand in the mirror, and the root resolves the one lock: ${locks.join(', ')}`,
+      `[sync-upstream] ${project.id}: ${locks.length} lock(s) leave the take, and the root resolves the one lock: ${locks.join(', ')}`,
     );
   }
   return locks;
@@ -596,7 +605,7 @@ function landAbsorbedMembers() {
   landRootSeries();
 }
 
-/// The root tables are written from the cards the mirror carries, and a card a tree states the edges of the series in carries that
+/// The root tables are written from the cards the take carries, and a card a tree states the edges of the series in carries that
 /// tree's line, not the line the root states: the root takes the series from the tree the series stands at once the member
 /// table is written, so the one place the version is decided stays the place the table states it.
 function landRootSeries() {
@@ -645,21 +654,19 @@ function compiledTrees(projects) {
   return projects.filter((project) => mechanism(project) !== 'python-payload');
 }
 
-/// The face the tree states for itself is written on the take before the take is laid at the mirror, and the mirror is then
-/// the one copy the strip and the blocks act on. A copy laid beside the mirror is a second tree the later steps would have to
-/// be pointed at, and nothing this step leaves stands past it: the take is dissolved once the mirror carries the tree.
+/// The face the tree states for itself is written on the take, and the take is the one copy the rules and the series edges act
+/// on: the two are written there and the mirror is laid as the copy of what they leave. A copy laid beside the mirror is a
+/// second tree the later steps would have to be pointed at, so nothing stands past the mirror but the take the strip runs on,
+/// and both are dissolved once the chain has read every one of them.
 function absorb(projects) {
   for (const project of projects) {
     const at = takeRoot(project);
     if (!existsSync(at)) continue;
     writeDerivedFace(project, at);
-    mirrorTake(project);
     takeLocks(project);
   }
+  landSeries(projects);
   strip(projects);
-  for (const project of compiledTrees(projects)) {
-    landSeriesEdges(project);
-  }
 }
 
 /// The cards a tree states stand written where the mirror carries them before the member list is read off them: the take a
@@ -671,7 +678,7 @@ function absorb(projects) {
 function merge(projects) {
   for (const project of projects) {
     const at = takeRoot(project);
-    if (existsSync(at) && !existsSync(mirrorRoot(project))) mirrorTake(project);
+    if (existsSync(at) && !existsSync(mirrorRoot(project))) mirrorTake(project, at);
     restoreStatedCards(project, at);
   }
   const card = writeFrontendCard();
@@ -680,14 +687,20 @@ function merge(projects) {
   );
   landAbsorbedMembers();
   landDependencyFaces();
-  dissolve();
 }
 
-/// A card the strip leaves off the mirror is stated by the take, and the steps that read the cards of a tree read the tree's
-/// cards: a card the tree carries is laid where the mirror carries it before any reader stands there, so the card a later step
-/// opens is the one the tree states at that commit. A card the take lays at a place the mirror carries no directory for is the
-/// card's own place: the tree states a frontend card below a member the strip names by a pattern, and the mirror stands that
-/// member at the one directory the pattern matches, so the card is laid there rather than at the place the pattern is written.
+/// The take carries the copy the rules ran on and the mirror carries the copy every later step reads them off, so both stand
+/// until the last step that reads either has run: a formation that dissolves the take before a step reads what the rules left
+/// leaves that step reading a directory the run deleted.
+function dissolve() {
+  for (const kept of ['take', 'settle']) rmSync(join(targetDir(), kept), { recursive: true, force: true });
+}
+
+/// The tree the rules leave is the copy the mirror carries, and the cards of that tree are read off the take: a card the strip
+/// leaves where it stands is the card the take states at that commit, so it is laid where the mirror carries it before any reader
+/// reads one. A card the take carries at a place the mirror carries no directory for is the card's own place: the tree states a
+/// frontend card below a member the strip names by a pattern, and the mirror stands that member at the one directory the pattern
+/// matches, so the card is laid there rather than at the place the pattern is written.
 function restoreStatedCards(project, at) {
   if (!existsSync(at)) return;
   for (const where of carriedCardsBelow(at)) {
@@ -760,6 +773,7 @@ const STEPS = new Map([
   ['absorb', (projects) => absorb(projects)],
   ['merge', (projects) => merge(projects)],
   ['patches', (projects) => patches(projects)],
+  ['dissolve', () => dissolve()],
 ]);
 
 function runSteps(names) {
@@ -774,10 +788,6 @@ function runSteps(names) {
 
 export function runStep(name) {
   runSteps([name]);
-}
-
-function dissolve() {
-  for (const kept of ['take', 'settle']) rmSync(join(targetDir(), kept), { recursive: true, force: true });
 }
 
 const requested = process.argv.slice(2);
