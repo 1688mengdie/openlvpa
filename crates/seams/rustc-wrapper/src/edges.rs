@@ -39,28 +39,97 @@ fn named(one: &str) -> Option<&str> {
     (!one.is_empty() && one.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')).then_some(one)
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub struct TableName(Vec<String>);
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TableName {
+    Dependencies,
+    DevDependencies,
+    BuildDependencies,
+    WorkspaceDependencies,
+}
 
 impl TableName {
-    fn of(segments: impl IntoIterator<Item = String>) -> Option<Self> {
-        let mut stated: Vec<String> = Vec::new();
-        for segment in segments {
-            stated.push(named(segment.trim_matches(|held| held == '\'' || held == '"'))?.to_string());
+    fn of(name: &str) -> Option<Self> {
+        match name {
+            "dependencies" => Some(Self::Dependencies),
+            "dev-dependencies" => Some(Self::DevDependencies),
+            "build-dependencies" => Some(Self::BuildDependencies),
+            "workspace.dependencies" => Some(Self::WorkspaceDependencies),
+            _ => None,
         }
-        (!stated.is_empty()).then_some(Self(stated))
     }
 
     fn holds(&self, header: &str) -> bool {
-        header
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-            .and_then(|named| Self::of(named.split('.').map(str::to_string)))
-            .is_some_and(|table| table.rank() == self.rank())
+        Header::of(header).is_some_and(|held| held.table().is_some_and(|table| table == *self))
+    }
+}
+
+pub enum Storage {
+    Target(String),
+    Workspace,
+}
+
+pub struct Header {
+    storage: Storage,
+    named: Vec<String>,
+    sub: Option<Key>,
+}
+
+impl Header {
+    pub fn of(header: &str) -> Option<Self> {
+        let name = header.trim_start_matches('\u{feff}').trim();
+        let name = match name.strip_prefix("[[") {
+            Some(array) => array.strip_suffix("]]")?,
+            None => name.strip_prefix('[')?.strip_suffix(']')?,
+        };
+        Self::of_a_name(name)
     }
 
-    pub fn rank(&self) -> Self {
-        Self(self.0.iter().map(|one| one.to_lowercase()).collect())
+    fn of_a_name(name: &str) -> Option<Self> {
+        let mut segments = name.split('.').map(segment_of).collect::<Option<Vec<String>>>()?.into_iter();
+        let head = segments.next()?;
+        let mut storage = Storage::Workspace;
+        let mut named: Vec<String> = match head.as_str() {
+            "target" => {
+                storage = Storage::Target(segments.next()?);
+                Vec::new()
+            }
+            "workspace" | "dependencies" | "dev-dependencies" | "build-dependencies" => vec![head],
+            _ => return None,
+        };
+        let mut sub: Option<Key> = None;
+        for segment in segments {
+            match sub {
+                Some(_) => return None,
+                None if is_dependency_table(&named) => sub = Some(Key::of(&segment)?),
+                None => named.push(segment),
+            }
+        }
+        Some(Self { storage, named, sub })
+    }
+
+    fn table(&self) -> Option<TableName> {
+        let name = match &self.sub {
+            Some(_) => self.named.last()?,
+            None => self.named.first()?,
+        };
+        TableName::of(name)
+    }
+}
+
+fn scoped(name: &str) -> Option<String> {
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+fn is_dependency_table(named: &[String]) -> bool {
+    let whole = named.join(".");
+    matches!(whole.as_str(), "dependencies" | "dev-dependencies" | "build-dependencies" | "workspace.dependencies")
+}
+
+fn segment_of(segment: &str) -> Option<String> {
+    let bare = segment.trim();
+    match bare.strip_prefix(['"', '\'']) {
+        Some(quoted) => quoted.strip_suffix(bare.get(..1)?).and_then(scoped),
+        None => named(bare).map(str::to_string),
     }
 }
 
@@ -136,13 +205,13 @@ pub struct TableEdge {
 }
 
 impl TableEdge {
-    fn of_a_scope(named: &str) -> Option<Self> {
-        let mut segments: Vec<&str> = named.split('.').collect();
-        let key = Key::of(segments.pop()?)?;
+    fn of_a_scope(scope: &str) -> Option<Self> {
+        let (table, key) = scope.rsplit_once('.')?;
+        let key = Key::of(key)?;
         Some(Self {
             card: None,
             package: Package(key.as_str().to_string()),
-            table: TableName::of(segments.iter().map(|one| one.to_string()))?,
+            table: Header::of_a_name(table)?.table()?,
             key,
             version: Stated::None,
             features: Stated::None,
@@ -211,13 +280,15 @@ pub fn landed(text: &str, row: &CardEdge, version: &Version) -> String {
     let landed = stated_fields(&[("version", quoted(version.as_str())), ("features", in_a_list)]);
     let replacement = format!("{} = {{ {landed} }}", row.key());
     let mut out = String::with_capacity(text.len() + landed.len());
-    let mut standing = false;
+    let mut inside = false;
     for line in rows_stated(text) {
         let opening = line.trim_start_matches('\u{feff}').trim();
-        let at_the_row = !standing && row.table.holds(opening) && key_of(opening).is_some_and(|key| key == row.key());
+        if opening.starts_with('[') {
+            inside = row.table.holds(opening);
+        }
+        let at_the_row = inside && key_of(opening).is_some_and(|key| key == row.key());
         match at_the_row {
             true => {
-                standing = true;
                 out.push_str(&replacement);
                 if line.ends_with('\n') {
                     out.push('\n');
