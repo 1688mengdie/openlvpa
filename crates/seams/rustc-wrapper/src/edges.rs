@@ -6,9 +6,24 @@ pub const TABLE: &str = "scripts/extended-dependencies.json";
 
 pub const PATCHES: &str = "patches";
 
+/// A crate name a row settles, as the table states it: a row that names no crate states none of these, so the type a written
+/// edge carries states a crate or the row wrote no crate at all, and the two readings never share one value.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Settled(String);
+
+impl Settled {
+    pub fn named(name: String) -> Option<Self> {
+        (!name.is_empty()).then_some(Self(name))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone)]
 pub struct Written {
-    pub crate_name: String,
+    pub crate_name: Settled,
     pub name: String,
     pub path: Option<String>,
     pub package: String,
@@ -66,9 +81,10 @@ pub fn declared() -> Vec<Written> {
             .and_then(|one| one.as_array())
             .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        let crate_name = field("crate");
+        let crate_name = field("crate").and_then(Settled::named);
         let same = |held: &Written| {
-            held.crate_name == crate_name.clone().unwrap_or_default() && held.package == package && held.scope == scope
+            let stated = crate_name.as_ref().map(Settled::as_str).unwrap_or_default();
+            held.crate_name.as_str() == stated && held.package == package && held.scope == scope
         };
         match out.iter().position(same) {
             Some(at) => {
@@ -91,9 +107,9 @@ pub fn declared() -> Vec<Written> {
                         let read = graph_of(&package)
                             .into_iter()
                             .filter(|crate_name| {
-                                crate::rules::relay_service::card_states(crate_name, scope.as_deref(), &package)
+                                crate::rules::relay_service::card_states(crate_name.as_str(), scope.as_deref(), &package)
                             })
-                            .collect::<Vec<String>>();
+                            .collect::<Vec<Settled>>();
                         match (read.is_empty(), graph_states(&package)) {
                             (false, _) => read,
                             (true, true) => crate::rules::relay_service::relay_graph(),
@@ -120,12 +136,12 @@ pub fn declared() -> Vec<Written> {
     out
 }
 
-fn graph_of(package: &str) -> Vec<String> {
+fn graph_of(package: &str) -> Vec<Settled> {
     crate::rules::relay_service::relay_graph()
         .into_iter()
         .filter(|crate_name| {
             crate::rules::registered().iter().any(|spec| {
-                same_crate(crate_name, spec.package)
+                same_crate(crate_name.as_str(), spec.package)
                     && spec
                         .dependencies
                         .iter()

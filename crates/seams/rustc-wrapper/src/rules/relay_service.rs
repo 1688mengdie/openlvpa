@@ -130,9 +130,15 @@ pub fn relay_dependencies() -> Vec<(Option<String>, String, String)> {
 
 /// The crates the mirror resolves: one series row states one package for the whole graph, so a row that names no crate
 /// stands for every crate the graph holds, and that set is exactly the cards the trees list.
-pub fn relay_graph() -> Vec<String> {
-    static HELD: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    HELD.get_or_init(|| cards_of_the_trees().into_iter().map(|(name, _)| name).collect()).clone()
+pub fn relay_graph() -> Vec<crate::edges::Settled> {
+    static HELD: std::sync::OnceLock<Vec<crate::edges::Settled>> = std::sync::OnceLock::new();
+    HELD.get_or_init(|| {
+        cards_of_the_trees()
+            .into_iter()
+            .filter_map(|(name, _)| crate::edges::Settled::named(name))
+            .collect()
+    })
+    .clone()
 }
 
 /// The series the table states for one package, read as the crate named resolves it: the row that settles it for that crate
@@ -288,10 +294,7 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     for (name, card) in cards {
         let held_for = edges
             .iter()
-            .filter(|edge| {
-                crate::edges::same_crate(&name, &edge.crate_name)
-                    || (edge.crate_name.is_empty() && crate::edges::graph_states(&edge.package))
-            })
+            .filter(|edge| crate::edges::same_crate(&name, edge.crate_name.as_str()))
             .cloned()
             .collect::<Vec<crate::edges::Written>>();
         if held_for.is_empty() {
