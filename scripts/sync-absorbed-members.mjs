@@ -1196,6 +1196,7 @@ function throwForm(placed) {
 }
 
 const FIELD_FORMS = new Map([
+  ['version', (held) => JSON.stringify(held)],
   ['features', (held) => `[${held.map((name) => JSON.stringify(name)).join(', ')}]`],
 ]);
 
@@ -1486,7 +1487,7 @@ function mergedRow(one, other, series) {
   const features = [...new Set([...(one.fields.get('features') ?? []), ...(other.fields.get('features') ?? [])])];
   const rest = (field) => field !== 'version' && field !== 'features';
   const fields = new Map([...one.fields, ...[...other.fields].filter(([field]) => !one.fields.has(field))].filter(([field]) => rest(field)));
-  if (series !== null) fields.set('version', series);
+  if (series !== null) fields.set('version', bare(series));
   fields.set('features', features);
   return rowOf(fields);
 }
