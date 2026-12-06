@@ -1377,42 +1377,39 @@ function bareEnding(raw) {
 function graphSeriesRows(merged) {
   const rows = [];
   for (const [packageName, series] of landedGraph()) {
-    const held = merged.get(packageName);
-    if (held !== undefined && held.kind !== 'table') continue;
+    if (merged.has(packageName)) continue;
     const features = landedFeatureNames(packageName);
     rows.push(...renderDependency(packageName, {
       kind: 'table',
       version: series,
       path: null,
-      rest: held === undefined ? edgeRest({ features }) : stricterRest(held.rest, edgeRest({ features })),
-      lines: held === undefined ? [] : held.lines,
-      trail: held === undefined ? '' : held.trail,
+      rest: edgeRest({ features }),
+      lines: [],
+      trail: '',
       rewritten: true,
     }));
   }
   return rows;
 }
 
-function renderDependencyRows(merged, yielded) {
+function renderDependencyRows(merged, yielded, graph) {
   const held = merged === null ? new Map() : merged;
+  const rows = [];
   for (const [key, entry] of held) {
-    if (entry.kind === 'path') continue;
-    if (entry.version === null || entry.version === undefined) {
+    const series = entry.version === null ? graph.get(key) : null;
+    if (entry.kind !== 'path' && entry.version === null && series === null) {
       throw new Error(
         `workspace data: \`${key}\` stands in the mirror with no version, and an entry written off it states no series: ` +
           'the row this step renders is one the mirror graph resolves',
       );
     }
-  }
-  const rows = [];
-  for (const [key, entry] of held) {
     if (entry.trees.length > 1) {
       rows.push(
         `# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ` +
-          `${JSON.stringify(entry.version)}${yielded.get(key) === undefined ? '' : ` with ${yielded.get(key)}`}`,
+          `${JSON.stringify(series ?? entry.version)}${yielded.get(key) === undefined ? '' : ` with ${yielded.get(key)}`}`,
       );
     }
-    rows.push(...renderDependency(key, { ...entry, rewritten: true }));
+    rows.push(...renderDependency(key, { ...entry, ...(series === null ? {} : { version: series }), rewritten: true }));
   }
   return [...rows, ...graphSeriesRows(held)];
 }
@@ -1543,16 +1540,15 @@ function landedGraph() {
   return held;
 }
 
-function graphSeriesOf(key) {
-  return landedGraph().get(key) ?? null;
+function graphSeriesOf(graph, key) {
+  return graph.get(key) ?? null;
 }
 
 /// The series one card states of a crate the graph holds once: a card that states the graph's series stands, and a card that
 /// states another series is the second instance `series.graph` settles, so that card's series is read as the one the graph
 /// states. A card's features are its own word and join the root row's wherever they are read.
-function mergeGraphSeries(key, held, stated) {
-  const series = graphSeriesOf(key);
-  if (series === null) return held;
+function mergeGraphSeries(series, key, stated) {
+  if (series === null) return stated;
   const against = caretRange(series);
   if (against === null || !caretAllows(against, stated) || caretAllows(caretRange(stated), series)) {
     throw new Error(
@@ -1694,6 +1690,7 @@ function featuresOf(fields) {
 }
 
 function buildDependencyLines(collected) {
+  const graph = landedGraph();
   const merged = new Map();
   const landed = new Map();
   for (const { snapshotName, entries } of collected) {
@@ -1735,10 +1732,9 @@ function buildDependencyLines(collected) {
         }
         const at = landed.get(entry.key);
         if (at === undefined) {
-          const held = mergeGraphSeries(entry.key, null, incoming.version);
           landed.set(entry.key, {
             kind: 'table',
-            version: held ?? landedSeries(entry.key),
+            version: mergeGraphSeries(graphSeriesOf(graph, entry.key), entry.key, incoming.version),
             rest: incoming.rest,
             lines: entry.lines,
             trail: incoming.trail,
@@ -1748,20 +1744,25 @@ function buildDependencyLines(collected) {
           continue;
         }
         at.trees = [...new Set([...at.trees, snapshotName])];
-        at.version = mergeGraphSeries(entry.key, at.version, incoming.version) ?? at.version;
+        at.version = mergeGraphSeries(graphSeriesOf(graph, entry.key), entry.key, incoming.version);
         at.rest = at.rest === incoming.rest ? at.rest : stricterRest(at.rest, incoming.rest);
         at.trail = at.trail || incoming.trail;
         continue;
       }
       const held = merged.get(entry.key);
-      const graphSeries = graphSeriesOf(entry.key);
+      const graphSeries = graphSeriesOf(graph, entry.key);
       if (held === undefined) {
+        if (graphSeries === null) {
+          merged.set(entry.key, { ...incoming, rewritten: true, trail: entry.trail ?? '', trees: [snapshotName] });
+          continue;
+        }
         merged.set(entry.key, {
           ...incoming,
-          ...(graphSeries === null ? {} : { version: graphSeries }),
-          ...(graphSeries === null ? {} : { rewritten: true }),
+          version: graphSeries,
+          rest: stricterRest(incoming.rest, edgeRest({ features: landedFeatureNames(entry.key) })),
           trail: entry.trail ?? '',
           trees: [snapshotName],
+          rewritten: true,
         });
         continue;
       }
@@ -1803,8 +1804,8 @@ function buildDependencyLines(collected) {
       });
     }
   }
-  if (merged.size === 0) return null;
-  return merged;
+  if (merged.size === 0) return { merged: null, graph };
+  return { merged, graph };
 }
 
 function hostOwnedKeys(text) {
@@ -2659,7 +2660,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })));
   const yielded = new Map([...new Set(landedEdges().map((edge) => edge.package))]
     .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
-  const dataRows = [...dataNote(declared[0]), ...renderDependencyRows(data, yielded)];
+  const dataRows = [...dataNote(declared[0]), ...renderDependencyRows(data.merged, yielded, data.graph)];
 
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageRows = packageDataLines(expected, hostText);
