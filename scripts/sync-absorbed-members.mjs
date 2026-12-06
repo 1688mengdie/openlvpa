@@ -44,6 +44,8 @@ const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
 const SENTINEL_PREFIX = '# [upstream-sync]';
 
+const SENTINEL_LINE = new RegExp(`^${SENTINEL_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (.+)$`);
+
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
 const SNAPSHOT_CLOSE = '# <<< lvpa-snapshot';
@@ -211,11 +213,27 @@ function namesHeld(stem, region, holder) {
     if (mirrorMember(project, '') !== holder) continue;
     named.push(project.id, project.root.split('/').filter((part) => part !== '').pop());
   }
-  return named.filter((name) => typeof name === 'string' && name !== '').some((name) => stem === `${region.key} ${name}` || stem === `${region.key}: ${name}`);
+  return named.filter((name) => typeof name === 'string' && name !== '').some((name) => stem === `${regionStem(region.key, name)}` || stem === `${region.key} ${name}`);
 }
 
-function namesHolderByRoot(stem, region, holderIds) {
-  return holderIds.some((holder) => stem === `${region.key} ${holder}` || stem === `${region.key}: ${holder}`);
+function orderOf(stem, region, treeIds) {
+  return Number(treeIds.some((holder) => stem === `${regionStem(region.key, holder)}` || stem === `${region.key} ${holder}`));
+}
+
+function sortSpans(spans, region, declared, treeIds) {
+  const named = [];
+  const unnamed = [];
+  const stray = [];
+  for (const span of spans) {
+    if (span.key !== region.key) {
+      if (span.stem.startsWith(`${region.key} `)) stray.push(span);
+      continue;
+    }
+    if (span.stem === region.key || declared.has(span.stem.slice(region.key.length + 2))) named.push(span);
+    else unnamed.push(span);
+  }
+  const ordered = (entries) => entries.sort((left, right) => orderOf(left.stem, region, treeIds) - orderOf(right.stem, region, treeIds) || left.from - right.from);
+  return { named: ordered(named), unnamed: ordered(unnamed), stray };
 }
 
 function holdersOf(region, stem, declared, treeIds) {
@@ -238,7 +256,7 @@ function holdersOf(region, stem, declared, treeIds) {
     return holders;
   }
   for (const treeId of treeIds) {
-    if (stem === `${region.key} ${treeId}` || stem === `${region.key}: ${treeId}`) holders.push('');
+    if (stem === `${regionStem(region.key, treeId)}` || stem === `${region.key} ${treeId}`) holders.push('');
   }
   return holders;
 }
@@ -253,7 +271,7 @@ function markers(holder, key) {
 }
 
 function sentinelStem(line) {
-  const read = line.match(new RegExp(`^${SENTINEL_PREFIX} (.+)$`));
+  const read = line.match(SENTINEL_LINE);
   if (read === null) return null;
   if (read[1].endsWith(SENTINEL_OPEN)) return { stem: read[1].slice(0, -SENTINEL_OPEN.length), sentinel: 'Opened' };
   if (read[1].endsWith(SENTINEL_END)) return { stem: read[1].slice(0, -SENTINEL_END.length), sentinel: 'Closed' };
@@ -261,25 +279,38 @@ function sentinelStem(line) {
   return { stem: read[1], sentinel: 'Note' };
 }
 
+/// A marker that names no holder at the shape of a marker that does is the statement of a region that stands with no holder, and
+/// the two are one region: the marker states which of the two it is, so a region answers to one name and its absent form stands
+/// where its own span would.
+function regionKeyOf(stem) {
+  const named = stem.endsWith(SENTINEL_ABSENT) ? stem.slice(0, -SENTINEL_ABSENT.length) : stem;
+  const holder = REGIONS.map((region) => region.key).filter((key) => named.startsWith(`${key}: `));
+  return holder.length === 0 ? named : holder[0];
+}
+
+/// A region's span is bounded by the marker that opens it and the marker that shuts it. A marker that stands alone states the
+/// region it names over the one line it stands on, and a marker a nested span carries stands in the nested span alone, so a region
+/// marked off inside another region never takes the enclosing region's lines for its own.
 function spansFor(content) {
   const spans = [];
   let cursor = 0;
   while (cursor < content.length) {
-    const at = content.findIndex((line, index) => index >= cursor && ['Opened', 'Absent'].includes(sentinelStem(line)?.sentinel));
+    const at = content.findIndex((line, index) => index >= cursor && ['Opened', 'Absent', 'Closed'].includes(sentinelStem(line)?.sentinel));
     if (at === -1) break;
     const { stem, sentinel } = sentinelStem(content[at]);
-    if (sentinel === 'Absent') {
-      spans.push({ from: at, to: at, stem });
+    const key = regionKeyOf(stem);
+    if (sentinel !== 'Opened') {
+      spans.push({ from: at, to: at, stem, key });
       cursor = at + 1;
       continue;
     }
     const close = content.findIndex((line, index) => index > at && line === `${SENTINEL_PREFIX} ${stem}${SENTINEL_END}`);
     if (close === -1) throw new Error(`host manifest: end sentinel not found for ${content[at]}`);
-    if (content.slice(at + 1, close).some((line) => sentinelStem(line)?.stem === stem)) {
+    if (content.slice(at + 1, close).some((line) => sentinelStem(line)?.key === key)) {
       cursor = at + 1;
       continue;
     }
-    spans.push({ from: at, to: close, stem });
+    spans.push({ from: at, to: close, stem, key });
     cursor = close + 1;
   }
   return spans;
@@ -288,7 +319,7 @@ function spansFor(content) {
 function hostStatedText(hostText, regionKey) {
   const held = splitLines(hostText);
   const dropped = new Set(spansFor(held.map(contentOf))
-    .filter((span) => span.stem === regionKey)
+    .filter((span) => span.key === regionKey)
     .flatMap((span) => [...Array(span.to - span.from + 1).keys()].map((offset) => span.from + offset)));
   return held.filter((line, at) => !dropped.has(at)).join('\n');
 }
@@ -326,11 +357,15 @@ function regionPlans(name, file, located, sections, rank) {
     }
     const from = standing[0].span.from;
     const to = standing[standing.length - 1].span.to;
+    const markers = standing.flatMap((entry) => [...Array(entry.span.to - entry.span.from + 1).keys()].map((offset) => entry.span.from + offset));
     const header = region.table === null ? -1 : file.lines.findIndex((line) => contentOf(line).trim() === `[${region.table}]`);
     const inner = header !== -1 && header > from && header < to
       ? closingBracket(file.lines.map(contentOf), header, to + 1)
       : -1;
-    const end = inner === -1 || !region.endsAtTable ? to : inner;
+    const brackets = region.endsAtTable && inner !== -1
+      ? [...Array(inner - from + 1).keys()].map((offset) => from + offset)
+      : [];
+    const end = region.endsAtTable && inner !== -1 ? inner : to;
     plans.push({
       file: name,
       region,
@@ -343,9 +378,7 @@ function regionPlans(name, file, located, sections, rank) {
           entry.region.key !== region.key &&
           standing.some((own) => entry.span.from > own.span.from && entry.span.to <= own.span.to),
       ),
-      claimedRows: region.endsAtTable && end !== to
-        ? [...Array(end - from + 1).keys()].map((offset) => from + offset)
-        : [],
+      claimedRows: brackets.filter((at) => !markers.includes(at)),
       again: [...held.filter((entry) => !standing.includes(entry)).flatMap((entry) => [entry, ...entry.again]), ...standing.flatMap((entry) => entry.again)],
       slots: standing.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder })),
     });
@@ -380,35 +413,26 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   const orphans = [];
   const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
   for (const region of REGIONS) {
-    const byRoot = (span) => Number(namesHolderByRoot(span.stem, region, treeIds));
-    const ordered = [...spans.get(region.file)].sort((left, right) => byRoot(left) - byRoot(right) || left.from - right.from);
-    const taken = [];
-    for (const span of ordered) {
-      if (claimed.has(`${region.file}\u0000${span.stem}\u0000${span.from}`)) continue;
-      const free = holdersOf(region, span.stem, namesOf.get(region.key), treeIds).find((one) => !taken.includes(one));
-      if (free === undefined) {
-        const target = byRoot(span) ? found.get(`${region.file}\u0000${regionStem(region.key, '')}`) : undefined;
-        if (target === undefined) continue;
-        claimed.add(`${region.file}\u0000${span.stem}\u0000${span.from}`);
-        target.again.push(span);
-        continue;
-      }
-      taken.push(free);
+    const { named, unnamed, stray } = sortSpans(spans.get(region.file), region, namesOf.get(region.key), treeIds);
+    const taken = new Set();
+    const take = (span, holder) => {
       claimed.add(`${region.file}\u0000${span.stem}\u0000${span.from}`);
-      const at = `${region.file}\u0000${regionStem(region.key, free)}`;
+      const at = `${region.file}\u0000${regionStem(region.key, holder)}`;
       if (held.has(at)) {
         held.get(at).again.push(span);
-        continue;
+        return;
       }
-      held.add(at);
-      found.set(at, { region, span, holder: free, again: [] });
+      found.set(at, { region, span, holder, again: [] });
+    };
+    for (const span of [...named, ...unnamed]) {
+      const free = holdersOf(region, span.stem, namesOf.get(region.key), treeIds).find((one) => !taken.has(one));
+      if (free === undefined) continue;
+      taken.add(free);
+      take(span, free);
     }
-    if (region.holder !== 'tree') continue;
-    for (const span of ordered) {
-      if (claimed.has(`${region.file}\u0000${span.stem}\u0000${span.from}`)) continue;
-      if (!span.stem.startsWith(`${region.key}: `)) continue;
-      if (namesOf.get(region.key).has(span.stem.slice(region.key.length + 2))) continue;
-      claimed.add(`${region.file}\u0000${span.stem}\u0000${span.from}`);
+    for (const span of stray) {
+      if (region.holder !== 'tree') continue;
+      take(span, '');
       orphans.push({ file: region.file, span });
     }
   }
