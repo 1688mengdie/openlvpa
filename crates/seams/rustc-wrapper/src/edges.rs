@@ -71,6 +71,10 @@ impl Key {
     fn of(name: &str) -> Option<Self> {
         Dotted::of(name).filter(|held| held.0.len() == 1).map(|held| Self(held.0.join(".")))
     }
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// The place an edge stands at, read whole: a card states a table with the key it holds, and a row states the two in one
@@ -261,10 +265,13 @@ fn edges_of(card: &Path) -> Vec<CardEdge> {
         let Some(scope) = table.clone().and_then(|table| place_of(trimmed, &table)) else {
             continue;
         };
-        let key = scope.key.as_str().to_string();
-        let Some(package) = Package::of(&key).filter(|held| held.as_str() == edge_package_of(trimmed, &key)) else {
+        let Some(package) = Package::of(scope.key.as_str()) else {
             continue;
         };
+        if package.as_str() != edge_package_of(trimmed, package.as_str()) {
+            continue;
+        }
+        let key = scope.key.as_str().to_string();
         out.push(CardEdge {
             package,
             origin: Some(trimmed.to_string()),
