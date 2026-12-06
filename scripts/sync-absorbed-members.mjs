@@ -199,7 +199,7 @@ const REGIONS = [
   { key: 'absorbed workspace data', file: 'manifest', holder: 'tree', table: 'workspace.dependencies', array: null, endsAtTable: false },
   { key: 'absorbed package data', file: 'manifest', holder: 'all', table: 'workspace.package', array: null, endsAtTable: false },
   { key: 'absorbed patches', file: 'manifest', holder: 'tree', table: 'patch.crates-io', array: null, endsAtTable: true },
-  { key: 'absorbed profiles', file: 'manifest', holder: 'all', table: null, array: null, endsAtTable: false },
+  { key: 'absorbed profiles', file: 'manifest', holder: null, table: null, array: null, endsAtTable: false },
   { key: 'absorbed byte fidelity', file: 'attributes', holder: 'tree', table: null, array: null, endsAtTable: false },
 ];
 
@@ -758,8 +758,8 @@ function oneSeriesEdges(collected, hostText) {
   const closed = opened === -1 ? opened : nextHeader(root, opened + 1);
   const landed = new Map();
   for (let at = opened + 1; opened !== -1 && at < closed; at += 1) {
-    const key = patchKey(root[at]);
-    if (key !== null) landed.set(key, root[at]);
+    const key = contentOf(root[at]).match(/^\s*([A-Za-z0-9_-]+)\s*=/);
+    if (key !== null) landed.set(key[1], contentOf(root[at]));
   }
   const held = new Map();
   for (const { snapshotName, rows } of collected) {
@@ -1067,7 +1067,7 @@ function directDependencyEntries() {
     const listed = root === undefined ? [] : readStringArray(root.text, 'members', snapshotName);
     const excludes = root === undefined ? [] : readStringArray(root.text, 'exclude', snapshotName);
     for (const { where, text } of cards) {
-      const directory = where.split('/').slice(0, -1).join('/');
+      const directory = where.split('/').slice(0, -1).join('/').replace(/^\.\//, '');
       const standing = directory === ''
         ? MEMBER
         : excludes.some((entry) => directory === entry || directory.startsWith(`${entry}/`))
@@ -1096,9 +1096,14 @@ function directDependencyEntries() {
         if (/\boptional\s*=\s*true/.test(strip)) continue;
         const landed = landedSeries()[key] ?? null;
         const value = dependencyValue({ key, value: strip }, edge);
+        if (value.form === 'Inherited') {
+          entries.push({ key, ...value, trail, origin: 'workspace', from: snapshotName });
+          continue;
+        }
+        if (value.form !== 'Path') continue;
         const read = landed === null ? value : mergedRow(value, landed);
-        if (read.form !== 'Path') continue;
         if (standing === EXCLUDED && landed === null) continue;
+        if (read.form !== 'Path') continue;
         entries.push({
           key,
           ...read,
@@ -1137,11 +1142,17 @@ function workspaceTrueDemands() {
     for (const { text } of memberTexts(project)) {
       for (const entry of entriesOfTables(text, DEPENDENCY_TABLES, `${project.id}/${crateCardOf(project)}`)) {
         if (demanded.has(entry.key)) continue;
-        if (statedValue(entry.lines.join(' ').replace(/^\s*[A-Za-z0-9_-]+\s*=\s*/, '')).form === 'Inherited') demanded.add(entry.key);
+        if (inheritedRow(entry.lines.join(' ').replace(/^\s*[A-Za-z0-9_-]+\s*=\s*/, ''))) demanded.add(entry.key);
       }
     }
   }
   return demanded;
+}
+
+/// Whether a row of a member card reads the table above it: the one question this reads a row for is that, and a row's own
+/// reading of the entry is the fields it states beside `workspace`.
+function inheritedRow(stated) {
+  return /(?:^|[{,])\s*(?:[A-Za-z0-9_-]+\.)?workspace\s*=\s*true\b/.test(stated.replace(/\s*\n\s*/g, ' '));
 }
 
 function landedGitEdges(project) {
@@ -1498,76 +1509,58 @@ function settledSeries(key, left, right, base, incoming) {
   );
 }
 
-function mergedRow(one, other, series) {
+function mergedRow(one, other) {
   const features = [...new Set([...(one.fields.get('features') ?? []), ...(other.fields.get('features') ?? [])])];
-  const rest = (field) => field !== 'version' && field !== 'features';
-  const fields = new Map([...one.fields, ...[...other.fields].filter(([field]) => !one.fields.has(field))].filter(([field]) => rest(field)));
-  if (series !== null) fields.set('version', bare(series));
-  fields.set('features', features);
-  return rowOf(fields);
+  const fields = new Map([...one.fields, ...other.fields].filter(([field]) => field !== 'version' && field !== 'features'));
+  if (fields.has('path')) return { form: 'Path', fields: new Map([...fields, ['features', features]]), path: pathStated(fields.get('path')), stated: null };
+  const version = fields.has('version') ? fields : new Map([...fields, ['version', bare(other.stated ?? one.stated ?? '')]]);
+  return rowOf(new Map([...version, ['features', features]]));
 }
 
-function mergeDependency(key, left, right, base, incoming) {
-  return { ...mergedRow(base, incoming, settledSeries(key, left, right, base, incoming)), from: base.from };
+function mergeDependency(key, base, incoming) {
+  const features = [...new Set([...(base.fields.get('features') ?? []), ...(incoming.fields.get('features') ?? [])])];
+  const series = settledSeries(key, base.fields.get('version') ?? null, incoming.fields.get('version') ?? null, base, incoming);
+  const fields = new Map([...base.fields, ...incoming.fields].filter(([field]) => field !== 'version' && field !== 'features'));
+  if (fields.has('path')) return { form: 'Path', fields: new Map([...fields, ['features', features]]), path: pathStated(fields.get('path')), stated: null, from: base.from };
+  return { ...rowOf(new Map([['version', bare(series ?? base.stated ?? incoming.stated ?? '')], ...fields, ['features', features]])), from: base.from };
 }
 
-/// A row the host root states for itself stands in no region of the card these lines are written into, and a row a tree's take
-/// enters stands in that tree's region: the region a row stands in is the whole answer to which of the two it is.
-function buildDependencyLines(collected, run) {
-  const charted = landedGraph();
+/// The keys the rows outside every marker region state: a row outside every region is one no take writes, so it is the host root
+/// answering for that key whatever the row states, and no absorbed segment and no own entry states it again.
+function hostStatedKeys(hostText) {
+  const lines = splitLines(hostText);
+  const head = lines.findIndex((line) => contentOf(line).trim() === `[${DEPENDENCIES_TABLE}]`);
+  if (head === -1) {
+    throw new Error(
+      `[sync-absorbed-members] ${ROOT_MANIFEST} carries no [${DEPENDENCIES_TABLE}], and the keys the host root answers for ` +
+        'itself stand in that table',
+    );
+  }
+  const covered = new Set(spansFor(lines.map(contentOf)).flatMap((span) => [...Array(span.to - span.from + 1).keys()].map((offset) => span.from + offset)));
+  return new Set(lines.map((line, at) => (at > head && !covered.has(at) ? patchKey(line) : null)).filter((key) => key !== null));
+}
+
+/// A row stands once in the root table, so a key the host root states for itself is a key no tree's take enters and no own entry
+/// writes: every key dropped here is one the root answers with the row it already carries.
+function buildDependencyLines(collected, taken) {
   const landed = landedSeries();
-  const merged = new Map([...charted.keys()]
-    .filter((packageName) => run.get(packageName)?.region !== null)
-    .map((packageName) => [packageName, { ...landed[packageName], trail: '', trees: [SERIES_HOME] }]));
-  const cards = new Map();
-  for (const { snapshotName, origin, entries } of collected) {
+  const reached = new Set(collected.flatMap(({ entries }) => entries.map((entry) => entry.key)));
+  const merged = new Map([...landedGraph().keys()]
+    .filter((packageName) => !taken.has(packageName) && !reached.has(packageName))
+    .map((packageName) => [packageName, { ...landed[packageName], trail: '', trees: [SERIES_HOME], from: SERIES_HOME }]));
+  for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
-      const from = entry.from ?? snapshotName;
+      if (taken.has(entry.key)) continue;
       const series = landed[entry.key] ?? null;
       const read = series === null ? entry : mergedRow(entry, series);
-      if (read.form === 'Inherited') {
-        if (origin === 'card') {
-          const at = cards.get(entry.key);
-          if (at === undefined) cards.set(entry.key, { ...entry, ...read, trees: [snapshotName] });
-          else {
-            at.trees = [...new Set([...at.trees, snapshotName])];
-            Object.assign(at, mergedRow(at, read));
-          }
-          continue;
-        }
-        if (merged.has(entry.key)) {
-          throw new Error(
-            `workspace data: \`${entry.key}\` is a row inherited from the table above ${from} and a row the root states, and ` +
-              'one key stands once in the root table',
-          );
-        }
-        merged.set(entry.key, { ...read, trail: entry.trail, trees: [snapshotName] });
-        continue;
-      }
-      const incoming = { ...entry, ...read, from };
-      if (origin === 'card') {
-        const at = cards.get(entry.key);
-        if (at === undefined) {
-          cards.set(entry.key, { ...incoming, trees: [snapshotName] });
-          continue;
-        }
-        at.trees = [...new Set([...at.trees, snapshotName])];
-        Object.assign(at, mergedRow(at, incoming));
-        at.trail = at.trail || incoming.trail;
-        continue;
-      }
-      const held = merged.get(entry.key);
-      if (held === undefined) {
-        merged.set(entry.key, { ...incoming, trees: [snapshotName] });
-        continue;
-      }
-      const trees = [...new Set([...held.trees, snapshotName])];
-      const kept = mergeDependency(entry.key, held.fields.get('version') ?? null, held.fields.get('version') ?? null,
-        held, incoming);
+      if (read.form === 'Inherited') continue;
+      const base = merged.get(entry.key);
+      const trees = [...new Set([...(base?.trees ?? []), snapshotName])];
+      const incoming = { ...entry, ...read, from: snapshotName };
       merged.set(entry.key, {
-        ...kept,
-        trail: held.trail || (held.form === 'Table' ? incoming.trail : held.trail),
-        from: held.from,
+        ...(base === undefined ? incoming : mergeDependency(entry.key, base, incoming)),
+        trail: base === undefined ? incoming.trail : base.trail || (base.form === 'Table' ? incoming.trail : base.trail),
+        from: base?.from ?? snapshotName,
         trees,
       });
     }
@@ -1832,7 +1825,7 @@ function treeLines(text) {
   return text.split(/(?<=\n)/);
 }
 
-export function treeCard(text, series = null) {
+function treeCard(text, series = null) {
   const held = treeLines(series === null ? text : memberVersionCard(text, series))
     .filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
   const reached = treeReached(held);
@@ -2073,35 +2066,6 @@ function assertListedCards(seedPath) {
   }
 }
 
-/// The one reading of `[workspace.dependencies]`, keyed by row, each row told apart by the marker region it stands in and by
-/// nothing else: a row whose region is `null` is one the host root states for itself. A region marker is a header, so the lines a
-/// region names are the rows and notes below it, and the marker itself states no row: a region whose rows are region markers all
-/// the way down is a region with no row of its own, and it states that about no key.
-function dependencyRows(text, sourceName) {
-  const lines = splitLines(text);
-  const spans = spansFor(lines.map(contentOf));
-  const head = lines.findIndex((line) => contentOf(line).trim() === `[${DEPENDENCIES_TABLE}]`);
-  if (head === -1) {
-    throw new Error(
-      `[sync-absorbed-members] ${sourceName} carries no [${DEPENDENCIES_TABLE}], and the keys the host root answers for ` +
-        'itself stand in that table',
-    );
-  }
-  const covered = new Set(spans.flatMap((span) => [...Array(span.to - span.from + 1).keys()].map((offset) => span.from + offset)));
-  const regions = spans
-    .filter((span) => span.key === DEPENDENCIES_TABLE)
-    .map((span) => ({ region: span.stem, lines: lines.slice(span.from + 1, span.to).map(contentOf) }));
-  const rows = new Map();
-  for (const { region, lines: stated } of [...regions, { region: null, lines: lines.filter((line, at) => at > head && !covered.has(at)).map(contentOf) }]) {
-    for (const entry of tableEntries(stated.join('\n'), DEPENDENCIES_TABLE, sourceName)) {
-      const listed = stated.find((line) => patchKey(line) === entry.key);
-      if (listed === undefined || rows.has(entry.key)) continue;
-      rows.set(entry.key, { region, rows: [listed] });
-    }
-  }
-  return rows;
-}
-
 export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   if (typeof frontend !== 'function') {
     throw new Error(
@@ -2132,14 +2096,13 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })));
 
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
+  const taken = hostStatedKeys(hostText);
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
-    origin: 'workspace',
     entries: segments.dependencies ?? [],
-  })), new Map());
+  })), taken);
   const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines(new Set(data.keys()));
-  for (const [key, value] of owned.built) if (!data.has(key)) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
+  const owned = ownDependencyLines(new Set([...taken, ...data.keys()]));
   const once = {
     'seam members': [
       '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
@@ -2149,7 +2112,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     'seam excludes': null,
     'own workspace data': owned.blocks.length === 0
       ? null
-      : [...owned.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.map((key) => renderDependency(key, data.get(key))[0])]), ...owned.foot],
+      : [...owned.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.map((key) => renderDependency(key, owned.built.get(key))[0])]), ...owned.foot],
     'absorbed package data': packageRows,
     'absorbed profiles': profiles,
   };
