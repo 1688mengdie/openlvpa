@@ -104,50 +104,54 @@ function stripOne(project) {
   const mirror = mirrorRoot(project);
   if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
   takeWorkspaceTables(mirror);
-  takeDeclaredWorkspaceTables(project, mirror);
+  takeDeclaredWorkspaceTables(project, mirror, declaredWorkspaceKeys(project));
   const removed = stripFace(project, mirror);
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
 }
 
-/// The rows the declaration states for a tree's root table are the rows that table is written from, so each leaves the member
-/// card with the table the root adopts: a member card that states an edge of the same crate states one the root table answers
-/// as well, and two statements of one edge are the difference this repository settles at the root alone.
-function takeDeclaredWorkspaceTables(project, root) {
+/// The rows the declaration states for a tree's root table are the rows that table is written from, so the card that states them
+/// is the card the keys are read off: the mirror root carries no copy of it once the strip has laid the mirror, so the cut reads
+/// the one copy in place and holds that copy's answer, and the keys reach no second reading of the same card.
+function declaredWorkspaceKeys(project) {
   const declared = declaredWorkspaceRows(project);
-  if (declared.size === 0) return;
-  const cards = [crateCardOf(project)];
-  for (const where of cards) {
-    const at = join(root, ...where.split('/').filter((part) => part !== '' && part !== '.'));
-    if (!existsSync(at)) continue;
-    const lines = readFileSync(at, 'utf8').split('\n');
-    let inTable = false;
-    const kept = [];
-    for (const line of lines) {
-      const header = /^\s*\[([^\]]+)\]\s*$/.exec(line);
-      if (header !== null) {
-        inTable = header[1].trim() === 'dependencies';
-        kept.push(line);
-        continue;
-      }
-      if (!inTable) {
-        kept.push(line);
-        continue;
-      }
-      const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(line);
-      if (key === null) {
-        kept.push(line);
-        continue;
-      }
-      if (!declared.has(key[2])) {
-        kept.push(line);
-        continue;
-      }
+  if (declared.size === 0) return [];
+  const card = join(takeRoot(project), ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
+  if (!existsSync(card)) return [];
+  const keys = [];
+  let inTable = false;
+  for (const line of readFileSync(card, 'utf8').split('\n')) {
+    const header = /^\s*\[([^\]]+)\]\s*$/.exec(line);
+    if (header !== null) {
+      inTable = header[1].trim() === 'dependencies';
+      continue;
     }
-    const text = kept.join('\n');
-    if (text !== lines.join('\n')) writeFileSync(at, text, 'utf8');
+    if (!inTable) continue;
+    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line);
+    if (key !== null && declared.has(key[1])) keys.push(key[1]);
   }
+  return keys;
+}
+
+/// The mirror lays under the root table, so the rows that table is written from are the rows no member card states beside it: the
+/// member card the mirror carries is written without them, and a card that states an edge of the same crate states one the root
+/// table answers as well.
+function takeDeclaredWorkspaceTables(project, root, keys) {
+  if (keys.length === 0) return;
+  const at = join(root, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
+  if (!existsSync(at)) return;
+  const lines = readFileSync(at, 'utf8').split('\n');
+  let inTable = false;
+  const kept = [];
+  for (const line of lines) {
+    const header = /^\s*\[([^\]]+)\]\s*$/.exec(line);
+    if (header !== null) inTable = header[1].trim() === 'dependencies';
+    const key = inTable ? /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line) : null;
+    if (key === null || !keys.includes(key[1])) kept.push(line);
+  }
+  const text = kept.join('\n');
+  if (text !== lines.join('\n')) writeFileSync(at, text, 'utf8');
 }
 
 /// The packages the declaration states as the root table's rows for one tree: a tree that hands its crate in at the root of a
