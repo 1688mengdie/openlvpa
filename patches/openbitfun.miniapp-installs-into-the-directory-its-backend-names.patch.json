@@ -1,0 +1,22 @@
+{
+  "landed": "member:openbitfun/src/crates/services/services-integrations",
+  "files": [
+    {
+      "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/worker_pool.rs",
+      "replacements": [
+        {
+          "find": "    pub fn has_installed_deps(&self, app_id: &str) -> bool {\n        self.miniapp_dir(app_id).join(\"node_modules\").exists()\n    }",
+          "replace": "    pub fn has_installed_deps(&self, app_id: &str) -> bool {\n        let app_dir = self.miniapp_dir(app_id);\n        match self.backend_requirements(&app_dir) {\n            Some(requirements) => app_dir.join(requirements).exists(),\n            None => app_dir.join(\"node_modules\").exists(),\n        }\n    }"
+        },
+        {
+          "find": "        let package_json = app_dir.join(\"package.json\");\n        let command = match plan_install_deps(\n            package_json.exists(),\n            &self.runtime.kind,\n            which::which(\"pnpm\").is_ok(),\n        ) {",
+          "replace": "        let plan = match self.backend_requirements(app_dir) {\n            Some(requirements) => plan_install_requirements(app_dir.join(requirements).exists()),\n            None => plan_install_deps(\n                app_dir.join(\"package.json\").exists(),\n                &self.runtime.kind,\n                which::which(\"pnpm\").is_ok(),\n            ),\n        };\n        let command = match plan {"
+        },
+        {
+          "find": "            InstallDepsPlan::SkipMissingPackageJson => {\n                return Ok(InstallResult {\n                    success: true,\n                    stdout: String::new(),\n                    stderr: String::new(),\n                });\n            }\n            InstallDepsPlan::Run(command) => command,\n        };",
+          "replace": "            InstallDepsPlan::SkipMissingPackageJson | InstallDepsPlan::SkipMissingRequirements => {\n                return Ok(InstallResult {\n                    success: true,\n                    stdout: String::new(),\n                    stderr: String::new(),\n                });\n            }\n            InstallDepsPlan::Run(command) => command,\n        };"
+        }
+      ]
+    }
+  ]
+}
