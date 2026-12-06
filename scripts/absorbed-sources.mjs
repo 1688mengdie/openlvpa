@@ -647,15 +647,18 @@ export function snapshotSections(project) {
   return new Map(kept.map(([where, held]) => [snapshotCardKey(where), held]));
 }
 
-/// The frontend cards of a tree: the card standing at each root the tree declares in `sync.frontend` and the card at the tree
-/// root beside them. The roots are where the tree says its frontends stand, so the list is read off that declaration and off the
-/// cards the tree really carries there, and a root the tree declares and stands no card at answers no card here.
+/// One listed member stands as its card, and the root stands as the tree's own: every card below a member is a package that member
+/// carries rather than one the tree installs, so the member's own card is the card of the closure. A tree that lists no member
+/// stands its frontends at the roots in `sync.frontend` and nowhere else.
 export function frontendCards(project) {
-  const roots = new Set(frontendRoots(project).map((root) => (root === '.' ? '' : root)));
+  const listed = workspaceFiles(project);
   return new Map(
-    [...snapshotSections(project)].filter(([where]) => (
-      where.split('/').pop() === TREE_PACKAGE_MANIFEST && roots.has(directoryOf(where))
-    )),
+    [...snapshotSections(project)].filter(([where]) => {
+      if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) return false;
+      const at = directoryOf(where);
+      if (listed.length !== 0) return listed.includes(at === '' ? '.' : at);
+      return frontendRoots(project).some((root) => (root === '.' ? '' : root) === at);
+    }),
   );
 }
 
@@ -823,9 +826,9 @@ function speaksAlone(project, manifest, name, above, directory) {
     return face;
   };
   const here = [...above, name].join('/');
-  if (frontendRoots(project).some((root) => root === here || here.startsWith(`${root}/`))) return false;
+  if (workspaceMember(project, here)) return false;
   if (directory && named('directories').includes(name)) return true;
-  if (named('names').includes(name)) return true;
+  if (named('names').includes(name) && !workspaceCards(project).has(here)) return true;
   if (directory) return false;
   if (named('prefixes').some((prefix) => name.startsWith(prefix))) return true;
   if (named('suffixes').some((suffix) => name.endsWith(suffix))) return true;
@@ -899,6 +902,83 @@ function isDirectoryEntry(entry) {
 /// at a root the tree states for itself, so it is a package the tree carries rather than the list of the members it installs.
 function memberList(members, entryName, where) {
   return entryName === TREE_WORKSPACE_CARD && members && where.split('/').every((part) => part === '');
+}
+
+/// The workspace files a tree states for itself, read off the copy the chain reads at that step and off the take while the take is
+/// the copy in place: one list, one tree, and the copy a step acts on. Every reader of the list asks this, so a pattern stands
+/// expanded against the tree the copy lays, and a pattern that names no directory stands in the card and names no member.
+function workspaceFiles(project) {
+  const mirrored = workspaceMembers(mirrorRoot(project));
+  if (mirrored !== null) return mirrored;
+  const taken = takeRoot(project);
+  return existsSync(join(taken, TREE_WORKSPACE_CARD)) ? workspaceMembers(taken) : [];
+}
+
+export function workspaceMembers(root) {
+  const at = join(root, TREE_WORKSPACE_CARD);
+  if (!existsSync(at)) return null;
+  const listed = [];
+  if (existsSync(join(root, TREE_PACKAGE_MANIFEST))) listed.push('.');
+  let table = null;
+  for (const line of splitLines(readFileSync(at, 'utf8')).map(contentOf)) {
+    const named = /^([A-Za-z][A-Za-z0-9]*):(?:\s+(.*))?$/.exec(line);
+    if (named !== null) {
+      table = named[1];
+      if (table === 'packages' && named[2] !== undefined) listed.push(...statedWorkspaceMembers(named[2]));
+      continue;
+    }
+    if (table !== 'packages' || !/^\s*-\s+\S/.test(line)) continue;
+    const entry = /^\s*-\s+(?:"([^"]*)"|'([^']*)'|([^#'"]*?))\s*(?:#.*)?$/.exec(line);
+    if (entry === null) continue;
+    listed.push(entry[1] ?? entry[2] ?? entry[3]);
+  }
+  const members = [];
+  for (const one of listed) {
+    if (!one.includes('*')) {
+      members.push(one.replace(/\/+$/, '').replace(/^\.\//, ''));
+      continue;
+    }
+    const base = one.slice(0, one.indexOf('*')).replace(/\/+$/, '');
+    const below = base === '' ? root : join(root, ...base.split('/'));
+    if (!existsSync(below)) continue;
+    for (const entry of readdirSync(below, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const named = base === '' ? entry.name : `${base}/${entry.name}`;
+      if (existsSync(join(below, entry.name, TREE_PACKAGE_MANIFEST))) members.push(named);
+    }
+  }
+  return members;
+}
+
+/// The rows a `packages` table states on its own name: a table written as no sequence states none, and one written in the flow
+/// form states the rows between its brackets.
+function statedWorkspaceMembers(stated) {
+  const held = stated.replace(/(^|\s)#.*$/, '').trim();
+  if (held === '') return [];
+  if (!held.startsWith('[') || !held.endsWith(']')) {
+    throw new Error(
+      `[absorbed-sources] a tree states \`packages:\` ${JSON.stringify(stated)}, which is no sequence of members, so the members ` +
+        'its install resolves stand unread',
+    );
+  }
+  return held.slice(1, -1).split(',').map((one) => one.trim().replace(/^["']|["']$/gu, '')).filter((one) => one !== '');
+}
+
+/// Whether one file of a tree is the card its own member list holds: a member stands as the list states it, and the two cards that
+/// name a member's install are that member's own. A directory stands under a member by another answer, the pattern the list states.
+function workspaceMember(project, at) {
+  const parts = at.split('/');
+  const card = parts.pop();
+  const holds = parts.join('/');
+  return (card === TREE_PACKAGE_MANIFEST || card === TREE_WORKSPACE_CARD) && workspaceFiles(project).includes(holds);
+}
+
+/// Every card of a tree its own list holds, written as the place each one stands at below the tree root: the card of each member,
+/// and the workspace card a member states for the members inside it.
+function workspaceCards(project) {
+  return new Set(workspaceFiles(project).flatMap((member) => (
+    member === '.' ? [TREE_PACKAGE_MANIFEST] : [`${member}/${TREE_PACKAGE_MANIFEST}`, `${member}/${TREE_WORKSPACE_CARD}`]
+  )));
 }
 
 export const NATIVE_ONLY_EDGES = ['wry = { workspace = true }', 'webview2-com = { workspace = true }'];

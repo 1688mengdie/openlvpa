@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -24,6 +24,7 @@ import {
   projectRoot,
   rootCardSettings,
   snapshotSections,
+  workspaceMembers,
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
 import { PNPM_HOME_DIR, targetPath } from './target-dir.mjs';
@@ -43,67 +44,10 @@ const SNAPSHOTS_TABLE = 'snapshots:';
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
-/// The members a tree lays out for the install: the paths its own workspace card lists, read as the directories they stand for —
-/// a pattern names every directory below it that carries a package card, and a pattern that names no directory stands in the card
-/// but names no member. The list is the tree's own statement of what its install resolves, and it is read whole: a frontend root
-/// of the tree says where a payload or an `nsh` app stands, and no root says which member the tree installs. A tree that lists
-/// none stands no member of its own: every card below it is a package the tree carries rather than one it installs, and the
-/// frontend this step carries is the tree's own card alone. A tree's own root stands as a member beside the ones its card lists,
-/// because the card at that root names the packages the tree's own scripts resolve: pnpm lays a card's dependencies where an
-/// importer stands, and a root that stands none of them lays the tree no package of its own. The root stands in the member list
-/// because the packages its card names exist in the install only where an importer declares them: the lock builds every package
-/// from an importer, so a root outside the list carries the tree's own scripts no package of its own and leaves the hoist nothing
-/// to lift. Every importer of one workspace resolves the same store, so the root stands no copy beside this repository's root.
-/// The rows are the ones the `packages` table states and no row of a later table: a setting's sequence stands beside that
-/// setting's name, and a card read whole carries it as a member the tree installs nowhere.
-function workspaceMembers(project) {
-  const at = join(mirrorRoot(project), WORKSPACE_CARD);
-  if (!existsSync(at)) return null;
-  const listed = [];
-  if (existsSync(join(mirrorRoot(project), TREE_PACKAGE_MANIFEST))) listed.push('.');
-  let table = null;
-  for (const line of split(readFileSync(at, 'utf8'))) {
-    const named = /^([A-Za-z][A-Za-z0-9]*):(?:\s+(.*))?$/.exec(line);
-    if (named !== null) {
-      table = named[1];
-      if (table === 'packages' && named[2] !== undefined) listed.push(...statedList(named[2]));
-      continue;
-    }
-    if (table !== 'packages' || !/^\s*-\s+\S/.test(line)) continue;
-    const entry = /^\s*-\s+(?:"([^"]*)"|'([^']*)'|([^#'"]*?))\s*(?:#.*)?$/.exec(line);
-    if (entry === null) continue;
-    listed.push(entry[1] ?? entry[2] ?? entry[3]);
-  }
-  const members = [];
-  for (const one of listed) {
-    if (!one.includes('*')) {
-      members.push(one.replace(/\/+$/, '').replace(/^\.\//, ''));
-      continue;
-    }
-    const base = one.slice(0, one.indexOf('*')).replace(/\/+$/, '');
-    const below = base === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...base.split('/'));
-    if (!existsSync(below)) continue;
-    for (const entry of readdirSync(below, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const named = base === '' ? entry.name : `${base}/${entry.name}`;
-      if (existsSync(join(below, entry.name, TREE_PACKAGE_MANIFEST))) members.push(named);
-    }
-  }
-  return members;
-}
-
-/// The rows a `packages` table states on its own name: a table written as no sequence states none, and one written in the flow
-/// form states the rows between its brackets.
-function statedList(stated) {
-  const held = stated.replace(/(^|\s)#.*$/, '').trim();
-  if (held === '') return [];
-  if (!held.startsWith('[') || !held.endsWith(']')) {
-    throw new Error(
-      `[sync-absorbed-frontend] a tree states \`packages:\` ${JSON.stringify(stated)}, which is no sequence of members, so the ` +
-        'members its install resolves stand unread',
-    );
-  }
-  return held.slice(1, -1).split(',').map((one) => one.trim()).filter((one) => one !== '');
+/// A tree that lists no member of its own stands no package the install resolves through a card of this repository: every card
+/// below it is a package the tree carries, and the list its own workspace card states is the one this step carries.
+function closureForProject(project) {
+  return workspaceMembers(mirrorRoot(project)) ?? [];
 }
 
 function readManifest(text, where) {
@@ -311,11 +255,7 @@ function membersOf(text) {
 
 /// The closure one tree hands in is the members its own workspace card lists, read into the paths the host card states: a member
 /// the tree reaches below a directory the host card also states is a part of that entry, and a member it lists anywhere else is
-/// an entry of its own. A spec a card resolves through `workspace:` names a member of the same tree rather than a second one, and
-/// a tree that lists no member stands no package the install resolves through a card of this repository.
-function closureForProject(project) {
-  return workspaceMembers(project) ?? [];
-}
+/// an entry of its own. A spec a card resolves through `workspace:` names a member of the same tree rather than a second one.
 function byByNameOrDirectory(byName, byDirectory, asked) {
   return byName.get(asked) ?? byDirectory.get(asked);
 }
