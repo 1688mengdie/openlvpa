@@ -1584,21 +1584,29 @@ function featuresOf(fields) {
     .filter((name) => name !== '');
 }
 
-function hostCollides(graph, owned, key) {
-  if (!owned.has(key)) return false;
-  const stated = owned.get(key);
-  if (stated === (graph.get(key) ?? null)) return false;
-  console.log(
-    `[sync-absorbed-members] \`${key}\` stands at ${JSON.stringify(stated)} on the host root and at ` +
-      `${JSON.stringify(graph.get(key))} in \`series.graph\`: the graph settles the version, and the host row is replaced`,
-  );
-  return true;
+const HOST_ROW = ['Absent', 'Agrees', 'Disagrees'];
+
+function hostRow(graph, owned, key) {
+  if (!owned.has(key)) return HOST_ROW[0];
+  return owned.get(key) === graphSeriesOf(graph, key) ? HOST_ROW[1] : HOST_ROW[2];
+}
+
+function settlesHostRow(graph, owned, key) {
+  const row = hostRow(graph, owned, key);
+  if (row === HOST_ROW[1]) return true;
+  if (row === HOST_ROW[2]) {
+    console.log(
+      `[sync-absorbed-members] \`${key}\` stands at ${JSON.stringify(owned.get(key))} on the host root and at ` +
+        `${JSON.stringify(graph.get(key))} in \`series.graph\`: the graph settles the version, and the host row is replaced`,
+    );
+  }
+  return false;
 }
 
 function buildDependencyLines(collected) {
   const owned = hostOwnedKeys(readFileSync(ROOT_MANIFEST, 'utf8'));
   const graph = landedGraph();
-  const declared = new Map([...graph].filter(([packageName]) => !hostCollides(graph, owned, packageName)));
+  const declared = new Map([...graph].filter(([packageName]) => !settlesHostRow(graph, owned, packageName)));
   const merged = new Map([...declared].keys().map((packageName) => [packageName, {
     version: graph.get(packageName),
     path: null,
