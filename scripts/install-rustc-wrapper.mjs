@@ -20,7 +20,7 @@ export const CARGO_WORKSPACE_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER'
 
 export const RUSTC_WRAPPER_ENV = 'RUSTC_WRAPPER';
 
-const STATED = ["workspace.package", "workspace.dependencies"];
+const CARRIED = /^(?:workspace\..+|patch\.crates-io)$/;
 
 const SENTINEL = "# [upstream-sync]";
 
@@ -105,7 +105,7 @@ function seamWrite(bench) {
   for (const line of text.split(/\r?\n/)) {
     const header = line.trim().match(/^\[([^\]]+)\]$/);
     if (header !== null) {
-      open = STATED.includes(header[1]) ? header[1] : null;
+      open = CARRIED.test(header[1]) ? header[1] : null;
       if (open !== null) rows.push("", `[${open}]`);
       continue;
     }
