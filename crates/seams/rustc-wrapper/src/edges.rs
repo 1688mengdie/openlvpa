@@ -91,18 +91,13 @@ pub fn declared() -> Vec<Written> {
                         let read = graph_of(&package)
                             .into_iter()
                             .filter(|crate_name| {
-                                crate::rules::relay_service::landed_in_rows(crate_name, scope.as_deref(), &package)
+                                crate::rules::relay_service::card_states(crate_name, scope.as_deref(), &package)
                             })
                             .collect::<Vec<String>>();
                         match (read.is_empty(), graph_states(&package)) {
                             (false, _) => read,
                             (true, true) => crate::rules::relay_service::relay_graph(),
-                            (true, false) => crate::rules::relay_service::relay_graph()
-                                .into_iter()
-                                .filter(|crate_name| {
-                                    crate::rules::relay_service::card_states(crate_name, scope.as_deref(), &package)
-                                })
-                                .collect(),
+                            (true, false) => Vec::new(),
                         }
                     }
                 };

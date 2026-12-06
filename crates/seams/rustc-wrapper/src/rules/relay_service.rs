@@ -62,7 +62,10 @@ pub const ONE_SQLITE_LIBRARY: [&str; 4] = [
     "src/routes/devices.rs",
 ];
 
-pub fn relay_dependencies() -> Vec<(String, String, String)> {
+/// The rows of the `series` face as the table writes them: the crate a row names, the package it settles, and the version it
+/// states. A row that names no crate is one the whole graph resolves, and which cards that row lands on is read by the one
+/// place that reads a row as cards.
+pub fn relay_dependencies() -> Vec<(Option<String>, String, String)> {
     let at = crate::sources::repository_root().join(crate::edges::TABLE);
     let Ok(text) = std::fs::read_to_string(&at) else {
         eprintln!(
@@ -81,7 +84,7 @@ pub fn relay_dependencies() -> Vec<(String, String, String)> {
         );
         exit(97);
     };
-    let mut out: Vec<(String, String, String)> = Vec::new();
+    let mut out: Vec<(Option<String>, String, String)> = Vec::new();
     let Some(groups) = held.get("series").and_then(|face| face.as_object()) else {
         eprintln!(
             "[lvpa-wrapper] FATAL: {} carries no `series` face, so nothing says the series `{RELAY_CRATE}` resolves and \
@@ -115,16 +118,10 @@ pub fn relay_dependencies() -> Vec<(String, String, String)> {
                 );
                 exit(97);
             };
-            let stated = row.get("crate").and_then(|one| one.as_str());
-            let stands = match stated {
-                Some(name) => vec![name.to_string()],
-                None => relay_graph(),
-            };
-            for name in stands {
-                let line = (name, package.to_string(), version.to_string());
-                if !out.contains(&line) {
-                    out.push(line);
-                }
+            let stated = row.get("crate").and_then(|one| one.as_str()).map(str::to_string);
+            let line = (stated, package.to_string(), version.to_string());
+            if !out.contains(&line) {
+                out.push(line);
             }
         }
     }
@@ -138,23 +135,11 @@ pub fn relay_graph() -> Vec<String> {
     HELD.get_or_init(|| cards_of_the_trees().into_iter().map(|(name, _)| name).collect()).clone()
 }
 
-/// The crates the mirror resolves that read `package` under `scope`, which are the crates a row of the `series` face that
-/// names no crate states: one row stands for the whole graph, and only a crate that states the line reads that series.
-pub fn landed_in_rows(crate_name: &str, scope: Option<&str>, package: &str) -> bool {
-    let Some((_, card)) = cards_of_the_trees()
-        .into_iter()
-        .find(|(name, _)| crate::edges::same_crate(name, crate_name))
-    else {
-        return false;
-    };
-    crate::edges::landed_in(&card, scope.unwrap_or("dependencies"), package)
-}
-
-/// The series the table states for one package, read as the crate named resolves it: a row that names a crate stands for that
-/// crate alone, and a row that names none stands for every crate the graph holds. The group a row is written under names the
+/// The series the table states for one package, read as the crate named resolves it: the row that settles it for that crate
+/// is the one that names that crate or names none, and one of the two settles it. The group a row is written under names the
 /// crates it was written for rather than the crate it settles, so the group is no part of the reading.
 pub fn stated_series_of(
-    landed: &[(String, String, String)],
+    landed: &[(Option<String>, String, String)],
     crate_name: &str,
     package: &str,
 ) -> Option<&'static str> {
@@ -162,7 +147,7 @@ pub fn stated_series_of(
         if stated_package != package {
             continue;
         }
-        if !stated_crate.is_empty() && !crate::edges::same_crate(stated_crate, crate_name) {
+        if stated_crate.as_deref().is_some_and(|name| !crate::edges::same_crate(name, crate_name)) {
             continue;
         }
         return Some(Box::leak(version.clone().into_boxed_str()));
@@ -229,7 +214,9 @@ pub fn crate_of_a_landed_source(held: &Path) -> Option<String> {
     };
     let stated = relay_dependencies()
         .into_iter()
-        .any(|(crate_name, _, _)| crate::edges::same_crate(&crate_name, &name));
+        .any(|(crate_name, _, _)| {
+            crate_name.is_none_or(|crate_name| crate::edges::same_crate(&crate_name, &name))
+        });
     if !stated {
         eprintln!(
             "[lvpa-wrapper] FATAL: {} stands under {}, which states `{name}`, and {} names no series of `{}`, so the \
@@ -331,6 +318,17 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         for edge in mine {
             let at = (name.clone(), edge.package.clone());
             if done.contains(&at) {
+                continue;
+            }
+            let stood = edge.version_str().is_none().then(relay_dependencies);
+            let table_lands = |edge: &crate::edges::Written| {
+                stood
+                    .iter()
+                    .flatten()
+                    .any(|(_, package, _)| *package == edge.package)
+                    || crate::edges::graph_states(&edge.package)
+            };
+            if !table_lands(&edge) {
                 continue;
             }
             let table = edge.scope_str();
