@@ -113,6 +113,8 @@
         "audit-",
         "verify-",
         "validate-",
+        "collect-tauri-",
+        "generate-tauri-",
         "gen_"
       ]
     }
