@@ -1,4 +1,4 @@
-use lvpa_rustc_wrapper::{edges, rewrite, sources};
+use lvpa_rustc_wrapper::{rewrite, sources};
 
 use std::env;
 use std::process::{exit, Command};
@@ -13,11 +13,6 @@ fn main() {
         }
         env::set_var(sources::REPOSITORY_ENV, &root);
         sources::state_the_root_beside_the_binary(&root);
-    }
-
-    if args.len() == 1 && args[0] == SETTLE {
-        edges::keep();
-        return;
     }
 
     let real = args.first().cloned();
@@ -46,5 +41,3 @@ fn forward(program: Option<&str>, rest: impl Iterator<Item = String>) -> Option<
     }
     command.status().ok().and_then(|status| status.code())
 }
-
-const SETTLE: &str = "--settle-member-edges";

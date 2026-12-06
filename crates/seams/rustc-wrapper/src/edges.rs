@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::rewrite::Footprint;
@@ -153,10 +152,6 @@ impl Version {
     fn of(stated: &str) -> Version {
         Version(stated.to_string())
     }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
 }
 
 impl From<Option<&str>> for Stated<Version> {
@@ -187,16 +182,6 @@ impl<T> Stated<T> {
     }
 }
 
-impl CardAnchors {
-    pub fn holds(&self, row: &TableEdge) -> bool {
-        self.on(row).is_some()
-    }
-
-    pub fn on(&self, row: &TableEdge) -> Option<&CardEdge> {
-        self.rows.iter().find(|one| one.table == row.table && one.key() == row.key.as_str())
-    }
-}
-
 pub struct TableEdge {
     pub card: Option<CrateName>,
     pub package: Package,
@@ -221,103 +206,10 @@ impl TableEdge {
             path: None,
         })
     }
-
-    fn line_in<'a>(&self, card: &'a str) -> Option<&'a str> {
-        let mut inside = false;
-        for line in rows_stated(card) {
-            let trimmed = line.trim_start_matches('\u{feff}').trim();
-            if trimmed.starts_with('[') {
-                inside = self.table.holds(trimmed);
-                continue;
-            }
-            if inside && key_of(trimmed).is_some_and(|key| key == self.key.as_str()) {
-                return Some(trimmed);
-            }
-        }
-        None
-    }
-}
-
-pub struct CardEdge {
-    pub package: Package,
-    pub table: TableName,
-    pub path: Option<String>,
-    pub version: Stated<Version>,
-    pub features: Vec<String>,
-    pub origin: Option<String>,
-}
-
-impl CardEdge {
-    pub fn key(&self) -> &str {
-        &self.table.key
-    }
-
-    fn of(table: &TableName, key: &Key, line: &str) -> Self {
-        Self {
-            package: Package(key.as_str().to_string()),
-            table: table.clone(),
-            path: None,
-            version: stated_version(line),
-            features: features_of(line),
-            origin: Some(line.to_string()),
-        }
-    }
-}
-
-pub struct CardAnchors {
-    pub crate_name: CrateName,
-    pub rows: Vec<CardEdge>,
 }
 
 pub fn same_crate(card_name: &str, table_name: &str) -> bool {
     card_name.replace('-', "_") == table_name.replace('-', "_")
-}
-
-pub fn single_line(line: &str, version: &Version, features: &[String]) -> String {
-    let landed = stated_fields(&[("version", quoted(version.as_str())), ("features", quoted_in_a_list(features))]);
-    format!("{} = {{ {landed} }}", key_of(line).unwrap_or_default())
-}
-
-pub fn landed(text: &str, row: &CardEdge, version: &Version) -> String {
-    let in_a_list = quoted_in_a_list(&row.features);
-    let landed = stated_fields(&[("version", quoted(version.as_str())), ("features", in_a_list)]);
-    let replacement = format!("{} = {{ {landed} }}", row.key());
-    let mut out = String::with_capacity(text.len() + landed.len());
-    let mut inside = false;
-    for line in rows_stated(text) {
-        let opening = line.trim_start_matches('\u{feff}').trim();
-        if opening.starts_with('[') {
-            inside = row.table.holds(opening);
-        }
-        let at_the_row = inside && key_of(opening).is_some_and(|key| key == row.key());
-        match at_the_row {
-            true => {
-                out.push_str(&replacement);
-                if line.ends_with('\n') {
-                    out.push('\n');
-                }
-            }
-            false => out.push_str(&line),
-        }
-    }
-    out
-}
-
-fn stated_fields(fields: &[(&str, String)]) -> String {
-    fields
-        .iter()
-        .filter_map(|(name, value)| (!value.is_empty()).then(|| format!("{name} = {value}")))
-        .collect::<Vec<String>>()
-        .join(", ")
-}
-
-fn quoted(value: &str) -> String {
-    format!("\"{value}\"")
-}
-
-fn quoted_in_a_list(names: &[String]) -> String {
-    let quoted: Vec<String> = names.iter().map(|name| quoted(name)).collect();
-    format!("[{}]", quoted.join(", ")).filter(|_| !names.is_empty()).unwrap_or_default()
 }
 
 pub fn declared() -> Vec<TableEdge> {
@@ -407,74 +299,6 @@ pub fn read_the_name(body: &str) -> Option<String> {
     None
 }
 
-pub fn anchors_of(crate_name: &str, card: &Path, rows: &[TableEdge]) -> CardAnchors {
-    CardAnchors {
-        crate_name: CrateName::of(crate_name).unwrap_or_else(|| CrateName(crate_name.to_string())),
-        rows: edges_of(card, rows),
-    }
-}
-
-fn edges_of(card: &Path, rows: &[TableEdge]) -> Vec<CardEdge> {
-    let Ok(text) = std::fs::read_to_string(card) else {
-        return Vec::new();
-    };
-    rows.iter().filter_map(|row| edge_of(&text, row)).collect()
-}
-
-fn edge_of(card: &str, row: &TableEdge) -> Option<CardEdge> {
-    let Some(line) = row.line_in(card) else {
-        eprintln!(
-            "[lvpa-wrapper] SKIP: {} states the edge {} of the row `{}`, and the card states no such line, so that row \
-             lands nowhere and the card stands as it was.",
-            TABLE,
-            row.package.as_str(),
-            row.key.as_str()
-        );
-        return None;
-    };
-    Some(CardEdge::of(&row.table, &row.key, line))
-}
-
-fn rows_stated(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut lines = text.split_inclusive('\n');
-    while let Some(first) = lines.next() {
-        let mut held = String::from(first);
-        while inline_holds(&held) {
-            if let Some(next) = lines.next() {
-                held.push_str(next);
-            }
-        }
-        out.push(held);
-    }
-    out
-}
-
-pub fn cards_of_a_row(row: &TableEdge, anchors: &[CardAnchors]) -> BTreeSet<&str> {
-    match &row.card {
-        Some(card) => std::iter::once(card.as_str()).collect(),
-        None => anchors
-            .iter()
-            .filter(|one| one.holds(row))
-            .map(|one| one.crate_name.as_str())
-            .collect(),
-    }
-}
-
-pub fn stated_version(line: &str) -> Stated<Version> {
-    Stated::from(stated_field(line, "version").as_deref())
-}
-
-fn features_of(line: &str) -> Vec<String> {
-    let Some(bracketed) = line.split_once("features").and_then(|(_, rest)| {
-        let after = &rest[rest.find('[')? + 1..];
-        Some(&after[..after.find(']')?])
-    }) else {
-        return Vec::new();
-    };
-    bracketed.split('"').skip(1).step_by(2).map(str::to_string).collect()
-}
-
 pub fn fields_beside(line: &str) -> Vec<(String, String)> {
     split_fields(value_of(line))
         .into_iter()
@@ -561,9 +385,4 @@ fn split_fields(body: &str) -> Vec<String> {
     }
     out.extend(Some(field).filter(|held| !held.trim().is_empty()));
     out
-}
-
-pub fn keep() {
-    let footprint = crate::rules::relay_service::land_every_card(Footprint::default());
-    footprint.forget();
 }

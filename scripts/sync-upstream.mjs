@@ -29,7 +29,6 @@ import {
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
-import { wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
@@ -638,7 +637,6 @@ function merge(projects, grounded) {
     `[sync-upstream] merge: ${card.packages} frontend member(s) stand in ${card.written ? 'a card this run wrote' : 'the card this run read'}`,
   );
   landRootSeries();
-  landDependencyFaces();
 }
 
 /// The take carries the tree the chain lands and the mirror carries the copy every later step reads, so both stand until the
@@ -646,21 +644,6 @@ function merge(projects, grounded) {
 /// directory the run deleted.
 function dissolve() {
   for (const kept of ['take', 'settle']) rmSync(join(targetDir(), kept), { recursive: true, force: true });
-}
-
-/// The dependency declaration face is part of the code this step forms: the root table and every member card that states the
-/// absorbed crates are written here, before any install reads them, rather than left to the compiler-time wrapper to settle
-/// over a graph that cannot resolve until they are settled. The wrapper is the one place the edges are read, so the step
-/// hands the cards to that binary and goes on from the command it sends.
-function landDependencyFaces() {
-  const binary = wrapperBinary();
-  const landed = spawnSync(binary, ['--settle-member-edges'], {
-    cwd: REPO_ROOT,
-    env: wrapperEnvironment(),
-    encoding: 'utf8',
-  });
-  if (landed.stdout) process.stdout.write(landed.stdout);
-  if (landed.stderr) process.stderr.write(landed.stderr);
 }
 
 export const STEPS = new Map([

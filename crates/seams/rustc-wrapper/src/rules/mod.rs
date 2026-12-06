@@ -7,7 +7,6 @@ pub mod completion;
 pub mod computer_use;
 pub mod desktop;
 pub mod passage;
-pub mod relay_service;
 pub mod webdriver;
 
 macro_rules! specs {
