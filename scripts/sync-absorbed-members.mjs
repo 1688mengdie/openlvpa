@@ -172,14 +172,15 @@ export function prunedTargets(text) {
   return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join('\n');
 }
 
-/// The own segment answers for every key `OWN_DEPENDENCIES` names, and it is the segment that states them: a key the absorbed
-/// segments leave out is a key only this segment writes, so a key this segment drops for the take's sake is a key no segment of
-/// the root card states at all.
-function ownDependencyLines() {
+/// The own segment answers for every key `OWN_DEPENDENCIES` names that the root table this run writes carries no row of: the
+/// rows the absorbed segment already states stand in that table, so a key named there again is a second row of one key in one
+/// table, and the rows read are the table's own rather than a tree's.
+function ownDependencyLines(held) {
   const blocks = [];
   const built = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    const fresh = entries.map(([key, value]) => [key, statedValue(value)]);
+    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !held.has(key));
+    if (fresh.length === 0) continue;
     for (const [key, value] of fresh) built.set(key, value);
     blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
   }
@@ -1534,6 +1535,20 @@ function hostStatedKeys(hostText) {
   return new Set(lines.map((line, at) => (at > head && !covered.has(at) ? patchKey(line) : null)).filter((key) => key !== null));
 }
 
+/// Every key the root card's own `[workspace.dependencies]` states, inside a marker region or outside one: the card the run
+/// writes is the table one row per key stands in, so the rows read are its rows and no tree's.
+function rootTableKeys(hostText) {
+  const lines = contentLines(hostText);
+  const head = lines.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
+  if (head === -1) {
+    throw new Error(
+      `[sync-absorbed-members] ${ROOT_MANIFEST} carries no [${DEPENDENCIES_TABLE}], and the keys the root answers for ` +
+        'stand in that table',
+    );
+  }
+  return new Set(lines.slice(head + 1, nextHeader(lines, head + 1)).map(patchKey).filter((key) => key !== null));
+}
+
 /// A row stands once in the root table, so a key the host root states for itself is a key no tree's take enters: the rows the
 /// declaration states are the rows the root answers with, and the absorbed tables reach no key of them.
 function buildDependencyLines(collected, taken) {
@@ -2054,7 +2069,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     entries: segments.dependencies ?? [],
   })), hostStatedKeys(hostText));
   const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines();
+  const owned = ownDependencyLines(rootTableKeys(hostText));
   const once = {
     'seam members': [
       '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
