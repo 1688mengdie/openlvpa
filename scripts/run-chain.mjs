@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
   TREE_MANIFEST,
   absorbedProjects,
-  cardBase,
-  cardPath,
   lockPath,
   resolveTake,
   treeMember,
@@ -16,7 +14,7 @@ import {
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { contentOf, lineTerminator, splitLines } from './toml-lines.mjs';
+import { contentOf, splitLines } from './toml-lines.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { STEPS } from './sync-upstream.mjs';
@@ -139,10 +137,8 @@ function dev() {
 /// name rather than as a lock resolved over half the workspace.
 function lock() {
   const card = targetPath(TREE_MANIFEST);
-  const source = join(REPO_ROOT, TREE_MANIFEST);
   const root = dirname(card);
-  const members = cardMembers(readFileSync(source, 'utf8'));
-  writeFileSync(card, memberRows(readFileSync(source, 'utf8'), members), 'utf8');
+  const members = cardMembers(readFileSync(card, 'utf8'));
   const resolved = run('cargo', ['generate-lockfile'], root, cargoEnvironment());
   if (resolved.status !== 0) {
     throw new Error(`[run-chain] ${card} resolves no lock: ${(resolved.stderr ?? '').trim()}`);
@@ -159,8 +155,8 @@ function lock() {
 }
 
 /// The rows a card states inside its `members` array, as the place each one stands at in the card itself: a row is counted from the
-/// directory its card stands at, which is the directory the command below runs on, and this step writes every row as a place a
-/// card there can be read at, so the rows are the places the card names and no root is read into them a second time.
+/// directory its card stands at, which is the directory the command below runs on, and this step reads the rows the card names and
+/// reads no root into them a second time.
 function cardMembers(text) {
   const rows = splitLines(text);
   const open = rows.findIndex((row) => /^\s*members\s*=\s*\[/u.test(contentOf(row)));
@@ -170,34 +166,6 @@ function cardMembers(text) {
     .map((row) => /^\s*"([^"]+)"\s*,?\s*$/u.exec(contentOf(row))?.[1])
     .filter((entry) => entry !== undefined)
     .map((entry) => treeMember(entry));
-}
-
-/// The card with each member row written as the place the member stands at in it, and every line carrying the terminator it came
-/// in with so a card read back is the card this write left. A member the card states past what the count asked for leaves with
-/// the row it stood on, and a row the count names past the rows the card states is written one row per place. A member written
-/// below the working root is how the merge states it, and a member card there is read from the directory the card that names it
-/// stands at, so the row leaves that root off.
-function memberRows(text, members) {
-  const rows = splitLines(text);
-  const terminator = lineTerminator(text);
-  const open = rows.findIndex((row) => /^\s*members\s*=\s*\[/u.test(contentOf(row)));
-  if (open < 0) throw new Error('[run-chain] the root card states no members array, and this workspace resolves from one');
-  const shut = rows.findIndex((row, below) => below > open && /^\s*\]/u.test(contentOf(row)));
-  const closing = shut < 0 ? rows.length : shut;
-  const base = `${cardBase(targetDir())}/`;
-  const inside = members.map((member) => (treeMember(member).startsWith(base) ? treeMember(member).slice(base.length) : treeMember(member)));
-  let cursor = 0;
-  const kept = rows.map((row, at) => {
-    if (at <= open || at >= closing) return row;
-    if (/^\s*"([^"]+)"\s*,?\s*$/u.exec(contentOf(row)) === null) return row;
-    if (cursor >= inside.length) return row.replace(contentOf(row), '');
-    const held = inside[cursor];
-    cursor += 1;
-    return `"${held}",${terminator}`;
-  });
-  const extra = inside.slice(cursor).map((member) => `"${member}",${terminator}`);
-  if (extra.length !== 0) kept.splice(closing, 0, ...extra);
-  return kept.join('\n');
 }
 
 /// The MiniApp a clean clone ships is landed where the installer carries it, and the host releases that copy into the app
