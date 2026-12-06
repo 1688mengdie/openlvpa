@@ -975,7 +975,7 @@ function buildProfileLines(collected) {
 function withContinuation(entry) {
   const stated = entry.lines.join(' ').replace(/^\s*[A-Za-z0-9_-]+\s*=\s*/, '');
   const read = statedValue(stated);
-  return { ...read, key: entry.key, value: read, trail: read.trail };
+  return { ...read, key: entry.key, text: stated, trail: read.trail };
 }
 
 function ownDependencyEntries(absorbedText, snapshotName, edge) {
@@ -984,7 +984,7 @@ function ownDependencyEntries(absorbedText, snapshotName, edge) {
     : [];
   const home = absorbedProjects().find((project) => project.id === snapshotName.split('/')[0]);
   const demanded = workspaceTrueDemands();
-  const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
+  const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.text)));
   for (const entry of declared) {
     if (reached.includes(entry)) continue;
     console.log(
@@ -995,7 +995,7 @@ function ownDependencyEntries(absorbedText, snapshotName, edge) {
   }
   return [
     ...reached.map((entry) => {
-      const value = dependencyValue(entry, edge);
+      const value = dependencyValue({ ...entry, value: entry.text }, edge);
       if (value.form !== 'Table' && value.form !== 'Path') {
         throw new Error(
           `[sync-absorbed-members] ${snapshotName} states \`${entry.key}\` under \`[workspace.dependencies]\` as a row inherited ` +
@@ -1009,6 +1009,17 @@ function ownDependencyEntries(absorbedText, snapshotName, edge) {
     }),
     ...directDependencyEntries(),
   ];
+}
+
+/// The value of a row whose list runs past the line it opens on: the lines the row is written over are folded into the one
+/// value the card states, so a dependency stated across several lines reads as the row it is rather than as its first line.
+function spanned(lines, from, opened) {
+  const folded = [opened];
+  for (let at = from + 1; at < lines.length; at += 1) {
+    folded.push(lines[at].trim());
+    if (closingBrace(folded.join(' ')) !== -1) break;
+  }
+  return folded.join(' ');
 }
 
 function directDependencyEntries() {
@@ -1030,7 +1041,9 @@ function directDependencyEntries() {
             ? MEMBER
             : UNLISTED;
       let under = false;
-      for (const line of contentLines(text)) {
+      const lines = contentLines(text);
+      for (let at = 0; at < lines.length; at += 1) {
+        const line = lines[at];
         const trimmed = line.trim();
         if (trimmed.startsWith('[')) {
           const header = trimmed.match(/^\[([^\]]+)\]$/);
@@ -1042,8 +1055,9 @@ function directDependencyEntries() {
         if (stated === null) continue;
         const key = stated[2];
         const raw = stated[3].trim();
-        const trail = raw.match(/(\s+#[^\n"]*)$/)?.[1] ?? '';
-        const strip = raw.slice(0, raw.length - trail.length);
+        const whole = raw.startsWith('{') && closingBrace(raw) === -1 ? spanned(lines, at, raw) : raw;
+        const trail = whole.match(/(\s+#[^\n"]*)$/)?.[1] ?? '';
+        const strip = whole.slice(0, whole.length - trail.length).trim();
         if (/\boptional\s*=\s*true/.test(strip)) continue;
         const landed = landedSeries()[key] ?? null;
         const value = dependencyValue({ key, value: strip }, edge);
@@ -1121,8 +1135,8 @@ function cardFields(body) {
   return held;
 }
 
-/// The fields one row states: every doubled line of a row is one line of the row, and a field the row states carries the
-/// value the card gave it, so a list stated over several lines stands as one field of the row it belongs to.
+/// The fields one row states: a value whose list runs past the line it opens on is folded back into the one row, so a field
+/// list stated over several lines stands as one field of the row it belongs to.
 function fieldsOf(stated) {
   if (typeof stated !== 'string') {
     throw new Error(`workspace data: a row is read off the card that states it, and ${JSON.stringify(stated)} is no stated row`);
@@ -1133,7 +1147,7 @@ function fieldsOf(stated) {
   const tail = close === -1 ? '' : value.slice(close + 1).replace(/\s+/g, ' ');
   const read = /^["']/.test(row) ? new Map([['version', row]]) : cardFields(row);
   const placed = new Map([...read].filter(([field, held]) => field !== 'features').map(([field, held]) => [field, bare(held)]));
-  if (placed.has('path') && placed.has('version')) throwForm(placed);
+  if (placed.has('path') && placed.has('version')) return rowOf(placed);
   const fields = new Map([...placed, ['features', featureNames(read.get('features') ?? '')]]);
   return { ...rowOf(fields), trail: tail };
 }
@@ -1141,6 +1155,7 @@ function fieldsOf(stated) {
 /// A row that states `workspace = true` is inherited from the table above it whatever else it adds: `features`, `optional`
 /// and `default-features` beside it are the row's own reading of that one entry, not a second form of it.
 function rowOf(fields) {
+  if (fields.has('path') && fields.has('version')) return { form: 'Table', fields, path: null, stated: fields.get('version') };
   if (fields.has('path')) return { form: 'Path', fields, path: pathStated(fields.get('path')), stated: null };
   if (fields.has('version')) return { form: 'Table', fields, path: null, stated: fields.get('version') };
   if ([...fields].some(([field, held]) => (field === 'workspace' || field.endsWith('.workspace')) && parseBoolean(held) === true)) {
