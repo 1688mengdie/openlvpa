@@ -370,7 +370,7 @@ export function patchedCrateEdges(project) {
 
 /// 快照只有这一处写：树这一轮落下的卡连同我方补丁，写到 `.lvpa/settle/<树名>/` 的同一份文本，`snapshotSections()` 只读这
 /// 一处。写成哪几处由 `takeCards()` 说出，读回哪几处由 `statedWheres()` 说出，两者都从同一份 take 名单上长出来。落进根卡的
-/// 要求由根表自己写，成员卡是它唯一的落点。
+/// 要求由根表自己写。
 export function writeSnapshot(project) {
   const root = takeRoot(project);
   if (!existsSync(root)) {
@@ -380,7 +380,7 @@ export function writeSnapshot(project) {
     );
   }
   const held = patchedCards(project);
-  const edgesAt = new Map(patchedCrateEdges(project).filter(([where]) => where !== TREE_MANIFEST));
+  const edgesAt = new Map(patchedCrateEdges(project));
   const missed = [];
   for (const [where, card] of held) {
     const text = carriedPatchEdges(card.text, edgesAt.get(where) ?? []);

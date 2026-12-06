@@ -1172,7 +1172,6 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
     ? tableEntries(absorbedText, 'workspace.dependencies', snapshotName).map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
     : [];
   const home = absorbedProjects().find((project) => project.id === snapshotName.split('/')[0]);
-  const settled = home === undefined ? null : snapshotSections(home);
   const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
   for (const entry of declared) {
@@ -1193,7 +1192,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
-      ...(settled === null ? [] : carriedEdgesOn(settled, patchedByTheRoot(home), hostOwn, snapshotName, home)),
+      ...(home === undefined ? [] : carriedEdgesOn(home, hostOwn, snapshotName)),
     ],
     hostOwn,
   };
@@ -1201,29 +1200,22 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-/// A requirement `patches/` lands in a tree's root card is read back at that one card: the edges the root writes are the
-/// edges `patchedCrateEdges()` answers for `Cargo.toml`, so the reply is that answer's keys and no second reading of it.
-function patchedByTheRoot(project) {
-  const where = patchedCrateEdges(project).find(([at]) => at === TREE_MANIFEST);
-  return new Set((where?.[1] ?? []).map((edge) => edge.key));
-}
-
-/// The requirements `patches/` states on the root card a tree stands on, as the card the snapshot writes carries them: a
-/// requirement the root writes is read here off that copy, and a key the root table supplies is one row, not two.
-function carriedEdgesOn(settled, patched, hostOwn, snapshotName, home) {
-  const entries = [];
-  const root = settled.get(TREE_MANIFEST);
-  if (root === undefined) return entries;
-  for (const entry of tableEntries(root.text, 'workspace.dependencies', `${snapshotName}:${TREE_MANIFEST}`).map(withContinuation)) {
-    if (hostOwn.has(entry.key)) continue;
-    if (!patched.has(entry.key) && !patched.has(renamedPackage(entry.value))) continue;
-    const value = dependencyValue(entry);
-    const placed = value.kind === 'path' && !isAbsolute(value.path)
-      ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
-      : value;
-    entries.push({ ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'card' });
-  }
-  return entries;
+/// The edge `patches/` requires reaches the graph as the member card's `workspace = true` against the root table, so the row
+/// the root table states is the landing and the member card is its reach.
+function carriedEdgesOn(home, hostOwn, snapshotName) {
+  const root = snapshotSections(home).get(TREE_MANIFEST);
+  if (root === undefined) return [];
+  const demanded = new Set(workspaceTrueDemands());
+  return tableEntries(root.text, 'workspace.dependencies', `${snapshotName}:${TREE_MANIFEST}`)
+    .map(withContinuation)
+    .filter((entry) => !hostOwn.has(entry.key) && demanded.has(entry.key))
+    .map((entry) => {
+      const value = dependencyValue(entry);
+      const placed = value.kind === 'path' && !isAbsolute(value.path)
+        ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
+        : value;
+      return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'card' };
+    });
 }
 
 function directDependencyEntries() {
@@ -1963,7 +1955,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const memberText = leftCratesOff(project, snapshotMemberTextValue);
   const commands = mechanism(project) === 'cargo-workspace';
   const crateCard = liveCardText(project);
-  const edgesText = settledEdgesOff(claimPatchTable(project, memberText, crateCard), patchedCrateEdges(project));
+  const edgesText = memberEdgesText(project, commands, memberText, crateCard);
   const tablesText = treeTablesText(project, commands, memberText);
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageName = commands ? nameOfWorkspace(memberText) : null;
@@ -2115,35 +2107,20 @@ function takeMemberTable(project, tablesText) {
   if (text !== tablesText) writeFileSync(at, text, 'utf8');
 }
 
-function claimPatchTable(project, rootText, crateText) {
-  if (!/^[ \t]*\[patch\.crates-io\]/m.test(rootText)) return crateText;
-  if (!/^[ \t]*\[patch\.crates-io\]/m.test(crateText)) {
+/// The card the member's edges stand read on: a tree that states `[workspace]` writes its patch table on the root card, and
+/// `writeSnapshot()` states a requirement inside that one table, so the member text is its own and a requirement leaves no
+/// second table elsewhere. A flag-only tree writes the same table on the crate card, and that card is the one the member
+/// stands on, so a table stated on its root card stands on a card the root adopts against no crate.
+function memberEdgesText(project, commands, memberText, crateCard) {
+  if (commands) return memberText;
+  if (!/^[ \t]*\[patch\.crates-io\]/m.test(memberText)) return crateCard;
+  if (!/^[ \t]*\[patch\.crates-io\]/m.test(crateCard)) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} writes \`[patch.crates-io]\` on the card at its root and the crate its member stands ` +
         `on at ${JSON.stringify(crateCardOf(project))} writes none, so the edges stand on a card the root does not adopt`,
     );
   }
-  return rootText;
-}
-
-/// A requirement `patches/` lands settles in no table of the card it lands on: `writeSnapshot()` states it in the card it
-/// lands on and the mirror card is written from the root table, so the copy this step reads carries a row no member reads,
-/// and that one copy is where the row leaves. A requirement landing on the root card is the root's row already.
-function settledEdgesOff(text, edges) {
-  const kept = new Set(edges.filter(([where]) => where !== TREE_MANIFEST).flatMap(([, held]) => held.map((edge) => edge.key)));
-  if (kept.size === 0) return text;
-  const lines = splitLines(text);
-  let under = false;
-  const held = lines.filter((line) => {
-    const stated = contentOf(line).trim();
-    if (stated.startsWith('[')) {
-      under = stated === '[workspace.dependencies]';
-      return true;
-    }
-    const key = under ? rowKey(contentOf(line)) : null;
-    return key === null || !kept.has(key);
-  });
-  return held.length === lines.length ? text : held.join('\n');
+  return memberText;
 }
 
 function dependencyFields(text) {
