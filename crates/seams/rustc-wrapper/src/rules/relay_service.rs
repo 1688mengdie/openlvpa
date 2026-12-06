@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use crate::edges::{CardAnchors, CardEdge, Package, TableEdge, Written};
+use crate::edges::{CardAnchors, CardEdge, Package, TableEdge, Version, Written};
 use crate::rewrite::Footprint;
 
 pub fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
@@ -97,10 +97,10 @@ pub fn crate_of_a_landed_source(held: &Path, rows: &[TableEdge]) -> Option<Strin
     Some(name)
 }
 
-pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
+pub fn land_every_card(footprint: &mut Footprint) {
     let rows = crate::edges::declared();
     if rows.is_empty() {
-        return Vec::new();
+        return;
     }
     let cards = cards_of_the_trees();
     for (name, card) in &cards {
@@ -112,7 +112,6 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         .iter()
         .map(|(name, card)| crate::edges::anchors_of(name, card))
         .collect();
-    let mut landed_here = Vec::new();
     for (card, (at, path)) in anchors.iter().zip(cards.iter()) {
         let original = std::fs::read(path).unwrap_or_default();
         let mut text = String::from_utf8_lossy(&original).into_owned();
@@ -120,7 +119,7 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             let Some(series) = series_of(&rows, at, &row.package) else {
                 continue;
             };
-            let next = match crate::edges::landed(&text, row, series, &row.features) {
+            let next = match crate::edges::landed(&text, row, series, &[]) {
                 Some(next) => next,
                 None => {
                     eprintln!(
@@ -132,12 +131,7 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                     exit(93);
                 }
             };
-            let stood_before = next.as_bytes() == text.as_bytes();
             text = next;
-            landed_here.push(match stood_before {
-                true => format!("{} {series} at {} (already stood)", row.package.as_str(), path.display()),
-                false => format!("{} {series} at {}", row.package.as_str(), path.display()),
-            });
         }
         if text.as_bytes() == original.as_slice() {
             continue;
@@ -155,7 +149,6 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             exit(93);
         }
     }
-    landed_here
 }
 
 fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> Vec<&CardEdge> {
@@ -170,16 +163,10 @@ fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> V
         if !lands_here {
             continue;
         }
-        let keys: BTreeSet<&str> = card.keys_at(row).into_iter().collect();
-        let Some(stated) = card
-            .rows
-            .iter()
-            .find(|held| held.package == row.package && keys.iter().any(|key| crate::edges::same_crate(held.key(), key)))
-        else {
+        let Some(stated) = card.rows.iter().find(|held| held.package == row.package) else {
             continue;
         };
         match out.iter().position(|one| one.package == row.package) {
-            Some(_) if row.version.is_empty() => continue,
             Some(at) => out[at] = stated,
             None => out.push(stated),
         }
@@ -188,7 +175,7 @@ fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> V
     out
 }
 
-pub fn series_of<'a>(rows: &'a [TableEdge], crate_name: &str, package: &Package) -> Option<&'a str> {
+pub fn series_of<'a>(rows: &'a [TableEdge], crate_name: &str, package: &Package) -> Option<&'a Version> {
     rows.iter()
         .find(|row| {
             row.package == *package
@@ -197,7 +184,7 @@ pub fn series_of<'a>(rows: &'a [TableEdge], crate_name: &str, package: &Package)
                     .as_ref()
                     .is_none_or(|card| crate::edges::same_crate(card.as_str(), crate_name))
         })
-        .map(|row| row.version.as_str())
+        .and_then(|row| row.version.given())
 }
 
 fn state_one_sqlite_library(name: &str, card: &Path, rows: &[TableEdge], footprint: &mut Footprint) {

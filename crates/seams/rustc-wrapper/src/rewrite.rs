@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
+use crate::edges::{Stated, Version};
 use crate::rules::{self, inlines_a_seam, Locate, Rule, Seam, SeamDependency};
 
 pub struct Restored {
@@ -51,20 +52,20 @@ impl Report {
 }
 
 pub fn apply(args: &mut Vec<String>) -> Report {
-    let mut report = Report {
-        rewrote: Vec::new(),
-        footprint: Footprint::default(),
-    };
-
     if writes_a_covered_crate() {
         if let Err(error) = crate::sources::trees() {
             eprintln!(
                 "[lvpa-wrapper] FATAL: the trees the rule table is written against do not stand as it \
-                 declares: {error}"
+                 declares: {error}. Nothing is rewritten."
             );
-            restore_then_exit(&report, 93);
+            exit(93);
         }
     }
+
+    let mut report = Report {
+        rewrote: Vec::new(),
+        footprint: Footprint::default(),
+    };
 
     let mut roots = Vec::new();
     for arg in args.iter() {
@@ -85,8 +86,10 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     };
 
     let subject = subject_of(&crate_src);
-    match rules::cover(&subject) {
-        rules::Coverage::Claimed(_) | rules::Coverage::Uncovered | rules::Coverage::Absorbed => {}
+    let spec = match rules::cover(&subject) {
+        rules::Coverage::Claimed(spec) => spec,
+        rules::Coverage::Uncovered => return report,
+        rules::Coverage::Absorbed => return report,
         rules::Coverage::ForSeams(_) => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: {subject} sits under the edges a seam states and no crate of a tree stands \
@@ -102,12 +105,6 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             );
             exit(93);
         }
-    }
-    let spec = match rules::cover(&subject) {
-        rules::Coverage::Claimed(spec) => spec,
-        rules::Coverage::Uncovered => return report,
-        rules::Coverage::Absorbed => return report,
-        rules::Coverage::Orphan | rules::Coverage::ForSeams(_) => return report,
     };
 
     let mut missing_seams: Vec<(&str, String)> = Vec::new();
@@ -130,16 +127,6 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         }
         restore_then_exit(&report, 93);
     }
-
-    let Ok(root) = std::fs::canonicalize(&root) else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: the covered crate root {subject} declares {package} but the \
-             compiler was handed no file of it, so the seam has nowhere to land",
-            package = spec.package
-        );
-        restore_then_exit(&report, 93);
-    };
-    let _ = strip_unc(root);
 
     let injected = match inject(&crate_src, spec) {
         Ok(injected) => injected,
@@ -291,7 +278,7 @@ fn inject(
     for (card, dependencies) in cards {
         let mut text = normalize(&fs::read_to_string(&card)?);
         for dependency in dependencies {
-            text = match state_the_edge(&text, dependency, &card, crate_src) {
+            text = match state_the_edge(&text, dependency, &card) {
                 Ok(text) => text,
                 Err(error) => unreachable_landing(
                     crate_src,
@@ -542,9 +529,7 @@ fn state_the_edge(
     text: &str,
     dependency: &rules::SeamDependency,
     manifest: &Path,
-    crate_src: &Path,
 ) -> Result<String, String> {
-    let _ = crate_src;
     if !declares_edge(text, dependency) {
         let line = manifest_edge_line(dependency, manifest, text).trim_end().to_string();
         return Ok(match section_end(text, "dependencies") {
@@ -568,10 +553,7 @@ fn state_the_edge(
 
 fn settle_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Path) -> String {
     let key = dependency.declared_name();
-    let line = match dependency.stands_down {
-        true => crate::edges::single_line(&key, dependency.version.unwrap_or_default(), &[]),
-        false => manifest_edge_line(dependency, manifest, text).trim_end().to_string(),
-    };
+    let line = manifest_edge_line(dependency, manifest, text).trim_end().to_string();
     let mut standing = false;
     let mut out = String::with_capacity(text.len() + line.len() + 1);
     for held in text.split_inclusive('\n') {
@@ -652,12 +634,14 @@ fn states_the_origin(fields: &[(String, String)]) -> bool {
         .any(|(name, _)| matches!(name.as_str(), "path" | "git" | "workspace"))
 }
 
-fn held_version(fields: &[(String, String)]) -> String {
-    fields
-        .iter()
-        .find(|(name, _)| name == "version")
-        .map(|(_, value)| value.trim_matches(|one| one == '"' || one == '\'').to_string())
-        .unwrap_or_default()
+fn held_version(fields: &[(String, String)]) -> Stated<Version> {
+    Stated::from(
+        fields
+            .iter()
+            .find(|(name, _)| name == "version")
+            .map(|(_, value)| value.trim_matches(|one| one == '"' || one == '\'').to_string())
+            .as_deref(),
+    )
 }
 
 fn is_sub_dependency(section: &str) -> bool {
@@ -687,11 +671,10 @@ fn narrow_the_sub_dependencies(text: &mut String, above: &EdgeRows) {
             if !is_sub_dependency(section) || !states_the_origin(fields) {
                 return None;
             }
-            let version = held_version(fields);
-            if !states_the_origin(stated) && !version.is_empty() && held_version(stated) == version {
-                return None;
+            match held_version(stated) {
+                Stated::None => None,
+                Stated::Given(version) => Some(crate::edges::single_line(&key, version, &[])),
             }
-            Some(crate::edges::single_line(&key, &held_version(stated), &[]))
         });
         match narrowed {
             Some(line) => {
@@ -870,7 +853,7 @@ fn land_seam_source(text: &str, source: &Path, module: &str) -> std::io::Result<
     let text = &text;
     let crlf = text.contains("\r\n");
     let lf = text.replace("\r\n", "\n");
-    let probe = drop_own_module_declaration(&lf, module);
+    let probe = drop_own_module_declaration(&lf);
     if let Err(error) = syn::parse_file(&probe) {
         return Err(landing_miss(
             source,
@@ -878,7 +861,7 @@ fn land_seam_source(text: &str, source: &Path, module: &str) -> std::io::Result<
             &format!("the seam source does not parse: {error}"),
         ));
     }
-    let landed = reanchor_seam_crate_paths(&probe, module);
+    let landed = reanchor_seam_crate_paths(&probe);
     Ok(if crlf {
         landed.replace('\n', "\r\n")
     } else {
@@ -958,11 +941,11 @@ fn landing_lists_a_seed(text: &str, module: &str) -> bool {
     })
 }
 
-fn drop_own_module_declaration(text: &str, module: &str) -> String {
+fn drop_own_module_declaration(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let body = line.trim();
-        if body == format!("pub mod {module};") || body == format!("mod {module};") {
+        if body.starts_with("pub mod ") || body.starts_with("mod ") {
             continue;
         }
         out.push_str(line);
@@ -970,7 +953,7 @@ fn drop_own_module_declaration(text: &str, module: &str) -> String {
     out
 }
 
-fn reanchor_seam_crate_paths(text: &str, module: &str) -> String {
+fn reanchor_seam_crate_paths(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 64);
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
@@ -987,7 +970,6 @@ fn reanchor_seam_crate_paths(text: &str, module: &str) -> String {
         }
         out.push_str(&swapped);
     }
-    let _ = module;
     out
 }
 

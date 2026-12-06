@@ -79,26 +79,78 @@ pub enum Written {
     Any,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub enum Version(String);
+
+impl Version {
+    fn of(stated: &str) -> Version {
+        Version(stated.to_string())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<Option<&str>> for Stated<Version> {
+    fn from(stated: Option<&str>) -> Self {
+        stated.map(Version::of).map(Stated::Given).unwrap_or(Stated::None)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Stated<T> {
+    Given(T),
+    None,
+}
+
+impl<T> Stated<T> {
+    pub fn given(&self) -> Option<&T> {
+        match self {
+            Self::Given(held) => Some(held),
+            Self::None => None,
+        }
+    }
+
+    fn given_mut(&mut self) -> Option<&mut T> {
+        match self {
+            Self::Given(held) => Some(held),
+            Self::None => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Scope {
     pub table: Dotted,
     pub key: Key,
     pub written: Written,
+    pub keys: Stated<Key>,
 }
 
 impl Scope {
     pub fn parse(stated: &str) -> Option<Self> {
         let (table, key) = Dotted::of(stated)?.holding()?;
-        Some(Self { table, key, written: Written::Given })
+        Some(Self { table, key: key.clone(), written: Written::Given, keys: Stated::Given(key) })
     }
 
     pub fn of(line: &str, table: Dotted) -> Option<Self> {
-        Some(Self { table, key: Key::of(key_of(line)?)?, written: Written::Given })
+        let key = Key::of(key_of(line)?)?;
+        Some(Self { table, key: key.clone(), written: Written::Given, keys: Stated::Given(key) })
     }
 
     fn of_a_written_row(stated: &str) -> Option<Self> {
         let (table, key) = Dotted::of(stated)?.holding()?;
-        Some(Self { table, key, written: Written::Any })
+        Some(Self { table, key, written: Written::Any, keys: Stated::None })
+    }
+}
+
+impl CardAnchors {
+    pub fn holds(&self, row: &TableEdge) -> bool {
+        match &row.scope {
+            Some(scope) => self.rows.iter().any(|one| one.table.segments == scope.table && one.key() == scope.key.as_str()),
+            None => true,
+        }
     }
 }
 
@@ -106,8 +158,8 @@ pub struct TableEdge {
     pub card: Option<CrateName>,
     pub package: Package,
     pub scope: Option<Scope>,
-    pub version: String,
-    pub features: Vec<String>,
+    pub version: Stated<Version>,
+    pub features: Stated<Vec<String>>,
     pub path: Option<String>,
 }
 
@@ -115,8 +167,8 @@ pub struct CardEdge {
     pub package: Package,
     pub table: TableName,
     pub path: Option<String>,
-    pub version: String,
-    pub features: Vec<String>,
+    pub version: Stated<Version>,
+    pub features: Stated<Vec<String>>,
     pub origin: Option<String>,
 }
 
@@ -157,13 +209,13 @@ pub fn same_crate(card_name: &str, table_name: &str) -> bool {
     card_name.replace('-', "_") == table_name.replace('-', "_")
 }
 
-pub fn single_line(key: &str, version: &str, features: &[String]) -> String {
+pub fn single_line(key: &str, version: &Version, features: &[String]) -> String {
     let in_a_list: Vec<String> = vec![quoted_in_a_list(features)];
-    land_the_line(&format!("{key} = {{ }}"), key, &[("version", &[quoted(version)]), ("features", &in_a_list)])
+    land_the_line(&format!("{key} = {{ }}"), key, &[("version", &[quoted(version.as_str())]), ("features", &in_a_list)])
 }
 
 fn quoted(value: &str) -> String {
-    format!("\"{value}\"").filter(|_| !value.is_empty()).unwrap_or_default()
+    format!("\"{value}\"")
 }
 
 fn quoted_in_a_list(names: &[String]) -> String {
@@ -194,18 +246,20 @@ pub fn declared() -> Vec<TableEdge> {
                 None => field("scope").as_deref().and_then(Scope::of_a_written_row),
             };
             let features = features_of_a_row(&row);
-            let (version, path) = (field("version").unwrap_or_default(), field("path"));
+            let (version, path) = (Stated::from(field("version").as_deref()), field("path"));
             match out.entry((card.clone(), package.clone())) {
                 std::collections::btree_map::Entry::Occupied(mut stood) => {
                     let edge = stood.get_mut();
-                    if edge.version.is_empty() {
+                    if edge.version.given().is_none() {
                         edge.version = version;
                     }
                     if edge.scope.is_none() {
                         edge.scope = scope;
                     }
-                    let stated = std::mem::take(&mut edge.features);
-                    edge.features = stated.into_iter().chain(features).collect();
+                    match edge.features.given_mut().filter(|_| matches!(features, Stated::Given(_))) {
+                        Some(stated) => stated.extend(features.given().cloned().unwrap_or_default()),
+                        None => edge.features = features,
+                    }
                 }
                 std::collections::btree_map::Entry::Vacant(none) => {
                     none.insert(TableEdge { card, package, scope, version, features, path });
@@ -229,11 +283,11 @@ fn rows_of(face: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     rows
 }
 
-fn features_of_a_row(row: &serde_json::Value) -> Vec<String> {
-    row.get("features")
-        .and_then(|one| one.as_array())
-        .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
-        .unwrap_or_default()
+fn features_of_a_row(row: &serde_json::Value) -> Stated<Vec<String>> {
+    match row.get("features").and_then(|one| one.as_array()) {
+        Some(names) => Stated::Given(names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect()),
+        None => Stated::None,
+    }
 }
 
 pub fn card_name(card: &Path) -> Option<String> {
@@ -251,14 +305,15 @@ pub fn read_the_name(body: &str) -> Option<String> {
         let Some(value) = trimmed.strip_prefix("name").filter(|_| inside).and_then(|rest| rest.trim_start().strip_prefix('=')) else {
             continue;
         };
-        return Some(value.trim().trim_matches(|one| one == '"' || one == '\'').to_string());
+        let value = value.trim().trim_matches(|one| one == '"' || one == '\'');
+        return Some(value).filter(|held| !held.is_empty()).map(str::to_string);
     }
     None
 }
 
 pub fn anchors_of(crate_name: &str, card: &Path) -> CardAnchors {
     CardAnchors {
-        crate_name: CrateName(crate_name.to_string()),
+        crate_name: CrateName::of(crate_name).unwrap_or_else(|| CrateName(crate_name.to_string())),
         rows: edges_of(card),
     }
 }
@@ -289,7 +344,7 @@ fn edge_of(line: &str, table: &Dotted) -> Option<CardEdge> {
     Some(CardEdge {
         origin: Some(line.to_string()),
         version: stated_version(line),
-        features: features_of(line),
+        features: Stated::Given(features_of(line)),
         table: TableName { segments: scope.table, key: scope.key.as_str().to_string() },
         path: None,
         package,
@@ -316,19 +371,19 @@ pub fn cards_of_a_row(row: &TableEdge, anchors: &[CardAnchors]) -> BTreeSet<&str
         Some(card) => std::iter::once(card.as_str()).collect(),
         None => anchors
             .iter()
-            .filter(|one| !one.keys_at(row).is_empty())
+            .filter(|one| one.holds(row))
             .map(|one| one.crate_name.as_str())
             .collect(),
     }
 }
 
-pub fn landed(text: &str, row: &CardEdge, version: &str, features: &[String]) -> Option<String> {
+pub fn landed(text: &str, row: &CardEdge, version: &Version, features: &[String]) -> Option<String> {
     let named = match features.is_empty() {
-        true => row.features.clone(),
+        true => row.features.given().cloned().unwrap_or_default(),
         false => features.to_vec(),
     };
     let in_a_list: Vec<String> = vec![quoted_in_a_list(&named)];
-    Some(land_the_line(text, row.key(), &[("version", &[quoted(version)]), ("features", &in_a_list)]))
+    Some(land_the_line(text, row.key(), &[("version", &[quoted(version.as_str())]), ("features", &in_a_list)]))
 }
 
 fn land_the_line(text: &str, key: &str, fields: &[(&str, &[String])]) -> String {
@@ -359,8 +414,8 @@ fn land_the_line(text: &str, key: &str, fields: &[(&str, &[String])]) -> String 
     out
 }
 
-pub fn stated_version(line: &str) -> String {
-    stated_field(line, "version")
+pub fn stated_version(line: &str) -> Stated<Version> {
+    Stated::from(stated_field(line, "version").as_deref())
 }
 
 fn features_of(line: &str) -> Vec<String> {
@@ -461,10 +516,10 @@ fn split_fields(body: &str) -> Vec<String> {
     out
 }
 
-pub fn keep() -> Footprint {
+pub fn keep() {
     let mut footprint = Footprint::default();
     crate::rules::relay_service::land_every_card(&mut footprint);
-    footprint
+    footprint.forget();
 }
 
 const DEPENDENCY_TABLES: [&str; 4] = ["dependencies", "dev-dependencies", "build-dependencies", "workspace.dependencies"];
