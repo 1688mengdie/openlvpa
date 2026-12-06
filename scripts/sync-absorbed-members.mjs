@@ -27,7 +27,6 @@ import {
   mirrorMember,
   mirrorRoot,
   nativeOnlyCards,
-  patchedCrateEdges,
   productFace,
   snapshotMemberOf,
   snapshotMemberText,
@@ -1173,6 +1172,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
     ? tableEntries(absorbedText, 'workspace.dependencies', snapshotName).map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
     : [];
   const home = absorbedProjects().find((project) => project.id === snapshotName.split('/')[0]);
+  const settled = home === undefined ? null : snapshotSections(home);
   const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
   for (const entry of declared) {
@@ -1193,7 +1193,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
-      ...(home === undefined ? [] : declaredWorkspaceEdges(home).map((entry) => ({ ...entry, origin: 'card' }))),
+      ...(settled === null ? [] : carriedEdgesOn(settled, demanded, hostOwn, snapshotName)),
     ],
     hostOwn,
   };
@@ -1201,21 +1201,20 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-function patchedEdgeEntries() {
+/// The edges `patches/` requires as the cards of the snapshot carry them: `writeSnapshot()` states a requirement in the card
+/// it lands on, and `takeCards()` answers the root card of no tree that states `[workspace]`, so every requirement that lands
+/// there is read here. A card that states one is a root card the mirror writes the table from, and its row stands as that card
+/// states it where the root table supplies the crate, so a key the root owns is one row and not two.
+function carriedEdgesOn(settled, demanded, hostOwn, snapshotName) {
   const entries = [];
-  for (const project of compiledProjects()) {
-    for (const { key, version } of patchedCrateEdges(project)) {
-      entries.push({
-        key,
-        version,
-        rest: '',
-        trail: '',
-        lines: [],
-        standing: MEMBER,
-        origin: 'edge',
-        from: `${project.id}/${crateCardOf(project)}`,
-        standingNote: `${project.id}/${crateCardOf(project)} at the edge a patch of \`${key}\` requires`,
-      });
+  for (const [where, section] of settled) {
+    if (where !== TREE_MANIFEST) continue;
+    for (const entry of tableEntries(section.text, 'workspace.dependencies', `${snapshotName}:${where}`).map(withContinuation)) {
+      if (hostOwn.has(entry.key)) continue;
+      if (!demanded.has(entry.key) && !demanded.has(renamedPackage(entry.value))) continue;
+      const value = dependencyValue(entry);
+      if (value.kind === 'path' && isAbsolute(value.path)) continue;
+      entries.push({ ...entry, ...value, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'card' });
     }
   }
   return entries;
@@ -1705,7 +1704,7 @@ function buildDependencyLines(collected) {
         trail: entry.trail ?? '',
         lines: entry.lines,
       };
-      if (entry.origin === 'card' || entry.origin === 'edge') {
+      if (entry.origin === 'card') {
         const series = landedSeries(entry.key);
         if (series === null && entry.kind === 'path') {
           const at = landed.get(entry.key);
