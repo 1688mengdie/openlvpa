@@ -278,13 +278,19 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         mine.sort_by(|one, other| one.package.cmp(&other.package));
         let mut deduped: Vec<crate::edges::Written> = Vec::new();
         for edge in mine {
-            let shared = edge.scope.is_none() && !edge.version.is_empty();
+            let shared = edge.place.is_none() && !edge.version.is_empty();
             let at = deduped.iter().position(|one| {
                 one.package == edge.package
                     && (!shared || one.version.is_empty() || one.version == edge.version)
             });
             match at {
-                Some(at) => deduped[at] = edge,
+                Some(at) => {
+                    let place = deduped[at].place.take();
+                    deduped[at] = edge;
+                    if deduped[at].place.is_none() {
+                        deduped[at].place = place;
+                    }
+                }
                 None => deduped.push(edge),
             }
         }
@@ -297,19 +303,38 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             if done.contains(&at) {
                 continue;
             }
-            let table = edge.scope_str();
-            if !crate::edges::landed_in(&card, table, edge.landed_key()) {
-                eprintln!(
-                    "[lvpa-wrapper] FATAL: {} names `{table}` as the table {} stands in, and the card {} states that key \
-                     under no such table: the series {} lands for it would stand over no line",
-                    crate::edges::TABLE,
-                    edge.package,
-                    card.display(),
-                    edge.version
-                );
-                footprint.restore();
-                exit(93);
-            }
+            let landed_at = match edge.place.as_deref() {
+                Some(place) => match crate::edges::edge_line_of(&card, place, &edge.package) {
+                    Some(line) => line,
+                    None => {
+                        eprintln!(
+                            "[lvpa-wrapper] FATAL: {} names `{place}` as where {} stands, and the card {} states that crate \
+                             under no such table: the series {} lands for it would stand over no line",
+                            crate::edges::TABLE,
+                            edge.package,
+                            card.display(),
+                            edge.version
+                        );
+                        footprint.restore();
+                        exit(93);
+                    }
+                },
+                None => match crate::edges::card_name(&card) {
+                    Some(card_name) if crate::edges::same_crate(&card_name, &edge.package) => card_name,
+                    _ => {
+                        eprintln!(
+                            "[lvpa-wrapper] FATAL: {} names no place for {}, and the card {} states no table of its own to hold \
+                             it: the series {} lands for it would stand over no line",
+                            crate::edges::TABLE,
+                            edge.package,
+                            card.display(),
+                            edge.version
+                        );
+                        footprint.restore();
+                        exit(93);
+                    }
+                },
+            };
             let landed_features: &'static [String] = Box::leak(edge.features_at(&card).into_boxed_slice());
             let landed_for = relay_dependencies();
             let series = match edge.version_str() {
@@ -333,7 +358,7 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
             done.push(at);
             let original = std::fs::read(&card).unwrap_or_default();
             let text = String::from_utf8_lossy(&original).into_owned();
-            let landed = match crate::edges::land_one_edge(&text, edge.landed_key(), series, landed_features) {
+            let landed = match crate::edges::land_one_edge(&text, &landed_at, series, landed_features) {
                 Some(landed) => landed,
                 None => {
                     eprintln!(
