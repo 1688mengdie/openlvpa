@@ -392,16 +392,11 @@ pub fn fields_beside(line: &str) -> Vec<(String, String)> {
 
 /// The value a line states for one field.
 pub fn stated_field(line: &str, wanted: &str) -> String {
-    let body = value_of(line);
-    let stated = match body.starts_with('{') {
-        true => split_fields(body.trim_start_matches('{').rsplit_once('}').map_or(body, |(head, _)| head)),
-        false => vec![format!("{wanted} = {body}")],
-    };
-    stated
-        .iter()
-        .filter_map(|field| field.split_once('=').map(|(name, held)| (name.trim(), held.trim())))
-        .find(|(name, _)| *name == wanted)
-        .map(|(_, held)| held.trim().trim_matches(['"', '\'']).to_string())
+    split_fields(value_of(line).trim_start_matches('{'))
+        .into_iter()
+        .filter_map(|field| field.split_once('=').map(|(name, held)| (name.trim().to_string(), held.trim().to_string())))
+        .find(|(name, _)| name == wanted)
+        .map(|(_, held)| held.trim_matches(['"', '\'']).to_string())
         .unwrap_or_default()
 }
 
