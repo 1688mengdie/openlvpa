@@ -7,8 +7,6 @@ import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
   TREE_MANIFEST,
-  TREE_PACKAGE_MANIFEST,
-  TREE_WORKSPACE_CARD,
   absorbedProjects,
   buildConfigFiles,
   carriedCardNames,
@@ -16,7 +14,6 @@ import {
   crateCardOf,
   crateDirectoryPath,
   declaredPatchFiles,
-  lockNames,
   mechanism,
   mirrorRoot,
   patchedCrateEdges,
@@ -27,6 +24,7 @@ import {
   shellIsGivenUp,
   snapshotSections,
   stripRules,
+  takeCards,
   takeRoot,
   writeSnapshot,
 } from './absorbed-sources.mjs';
@@ -72,9 +70,11 @@ export function landTree(project) {
 /// A card of a workspace the tree states no member list of its own for is the member list the take states for that workspace:
 /// a tree that states no card of its crates writes the edges of the crates it carries in one table, and the take lays that
 /// table where the declaration states it here. A card the tree carries is the tree's own and is not written from here.
+/// 这一步在 `writeSnapshot()` 之前，故它读 take 原文而不读 settle 那一份：落下的只是树本没有的那张卡，我方补丁的锚都在树自己
+/// 带的卡里，这里读到的卡一处锚点也没有。
 function carryStatedCards(project, at) {
   if (mechanism(project) === 'python-payload') return;
-  const held = snapshotSections(project);
+  const held = takeCards(project);
   for (const [where, section] of carriedLines(project)) {
     if (held.has(where)) continue;
     const place = join(at, ...where.split('/').filter((part) => part !== '' && part !== '.'));
@@ -89,7 +89,7 @@ function carryStatedCards(project, at) {
 /// where it stands.
 function carriedLines(project) {
   const carried = new Set(carriedCardNames(project).map((key) => key.split('\u0000')[1]));
-  return [...snapshotSections(project)].filter(([where]) => where.split('/').pop() === 'Cargo.toml' && !carried.has(where));
+  return [...takeCards(project)].filter(([where]) => where.split('/').pop() === TREE_MANIFEST && !carried.has(where));
 }
 
 const SERIES_EDGES = ['tauri', 'wry', 'webview2-com', 'windows', 'windows-core', 'windows-future'];
@@ -564,10 +564,14 @@ function mirrorFile(project, stated) {
 }
 
 /// A lock speaks on its own and stands nowhere in the take the strip acts on, and the mirror is a copy of what that leaves: the
-/// take lands the tree it cloned, the lock the tree carries leaves that copy, and the root resolves the one lock.
+/// take lands the tree it cloned, the lock the tree carries leaves that copy, and the root resolves the one lock. The one
+/// file leaves through the strip that runs over the whole take, and this is that verdict read at the place each lock stands on
+/// the take: the strip and this step answer the same question off one face, and a lock beside a rooted card stays.
 function takeLocks(project) {
-  const locks = lockNames(project);
+  const face = stripRules(project);
   const root = takeRoot(project);
+  const locks = carriedLocks(root).filter((where) => face.carries(nameOfPath(where))
+    && face.strip(nameOfPath(where), directoryOn(root, where)));
   for (const where of locks) rmSync(join(root, ...where.split('/')), { force: true });
   if (locks.length > 0) {
     console.log(
@@ -577,13 +581,45 @@ function takeLocks(project) {
   return locks;
 }
 
-/// 取料与快照是同一步的两半，答的是同一份卡：树落到 take 后立刻按 `stateCarriedCards()` 说出的那些卡写快照，
-/// 卡片内容取自这一轮刚落下的 take，镜像落没落都不进这一答。
+/// Every lock the take carries: `.git` is the version store the take stands on and `node_modules` a directory an install lays,
+/// so neither holds a lock of the tree.
+function carriedLocks(root) {
+  const held = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = where === '' ? entry.name : `${where}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== '.git' && entry.name !== 'node_modules') walk(join(dir, entry.name), named);
+        continue;
+      }
+      if (LOCK_FILE.test(entry.name)) held.push(named);
+    }
+  };
+  walk(root, '');
+  return held;
+}
+
+const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
+
+function nameOfPath(where) {
+  return where.split('/').pop();
+}
+
+function directoryOn(root, where) {
+  const parts = where.split('/');
+  parts.pop();
+  return join(root, ...parts);
+}
+
+/// 第 1 步「取料」：树整棵清空后重取，全量、不剥离、不修改。
 function take(projects) {
-  for (const project of projects) {
-    landTree(project);
-    writeSnapshot(project);
-  }
+  for (const project of projects) landTree(project);
+  return { projects };
+}
+
+/// 第 2 步「快照」：树这一轮落下的卡连同我方补丁落 `.lvpa/settle/<树名>/`，逐件保持树内相对路径，之后每处读卡读的就是这一份。
+function snapshot(projects) {
+  for (const project of projects) writeSnapshot(project);
   return { projects };
 }
 
@@ -651,12 +687,9 @@ function absorb(projects) {
   strip(projects);
 }
 
-/// The cards a tree states stand written where the mirror carries them before the member list is read off them: the take a
-/// merge is asked for is the take this run lands, so a tree the mirror does not hold yet is laid here from the take before the
-/// cards are read, and a tree already laid stands as it is. A tree already laid is one an earlier step of this chain carried,
-/// and the tables its root card states left with the strip that step ran: no card of a member states one, and no card the root
-/// reads carries the tables of the workspace again. A card the strip leaves is laid here as the take states it, because a step
-/// that reads the cards of a tree reads the ones the tree carries rather than the ones the strip kept.
+/// The merge is read off the cards `.lvpa/settle/` holds, which `take()` wrote: the take a merge is asked for is the take this
+/// run lands, so a tree the mirror does not hold yet is laid here from the take before the cards are read, and a tree already
+/// laid stands as it is.
 ///
 /// 第 3 步「合成仓根」由 `syncAbsorbedFrontend` 一处写、一处读：members 与 `exclude`、依赖表、补丁表随它写下的前端卡一次落根，
 /// 它所解析的前端锁与本次 writer 写下的 `Cargo.lock` 同出一源，本步不逐面各答一次。
@@ -664,7 +697,6 @@ function merge(projects) {
   for (const project of projects) {
     const at = takeRoot(project);
     if (existsSync(at) && !existsSync(mirrorRoot(project))) mirrorTake(project, at);
-    restoreStatedCards(project, at);
   }
   const card = writeFrontendCard();
   console.log(
@@ -680,54 +712,6 @@ function merge(projects) {
 /// leaves that step reading a directory the run deleted.
 function dissolve() {
   for (const kept of ['take', 'settle']) rmSync(join(targetDir(), kept), { recursive: true, force: true });
-}
-
-/// The tree the rules leave is the copy the mirror carries, and the cards of that tree are read off the take: a card the strip
-/// leaves where it stands is the card the take states at that commit, so it is laid where the mirror carries it before any reader
-/// reads one. A card the take carries at a place the mirror carries no directory for is the card's own place: the tree states a
-/// frontend card below a member the strip names by a pattern, and the mirror stands that member at the one directory the pattern
-/// matches, so the card is laid there rather than at the place the pattern is written.
-function restoreStatedCards(project, at) {
-  if (!existsSync(at)) return;
-  for (const where of carriedCardsBelow(at)) {
-    for (const laid of [join(mirrorRoot(project), ...where.split('/')), ...matchedCards(project, where)]) {
-      if (existsSync(dirname(laid)) === false) continue;
-      if (existsSync(laid)) continue;
-      writeFileSync(laid, readFileSync(join(at, ...where.split('/'))));
-    }
-  }
-}
-
-/// The places a card the take lays below a member the strip names by a pattern stands at in the mirror: the member is the one
-/// directory the pattern matches, and the card follows it there.
-function matchedCards(project, where) {
-  const parts = where.split('/');
-  const pattern = parts.filter((part) => part.includes('*'));
-  if (pattern.length !== 1) return [];
-  const member = pattern[0].replace(/\/+$/, '');
-  const below = member.slice(0, member.indexOf('*')).replace(/\/+$/, '');
-  const base = below === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...below.split('/'));
-  if (!existsSync(base)) return [];
-  return readdirSync(base, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => join(base, entry.name, ...parts.slice(parts.indexOf(member) + 1)));
-}
-
-const STATED_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST, TREE_WORKSPACE_CARD];
-function carriedCardsBelow(root) {
-  const cards = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = where === '' ? entry.name : `${where}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (entry.name !== '.git' && entry.name !== 'node_modules') walk(join(dir, entry.name), named);
-        continue;
-      }
-      if (STATED_CARD_NAMES.includes(entry.name)) cards.push(named);
-    }
-  };
-  walk(root, '');
-  return cards;
 }
 
 /// The dependency declaration face is part of the code this step forms: the root table and every member card that states the
@@ -747,6 +731,7 @@ function landDependencyFaces() {
 
 const STEPS = new Map([
   ['take', (projects) => take(projects)],
+  ['snapshot', (projects) => snapshot(projects)],
   ['absorb', (projects) => absorb(projects)],
   ['merge', (projects) => merge(projects)],
   ['patches', (projects) => patches(projects)],

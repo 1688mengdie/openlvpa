@@ -847,6 +847,9 @@ function laidMembers(hostText) {
 /// resolutions the lock states of them: a lock a package manager resolves carries that table already, so this step writes the
 /// table of a lock and resolves no version of its own — the versions are the install's, and a second resolution here is a second
 /// answer to the one question the install settles.
+///
+/// The lock is resolved where its card is written, and only where the card is written anew: the card this step lays is settled
+/// before anything reads the closure it locks, so the resolution stands below the declaration it reads and above every install.
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { nextText, unique, carried } = frontendMembers();
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
@@ -856,8 +859,9 @@ export function syncAbsorbedFrontend({ quiet = false } = {}) {
     const target = join(mirrorRoot(project), ...where.split('/'));
     writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
   }
+  const written = !existsSync(HOST_WORKSPACE) || readFileSync(HOST_WORKSPACE, 'utf8') !== nextText;
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
-  resolveLock();
+  if (written) resolveLock();
   writeFileSync(HOST_LOCK, renderLock(readFileSync(HOST_LOCK, 'utf8'), members).text, 'utf8');
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace and lock: ${summary}`);
   return { packages: unique.length, projects: carried };

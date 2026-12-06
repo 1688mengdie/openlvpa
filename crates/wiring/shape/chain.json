@@ -2,7 +2,8 @@
   "steps": [
     { "name": "wrapper", "after": null },
     { "name": "take", "after": "wrapper" },
-    { "name": "absorb", "after": "take" },
+    { "name": "snapshot", "after": "take" },
+    { "name": "absorb", "after": "snapshot" },
     { "name": "merge", "after": "absorb" },
     { "name": "patches", "after": "merge" },
     { "name": "payload", "after": "patches" },

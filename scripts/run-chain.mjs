@@ -16,8 +16,12 @@ export { REPO_ROOT };
 const SHAPE = new URL('../crates/wiring/shape/chain.json', import.meta.url);
 
 /// 次序与入口的唯一正文是 `crates/wiring/shape/chain.json`：本文件读它，不写第二份。
+function shape() {
+  return JSON.parse(readFileSync(SHAPE, 'utf8'));
+}
+
 function entrances() {
-  const held = JSON.parse(readFileSync(SHAPE, 'utf8'));
+  const held = shape();
   return new Map(
     held.entrances.map(({ name, terminus }) => {
       const path = [];
@@ -53,8 +57,8 @@ function spoken(command, args, cwd, environment) {
   });
 }
 
-/// The packages a build of this workspace reads are the ones the root card and the mirror it lists resolve to: the install
-/// fetches them into the working root, and the artifacts of a link read there as well.
+/// The packages a build of this workspace reads are the ones the root card and the mirror it lists resolve to: the frontend
+/// step lays them inside the working root, and the artifacts of a link read there as well.
 function cargoEnvironment() {
   return { ...compilerEnvironment(), CARGO_TARGET_DIR: targetDir() };
 }
@@ -73,32 +77,26 @@ function wrapper() {
   say(`wrapper: ${wrapperBinary()} is in place`);
 }
 
-/// The packages stand fetched before anything is locked: a lock is resolved against the packages the working root holds.
-function install() {
-  run('cargo', ['fetch'], REPO_ROOT, cargoEnvironment());
-  say('install: the crates the root card and the mirror list stand fetched');
-  const settled = run('pnpm', ['fetch'], REPO_ROOT, pnpmEnvironment());
-  for (const line of `${settled.stdout ?? ''}`.trim().split('\n').filter((row) => row !== '')) say(`install: ${line}`);
-}
-
 /// The one lock this step resolves is the crates': `generate-lockfile` reads the dependency declarations the merge cut into the
-/// root card, and the crates they name stand in the index every step reads. The frontend lock is resolved beside the frontend
-/// card, where the merge writes its importers, and this step names it nowhere a second time.
+/// root card and the edges the patches landed beside them, so this step stands below both and above every build. The pnpm lock
+/// is resolved by the merge, which writes the card of the closure it locks, and this step names that one nowhere a second time.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
-  say(`lock: ${cargo} stands resolved over the cards the merge wrote`);
+  say(`lock: ${cargo} stands resolved over the cards the merge wrote and the edges the patches landed`);
 }
 
-/// The MiniApp a clean clone ships is landed before the packages are fetched and long before the installer is formed: what this
-/// step writes is the copy an installation carries, so it lands ahead of the lock and the install rather than beside them.
+/// The MiniApp a clean clone ships is landed on the copy every later step reads, and the packages it resolves are laid in a
+/// workspace of its own beside the landing: what this step writes is the copy an installation carries, so it lands ahead of the
+/// lock and the build rather than beside them.
 function payload() {
   for (const held of syncOpenAlgoFrontend()) say(`payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
 }
 
 /// The frontend the native UI is built from is the app's own card, which the tree keeps and the root card does not list: nsh
 /// resolves the entry and the packages the renderers are compiled with out of that card, and it stands inside the mirror every
-/// other frontend of the same tree stands in. The install lays the packages that card and the root card name.
+/// other frontend of the same tree stands in. The install lays the packages that card and the root card name, and it stands below
+/// the lock, which settled the root card before anything is built from it.
 function frontend() {
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
   const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
@@ -190,12 +188,12 @@ async function build() {
 const RECIPES = new Map([
   ['wrapper', wrapper],
   ['take', () => runStep('take')],
+  ['snapshot', () => runStep('snapshot')],
   ['absorb', () => runStep('absorb')],
   ['merge', () => runStep('merge')],
   ['patches', () => runStep('patches')],
   ['payload', payload],
   ['lock', lock],
-  ['install', install],
   ['frontend', frontend],
   ['dissolve', () => runStep('dissolve')],
   ['dev', () => desktopDev({ settle: true })],
@@ -205,7 +203,9 @@ const RECIPES = new Map([
 export async function runChain(entranceName) {
   const wanted = entrances().get(entranceName) ?? [entranceName];
   for (const name of wanted) {
-    await (RECIPES.get(name) ?? (() => say(`${name}: no recipe stands under this name`)))();
+    const recipe = RECIPES.get(name);
+    if (recipe === undefined) throw new Error(`[run-chain] no recipe stands under the step named ${name}`);
+    await recipe();
   }
 }
 
