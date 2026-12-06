@@ -1,9 +1,7 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath, patchSource, patchSourceFiles, payloadFrontendRoot, stripRules } from './absorbed-sources.mjs';
-import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, frontend, frontendMembership, frontendRoots, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot, stripRules } from './absorbed-sources.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const PATCH_DIR = join(REPO_ROOT, 'patches');
@@ -11,7 +9,9 @@ export const PATCH_SUFFIX = '.patch.json';
 export const LANDINGS = Object.freeze(['frontend', 'member', 'create']);
 const TREE_RUNTIME = 'obf/src/apps/miniapp-shell';
 
-const FRONTEND_WORKSPACE = 'lvpa-frontend';
+/// The directory an installation carries its MiniApps in, under the user root the backend resolves beside its own
+/// executable: the chain lands there and the host reads there, so the one name answers both.
+const INSTALLED_MINIAPPS = 'miniapps';
 
 /// The host hands a MiniApp one document. It reads `source/{index.html, style.css, ui.js, worker.js}` and compiles the
 /// page, the style and the module into one `srcdoc` blob, so a page that references a file beside it references a path
@@ -24,8 +24,15 @@ const SOURCE_UI = 'ui.js';
 const SOURCE_WORKER = 'worker.js';
 const SOURCE_DEPENDENCIES = 'esm_dependencies.json';
 
+/// A frontend is landed as the build product its tree ships: the tree writes `dist` and the host runs the page it
+/// holds, so a build run here would be a second product of one source.
 function frontendProductPath(project) {
-  return join(targetPath(FRONTEND_WORKSPACE, project.id), 'dist');
+  const built = frontend(project)?.build;
+  if (typeof built !== 'string' || built === '') {
+    fail(`${project.id} states no \`sync.frontend.build\`, so the page the host runs is written by nothing this tree ships`);
+    return '';
+  }
+  return join(mirrorRoot(project), ...built.split('/').filter((part) => part !== ''));
 }
 
 const SOURCE_PACKAGE = TREE_PACKAGE_MANIFEST;
@@ -152,38 +159,6 @@ const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
 const META_URL = /\bimport\s*\.\s*meta\s*\.\s*url\b/g;
 const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=\?|(?=[^\w$]))/g;
 
-/// The workspace card a frontend of its own states at its own root: with it the directory a frontend is
-/// built in is a workspace root of its own, and pnpm's own upward walk finds there the root that install
-/// reads, writes its lock and lays its `node_modules` at. Without it that walk reaches the repository root,
-/// and a frontend that is no member of the one closure would be resolved as one. The frontend's own card
-/// stands at that root, so the one member the card lists is the root itself.
-const OWN_WORKSPACE = 'pnpm-workspace.yaml';
-
-const OWN_WORKSPACE_BODY = 'packages:\n  - "."';
-
-/// The one lock the frontend is resolved into. It stands beside the frontend's own workspace card, inside the
-/// directory that card makes a root, because a lock a frontend of its own writes is that frontend's closure
-/// and not the repository's: written at the repository root it would replace the one lock this repository
-/// holds with a lock of the frontend alone, and the install and the lock step would read a lock that states
-/// none of the members they resolve.
-const OWN_LOCK = 'pnpm-lock.yaml';
-
-/// The one resolution a frontend of its own is resolved through, in the arguments every bench of this
-/// repository is resolved with and the four directories the dependency store, the virtual store and the
-/// home stand in: a frontend resolved through a second set of those is a second closure beside the one
-/// the repository states.
-const RESOLUTION = ['--config.node-linker=hoisted'];
-
-export function resolutionEnvironment() {
-  return {
-    ...process.env,
-    npm_config_store_dir: join(targetDir(), PNPM_STORE_DIR),
-    npm_config_virtual_store_dir: join(targetDir(), MODULES_DIR),
-    npm_config_global_dir: join(targetDir(), PNPM_HOME_DIR),
-    PNPM_HOME: join(targetDir(), PNPM_HOME_DIR),
-  };
-}
-
 export function fail(message) {
   process.stderr.write(`[sync-openalgo-frontend] ${message}\n`);
 }
@@ -194,27 +169,6 @@ function readJson(at) {
   } catch (error) {
     throw new Error(`[sync-openalgo-frontend] ${at} does not read as JSON (${error.message})`);
   }
-}
-
-function readText(at) {
-  try {
-    return readFileSync(at, 'utf8');
-  } catch (error) {
-    throw new Error(`[sync-openalgo-frontend] ${at} does not read (${error.message})`);
-  }
-}
-
-function pnpm() {
-  return process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-}
-
-function pnpmIn(dir, args) {
-  spawnSync(pnpm(), args, {
-    cwd: dir,
-    stdio: 'inherit',
-    shell: pnpm().endsWith('.cmd'),
-    env: { ...resolutionEnvironment(), NODE_ENV: 'production' },
-  });
 }
 
 /// 一份 payload 声明：哪棵树、什么运行时、入口在哪、前端在哪、依赖闭包在哪。
@@ -318,10 +272,10 @@ export function readPatchDeclarations() {
   return patchFiles().map((path) => readPatch(path)).filter((held) => held !== null);
 }
 
-export function memberPatches() {
-  return readPatchDeclarations().filter((held) => held.landing === 'member');
-}
-
+/// The directory an installation releases MiniApps from: it stands beside the executable, under the user root the
+/// backend reads its own resource root off, and the app the installer ships is one directory of it. The chain writes
+/// there because a clone has to carry the app before any installation runs, and the host copies it into
+/// `data/miniapps/<appId>` at startup — the one place the landing stands once the app is installed.
 export function resolveLanding(payload) {
   if (process.env.OPENBITFUN_MINIAPP_ROOT) {
     return join(process.env.OPENBITFUN_MINIAPP_ROOT, payload.appId);
@@ -329,78 +283,42 @@ export function resolveLanding(payload) {
   const userRoot = (() => {
     if (process.env.OPENBITFUN_USER_ROOT) return process.env.OPENBITFUN_USER_ROOT;
     if (process.platform === 'win32') {
-      if (!process.env.APPDATA) fail('APPDATA is not set, so the host names no user data root to land the payload in');
+      if (!process.env.APPDATA) fail('APPDATA is not set, so the host names no user root to carry the payload in');
       return join(process.env.APPDATA ?? '', 'openbitfun');
     }
     const home = process.env.HOME ?? process.env.USERPROFILE ?? '';
-    if (home === '') fail('HOME is not set, so the host names no user data root to land the payload in');
+    if (home === '') fail('HOME is not set, so the host names no user root to carry the payload in');
     return process.platform === 'darwin'
       ? join(home, 'Library', 'Application Support', 'openbitfun')
       : join(home, '.config', 'openbitfun');
   })();
-  return join(userRoot, 'data', 'miniapps', payload.appId);
+  return join(userRoot, INSTALLED_MINIAPPS, payload.appId);
 }
 
-/// The root the frontend's sources stand at in the mirror. A single-crate tree keeps its crate, and the shell
-/// it gave up, in one directory below its root, so that directory is the crate's own root in the mirror; a
-/// tree that keeps its crate at its root has the mirror for the crate's root.
-export function crateRootPath(project) {
-  const root = mirrorRoot(project);
-  return join(root, ...crateDirectoryPath(project).split('/').filter((part) => part !== ''));
-}
-
-/// The root a frontend is built at: the tree's own root, beside the crate the shell was, and the root the tree declares as
-/// its payload stands below that one. The root is the one the tree's own declaration states, and this is its one reading.
+/// The root the frontend's sources stand at in the mirror: the tree's own root, with the root the tree declares as its
+/// payload stands below that one. The root is the one the tree's own declaration states, and this is its one reading.
 export function frontendRootPath(project, payload) {
   const root = mirrorRoot(project);
   const held = payloadFrontendRoot(project);
   return held === '.' ? root : join(root, ...held.split('/'));
 }
 
-/// Where a frontend's sources stand: the one directory below the root it is built at that is named for them, since a
-/// tree keeps its frontend beside the crate the shell was and builds it from there. The shell's own sources are named src
-/// too and carry the crate rather than the frontend, so the walk holds at the directory the tree states for that crate.
-function frontendSourcePath(project, root) {
-  const crate = join(mirrorRoot(project), ...crateDirectoryPath(project).split('/').filter((part) => part !== ''));
-  const found = [];
-  const walk = (dir, depth) => {
-    if (depth === 3) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || INPUT_SKIP.has(entry.name)) continue;
-      const below = join(dir, entry.name);
-      if (below === crate) continue;
-      if (entry.name === 'src') {
-        found.push(below);
-        continue;
-      }
-      walk(below, depth + 1);
-    }
-  };
-  walk(root, 0);
-  return found[0] ?? '';
-}
-
-/// The directory a frontend's own page stands in: the root it is built at when that root holds its sources, and the
-/// directory it keeps them in when it does not.
-function frontendSourcesPath(project, root) {
-  return existsSync(join(root, 'src')) ? root : join(frontendSourcePath(project, root), '..');
-}
-
+/// The pages the landed copy needs beside the one it runs: the product states the first, and the second is the runner a
+/// user opens the app's own scripts from, which stands in the sources the build read.
 export function landingFacts(payload, project) {
+  const product = frontendProductPath(project);
   const root = frontendRootPath(project, payload);
-  const sources = frontendSourcesPath(project, root);
   const files = {};
   for (const name of ['index.html', 'openscript-runner.html']) {
-    const at = join(sources, name);
+    const at = existsSync(join(product, name)) ? join(product, name) : join(root, name);
     if (!existsSync(at)) {
       throw new Error(
-        `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the strip spares that page in the mirror the copy is ` +
-          `read from, so the landed copy would carry no ${name} for the host to open`,
+        `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the landed copy would carry no ${name} for the host to open`,
       );
     }
     files[name] = at;
   }
-  return { root: sources, files };
+  return { root: product, files };
 }
 
 /// The file a reference the build wrote names. A reference the build wrote from the site root answers from the
@@ -797,9 +715,10 @@ function selfContainedFrontend(root, page) {
   return { page: inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`), styles: sheets };
 }
 
-/// The places a backend stands at inside its own landing, refused here rather than carried: a program named outside the landing
-/// is a program the host reads from a place this chain never wrote. The parts a tree states beside them are its own statement
-/// and stand as that tree wrote them.
+/// The backend a landing states on its identity card, read off the declaration this repository makes of the payload: the
+/// program the host starts, the directory it starts in and the requirements file its closure is read from, all inside the
+/// landing. A place that climbs out of the landing is reported here rather than carried: a program named outside the landing
+/// is a program the host reads from a place this chain never wrote.
 function backendInside(payload, project) {
   const inside = (held) => {
     const parts = String(held).split(/[\\/]/).filter((part) => part !== '' && part !== '.');
@@ -817,11 +736,19 @@ function backendInside(payload, project) {
     );
     return undefined;
   }
-  return { ...declaredBackend(project), entry, root, requirements };
+  return { entry, root, requirements, served: declaredBackend(project).served ?? '.' };
 }
 
-/// The places one tree states for the backend it carries, as that tree writes them, kept to the three this landing reads: the
-/// program it starts, the requirements file its closure is read from, and the sources it serves.
+/// What the identity card states of the backend: the three places the host reads, each relative to the landing's own root,
+/// and nothing of what this chain wrote the landing from.
+function cardBackend(payload, project) {
+  const carried = backendInside(payload, project);
+  if (carried === undefined) return undefined;
+  return { entry: carried.entry, root: carried.root, requirements: carried.requirements };
+}
+
+/// The places one tree states for the backend it carries, as that tree writes them: the program it starts, the
+/// requirements file its closure is read from, and the sources the program serves.
 const BACKEND_PLACES = ['entry', 'requirements', 'served'];
 
 function declaredBackend(project) {
@@ -848,7 +775,7 @@ function carriedPlace(project, place) {
   const root = mirrorRoot(project);
   const at = resolve(join(root, ...String(place).split(/[\\/]/).filter((part) => part !== '' && part !== '.')));
   const listed = relative(resolve(root), at).split('\\').join('/');
-  if (listed === '' || listed === '..' || listed.startsWith('../') || isAbsolute(listed)) {
+  if (listed === '..' || listed.startsWith('../') || isAbsolute(listed)) {
     throw new Error(`[sync-openalgo-frontend] ${project.id} states ${JSON.stringify(place)} beside its backend, which stands outside the tree`);
   }
   const face = stripRules(project);
@@ -887,105 +814,30 @@ function identityCard(payload, project) {
         node: { enabled: false, max_memory_mb: 128, timeout_ms: 5000 },
       },
       ai_context: null,
-      backend: backendInside(payload, project),
+      backend: cardBackend(payload, project),
     },
     null,
     2,
   );
 }
 
-const FRONTEND_INPUTS = [
-  TREE_PACKAGE_MANIFEST,
-  'vite.config.ts',
-  'tsconfig.json',
-  'tsconfig.app.json',
-  'tsconfig.node.json',
-  'index.html',
-  'openscript-runner.html',
-  'biome.json',
-  'components.json',
-  'src',
-  'public',
-];
-
-const INPUT_SKIP = new Set(['node_modules', 'dist', 'build', 'target', '.turbo', 'coverage', '.git', '.vite']);
-
-function copyFrontendInputs(from, into, skipped, sources) {
-  const at = (base, name) => join(base, ...name.split('/'));
-  for (const name of FRONTEND_INPUTS) {
-    const source = name === 'src' ? sources : at(from, name);
-    if (!existsSync(source)) continue;
-    const target = name === 'src' ? join(into, 'src') : at(into, name);
-    if (statSync(source).isDirectory()) {
-      const walk = (held, to) => {
-        mkdirSync(to, { recursive: true });
-        for (const entry of readdirSync(held).sort()) {
-          if (INPUT_SKIP.has(entry) || (skipped !== null && skipped.includes(entry))) continue;
-          const full = join(held, entry);
-          const next = join(to, entry);
-          if (statSync(full).isDirectory()) {
-            walk(full, next);
-            continue;
-          }
-          writeFileSync(next, readFileSync(full));
-        }
-      };
-      walk(source, target);
-      continue;
-    }
-    mkdirSync(join(target, '..'), { recursive: true });
-    writeFileSync(target, readFileSync(source));
-  }
-}
-
 export function buildFrontend(project, payload) {
   const held = payloadFrontendRoot(project);
-  const root = frontendRootPath(project, payload);
-  const own = join(mirrorRoot(project), ...packageManifestPath(project).split('/'));
-  const workspace = targetPath(FRONTEND_WORKSPACE, project.id);
   const product = frontendProductPath(project);
-  /// The card is read where the declaration this repository makes of the tree places it, inside the mirror: a tree
-  /// holds no card of its own after the strip, and the mirror carries the one the merge wrote, which is what this
-  /// frontend is resolved and built by.
   if (frontendMembership(project, held) !== 'mini-app-payload') {
     fail(
       `${project.id} declares its frontend root ${JSON.stringify(held)} as ${frontendMembership(project, held)}, ` +
-        'and a root this chain builds for the MiniApp is the one that is a payload',
+        'and a root this chain lands as the MiniApp is the one that is a payload',
     );
     return product;
   }
-  if (!existsSync(own)) {
-    throw new Error(`[sync-openalgo-frontend] ${project.id}: ${own} stands nowhere, so nothing declares how its frontend is built`);
+  if (!existsSync(join(product, SOURCE_INDEX))) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id}: ${join(product, SOURCE_INDEX)} stands nowhere, and the page the host runs is the ` +
+        'one the tree built rather than one this chain builds beside it',
+    );
   }
-  const sources = frontendSourcePath(project, root);
-  if (!existsSync(join(sources, 'main.ts')) && !existsSync(join(sources, 'main.tsx'))) {
-    throw new Error(`[sync-openalgo-frontend] ${project.id}: ${sources} carries no entry module, so the frontend this chain builds has none to run`);
-  }
-  rmSync(workspace, { recursive: true, force: true });
-  mkdirSync(workspace, { recursive: true });
-  copyFrontendInputs(root, workspace, buildConfigFiles(project), sources);
-  writeFileSync(join(workspace, OWN_WORKSPACE), `${OWN_WORKSPACE_BODY}\n${ownBuilds()}`);
-  pnpmIn(workspace, ['install', ...RESOLUTION]);
-  pnpmIn(workspace, ['exec', 'vite', 'build']);
-  rmSync(join(workspace, OWN_LOCK), { force: true });
   return product;
-}
-
-/// The build decisions this repository's own workspace card states, carried onto the frontend's card: one
-/// repository answers a build once, and a frontend resolved under a card that answers nothing would stop on a
-/// script the repository it was merged into already decided. The frontend is laid on a bench of its own, so
-/// the card it reads is the one written beside it rather than the repository's, which pnpm's walk never reaches.
-function ownBuilds() {
-  const lines = readFileSync(join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8').split(/\r?\n/);
-  const start = lines.findIndex((line) => line.trim() === 'allowBuilds:');
-  if (start === -1) return '';
-  const held = [];
-  for (const line of lines.slice(start + 1)) {
-    if (/^\S/.test(line) && line.trim() !== '') break;
-    if (line.trim() === '' || !/^\s+\S/.test(line)) continue;
-    held.push(line.trimEnd());
-  }
-  return held.length === 0 ? '' : `allowBuilds:\n${held.join('\n')}\n`;
 }
 
 /// The files this chain lands, by name: the identity card and the card a host reads dependencies from at the landing,
@@ -1029,29 +881,46 @@ function withdrawLanding(target) {
   }
 }
 
-/// The backend a payload carries, written where the declaration states each place: the program the host starts, the
-/// requirements file its closure is read from, and the sources it serves, all below the landing and all beside the page. A
-/// place that states a directory is carried with the files the strip leaves below it; a place that states one file is carried
-/// as that file. What is carried is what withdraws on the next landing, so a place that leaves this landing takes nothing else
-/// with it.
+/// The backend a payload carries, written at the places the identity card names: the sources the program serves, carried
+/// with the files the strip leaves below them, and then the entry and the requirements file the tree wrote among them. The
+/// card states a place relative to the landing's own root, so each is written at exactly the place the host reads it from.
+/// What is carried is what withdraws on the next landing, so a place that leaves this landing takes nothing else with it.
 function landBackend(project, payload, target) {
   const carried = backendInside(payload, project);
   if (carried === undefined) return [];
-  const bundle = join(target, 'source');
   const written = [];
-  for (const place of BACKEND_PLACES) {
-    const stated = carried[place];
-    if (stated === undefined) continue;
-    const at = [carried.root, stated].filter((part) => part !== '').join('/');
-    const from = join(mirrorRoot(project), ...at.split('/').filter((part) => part !== ''));
-    const held = statSync(from).isDirectory() ? carriedPlace(project, at) : [at];
-    for (const name of held) {
-      mkdirSync(dirname(join(bundle, ...name.split('/'))), { recursive: true });
-      writeFileSync(join(bundle, ...name.split('/')), readFileSync(join(mirrorRoot(project), ...name.split('/'))));
-      written.push(`source/${name}`);
+  const served = carried.served ?? '.';
+  for (const name of carriedPlace(project, served)) {
+    const place = placeInLanding(name, carried);
+    const at = join(target, ...place.split('/'));
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, readFileSync(join(mirrorRoot(project), ...name.split('/'))));
+    written.push(place);
+  }
+  for (const stated of [carried.entry, carried.requirements]) {
+    const place = placeInLanding(stated, carried);
+    if (written.includes(place)) continue;
+    const from = join(mirrorRoot(project), ...stated.split('/'));
+    if (!existsSync(from) || !statSync(from).isFile()) {
+      throw new Error(
+        `[sync-openalgo-frontend] ${project.id}: ${from} stands nowhere, and the identity card names it as a place of the backend ` +
+          'the host starts',
+      );
     }
+    const at = join(target, ...place.split('/'));
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, readFileSync(from));
+    written.push(place);
   }
   return written;
+}
+
+/// The place a file the strip carried stands at inside the landing: the tree's own sources stand below the root the card
+/// names for them, and a name that already reaches that root is the place it states.
+function placeInLanding(name, carried) {
+  const root = carried.root;
+  if (root === '' || name === root || name.startsWith(`${root}/`)) return name;
+  return join(root, name).split('\\').join('/');
 }
 
 export function landBundle(payload, project, target, built) {
@@ -1073,7 +942,6 @@ export function landBundle(payload, project, target, built) {
   const card = `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`;
   writeFileSync(join(bundle, SOURCE_PACKAGE), card);
   writeFileSync(join(target, 'meta.json'), identityCard(payload, project));
-  writeFileSync(join(target, SOURCE_PACKAGE), card);
 
   const rebuilt = record.rebuilt || !existsSync(join(target, 'compiled.html'));
   if (rebuilt) writeFileSync(join(target, 'compiled.html'), PLACEHOLDER_DOCUMENT);
@@ -1122,25 +990,6 @@ export function replayPatches(project, landing, patches) {
   return written;
 }
 
-export function replayMemberPatches() {
-  const written = [];
-  for (const { files } of memberPatches()) {
-    for (const { file: named, replacements } of files) {
-      const placed = patchedTreeFile(named);
-      if (placed === null || !existsSync(mirrorRoot(placed.project))) continue;
-      if (replacements.length === 0) continue;
-      const { inside, file } = placed;
-      if (!existsSync(file)) continue;
-      const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-      const landedText = patchSource(source, { replacements });
-      if (landedText.lost.length !== 0 || landedText.text === source) continue;
-      writeFileSync(file, landedText.text);
-      written.push(inside.join('/'));
-    }
-  }
-  return written;
-}
-
 export function syncOpenAlgoFrontend() {
   const payload = payloadDeclaration();
   const project = payloadProject(payload);
@@ -1149,9 +998,8 @@ export function syncOpenAlgoFrontend() {
   if (!existsSync(runtime)) {
     throw new Error(`[sync-openalgo-frontend] ${runtime} stands nowhere, so the payload has no window to run in`);
   }
-  const member = replayMemberPatches();
   const patches = declaredPatches(project);
   const landed = landBundle(payload, project, target, buildFrontend(project, payload));
   const patched = replayPatches(project, join(target, 'source'), patches);
-  return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, member, root: landed.facts.root }];
+  return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, root: landed.facts.root }];
 }

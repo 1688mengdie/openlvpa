@@ -4,8 +4,8 @@
   "entry": "app.py",
   "runtime": "python",
   "backend": {
-    "entry": "app.py",
-    "root": ".",
-    "requirements": "requirements.txt"
+    "entry": "source/app.py",
+    "root": "source",
+    "requirements": "source/requirements.txt"
   }
 }
