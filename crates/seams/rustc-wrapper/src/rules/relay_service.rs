@@ -98,41 +98,38 @@ pub fn crate_of_a_landed_source(held: &Path, rows: &[TableEdge]) -> Option<Strin
     Some(name)
 }
 
-pub fn land_every_card(footprint: &mut Footprint) {
+pub fn land_every_card(mut footprint: Footprint) -> Footprint {
     let rows = crate::edges::declared();
     if rows.is_empty() {
-        return;
+        return footprint;
     }
     let cards = cards_of_the_trees();
     for (name, card) in &cards {
         if crate::edges::same_crate(name, RELAY_CRATE) {
-            state_one_sqlite_library(name, card, &rows, footprint);
+            state_one_sqlite_library(name, card, &rows, &mut footprint);
         }
     }
     let anchors: Vec<CardAnchors> = cards
         .iter()
         .map(|(name, card)| crate::edges::anchors_of(name, card, &rows))
         .collect();
-    for (card, (at, path)) in anchors.iter().zip(cards.iter()) {
+    for ((name, path), card) in cards.iter().zip(anchors.iter()) {
         let original = std::fs::read(path).unwrap_or_default();
         let mut text = String::from_utf8_lossy(&original).into_owned();
         for row in rows_on(card, &rows, &anchors) {
-            let Some(series) = series_of(&rows, at, &row.package) else {
+            let Some(series) = series_of(&rows, name, &row.package) else {
                 continue;
             };
-            let next = match crate::edges::landed(&text, row, series) {
-                Some(next) => next,
-                None => {
-                    eprintln!(
-                        "[lvpa-wrapper] FATAL: the edge {} the crate {at} states stands in no table of {}",
-                        row.package.as_str(),
-                        path.display()
-                    );
-                    footprint.restore();
-                    exit(93);
-                }
-            };
-            text = next;
+            match card.rows.iter().find(|one| one.table == row.table) {
+                Some(edge) => text = crate::edges::landed(&text, edge, series),
+                None => eprintln!(
+                    "[lvpa-wrapper] SKIP: the edge {} the table row `{}` of {} names stands in no line of {}, so that row lands nowhere and the card stands as it was.",
+                    row.package.as_str(),
+                    row.key.as_str(),
+                    crate::edges::TABLE,
+                    path.display()
+                ),
+            }
         }
         if text.as_bytes() == original.as_slice() {
             continue;
@@ -143,13 +140,14 @@ pub fn land_every_card(footprint: &mut Footprint) {
         });
         if let Err(error) = std::fs::write(path, text.as_bytes()) {
             eprintln!(
-                "[lvpa-wrapper] FATAL: the rows the crate {at} states cannot be landed in {}: {error}",
+                "[lvpa-wrapper] FATAL: the rows the crate {name} states cannot be landed in {}: {error}",
                 path.display()
             );
             footprint.restore();
             exit(93);
         }
     }
+    footprint
 }
 
 fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> Vec<&CardEdge> {
