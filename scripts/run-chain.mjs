@@ -165,7 +165,7 @@ const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';
 
 /// The package a tree's own packaging script writes, read at the place that script roots its output on: the tree's `target/`,
 /// which the working root stands in for.
-const PACKAGED = 'desktop-nsh';
+const PACKAGED = 'desktop-nsh-package';
 
 const PROFILE = 'release';
 
