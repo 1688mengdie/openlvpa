@@ -840,11 +840,11 @@ export function buildFrontend(project, payload) {
   return product;
 }
 
-/// The files this chain lands, by name: the identity card and the card a host reads dependencies from at the landing,
-/// and under `source/` the page and the three files the host joins around it.
+/// The files this chain lands, by name: the identity card at the landing, and under `source/` the card a host reads
+/// dependencies from, the page and the three files the host joins around it.
 const LANDING_FILES = [
   'meta.json',
-  SOURCE_PACKAGE,
+  `source/${SOURCE_PACKAGE}`,
   `source/${SOURCE_INDEX}`,
   `source/${SOURCE_STYLE}`,
   `source/${SOURCE_UI}`,
