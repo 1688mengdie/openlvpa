@@ -101,16 +101,14 @@ function seriesEdges() {
   return readJson(LANDED_EDGES).series.graph.map((row) => row.package);
 }
 
-/// The strip acts on the take and writes the tree it leaves as the copy the mirror carries: the take lands the tree whole, the
-/// rules run over that one copy, and the mirror is a copy of what stands after them, so no later step reads a tree the rules
-/// have not run over.
+/// The strip acts on the mirror, which is the copy the tree lands at and the copy the absorb step lays: the rules run over that
+/// one copy, so no later step reads a tree the rules have not run over, and no step reads a tree it did not lay itself.
 function stripOne(project) {
-  const take = takeRoot(project);
-  if (!existsSync(take)) throw new Error(`[sync-upstream] ${take} stands nowhere, and the strip acts on the take alone`);
-  takeWorkspaceTables(take);
-  takeDeclaredWorkspaceTables(project, take);
-  const removed = stripFace(project, take);
-  mirrorTake(project, take);
+  const mirror = mirrorRoot(project);
+  if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
+  takeWorkspaceTables(mirror);
+  takeDeclaredWorkspaceTables(project, mirror);
+  const removed = stripFace(project, mirror);
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
@@ -170,7 +168,7 @@ function declaredWorkspaceRows(project) {
 }
 
 /// An edge on one series is read at one table for all the trees on it: a crate of the series takes the version the table whose
-/// root states that series carries, and a second tree's table states it again, so the take of that tree is written from the
+/// root states that series carries, and a second tree's table states it again, so the mirror of that tree is written from the
 /// series rather than from the table its own card copied.
 function landSeriesEdges(project, root) {
   if (project.id === SERIES_HOME) return;
@@ -214,7 +212,7 @@ function seriesTable(text, home, wanted) {
   return changed ? rows.join('\n') : null;
 }
 
-/// The window card a tree's shell is written from is the one face the take reads, and a declaration that names no shell face
+/// The window card a tree's shell is written from is the one face the tree lands with, and a declaration that names no shell face
 /// draws no window: the step stands down at this door rather than at each reader of the path, because a path no face states is
 /// a path no caller can hold.
 function writeDerivedFace(project, tree) {
@@ -261,8 +259,8 @@ function resourceRoot(card, tree) {
   return join(targetDir(), BENCH, declared === undefined ? root : declared.id);
 }
 
-/// The mirror is the copy of the tree the strip left: the rules run on the take, and what the later steps read is that copy laid
-/// where the whole chain reads it.
+/// The mirror is the copy of the tree this step stands, laid where the whole chain reads it: the rules run on the mirror itself,
+/// and no later step reads a tree that stands anywhere else.
 function mirrorTake(project, from) {
   const to = mirrorRoot(project);
   rmSync(to, { recursive: true, force: true });
@@ -294,10 +292,10 @@ function strip(projects, grounded) {
   for (const project of projects) if (!grounded.has(project.id)) stripOne(project);
 }
 
-/// The series edges are landed on the take, before the take is laid as the mirror: the mirror is then the copy every later step
-/// reads, and no step writes the tables of a tree twice.
+/// The series edges are landed on the mirror, before the strip runs over it: the mirror is then the copy every later step reads,
+/// and no step writes the tables of a tree twice.
 function landSeries(projects) {
-  for (const project of compiledTrees(projects)) landSeriesEdges(project, takeRoot(project));
+  for (const project of compiledTrees(projects)) landSeriesEdges(project, mirrorRoot(project));
 }
 
 /// The first step below the tree root that holds the crate the tree hands in: a tree that hands in the crate its own root card
@@ -530,10 +528,9 @@ function mirrorFile(project, stated) {
   return existsSync(file) ? file : null;
 }
 
-/// A lock speaks on its own and stands nowhere in the take the strip acts on, and the mirror is a copy of what that leaves: the
-/// take lands the tree it cloned, the lock the tree carries leaves that copy, and the root resolves the one lock. A lock is
-/// answered here alone — no strip rule answers for one, and no card's leave is asked here — so every lock the take carries
-/// leaves and no place that roots a card overrules it.
+/// A lock speaks on its own and stands nowhere in the take the mirror is laid from: the take lands the tree it cloned, the lock
+/// the tree carries leaves that copy, and the root resolves the one lock. A lock is answered here alone — no strip rule answers
+/// for one, and no card's leave is asked here — so every lock the take carries leaves and no place that roots a card overrules it.
 function takeLocks(project) {
   const root = takeRoot(project);
   const locks = carriedLocks(root);
@@ -629,22 +626,23 @@ function compiledTrees(projects) {
   return projects.filter((project) => mechanism(project) !== 'python-payload');
 }
 
-/// The face the tree states for itself is written on the take, and the take is the one copy the rules and the series edges act
-/// on: the two are written there and the mirror is laid as the copy of what they leave. A copy laid beside the mirror is a
-/// second tree the later steps would have to be pointed at, so nothing stands past the mirror but the take the strip runs on,
-/// and both are dissolved once the chain has read every one of them. A take a step below finds where this one left it is a take
-/// the strip has already grounded, so the chain that runs this step after that one lays the mirror and grounds no tree twice.
+/// The face the tree states for itself is written where the tree lands, and that one copy is the mirror the rules and the series
+/// edges act on: a copy laid beside it is a second tree the later steps would have to be pointed at, so nothing stands past the
+/// mirror, and both the mirror and the settle are dissolved once the chain has read every one of them. A mirror a step below
+/// finds where this one left it is a mirror the strip has already grounded, so the chain that runs this step after that one
+/// grounds no tree twice.
 function absorb(projects) {
   const grounded = new Set();
   for (const project of projects) {
-    const at = takeRoot(project);
-    if (!existsSync(at)) continue;
-    writeDerivedFace(project, at);
+    const take = takeRoot(project);
+    if (!existsSync(take)) continue;
+    writeDerivedFace(project, take);
     takeLocks(project);
+    mirrorTake(project, take);
   }
   landSeries(projects);
   for (const project of projects) {
-    if (!existsSync(takeRoot(project))) continue;
+    if (!existsSync(mirrorRoot(project))) continue;
     stripOne(project);
     grounded.add(project.id);
   }
@@ -665,9 +663,9 @@ function merge(projects, grounded) {
   landDependencyFaces();
 }
 
-/// The take carries the copy the rules ran on and the mirror carries the copy every later step reads them off, so both stand
-/// until the last step that reads either has run: a formation that dissolves the take before a step reads what the rules left
-/// leaves that step reading a directory the run deleted.
+/// The take carries the tree the chain lands and the mirror carries the copy every later step reads, so both stand until the
+/// last step that reads either has run: a formation that dissolves the mirror before a step reads it leaves that step reading a
+/// directory the run deleted.
 function dissolve() {
   for (const kept of ['take', 'settle']) rmSync(join(targetDir(), kept), { recursive: true, force: true });
 }
