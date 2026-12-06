@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { entriesOfTables, contentOf, lineTerminator, liveTableEntries, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, liveTableEntries, splitLines, tableEntries } from './toml-lines.mjs';
 import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
 import { targetPath } from './target-dir.mjs';
 import {
@@ -600,6 +600,23 @@ function crateCardsBelow(project) {
     const directory = where.split('/').slice(0, -1).join('/');
     return !fronts.some((front) => front === directory || front.startsWith(`${directory}/`));
   });
+}
+
+function readStringArray(text, key, sourceName) {
+  const lines = splitLines(text);
+  const opened = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=\\s*\\[`).test(line));
+  if (opened === -1) throw new Error(`${sourceName}: no "${key} = [" array found`);
+  const closed = lines.findIndex((line, at) => at > opened && /^\s*\]/.test(line));
+  if (closed === -1) throw new Error(`${sourceName}: "${key}" array is not closed`);
+  const entries = [];
+  for (let at = opened + 1; at < closed; at += 1) {
+    const trimmed = contentOf(lines[at]).trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    const match = trimmed.match(/^"([^"]+)"\s*,?$/);
+    if (!match) throw new Error(`${sourceName}:${at + 1}: expected a quoted path, found: ${trimmed}`);
+    entries.push(match[1]);
+  }
+  return entries;
 }
 
 function staleSnapshotEntries(project, snapshotText, sourceName) {
@@ -1709,9 +1726,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     return {
       members: segmentRows(outsideShell(project, statedMember(members, upstreamExcludes)).map((entry) => `"${mirrorMember(project, entry)}",`)),
       excludes: segmentRows([
-        ...upstreamExcludes
-          .filter((entry) => !excludedCratesOf(project).includes(entry))
-          .map((entry) => `"${mirrorMember(project, entry)}",`),
+        ...upstreamExcludes.map((entry) => `"${mirrorMember(project, entry)}",`),
         ...excludedCratesOf(project).map((entry) => `"${mirrorMember(project, entry)}",`),
       ]),
       data: null,
