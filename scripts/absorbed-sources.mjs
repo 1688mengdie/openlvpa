@@ -20,6 +20,8 @@ export const TREE_PACKAGE_MANIFEST = 'package.json';
 
 export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
 
+export const TREE_LOCK = 'Cargo.lock';
+
 /// 声明面只有这一处读法：缺件即停，读到的一整份交出去。
 function declaration() {
   if (!existsSync(DECLARATION_PATH)) {
@@ -952,51 +954,36 @@ export function stripManifest(project) {
   return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
 }
 
-/// 清单件存废的唯一判据：包管理器在它站着的那一处开根。名字只决定它是不是清单件，不决定它去留。
-const CARD_PLACES = Object.freeze({
-  root: 'root',
-  source: 'source',
-});
-
-/// 一个清单件站在树的哪个位置：源码树自己的清单，或包管理器在树根与构建根开根的那一张。树根、构建根、源码树内三处都由树自己那几处
-/// 声明答：树根是 `sync.packageManifest` 的目录，构建根是树声明的 `sync.buildConfigFiles` 里清单件的目录，源码树内是其下的其余各处。
-/// `sync.buildConfigFiles` 在别处是跳过名单，此处只取其中清单件本身，不认它为第二义。
-function cardPlace(project, where) {
-  const manifests = (project?.sync?.buildConfigFiles ?? [])
-    .filter((one) => basename(one) === TREE_PACKAGE_MANIFEST)
-    .map(directoryOf);
-  const roots = [directoryOf(packageManifestPath(project)), ...manifests];
-  return roots.includes(where) ? CARD_PLACES.root : CARD_PLACES.source;
-}
-
-/// 一张清单的锁与它同生共死：名字只说明它是锁，去留由同一处位置判法答。原地解析的锁随树带走，包管理器在根上解析的锁随根上的清单走。
-/// 锁与它兄弟清单的对应只在此一处答：认不得的名字原样返回，读者据它答「不是锁」；没有兄弟清单的那把锁由 `ownsNoManifest` 认。
+/// 锁与它兄弟清单的对应：名字只说明它是锁，去留不在此答。
 const LOCK_SIBLINGS = Object.freeze([
   [/^pnpm-lock\.ya?ml$/u, TREE_WORKSPACE_CARD],
   [/^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST],
 ]);
 
-const UNBROTHERED_LOCKS = Object.freeze(['Cargo.lock']);
-
-function siblingOfLock(named) {
-  return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
-}
-
-/// 自己开根的锁：仓库根的 `Cargo.toml` 就是它的清单，其旁没有第二张，故它不按兄弟清单问去留。
-function ownsNoManifest(named) {
-  return UNBROTHERED_LOCKS.includes(named);
-}
-
-/// 清单件剥不剥只由一处答：包管理器开根的那一处清单与它的锁一道剥净，源码树自己的清单与它的锁一并留存。
-function cardLeaves(project, entry, where) {
-  const named = nameOf(entry);
-  if (isDirectoryEntry(entry)) return undefined;
+/// 包管理器在这一处开根的那几处，一处答完「这一处开没开根」：`sync.packageManifest` 的目录是树根、
+/// `sync.buildConfigFiles` 里清单件的目录是构建根、`sync.backendDirectory` 的目录是这棵树那张 `Cargo.toml` 立起的 workspace 根，
+/// 其旁的 `Cargo.toml` 与 `Cargo.lock` 都归它自己；更下一层各处已由它开根，再开一次即第二份。
+function managerRoots(project) {
+  const manifests = (project?.sync?.buildConfigFiles ?? [])
+    .filter((one) => basename(one) === TREE_PACKAGE_MANIFEST)
+    .map((one) => [directoryOf(one), TREE_PACKAGE_MANIFEST]);
+  const crate = directoryOf(crateCardOf(project));
   const stated = stripManifest(project)[SPEAKS_ALONE.names];
-  const twin = siblingOfLock(named);
-  if (twin !== named) return stated.includes(twin) && cardPlace(project, where) !== CARD_PLACES.source;
-  if (ownsNoManifest(named)) return true;
-  if (!stated.includes(named)) return undefined;
-  return cardPlace(project, where) !== CARD_PLACES.source;
+  return new Map([
+    [directoryOf(packageManifestPath(project)), TREE_PACKAGE_MANIFEST],
+    ...manifests,
+    [crate, TREE_MANIFEST],
+    ...(stated.includes(TREE_LOCK) ? [[crate, TREE_LOCK]] : []),
+  ]);
+}
+
+/// 一个条目去不去，看它所在的那一处是不是包管理器开根处：清单件与锁同走这一条，锁读它兄弟清单的同一条答案，自己不另判。
+function cardLeaves(project, entry, where) {
+  if (isDirectoryEntry(entry)) return undefined;
+  const named = nameOf(entry);
+  const twin = LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
+  if (!stripManifest(project)[SPEAKS_ALONE.names].includes(twin)) return undefined;
+  return !(managerRoots(project).get(where) ?? []).includes(twin);
 }
 
 /// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。
