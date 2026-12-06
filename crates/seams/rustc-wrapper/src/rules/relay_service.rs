@@ -156,15 +156,15 @@ fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> V
     let name = card.crate_name.as_str();
     let mut out: Vec<&CardEdge> = Vec::new();
     for row in rows.iter().filter(|row| crate::edges::cards_of_a_row(row, anchors).contains(name)) {
-        let Some(stated) = card.rows.iter().find(|held| held.package == row.package) else {
+        let Some(edge) = card.rows.iter().find(|one| one.table == row.table) else {
             continue;
         };
-        match out.iter().position(|one| one.package == row.package) {
-            Some(at) => out[at] = stated,
-            None => out.push(stated),
+        match out.iter().position(|one| one.table == row.table) {
+            Some(at) => out[at] = edge,
+            None => out.push(edge),
         }
     }
-    out.sort_by(|one, other| one.package.as_str().cmp(other.package.as_str()));
+    out.sort_by_key(|one| one.table.rank());
     out
 }
 

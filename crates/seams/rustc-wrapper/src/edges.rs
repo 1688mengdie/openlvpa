@@ -34,17 +34,22 @@ impl Package {
     }
 }
 
+fn named(one: &str) -> Option<&str> {
+    let one = one.trim();
+    (!one.is_empty() && one.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')).then_some(one)
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct TableName(Vec<String>);
 
 impl TableName {
-    fn of(stated: &[String]) -> Option<Self> {
-        let named = |one: &String| !one.is_empty() && one.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-');
-        (!stated.is_empty() && stated.iter().all(named)).then(|| Self(stated.to_vec()))
+    fn of(segments: impl IntoIterator<Item = String>) -> Option<Self> {
+        let stated: Vec<String> = segments.into_iter().map(|one| named(&one).map(str::to_string)).collect::<Option<Vec<String>>>()?;
+        (!stated.is_empty()).then_some(Self(stated))
     }
 
-    fn of_named(stated: &str) -> Option<Self> {
-        Self::of(&stated.split('.').map(|one| one.trim().to_string()).collect::<Vec<String>>())
+    pub fn rank(&self) -> Self {
+        Self(self.0.iter().map(|one| one.to_lowercase()).collect())
     }
 }
 
@@ -52,9 +57,7 @@ pub struct Key(String);
 
 impl Key {
     fn of(name: &str) -> Option<Self> {
-        let key = name.trim();
-        let named = !key.is_empty() && key.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-');
-        named.then(|| Self(key.to_string()))
+        named(name).map(|key| Self(key.to_string()))
     }
 
     fn as_str(&self) -> &str {
@@ -111,9 +114,24 @@ pub struct Scope {
 
 impl Scope {
     pub fn of(named: &str) -> Option<Self> {
-        let mut segments: Vec<String> = named.split('.').map(|one| one.trim().to_string()).collect();
-        let key = Key::of(&segments.pop()?)?;
-        Some(Self { table: TableName::of(&segments)?, key })
+        let mut segments: Vec<&str> = named.split('.').collect();
+        let key = Key::of(segments.pop()?)?;
+        Some(Self { table: TableName::of(segments.iter().map(|one| one.to_string()))?, key })
+    }
+
+    fn line_in<'a>(&self, card: &'a str) -> Option<&'a str> {
+        let mut inside = false;
+        for line in rows_stated(card) {
+            let trimmed = line.trim_start_matches('\u{feff}').trim();
+            if let Some(header) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+                inside = TableName::of(header.split('.')).is_some_and(|table| table == self.table);
+                continue;
+            }
+            if inside && key_of(trimmed).is_some_and(|key| key == self.key.as_str()) {
+                return Some(trimmed);
+            }
+        }
+        None
     }
 }
 
@@ -135,6 +153,12 @@ pub struct TableEdge {
     pub path: Option<String>,
 }
 
+impl TableEdge {
+    fn line_in<'a>(&self, card: &'a str) -> Option<&'a str> {
+        Scope { table: self.table.rank(), key: Key(self.key.as_str().to_string()) }.line_in(card)
+    }
+}
+
 pub struct CardEdge {
     pub package: Package,
     pub table: TableName,
@@ -147,6 +171,17 @@ pub struct CardEdge {
 impl CardEdge {
     pub fn key(&self) -> &str {
         &self.table.key
+    }
+
+    fn of(table: &TableName, key: &Key, line: &str) -> Self {
+        Self {
+            package: Package(key.as_str().to_string()),
+            table: table.clone(),
+            path: None,
+            version: stated_version(line),
+            features: features_of(line),
+            origin: Some(line.to_string()),
+        }
     }
 }
 
@@ -301,34 +336,21 @@ fn edges_of(card: &Path, rows: &[TableEdge]) -> Vec<CardEdge> {
     let Ok(text) = std::fs::read_to_string(card) else {
         return Vec::new();
     };
-    let mut out: Vec<CardEdge> = Vec::new();
-    let mut table: Option<TableName> = None;
-    for line in rows_stated(&text) {
-        let trimmed = line.trim_start_matches('\u{feff}').trim();
-        if let Some(header) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            table = TableName::of_named(header);
-            continue;
-        }
-        let Some(row) = table.as_ref().and_then(|table| edge_of(trimmed, table, rows)) else {
-            continue;
-        };
-        out.push(row);
-    }
-    out
+    rows.iter().filter_map(|row| edge_of(&text, row)).collect()
 }
 
-fn edge_of(line: &str, table: &TableName, rows: &[TableEdge]) -> Option<CardEdge> {
-    let Scope { key, .. } = Scope { table: table.clone(), key: Key::of(&key_of(line)?)? };
-    let package = Package::of(key.as_str())?;
-    let landed = rows.iter().any(|row| row.package == package && row.table == *table);
-    landed.then(|| CardEdge {
-        origin: Some(line.to_string()),
-        version: stated_version(line),
-        features: features_of(line),
-        table: table.clone(),
-        path: None,
-        package,
-    })
+fn edge_of(card: &str, row: &TableEdge) -> Option<CardEdge> {
+    let Some(line) = row.line_in(card) else {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {} states the edge {} of the row `{}` as a line of the card, and the card states no \
+             such line.",
+            TABLE,
+            row.package.as_str(),
+            row.key.as_str()
+        );
+        exit(97);
+    };
+    Some(CardEdge::of(&row.table, &row.key, line))
 }
 
 fn rows_stated(text: &str) -> Vec<String> {
