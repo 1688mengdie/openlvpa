@@ -427,7 +427,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
         held.get(at).again.push(span);
         return;
       }
-      found.set(at, { region, span, holder, again: [] });
+      held.set(at, { region, span, holder, again: [] });
     };
     for (const span of [...named, ...unnamed]) {
       const free = holdersOf(region, span.stem, namesOf.get(region.key), treeIds).find((one) => !taken.has(one));
