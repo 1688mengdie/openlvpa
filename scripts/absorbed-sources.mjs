@@ -20,8 +20,6 @@ export const TREE_PACKAGE_MANIFEST = 'package.json';
 
 export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
 
-export const TREE_LOCK = 'Cargo.lock';
-
 /// 声明面只有这一处读法：缺件即停，读到的一整份交出去。
 function declaration() {
   if (!existsSync(DECLARATION_PATH)) {
@@ -187,9 +185,8 @@ export function takenCardName(project) {
 }
 
 /// The cards a take answers from the declaration: the card its crates stand under, stated as the place it stands at below the
-/// tree root, the card its frontends stand under, stated as the file name the take writes at the tree's root, and the member
-/// card of a crate the tree states no card of its own for, stated where the line states it. A tree landed as a payload reaches
-/// no Cargo face and answers no card at all.
+/// tree root, and the card its frontends stand under, stated as the file name the take writes at the tree's root. A tree landed
+/// as a payload reaches no Cargo face and answers no card at all.
 function takenCardsOf(project) {
   const declared = declarationOf(project);
   if (mechanism(declared) === 'python-payload') return new Set();
@@ -199,40 +196,11 @@ function takenCardsOf(project) {
   return cards;
 }
 
-/// The places a take the tree carries no copy of lays a card at: the reply states one of those, and it is counted here.
-export function stateCarriedCards(project) {
-  const declared = declarationOf(project);
-  return carriedByTree(takeRoot(declared), stripRules(declared)).length;
-}
-
 /// 一处凭据边落进的那张表：卡片自己的 `[dependencies]`，卡片另带 windows 表时落在该表。落点只此一处答。
 const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
 const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
 
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
-
-/// A card a tree carries and the strip leaves stands on the take, which is the copy the strip acts on: the take is the one copy
-/// of the tree at one commit, so a card that answers `strip` stands in no list — the list and the strip are one predicate read
-/// twice, never two answers about one file. A card a directory carries below an installed one speaks for a package no tree
-/// states, so that walk skips the one directory name.
-export function carriedCardTexts(project) {
-  const root = takeRoot(project);
-  const face = stripRules(project);
-  const held = new Map();
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = where === '' ? entry.name : `${where}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (!INSTALLED_DIRECTORIES.includes(entry.name) && face.strip(entry, where) !== true) walk(join(dir, entry.name), named);
-        continue;
-      }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where) !== false) continue;
-      held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
-    }
-  };
-  walk(root, '');
-  return held;
-}
 
 const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
@@ -242,7 +210,7 @@ const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/
 /// card states one: a crate a patch reads is read by the module the patch writes, which no target a card states narrows. A
 /// root card states a series the take already answers, so a requirement landing there is written by the root table and not
 /// here.
-function carriedPatchEdges(text, crates) {
+export function carriedPatchEdges(text, crates) {
   if (crates.length === 0) return text;
   if (text.includes('[workspace.dependencies]')) return text;
   const fresh = crates.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
@@ -392,8 +360,8 @@ export function patchedCrateEdges(project) {
   return [...edges.entries()];
 }
 
-/// 快照只有这一处答：树这一轮落下的卡连同我方补丁，写到 `.lvpa/settle/<树名>/` 的同一份文本。写与读说的是一份，
-/// 故 `snapshotSections()` 读回的是这里写下的那一处，镜像落没落都不改这一答。
+/// 快照只有这一处写：树这一轮落下的卡连同我方补丁，写到 `.lvpa/settle/<树名>/` 的同一份文本，`snapshotSections()` 只读这
+/// 一处。写成哪几处由 `takeCards()` 说出，读回哪几处由 `statedWheres()` 说出，两者都从同一份 take 名单上长出来。
 export function writeSnapshot(project) {
   const root = takeRoot(project);
   if (!existsSync(root)) {
@@ -402,14 +370,12 @@ export function writeSnapshot(project) {
         `${settleRoot(project)} is written from the take and from no other copy`,
     );
   }
-  const cards = carriedCardTexts(project);
+  const held = patchedCards(project);
   const edgesAt = new Map(patchedCrateEdges(project));
   const missed = [];
-  for (const where of [...cards.keys()].sort()) {
-    const card = cards.get(where);
-    const patched = patchedCard(project, where, card.text);
-    const text = carriedPatchEdges(patched.text, edgesAt.get(where) ?? []);
-    missed.push(...patched.missed);
+  for (const [where, card] of held) {
+    const text = carriedPatchEdges(card.text, edgesAt.get(where) ?? []);
+    missed.push(...card.missed);
     const settled = join(settleRoot(project), ...where.split('/'));
     mkdirSync(dirname(settled), { recursive: true });
     writeFileSync(settled, text, 'utf8');
@@ -419,25 +385,54 @@ export function writeSnapshot(project) {
       `[absorbed-sources] patches/${lost.name}: ${lost.find} stands ${lost.count} times in ${lost.file}, so the snapshot card stands as the tree states it\n`,
     );
   }
-  return cards.size;
+  return held.size;
 }
 
-/// A card as the snapshot states it: the take's own text with every patch this repository declares for that place landed
-/// on it, so the copy settled below `.lvpa/settle/` and the copy the mirror carries are one text read of one patch set.
-/// A declaration whose anchors stand anywhere but once in the card leaves the card as it is and comes back with every
-/// anchor of it that missed, so the run says which declaration missed rather than reading as a patch that changed nothing.
-function patchedCard(project, where, text) {
-  let held = text;
-  const missed = [];
-  for (const patch of patchesAt(project, where)) {
-    const landed = patchSource(held, patch);
-    if (landed.lost.length === 0) held = landed.text;
-    for (const one of landed.lost) missed.push({ name: patch.name, file: patch.file, ...one });
+/// 一处卡连同我方补丁的文本只在这一处成形：写入 `.lvpa/settle/` 的那份与读回的那份是同一份。一份声明锚点不在一处落下的
+/// 卡照树原样交回，连同每一处落不下的锚点，故未落地说得出来，不读成什么也没改。
+function patchedCards(project) {
+  const cards = takeCards(project);
+  const held = new Map();
+  for (const [where, card] of cards) {
+    let text = card.text;
+    const missed = [];
+    for (const patch of patchesAt(project, where)) {
+      const landed = patchSource(text, patch);
+      if (landed.lost.length === 0) text = landed.text;
+      for (const one of landed.lost) missed.push({ name: patch.name, file: patch.file, ...one });
+    }
+    held.set(where, { text, missed });
   }
-  return { text: held, missed };
+  return held;
 }
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
+
+/// A card a tree carries and the strip leaves stands on the take, which is the copy the strip acts on: the take is the one copy
+/// of the tree at one commit, so a card that answers `strip` stands in no list — the list and the strip are one predicate read
+/// twice, never two answers about one file. A card a directory carries below an installed one speaks for a package no tree
+/// states, so that walk skips the one directory name. A take that stands nowhere answers the cards the declaration states there.
+export function takeCards(project) {
+  const root = takeRoot(project);
+  const face = stripRules(project);
+  const held = new Map();
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = where === '' ? entry.name : `${where}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!INSTALLED_DIRECTORIES.includes(entry.name) && face.strip(entry, where) !== true) walk(join(dir, entry.name), named);
+        continue;
+      }
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where) !== false) continue;
+      held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
+    }
+  };
+  if (existsSync(root)) walk(root, '');
+  for (const where of takenCardsOf(project)) {
+    if (!held.has(where)) held.set(where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: '' });
+  }
+  return held;
+}
 
 /// Every card one copy of one tree carries, walked by the same predicate the strip acts with: a card the strip takes is a card
 /// this list never states, so the strip and the list are one answer about one file.
@@ -464,36 +459,32 @@ export function carriedByTree(root, face) {
   return cards;
 }
 
-/// Every place a tree states a card of its own: the cards the take carries, since the take is the one copy the strip acts on and
-/// a card the strip takes is a card this list never states. A card the line states for a crate the tree carries no card of its
-/// own for stands where the line states it.
-function statedWheres(project, taken) {
-  const found = carriedByTree(takeRoot(project), stripRules(project)).filter(
-    (where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)),
-  );
-  for (const where of taken) if (!found.includes(where)) found.push(where);
-  return found;
+/// Every place a tree states a card of its own, read off the one take list: the take is the copy the strip acts on, and a card
+/// the strip takes is a card this list never states. A card a directory carries below an installed one is skipped by that walk,
+/// so the list is read the same way here.
+function statedWheres(project) {
+  return [...takeCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
 }
 
-/// The cards a tree states, read at the one place they are written: the take of this round with every patch this repository
-/// declares for a card landed on it. `stateCarriedCards()` states those places and `writeSnapshot()` writes them, so a card read
-/// here is a card already written this round. A tree the take holds no copy of answers the cards the declaration writes, and no
-/// reader of a card reaches the mirror, which the strip lays from that same take.
+/// The cards a tree states, read at the one place they are written: `.lvpa/settle/` of this round, which `writeSnapshot()` lays
+/// before any reader of a card runs. A place that copy holds nothing at is a card the declaration states and the take carries no
+/// copy of, and its text is the one the take carries at that place. No reader of a card reaches the mirror, which the strip lays
+/// from that same take.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const taken = takenCardsOf(declared);
-  const root = takeRoot(declared);
-  const wheres = statedWheres(declared, taken);
+  const settled = settleRoot(declared);
+  const wheres = statedWheres(declared);
   const problem = snapshotReadingProblem(declared, wheres);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
+  const carried = takeCards(declared);
   const kept = [];
   for (const where of wheres.sort()) {
-    const below = where.split('/').filter((part) => part !== '' && part !== '.');
-    const at = join(root, ...below);
-    const held = existsSync(at) ? patchedCard(declared, where, readFileSync(at, 'utf8')).text : null;
+    const at = join(settled, ...where.split('/').filter((part) => part !== '' && part !== '.'));
+    const held = existsSync(at) ? readFileSync(at, 'utf8') : carried.get(where)?.text ?? null;
     if (held === null && !taken.has(where)) {
       throw new Error(
-        `[absorbed-sources] ${root} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
+        `[absorbed-sources] ${settled} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
           'the take lands the tree and the declaration states its cards, so a card neither states stands written nowhere',
       );
     }
@@ -691,13 +682,6 @@ function speaksAlone(project, manifest, name, above, directory) {
   });
 }
 
-/// A lock speaks on its own and stands nowhere in the mirror, so this answer is the strip's own answer about the name, read off
-/// the one face a name is stated on.
-export function lockNames(project) {
-  const face = stripRules(project);
-  return stripManifest(project)[SPEAKS_ALONE.names].filter((one) => face.strip(one) === true);
-}
-
 /// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no
 /// card: the card is the promise a member stands on, so it leaves by no name rule and only `excludedCrates` takes one.
 export function stripManifest(project) {
@@ -710,30 +694,35 @@ const LOCK_SIBLINGS = Object.freeze([
   [/^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST],
 ]);
 
-/// 包管理器在这一处开根的那几处，一处答完「这一处开没开根」：`sync.packageManifest` 的目录是树根、
-/// `sync.buildConfigFiles` 里清单件的目录是构建根、`sync.backendDirectory` 的目录是这棵树那张 `Cargo.toml` 立起的 workspace 根，
-/// 其旁的 `Cargo.toml` 与 `Cargo.lock` 都归它自己；更下一层各处已由它开根，再开一次即第二份。
+/// 包管理器在这一处开根的那几处：`sync.packageManifest` 的目录是树根、`sync.buildConfigFiles` 里清单件的目录是构建根。
+/// 这张表只是开根处的取值面，一处开没开根由 `cardLeaves()` 答；树的 crate 卡不在此列，它的存废归
+/// `sync-absorbed-members` 的 `treeTableKeptOff()`——一处两个答案即两处各打一个补丁。
 function managerRoots(project) {
   const manifests = (project?.sync?.buildConfigFiles ?? [])
     .filter((one) => basename(one) === TREE_PACKAGE_MANIFEST)
     .map((one) => [directoryOf(one), TREE_PACKAGE_MANIFEST]);
-  const crate = directoryOf(crateCardOf(project));
-  const stated = stripManifest(project)[SPEAKS_ALONE.names];
-  return new Map([
-    [directoryOf(packageManifestPath(project)), TREE_PACKAGE_MANIFEST],
-    ...manifests,
-    [crate, TREE_MANIFEST],
-    ...(stated.includes(TREE_LOCK) ? [[crate, TREE_LOCK]] : []),
-  ]);
+  return new Map([[directoryOf(packageManifestPath(project)), TREE_PACKAGE_MANIFEST], ...manifests]);
+}
+
+function isLockName(named) {
+  return LOCK_SIBLINGS.some(([shape]) => shape.test(named));
+}
+
+/// 锁与它兄弟清单的对应，锁的名字之外原样返回：卡与锁走的是同一条答案。
+function siblingOfLock(named) {
+  return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
+}
+
+function strippedNames(project) {
+  return stripManifest(project)[SPEAKS_ALONE.names];
 }
 
 /// 一个条目去不去，看它所在的那一处是不是包管理器开根处：清单件与锁同走这一条，锁读它兄弟清单的同一条答案，自己不另判。
 function cardLeaves(project, entry, where) {
   if (isDirectoryEntry(entry)) return undefined;
   const named = nameOf(entry);
-  const twin = LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
-  if (!stripManifest(project)[SPEAKS_ALONE.names].includes(twin)) return undefined;
-  return !(managerRoots(project).get(where) ?? []).includes(twin);
+  if (!isLockName(named) && !strippedNames(project).includes(named)) return undefined;
+  return !(managerRoots(project).get(where) ?? []).includes(siblingOfLock(named));
 }
 
 /// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。
@@ -747,6 +736,7 @@ export function stripRules(project) {
         ?? (leftByTake(face, at === '' ? named : `${at}/${named}`, at)
           || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry)));
     },
+    carries: (named) => strippedNames(project).includes(named),
   };
 }
 
