@@ -386,7 +386,7 @@ pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
         }
     };
     for member in members {
-        let card = root.join(&member).join("Cargo.toml");
+        let card = root.join(member).join("Cargo.toml");
         let Ok(body) = std::fs::read_to_string(&card) else {
             continue;
         };
@@ -422,7 +422,7 @@ pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
             }
         };
         for name in members {
-            let card = root.join(&name).join("Cargo.toml");
+            let card = root.join(name).join("Cargo.toml");
             let Ok(body) = std::fs::read_to_string(&card) else {
                 continue;
             };

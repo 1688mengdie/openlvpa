@@ -338,57 +338,18 @@ pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
 
 pub fn taken_members(repository: &Path, tree: &SourceTree) -> Result<Vec<String>, SourcesError> {
     let root = resolve_root(tree, repository);
-    let place = match host_card(repository, tree)? {
-        Some(place) => place,
-        None => match members_under_root(repository, &root)? {
-            Some(members) => return Ok(members),
-            None => return Ok(Vec::new()),
-        },
-    };
-    let card = place.join(HOST_MANIFEST);
-    let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
-    let below = place
-        .strip_prefix(&root)
-        .map(|held| held.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
-    let below = below.trim_matches('/');
-    Ok(members_of(&text)
-        .into_iter()
-        .map(|member| match below.is_empty() {
-            true => member,
-            false => format!("{below}/{}", member.trim_start_matches("./")),
-        })
-        .collect())
-}
-
-fn host_card(repository: &Path, tree: &SourceTree) -> Result<Option<PathBuf>, SourcesError> {
-    let root = resolve_root(tree, repository);
-    if holds_members(&root.join(HOST_MANIFEST))? {
-        return Ok(Some(root));
-    }
-    let read = match std::fs::read_dir(&root) {
-        Ok(read) => read,
-        Err(error) => return Err(unreadable(&root, &error)),
-    };
-    for entry in read {
-        let path = entry.map_err(|error| unreadable(&root, &error))?.path();
-        if path.is_dir() && holds_members(&path.join(HOST_MANIFEST))? {
-            return Ok(Some(path));
-        }
-    }
-    Ok(None)
-}
-
-fn holds_members(card: &Path) -> Result<bool, SourcesError> {
+    let card = root.join(HOST_MANIFEST);
     if !card.is_file() {
-        return Ok(false);
+        return members_under_root(repository, &root);
     }
-    let text = std::fs::read_to_string(card).map_err(|error| unreadable(card, &error))?;
-    Ok(text.lines().any(|line| members_opened(line.trim())))
+    let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
+    Ok(members_of(&text))
 }
 
-fn members_under_root(repository: &Path, root: &Path) -> Result<Option<Vec<String>>, SourcesError> {
-    let card = repository.join(HOST_MANIFEST);
+/// The root card a tree's members are read off when the tree stands no card of its own: the card this pass generates below
+/// the working root, never the seed the repository root keeps, so a tree's members are the ones the merge wrote there.
+fn members_under_root(repository: &Path, root: &Path) -> Result<Vec<String>, SourcesError> {
+    let card = repository.join(WORK_ROOT).join(HOST_MANIFEST);
     let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
     let below = root
         .strip_prefix(repository)
@@ -396,16 +357,15 @@ fn members_under_root(repository: &Path, root: &Path) -> Result<Option<Vec<Strin
         .unwrap_or_default();
     let below = below.trim_matches('/');
     if below.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let held: Vec<String> = members_of(&text)
+    Ok(members_of(&text)
         .into_iter()
         .filter(|member| {
             let at = member.trim_start_matches("./");
             at == below || at.starts_with(&format!("{below}/"))
         })
-        .collect();
-    Ok((!held.is_empty()).then_some(held))
+        .collect())
 }
 
 const VERBATIM_PREFIX: &str = r"\\?\";
