@@ -172,12 +172,14 @@ export function prunedTargets(text) {
   return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join('\n');
 }
 
-function ownDependencyLines(taken) {
+/// The own segment answers for every key `OWN_DEPENDENCIES` names, and it is the segment that states them: a key the absorbed
+/// segments leave out is a key only this segment writes, so a key this segment drops for the take's sake is a key no segment of
+/// the root card states at all.
+function ownDependencyLines() {
   const blocks = [];
   const built = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !taken.has(key));
-    if (fresh.length === 0) continue;
+    const fresh = entries.map(([key, value]) => [key, statedValue(value)]);
     for (const [key, value] of fresh) built.set(key, value);
     blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
   }
@@ -200,6 +202,10 @@ const REGIONS = [
   { key: 'absorbed profiles', file: 'manifest', holder: null, table: null, array: null, endsAtTable: false },
   { key: 'absorbed byte fidelity', file: 'attributes', holder: 'tree', table: null, array: null, endsAtTable: false },
 ];
+
+const HOST_REGIONS = [...REGIONS, { key: 'own workspace data', file: 'manifest', holder: 'none', table: 'workspace.dependencies', array: null, endsAtTable: false }];
+
+const OWN_REGIONS = ['seam members', 'seam excludes', 'own workspace data'];
 
 function regionStem(key, holder) {
   return `${key}${holder === '' ? '' : `: ${holder}`}`;
@@ -282,9 +288,9 @@ function sentinelStem(line) {
 /// where its own span would.
 function regionKeyOf(stem) {
   const named = stem.endsWith(SENTINEL_ABSENT) ? stem.slice(0, -SENTINEL_ABSENT.length) : stem;
-  const whole = REGIONS.map((region) => region.key).filter((key) => named === key);
+  const whole = HOST_REGIONS.map((region) => region.key).filter((key) => named === key);
   if (whole.length !== 0) return whole[0];
-  const holder = REGIONS.map((region) => region.key).filter((key) => named.startsWith(`${key}: `));
+  const holder = HOST_REGIONS.map((region) => region.key).filter((key) => named.startsWith(`${key}: `));
   return holder.length === 0 ? named : holder[0];
 }
 
@@ -330,10 +336,12 @@ function hostStatedText(hostText, regionKey) {
 
 /// A span a region carries answers for the holder it names or it stands in no plan: the sections that write one holder write one
 /// span, and a second span under one holder is the marker read twice.
+/// The sections the run writes are the regions it plans, so the spans are read under those alone: a region the run answers with a
+/// written span is a region whose span the run rewrites, and one it only reads off the card stands where it stands.
 function regionPlans(name, file, located, sections, rank) {
   const plans = [];
   let cursor = 0;
-  for (const region of REGIONS.filter((entry) => entry.file === name)) {
+  for (const region of HOST_REGIONS.filter((entry) => entry.file === name && OWN_REGIONS.includes(entry.key))) {
     const held = [...(located.get(region.key) ?? [])].sort((left, right) => left.span.from - right.span.from);
     const owned = sections
       .filter((entry) => entry.key === region.key)
@@ -420,7 +428,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   const orphans = [];
   const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
   const placedAt = new Set();
-  for (const region of REGIONS) {
+  for (const region of HOST_REGIONS) {
     const { named, unnamed, stray } = sortSpans(spans.get(region.file), region, namesOf.get(region.key), treeIds);
     const taken = new Set();
     const take = (span, holder) => {
@@ -1525,7 +1533,7 @@ function mergeDependency(key, base, incoming) {
 }
 
 /// The keys the rows outside every marker region state: a row outside every region is one no take writes, so it is the host root
-/// answering for that key whatever the row states, and no absorbed segment and no own entry states it again.
+/// answering for that key whatever the row states, and no absorbed segment states it again.
 function hostStatedKeys(hostText) {
   const lines = splitLines(hostText);
   const head = lines.findIndex((line) => contentOf(line).trim() === `[${DEPENDENCIES_TABLE}]`);
@@ -1539,8 +1547,8 @@ function hostStatedKeys(hostText) {
   return new Set(lines.map((line, at) => (at > head && !covered.has(at) ? patchKey(line) : null)).filter((key) => key !== null));
 }
 
-/// A row stands once in the root table, so a key the host root states for itself is a key no tree's take enters and no own entry
-/// writes: every key dropped here is one the root answers with the row it already carries.
+/// A row stands once in the root table, so a key the host root states for itself is a key no tree's take enters: the rows the
+/// declaration states are the rows the root answers with, and the absorbed tables reach no key of them.
 function buildDependencyLines(collected, taken) {
   const landed = landedSeries();
   const reached = new Set(collected.flatMap(({ entries }) => entries.map((entry) => entry.key)));
@@ -2054,13 +2062,12 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })));
 
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
-  const taken = hostStatedKeys(hostText);
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
-  })), taken);
+  })), hostStatedKeys(hostText));
   const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines(new Set([...taken, ...data.keys()]));
+  const owned = ownDependencyLines();
   const once = {
     'seam members': [
       '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
