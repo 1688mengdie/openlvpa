@@ -808,11 +808,7 @@ function bare(value) {
 }
 
 function pathStated(value) {
-  const text = bare(value);
-  if (text === String(value)) {
-    throw new Error(`workspace data: \`path\` is stated as ${JSON.stringify(text)}, and a path a crate stands at is stated between quotes`);
-  }
-  return text;
+  return bare(value);
 }
 
 function profileHeader(line) {
