@@ -1412,9 +1412,10 @@ function mergedFields(one, other, series) {
     ...[...other].filter(([field]) => !one.has(field)),
   ]);
   const chosen = series ?? fields.get('version') ?? null;
-  const merged = new Map([...fields].filter(([field]) => field !== 'version'));
+  const features = new Set([...(one.get('features') ?? []), ...(other.get('features') ?? [])]);
+  const merged = new Map([...fields].filter(([field]) => field !== 'version' && field !== 'features'));
   if (chosen !== null) merged.set('version', chosen);
-  if (merged.get('features')?.length === 0) merged.delete('features');
+  if (features.size !== 0) merged.set('features', [...features]);
   return merged;
 }
 
@@ -1492,11 +1493,9 @@ function buildDependencyLines(collected) {
             `${incoming.from}, and no table entry stands on either side to hold the one shape both trees can read`,
         );
       }
-      const moved = new Map(kept);
-      if (fields.has('features')) moved.set('features', fields.get('features'));
       merged.set(entry.key, {
         ...table,
-        fields: moved,
+        fields: kept,
         stated: kept.get('version') ?? null,
         trail: table.trail || (table === held ? incoming.trail : held.trail),
         from: held.from,
