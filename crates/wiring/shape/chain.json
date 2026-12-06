@@ -1,15 +1,14 @@
 {
   "steps": [
-    { "name": "cold-start", "after": null },
-    { "name": "take", "after": "cold-start" },
+    { "name": "wrapper", "after": null },
+    { "name": "take", "after": "wrapper" },
     { "name": "absorb", "after": "take" },
     { "name": "merge", "after": "absorb" },
     { "name": "patches", "after": "merge" },
     { "name": "lock", "after": "patches" },
     { "name": "install", "after": "lock" },
     { "name": "frontend", "after": "install" },
-    { "name": "payload", "after": "frontend" },
-    { "name": "dissolve", "after": "payload" },
+    { "name": "dissolve", "after": "frontend" },
     { "name": "dev", "after": "dissolve" },
     { "name": "start", "after": "dissolve" }
   ],

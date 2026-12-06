@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, lockPath, resolveTake, snapshotCardText } from './absorbed-sources.mjs';
+import { REPO_ROOT, lockPath, resolveTake } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { buildWrapper, compilerEnvironment } from './install-rustc-wrapper.mjs';
-import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { runStep } from './sync-upstream.mjs';
@@ -33,36 +32,29 @@ function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
 }
 
-/// The root card of a clone carries every generated region with its markers and no line inside them, and those regions are what the
-/// merge writes from the baseline trees: a card stated from the template beside the order card stands before any step reads it. The
-/// seam binary stands built from that card here as well, because the merge hands the member edges to it and the card the wrapper is
-/// built from is the one this step just wrote.
-function coldStart() {
-  runStep('cold-start');
-  buildWrapper();
-  say('cold-start: the root card stands written from the template a clone carries, and the seam binary stands built from it');
-}
-
-/// A command that cannot be started at all is the one reading this step takes off it: what it would have written stands written
-/// nowhere, and the step below that reads that product would answer a question about nothing.
+/// A command that cannot be started at all is the one reading this step takes off it: a step that never started says nothing about
+/// what it would have written, and the ones below it that read that product would answer a question about nothing.
 function run(command, args, cwd, environment) {
-  const started = spawnSync(command, args, {
+  const settled = spawnSync(command, args, {
     cwd,
     env: environment,
-    stdio: 'inherit',
+    encoding: 'utf8',
     maxBuffer: 512 * 1024 * 1024,
     shell: true,
   });
-  if (started.error !== undefined) {
-    throw new Error(`[run-chain] ${command} does not come up (${started.error.message})`);
+  if (settled.error !== undefined) {
+    throw new Error(`[run-chain] ${command} does not come up (${settled.error.message})`);
   }
+  return settled;
 }
 
 /// A step that has to be read while it runs writes on this process's own streams: a step whose pipes fill stands still, and its
 /// close is a line that never comes.
 function spoken(command, args, cwd, environment) {
-  return new Promise((resolve) => {
-    spawn(command, args, { cwd, env: environment, stdio: 'inherit', windowsHide: true }).on('close', resolve);
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env: environment, stdio: 'inherit', windowsHide: true });
+    child.on('error', (error) => reject(new Error(`[run-chain] ${command} does not come up (${error.message})`)));
+    child.on('close', (code) => resolve(code));
   });
 }
 
@@ -81,11 +73,17 @@ function pnpmEnvironment() {
   };
 }
 
+function wrapper() {
+  buildWrapper();
+  say(`wrapper: ${wrapperBinary()} is in place`);
+}
+
 /// The packages stand fetched before anything is locked: a lock is resolved against the packages the working root holds.
 function install() {
   run('cargo', ['fetch'], REPO_ROOT, cargoEnvironment());
   say('install: the crates the root card and the mirror list resolve stand fetched');
-  run('pnpm', ['fetch'], REPO_ROOT, pnpmEnvironment());
+  const settled = run('pnpm', ['fetch'], REPO_ROOT, pnpmEnvironment());
+  for (const line of `${settled.stdout ?? ''}`.trim().split('\n').filter((row) => row !== '')) say(`install: ${line}`);
 }
 
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
@@ -99,40 +97,16 @@ function lock() {
 
 /// The frontend the native UI is built from is the app's own card, which the tree keeps and the root card does not list: nsh
 /// resolves the entry and the packages the renderers are compiled with out of that card, and it stands inside the mirror every
-/// other frontend of the same tree stands in. Its producer is a package of this workspace and it stands above the app, so the
-/// handler of this repository resolves it from the root link the install at the root lays, and the link the root stands beside the
-/// app's card is taken out of that card before the app is linked and written back after it: one place answers what the card states,
-/// and a card stating the copy this repository writes is a card the next run reads twice. The card itself is one the strip leaves
-/// nowhere, because the package manager roots at it: it is written back from the snapshot before any install reads it, and every
-/// statement below reads that one copy.
+/// other frontend of the same tree stands in. Its producer is a package of this workspace, laid by the install at the root, so one
+/// link at the root serves both the app card and the script that copies the renderers into it.
 function frontend() {
   writeFrontendCard();
   syncAbsorbedFrontend();
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
   const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
-  writeFileSync(join(app, TREE_PACKAGE_MANIFEST), snapshotCardText('openbitfun', `${APP}/${TREE_PACKAGE_MANIFEST}`), 'utf8');
-  const card = cardWithoutRootLinks(readFileSync(join(app, TREE_PACKAGE_MANIFEST), 'utf8'));
   run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app, pnpmEnvironment());
-  writeFileSync(join(app, TREE_PACKAGE_MANIFEST), card, 'utf8');
   say(`frontend: ${APP} stands linked from its own card beside the card this step wrote`);
   return vendor();
-}
-
-/// The three fields a member's card declares a dependency in, read as the lock a package manager writes for that member.
-const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
-
-/// A line `pnpm install` wrote into a member's card that links to a directory of this repository: a workspace install lays such a
-/// link and a later run over the same card reads it as one the card states, so it leaves the card before the install acts on it. A
-/// link two or three directories up reaches the member this repository lays the producer beside, and the root link under the entry it
-/// is named for is that producer's own copy of it.
-function cardWithoutRootLinks(text) {
-  const card = JSON.parse(text);
-  for (const field of DEPENDENCY_FIELDS) {
-    for (const [name, stated] of Object.entries(card[field] ?? {})) {
-      if (typeof stated === 'string' && /^link:\.\.(\/\.\.)*\//u.test(stated)) delete card[field][name];
-    }
-  }
-  return `${JSON.stringify(card, null, 2)}\n`;
 }
 
 const APP = 'src/apps/desktop-nsh';
@@ -211,32 +185,12 @@ function packageName() {
   return JSON.parse(readFileSync(resolveTake('openbitfun', 'package.json'), 'utf8')).name;
 }
 
-/// The bridge card is a package of its own, laid by the install at the tree's root and rooted at the bridge's own card: that is the
-/// card the package manager reads its lock beside and the one the install at the root already laid against it. The card and the
-/// lock are the bridge's own files, and the strip leaves both nowhere because the package manager roots at that card: the place
-/// the strip judged them at is the place they are written back from, and every statement below reads that one copy.
 function stamp() {
   const card = dirname(resolveTake('openbitfun', PROFILE_SCRIPT));
-  const bridge = join(card, ...BRIDGE.split('/'));
-  for (const name of [TREE_PACKAGE_MANIFEST, PNPM_LOCK]) {
-    const stated = snapshotCardText('openbitfun', `${BRIDGE}/${name}`);
-    if (stated !== null) writeFileSync(join(bridge, name), stated, 'utf8');
-  }
-  run('npm', ['install', '--no-audit', '--no-fund'], bridge, { ...process.env });
-  run('npm', ['run', 'build'], bridge, { ...process.env });
+  run('npm', ['ci', '--no-audit', '--no-fund'], join(card, ...BRIDGE.split('/')), { ...process.env });
+  run('npm', ['run', 'build'], join(card, ...BRIDGE.split('/')), { ...process.env });
   run(process.execPath, [resolveTake('openbitfun', PROFILE_SCRIPT)], card, { ...process.env });
   say(`profile: the card below ${BRIDGE} stands installed and compiled, and its profile stamped where the package reads it`);
-}
-
-/// The one place this repository states which tree is landed as a MiniApp, read here as a card of this repository: it stands beside
-/// the script that reads it and in no tree.
-const PAYLOAD = new URL('./miniapp-payload.json', import.meta.url);
-
-/// The payload is landed where the host reads MiniApps from, and never in this repository: what it lands is the frontend the
-/// window draws and the backend the host starts, both read from the one directory the landing states.
-function miniApp() {
-  syncOpenAlgoFrontend();
-  say(`payload: ${JSON.parse(readFileSync(PAYLOAD, 'utf8')).appId} stands landed in the MiniApp user configuration directory`);
 }
 
 /// One command takes a clean clone to an installation: the platform's packaging script builds the shell, the backend and the UI
@@ -256,10 +210,9 @@ async function build() {
 }
 
 /// 工序与 `crates/wiring/shape/chain.json` 的格同名：两处同名而这一处无格，运行到它即停。`build` 是入口名，`start` 是它跑到
-/// 的那一格，一个动作一个格一个名。接缝件的编译只在 `merge` 那一格之前发出，故 `wrapper` 不占格：根卡先由 `cold-start` 写，
-/// 每一步按卡运行。
+/// 的那一格，一个动作一个格一个名。
 const RECIPES = new Map([
-  ['cold-start', coldStart],
+  ['wrapper', wrapper],
   ['take', () => runStep('take')],
   ['absorb', () => runStep('absorb')],
   ['merge', () => runStep('merge')],
@@ -267,7 +220,6 @@ const RECIPES = new Map([
   ['lock', lock],
   ['install', install],
   ['frontend', frontend],
-  ['payload', miniApp],
   ['dissolve', () => runStep('dissolve')],
   ['dev', () => desktopDev({ settle: true })],
   ['build', build],
