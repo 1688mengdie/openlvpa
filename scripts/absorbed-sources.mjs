@@ -263,18 +263,13 @@ export function cratePlacePath(project, key) {
 /// member cards declare for it, which are the two fields a requirement stands for and the whole of it.
 export function rootEdgeOf(project, crate) {
   const named = [`path = ${JSON.stringify(cratePlacePath(project, crate.key))}`];
-  return `${crate.key} = { ${[...named, ...featureFields(crate.features)].join(', ')} }`;
+  return `${crate.key} = { ${[...named, featureRow(crate.features)].join(', ')} }`;
 }
 
 /// The one line a member card states for a required crate: the reach every member has of the root table, and the features the
 /// member cards declare for it, so the reach carries the feature face the root table inherits to it.
 export function memberEdgeOf(crate) {
-  return `${crate.key} = { ${['workspace = true', ...featureFields(crate.features)].join(', ')} }`;
-}
-
-function featureFields(features) {
-  const stated = featureRow(features);
-  return stated === null ? [] : [stated];
+  return `${crate.key} = { ${['workspace = true', featureRow(crate.features)].join(', ')} }`;
 }
 
 /// The one reader of a feature list as a card states it.
@@ -284,7 +279,7 @@ export function featureNames(stated) {
     .filter((name) => name !== '');
 }
 
-/// The one writer of a feature list as a row: the empty list stands as no row at all.
+/// The one writer of a feature list as a field: a field is its value, and the empty list stands as no field at all.
 export function featureRow(features) {
   return features.length === 0 ? null : `features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`;
 }

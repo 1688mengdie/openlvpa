@@ -19,7 +19,6 @@ import {
   crateMemberEntry,
   compiledProjects,
   featureNames,
-  featureRow,
   frontendRoots,
   mechanism,
   memberCard,
@@ -1138,7 +1137,7 @@ function throwForm(placed) {
 
 const FIELD_FORMS = new Map([
   ['version', (held) => JSON.stringify(held)],
-  ['features', (held) => featureRow(held)],
+  ['features', (held) => `[${held.map((name) => JSON.stringify(name)).join(', ')}]`],
 ]);
 
 const FIELD_FORM = (held) => held;
