@@ -428,27 +428,33 @@ export function carriedCardTexts(project) {
 
 const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-/// The card of a tree with the crates its patches require standing in it: the root card states the series in the table every
-/// member reaches through `workspace = true`, and the member card a patch lands its body in states that reach.
-export function carriedPatchEdges(text, crates) {
-  const unique = crates.filter((crate, at) => crates.findIndex((one) => one.key === crate.key) === at);
-  const fresh = unique.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
+/// The card of a tree with the crates its patches require standing in it: a requirement states the reach every member has of
+/// the root table, with the features the declaration names for it, and a card a patch landed its body in is a member card. A
+/// requirement has no card of its own when the member card it lands on is absent from the mirror, and a root table states a
+/// series rather than a reach: neither is answered here.
+function carriedPatchEdges(text, crates) {
+  if (crates.length === 0) return text;
+  if (text.includes('[workspace.dependencies]')) {
+    throw new Error('[absorbed-sources] a requirement lands on a root card, and a root card states a series the take already answers');
+  }
+  const fresh = crates.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
   if (fresh.length === 0) return text;
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';
-  const root = text.includes('[workspace.dependencies]');
-  const rows = root
-    ? tableLines(text, 'workspace.dependencies', 'the root card')
-    : tableLines(text, WINDOWS_TABLE, 'the member card');
+  const rows = tableLines(text, WINDOWS_TABLE, 'the member card');
   const last = rows.findLast((line) => line.trim() !== '' && !line.trim().startsWith('#'));
   if (last === undefined) throw new Error('[absorbed-sources] a requirement lands in a table of a card that states no entry in it');
-  const head = text.indexOf(root ? '[workspace.dependencies]' : `[${WINDOWS_TABLE}]`);
+  const head = text.indexOf(`[${WINDOWS_TABLE}]`);
   const found = text.indexOf(`${last}${run}`, head);
   if (found < 0) throw new Error('[absorbed-sources] a card states no line the table holding the requirement keeps');
   const at = found + last.length + run.length;
-  const stated = fresh.map((crate) => (root
-    ? `${crate.key} = { version = "${crate.version}" }${run}`
-    : `${crate.key} = { workspace = true }${run}`));
-  return `${text.slice(0, at)}${stated.join('')}${text.slice(at)}`;
+  return `${text.slice(0, at)}${fresh.map((crate) => memberEdgeOf(crate, run)).join('')}${text.slice(at)}`;
+}
+
+/// The one line a member card states for a crate a declaration names: the reach every member states for the root table, and
+/// the features that declaration names for it. A crate named with no features answers with that reach alone.
+function memberEdgeOf(crate, run) {
+  const held = ['workspace = true', ...(crate.features.length === 0 ? [] : [`features = [${crate.features.map((name) => JSON.stringify(name)).join(', ')}]`])];
+  return `${crate.key} = { ${held.join(', ')} }${run}`;
 }
 
 const SNAPSHOT_HEADER = [
@@ -503,19 +509,23 @@ export function patchSourceFiles(name, face) {
 }
 
 /// The crates one declaration requires beyond what a source of it names: a body is written against crates the tree's cards
-/// state for one target alone, so the declaration names them itself and this is the one reader of that list.
+/// state for one target alone, so the declaration names them itself and this is the one reader of that list. A crate there is
+/// named by its key and the features its workspace resolves it under; the series it resolves at stays the root card's one
+/// statement of that series, which a crate standing at a path below the tree already has one of.
 export function patchCrateEdges(name, face) {
   if (face?.crates === undefined) return [];
   if (!Array.isArray(face.crates)) {
     throw new Error(`[absorbed-sources] patches/${name} states \`crates\` as no list of the crates its bodies read`);
   }
   return face.crates.map((crate) => {
-    if (typeof crate?.key !== 'string' || crate.key === '' || crate.key.includes(' ') || typeof crate?.version !== 'string' || crate.version === '') {
-      throw new Error(
-        `[absorbed-sources] patches/${name} states a crate as ${JSON.stringify(crate)}, and a crate is named by its key and the series it resolves at`,
-      );
+    if (typeof crate?.key !== 'string' || crate.key === '' || crate.key.includes(' ')) {
+      throw new Error(`[absorbed-sources] patches/${name} states a crate as ${JSON.stringify(crate)}, and that states no crate key`);
     }
-    return { key: crate.key, version: crate.version };
+    const features = crate.features ?? [];
+    if (!Array.isArray(features) || !features.every((held) => typeof held === 'string' && held !== '')) {
+      throw new Error(`[absorbed-sources] patches/${name} states the features of \`${crate.key}\` as ${JSON.stringify(crate.features)}, and a feature is named by its own name`);
+    }
+    return { key: crate.key, features };
   });
 }
 
@@ -562,29 +572,24 @@ export function patchesAt(project, where) {
   return held;
 }
 
-/// The crates every declaration of one tree requires, keyed by the one card the requirement lands in: a crate the root table
-/// already states is one the mirror resolves from there, and every other requirement is written into that table, which is
-/// where the members reach a crate through `workspace = true`. Two declarations requiring one crate at two series stop the
-/// run: one graph resolves one series of a crate.
+/// The crates every declaration of one tree requires, keyed by the card the requirement lands in and the features each crate
+/// is required under: every crate the tree carries is already stated by the root card, so a requirement lands on the member
+/// card the declaration names and states the reach every member has of that root table, with those features on it.
 export function patchedCrateEdges(project) {
   const edges = new Map();
-  const series = new Map();
-  for (const { tree, key, version, landed } of declaredPatchCrates()) {
+  for (const { tree, key, landed, features } of declaredPatchCrates()) {
     if (tree !== project.id && tree !== project.root) continue;
-    const at = series.get(key);
-    if (at !== undefined && at !== version) {
-      throw new Error(
-        `[absorbed-sources] two patches of ${project.id} require \`${key}\` at ${JSON.stringify(at)} and ${JSON.stringify(version)}, ` +
-          'and one graph resolves one series of a crate',
-      );
-    }
-    series.set(key, version);
     const where = landed !== undefined && landed.startsWith('member:')
       ? `${landed.slice('member:'.length).split('/').slice(1).join('/')}/${TREE_MANIFEST}`
       : TREE_MANIFEST;
     const held = edges.get(where) ?? [];
-    held.push({ key, version });
-    edges.set(where, held);
+    const at = held.find((one) => one.key === key);
+    if (at === undefined) {
+      held.push({ key, features: [...features] });
+      edges.set(where, held);
+      continue;
+    }
+    for (const name of features) if (!at.features.includes(name)) at.features.push(name);
   }
   return [...edges.entries()];
 }

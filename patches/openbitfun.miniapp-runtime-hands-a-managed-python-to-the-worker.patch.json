@@ -2,7 +2,8 @@
   "landed": "member:openbitfun/src/crates/contracts/product-domains",
   "crates": [
     {
-      "key": "openbitfun-services-core"
+      "key": "openbitfun-services-core",
+      "features": ["process-runtime"]
     }
   ],
   "files": [
