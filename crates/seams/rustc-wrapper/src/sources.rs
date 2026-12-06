@@ -344,7 +344,7 @@ pub fn taken_members(repository: &Path, tree: &SourceTree) -> Result<Vec<String>
     let (place, card) = match mirror.is_file() {
         true => (root.clone(), mirror),
         false => match laid_card(&root) {
-            Some(place) => (place.clone(), place.join(HOST_MANIFEST)),
+            Some(place) => (place.to_path_buf(), place.join(HOST_MANIFEST)),
             None => return members_under_root(repository, &root),
         },
     };
@@ -369,7 +369,7 @@ fn rejoin(below: &str, member: String) -> String {
 /// The card a tree lays its crates on when its root carries none: a tree whose members stand below one directory of its own
 /// states them there, and a tree that states none of them below a directory of its root hands in the members its root card
 /// lists.
-fn laid_card(root: &Path) -> Option<&Path> {
+fn laid_card(root: &Path) -> Option<PathBuf> {
     let read = std::fs::read_dir(root).ok()?;
     read.filter_map(|entry| entry.ok().map(|one| one.path()))
         .find(|path| path.is_dir() && path.join(HOST_MANIFEST).is_file())

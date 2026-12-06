@@ -673,7 +673,7 @@ fn narrow_the_sub_dependencies(text: &mut String, above: &EdgeRows) {
             }
             match held_version(stated) {
                 Stated::None => None,
-                Stated::Given(version) => Some(crate::edges::single_line(&whole, version, &[])),
+                Stated::Given(version) => Some(format!("{} = \"{}\"", key, version.as_str())),
             }
         });
         match narrowed {
@@ -681,7 +681,7 @@ fn narrow_the_sub_dependencies(text: &mut String, above: &EdgeRows) {
                 out.push_str(&line);
                 out.push_str(&ending);
             }
-            None => out.push_str(&whole),
+            None => out.push_str(&whole.clone()),
         }
     }
     *text = out;

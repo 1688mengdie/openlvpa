@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::rewrite::Footprint;
-
 pub const TABLE: &str = "scripts/extended-dependencies.json";
 
 pub const PATCHES: &str = "patches";
@@ -146,11 +144,15 @@ impl Key {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub enum Version(String);
+pub struct Version(String);
 
 impl Version {
     fn of(stated: &str) -> Version {
         Version(stated.to_string())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -222,23 +224,24 @@ pub fn declared() -> Vec<TableEdge> {
     let Ok(table) = serde_json::from_str::<serde_json::Value>(&text) else {
         return Vec::new();
     };
-    let mut out: BTreeMap<(Option<CrateName>, Package), TableEdge> = BTreeMap::new();
+    let mut out: BTreeMap<(Option<String>, String), TableEdge> = BTreeMap::new();
     for (face, names_the_crate) in [("features", true), ("series", false)] {
         for row in rows_of(table.get(face)) {
             let field = |name: &str| row.get(name).and_then(|one| one.as_str()).map(str::to_string);
-            let Some(TableEdge { table, key, .. }) = field("scope").as_deref().and_then(TableEdge::of_a_scope) else {
+            let handed = field("scope").as_deref().and_then(TableEdge::of_a_scope);
+            let Some(TableEdge { table, key, .. }) = handed else {
                 eprintln!(
                     "[lvpa-wrapper] FATAL: a row of {} states {row} and no scope this pass can read, so nothing says \
                      which card it lands on and which card it names. Nothing is rewritten.",
                     TABLE
                 );
-                exit(97);
+                std::process::exit(97);
             };
             let package = field("package").as_deref().and_then(Package::of).unwrap_or(Package(key.as_str().to_string()));
             let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
             let features = features_of_a_row(&row);
             let (version, path) = (Stated::from(field("version").as_deref()), field("path"));
-            match out.entry((card.clone(), package.clone())) {
+            match out.entry((card.as_ref().map(|one| one.as_str().to_string()), package.as_str().to_string())) {
                 std::collections::btree_map::Entry::Occupied(mut stood) => {
                     let edge = stood.get_mut();
                     if edge.version.given().is_none() {
@@ -314,7 +317,7 @@ pub fn stated_field(line: &str, wanted: &str) -> String {
     let stated = stated.trim();
     let bare = |one: &str| one.trim_matches(['"', '\'']).to_string();
     let Some(body) = stated.strip_prefix('{') else {
-        return bare(stated).filter(|_| wanted == "version");
+        return bare(stated);
     };
     split_fields(body)
         .into_iter()
