@@ -414,20 +414,24 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   }
   const claimed = new Set();
   const held = new Map();
-  const found = new Map();
   const orphans = [];
   const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
+  const placedAt = new Set();
   for (const region of REGIONS) {
     const { named, unnamed, stray } = sortSpans(spans.get(region.file), region, namesOf.get(region.key), treeIds);
     const taken = new Set();
     const take = (span, holder) => {
+      const place = `${region.file}\u0000${span.from}`;
+      if (placedAt.has(place)) return false;
+      placedAt.add(place);
       claimed.add(`${region.file}\u0000${span.stem}\u0000${span.from}`);
       const at = `${region.file}\u0000${regionStem(region.key, holder)}`;
       if (held.has(at)) {
         held.get(at).again.push(span);
-        return;
+        return true;
       }
       held.set(at, { region, span, holder, again: [] });
+      return true;
     };
     for (const span of [...named, ...unnamed]) {
       const free = holdersOf(region, span.stem, namesOf.get(region.key), treeIds).find((one) => !taken.has(one));
@@ -437,16 +441,15 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     }
     for (const span of stray) {
       if (region.holder !== 'tree') continue;
-      take(span, '');
-      orphans.push({ file: region.file, span });
+      if (take(span, '')) orphans.push({ file: region.file, span });
     }
   }
   const rank = (file, region, holder) => {
-    const at = found.get(`${file}\u0000${regionStem(region.key, holder)}`);
+    const at = held.get(`${file}\u0000${regionStem(region.key, holder)}`);
     return at === undefined ? Number.MAX_SAFE_INTEGER : at.span.from;
   };
   const located = { manifest: new Map(), attributes: new Map() };
-  for (const [name, entry] of found) {
+  for (const [name, entry] of held) {
     const [file] = name.split('\u0000');
     if (!located[file].has(entry.region.key)) located[file].set(entry.region.key, []);
     located[file].get(entry.region.key).push(entry);
