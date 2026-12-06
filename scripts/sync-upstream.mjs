@@ -32,7 +32,7 @@ import {
   takeRoot,
   writeSnapshot,
 } from './absorbed-sources.mjs';
-import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
+import { syncAbsorbedMembers, patchGroupsOfTable, writeColdStartCard } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { targetDir } from './target-dir.mjs';
@@ -669,6 +669,17 @@ function absorb(projects) {
   strip(projects);
 }
 
+/// One command takes a clone to the formed mirror: the cards stand written from the template a clone carries, the trees are taken,
+/// and the merge writes the root tables and hands the edges to the wrapper.
+export function coldStart() {
+  writeColdStartCard();
+  const projects = absorbedProjects();
+  take(projects);
+  absorb(projects);
+  patches(projects);
+  merge(projects);
+}
+
 /// The cards a tree states stand written where the mirror carries them before the member list is read off them: the take a
 /// merge is asked for is the take this run lands, so a tree the mirror does not hold yet is laid here from the take before the
 /// cards are read, and a tree already laid stands as it is. A tree already laid is one an earlier step of this chain carried,
@@ -747,14 +758,11 @@ function carriedCardsBelow(root) {
 /// The dependency declaration face is part of the code this step forms: the root table and every member card that states the
 /// absorbed crates are written here, before any install reads them, rather than left to the compiler-time wrapper to settle
 /// over a graph that cannot resolve until they are settled. The wrapper is the one place the edges are read, so the step
-/// hands the cards to that binary.
+/// hands the cards to that binary and goes on from the command it sends.
 function landDependencyFaces() {
   const binary = wrapperBinary();
   if (!existsSync(binary)) {
-    throw new Error(
-      `[sync-upstream] ${binary} stands nowhere, so the edges the trees state are landed in no card and the root table states ` +
-        'a series no member reads: the declaration face of this step is formed by that binary',
-    );
+    throw new Error(`[sync-upstream] ${binary} stands nowhere, so the command that lands the edges in a card starts nowhere`);
   }
   const landed = spawnSync(binary, ['--settle-member-edges'], {
     cwd: REPO_ROOT,
@@ -769,6 +777,7 @@ function landDependencyFaces() {
 }
 
 const STEPS = new Map([
+  ['cold-start', () => coldStart()],
   ['take', (projects) => take(projects)],
   ['absorb', (projects) => absorb(projects)],
   ['merge', (projects) => merge(projects)],

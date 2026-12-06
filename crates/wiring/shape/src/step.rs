@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::process::exit;
 use std::sync::OnceLock;
 
 const CHAIN: &str = include_str!("../chain.json");
@@ -24,9 +25,12 @@ struct EntranceEntry {
 
 fn chain() -> &'static Chain {
     static HELD: OnceLock<Chain> = OnceLock::new();
-    HELD.get_or_init(|| {
-        serde_json::from_str(CHAIN)
-            .unwrap_or_else(|error| panic!("crates/wiring/shape/chain.json 读不出: {error}"))
+    HELD.get_or_init(|| match serde_json::from_str(CHAIN) {
+        Ok(held) => held,
+        Err(error) => {
+            eprintln!("[lvpa-shape] crates/wiring/shape/chain.json 读不出，次序无从取用: {error}");
+            exit(1);
+        }
     })
 }
 
@@ -35,9 +39,7 @@ impl Chain {
         self.steps
             .iter()
             .find(|stated| stated.name == name)
-            .unwrap_or_else(|| panic!("crates/wiring/shape/chain.json 没有写到格 {name}"))
-            .after
-            .as_deref()
+            .and_then(|stated| stated.after.as_deref())
     }
 }
 

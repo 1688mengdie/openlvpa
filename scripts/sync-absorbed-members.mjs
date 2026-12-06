@@ -43,6 +43,8 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
 const HOST_MANIFEST = join(HOST_ROOT, 'Cargo.toml');
+const COLD_START_TEMPLATE = join(HOST_ROOT, 'crates', 'wiring', 'shape', 'cold-start', 'Cargo.toml');
+const COLD_START_MARK = '{{generated}}';
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
@@ -263,6 +265,20 @@ function seamMemberLines() {
 
 function seamExcludeLines() {
   return null;
+}
+
+/// The root card a clone carries is written here from the template beside the order card: every generated region stands there with
+/// its markers and no line inside them, so a clone states the seed alone and the regions stand written by this step after the take.
+export function writeColdStartCard() {
+  const lines = splitLines(readFileSync(COLD_START_TEMPLATE, 'utf8'));
+  const at = lines.findIndex((line) => contentOf(line) === COLD_START_MARK);
+  if (at === -1) {
+    throw new Error(`[sync-absorbed-members] ${COLD_START_TEMPLATE} carries no ${COLD_START_MARK}, so no card stands written from it`);
+  }
+  lines.splice(at, 1);
+  const text = lines.join('\n');
+  if (text !== readFileSync(HOST_MANIFEST, 'utf8')) writeFileSync(HOST_MANIFEST, text, 'utf8');
+  return HOST_MANIFEST;
 }
 
 function ownDependencyLines(taken) {
