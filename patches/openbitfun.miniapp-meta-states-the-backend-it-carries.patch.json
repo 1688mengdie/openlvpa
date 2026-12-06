@@ -1,10 +1,57 @@
 {
   "landed": "member:openbitfun/src/crates/contracts/product-domains",
-  "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/types.rs",
-  "replacements": [
+  "files": [
     {
-      "find": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\nimpl From<&MiniApp> for MiniAppMeta {",
-      "replace": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    /// The backend this app carries, as the landing that wrote it states it.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n\n/// The backend a MiniApp carries: the program the host starts, the directory it starts that program in, and the closure the\n/// program reads. All three stand inside the app's own landed directory.\n#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]\npub struct MiniAppBackend {\n    pub entry: String,\n    #[serde(default)]\n    pub root: String,\n    #[serde(default)]\n    pub requirements: String,\n}\n\nimpl From<&MiniApp> for MiniAppMeta {"
+      "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/types.rs",
+      "replacements": [
+        {
+          "find": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html).",
+          "replace": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    /// The backend this app carries, as the landing that wrote it states it.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html)."
+        },
+        {
+          "find": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\nimpl From<&MiniApp> for MiniAppMeta {",
+          "replace": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    /// The backend this app carries, as the landing that wrote it states it.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n\n/// The backend a MiniApp carries: the program the host starts, the directory it starts that program in, and the closure the\n/// program reads. All three stand inside the app's own landed directory.\n#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]\npub struct MiniAppBackend {\n    pub entry: String,\n    #[serde(default)]\n    pub root: String,\n    #[serde(default)]\n    pub requirements: String,\n}\n\nimpl From<&MiniApp> for MiniAppMeta {"
+        },
+        {
+          "find": "            i18n: app.i18n.clone(),\n            chrome: app.chrome.clone(),\n        }\n    }\n}",
+          "replace": "            i18n: app.i18n.clone(),\n            chrome: app.chrome.clone(),\n            backend: app.backend.clone(),\n        }\n    }\n}"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/storage.rs",
+      "replacements": [
+        {
+          "find": "            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n        })\n    }\n\n    /// Load only metadata (for list views).",
+          "replace": "            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n            backend: meta.backend,\n        })\n    }\n\n    /// Load only metadata (for list views)."
+        },
+        {
+          "find": "            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n        })\n    }\n\n    pub async fn load_draft_manifest(",
+          "replace": "            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n            backend: meta.backend,\n        })\n    }\n\n    pub async fn load_draft_manifest("
+        },
+        {
+          "find": "            runtime_profile: Default::default(),\n            i18n: None,\n        }\n    }\n}",
+          "replace": "            runtime_profile: Default::default(),\n            i18n: None,\n            backend: None,\n        }\n    }\n}"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/crates/services/services-integrations/src/miniapp_market/package.rs",
+      "replacements": [
+        {
+          "find": "            runtime_profile: Default::default(),\n            i18n: None,\n        };\n\n        let bytes = build_market_package(&app).unwrap();",
+          "replace": "            runtime_profile: Default::default(),\n            i18n: None,\n            backend: None,\n        };\n\n        let bytes = build_market_package(&app).unwrap();"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/runtime_facade.rs",
+      "replacements": [
+        {
+          "find": "            runtime_profile: Default::default(),\n            i18n: None,\n        }\n    }\n\n    #[test]\n    fn import_runtime_state_facade_applies_state_and_persists_once() {",
+          "replace": "            runtime_profile: Default::default(),\n            i18n: None,\n            backend: None,\n        }\n    }\n\n    #[test]\n    fn import_runtime_state_facade_applies_state_and_persists_once() {"
+        }
+      ]
     }
   ]
 }
