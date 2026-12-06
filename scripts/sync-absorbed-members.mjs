@@ -310,7 +310,7 @@ function spansFor(content) {
       index = close;
       continue;
     }
-    const shut = content.findIndex((line, above) => above < index && sentinelStem(line)?.sentinel === 'Closed' && regionKeyOf(sentinelStem(line).stem) === key);
+    const shut = content.findIndex((line, above) => above < index && sentinelStem(line)?.sentinel === 'Closed' && sentinelStem(line).stem === marker.stem);
     spans.push(shut === -1 ? { from: index, to: index, stem: marker.stem, key } : { from: shut, to: index, stem: marker.stem, key });
   }
   return spans;
