@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, liveTableEntries, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
 import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
 import { targetPath } from './target-dir.mjs';
@@ -19,6 +19,7 @@ import {
   crateCardOf,
   crateDirectoryPath,
   crateMemberEntry,
+  cratePlacePath,
   compiledProjects,
   frontendRoots,
   mechanism,
@@ -91,27 +92,6 @@ export function patchTableRows(absorbedText) {
   return rows;
 }
 
-function closesSegment(line) {
-  return line.endsWith(' end') && sentinelStem(line)?.kind === 'end';
-}
-
-function carriedByRow(lines) {
-  const carried = [];
-  let under = false;
-  for (const line of lines) {
-    if (!under) {
-      if (line.startsWith(SENTINEL_PREFIX) && !closesSegment(line)) {
-        under = true;
-        carried.push(line);
-      }
-      continue;
-    }
-    if (closesSegment(line)) break;
-    carried.push(line);
-  }
-  return carried;
-}
-
 /// The entries of one table of a card, each with the change id that stands above it: an edge stands under the change id its
 /// table writes over it, and the id leaves with the edge that stands below it. A line that opens the table or closes it is no
 /// entry, so a table written over several lines states the edges it writes and nothing the reader cannot place.
@@ -161,7 +141,6 @@ export function patchGroupsOfTable(rows, snapshotName) {
 function treePatchGroups(treeText, snapshotName) {
   return patchGroupsOf(patchTableRows(treeText), snapshotName);
 }
-
 function snapshotDeclaresWorkspaceText(text) {
   return /^[ \t]*\[workspace\]/m.test(text);
 }
@@ -229,7 +208,6 @@ const REGIONS = [
   { key: 'absorbed patches', file: 'manifest', holder: 'tree', table: 'patch.crates-io', array: null, padding: 0 },
   { key: 'absorbed profiles', file: 'manifest', holder: 'all', table: null, array: null, padding: 0 },
   { key: 'absorbed byte fidelity', file: 'attributes', holder: 'tree', table: null, array: null, padding: 0 },
-  { key: 'patched crate edges', file: 'manifest', holder: 'tree', table: 'workspace.dependencies', array: null, padding: 0 },
 ];
 
 const MARKER_OPEN = ' (generated; do not edit by hand)';
@@ -1173,7 +1151,8 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
     ? tableEntries(absorbedText, 'workspace.dependencies', snapshotName).map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
     : [];
   const home = absorbedProjects().find((project) => project.id === snapshotName.split('/')[0]);
-  const demanded = new Set(workspaceTrueDemands());
+  const landed = carriedEdgesOn(home, hostOwn);
+  const demanded = new Set([...workspaceTrueDemands(), ...landed.map((entry) => entry.key)]);
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
   for (const entry of declared) {
     if (reached.includes(entry)) continue;
@@ -1193,7 +1172,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
-      ...(home === undefined ? [] : carriedEdgesOn(home, hostOwn)),
+      ...landed,
     ],
     hostOwn,
   };
@@ -1201,20 +1180,22 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-/// The edge `patches/` requires is one crate's one row: the root card states it in `[workspace.dependencies]` and the member
-/// card reaches it with `workspace = true`. Both rows stand on the one crate data `rootEdgeOf()` reads, so the requirement
-/// reaches the root table through the row written there rather than through the root card's text. The root row itself is
-/// written by `buildDependencyLines()` when it renders that table, and it reaches the member cards through this reach.
+/// 补丁要求的那条边在根卡的 `[workspace.dependencies]` 里只有一个写入口：本函数产出的条目走 `dataRows` 那一批，由
+/// `buildDependencyLines()` 直接成行，不另立区段，也不与任何一段表文本合并。成员卡那一行由 `memberEdgeOf()` 写，
+/// 两处都读 `patchedCrateEdges()` 的同一份数据。
 function carriedEdgesOn(home, hostOwn) {
+  if (home === undefined) return [];
   return patchedCrateEdges(home).flatMap(([, edges]) => edges.map((crate) => {
-    const held = dependencyValue({ value: rootEdgeOf(home, crate) });
+    const row = rootEdgeOf(home, crate);
     return {
       key: crate.key,
       indent: '',
-      value: { path: held.path, rest: held.rest },
+      kind: 'path',
+      value: row,
+      path: cratePath(cratePlacePath(home, crate.key), cardBase(mirrorRoot(home))),
       version: null,
-      rest: held.rest,
-      lines: [`${crate.key} = { ${requirementFields(held)} }`],
+      rest: crate.features.length === 0 ? '' : `features = [${crate.features.map((name) => JSON.stringify(name)).join(', ')}]`,
+      lines: [row],
       trail: '',
       standing: MEMBER,
       from: `${home.id}/${TREE_MANIFEST}`,
@@ -1222,10 +1203,6 @@ function carriedEdgesOn(home, hostOwn) {
       origin: 'card',
     };
   })).filter((entry) => !hostOwn.has(entry.key));
-}
-
-function requirementFields(value) {
-  return value.rest === '' ? `path = ${JSON.stringify(value.path)}` : `path = ${JSON.stringify(value.path)}, ${value.rest}`;
 }
 
 function directDependencyEntries() {
@@ -1369,17 +1346,6 @@ export function splitFields(body) {
   return out;
 }
 
-function fieldsOf(rest) {
-  const fields = new Map();
-  for (const part of splitFields(rest)) {
-    const [key, ...value] = part.split('=');
-    const named = key.trim();
-    if (named === '') continue;
-    fields.set(named, value.join('=').trim());
-  }
-  return fields;
-}
-
 function gitFields(value) {
   return [...fieldsOf(value.rest).keys()].filter((field) => ['git', 'rev', 'tag', 'branch', 'registry'].includes(field));
 }
@@ -1439,7 +1405,7 @@ function bareEnding(raw) {
   return note === '' ? raw : raw.slice(0, raw.length - note.length);
 }
 
-function renderDependencyRows(merged, yielded) {
+function renderDependencyRows(merged) {
   if (merged === null) return null;
   for (const [key, entry] of merged) {
     if (entry.kind === 'path') continue;
@@ -1455,10 +1421,10 @@ function renderDependencyRows(merged, yielded) {
     if (entry.trees.length > 1) {
       rows.push(
         `# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ` +
-          `${JSON.stringify(entry.version)}`,
+          `${JSON.stringify(entry.version)}${yielded.get(key) === undefined ? '' : ` with ${yielded.get(key)}`}`,
       );
     }
-    rows.push(...renderDependency(key, { ...entry, rewritten: true, rest: stricterRest(entry.rest, yielded.get(key) ?? '') }));
+    rows.push(...renderDependency(key, { ...entry, rewritten: true }));
   }
   return rows;
 }
@@ -1666,18 +1632,15 @@ function higherOf(one, other) {
   return compare >= 0 ? one.version : other.version;
 }
 
+/// 一段 `rest` 是一组字段的**读法**，不是一个值的另一种写法：两个条目撞在一个键上时，合并发生在字段上——`features` 取
+/// 并集、`default-features` 取更严的一侧、其余字段左先右后——拼回文本只发生在这一步之后、只在 `renderDependency()` 那一处。
+/// 两处字段都空时没有并集可拼：一段空的 `rest` 就是另一段。
 function stricterRest(held, incoming) {
   if (held === '' || incoming === '') return held === '' ? incoming : held;
-  if (held === incoming) return held;
   const [left, right] = [fieldsOf(held), fieldsOf(incoming)];
-  const featuresOf = (fields) => {
-    const stated = fields.get('features');
-    if (stated === undefined) return [];
-    return [...stated.replace(/^\[/, '').replace(/\]$/, '').split(',')].map((name) => name.trim().replace(/^"|"$/g, '')).filter((name) => name !== '');
-  };
-  const features = [...new Set([...featuresOf(left), ...featuresOf(right)])];
   const rest = [];
   if (left.get('default-features') === 'false' || right.get('default-features') === 'false') rest.push('default-features = false');
+  const features = [...new Set([...featuresOf(left), ...featuresOf(right)])];
   if (features.length !== 0) rest.push(`features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`);
   for (const [key, value] of left) {
     if (key === 'default-features' || key === 'features') continue;
@@ -1690,9 +1653,27 @@ function stricterRest(held, incoming) {
   return rest.join(', ');
 }
 
+function fieldsOf(rest) {
+  const fields = new Map();
+  for (const part of splitFields(rest)) {
+    const [key, ...value] = part.split('=');
+    const named = key.trim();
+    if (named === '') continue;
+    fields.set(named, value.join('=').trim());
+  }
+  return fields;
+}
+
+function featuresOf(fields) {
+  const stated = fields.get('features');
+  if (stated === undefined) return [];
+  return [...stated.replace(/^\[/, '').replace(/\]$/, '').split(',')]
+    .map((name) => name.trim().replace(/^"|"$/g, ''))
+    .filter((name) => name !== '');
+}
+
 function buildDependencyLines(collected) {
   const merged = new Map();
-  const patched = new Set(compiledProjects().flatMap((project) => patchedCrateEdges(project)).flat().map((edge) => edge.key));
   const yielded = new Map([...new Set(landedEdges().map((edge) => edge.package))]
     .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
   const landed = new Map();
@@ -1708,7 +1689,7 @@ function buildDependencyLines(collected) {
         trail: entry.trail ?? '',
         lines: entry.lines,
       };
-      if (entry.origin === 'card' && !patched.has(entry.key)) {
+      if (entry.origin === 'card') {
         const series = landedSeries(entry.key);
         if (series === null && entry.kind === 'path') {
           const at = landed.get(entry.key);
@@ -1747,7 +1728,7 @@ function buildDependencyLines(collected) {
           continue;
         }
         at.trees = [...new Set([...at.trees, snapshotName])];
-        at.rest = stricterRest(at.rest, incoming.rest);
+        at.rest = at.rest === incoming.rest ? at.rest : stricterRest(at.rest, incoming.rest);
         at.trail = at.trail || incoming.trail;
         continue;
       }
@@ -1786,7 +1767,7 @@ function buildDependencyLines(collected) {
         continue;
       }
       const pick = mergeDependencyVersions(entry.key, held, incoming);
-      const rest = stricterRest(held.rest, incoming.rest);
+      const rest = held.rest === incoming.rest ? held.rest : stricterRest(held.rest, incoming.rest);
       merged.set(entry.key, {
         kind: held.kind,
         version: pick.version,
@@ -1988,7 +1969,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   };
   const patchRows = (groups) => (groups ?? []).flatMap((group) => group.lines);
   const patchKeys = (groups) => (groups ?? []).map((group) => group.key);
-  const edges = patchedCrateEdges(project).flatMap(([, crates]) => crates.map((crate) => rootEdgeOf(project, crate)));
 
   if (commands) {
     if (!snapshotDeclaresWorkspaceText(memberText)) {
@@ -2013,7 +1993,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       ]),
       data: null,
       dependencies: depended,
-      edges,
       patchKeys: patchKeys(patched()),
       patches: patchRows(patched()),
       profiles: profileTables(memberText),
@@ -2059,7 +2038,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     excludes: segmentRows([]),
     data: null,
     dependencies: depended,
-    edges,
     patchKeys: patchKeys(patched()),
     patches: patchRows(patched()),
     profiles: profileTables(tablesText),
@@ -2657,9 +2635,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
   })));
-  const landedRest = new Map([...new Set(landedEdges().map((edge) => edge.package))]
-    .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
-  const dataRows = data === null ? null : [...dataNote(declared[0]), ...renderDependencyRows(data, landedRest)];
+  const dataRows = data === null ? null : [...dataNote(declared[0]), ...renderDependencyRows(data)];
 
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageRows = packageDataLines(expected, hostText);
@@ -2671,7 +2647,6 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     'absorbed workspace data': dataRows,
     'absorbed package data': packageRows,
     'absorbed profiles': profiles,
-    'patched crate edges': expected.flatMap(({ segments }) => segments.edges),
   };
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
@@ -2689,7 +2664,6 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
           'absorbed members': segments.members,
           'absorbed patches': segments.patches,
           'absorbed byte fidelity': segments.attributes,
-          'patched crate edges': segments.edges,
         }[region.key],
         endsAtTable: region.key === 'absorbed patches',
       };
@@ -2739,6 +2713,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const block = header.indexOf('/**');
     console.log(block === -1 ? 'sync-absorbed-members: no header block' : header.slice(block, header.indexOf('*/', block) + 2));
   } else {
-    syncAbsorbedMembers();
+    const face = join(__dirname, 'sync-absorbed-frontend.mjs');
+    import(pathToFileURL(face).href)
+      .then((held) => syncAbsorbedMembers({ frontend: held.syncAbsorbedFrontend }))
+      .catch((error) => {
+        process.stderr.write(`[sync-absorbed-members] ${error.message}\n`);
+        process.exit(1);
+      });
   }
 }
