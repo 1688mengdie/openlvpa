@@ -32,6 +32,7 @@ import {
   snapshotMemberOf,
   snapshotMemberText,
   snapshotSections,
+  settleRoot,
   stripManifest,
   takeCards,
   takeRoot,
@@ -1908,9 +1909,12 @@ function outsideShell(project, entries) {
 
 /// The tree's own tables, as the one card the root adopts states them: a tree that hands in one crate states its profiles and
 /// its patched edges on the crate's card alone, and its root card states members of no workspace, so the tables read here are
-/// the crate card's while the member list is read off the root.
-function treeTablesText(project, commands, rootText, crateText) {
-  if (commands || crateText === null) return rootText;
+/// the crate card's while the member list is read off the root. The card is read at the one place the take's text is written,
+/// `.lvpa/settle/` of this round, so the tables written into the mirror card are the ones that copy states.
+function treeTablesText(project, commands, rootText) {
+  if (commands) return rootText;
+  const crateText = snapshotSections(project).get(crateCardOf(project))?.text ?? '';
+  if (crateText === '') return rootText;
   const root = splitLines(rootText).filter((line) => !/^[ \t]*\[(?:workspace|patch|profile)[./\]]/.test(contentOf(line)));
   return `${crateText}\n${root.join('\n')}`;
 }
@@ -1965,9 +1969,9 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = `${project.id}/${crateCardOf(project)}`;
   const memberText = leftCratesOff(project, snapshotMemberTextValue);
   const commands = mechanism(project) === 'cargo-workspace';
-  const crateCard = commands ? null : liveCardText(project);
-  const edgesText = crateCard === null ? memberText : claimPatchTable(project, memberText, crateCard);
-  const tablesText = treeTablesText(project, commands, memberText, crateCard);
+  const crateCard = liveCardText(project);
+  const edgesText = claimPatchTable(project, memberText, crateCard);
+  const tablesText = treeTablesText(project, commands, memberText);
   const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const packageName = commands ? nameOfWorkspace(memberText) : null;
   const packageRows = commands
@@ -1982,7 +1986,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   ).entries;
   const patched = () => {
     const lines = buildPatchLines(edgesText, snapshotName, project);
-    takeMemberTable(project);
+    takeMemberTable(project, tablesText);
     return lines === null ? null : patchGroupsOfTable(lines, snapshotName);
   };
   const patchRows = (groups) => (groups ?? []).flatMap((group) => group.lines);
@@ -2066,28 +2070,29 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   };
 }
 
-/// The card the mirror carries for a tree that hands in one crate, read as the take landed it: that crate's own card states
-/// its dependencies and the edges it patches, and every row a tree writes stands beside the crate card and the frontend card
-/// the same take writes, so a row is a statement of one card and the mirror holds one statement of it.
+/// The card the tree hands its crate in on, read as the take landed it: that crate's own card states its dependencies and the
+/// edges it patches, and the card is read at the one place the take's text is written, `.lvpa/settle/` of this round, so the
+/// rows the mirror card is written from are the ones that copy states.
 function liveCardText(project) {
-  const at = join(mirrorRoot(project), ...crateCardOf(project).split('/'));
-  if (!existsSync(at)) {
+  const where = crateCardOf(project);
+  const held = snapshotSections(project).get(where)?.text ?? '';
+  if (held === '') {
     throw new Error(
-      `[sync-absorbed-members] the mirror of ${project.id} carries no ${crateCardOf(project)}, so the crate the member stands on ` +
+      `[sync-absorbed-members] ${settleRoot(project)} carries no ${where}, so the crate the member stands on ` +
         'states neither its dependencies nor the edges it patches',
     );
   }
-  return readFileSync(at, 'utf8');
+  return held;
 }
 
 /// The crate edges a single-crate tree states outside the card it hands in as a member: the tree hands in one crate, and every
 /// table that crate's card writes belongs to the member, so a card of its own would be a second statement of one crate's graph.
-/// A root card that states such a table is a root card this step does not read, and the take leaves that card off the mirror.
+/// A root card that states such a table is a root card this step does not read, and the take's own copy of that card answers
+/// the question: the card the take carries is the one the strip leaves, and the mirror is laid inside it.
 function treeTableKeptOff(project) {
   if (mechanism(project) === 'cargo-workspace') return false;
-  const at = join(mirrorRoot(project), TREE_MANIFEST);
-  if (!existsSync(at)) return false;
-  return /^[ \t]*\[(?:patch|profile)[./\]]/m.test(readFileSync(at, 'utf8'));
+  const stated = snapshotSections(project).get(TREE_MANIFEST)?.text ?? '';
+  return /^[ \t]*\[(?:patch|profile)[./\]]/m.test(stated);
 }
 
 /// A table a single-crate tree states on the card its member stands on leaves that card once the rows are read: the root writes
@@ -2095,12 +2100,13 @@ function treeTableKeptOff(project) {
 /// cargo reads on no card, which it answers with a warning every run. The rows are read by the callers of this step before it
 /// acts, and the card the member list is read off states no table of those names afterwards. A table leaves whole, header and
 /// body together: the rows below a header are that table's, and a row left behind without its header is a row cargo reads under
-/// the table above it.
-function takeMemberTable(project) {
+/// the table above it. The card the step lays is the copy the take states, so it is rewritten where the take's text stands,
+/// `.lvpa/settle/` of this round, and the mirror carries no second statement of it.
+function takeMemberTable(project, tablesText) {
   if (mechanism(project) === 'cargo-workspace') return;
-  const at = join(mirrorRoot(project), ...crateCardOf(project).split('/'));
+  const at = join(settleRoot(project), ...crateCardOf(project).split('/'));
   if (!existsSync(at)) return;
-  const lines = readFileSync(at, 'utf8').split('\n');
+  const lines = tablesText.split('\n');
   const kept = [];
   let leaving = false;
   let inside = false;
@@ -2115,7 +2121,7 @@ function takeMemberTable(project) {
     if (!leaving) kept.push(line);
   }
   const text = kept.join('\n');
-  if (text !== lines.join('\n')) writeFileSync(at, text, 'utf8');
+  if (text !== tablesText) writeFileSync(at, text, 'utf8');
 }
 
 function claimPatchTable(project, rootText, crateText) {
