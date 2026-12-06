@@ -119,9 +119,9 @@ function lock() {
   say(`lock: ${cargo} stands resolved over the cards the merge wrote and the edges the patches landed`);
 }
 
-/// The MiniApp a clean clone ships is landed on the copy every later step reads, and the packages it resolves are laid in a
-/// workspace of its own beside the landing: what this step writes is the copy an installation carries, so it lands ahead of the
-/// lock and the build rather than beside them.
+/// The MiniApp a clean clone ships is landed where the installer carries it, and the host releases that copy into the app
+/// directory it reads once the app is installed: what this step writes is the copy an installation carries, so it lands ahead
+/// of the lock and the build rather than beside them.
 function payload() {
   for (const held of syncOpenAlgoFrontend()) say(`payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
 }
