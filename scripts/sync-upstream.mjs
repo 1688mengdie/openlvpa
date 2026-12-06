@@ -71,8 +71,6 @@ export function landTree(project) {
 /// A card of a workspace the tree states no member list of its own for is the member list the take states for that workspace:
 /// a tree that states no card of its crates writes the edges of the crates it carries in one table, and the take lays that
 /// table where the declaration states it here. A card the tree carries is the tree's own and is not written from here.
-/// 这一步在 `writeSnapshot()` 之前，故它读 take 原文而不读 settle 那一份：落下的只是树本没有的那张卡，我方补丁的锚都在树自己
-/// 带的卡里，这里读到的卡一处锚点也没有。
 function carryStatedCards(project, at) {
   if (mechanism(project) === 'python-payload') return;
   const held = takeCards(project);
@@ -289,10 +287,11 @@ function mirrorPatchSources(project, to) {
   }
 }
 
-/// The strip acts on every tree: reaching a Cargo face decides what the lock take and the series edges read, and no compiler
-/// reading a tree leaves the faces its baseline carries standing in the mirror.
-function strip(projects) {
-  for (const project of projects) stripOne(project);
+/// The strip acts on every tree and the steps each tree grounds share the one write of it: reaching a Cargo face decides what
+/// the lock take and the series edges read, and no compiler reading a tree leaves the faces its baseline carries standing in
+/// the mirror. A tree a step has already grounded by name is not grounded twice.
+function strip(projects, grounded) {
+  for (const project of projects) if (!grounded.has(project.id)) stripOne(project);
 }
 
 /// The series edges are landed on the take, before the take is laid as the mirror: the mirror is then the copy every later step
@@ -567,13 +566,15 @@ function carriedLocks(root) {
 
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
-/// 第 1 步「取料」：树整棵清空后重取，全量、不剥离、不修改。
+/// The tree is taken whole again below its own root: the take is emptied and cloned, so nothing a run before it left reaches a
+/// later step of this one.
 function take(projects) {
   for (const project of projects) landTree(project);
   return { projects };
 }
 
-/// 第 2 步「快照」：树这一轮落下的卡连同我方补丁落 `.lvpa/settle/<树名>/`，逐件保持树内相对路径，之后每处读卡读的就是这一份。
+/// The cards this round's tree states, together with the bodies `patches/` lands in them, stand at the settle root under the
+/// places they hold inside the tree, and every later reader of a card reads that copy.
 function snapshot(projects) {
   for (const project of projects) writeSnapshot(project);
   return { projects };
@@ -631,8 +632,10 @@ function compiledTrees(projects) {
 /// The face the tree states for itself is written on the take, and the take is the one copy the rules and the series edges act
 /// on: the two are written there and the mirror is laid as the copy of what they leave. A copy laid beside the mirror is a
 /// second tree the later steps would have to be pointed at, so nothing stands past the mirror but the take the strip runs on,
-/// and both are dissolved once the chain has read every one of them.
+/// and both are dissolved once the chain has read every one of them. A take a step below finds where this one left it is a take
+/// the strip has already grounded, so the chain that runs this step after that one lays the mirror and grounds no tree twice.
 function absorb(projects) {
+  const grounded = new Set();
   for (const project of projects) {
     const at = takeRoot(project);
     if (!existsSync(at)) continue;
@@ -640,16 +643,19 @@ function absorb(projects) {
     takeLocks(project);
   }
   landSeries(projects);
-  strip(projects);
+  for (const project of projects) {
+    if (!existsSync(takeRoot(project))) continue;
+    stripOne(project);
+    grounded.add(project.id);
+  }
+  return grounded;
 }
 
-/// 第 3 步「合成仓根」：members 与 `exclude`、依赖表、补丁表由 `syncAbsorbedMembers` 一处写进根卡，前端成员闭包由
-/// `writeFrontendCard` 一处写进前端卡。前一件是这一格第一个写根卡的人，故它排在本格之首：本格之前没有任何一步读根卡。
-function merge(projects) {
-  for (const project of projects) {
-    const at = takeRoot(project);
-    if (existsSync(at) && !existsSync(mirrorRoot(project))) mirrorTake(project, at);
-  }
+/// The member tables of the root card, its dependency rows and its patch tables are written by `syncAbsorbedMembers`, and the
+/// closure of frontend members by `writeFrontendCard`: one writer per card, and this step is the first reader of the root card,
+/// so it stands first among the steps that write it.
+function merge(projects, grounded) {
+  strip(projects, grounded);
   syncAbsorbedMembers({ frontend: syncAbsorbedFrontend });
   const card = writeFrontendCard();
   console.log(
@@ -685,17 +691,18 @@ const STEPS = new Map([
   ['take', (projects) => take(projects)],
   ['snapshot', (projects) => snapshot(projects)],
   ['absorb', (projects) => absorb(projects)],
-  ['merge', (projects) => merge(projects)],
+  ['merge', (projects, grounded) => merge(projects, grounded)],
   ['patches', (projects) => patches(projects)],
   ['dissolve', () => dissolve()],
 ]);
 
 function runSteps(names) {
   const projects = absorbedProjects();
+  let grounded = new Set();
   for (const name of names) {
     const held = STEPS.get(name);
     if (held === undefined) continue;
-    held(projects);
+    grounded = held(projects, grounded) ?? grounded;
     process.stdout.write(`[sync-upstream] ${name}: done\n`);
   }
 }

@@ -123,10 +123,6 @@ export function projectRoot(project) {
   return join(REPO_ROOT, ...project.root.split('/'));
 }
 
-export function mirrorRoot(project) {
-  return projectRoot(project);
-}
-
 /// Every member this repository states in its own workspace cards is written from the repository root to the
 /// directory it stands at in the mirror: the mirror is the one place a member stands and the one place it is read.
 export function mirrorMember(project, entry) {
@@ -139,8 +135,18 @@ export function frontendMember(project, entry) {
   return mirrorMember(project, entry);
 }
 
+/// The take stands inside the working root under its own name, never at a place the mirror answers: the strip acts on the take
+/// and the later steps read the mirror, and two roots that resolve to one directory make the strip and its copy one tree, so no
+/// answer here is taken from the declaration's `root`.
 export function takeRoot(project) {
   return join(targetDir(), 'take', project.id);
+}
+
+/// The mirror is one copy of the tree below the working root and it stands apart from the take: the declaration's `root` is
+/// where the mirror stands, so a mirror read off that root is the take read back, and the strip that acts on the take lays its
+/// result where nothing else stands.
+export function mirrorRoot(project) {
+  return join(targetDir(), 'mirror', project.id);
 }
 
 export function settleRoot(project) {
