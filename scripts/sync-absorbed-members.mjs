@@ -1105,7 +1105,7 @@ function landedGitEdges(project) {
   return new Map(Object.entries(declared).map(([key, row]) => [key, { version: row.version, features: Array.isArray(row.features) ? row.features : [] }]));
 }
 
-function fieldsOf(body) {
+function cardFields(body) {
   const held = new Map();
   for (const part of splitFields(body)) {
     const at = part.indexOf('=');
@@ -1116,9 +1116,18 @@ function fieldsOf(body) {
   return held;
 }
 
+function fieldsOf(stated) {
+  const value = typeof stated === 'string' ? stated.replace(/\s*\n\s*/g, ' ') : JSON.stringify(stated);
+  const read = /^["']/.test(value) ? new Map([['version', value]]) : cardFields(value);
+  const features = read.has('features') ? read.get('features').replace(/^\[/, '').replace(/\]$/, '').split(',')
+    .map((name) => name.trim().match(/^"(.*)"$/u)?.[1] ?? name.trim().match(/^'(.*)'$/u)?.[1] ?? name.trim())
+    .filter((name) => name !== '') : [];
+  const fields = new Map([...read].filter(([field]) => field !== 'features'));
+  return { form: fields.has('version') ? 'Table' : 'Path', fields: new Map([...fields, ['features', features]]) };
+}
+
 function pathFieldsTo(fields, path) {
-  const ring = [...fields].filter(([field]) => field !== 'path');
-  return new Map([['path', path], ...ring]);
+  return new Map([['path', path], ...[...fields].filter(([field]) => field !== 'path')]);
 }
 
 const FIELD_FORMS = new Map([
@@ -1128,8 +1137,12 @@ const FIELD_FORMS = new Map([
 
 const FIELD_FORM = (held) => held;
 
+/// One row per field, and the one place an empty feature list is dropped: a row that names no feature is no feature face.
 function fieldRow(fields) {
-  return [...fields].map(([field, held]) => `${field} = ${(FIELD_FORMS.get(field) ?? FIELD_FORM)(held)}`).join(', ');
+  return [...fields]
+    .filter(([field, held]) => field !== 'features' || held.length !== 0)
+    .map(([field, held]) => `${field} = ${(FIELD_FORMS.get(field) ?? FIELD_FORM)(held)}`)
+    .join(', ');
 }
 
 export function splitFields(body) {
@@ -1174,12 +1187,13 @@ export function splitFields(body) {
 }
 
 function statedValue(stated) {
-  const value = typeof stated === 'string' ? stated.replace(/\s*\n\s*/g, ' ') : JSON.stringify(stated);
-  const fields = fieldsOf(/^["']/.test(value) ? `version = ${value}` : value);
-  if (fields.size === 1 && parseBoolean(fields.get('workspace')) === true) return { form: 'Inherited', fields, stated: '`workspace = true`' };
+  const { form, fields } = fieldsOf(stated);
+  const inherited = [...fields].every(([field, held]) => (field === 'features' && held.length === 0)
+    || (field === 'workspace' && parseBoolean(held) === true));
+  if (inherited) return { form: 'Inherited', fields, stated: '`workspace = true`' };
   const path = fields.get('path');
-  if (fields.has('version')) return { form: 'Table', fields, stated: bare(fields.get('version')) };
-  if (path !== undefined) return { form: 'Path', path: pathStated(path), fields, stated: value };
+  if (fields.has('version')) return { form, fields, stated: bare(fields.get('version')) };
+  if (path !== undefined) return { form: 'Path', path: pathStated(path), fields, stated: String(stated) };
   throw new Error(
     `workspace data: an entry states \`${fieldRow(fields)}\`, and a row stands as a series, as a path, or as \`workspace = true\` alone`,
   );
@@ -1190,11 +1204,10 @@ function dependencyValue(entry, edge) {
   return GIT_FIELDS.some((field) => read.fields.has(field)) ? landedGitEdge(entry.key, read, edge) : read;
 }
 
+/// The fields one `series` row states, read through the one construction point: a row that names no series carries no version.
 function statedFields(stated) {
-  const fields = new Map();
-  if (typeof stated.version === 'string') fields.set('version', stated.version);
-  if (Array.isArray(stated.features) && stated.features.length !== 0) fields.set('features', stated.features);
-  return fields;
+  const { fields } = fieldsOf(stated);
+  return new Map(stated.version === undefined ? fields : [...fields, ['version', stated.version]]);
 }
 
 function landedGitEdge(key, read, edge) {
@@ -1336,24 +1349,10 @@ function landedSeries() {
     const series = row.at === 'graph' && typeof row.version === 'string' ? row.version : null;
     const features = ownedFeatures(row.at === 'graph' ? 'one-series' : row.scope, row.package);
     if (series === null && features.length === 0) continue;
-    const fields = new Map();
-    if (series !== null) fields.set('version', series);
-    if (features.length !== 0) fields.set('features', features);
+    const fields = fieldsOf(series === null ? { features } : { version: series, features });
     held[row.package] = { form: 'Table', fields, stated: series };
   }
   return held;
-}
-
-function settledSeries(rows, key) {
-  const series = rows[key];
-  if (series === undefined) {
-    throw new Error(
-      `[sync-absorbed-members] Cargo.toml inherits \`${key}\` from \`[workspace.dependencies]\`, and ` +
-        `${LANDED_EDGES.split(/[\\/]/).pop()} settles neither a series nor features for it: a row the root states names ` +
-        'the one series the mirror resolves',
-    );
-  }
-  return series;
 }
 
 function ownedFeatures(scope, packageName) {
@@ -1383,9 +1382,8 @@ function rangeOf(stated) {
   return range;
 }
 
-function mergeDependency(key, base, incoming) {
-  const left = base.fields.get('version') ?? null;
-  const right = incoming.fields.get('version') ?? null;
+/// The one series two rows of one key stand over: a row that names no series answers as that same absence on both sides.
+function settledSeries(key, left, right, base, incoming) {
   if (left === null || right === null) {
     if (left !== right) {
       throw new Error(
@@ -1393,10 +1391,10 @@ function mergeDependency(key, base, incoming) {
           `${incoming.from}, and neither states a caret range this step can compare, so one shared entry cannot be written`,
       );
     }
-    return mergedFields(base.fields, incoming.fields, left);
+    return left;
   }
-  if (caretAllows(rangeOf(left), bare(right))) return mergedFields(base.fields, incoming.fields, left);
-  if (caretAllows(rangeOf(right), bare(left))) return mergedFields(base.fields, incoming.fields, right);
+  if (caretAllows(rangeOf(left), bare(right))) return left;
+  if (caretAllows(rangeOf(right), bare(left))) return right;
   throw new Error(
     `workspace data: no single range satisfies both trees for \`${key}\`: ${base.from} names ${bare(left)} ` +
       `and ${incoming.from} names ${bare(right)}, and neither range accepts the other's version. ` +
@@ -1406,17 +1404,17 @@ function mergeDependency(key, base, incoming) {
   );
 }
 
+function mergeDependency(key, base, incoming) {
+  return mergedFields(base.fields, incoming.fields, settledSeries(key, base.fields.get('version') ?? null,
+    incoming.fields.get('version') ?? null, base, incoming));
+}
+
 function mergedFields(one, other, series) {
-  const fields = new Map([
-    ...one,
-    ...[...other].filter(([field]) => !one.has(field)),
-  ]);
-  const chosen = series ?? fields.get('version') ?? null;
   const features = new Set([...(one.get('features') ?? []), ...(other.get('features') ?? [])]);
-  const merged = new Map([...fields].filter(([field]) => field !== 'version' && field !== 'features'));
-  if (chosen !== null) merged.set('version', chosen);
-  if (features.size !== 0) merged.set('features', [...features]);
-  return merged;
+  const version = series ?? one.get('version') ?? other.get('version') ?? null;
+  const rest = [...one, ...[...other].filter(([field]) => !one.has(field))]
+    .filter(([field]) => field !== 'version' && field !== 'features');
+  return fieldsOf({ ...(version === null ? {} : { version }), features: [...features], ...Object.fromEntries(rest) });
 }
 
 function settlesHostRow(graph, owned, key) {
@@ -1441,7 +1439,7 @@ function buildDependencyLines(collected) {
   const landed = landedSeries();
   const merged = new Map([...charted.keys()]
     .filter((packageName) => !settlesHostRow(charted, owned, packageName))
-    .map((packageName) => [packageName, { ...settledSeries(landed, packageName), trail: '', trees: [SERIES_HOME] }]));
+    .map((packageName) => [packageName, { ...landed[packageName], trail: '', trees: [SERIES_HOME] }]));
   const cards = new Map();
   for (const { snapshotName, origin, entries } of collected) {
     for (const entry of entries) {
