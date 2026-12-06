@@ -51,10 +51,10 @@ pub fn cards_to_keep() -> Vec<PathBuf> {
 
 pub const RELAY_CRATE: &str = "openbitfun-relay-service";
 
-pub const SQLITE_DEPENDENCIES: [&str; 2] = ["libsqlite3-sys", "sqlx"];
+/// The packages whose one instance every crate the graph resolves reads.
+pub const SQLITE_DEPENDENCIES: [&str; 3] = ["libsqlite3-sys", "rusqlite", "sqlx"];
 
-/// The four sources this rule lands a call form on, as each stands inside the crate. Read together with
-/// `relay_dependencies()`, they say which library the calls this rule rewrites answer to.
+/// The four sources this rule lands a call form on, as each stands inside the crate.
 pub const ONE_SQLITE_LIBRARY: [&str; 4] = [
     "src/db.rs",
     "src/page_data.rs",
@@ -254,28 +254,27 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     let cards = cards_of_the_trees();
     let mut stood_beside: Vec<(String, String)> = Vec::new();
     for (name, card) in &cards {
-        if !crate::edges::same_crate(name, RELAY_CRATE) {
-            continue;
-        }
-        for source in ONE_SQLITE_LIBRARY {
-            let at = card.parent().unwrap_or(Path::new(".")).join(source);
-            if !at.is_file() {
-                continue;
+        if crate::edges::same_crate(name, RELAY_CRATE) {
+            for source in ONE_SQLITE_LIBRARY {
+                let at = card.parent().unwrap_or(Path::new(".")).join(source);
+                if !at.is_file() {
+                    continue;
+                }
+                let Some(of_the_source) = crate_of_a_landed_source(&at) else {
+                    continue;
+                };
+                if !crate::edges::same_crate(&of_the_source, name) {
+                    eprintln!(
+                        "[lvpa-wrapper] FATAL: {source} stands under the card {}, which states {name:?}, and the card this \
+                         pass reads beside it states {of_the_source:?}: the calls that source carries answer to one library \
+                         and the card that lands them to another",
+                        card.display()
+                    );
+                    footprint.restore();
+                    exit(97);
+                }
+                stood_beside.push((name.clone(), of_the_source));
             }
-            let Some(of_the_source) = crate_of_a_landed_source(&at) else {
-                continue;
-            };
-            if !crate::edges::same_crate(&of_the_source, name) {
-                eprintln!(
-                    "[lvpa-wrapper] FATAL: {source} stands under the card {}, which states {name:?}, and the card this \
-                     pass reads beside it states {of_the_source:?}: the calls that source carries answer to one library \
-                     and the card that lands them to another",
-                    card.display()
-                );
-                footprint.restore();
-                exit(97);
-            }
-            stood_beside.push((name.clone(), of_the_source));
         }
     }
     if let Some((crate_name, _)) = stood_beside.first() {
@@ -302,7 +301,10 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     for (name, card) in cards {
         let held_for = edges
             .iter()
-            .filter(|edge| crate::edges::same_crate(&name, &edge.crate_name))
+            .filter(|edge| {
+                crate::edges::same_crate(&name, &edge.crate_name)
+                    || (edge.crate_name.is_empty() && crate::edges::graph_states(&edge.package))
+            })
             .cloned()
             .collect::<Vec<crate::edges::Written>>();
         if held_for.is_empty() {
@@ -314,7 +316,8 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         for edge in mine {
             let shared = edge.scope.is_none() && !edge.version.is_empty();
             let at = deduped.iter().position(|one| {
-                one.package == edge.package && (!shared || one.version.is_empty() || one.version == edge.version)
+                one.package == edge.package
+                    && (!shared || one.version.is_empty() || one.version == edge.version)
             });
             match at {
                 Some(at) => deduped[at] = edge,

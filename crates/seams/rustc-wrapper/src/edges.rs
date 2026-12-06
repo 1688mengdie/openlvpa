@@ -36,9 +36,7 @@ fn groups(face: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     rows
 }
 
-/// Whether the table states this package on the `series` face: those rows name no crate and settle the one instance the whole
-/// graph resolves, so the root table answers the edge for every crate the mirror carries.
-fn graph_states(package: &str) -> bool {
+pub fn graph_states(package: &str) -> bool {
     crate::rules::relay_service::relay_dependencies()
         .iter()
         .any(|(_, held, _)| held == package)
