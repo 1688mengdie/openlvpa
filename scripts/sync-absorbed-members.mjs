@@ -174,11 +174,13 @@ export function prunedTargets(text) {
   return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join('\n');
 }
 
-function ownDependencyLines() {
+/// The own segment names only the keys the root table does not already carry: the absorbed segment writes every key its trees
+/// demand, so a key written there again is a second statement of one key in one table.
+function ownDependencyLines(taken) {
   const blocks = [];
   const built = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    const fresh = entries.map(([key, value]) => [key, statedValue(value)]);
+    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !taken.has(key));
     if (fresh.length === 0) continue;
     for (const [key, value] of fresh) built.set(key, value);
     blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
@@ -2137,8 +2139,8 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     entries: segments.dependencies ?? [],
   })), dependencyRows(hostText, ROOT_MANIFEST));
   const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines();
-  for (const [key, value] of owned.built) if (!data.has(key)) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
+  const owned = ownDependencyLines(data);
+  for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
   const once = {
     'seam members': [
       '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
