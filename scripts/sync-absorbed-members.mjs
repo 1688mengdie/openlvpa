@@ -1051,7 +1051,7 @@ function directDependencyEntries() {
         const landed = landedSeries()[key] ?? null;
         const value = dependencyValue({ key, value: strip }, edge);
         const read = landed === null ? value : mergedRow(value, landed);
-        if (read.form !== 'Path' && !read.fields.has('version')) continue;
+        if (read.form !== 'Path') continue;
         if (standing === EXCLUDED && landed === null) continue;
         entries.push({
           key,
@@ -1124,19 +1124,17 @@ function fieldsOf(stated) {
   const placed = new Map([...read].filter(([field, held]) => field !== 'features').map(([field, held]) => [field, bare(held)]));
   if (!placed.has('path') !== !placed.has('version')) throwForm(placed);
   const fields = new Map([...placed, ['features', featureNames(read.get('features') ?? '')]]);
-  return placed.has('path')
-    ? { form: 'Path', fields, path: pathStated(placed.get('path')), stated: value }
-    : { form: 'Table', fields, path: null, stated: placed.get('version') };
+  return rowOf(fields);
 }
 
-function landedRow({ version, features }, rest) {
-  const fields = new Map([
-    ...(version === null ? [] : [['version', version]]),
-    ...Object.entries(rest),
-    ['features', features],
-  ]);
-  const stated = fields.get('version') ?? null;
-  return { form: fields.has('version') ? 'Table' : null, fields, path: null, stated };
+function rowOf(fields) {
+  if (fields.has('path')) return { form: 'Path', fields, path: pathStated(fields.get('path')), stated: null };
+  if (fields.has('version')) return { form: 'Table', fields, path: null, stated: fields.get('version') };
+  if ([...fields].every(([field, held]) => (field === 'features' && held.length === 0)
+    || (field === 'workspace' && parseBoolean(held) === true))) {
+    return { form: 'Inherited', fields, path: null, stated: null };
+  }
+  throw new Error(`workspace data: an entry states \`${[...fields.keys()].join(' and ') || 'no field'}\`, and a row stands as a series, as a path, or inherited from the table above it, and no fourth row stands`);
 }
 
 function throwForm(placed) {
@@ -1201,10 +1199,7 @@ export function splitFields(body) {
 }
 
 function statedValue(stated) {
-  const read = fieldsOf(stated);
-  const inherited = [...read.fields].every(([field, held]) => (field === 'features' && held.length === 0)
-    || (field === 'workspace' && parseBoolean(held) === true));
-  return inherited ? { ...read, form: 'Inherited', path: null, stated: read.fields.get('version') ?? null } : read;
+  return fieldsOf(stated);
 }
 
 function dependencyValue(entry, edge) {
@@ -1221,7 +1216,7 @@ function landedGitEdge(key, read, edge) {
         'crate publishes, and a take names no other',
     );
   }
-  return landedRow(landed);
+  return rowOf(new Map([['version', landed.version], ['features', landed.features]]));
 }
 
 const PATH_FIRST = (fields, path) => new Map([['path', path], ...[...fields].filter(([field]) => field !== 'path')]);
@@ -1359,7 +1354,7 @@ function landedSeries() {
     const series = row.at === 'graph' && typeof row.version === 'string' ? row.version : null;
     const features = ownedFeatures(row.at === 'graph' ? 'one-series' : row.lands, row.package);
     if (series === null && features.length === 0) continue;
-    held[row.package] = landedRow(series === null ? { version: null, features } : { version: series, features });
+    held[row.package] = rowOf(new Map(series === null ? [['features', features]] : [['version', series], ['features', features]]));
   }
   return held;
 }
@@ -1414,12 +1409,12 @@ function settledSeries(key, left, right, base, incoming) {
 }
 
 function mergedRow(one, other, series) {
-  const features = new Set([...(one.fields.get('features') ?? []), ...(other.fields.get('features') ?? [])]);
-  const version = series ?? one.fields.get('version') ?? other.fields.get('version') ?? null;
-  const rest = [...one.fields, ...[...other.fields].filter(([field]) => !one.fields.has(field))]
-    .filter(([field]) => field !== 'version' && field !== 'features');
-  const row = landedRow({ version, features: [...features] }, Object.fromEntries(rest));
-  return { ...row, form: row.form ?? one.form };
+  const features = [...new Set([...(one.fields.get('features') ?? []), ...(other.fields.get('features') ?? [])])];
+  const rest = (field) => field !== 'version' && field !== 'features';
+  const fields = new Map([...one.fields, ...[...other.fields].filter(([field]) => !one.fields.has(field))].filter(([field]) => rest(field)));
+  if (series !== null) fields.set('version', series);
+  fields.set('features', features);
+  return rowOf(fields);
 }
 
 function mergeDependency(key, base, incoming) {
