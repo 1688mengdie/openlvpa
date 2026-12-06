@@ -35,37 +35,26 @@ impl Package {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct Dotted(Vec<String>);
+pub struct TableName(Vec<String>);
 
-impl Dotted {
-    fn of(stated: &str) -> Option<Self> {
-        let segments: Vec<String> = stated.split('.').map(|one| one.trim().to_string()).collect();
+impl TableName {
+    fn of(stated: &[String]) -> Option<Self> {
         let named = |one: &String| !one.is_empty() && one.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-');
-        segments.iter().all(named).then_some(Self(segments))
+        (!stated.is_empty() && stated.iter().all(named)).then(|| Self(stated.to_vec()))
     }
 
-    fn states_a_dependency(&self) -> bool {
-        self.0
-            .first()
-            .is_some_and(|name| DEPENDENCY_TABLES.contains(&name.as_str()))
+    fn of_named(stated: &str) -> Option<Self> {
+        Self::of(&stated.split('.').map(|one| one.trim().to_string()).collect::<Vec<String>>())
     }
-
-    fn holding(&self) -> Option<(&Self, Key)> {
-        let (key, table) = self.0.split_last()?;
-        Some((&Self(table.to_vec()), Key(key.clone())))
-    }
-}
-
-pub struct TableName {
-    pub segments: Dotted,
-    pub key: String,
 }
 
 pub struct Key(String);
 
 impl Key {
     fn of(name: &str) -> Option<Self> {
-        Dotted::of(name).filter(|held| held.0.len() == 1).map(|held| Self(held.0.join(".")))
+        let key = name.trim();
+        let named = !key.is_empty() && key.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-');
+        named.then(|| Self(key.to_string()))
     }
 
     fn as_str(&self) -> &str {
@@ -116,18 +105,15 @@ impl<T> Stated<T> {
 
 #[derive(Clone)]
 pub struct Scope {
-    pub table: Dotted,
+    pub table: TableName,
     pub key: Key,
 }
 
 impl Scope {
-    pub fn of(named: &str) -> Option<Self> {
-        let Dotted(table) = Dotted::of(named)?;
-        let key = match table.split_last()? {
-            (key, []) => key,
-            (key, _) => return Dotted::of(key)?.holding().map(|(_, key)| key),
-        };
-        Some(Self { table: Dotted(table), key: Key::of(key)? })
+    fn of(named: &str) -> Option<(TableName, Key)> {
+        let mut segments: Vec<String> = named.split('.').map(|one| one.trim().to_string()).collect();
+        let key = Key::of(&segments.pop()?)?;
+        Some((TableName::of(&segments)?, key))
     }
 }
 
@@ -135,7 +121,7 @@ impl CardAnchors {
     pub fn holds(&self, row: &TableEdge) -> bool {
         self.rows
             .iter()
-            .any(|one| one.table.segments == row.scope.table && one.key() == row.scope.key.as_str())
+            .any(|one| one.table == row.scope.table && one.key() == row.scope.key.as_str())
     }
 }
 
@@ -230,7 +216,7 @@ pub fn declared() -> Vec<TableEdge> {
     for (face, names_the_crate) in [("features", true), ("series", false)] {
         for row in rows_of(table.get(face)) {
             let field = |name: &str| row.get(name).and_then(|one| one.as_str()).map(str::to_string);
-            let Some(scope) = field("scope").as_deref().and_then(Scope::of) else {
+            let Some((table, key)) = field("scope").as_deref().and_then(Scope::of) else {
                 eprintln!(
                     "[lvpa-wrapper] FATAL: a row of {} states {row} and no scope this pass can read, so nothing says \
                      which card it lands on and which card it names. Nothing is rewritten.",
@@ -238,10 +224,11 @@ pub fn declared() -> Vec<TableEdge> {
                 );
                 exit(97);
             };
-            let package = Package::of(scope.key.as_str()).unwrap_or_else(|| Package(scope.key.as_str().to_string()));
+            let package = Package::of(key.as_str()).unwrap_or_else(|| Package(key.as_str().to_string()));
             let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
             let features = features_of_a_row(&row);
             let (version, path) = (Stated::from(field("version").as_deref()), field("path"));
+            let scope = Scope { table, key };
             match out.entry((card.clone(), package.clone())) {
                 std::collections::btree_map::Entry::Occupied(mut stood) => {
                     let edge = stood.get_mut();
@@ -303,26 +290,26 @@ pub fn read_the_name(body: &str) -> Option<String> {
     None
 }
 
-pub fn anchors_of(crate_name: &str, card: &Path) -> CardAnchors {
+pub fn anchors_of(crate_name: &str, card: &Path, rows: &[TableEdge]) -> CardAnchors {
     CardAnchors {
         crate_name: CrateName::of(crate_name).unwrap_or_else(|| CrateName(crate_name.to_string())),
-        rows: edges_of(card),
+        rows: edges_of(card, rows),
     }
 }
 
-fn edges_of(card: &Path) -> Vec<CardEdge> {
+fn edges_of(card: &Path, rows: &[TableEdge]) -> Vec<CardEdge> {
     let Ok(text) = std::fs::read_to_string(card) else {
         return Vec::new();
     };
     let mut out: Vec<CardEdge> = Vec::new();
-    let mut table: Option<Dotted> = None;
+    let mut table: Option<TableName> = None;
     for line in rows_stated(&text) {
         let trimmed = line.trim_start_matches('\u{feff}').trim();
         if let Some(header) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            table = Dotted::of(header);
+            table = TableName::of_named(header);
             continue;
         }
-        let Some(row) = table.as_ref().and_then(|table| edge_of(trimmed, table)) else {
+        let Some(row) = table.as_ref().and_then(|table| edge_of(trimmed, table, rows)) else {
             continue;
         };
         out.push(row);
@@ -330,17 +317,15 @@ fn edges_of(card: &Path) -> Vec<CardEdge> {
     out
 }
 
-fn edge_of(line: &str, table: &Dotted) -> Option<CardEdge> {
-    let scope = Scope::of(&format!("{}.{}", table.0.join("."), key_of(line)?))?;
-    if !scope.table.states_a_dependency() {
-        return None;
-    }
-    let package = Package::of(scope.key.as_str())?;
-    Some(CardEdge {
+fn edge_of(line: &str, table: &TableName, rows: &[TableEdge]) -> Option<CardEdge> {
+    let key = Key::of(&key_of(line)?)?;
+    let package = Package::of(key.as_str())?;
+    let landed = rows.iter().any(|row| row.package == package && row.scope.table == *table);
+    landed.then(|| CardEdge {
         origin: Some(line.to_string()),
         version: stated_version(line),
         features: features_of(line),
-        table: TableName { segments: table.clone(), key: scope.key.as_str().to_string() },
+        table: table.clone(),
         path: None,
         package,
     })
@@ -479,5 +464,3 @@ pub fn keep() {
     crate::rules::relay_service::land_every_card(&mut footprint);
     footprint.forget();
 }
-
-const DEPENDENCY_TABLES: [&str; 4] = ["dependencies", "dev-dependencies", "build-dependencies", "workspace.dependencies"];
