@@ -174,11 +174,11 @@ export function prunedTargets(text) {
   return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join('\n');
 }
 
-function ownDependencyLines(taken) {
+function ownDependencyLines() {
   const blocks = [];
   const built = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !taken.has(key));
+    const fresh = entries.map(([key, value]) => [key, statedValue(value)]);
     if (fresh.length === 0) continue;
     for (const [key, value] of fresh) built.set(key, value);
     blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
@@ -2137,8 +2137,8 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     entries: segments.dependencies ?? [],
   })), dependencyRows(hostText, ROOT_MANIFEST));
   const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines(new Set(data.keys()));
-  for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
+  const owned = ownDependencyLines();
+  for (const [key, value] of owned.built) if (!data.has(key)) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
   const once = {
     'seam members': [
       '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
