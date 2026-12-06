@@ -1,4 +1,7 @@
-use super::{CrateSpec, Landing, Locate, Managed, Rule, SeamDependency};
+use super::{
+    CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamBody, SeamDependency, SeamHost, SeamMember,
+    SeamSeed,
+};
 
 static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
     SeamDependency {
@@ -25,6 +28,10 @@ static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
     },
 ];
 
+const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
+
+const QODER: &str = "lvpa_qoder_adapter";
+
 /// 包裹的是同一函数自己的调用：`handle_openai_stream` 的接缝体按写定的顺序调它一次，整段体落在那一次调用之前，
 /// 函数签名、参数与可见性因此原样不动，只改它自己的函数体。
 const ENVELOPE_HOST: &str = "handle_openai_stream";
@@ -39,6 +46,128 @@ const REQUEST_POLICY: &str = "|| {\n            let identity = lvpa_codebuddy_ad
 
 const COSY_REQUEST: &str = "let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;\n    let mut lvpa_session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    let lvpa_qoder_outgoing = lvpa_qoder_adapter::qoder_signed_outgoing(\n        &lvpa_qoder_adapter::QoderSigningInput {\n            model: client.config.model.clone(),\n            api_key: client.config.api_key.clone(),\n            custom_headers: client.config.custom_headers.clone(),\n            request: lvpa_qoder_adapter::QoderUnsignedRequest {\n                url: url.clone(),\n                body: request_body.to_string(),\n            },\n        },\n        None,\n    );\n    if lvpa_qoder_outgoing.url != url {\n        request_body = serde_json::Value::String(lvpa_qoder_outgoing.body.clone());\n    }";
 
+static SEAMS: &[Seam] = &[
+    Seam {
+        module: CODEBUDDY,
+        host: SeamHost::of("crates/seams/codebuddy-adapter/src/lib.rs"),
+        body: SeamBody::of("crates/seams/codebuddy-adapter/src/lib.rs"),
+        seed: SeamSeed::Module,
+        seeds: &["lib.rs"],
+        dependencies: &[
+            SeamMember::of("crates/seams/codebuddy-adapter", "lvpa-codebuddy-adapter").into_dependency(),
+            SeamDependency {
+                name: "",
+                package: "serde_json",
+                version: Some("1"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+            SeamDependency {
+                name: "",
+                package: "reqwest",
+                version: Some("0.12"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+        ],
+    },
+    Seam {
+        module: QODER,
+        host: SeamHost::of("crates/seams/qoder-adapter/src/lib.rs"),
+        body: SeamBody::of("crates/seams/qoder-adapter/src/lib.rs"),
+        seed: SeamSeed::Module,
+        seeds: &["lib.rs"],
+        dependencies: &[
+            SeamMember::of("crates/seams/qoder-adapter", "lvpa-qoder-adapter").into_dependency(),
+            SeamDependency {
+                name: "",
+                package: "anyhow",
+                version: Some("1"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+            SeamDependency {
+                name: "",
+                package: "serde_json",
+                version: Some("1"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+            SeamDependency {
+                name: "",
+                package: "reqwest",
+                version: Some("0.13.4"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+            SeamDependency {
+                name: "",
+                package: "rustls",
+                version: Some("0.23"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+            SeamDependency {
+                name: "",
+                package: "tokio",
+                version: Some("1"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+            SeamDependency {
+                name: "",
+                package: "wasmi",
+                version: Some("0.31.2"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+            SeamDependency {
+                name: "",
+                package: "getrandom",
+                version: Some("0.2"),
+                path: "",
+                declared: "",
+                features: &[],
+                stands_down: false,
+                landing: Landing::MemberManifest,
+                managed: Managed::Replaced,
+            },
+        ],
+    },
+];
+
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: "third_party/agent-sdk/src/crates/providers",
     source_dir: "third_party/agent-sdk/src/crates/providers/src",
@@ -47,7 +176,7 @@ pub static SPEC: CrateSpec = CrateSpec {
     crate_name: "obf_agent_providers",
     package_module: None,
     dependencies: ADAPTER_DEPENDENCIES,
-    seams: &[],
+    seams: SEAMS,
     rules: &[
         Rule {
             id: "qoder.response.envelope",
@@ -56,7 +185,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             locate: Locate::Composition(super::composition::Composition::Envelope {
                 host: ENVELOPE_HOST,
                 envelope: ENVELOPE,
-                seam: "",
+                seam: QODER,
                 entry: ENVELOPE_HOST,
             }),
         },
@@ -67,7 +196,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             locate: Locate::Verified(super::passage::Narrowing {
                 from: "let finish_reason = finish_reason.filter(|reason| !reason.trim().is_empty());",
                 to: DEGENERATE_REASONS,
-                seam: "",
+                seam: CODEBUDDY,
             }),
         },
         Rule {
@@ -77,7 +206,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             locate: Locate::Verified(super::passage::Narrowing {
                 from: "|| {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
                 to: REQUEST_POLICY,
-                seam: "",
+                seam: CODEBUDDY,
             }),
         },
         Rule {
@@ -87,7 +216,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             locate: Locate::Verified(super::passage::Narrowing {
                 from: "let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;",
                 to: COSY_REQUEST,
-                seam: "",
+                seam: QODER,
             }),
         },
         Rule {
@@ -97,7 +226,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             locate: Locate::Verified(super::passage::Narrowing {
                 from: "move |response, tx, tx_raw, remaining_ttft_timeout| {\n            handle_openai_stream(",
                 to: "move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_session.follow(&mut response);\n            handle_openai_stream(",
-                seam: "",
+                seam: QODER,
             }),
         },
     ],

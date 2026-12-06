@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use crate::rules::{self, Locate, Rule, SeamDependency};
+use crate::rules::{self, inlines_a_seam, Locate, Rule, Seam, SeamDependency};
 
 pub struct Restored {
     pub path: PathBuf,
@@ -110,24 +110,14 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         rules::Coverage::Orphan | rules::Coverage::ForSeams(_) => return report,
     };
 
-    let tree_root = match tree_root_of(spec) {
-        Some(root) => root,
-        None => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: the rule table names the source tree {} of covered crate {}, and {} declares no \
-                 such tree, so the place a seam of it lands cannot be read.",
-                spec.source_tree,
-                spec.package,
-                crate::sources::DECLARATION_RELATIVE
-            );
-            exit(97);
-        }
-    };
     let mut missing_seams: Vec<(&str, String)> = Vec::new();
     for seam in spec.seams {
-        let source = seam.host.at(&tree_root);
-        if !source.is_dir() && !source.is_file() {
-            let reason = format!("{} is not a readable file", source.display());
+        let source = seam.host.at();
+        if !source.as_deref().is_some_and(|at| at.is_file() || at.is_dir()) {
+            let reason = format!(
+                "{} is not a readable file",
+                source.map(|at| at.display().to_string()).unwrap_or_else(|| seam.host.named().to_string())
+            );
             missing_seams.push((seam.module, reason));
         }
     }
@@ -218,7 +208,7 @@ fn inject(
     let mut declared_modules: Vec<(&'static str, &'static [&'static str])> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
     let mut wanted: Vec<&'static str> = spec.rules.iter().filter_map(rule_seam_module).collect();
-    let carried: Vec<&'static rules::Seam> = seams
+    let carried: Vec<&'static Seam> = seams
         .iter()
         .filter(|seam| wanted.contains(&seam.module))
         .collect();
@@ -237,10 +227,7 @@ fn inject(
     }) {
         cards.entry(host_manifest.clone()).or_default().push(dependency);
     }
-    for seam in carried {
-        let Some(host) = tree_root_of(spec).map(|root| seam.host.at(&root)) else {
-            continue;
-        };
+    for seam in carried.iter().copied() {
         let seam_seed = seam.seeds.first().copied().unwrap_or("lib.rs");
         let flat = seam_seed.ends_with(".rs");
         let root_states_it = fs::read_to_string(&crate_src.of_the_crate())
@@ -251,18 +238,7 @@ fn inject(
             seam_dependencies.push(seam.dependencies);
             continue;
         }
-        if !host.is_file() && !host.is_dir() {
-            return Err(landing_miss(
-                &host,
-                seam.module,
-                "the host the seam is written against is not on the tree",
-            ));
-        }
-        let inlines = seam
-            .dependencies
-            .iter()
-            .any(|dependency| matches!(dependency.landing, rules::Landing::SeamModule));
-        if !inlines {
+        if !inlines_a_seam(seam) {
             wanted.retain(|one| *one != seam.module);
             seam_dependencies.push(seam.dependencies);
             continue;
@@ -285,16 +261,24 @@ fn inject(
         declare_module(&statement_root, module, &mut footprint)?;
     }
 
+    let seam_member = seam_dependencies
+        .iter()
+        .copied()
+        .flatten()
+        .filter_map(|dependency| dependency.declared_crate_root())
+        .map(|root| root.join(crate::sources::HOST_MANIFEST))
+        .find(|card| card.is_file());
     for dependency in spec.dependencies.iter().filter(|dependency| {
         !dependency.stands_down
             && dependency.managed.adds_an_edge()
             && !matches!(dependency.landing, rules::Landing::SeamModule)
             && !seam_dependencies.iter().copied().flatten().any(|one| std::ptr::eq(one, *dependency))
     }) {
-        let seam_card = declared_crate_root(dependency)
+        let card = dependency
+            .declared_crate_root()
             .map(|root| root.join(crate::sources::HOST_MANIFEST))
             .filter(|card| card.is_file());
-        if seam_card.as_deref() == Some(host_manifest.as_path()) {
+        if card.as_deref() == Some(host_manifest.as_path()) || card == seam_member {
             continue;
         }
         cards.entry(host_manifest.clone()).or_default().push(dependency);
@@ -450,7 +434,7 @@ fn relative_manifest_path(crate_dir: &Path, manifest: &Path) -> String {
     out
 }
 
-fn declared_module_name(seam: &rules::Seam) -> Option<String> {
+fn declared_module_name(seam: &Seam) -> Option<String> {
     seam.dependencies.iter().find_map(|dependency| dependency.alias())
 }
 
@@ -466,24 +450,17 @@ fn named_for_source(text: &str, module: &str, declared: &str) -> String {
 
 fn write_seam_module(
     crate_src: &Path,
-    seam: &rules::Seam,
+    seam: &Seam,
     footprint: &mut Footprint,
 ) -> std::io::Result<Option<(&'static str, &'static [&'static str])>> {
     let Some(declared) = declared_module_name(seam) else {
         return Err(landing_miss(
-            Path::new(seam.body.as_str()),
+            Path::new(seam.host.named()),
             seam.module,
             "the seam states no dependency, so the crate name the host reads its module by stands nowhere",
         ));
     };
-    let held = crate::sources::workspace_root()
-        .map(|root| root.join(seam.body.as_str()))
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!("the workspace root could not be resolved for seam {}", seam.module),
-            )
-        })?;
+    let held = want_the_seam_body(seam)?;
     let authored = named_for_source(&fs::read_to_string(&held)?, seam.module, &declared);
     let body = land_seam_source(&authored, &held, seam.module)?;
     let layout = crate::semantic::seam_layout(&body, &declared, &held);
@@ -502,15 +479,45 @@ fn write_seam_module(
             "the crate root names no module the seam body continues from",
         ));
     }
+    let beside = root_source.parent().map(Path::to_path_buf).unwrap_or_else(|| crate_src.to_path_buf());
     for (where_, text) in layout {
-        let path = crate_src.join(where_);
-        let carried = match path.file_name().and_then(|name| name.to_str()) {
+        let at = beside.join(where_);
+        let carried = match at.file_name().and_then(|name| name.to_str()) {
             Some("mod.rs") => text,
             _ => land_seam_source(&land_whole_paths(&text, &declared), &held, seam.module)?,
         };
-        write_in_place(&path, carried.into_bytes(), footprint)?;
+        write_in_place(&at, carried.into_bytes(), footprint)?;
+    }
+    let card = want_the_seam_member(seam)?;
+    let member = fs::read_to_string(&card)?;
+    if !member.lines().any(|line| line.trim() == format!("name = \"{declared}\"")) {
+        return Err(landing_miss(
+            &card,
+            seam.module,
+            "the card the root lists the seam under states no such package, so the name it lands by stands nowhere",
+        ));
     }
     Ok(Some((&*Box::leak(declared.into_boxed_str()), seam.seeds)))
+}
+
+fn want_the_seam_body(seam: &Seam) -> std::io::Result<PathBuf> {
+    seam.host.at().filter(|at| at.is_file()).ok_or_else(|| {
+        landing_miss(
+            Path::new(seam.host.named()),
+            seam.module,
+            "the seam body stands nowhere under the repository root",
+        )
+    })
+}
+
+fn want_the_seam_member(seam: &Seam) -> std::io::Result<PathBuf> {
+    seam.member().ok_or_else(|| {
+        landing_miss(
+            Path::new(seam.host.named()),
+            seam.module,
+            "the root lists the seam under no member card, so the crate it is stands nowhere",
+        )
+    })
 }
 
 fn seam_module_paths(
@@ -1121,12 +1128,12 @@ pub fn apply_rule(
                     "the seam it is written for is not in the rule table",
                 ),
             };
-            let carried = match tree_root_of_the_rule(path) {
-                Some(root) => seam.host.at(&root).to_string_lossy().into_owned(),
+            let carried = match seam.host.at() {
+                Some(at) => at.to_string_lossy().into_owned(),
                 None => unreachable_landing(
                     crate_src_of(path),
                     Some(rule),
-                    "the tree the rule is written against did not resolve, so the seam body cannot be read",
+                    "the repository root did not resolve, so the seam body cannot be read",
                 ),
             };
             if !states_the_targets(&current, &carried) {
@@ -1221,12 +1228,6 @@ fn crate_src_of(path: &Path) -> &Path {
     path.parent().unwrap_or(path)
 }
 
-fn crate_root_of(path: &Path) -> Option<&Path> {
-    crate_src_of(path)
-        .ancestors()
-        .find(|at| at.join(crate::sources::HOST_MANIFEST).is_file())
-}
-
 trait RootOfTheCrate {
     fn of_the_crate(&self) -> PathBuf;
 }
@@ -1250,20 +1251,9 @@ fn named_seam(module: &'static str) -> Option<&'static str> {
     (!module.is_empty()).then_some(module)
 }
 
-fn rule_seam(rule: &Rule) -> Option<&'static rules::Seam> {
+fn rule_seam(rule: &Rule) -> Option<&'static Seam> {
     let module = rule_seam_module(rule)?;
     rules::seams_named(module).into_iter().next()
-}
-
-fn tree_root_of(spec: &'static rules::CrateSpec) -> Option<PathBuf> {
-    let (repository, trees) = crate::sources::trees().ok()?;
-    let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    Some(crate::sources::resolve_root(tree, &repository))
-}
-
-fn tree_root_of_the_rule(file: &Path) -> Option<PathBuf> {
-    let spec = rules::spec_of_crate_root(crate_root_of(file)?)?;
-    tree_root_of(spec)
 }
 
 fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
@@ -1296,20 +1286,6 @@ pub fn modules_of(text: &str) -> Vec<String> {
     out
 }
 
-fn declared_crate_root(dependency: &rules::SeamDependency) -> Option<PathBuf> {
-    let tree = tree_of_a_dependency(dependency)?;
-    let declared = dependency.path.trim_start_matches("crates/").to_string();
-    Some(tree.join(declared.as_str()))
-}
-
-fn tree_of_a_dependency(dependency: &rules::SeamDependency) -> Option<PathBuf> {
-    let spec = rules::registered().into_iter().find(|spec| {
-        spec.dependencies
-            .iter()
-            .any(|held| held.name == dependency.name && held.path == dependency.path)
-    })?;
-    tree_root_of(spec)
-}
 fn normalized_package(name: &str) -> String {
     name.replace('-', "_").to_ascii_lowercase()
 }
@@ -1339,7 +1315,17 @@ fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path, workspace:
     if workspace {
         return dependency.path.to_string();
     }
-    let root = crate::sources::repository_root();
+    let Some(root) = crate::sources::workspace_root() else {
+        unreachable_landing(
+            manifest,
+            None,
+            &format!(
+                "the repository root did not resolve, so the place {} stands at from {} cannot be stated",
+                dependency.package,
+                manifest.display()
+            ),
+        );
+    };
     relative_manifest_path(&root.join(&dependency.path), manifest)
 }
 fn table_holds(card: &str, table: &str, key: &str) -> bool {

@@ -1,4 +1,4 @@
-﻿use std::path::Path;
+﻿use std::path::{Path, PathBuf};
 use std::process::exit;
 
 pub mod ai_adapters;
@@ -42,17 +42,23 @@ pub struct SeamHost(&'static str);
 
 pub struct SeamBody(&'static str);
 
+/// A seam crate placed in the mirror workspace as a member: the place it stands at from the repository root, and the crate
+/// the card at that place states itself as.
+pub struct SeamMember(&'static str, &'static str);
+
 impl SeamHost {
     pub const fn of(path: &'static str) -> Self {
         Self(path)
     }
 
-    pub const fn as_str(&self) -> &'static str {
+    pub const fn named(&self) -> &'static str {
         self.0
     }
 
-    pub fn at(&self, root: &Path) -> std::path::PathBuf {
-        root.join(self.0)
+    /// The place the seam body stands at: a seam is this repository's own crate, placed under `crates/seams/<名>/` and taken
+    /// in as a member of the mirror workspace, so the root a body is read from is the repository root every one is read from.
+    pub fn at(&self) -> Option<PathBuf> {
+        Some(crate::sources::workspace_root()?.join(self.0))
     }
 }
 
@@ -61,12 +67,38 @@ impl SeamBody {
         Self(path)
     }
 
-    pub const fn as_str(&self) -> &'static str {
-        self.0
+    /// The place the body is written from, read the way its host is: both are places below the repository root, and one rule
+    /// states which root a place of a seam is read from.
+    pub fn at(&self) -> Option<PathBuf> {
+        Some(crate::sources::workspace_root()?.join(self.0))
     }
 }
 
-fn inlines_a_seam(seam: &Seam) -> bool {
+impl SeamMember {
+    pub const fn of(path: &'static str, package: &'static str) -> Self {
+        Self(path, package)
+    }
+
+    pub const fn path(&self) -> &'static str {
+        self.0
+    }
+
+    pub const fn into_dependency(self) -> SeamDependency {
+        SeamDependency {
+            name: "",
+            package: self.1,
+            version: None,
+            path: self.0,
+            declared: "",
+            features: &[],
+            stands_down: false,
+            landing: Landing::SeamModule,
+            managed: Managed::Host,
+        }
+    }
+}
+
+pub fn inlines_a_seam(seam: &Seam) -> bool {
     seam.dependencies
         .iter()
         .any(|dependency| matches!(dependency.landing, Landing::SeamModule))
@@ -79,6 +111,24 @@ pub struct Seam {
     pub seed: SeamSeed,
     pub seeds: &'static [&'static str],
     pub dependencies: &'static [SeamDependency],
+}
+
+impl Seam {
+    /// The card the root lists this seam under: a seam is a member of the mirror workspace by the place it states, so the
+    /// card that places it is the one the root writes it under and not one a tree carries.
+    pub fn member(&self) -> Option<PathBuf> {
+        let placed = self
+            .dependencies
+            .iter()
+            .find(|dependency| matches!(dependency.landing, Landing::MemberManifest))?;
+        let root = crate::sources::workspace_root()?;
+        let card = root.join(placed.path.trim_end_matches('/')).join(crate::sources::HOST_MANIFEST);
+        card.is_file().then_some(card)
+    }
+
+    pub fn named(&self) -> &'static str {
+        self.module
+    }
 }
 
 pub struct SeamDependency {
@@ -135,6 +185,26 @@ impl SeamDependency {
             true => self.alias().unwrap_or_else(|| self.name.to_string()),
         }
     }
+
+    /// The place the edge stands at, read below the root the edge's own `path` is anchored to: this repository's own seam
+    /// crate states `crates/seams/<name>` from the repository root, and a crate of an absorbed tree states the place it holds
+    /// below that tree. The anchoring follows the landing the edge carries, which is the one declaration a seam already makes.
+    pub fn declared_crate_root(&self) -> Option<PathBuf> {
+        let anchor = match self.landing {
+            Landing::HostManifest | Landing::SeamModule => crate::sources::workspace_root()?,
+            Landing::MemberManifest => tree_of_a_dependency(self)?,
+        };
+        Some(anchor.join(self.path.trim_end_matches('/')))
+    }
+}
+
+fn tree_of_a_dependency(dependency: &SeamDependency) -> Option<PathBuf> {
+    let spec = registered().into_iter().find(|spec| {
+        spec.dependencies
+            .iter()
+            .any(|held| held.name == dependency.name && held.path == dependency.path)
+    })?;
+    tree_root_of(spec)
 }
 
 pub enum Managed {
