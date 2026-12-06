@@ -1125,10 +1125,10 @@ function fieldsOf(stated) {
   const read = /^["']/.test(value) ? new Map([['version', value]]) : cardFields(value);
   const placed = new Map([...read].filter(([field, held]) => field !== 'features').map(([field, held]) => [field, bare(held)]));
   if (!placed.has('path') !== !placed.has('version')) throwForm(placed);
-  return {
-    form: placed.has('path') ? 'Path' : 'Table',
-    fields: new Map([...placed, ['features', featureNames(read.get('features') ?? '')]]),
-  };
+  const fields = new Map([...placed, ['features', featureNames(read.get('features') ?? '')]]);
+  return placed.has('path')
+    ? { form: 'Path', fields, path: pathStated(placed.get('path')), stated: JSON.stringify(stated) }
+    : { form: 'Table', fields, path: null, stated: fields.get('version') ?? null };
 }
 
 function throwForm(placed) {
@@ -1194,23 +1194,15 @@ export function splitFields(body) {
 }
 
 function statedValue(stated) {
-  const { form, fields } = fieldsOf(stated);
-  const inherited = [...fields].every(([field, held]) => (field === 'features' && held.length === 0)
+  const read = fieldsOf(stated);
+  const inherited = [...read.fields].every(([field, held]) => (field === 'features' && held.length === 0)
     || (field === 'workspace' && parseBoolean(held) === true));
-  if (inherited) return { form: 'Inherited', fields, stated: '`workspace = true`' };
-  if (fields.has('version')) return { form, fields, stated: fields.get('version') };
-  return { form, path: pathStated(fields.get('path')), fields, stated: String(stated) };
+  return inherited ? { ...read, form: 'Inherited', stated: '`workspace = true`' } : read;
 }
 
 function dependencyValue(entry, edge) {
   const read = statedValue(entry.value);
   return GIT_FIELDS.some((field) => read.fields.has(field)) ? landedGitEdge(entry.key, read, edge) : read;
-}
-
-/// The fields one `series` row states, read through the one construction point: a row that names no series carries no version.
-function statedFields(stated) {
-  const { fields } = fieldsOf(stated);
-  return new Map(stated.version === undefined ? fields : [...fields, ['version', stated.version]]);
 }
 
 function landedGitEdge(key, read, edge) {
@@ -1222,8 +1214,7 @@ function landedGitEdge(key, read, edge) {
         'crate publishes, and a take names no other',
     );
   }
-  const fields = statedFields(landed);
-  return { form: 'Table', fields, stated: fields.get('version') };
+  return { ...read, form: 'Table', fields: fieldsOf(landed).fields, stated: landed.version ?? null };
 }
 
 const PATH_FIRST = (fields, path) => new Map([['path', path], ...[...fields].filter(([field]) => field !== 'path')]);
@@ -1361,8 +1352,7 @@ function landedSeries() {
     const series = row.at === 'graph' && typeof row.version === 'string' ? row.version : null;
     const features = ownedFeatures(row.at === 'graph' ? 'one-series' : row.lands, row.package);
     if (series === null && features.length === 0) continue;
-    const fields = fieldsOf(series === null ? { features } : { version: series, features });
-    held[row.package] = { form: 'Table', fields, stated: series };
+    held[row.package] = fieldsOf(series === null ? { features } : { version: series, features });
   }
   return held;
 }
@@ -1459,7 +1449,7 @@ function buildDependencyLines(collected, run) {
               'one key stands once in the root table',
           );
         }
-        merged.set(entry.key, { form: 'Table', fields, stated: fields.get('version') ?? null, trail: entry.trail, trees: [snapshotName] });
+        merged.set(entry.key, { ...fieldsOf(fields), trail: entry.trail, trees: [snapshotName] });
         continue;
       }
       const incoming = { ...entry, fields, from };
