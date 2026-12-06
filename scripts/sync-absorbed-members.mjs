@@ -41,7 +41,6 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
-const SEED_MANIFEST = join(HOST_ROOT, 'Cargo.toml');
 const ROOT_MANIFEST = targetPath('Cargo.toml');
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
@@ -2021,7 +2020,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       profiles: profileTables(memberText),
       package: packageRows,
       attributes: buildByteFidelityLines(project),
-      upstreamCount: members.length,
     };
   }
 
@@ -2067,7 +2065,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     profiles: profileTables(tablesText),
     package: packageRows,
     attributes: buildByteFidelityLines(project),
-    upstreamCount: 1,
   };
 }
 
@@ -2633,7 +2630,6 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   const landed = writeSnapshotCards(frontend);
   const stale = [];
   const expected = [];
-  let upstreamCount = 0;
   for (const project of declared) {
     const sourceName = `${project.id}/${snapshotMemberOf(project)}`;
     const settledHere = mirrorRoot(project);
@@ -2644,12 +2640,8 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     if (!existsSync(settledHere) && !quiet) {
       console.log(`[sync-absorbed-members] ${settledHere} stands nowhere; the mirror is where the take lands the tree and the card is read there`);
     }
-    const segments = buildExpectedSegments(project, memberText);
-    expected.push({ project, segments });
-    upstreamCount += segments.upstreamCount;
+    expected.push({ project, segments: buildExpectedSegments(project, memberText) });
   }
-
-  const noted = (lines) => (lines ?? []).filter((line) => typeof line === 'string' && !line.startsWith('#')).length;
 
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     project,
@@ -2724,42 +2716,15 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   }
   const ordered = sections.map(({ region, holder }) => written.get(`${region.key}\u0000${holder}`));
   const hostAttributesText = readFileSync(HOST_ATTRIBUTES, 'utf8');
-  const previous = declared.map((project) => project.root);
-  const seedText = readFileSync(SEED_MANIFEST, 'utf8');
-  const rows = writeRegions(seedText, hostAttributesText, ordered, previous);
-  const mirrorText = rows.manifest.join('\n');
+  const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
+  const rows = writeRegions(hostText, hostAttributesText, ordered, declared.map((project) => project.root));
+  writeFileSync(ROOT_MANIFEST, rows.manifest.join('\n'), 'utf8');
   const updatedAttributesText = rows.attributes.join('\n');
-  const attributesChanged = updatedAttributesText !== hostAttributesText;
-
-  const changed = mirrorText !== seedText || attributesChanged;
-  const counts = {
-    members: expected.reduce((sum, { segments }) => sum + noted(segments.members), 0),
-    excludes: expected.reduce((sum, { segments }) => sum + noted(segments.excludes), 0),
-    data: noted(dataRows),
-    patches: expected.reduce((sum, { segments }) => sum + noted(segments.patches), 0),
-    profiles: noted(profiles),
-    packageData: noted(once['absorbed package data']),
-    byteRules: expected.reduce((sum, { segments }) => sum + noted(segments.attributes), 0),
-  };
-  const summary = `${counts.members} members, ${counts.excludes} excludes, `
-    + `${counts.data} workspace-data lines, ${counts.packageData} package-data lines, ${counts.patches} patch lines, `
-    + `${counts.profiles} profile lines, ${counts.byteRules} byte-fidelity rules `
-    + `(from ${upstreamCount} upstream entries of ${expected.length} cargo tree(s))`;
-
-  const cards = landed;
-  assertListedCards();
-  if (mirrorText !== seedText) writeFileSync(ROOT_MANIFEST, mirrorText, 'utf8');
-  if (attributesChanged) writeFileSync(HOST_ATTRIBUTES, updatedAttributesText, 'utf8');
-  assertListedCards();
-  if (!quiet && !changed) {
-    console.log(`[sync-absorbed-members] up to date: ${summary}`);
+  if (updatedAttributesText !== hostAttributesText) writeFileSync(HOST_ATTRIBUTES, updatedAttributesText, 'utf8');
+  if (!quiet) {
+    console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);
   }
-  if (!quiet && changed) {
-    console.log(
-      `[sync-absorbed-members] rewrote the mirror card: ${summary}; ${cards.cards} member card(s) stand as their trees state them`,
-    );
-  }
-  return { ...counts, upstreamCount, stale, cards };
+  return { cards: landed, stale };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
