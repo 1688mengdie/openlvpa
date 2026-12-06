@@ -706,9 +706,9 @@ const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 /// from the directory that card stands in, and each of those targets is a directory pnpm and vite read as a workspace of its
 /// own; a tree's set is therefore its own workspaces together with every directory a script of its stated cards reaches.
 export function workspaceDirectories(project) {
-  const sections = snapshotSections(project);
+  const taken = takeCards(project);
   const found = new Set();
-  for (const where of sections.keys()) {
+  for (const where of taken.keys()) {
     if (where.split('/').pop() === WORKSPACE_CARD_NAME) found.add(directoryOf(where));
   }
   for (const root of frontendRoots(project)) {
@@ -717,7 +717,7 @@ export function workspaceDirectories(project) {
   let added = true;
   while (added) {
     added = false;
-    for (const [where, section] of sections) {
+    for (const [where, section] of taken) {
       if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) continue;
       const holds = directoryOf(where);
       if (holds !== '' && !found.has(holds)) continue;
@@ -897,8 +897,8 @@ function isDirectoryEntry(entry) {
 /// Whether a file is the member list a tree's frontends are read from: the workspace card a take carries at the tree root, where
 /// the tree states one. That card is the only one a tree's own root card installs beside, and every other card of the name stands
 /// at a root the tree states for itself, so it is a package the tree carries rather than the list of the members it installs.
-function memberList(members, named, where) {
-  return named === TREE_WORKSPACE_CARD && members && where.split('/').every((part) => part === '');
+function memberList(members, entryName, where) {
+  return entryName === TREE_WORKSPACE_CARD && members && where.split('/').every((part) => part === '');
 }
 
 export const NATIVE_ONLY_EDGES = ['wry = { workspace = true }', 'webview2-com = { workspace = true }'];
