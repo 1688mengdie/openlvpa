@@ -8,7 +8,7 @@ members = [
 # [upstream-sync] seam members end
 ]
 exclude = [
-# [upstream-sync] absorbed excludes end
+# [upstream-sync] absorbed excludes: .lvpa/mirror/openbitfun end
 ]
 # [upstream-sync] seam excludes absent
 
@@ -39,7 +39,7 @@ unimplemented = "warn"
 undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
-# [upstream-sync] absorbed workspace data end
+# [upstream-sync] absorbed workspace data: .lvpa/mirror/openbitfun end
 # [upstream-sync] own workspace data end
 
 [patch.crates-io]

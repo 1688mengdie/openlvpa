@@ -681,22 +681,18 @@ function absorb(projects) {
   strip(projects);
 }
 
-/// The merge is read off the cards `.lvpa/settle/` holds, which `take()` wrote: the take a merge is asked for is the take this
-/// run lands, so a tree the mirror does not hold yet is laid here from the take before the cards are read, and a tree already
-/// laid stands as it is.
-///
-/// 第 3 步「合成仓根」由 `syncAbsorbedFrontend` 一处写、一处读：members 与 `exclude`、依赖表、补丁表随它写下的前端卡一次落根，
-/// 它所解析的前端锁与本次 writer 写下的 `Cargo.lock` 同出一源，本步不逐面各答一次。
+/// 第 3 步「合成仓根」：members 与 `exclude`、依赖表、补丁表由 `syncAbsorbedMembers` 一处写进根卡，前端成员闭包由
+/// `writeFrontendCard` 一处写进前端卡。前一件是这一格第一个写根卡的人，故它排在本格之首：本格之前没有任何一步读根卡。
 function merge(projects) {
   for (const project of projects) {
     const at = takeRoot(project);
     if (existsSync(at) && !existsSync(mirrorRoot(project))) mirrorTake(project, at);
   }
+  syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
   const card = writeFrontendCard();
   console.log(
     `[sync-upstream] merge: ${card.packages} frontend member(s) stand in ${card.written ? 'a card this run wrote' : 'the card this run read'}`,
   );
-  syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
   landRootSeries();
   landDependencyFaces();
 }

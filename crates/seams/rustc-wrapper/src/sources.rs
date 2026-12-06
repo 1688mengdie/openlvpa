@@ -13,6 +13,8 @@ pub const WORK_ROOT: &str = ".lvpa";
 
 pub const HOST_MANIFEST: &str = "Cargo.toml";
 
+pub const ROOT_CARD: &str = ".lvpa/Cargo.toml";
+
 pub const ROOT_BESIDE: &str = "lvpa-root.txt";
 
 pub const REPOSITORY_MARKER: &str = ".git";
@@ -373,10 +375,10 @@ fn laid_card(root: &Path) -> Option<&Path> {
         .find(|path| path.is_dir() && path.join(HOST_MANIFEST).is_file())
 }
 
-/// The root card a tree's members are read off when the tree stands no card of its own: the card this pass generates below
-/// the working root, never the seed the repository root keeps, so a tree's members are the ones the merge wrote there.
+/// The root card a tree's members are read off when the tree stands no card of its own: the card `writeRegions()` writes at
+/// `.lvpa/Cargo.toml` in the merge step, which is the one root card this repository has.
 fn members_under_root(repository: &Path, root: &Path) -> Result<Vec<String>, SourcesError> {
-    let card = repository.join(WORK_ROOT).join(HOST_MANIFEST);
+    let card = repository.join(Path::new(ROOT_CARD));
     let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
     let below = root
         .strip_prefix(repository)

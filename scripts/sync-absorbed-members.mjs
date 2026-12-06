@@ -199,7 +199,7 @@ const REGIONS = [
   { key: 'seam excludes', file: 'manifest', holder: 'none', table: 'workspace', array: 'exclude', padding: 0 },
   { key: 'absorbed excludes', file: 'manifest', holder: 'all', table: 'workspace', array: 'exclude', padding: 0 },
   { key: 'own workspace data', file: 'manifest', holder: 'none', table: 'workspace.dependencies', array: null, padding: 0 },
-  { key: 'absorbed workspace data', file: 'manifest', holder: 'all', table: 'workspace.dependencies', array: null, padding: 0 },
+  { key: 'absorbed workspace data', file: 'manifest', holder: 'tree', table: 'workspace.dependencies', array: null, padding: 0 },
   { key: 'absorbed package data', file: 'manifest', holder: 'all', table: 'workspace.package', array: null, padding: 0 },
   { key: 'absorbed patches', file: 'manifest', holder: 'tree', table: 'patch.crates-io', array: null, padding: 0 },
   { key: 'absorbed profiles', file: 'manifest', holder: 'all', table: null, array: null, padding: 0 },
@@ -2611,9 +2611,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   const once = {
     'seam members': seamMemberLines(),
     'seam excludes': seamExcludeLines(),
-    'absorbed excludes': expected[0].segments.excludes,
     'own workspace data': ownDependencyLines(new Set((dataRows ?? []).map((line) => line.match(/^([A-Za-z0-9_-]+)\s*=/)?.[1]).filter((key) => key !== undefined))),
-    'absorbed workspace data': dataRows,
     'absorbed package data': packageRows,
     'absorbed profiles': profiles,
   };
@@ -2631,6 +2629,8 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
         holder: project.root,
         body: answersOneSeries ? null : {
           'absorbed members': segments.members,
+          'absorbed excludes': segments.excludes,
+          'absorbed workspace data': dataRows,
           'absorbed patches': segments.patches,
           'absorbed byte fidelity': segments.attributes,
         }[region.key],
