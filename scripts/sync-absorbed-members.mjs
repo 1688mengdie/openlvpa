@@ -1374,9 +1374,28 @@ function bareEnding(raw) {
   return note === '' ? raw : raw.slice(0, raw.length - note.length);
 }
 
+function graphSeriesRows(merged) {
+  const rows = [];
+  for (const [packageName, series] of landedGraph()) {
+    const held = merged.get(packageName);
+    if (held !== undefined && held.kind !== 'table') continue;
+    const features = landedFeatureNames(packageName);
+    rows.push(...renderDependency(packageName, {
+      kind: 'table',
+      version: series,
+      path: null,
+      rest: held === undefined ? edgeRest({ features }) : stricterRest(held.rest, edgeRest({ features })),
+      lines: held === undefined ? [] : held.lines,
+      trail: held === undefined ? '' : held.trail,
+      rewritten: true,
+    }));
+  }
+  return rows;
+}
+
 function renderDependencyRows(merged, yielded) {
-  if (merged === null) return null;
-  for (const [key, entry] of merged) {
+  const held = merged === null ? new Map() : merged;
+  for (const [key, entry] of held) {
     if (entry.kind === 'path') continue;
     if (entry.version === null || entry.version === undefined) {
       throw new Error(
@@ -1386,7 +1405,7 @@ function renderDependencyRows(merged, yielded) {
     }
   }
   const rows = [];
-  for (const [key, entry] of merged) {
+  for (const [key, entry] of held) {
     if (entry.trees.length > 1) {
       rows.push(
         `# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ` +
@@ -1395,7 +1414,7 @@ function renderDependencyRows(merged, yielded) {
     }
     rows.push(...renderDependency(key, { ...entry, rewritten: true }));
   }
-  return rows;
+  return [...rows, ...graphSeriesRows(held)];
 }
 
 export function caretRange(version) {
@@ -1510,6 +1529,39 @@ function landedRowKey(name, row) {
   if (name === 'series') return row.package;
   const scope = typeof row.scope === 'string' ? row.scope : null;
   return `${row.crate ?? ''}\u0000${row.package}\u0000${scope ?? ''}`;
+}
+
+/// Every crate the mirror graph holds one series of, read off the `graph` group of the `series` face: such a row stands for
+/// the whole graph rather than for one crate's edge on another, so the root table states a row of it whether or not a card
+/// names the crate, and the series is the one row the graph resolves.
+function landedGraph() {
+  const held = new Map();
+  for (const [packageName, rows] of landedFace('series')) {
+    const at = rows.find((row) => row.at === 'graph');
+    if (at !== undefined) held.set(packageName, at.version);
+  }
+  return held;
+}
+
+function graphSeriesOf(key) {
+  return landedGraph().get(key) ?? null;
+}
+
+/// The series one card states of a crate the graph holds once: a card that states the graph's series stands, and a card that
+/// states another series is the second instance `series.graph` settles, so that card's series is read as the one the graph
+/// states. A card's features are its own word and join the root row's wherever they are read.
+function mergeGraphSeries(key, held, stated) {
+  const series = graphSeriesOf(key);
+  if (series === null) return held;
+  const against = caretRange(series);
+  if (against === null || !caretAllows(against, stated) || caretAllows(caretRange(stated), series)) {
+    throw new Error(
+      `workspace data: \`${key}\` stands in the mirror graph at ${JSON.stringify(series)}, and a card of \`${key}\` states ` +
+        `${JSON.stringify(stated)}, which that series holds no instance of: the crate rides a native library, so the graph ` +
+        'resolves one instance of it and the card is the one that is wrong',
+    );
+  }
+  return series;
 }
 
 function landedSeries(key) {
@@ -1683,9 +1735,10 @@ function buildDependencyLines(collected) {
         }
         const at = landed.get(entry.key);
         if (at === undefined) {
+          const held = mergeGraphSeries(entry.key, null, incoming.version);
           landed.set(entry.key, {
             kind: 'table',
-            version: series,
+            version: held ?? landedSeries(entry.key),
             rest: incoming.rest,
             lines: entry.lines,
             trail: incoming.trail,
@@ -1695,16 +1748,18 @@ function buildDependencyLines(collected) {
           continue;
         }
         at.trees = [...new Set([...at.trees, snapshotName])];
+        at.version = mergeGraphSeries(entry.key, at.version, incoming.version) ?? at.version;
         at.rest = at.rest === incoming.rest ? at.rest : stricterRest(at.rest, incoming.rest);
         at.trail = at.trail || incoming.trail;
         continue;
       }
       const held = merged.get(entry.key);
+      const graphSeries = graphSeriesOf(entry.key);
       if (held === undefined) {
-        const one = landedSeries(entry.key);
-          merged.set(entry.key, {
+        merged.set(entry.key, {
           ...incoming,
-          ...(one === null ? {} : { version: one, rewritten: true }),
+          ...(graphSeries === null ? {} : { version: graphSeries }),
+          ...(graphSeries === null ? {} : { rewritten: true }),
           trail: entry.trail ?? '',
           trees: [snapshotName],
         });
@@ -1722,8 +1777,8 @@ function buildDependencyLines(collected) {
         }
         merged.set(entry.key, {
           kind: 'table',
-          version: pick.version,
-          rest: table.rest,
+          version: graphSeries ?? pick.version,
+          rest: graphSeries === null ? table.rest : stricterRest(table.rest, edgeRest({ features: landedFeatureNames(entry.key) })),
           trail: table.trail || (table === held ? incoming.trail : held.trail),
           from: pick.from,
           standingNote: null,
@@ -1737,8 +1792,8 @@ function buildDependencyLines(collected) {
       const rest = held.rest === incoming.rest ? held.rest : stricterRest(held.rest, incoming.rest);
       merged.set(entry.key, {
         kind: held.kind,
-        version: pick.version,
-        rest,
+        version: graphSeries ?? pick.version,
+        rest: graphSeries === null ? rest : stricterRest(rest, edgeRest({ features: landedFeatureNames(entry.key) })),
         trail: held.trail || incoming.trail,
         from: pick.from,
         standingNote: null,
@@ -2604,14 +2659,14 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })));
   const yielded = new Map([...new Set(landedEdges().map((edge) => edge.package))]
     .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
-  const dataRows = data === null ? null : [...dataNote(declared[0]), ...renderDependencyRows(data, yielded)];
+  const dataRows = [...dataNote(declared[0]), ...renderDependencyRows(data, yielded)];
 
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageRows = packageDataLines(expected, hostText);
   const once = {
     'seam members': seamMemberLines(),
     'seam excludes': seamExcludeLines(),
-    'own workspace data': ownDependencyLines(new Set((dataRows ?? []).map((line) => line.match(/^([A-Za-z0-9_-]+)\s*=/)?.[1]).filter((key) => key !== undefined))),
+    'own workspace data': ownDependencyLines(new Set(dataRows.map((line) => line.match(/^([A-Za-z0-9_-]+)\s*=/)?.[1]).filter((key) => key !== undefined))),
     'absorbed package data': packageRows,
     'absorbed profiles': profiles,
   };
