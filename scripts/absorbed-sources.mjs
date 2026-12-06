@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { targetDir } from './target-dir.mjs';
-import { lineTerminator, splitLines, tableLines } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -205,8 +205,7 @@ function takenCardsOf(project) {
   return cards;
 }
 
-/// 一处凭据边落进的那张表：卡片自己的 `[dependencies]`，卡片另带 windows 表时落在该表。落点只此一处答。
-const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
+/// 一处凭据边落进的那张表：卡片自己的 `[dependencies]`。落点只此一处答。
 const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
 
 /// 补丁要求的根表那一行只有这一个写者：它写在 `.lvpa/settle/` 的卡上，与「剥离后成码」同一条链，合成仓根那一步读的就是这一份。
@@ -215,6 +214,8 @@ const ROOT_DEPENDENCIES_TABLE = 'workspace.dependencies';
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
 const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
+
+const ROOT_TABLE = /^workspace\.dependencies$/;
 
 /// The crates `patches/` requires of one tree, read once from the one place the declaration is read: a tree that requires one
 /// crate on two cards requires it once, and the row a member resolves is the union of the features those cards name.
@@ -238,10 +239,11 @@ function cratePlaces(project, key) {
   for (const where of statedWheres(project)) {
     const at = join(root, ...where.split('/').filter((part) => part !== '' && part !== '.'));
     if (!existsSync(at)) continue;
-    for (const [table, body] of Object.entries(cardStatements(readFileSync(at, 'utf8')))) {
-      for (const stated of body) {
-        if (keyOf(stated) !== key) continue;
-        const found = stated.match(/\bpath\s*=\s*"([^"]*)"/u);
+    const text = readFileSync(at, 'utf8');
+    for (const table of dependencyTables(text)) {
+      for (const entry of tableEntries(text, table, `${project.id}/${where}`)) {
+        if (entry.key !== key) continue;
+        const found = entry.value.match(/\bpath\s*=\s*"([^"]*)"/u);
         if (found !== null) places.push({ table, path: found[1].replace(/\\/gu, '/') });
       }
     }
@@ -256,10 +258,6 @@ function cratePlaces(project, key) {
   return places[0] ?? null;
 }
 
-function crateTable(project, key) {
-  return cratePlaces(project, key)?.table ?? MEMBER_DEPENDENCIES_TABLE;
-}
-
 /// The place a required crate stands at below the mirror, as the row of it a card of that tree states names it.
 export function cratePlacePath(project, key) {
   const place = cratePlaces(project, key);
@@ -270,29 +268,6 @@ export function cratePlacePath(project, key) {
     );
   }
   return mirrorMember(project, place.path);
-}
-
-/// A card's tables as the statements each carries: a card is read by table, and a table stands on the lines written below its
-/// head up to the next head.
-function cardStatements(text) {
-  const tables = {};
-  let held = null;
-  for (const line of splitLines(text).map(contentOf)) {
-    const head = line.trim().match(/^\[([^\]]+)\]$/u);
-    if (head !== null) {
-      held = head[1].trim();
-      tables[held] = [];
-      continue;
-    }
-    if (held === null || line.trim() === '' || line.trim().startsWith('#')) continue;
-    tables[held].push(line.trim());
-  }
-  return tables;
-}
-
-function keyOf(stated) {
-  const named = stated.match(/^([A-Za-z0-9_-]+)\s*=/u);
-  return named === null ? null : named[1];
 }
 
 /// The row the root table states for one required crate: the place the crate stands at below the mirror and the features the
@@ -316,9 +291,14 @@ function memberFields(crate) {
 /// The table a required crate lands in on a card: the table the tree states that crate at, and where the card no longer
 /// carries that table the card's own `[dependencies]`, since a card states one row of one key.
 export function requiredTable(project, crate, text) {
-  const table = crateTable(project, crate.key);
-  if (text.includes(`[${table}]`)) return table;
-  return text.includes(`[${WINDOWS_TABLE}]`) ? WINDOWS_TABLE : MEMBER_DEPENDENCIES_TABLE;
+  const declared = cratePlaces(project, crate.key)?.table;
+  return declared !== undefined && dependencyTables(text).includes(declared) ? declared : MEMBER_DEPENDENCIES_TABLE;
+}
+
+/// The dependency tables one card states: the heads of it a crate stands in, each read as the table it is.
+function dependencyTables(text) {
+  const heads = splitLines(text).map((line) => line.trim().match(/^\[([^\]]+)\]$/u)?.[1].trim() ?? '');
+  return heads.filter((head) => CARRIED_EDGE_TABLES.test(head));
 }
 
 /// The crates `requiredCrates()` answers for those one card's edges name: the two writes and the one reader of a requirement
@@ -333,10 +313,11 @@ function requiredAmong(project, crates) {
 function reachProblems(project, where, text, crates) {
   const problems = [];
   const lines = splitLines(text).map(contentOf);
+  const stated = new Map(tableEntries(text, MEMBER_DEPENDENCIES_TABLE, where).map((entry) => [entry.key, entry.value]));
   for (const crate of requiredAmong(project, crates)) {
-    const stated = lines.map((line) => line.trim()).find((line) => keyOf(line) === crate.key);
-    if (stated === undefined) continue;
-    const statedFeatures = featuresOf(new Map([['features', stated.match(/features\s*=\s*(\[[^\]]*\])/u)?.[1] ?? '[]']]));
+    const value = stated.get(crate.key);
+    if (value === undefined) continue;
+    const statedFeatures = featuresOf(new Map([['features', value.match(/features\s*=\s*(\[[^\]]*\])/u)?.[1] ?? '[]']]));
     const missing = crate.features.filter((name) => !statedFeatures.includes(name));
     if (missing.length !== 0) {
       problems.push(
@@ -371,7 +352,8 @@ function featuresOf(fields) {
 export function carriedPatchEdges(project, where, text, crates) {
   const landed = requiredAmong(project, crates);
   if (landed.length === 0) return text;
-  const fresh = landed.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
+  const standing = new Set(tableEntries(text, MEMBER_DEPENDENCIES_TABLE, where).map((entry) => entry.key));
+  const fresh = landed.filter((crate) => !standing.has(crate.key));
   if (fresh.length === 0) {
     const problems = reachProblems(project, where, text, crates);
     if (problems.length === 0) return text;
@@ -416,7 +398,8 @@ export function carriedRootRows(project, text, crates) {
   if (landed.length === 0) return text;
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';
   const lines = splitLines(text).map(contentOf);
-  const fresh = landed.filter((crate) => !lines.some((line) => keyOf(line.trim()) === crate.key));
+  const stated = new Set(entriesOfTables(text, ROOT_TABLE, ROOT_DEPENDENCIES_TABLE).map((entry) => entry.key));
+  const fresh = landed.filter((crate) => !stated.has(crate.key));
   if (fresh.length === 0) return text;
   const at = tableEnd(lines, ROOT_DEPENDENCIES_TABLE);
   if (at < 0) {
