@@ -592,8 +592,12 @@ fn settle_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Pa
     out
 }
 fn manifest_edge_line(dependency: &rules::SeamDependency, manifest: &Path, card: &str) -> String {
-    let workspace = table_holds(card, "workspace.dependencies", &dependency.declared_name())
-        || table_holds(card, "workspace.dependencies", &dependency.package);
+    let key = dependency.declared_name();
+    let workspace = card
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| crate::edges::key_of(line))
+        .any(|held| crate::edges::same_crate(&held, &key) || crate::edges::same_crate(&held, &dependency.package));
     let line = dependency.line(&inline_origin(dependency, manifest, workspace));
     match line.ends_with('\n') {
         true => line,
@@ -1275,7 +1279,7 @@ pub fn modules_of(text: &str) -> Vec<String> {
 fn normalized_package(name: &str) -> String {
     name.replace('-', "_").to_ascii_lowercase()
 }
-fn edge_key(line: &str) -> Option<&str> {
+pub fn edge_key_of(line: &str) -> Option<&str> {
     let cut = line.find('=')?;
     let alias = line[..cut].trim();
     if alias.is_empty()
@@ -1291,7 +1295,7 @@ fn declares_edge(text: &str, dependency: &rules::SeamDependency) -> bool {
     let target = normalized_package(&dependency.package);
     let key = dependency.declared_name();
     text.lines().any(|line| {
-        let Some(held) = edge_key(line) else {
+        let Some(held) = edge_key_of(line) else {
             return false;
         };
         crate::edges::same_crate(held, &key) || normalized_package(held) == target
@@ -1313,24 +1317,6 @@ fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path, workspace:
         );
     };
     relative_manifest_path(&root.join(&dependency.path), manifest)
-}
-fn table_holds(card: &str, table: &str, key: &str) -> bool {
-    let header = format!("[{table}]");
-    let mut inside = false;
-    for line in card.lines() {
-        let trimmed = line.trim_start_matches('\u{feff}').trim();
-        if trimmed.starts_with('[') {
-            inside = trimmed == header;
-            continue;
-        }
-        if !inside || !trimmed.contains('=') {
-            continue;
-        }
-        if crate::edges::same_crate(&crate::edges::stated_field(line, "package"), key) {
-            return true;
-        }
-    }
-    false
 }
 
 pub fn normalize(text: &str) -> String {

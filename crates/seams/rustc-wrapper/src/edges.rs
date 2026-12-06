@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -7,7 +8,6 @@ pub const TABLE: &str = "scripts/extended-dependencies.json";
 
 pub const PATCHES: &str = "patches";
 
-/// A crate of the trees, named as its own card names it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CrateName(String);
 
@@ -16,17 +16,16 @@ impl CrateName {
         (!name.is_empty()).then(|| Self(name.to_string()))
     }
 
-    pub fn as_str(&self) -> &str {
+    fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// The package an edge settles, read as the edge settles it rather than as the key it stands under.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Package(String);
 
 impl Package {
-    pub fn of(name: &str) -> Option<Self> {
+    fn of(name: &str) -> Option<Self> {
         (!name.is_empty()).then(|| Self(name.to_string()))
     }
 
@@ -35,7 +34,6 @@ impl Package {
     }
 }
 
-/// A name read as dotted segments: a table a card states an edge under, or a row naming table and key at once.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Dotted(Vec<String>);
 
@@ -58,13 +56,11 @@ impl Dotted {
     }
 }
 
-/// A table a card states an edge under, and the key it states there.
 pub struct TableName {
     pub segments: Dotted,
     pub key: String,
 }
 
-/// A key of a table, as a row or a card states it.
 pub struct Key(String);
 
 impl Key {
@@ -77,25 +73,35 @@ impl Key {
     }
 }
 
-/// The place an edge stands at, read whole: a card states a table with the key it holds, and a row states the two in one
-/// name, so both sides answer the same pair of values.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    Given,
+    Any,
+}
+
 #[derive(Clone)]
 pub struct Scope {
     pub table: Dotted,
     pub key: Key,
+    pub written: Written,
 }
 
-/// `workspace.dependencies.libsqlite3-sys` reads as the table `workspace.dependencies` holding the key `libsqlite3-sys`,
-/// and a card's `[workspace.dependencies]` holding `libsqlite3-sys` reads as the same pair.
 impl Scope {
     pub fn parse(stated: &str) -> Option<Self> {
         let (table, key) = Dotted::of(stated)?.holding()?;
-        Some(Self { table, key })
+        Some(Self { table, key, written: Written::Given })
+    }
+
+    pub fn of(line: &str, table: Dotted) -> Option<Self> {
+        Some(Self { table, key: Key::of(key_of(line)?)?, written: Written::Given })
+    }
+
+    fn of_a_written_row(stated: &str) -> Option<Self> {
+        let (table, key) = Dotted::of(stated)?.holding()?;
+        Some(Self { table, key, written: Written::Any })
     }
 }
 
-/// One row of the table, as the table writes it: a row names the crate it settles, or names none and states only the series
-/// it answers to, and every row names the package it settles.
 pub struct TableEdge {
     pub card: Option<CrateName>,
     pub package: Package,
@@ -105,8 +111,6 @@ pub struct TableEdge {
     pub path: Option<String>,
 }
 
-/// One row of a card, as the card writes it: a card states an edge under a table with a key, and the edge settles the package
-/// that key stands for.
 pub struct CardEdge {
     pub package: Package,
     pub table: TableName,
@@ -122,23 +126,32 @@ impl CardEdge {
     }
 }
 
-/// The rows the cards of the trees state, and the name each of those cards states itself under.
 pub struct CardAnchors {
     pub crate_name: CrateName,
     pub rows: Vec<CardEdge>,
 }
 
 impl CardAnchors {
-    /// The key a row states, where the card states it under the table that row names.
-    pub fn key_at(&self, scope: &Scope) -> Option<&Key> {
-        self.rows
-            .iter()
-            .find(|row| row.table.segments == scope.table && row.key() == scope.key.0)
-            .map(|_| &scope.key)
+    pub fn keys_at(&self, row: &TableEdge) -> Vec<&str> {
+        match &row.scope {
+            Some(scope) => self
+                .rows
+                .iter()
+                .filter(|one| one.table.segments == scope.table && one.key() == scope.key.as_str())
+                .map(CardEdge::key)
+                .collect(),
+            None => match row.card.as_ref() {
+                Some(card) => self
+                    .rows
+                    .iter()
+                    .filter(|one| same_crate(one.key(), card.as_str()))
+                    .map(CardEdge::key)
+                    .collect(),
+                None => self.rows.iter().map(CardEdge::key).collect(),
+            },
+        }
     }
 }
-
-pub const RELAY_KEY: &str = "openbitfun-relay-service";
 
 pub fn same_crate(card_name: &str, table_name: &str) -> bool {
     card_name.replace('-', "_") == table_name.replace('-', "_")
@@ -158,7 +171,6 @@ fn quoted_in_a_list(names: &[String]) -> String {
     format!("[{}]", quoted.join(", ")).filter(|_| !names.is_empty()).unwrap_or_default()
 }
 
-/// The rows the table states, each as one row of the table.
 pub fn declared() -> Vec<TableEdge> {
     let Some(root) = crate::sources::workspace_root() else {
         return Vec::new();
@@ -169,30 +181,39 @@ pub fn declared() -> Vec<TableEdge> {
     let Ok(table) = serde_json::from_str::<serde_json::Value>(&text) else {
         return Vec::new();
     };
-    let mut out: Vec<TableEdge> = Vec::new();
-    for row in rows_of(table.get("features")).iter().chain(rows_of(table.get("series")).iter()) {
-        let field = |key: &str| row.get(key).and_then(|one| one.as_str()).map(str::to_string);
-        let Some(package) = field("package").and_then(|one| Package::of(&one)) else {
-            continue;
-        };
-        let card = field("crate").as_deref().and_then(CrateName::of);
-        let scope = field("scope").as_deref().and_then(Scope::parse);
-        let features = features_of_a_row(row);
-        let (version, path) = (field("version").unwrap_or_default(), field("path"));
-        match out.iter_mut().find(|edge| edge.card == card && edge.package == package) {
-            Some(edge) => {
-                if edge.version.is_empty() {
-                    edge.version = version;
+    let mut out: BTreeMap<(Option<CrateName>, Package), TableEdge> = BTreeMap::new();
+    for (face, names_the_crate) in [("features", true), ("series", false)] {
+        for row in rows_of(table.get(face)) {
+            let field = |name: &str| row.get(name).and_then(|one| one.as_str()).map(str::to_string);
+            let Some(package) = field("package").and_then(|one| Package::of(&one)) else {
+                continue;
+            };
+            let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
+            let scope = match field("scope").as_deref().and_then(Scope::parse) {
+                Some(scope) => Some(scope),
+                None => field("scope").as_deref().and_then(Scope::of_a_written_row),
+            };
+            let features = features_of_a_row(&row);
+            let (version, path) = (field("version").unwrap_or_default(), field("path"));
+            match out.entry((card.clone(), package.clone())) {
+                std::collections::btree_map::Entry::Occupied(mut stood) => {
+                    let edge = stood.get_mut();
+                    if edge.version.is_empty() {
+                        edge.version = version;
+                    }
+                    if edge.scope.is_none() {
+                        edge.scope = scope;
+                    }
+                    let stated = std::mem::take(&mut edge.features);
+                    edge.features = stated.into_iter().chain(features).collect();
                 }
-                if edge.scope.is_none() {
-                    edge.scope = scope;
+                std::collections::btree_map::Entry::Vacant(none) => {
+                    none.insert(TableEdge { card, package, scope, version, features, path });
                 }
-                let named = std::mem::take(&mut edge.features);
-                edge.features = named.into_iter().chain(features).collect();            }
-            None => out.push(TableEdge { card, package, scope, version, features, path }),
+            }
         }
     }
-    out
+    out.into_values().collect()
 }
 
 fn rows_of(face: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
@@ -219,7 +240,6 @@ pub fn card_name(card: &Path) -> Option<String> {
     read_the_name(&std::fs::read_to_string(card).ok()?)
 }
 
-/// The name a card states in `[package]`.
 pub fn read_the_name(body: &str) -> Option<String> {
     let mut inside = false;
     for line in body.lines() {
@@ -236,7 +256,6 @@ pub fn read_the_name(body: &str) -> Option<String> {
     None
 }
 
-/// The rows one card states, read off the card itself.
 pub fn anchors_of(crate_name: &str, card: &Path) -> CardAnchors {
     CardAnchors {
         crate_name: CrateName(crate_name.to_string()),
@@ -244,8 +263,6 @@ pub fn anchors_of(crate_name: &str, card: &Path) -> CardAnchors {
     }
 }
 
-/// The rows a card states: a line under a table that holds dependencies, under a key the line settles itself, and beside no
-/// place. Any other line is no edge of the card.
 fn edges_of(card: &Path) -> Vec<CardEdge> {
     let Ok(text) = std::fs::read_to_string(card) else {
         return Vec::new();
@@ -266,10 +283,9 @@ fn edges_of(card: &Path) -> Vec<CardEdge> {
     out
 }
 
-/// One row of a card, where the line states a table that holds dependencies, a key that settles itself, and no place.
 fn edge_of(line: &str, table: &Dotted) -> Option<CardEdge> {
-    let scope = place_of(line, table).filter(|scope| scope.table.states_a_dependency())?;
-    let package = Package::of(scope.key.as_str()).filter(|one| one.as_str() == edge_package_of(line, one.as_str()))?;
+    let scope = Scope::of(line, table.clone()).filter(|scope| scope.table.states_a_dependency())?;
+    let package = Package::of(scope.key.as_str())?;
     Some(CardEdge {
         origin: Some(line.to_string()),
         version: stated_version(line),
@@ -295,21 +311,17 @@ fn rows_stated(text: &str) -> Vec<String> {
     out
 }
 
-/// The crates the table lands one row on: the crate the row names, or the crates whose cards state the key that row names
-/// where it names no crate, and no crate where it lands on none.
 pub fn cards_of_a_row(row: &TableEdge, anchors: &[CardAnchors]) -> BTreeSet<&str> {
     match &row.card {
         Some(card) => std::iter::once(card.as_str()).collect(),
         None => anchors
             .iter()
-            .filter(|one| row.scope.as_ref().is_none_or(|scope| one.key_at(scope).is_some()))
+            .filter(|one| !one.keys_at(row).is_empty())
             .map(|one| one.crate_name.as_str())
             .collect(),
     }
 }
 
-/// The card's text with the table's series landed on the one line the row states: the table's version and features beside the
-/// fields the card states there.
 pub fn landed(text: &str, row: &CardEdge, version: &str, features: &[String]) -> Option<String> {
     let named = match features.is_empty() {
         true => row.features.clone(),
@@ -347,25 +359,10 @@ fn land_the_line(text: &str, key: &str, fields: &[(&str, &[String])]) -> String 
     out
 }
 
-/// The place an edge stands at on a line: the table the line states under, and the key it states there.
-pub fn place_of(line: &str, table: &Dotted) -> Option<Scope> {
-    Some(Scope {
-        table: table.clone(),
-        key: Key::of(&key_of(line)?)?,
-    })
-}
-
-/// The package a line states, where the line names one and the key is the package it stands under otherwise.
-pub fn edge_package_of(line: &str, key: &str) -> String {
-    stated_field(line, "package").filter(|held| !held.is_empty()).unwrap_or_else(|| key.to_string())
-}
-
-/// The version a card states on a line.
 pub fn stated_version(line: &str) -> String {
     stated_field(line, "version")
 }
 
-/// The feature names a line states between its brackets.
 fn features_of(line: &str) -> Vec<String> {
     let Some(bracketed) = line.split_once("features").and_then(|(_, rest)| {
         let after = &rest[rest.find('[')? + 1..];
@@ -376,8 +373,6 @@ fn features_of(line: &str) -> Vec<String> {
     bracketed.split('"').skip(1).step_by(2).map(str::to_string).collect()
 }
 
-/// The fields a card states beside its key, as the card wrote them; the place and the version are restated by the landing,
-/// so neither is a field beside.
 pub fn fields_beside(line: &str) -> Vec<(String, String)> {
     split_fields(value_of(line))
         .into_iter()
@@ -386,13 +381,20 @@ pub fn fields_beside(line: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The value a line states for one field.
 pub fn stated_field(line: &str, wanted: &str) -> String {
-    split_fields(value_of(line).trim_start_matches('{'))
+    let Some((_, stated)) = line.split_once('=') else {
+        return String::new();
+    };
+    let stated = stated.trim();
+    let bare = |one: &str| one.trim_matches(['"', '\'']).to_string();
+    let Some(body) = stated.strip_prefix('{') else {
+        return bare(stated).filter(|_| wanted == "version");
+    };
+    split_fields(body)
         .into_iter()
         .filter_map(|field| field.split_once('=').map(|(name, held)| (name.trim().to_string(), held.trim().to_string())))
         .find(|(name, _)| name == wanted)
-        .map(|(_, held)| held.trim_matches(['"', '\'']).to_string())
+        .map(|(_, held)| bare(&held))
         .unwrap_or_default()
 }
 

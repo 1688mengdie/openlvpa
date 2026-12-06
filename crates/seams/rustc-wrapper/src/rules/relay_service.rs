@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use crate::edges::{CardAnchors, CardEdge, Package, TableEdge};
+use crate::edges::{CardAnchors, CardEdge, Package, TableEdge, Written};
 use crate::rewrite::Footprint;
 
 pub fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
@@ -50,10 +50,8 @@ pub fn cards_to_keep() -> Vec<PathBuf> {
 
 pub const RELAY_CRATE: &str = "openbitfun-relay-service";
 
-/// The packages whose one instance every crate the graph resolves reads.
 pub const SQLITE_DEPENDENCIES: [&str; 3] = ["libsqlite3-sys", "rusqlite", "sqlx"];
 
-/// The four sources this rule lands a call form on, as each stands inside the crate.
 pub const ONE_SQLITE_LIBRARY: [&str; 4] = [
     "src/db.rs",
     "src/page_data.rs",
@@ -61,8 +59,6 @@ pub const ONE_SQLITE_LIBRARY: [&str; 4] = [
     "src/routes/devices.rs",
 ];
 
-/// Answers the crate the directory of one of `ONE_SQLITE_LIBRARY` reads as its own, and stops the build when the table
-/// states no series of it: the statements these sources carry are rewritten for one library.
 pub fn crate_of_a_landed_source(held: &Path, rows: &[TableEdge]) -> Option<String> {
     let mut at = held.parent();
     let mut stood = None;
@@ -118,14 +114,14 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         .collect();
     let mut landed_here = Vec::new();
     for (card, (at, path)) in anchors.iter().zip(cards.iter()) {
+        let original = std::fs::read(path).unwrap_or_default();
+        let mut text = String::from_utf8_lossy(&original).into_owned();
         for row in rows_on(card, &rows, &anchors) {
             let Some(series) = series_of(&rows, at, &row.package) else {
                 continue;
             };
-            let original = std::fs::read(path).unwrap_or_default();
-            let text = String::from_utf8_lossy(&original).into_owned();
-            let landed = match crate::edges::landed(&text, row, series, &row.features) {
-                Some(landed) => landed,
+            let next = match crate::edges::landed(&text, row, series, &row.features) {
+                Some(next) => next,
                 None => {
                     eprintln!(
                         "[lvpa-wrapper] FATAL: the edge {} the crate {at} states stands in no table of {}",
@@ -136,47 +132,49 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                     exit(93);
                 }
             };
-            let stood_before = landed.as_bytes() == original.as_slice();
-            if !stood_before {
-                footprint.files.push(crate::rewrite::Restored {
-                    path: path.clone(),
-                    original: Some(original),
-                });
-                if let Err(error) = std::fs::write(path, landed.as_bytes()) {
-                    eprintln!(
-                        "[lvpa-wrapper] FATAL: the edge {} the crate {at} states cannot be landed in {}: {error}",
-                        row.package.as_str(),
-                        path.display()
-                    );
-                    footprint.restore();
-                    exit(93);
-                }
-            }
+            let stood_before = next.as_bytes() == text.as_bytes();
+            text = next;
             landed_here.push(match stood_before {
                 true => format!("{} {series} at {} (already stood)", row.package.as_str(), path.display()),
                 false => format!("{} {series} at {}", row.package.as_str(), path.display()),
             });
         }
+        if text.as_bytes() == original.as_slice() {
+            continue;
+        }
+        footprint.files.push(crate::rewrite::Restored {
+            path: path.clone(),
+            original: Some(original),
+        });
+        if let Err(error) = std::fs::write(path, text.as_bytes()) {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: the rows the crate {at} states cannot be landed in {}: {error}",
+                path.display()
+            );
+            footprint.restore();
+            exit(93);
+        }
     }
     landed_here
 }
 
-/// The rows one card lands: the rows the table settles for the crate that card states, one per package, each the card's own
-/// row. A row that lands on no card, or on a card whose tables state no key it names, lands nowhere and stops nothing.
 fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> Vec<&CardEdge> {
     let name = card.crate_name.as_str();
     let mut out: Vec<&CardEdge> = Vec::new();
     for row in rows {
-        if !crate::edges::cards_of_a_row(row, anchors).contains(name) {
+        let written = row.scope.as_ref().map(|scope| scope.written).unwrap_or(Written::Any);
+        let lands_here = match written {
+            Written::Given => crate::edges::cards_of_a_row(row, anchors).contains(name),
+            Written::Any => card.rows.iter().any(|held| held.package == row.package),
+        };
+        if !lands_here {
             continue;
         }
-        let Some(key) = row.scope.as_ref().and_then(|scope| card.key_at(scope)) else {
-            continue;
-        };
+        let keys: BTreeSet<&str> = card.keys_at(row).into_iter().collect();
         let Some(stated) = card
             .rows
             .iter()
-            .find(|held| held.package == row.package && crate::edges::same_crate(held.key(), key.as_str()))
+            .find(|held| held.package == row.package && keys.iter().any(|key| crate::edges::same_crate(held.key(), key)))
         else {
             continue;
         };
@@ -190,8 +188,6 @@ fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> V
     out
 }
 
-/// The version the table states for one package as the crate named resolves it: the row that settles it for that crate is
-/// the one that names that crate or names none, and one of the two settles it.
 pub fn series_of<'a>(rows: &'a [TableEdge], crate_name: &str, package: &Package) -> Option<&'a str> {
     rows.iter()
         .find(|row| {
@@ -204,7 +200,6 @@ pub fn series_of<'a>(rows: &'a [TableEdge], crate_name: &str, package: &Package)
         .map(|row| row.version.as_str())
 }
 
-/// Stops the build when the crate this rule rewrites for one library answers to another.
 fn state_one_sqlite_library(name: &str, card: &Path, rows: &[TableEdge], footprint: &mut Footprint) {
     for source in ONE_SQLITE_LIBRARY {
         let at = card.parent().unwrap_or(Path::new(".")).join(source);
