@@ -546,8 +546,8 @@ function carriedEdgeCard(project) {
     const file = mirrorFile(project, `${project.id}/${where}`);
     if (edges.length === 0 || file === null) continue;
     const source = readFileSync(file, 'utf8');
-    const text = carriedPatchEdges(source, edges);
-    if (text === source) continue;
+    const text = carriedPatchEdges(project, where, source, edges);
+    if (text === '' || text === source) continue;
     writeFileSync(file, text, 'utf8');
     written.push(`${project.id}/${where}`);
   }
