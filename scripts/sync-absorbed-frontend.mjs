@@ -30,8 +30,7 @@ import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-en
 
 const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
 const HOST_LOCK = join(REPO_ROOT, 'pnpm-lock.yaml');
-const HOST_MANIFEST = targetPath('Cargo.toml');
-const HOST_ROOT_MANIFEST = join(REPO_ROOT, 'Cargo.toml');
+const HOST_MANIFEST = join(REPO_ROOT, 'Cargo.toml');
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
@@ -271,7 +270,7 @@ function cardWithoutTestTables(stated, directory) {
 }
 
 function directedDirectories() {
-  const hostText = readFileSync(HOST_ROOT_MANIFEST, 'utf8');
+  const hostText = readFileSync(HOST_MANIFEST, 'utf8');
   const directories = new Set();
   const at = (named) => {
     for (const project of absorbedProjects()) {
@@ -292,7 +291,7 @@ function membersOf(text) {
   const start = lines.findIndex((line) => /^members\s*=\s*\[/.test(line));
   if (start === -1) {
     throw new Error(
-      `[sync-absorbed-frontend] ${HOST_ROOT_MANIFEST} states no \`members\` array, so no directory is named as a member and no crate card ` +
+      `[sync-absorbed-frontend] ${HOST_MANIFEST} states no \`members\` array, so no directory is named as a member and no crate card ` +
         'is read where the mirror stands',
     );
   }
