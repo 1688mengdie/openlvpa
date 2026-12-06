@@ -48,12 +48,8 @@ impl Dotted {
 
     fn states_a_dependency(&self) -> bool {
         self.0
-            .last()
+            .first()
             .is_some_and(|name| DEPENDENCY_TABLES.contains(&name.as_str()))
-    }
-
-    fn stated(&self) -> String {
-        self.0.join(".")
     }
 
     fn holding(&self) -> Option<(&Self, Key)> {
@@ -63,23 +59,17 @@ impl Dotted {
 }
 
 /// A table a card states an edge under, and the key it states there.
-#[derive(Clone)]
 pub struct TableName {
     pub segments: Dotted,
     pub key: String,
 }
 
 /// A key of a table, as a row or a card states it.
-#[derive(Clone, PartialEq, Eq)]
 pub struct Key(String);
 
 impl Key {
     fn of(name: &str) -> Option<Self> {
-        Dotted::of(name).filter(|held| held.0.len() == 1).map(|held| Self(held.stated()))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
+        Dotted::of(name).filter(|held| held.0.len() == 1).map(|held| Self(held.0.join(".")))
     }
 }
 
@@ -91,9 +81,9 @@ pub struct Scope {
     pub key: Key,
 }
 
+/// `workspace.dependencies.libsqlite3-sys` reads as the table `workspace.dependencies` holding the key `libsqlite3-sys`,
+/// and a card's `[workspace.dependencies]` holding `libsqlite3-sys` reads as the same pair.
 impl Scope {
-    /// `workspace.dependencies.libsqlite3-sys` reads as the table `workspace.dependencies` holding the key
-    /// `libsqlite3-sys`, and a card's `[workspace.dependencies]` holding `libsqlite3-sys` reads as the same pair.
     pub fn parse(stated: &str) -> Option<Self> {
         let (table, key) = Dotted::of(stated)?.holding()?;
         Some(Self { table, key })
@@ -148,6 +138,20 @@ pub const RELAY_KEY: &str = "openbitfun-relay-service";
 
 pub fn same_crate(card_name: &str, table_name: &str) -> bool {
     card_name.replace('-', "_") == table_name.replace('-', "_")
+}
+
+pub fn single_line(key: &str, version: &str, features: &[String]) -> String {
+    let in_a_list: Vec<String> = vec![quoted_in_a_list(features)];
+    land_the_line(&format!("{key} = {{ }}"), key, &[("version", &[quoted(version)]), ("features", &in_a_list)])
+}
+
+fn quoted(value: &str) -> String {
+    format!("\"{value}\"").filter(|_| !value.is_empty()).unwrap_or_default()
+}
+
+fn quoted_in_a_list(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|name| quoted(name)).collect();
+    format!("[{}]", quoted.join(", ")).filter(|_| !names.is_empty()).unwrap_or_default()
 }
 
 /// The rows the table states, each as one row of the table.
@@ -254,7 +258,7 @@ fn edges_of(card: &Path) -> Vec<CardEdge> {
             table = Dotted::of(trimmed.trim_matches(['[', ']']).trim());
             continue;
         }
-        let Some(scope) = table.clone().and_then(|table| place_of(trimmed, &table)).filter(|scope| scope.table.states_a_dependency()) else {
+        let Some(scope) = table.clone().and_then(|table| place_of(trimmed, &table)) else {
             continue;
         };
         let key = scope.key.as_str().to_string();
@@ -275,14 +279,13 @@ fn edges_of(card: &Path) -> Vec<CardEdge> {
 
 fn rows_stated(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let mut at = 0;
-    while at < lines.len() {
-        let mut held = String::from(lines[at]);
-        at += 1;
-        while inline_holds(&held) && at < lines.len() {
-            held.push_str(lines[at]);
-            at += 1;
+    let mut lines = text.split_inclusive('\n');
+    while let Some(first) = lines.next() {
+        let mut held = String::from(first);
+        while inline_holds(&held) {
+            if let Some(next) = lines.next() {
+                held.push_str(next);
+            }
         }
         out.push(held);
     }
@@ -309,18 +312,8 @@ pub fn landed(text: &str, row: &CardEdge, version: &str, features: &[String]) ->
         true => row.features.clone(),
         false => features.to_vec(),
     };
-    let quoted_version: Vec<String> = Some(quoted(version)).filter(|held| !held.is_empty()).into_iter().collect();
-    let quoted_features: Vec<String> = Some(quoted_in_a_list(&named)).filter(|held| !held.is_empty()).into_iter().collect();
-    Some(land_the_line(text, row.key(), &[("version", &quoted_version), ("features", &quoted_features)]))
-}
-
-fn quoted(value: &str) -> String {
-    format!("\"{value}\"").filter(|_| !value.is_empty()).unwrap_or_default()
-}
-
-fn quoted_in_a_list(names: &[String]) -> String {
-    let quoted: Vec<String> = names.iter().map(|name| quoted(name)).collect();
-    format!("[{}]", quoted.join(", ")).filter(|_| !names.is_empty()).unwrap_or_default()
+    let in_a_list: Vec<String> = vec![quoted_in_a_list(&named)];
+    Some(land_the_line(text, row.key(), &[("version", &[quoted(version)]), ("features", &in_a_list)]))
 }
 
 fn land_the_line(text: &str, key: &str, fields: &[(&str, &[String])]) -> String {
@@ -372,8 +365,7 @@ pub fn stated_version(line: &str) -> String {
 /// The feature names a line states between its brackets.
 fn features_of(line: &str) -> Vec<String> {
     let Some(bracketed) = line.split_once("features").and_then(|(_, rest)| {
-        let open = rest.find('[')?;
-        let after = &rest[open + 1..];
+        let after = &rest[rest.find('[')? + 1..];
         Some(&after[..after.find(']')?])
     }) else {
         return Vec::new();
@@ -391,7 +383,7 @@ pub fn fields_beside(line: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The value a line states for one field, read off the line whether it states a table or a bare value.
+/// The value a line states for one field.
 pub fn stated_field(line: &str, wanted: &str) -> String {
     let body = value_of(line);
     let stated = match body.starts_with('{') {
@@ -408,10 +400,6 @@ pub fn stated_field(line: &str, wanted: &str) -> String {
 
 fn value_of(line: &str) -> &str {
     line.split_once('=').map(|(_, value)| value.trim()).unwrap_or_default()
-}
-
-pub fn single_line(key: &str, version: &str, features: &[String]) -> String {
-    land_the_line(&format!("{key} = {{ }}"), key, &[("version", version), ("features", features)])
 }
 
 pub fn inline_holds(line: &str) -> bool {
@@ -479,11 +467,4 @@ pub fn keep() -> Footprint {
     footprint
 }
 
-    let mut version = Vec::new();
-    if !self.version.is_empty() {
-        version.push(quoted(&self.version));
-    }
-    Some(land_the_line(text, self.key(), &[("version", &version), ("features", &self.features)]))
-}
-
-const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies", "workspace.dependencies"];
+const DEPENDENCY_TABLES: [&str; 4] = ["dependencies", "dev-dependencies", "build-dependencies", "workspace.dependencies"];
