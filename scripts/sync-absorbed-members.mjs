@@ -1412,10 +1412,9 @@ function mergedFields(one, other, series) {
     ...[...other].filter(([field]) => !one.has(field)),
   ]);
   const chosen = series ?? fields.get('version') ?? null;
-  const features = new Set([...(one.get('features') ?? []), ...(other.get('features') ?? [])]);
-  const merged = new Map([...fields].filter(([field]) => field !== 'version' && field !== 'features'));
+  const merged = new Map([...fields].filter(([field]) => field !== 'version'));
   if (chosen !== null) merged.set('version', chosen);
-  if (features.size !== 0) merged.set('features', [...features]);
+  if (merged.get('features')?.length === 0) merged.delete('features');
   return merged;
 }
 

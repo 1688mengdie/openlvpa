@@ -317,8 +317,7 @@ function reachProblems(project, where, text, crates) {
   for (const crate of requiredAmong(project, crates)) {
     const value = stated.get(crate.key);
     if (value === undefined) continue;
-    const statedFeatures = featuresOf(new Map([['features', value.match(/features\s*=\s*(\[[^\]]*\])/u)?.[1] ?? '[]']]));
-    const missing = crate.features.filter((name) => !statedFeatures.includes(name));
+    const missing = crate.features.filter((name) => !featureNames(value).includes(name));
     if (missing.length !== 0) {
       problems.push(
         `${where} states \`${crate.key}\` without ${missing.map((name) => `\`${name}\``).join(', ')}, and the declaration ` +
@@ -335,9 +334,10 @@ function reachProblems(project, where, text, crates) {
   return problems;
 }
 
-function featuresOf(fields) {
-  const stated = fields.get('features');
-  if (stated === undefined) return [];
+/// The feature names one row states: a row that names no feature answers `[]`, and every name stands bare, so the one name
+/// a list holds as well as the first is read the same.
+function featureNames(value) {
+  const stated = value.match(/features\s*=\s*(\[[^\]]*\])/u)?.[1] ?? '[]';
   return [...stated.replace(/^\[/, '').replace(/\]$/, '').split(',')]
     .map((name) => name.trim().replace(/^"|"$/g, ''))
     .filter((name) => name !== '');
