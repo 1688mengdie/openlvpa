@@ -625,7 +625,7 @@ export function snapshotSections(project) {
   const taken = takenCardsOf(declared);
   const settled = settleRoot(declared);
   const wheres = statedWheres(declared);
-  const problem = snapshotReadingProblem(declared, wheres);
+  const problem = snapshotReadingProblem(declared);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
   const carried = takeCards(declared);
   const kept = [];
@@ -644,22 +644,19 @@ export function snapshotSections(project) {
 }
 
 /// The one card a tree states its members in stands on the take, and no tree states it twice: a second card of that name
-/// where the tree's own crate card stands is which crate the tree's dependencies stand written in. A tree whose own card is
-/// not read while the take holds the tree's cards is a tree taken as it lands, before the take states the card it carries.
-function snapshotReadingProblem(declared, wheres) {
-  const why = memberCardProblem(declared, wheres);
+/// where the tree's own crate card stands is which crate the tree's dependencies stand written in.
+function snapshotReadingProblem(declared) {
+  const why = memberCardProblem(declared);
   if (why === null) return null;
   return `${takeRoot(declared)} carries ${why}`;
 }
 
-function memberCardProblem(project, wheres) {
-  const held = new Set(wheres);
+function memberCardProblem(project) {
   const own = snapshotMemberOf(project);
-  if (!held.has(own)) return null;
-  const other = own !== TREE_MANIFEST && held.has(TREE_MANIFEST);
-  return other
-    ? `${TREE_MANIFEST} and ${own} both, and a tree states its dependencies in one crate`
-    : null;
+  if (own === '') return null;
+  return own === crateCardOf(project)
+    ? null
+    : `${TREE_MANIFEST} and ${own} both, and a tree states its dependencies in one crate`;
 }
 
 /// The card a tree states its members in stands where the crate that tree hands in stands, read off the same declaration the
