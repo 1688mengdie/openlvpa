@@ -93,10 +93,15 @@ function carriedLines(project) {
   return [...takeCards(project)].filter(([where]) => where.split('/').pop() === TREE_MANIFEST && !carried.has(where));
 }
 
-const SERIES_EDGES = ['tauri', 'wry', 'webview2-com', 'windows', 'windows-core', 'windows-future'];
 const SERIES_HOME = 'openbitfun';
 
-const RECONCILED_EDGES = { 'tauri-plugin-dialog': '2.8.3' };
+const LANDED_EDGES = join(dirname(fileURLToPath(import.meta.url)), 'extended-dependencies.json');
+
+/// The edges the root table takes from the tree's card are the series `extended-dependencies.json` states, read off the one
+/// table that names them: a second list here is a second statement of which edges the root settles.
+function seriesEdges() {
+  return readJson(LANDED_EDGES).series.graph.map((row) => row.package);
+}
 
 /// The strip acts on the take and writes the tree it leaves as the copy the mirror carries: the take lands the tree whole, the
 /// rules run over that one copy, and the mirror is a copy of what stands after them, so no later step reads a tree the rules
@@ -178,7 +183,7 @@ function landSeriesEdges(project, root) {
     if (!existsSync(held)) continue;
     const stated = line.get(where);
     if (stated === undefined) continue;
-    const text = seriesTable(readFileSync(held, 'utf8'), stated.text, SERIES_EDGES);
+    const text = seriesTable(readFileSync(held, 'utf8'), stated.text, seriesEdges());
     if (text !== null) writeFileSync(held, text, 'utf8');
   }
 }
@@ -633,18 +638,18 @@ function landedRootSeries(text, home) {
   if (open === -1) return null;
   const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
   const end = close === -1 ? rows.length : close;
+  const edges = seriesEdges();
   const stated = new Map();
   for (const row of home.split('\n')) {
     const key = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(row);
-    if (key !== null && SERIES_EDGES.includes(key[1])) stated.set(key[1], key[2].replace(/\s+#[^\n"]*$/, '').trim());
+    if (key !== null && edges.includes(key[1])) stated.set(key[1], key[2].replace(/\s+#[^\n"]*$/, '').trim());
   }
   const written = [...rows];
   let changed = false;
   for (let at = open + 1; at < end; at += 1) {
     const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(rows[at]);
     if (key === null) continue;
-    const over = RECONCILED_EDGES[key[2]];
-    const value = over === undefined ? stated.get(key[2]) : JSON.stringify(over);
+    const value = stated.get(key[2]);
     if (value === undefined) continue;
     const row = `${key[1]}${key[2]}${key[3]}${value}`;
     if (row === rows[at]) continue;
