@@ -1330,7 +1330,14 @@ function landedFace(name) {
             `stating crate = ${JSON.stringify(row.crate)}, and a row stands on one crate or stands on the mirror`,
         );
       }
-      const rowAt = `${crate ?? ''}\u0000${row.package}\u0000${typeof row.scope === 'string' ? row.scope : ''}`;
+      const lands = row.lands === undefined && at === 'graph' ? null : row.lands;
+      if (lands !== null && (typeof lands !== 'string' || lands === '')) {
+        throw new Error(
+          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries a row of \`${name}.${at}\` for \`${row.package}\` ` +
+            `stating lands = ${JSON.stringify(row.lands)}, and a row of that face names the entry of the root table it lands on`,
+        );
+      }
+      const rowAt = `${crate ?? ''}\u0000${row.package}\u0000${typeof row.scope === 'string' ? row.scope : ''}\u0000${lands ?? ''}`;
       if (seen.has(rowAt)) {
         throw new Error(
           `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${row.package}\` twice on the \`${name}.${at}\` ` +
@@ -1349,7 +1356,7 @@ function landedSeries() {
   const held = {};
   for (const [row] of landedFace('series').values()) {
     const series = row.at === 'graph' && typeof row.version === 'string' ? row.version : null;
-    const features = ownedFeatures(row.at === 'graph' ? 'one-series' : row.scope, row.package);
+    const features = ownedFeatures(row.at === 'graph' ? 'one-series' : row.lands, row.package);
     if (series === null && features.length === 0) continue;
     const fields = fieldsOf(series === null ? { features } : { version: series, features });
     held[row.package] = { form: 'Table', fields, stated: series };
@@ -1357,9 +1364,9 @@ function landedSeries() {
   return held;
 }
 
-function ownedFeatures(scope, packageName) {
+function ownedFeatures(lands, packageName) {
   const names = new Set();
-  for (const row of landedFace('features').get(`\u0000${packageName}\u0000${scope}`) ?? []) {
+  for (const row of landedFace('features').get(`\u0000${packageName}\u0000${lands}`) ?? []) {
     for (const name of Array.isArray(row.features) ? row.features : []) names.add(name);
   }
   return [...names];

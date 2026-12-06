@@ -4,32 +4,62 @@
       {
         "package": "libsqlite3-sys",
         "version": "0.30",
-        "scope": "workspace.dependencies.libsqlite3-sys"
+        "scope": "workspace.dependencies.libsqlite3-sys",
+        "source": {
+          "crate": "libsqlite3-sys",
+          "table": "workspace.dependencies",
+          "key": "libsqlite3-sys"
+        }
       },
       {
         "package": "rusqlite",
         "version": "0.32",
-        "scope": "workspace.dependencies.rusqlite"
+        "scope": "workspace.dependencies.rusqlite",
+        "source": {
+          "crate": "rusqlite",
+          "table": "workspace.dependencies",
+          "key": "rusqlite"
+        }
       },
       {
         "package": "sqlx",
         "version": "0.8",
-        "scope": "workspace.dependencies.sqlx"
+        "scope": "workspace.dependencies.sqlx",
+        "source": {
+          "crate": "sqlx",
+          "table": "workspace.dependencies",
+          "key": "sqlx"
+        }
       },
       {
         "package": "windows",
         "version": "0.61",
-        "scope": "workspace.dependencies.windows"
+        "scope": "workspace.dependencies.windows",
+        "source": {
+          "crate": "openbitfun",
+          "table": "workspace.dependencies",
+          "key": "windows"
+        }
       },
       {
         "package": "windows-core",
         "version": "0.61",
-        "scope": "workspace.dependencies.windows-core"
+        "scope": "workspace.dependencies.windows-core",
+        "source": {
+          "crate": "openbitfun",
+          "table": "workspace.dependencies",
+          "key": "windows-core"
+        }
       },
       {
         "package": "windows-future",
         "version": "0.2",
-        "scope": "workspace.dependencies.windows-future"
+        "scope": "workspace.dependencies.windows-future",
+        "source": {
+          "crate": "openbitfun",
+          "table": "workspace.dependencies",
+          "key": "windows-future"
+        }
       }
     ]
   },
@@ -43,7 +73,8 @@
           "bundled",
           "unlock_notify"
         ],
-        "scope": "dependencies.libsqlite3-sys"
+        "scope": "dependencies.libsqlite3-sys",
+        "lands": "workspace.dependencies.libsqlite3-sys"
       },
       {
         "crate": "openbitfun-relay-service",
@@ -53,7 +84,8 @@
           "macros",
           "sqlite"
         ],
-        "scope": "dependencies.sqlx"
+        "scope": "dependencies.sqlx",
+        "lands": "workspace.dependencies.sqlx"
       },
       {
         "crate": "openbitfun-relay-service",
@@ -65,13 +97,15 @@
           "hooks",
           "limits"
         ],
-        "scope": "dependencies.rusqlite"
+        "scope": "dependencies.rusqlite",
+        "lands": "workspace.dependencies.rusqlite"
       },
       {
         "crate": "openbitfun-computer-use",
         "package": "windows-future",
         "features": [],
-        "scope": "dependencies.windows-future"
+        "scope": "dependencies.windows-future",
+        "lands": "workspace.dependencies.windows-future"
       }
     ],
     "miniapp-market-service": [
@@ -81,7 +115,8 @@
         "features": [
           "macros"
         ],
-        "scope": "dependencies.sqlx"
+        "scope": "dependencies.sqlx",
+        "lands": "workspace.dependencies.sqlx"
       }
     ]
   }
