@@ -82,6 +82,7 @@ pub fn crate_of_a_landed_source(held: &Path, rows: &[TableEdge]) -> Option<Strin
         row.card
             .as_ref()
             .is_none_or(|card| crate::edges::same_crate(card.as_str(), &name))
+            || crate::edges::same_crate(row.package.as_str(), &name)
     });
     if !stated {
         eprintln!(
@@ -110,7 +111,7 @@ pub fn land_every_card(footprint: &mut Footprint) {
     }
     let anchors: Vec<CardAnchors> = cards
         .iter()
-        .map(|(name, card)| crate::edges::anchors_of(name, card))
+        .map(|(name, card)| crate::edges::anchors_of(name, card, &rows))
         .collect();
     for (card, (at, path)) in anchors.iter().zip(cards.iter()) {
         let original = std::fs::read(path).unwrap_or_default();

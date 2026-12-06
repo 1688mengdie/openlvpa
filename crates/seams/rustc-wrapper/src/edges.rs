@@ -110,10 +110,10 @@ pub struct Scope {
 }
 
 impl Scope {
-    fn of(named: &str) -> Option<(TableName, Key)> {
+    pub fn of(named: &str) -> Option<Self> {
         let mut segments: Vec<String> = named.split('.').map(|one| one.trim().to_string()).collect();
         let key = Key::of(&segments.pop()?)?;
-        Some((TableName::of(&segments)?, key))
+        Some(Self { table: TableName::of(&segments)?, key })
     }
 }
 
@@ -121,14 +121,15 @@ impl CardAnchors {
     pub fn holds(&self, row: &TableEdge) -> bool {
         self.rows
             .iter()
-            .any(|one| one.table == row.scope.table && one.key() == row.scope.key.as_str())
+            .any(|one| one.table == row.table && one.key() == row.key.as_str())
     }
 }
 
 pub struct TableEdge {
     pub card: Option<CrateName>,
     pub package: Package,
-    pub scope: Scope,
+    pub table: TableName,
+    pub key: Key,
     pub version: Stated<Version>,
     pub features: Stated<Vec<String>>,
     pub path: Option<String>,
@@ -216,7 +217,7 @@ pub fn declared() -> Vec<TableEdge> {
     for (face, names_the_crate) in [("features", true), ("series", false)] {
         for row in rows_of(table.get(face)) {
             let field = |name: &str| row.get(name).and_then(|one| one.as_str()).map(str::to_string);
-            let Some((table, key)) = field("scope").as_deref().and_then(Scope::of) else {
+            let Some(Scope { table, key }) = field("scope").as_deref().and_then(Scope::of) else {
                 eprintln!(
                     "[lvpa-wrapper] FATAL: a row of {} states {row} and no scope this pass can read, so nothing says \
                      which card it lands on and which card it names. Nothing is rewritten.",
@@ -224,11 +225,10 @@ pub fn declared() -> Vec<TableEdge> {
                 );
                 exit(97);
             };
-            let package = Package::of(key.as_str()).unwrap_or_else(|| Package(key.as_str().to_string()));
+            let package = field("package").as_deref().and_then(Package::of).unwrap_or(Package(key.as_str().to_string()));
             let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
             let features = features_of_a_row(&row);
             let (version, path) = (Stated::from(field("version").as_deref()), field("path"));
-            let scope = Scope { table, key };
             match out.entry((card.clone(), package.clone())) {
                 std::collections::btree_map::Entry::Occupied(mut stood) => {
                     let edge = stood.get_mut();
@@ -241,7 +241,7 @@ pub fn declared() -> Vec<TableEdge> {
                     }
                 }
                 std::collections::btree_map::Entry::Vacant(none) => {
-                    none.insert(TableEdge { card, package, scope, version, features, path });
+                    none.insert(TableEdge { card, package, table, key, version, features, path });
                 }
             }
         }
@@ -318,9 +318,9 @@ fn edges_of(card: &Path, rows: &[TableEdge]) -> Vec<CardEdge> {
 }
 
 fn edge_of(line: &str, table: &TableName, rows: &[TableEdge]) -> Option<CardEdge> {
-    let key = Key::of(&key_of(line)?)?;
+    let Scope { key, .. } = Scope { table: table.clone(), key: Key::of(&key_of(line)?)? };
     let package = Package::of(key.as_str())?;
-    let landed = rows.iter().any(|row| row.package == package && row.scope.table == *table);
+    let landed = rows.iter().any(|row| row.package == package && row.table == *table);
     landed.then(|| CardEdge {
         origin: Some(line.to_string()),
         version: stated_version(line),
