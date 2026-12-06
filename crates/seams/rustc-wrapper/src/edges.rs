@@ -31,7 +31,6 @@ pub struct Written {
     pub features: Vec<String>,
     pub scope: Option<String>,
     pub card_key: Option<String>,
-    pub stands_down: bool,
 }
 
 fn groups(face: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
@@ -114,7 +113,6 @@ pub fn declared() -> Vec<Written> {
                         features: features.clone(),
                         scope: scope.clone(),
                         card_key: card_key.clone(),
-                        stands_down: false,
                     });
                 }
             }
@@ -128,71 +126,76 @@ pub fn declared() -> Vec<Written> {
 fn graph_of(package: &str) -> Vec<Settled> {
     crate::rules::relay_service::cards_of_the_trees()
         .into_iter()
-        .filter(|(_, card)| states_package(card, package))
+        .filter(|(_, card)| states_package(&edges_of(card), None, package))
         .filter_map(|(name, _)| Settled::named(name))
         .collect()
 }
 
-fn states_package(card: &Path, package: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string(card) else {
-        return false;
-    };
-    let lines: Vec<&str> = text.lines().collect();
-    let mut at = 0;
-    while at < lines.len() {
-        let trimmed = lines[at].trim_start_matches('\u{feff}').trim();
-        let stated = !trimmed.starts_with(['#', '[']) && trimmed.contains('=');
-        let mut whole = lines[at].to_string();
-        at += 1;
-        while stated && inline_holds(&whole) && at < lines.len() {
-            whole.push(' ');
-            whole.push_str(lines[at]);
-            at += 1;
-        }
-        if !stated || whole.contains("path =") || !whole.contains(package) {
-            continue;
-        }
-        if let Some(key) = edge_key_of(&whole) {
-            if edge_package_of(&whole, key, false) == package {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-pub fn written_features(card: &Path, name: &str, package: &str) -> Vec<String> {
+/// The edges a card states, read once: every reader of one card reads this and none reads the text again. A card that does
+/// not state a line, or states it beside a place, states the edge to nothing, so the two leave the reading here.
+fn edges_of(card: &Path) -> Vec<Stated> {
     let Ok(text) = std::fs::read_to_string(card) else {
         return Vec::new();
     };
     let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<Stated> = Vec::new();
     let mut at = 0;
+    let mut table = String::new();
     while at < lines.len() {
         let line = lines[at];
         let trimmed = line.trim_start_matches('\u{feff}').trim();
-        let named = !trimmed.starts_with(['#', '[']) && trimmed.contains('=');
-        let mut whole = line.to_string();
         at += 1;
-        while named && inline_holds(&whole) && at < lines.len() {
+        if trimmed.starts_with('[') {
+            let inner = trimmed.trim_start_matches('[').trim_end_matches(']').trim();
+            table = inner.split('.').next().unwrap_or_default().to_string();
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('.') || !trimmed.contains('=') {
+            continue;
+        }
+        let mut whole = line.to_string();
+        while inline_holds(&whole) && at < lines.len() {
             whole.push(' ');
             whole.push_str(lines[at]);
             at += 1;
         }
-        if !named {
-            continue;
-        }
         let Some(key) = edge_key_of(&whole) else {
             continue;
         };
-        if key != name && edge_package_of(&whole, key, false) != package {
-            continue;
-        }
-        let features = features_of(&whole);
-        if !features.is_empty() {
-            return features;
-        }
+        let package = edge_package_of(&whole, key, false);
+        out.push(Stated {
+            table: table.clone(),
+            key: key.to_string(),
+            package,
+            features: features_of(&whole),
+            stated: !whole.contains("path ="),
+        });
     }
-    Vec::new()
+    out
+}
+
+struct Stated {
+    table: String,
+    key: String,
+    package: String,
+    features: Vec<String>,
+    stated: bool,
+}
+
+fn states_package(stated: &[Stated], table: Option<&str>, package: &str) -> bool {
+    stated.iter().any(|edge| {
+        edge.stated
+            && edge.package == package
+            && table.is_none_or(|held| held.split('.').last() == Some(edge.table.as_str()))
+    })
+}
+
+pub fn written_features(card: &Path, name: &str, package: &str) -> Vec<String> {
+    edges_of(card)
+        .into_iter()
+        .find(|edge| (edge.key == name || edge.package == package) && !edge.features.is_empty())
+        .map(|edge| edge.features)
+        .unwrap_or_default()
 }
 
 impl Written {
@@ -227,43 +230,14 @@ pub fn same_crate(card_name: &str, table_name: &str) -> bool {
 }
 
 pub fn landed_in(card: &Path, table: &str, key: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string(card) else {
-        return false;
-    };
     let segments: Vec<&str> = table.split('.').collect();
     let header = match segments.last() {
         Some(last) if *last == key => segments[..segments.len() - 1].join("."),
         _ => table.to_string(),
     };
-    let mut inside = false;
-    let mut at = 0;
-    let lines: Vec<&str> = text.lines().collect();
-    while at < lines.len() {
-        let trimmed = lines[at].trim_start_matches('\u{feff}').trim();
-        if trimmed.starts_with('[') {
-            inside = trimmed.trim_matches(|one| one == '[' || one == ']').trim() == header;
-            at += 1;
-            continue;
-        }
-        if !inside || !trimmed.contains('=') {
-            at += 1;
-            continue;
-        }
-        let mut whole = lines[at].to_string();
-        at += 1;
-        while inline_holds(&whole) && at < lines.len() {
-            whole.push(' ');
-            whole.push_str(lines[at]);
-            at += 1;
-        }
-        if whole.contains("path =") {
-            continue;
-        }
-        if edge_key_of(&whole).is_some_and(|held| same_crate(held, key)) {
-            return true;
-        }
-    }
-    false
+    edges_of(card)
+        .iter()
+        .any(|edge| edge.table == header && edge.stated && same_crate(&edge.key, key))
 }
 
 pub fn edge_key_of(line: &str) -> Option<&str> {

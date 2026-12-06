@@ -148,17 +148,16 @@ pub fn stated_series_of(
     None
 }
 
-/// Whether the card one crate stands on states `package` in the table `scope` names, read off the card alone: a row of the
-/// series face that names no crate is one the calls it lands answer to on every card that states the edge, and a card states it
-/// under the table the row names.
+/// Whether the crate named stands on an edge of `package` in the table `scope` names, read off the one place that reads a
+/// card's edges: a row of the series face that names no crate is one the calls it lands answer to on every crate the table
+/// settles that package for, and the table settles it for the cards that state the edge under the table the row names.
 pub fn card_states(crate_name: &str, scope: Option<&str>, package: &str) -> bool {
-    let Some((_, card)) = cards_of_the_trees()
-        .into_iter()
-        .find(|(name, _)| crate::edges::same_crate(name, crate_name))
-    else {
-        return false;
-    };
-    crate::edges::landed_in(&card, scope.unwrap_or("dependencies"), package)
+    let table = scope.unwrap_or("dependencies");
+    crate::edges::declared().iter().any(|edge| {
+        crate::edges::same_crate(edge.crate_name.as_str(), crate_name)
+            && edge.package == package
+            && edge.scope_str() == table
+    })
 }
 
 fn package_of(card: &str) -> Option<String> {
