@@ -48,8 +48,6 @@ const SENTINEL_LINE = new RegExp(`^${SENTINEL_PREFIX.replace(/[.*+?^${}()|[\]\\]
 
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
-const SNAPSHOT_CLOSE = '# <<< lvpa-snapshot';
-
 const EXCLUDED_CRATES = 'excludedCrates';
 
 const EXCLUDED_FROM_VENDOR = 'excludedFromVendor';
@@ -1632,14 +1630,6 @@ function outsideShell(project, entries) {
   return entries.filter((entry) => `${project.root}/${entry === '.' ? '' : entry}`.replace(/\/+$/, '') !== `${project.root}/${directory}`);
 }
 
-function treeTablesText(project, commands, rootText) {
-  if (commands) return rootText;
-  const crateText = snapshotSections(project).get(crateCardOf(project))?.text ?? '';
-  if (crateText === '') return rootText;
-  const root = splitLines(rootText).filter((line) => !/^[ \t]*\[(?:workspace|patch|profile)[./\]]/.test(contentOf(line)));
-  return `${crateText}\n${root.join('\n')}`;
-}
-
 function packageDataLines(expected, hostText) {
   const rows = [];
   const from = new Set(liveTableEntries(hostStatedText(hostText, 'absorbed package data'), 'workspace.package', ROOT_MANIFEST)
@@ -1677,7 +1667,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const commands = mechanism(project) === 'cargo-workspace';
   const crateCard = liveCardText(project);
   const edgesText = memberEdgesText(project, commands, memberText, crateCard);
-  const tablesText = treeTablesText(project, commands, memberText);
   const edge = { project, snapshotName };
   const packageName = commands ? nameInTable(memberText, 'workspace.package') : null;
   const packageRows = commands
@@ -1687,7 +1676,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     : [];
   const depended = ownDependencyEntries(edgesText, snapshotName, edge);
   const patchLines = buildPatchLines(edgesText, project);
-  takeMemberTable(project, tablesText);
   const patched = patchLines === null ? [] : patchGroupsOfTable(patchLines, snapshotName).flatMap((group) => group.lines);
 
   if (commands) {
@@ -1754,7 +1742,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     data: null,
     dependencies: depended,
     patches: patched,
-    profiles: profileTables(tablesText),
+    profiles: profileTables(memberText),
     package: packageRows,
     attributes: byteFidelityRows(project),
   };
@@ -1775,27 +1763,6 @@ function liveCardText(project) {
 function treeTableKeptOff(project) {
   if (mechanism(project) === 'cargo-workspace') return false;
   return /^[ \t]*\[(?:patch|profile)[./\]]/m.test(snapshotSections(project).get(TREE_MANIFEST)?.text ?? '');
-}
-
-function takeMemberTable(project, tablesText) {
-  if (mechanism(project) === 'cargo-workspace') return;
-  const at = join(settleRoot(project), ...crateCardOf(project).split('/'));
-  if (!existsSync(at)) return;
-  const kept = [];
-  let leaving = false;
-  let inside = false;
-  for (const line of tablesText.split('\n')) {
-    if (line.startsWith(SNAPSHOT_MARKER)) inside = true;
-    else if (line.startsWith(SNAPSHOT_CLOSE)) inside = false;
-    if (inside) {
-      kept.push(line);
-      continue;
-    }
-    if (CARD_SECTION.test(line)) leaving = /^\s*\[(?:patch[.\]]|profile[.\]]|workspace\.)/.test(line);
-    if (!leaving) kept.push(line);
-  }
-  const text = kept.join('\n');
-  if (text !== tablesText) writeFileSync(at, text, 'utf8');
 }
 
 function memberEdgesText(project, commands, memberText, crateCard) {
