@@ -765,7 +765,6 @@ const SPEAKS_ALONE = Object.freeze({
   suffixes: 'speaksAloneSuffixes',
   directories: 'speaksAloneDirectoryNames',
   under: 'speaksAloneUnder',
-  unless: 'speaksAloneUnless',
 });
 
 const EXCLUDED_CRATES = 'excludedCrates';
@@ -811,9 +810,7 @@ function speaksAlone(project, manifest, name, above, directory) {
     return face;
   };
   const here = [...above, name].join('/');
-  const kept = named('unless').some((rule) => rule?.tree === project.id
-    && (rule?.directory === here || here.startsWith(`${rule?.directory}/`)));
-  if (kept) return false;
+  if (frontendRoots(project).some((root) => root === here || here.startsWith(`${root}/`))) return false;
   if (directory && named('directories').includes(name)) return true;
   if (named('names').includes(name)) return true;
   if (directory) return false;

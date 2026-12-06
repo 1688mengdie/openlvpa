@@ -119,12 +119,6 @@
       ]
     }
   ],
-  "speaksAloneUnless": [
-    {
-      "tree": "openalgo",
-      "directory": "frontend/dist"
-    }
-  ],
   "excludedFromVendor": [
     "dev",
     "docs",
