@@ -31,7 +31,7 @@ function frontendProductPath(project) {
     fail(`${project.id} states no \`sync.frontend.build\`, so the page the host runs is written by nothing this tree ships`);
     return '';
   }
-  return join(mirrorRoot(project), ...built.split('/').filter((part) => part !== ''));
+  return join(mirrorRoot(project), ...payloadFrontendRoot(project).split('/'), ...built.split('/').filter((part) => part !== ''));
 }
 
 const SOURCE_PACKAGE = TREE_PACKAGE_MANIFEST;
