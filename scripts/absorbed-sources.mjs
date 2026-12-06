@@ -713,15 +713,11 @@ function siblingOfLock(named) {
   return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
 }
 
-function strippedNames(project) {
-  return stripManifest(project)[SPEAKS_ALONE.names];
-}
-
 /// 一个条目去不去，看它所在的那一处是不是包管理器开根处：清单件与锁同走这一条，锁读它兄弟清单的同一条答案，自己不另判。
 function cardLeaves(project, entry, where) {
   if (isDirectoryEntry(entry)) return undefined;
   const named = nameOf(entry);
-  if (!isLockName(named) && !strippedNames(project).includes(named)) return undefined;
+  if (!isLockName(named) && !stripManifest(project)[SPEAKS_ALONE.names].includes(named)) return undefined;
   return !(managerRoots(project).get(where) ?? []).includes(siblingOfLock(named));
 }
 
@@ -736,7 +732,7 @@ export function stripRules(project) {
         ?? (leftByTake(face, at === '' ? named : `${at}/${named}`, at)
           || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry)));
     },
-    carries: (named) => strippedNames(project).includes(named),
+    carries: (named) => stripManifest(project)[SPEAKS_ALONE.names].includes(named),
   };
 }
 
