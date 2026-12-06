@@ -1436,8 +1436,12 @@ function landedSeries() {
 
 function ownedFeatures(lands, packageName) {
   const names = new Set();
-  for (const row of landedFace('features').get(`\u0000${packageName}\u0000${lands}`) ?? []) {
-    for (const name of Array.isArray(row.features) ? row.features : []) names.add(name);
+  for (const [held, rows] of landedFace('features')) {
+    const named = held.split('\u0000');
+    if (named[1] !== packageName) continue;
+    for (const row of rows) {
+      for (const name of Array.isArray(row.features) ? row.features : []) names.add(name);
+    }
   }
   return [...names];
 }
