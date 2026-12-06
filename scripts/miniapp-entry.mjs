@@ -7,7 +7,6 @@ const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const PATCH_DIR = join(REPO_ROOT, 'patches');
 export const PATCH_SUFFIX = '.patch.json';
 export const LANDINGS = Object.freeze(['frontend', 'member', 'create']);
-const TREE_RUNTIME = 'obf/src/apps/miniapp-shell';
 
 /// The directory an installation carries its MiniApps in, under the user root the backend resolves beside its own
 /// executable: the chain lands there and the host reads there, so the one name answers both.
@@ -993,10 +992,6 @@ export function syncOpenAlgoFrontend() {
   const payload = payloadDeclaration();
   const project = payloadProject(payload);
   const target = resolveLanding(payload);
-  const runtime = join(mirrorRoot(absorbedProjects()[0]), ...TREE_RUNTIME.split('/').slice(1));
-  if (!existsSync(runtime)) {
-    throw new Error(`[sync-openalgo-frontend] ${runtime} stands nowhere, so the payload has no window to run in`);
-  }
   const patches = declaredPatches(project);
   const landed = landBundle(payload, project, target, buildFrontend(project, payload));
   const patched = replayPatches(project, join(target, 'source'), patches);
