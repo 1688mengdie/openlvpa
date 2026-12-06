@@ -527,9 +527,9 @@ function patches(projects) {
 ///
 /// Every source one declaration names is read here, and the spans of the source are read in one pass: a declaration that
 /// states the rewrites of one source in one list states what that source reads as once every rewrite of it has landed.
-/// Which of them has already landed is answered by the source alone — a span the source states once is a span this run still
-/// has to write — rather than by asking each `find` whether its own replacement stands somewhere in the source, because a
-/// body one rewrite writes may hold the span a second rewrite of the same source names.
+/// Which of them has already landed is answered by the source alone, so a declaration whose every anchor stands exactly
+/// once lands whole and one whose anchor stands any other number of times lands nowhere: a half-landed body is a source no
+/// version of the patch describes.
 function applyPatch(name, face, entry, project) {
   const where = face.landed.split(':')[0].trim();
   if (where !== 'member') return `${name} lands as ${where} and is not read here`;
@@ -538,9 +538,12 @@ function applyPatch(name, face, entry, project) {
   if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8');
   const landed = patchSource(source, { replacements: entry.replacements });
-  if (landed.overlapping) return `${name} names two anchors over one span of ${entry.file}, and the file stands as it is`;
+  if (landed.lost.length !== 0) {
+    const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
+    return `${name} anchors on ${entry.file} and ${missed.join(', ')}, so the file stands as it is`;
+  }
   if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
-  return `${name} lands ${landed.landed} statement(s) in ${entry.file}`;
+  return `${name} lands ${landed.stated} statement(s) in ${entry.file}`;
 }
 
 /// The crates `patches/` requires written into the card every later step reads: the root card states the series, and the

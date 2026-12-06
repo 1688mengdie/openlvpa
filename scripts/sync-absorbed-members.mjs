@@ -20,6 +20,7 @@ import {
   crateDirectoryPath,
   crateMemberEntry,
   compiledProjects,
+  declaredWorkspaceEdges,
   frontendRoots,
   mechanism,
   memberCard,
@@ -1243,6 +1244,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
+      ...(home === undefined ? [] : declaredWorkspaceEdges(home).map((entry) => ({ ...entry, origin: 'card' }))),
     ],
     hostOwn,
   };
@@ -1756,6 +1758,21 @@ function buildDependencyLines(collected) {
       };
       if (entry.origin === 'card' || entry.origin === 'edge') {
         const series = landedSeries(entry.key);
+        if (series === null && entry.kind === 'path') {
+          const at = landed.get(entry.key);
+          const rest = at === undefined ? entry.rest : stricterRest(at.rest, entry.rest);
+          landed.set(entry.key, {
+            kind: 'path',
+            version: null,
+            path: at === undefined ? entry.path : at.path,
+            rest,
+            lines: at === undefined ? entry.lines : at.lines,
+            trail: at === undefined ? incoming.trail : at.trail || incoming.trail,
+            rewritten: true,
+            trees: [...new Set([...(at === undefined ? [] : at.trees), snapshotName])],
+          });
+          continue;
+        }
         if (series === null) {
           console.log(
             `[sync-absorbed-members] ${entry.standingNote} stands on its own member card and the mirror writes no shared entry for it: ` +

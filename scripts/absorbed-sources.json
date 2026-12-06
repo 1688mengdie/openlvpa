@@ -16,6 +16,9 @@
         "mechanism": "cargo-workspace",
         "packageManifest": "package.json",
         "gitEdges": {},
+        "workspaceDependencies": {
+          "openbitfun-services-core": { "path": "src/crates/services/services-core" }
+        },
         "buildConfigFiles": [
           "package.json",
           "src/nsh-ui/index.html",

@@ -401,7 +401,9 @@ export function snapshotRunningCards(project) {
 
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
+/// 一处凭据边落进的那张表：卡片自己的 `[dependencies]`，卡片另带 windows 表时落在该表。落点只此一处答。
 const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
+const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
 
 /// A card a tree carries and the strip leaves stands on the take, which is the copy the strip acts on: the take is the one copy
 /// of the tree at one commit, so a card that answers `strip` stands in no list — the list and the strip are one predicate read
@@ -430,22 +432,23 @@ const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/
 
 /// The card of a tree with the crates its patches require standing in it: a requirement states the reach every member has of
 /// the root table, with the features the declaration names for it, and a card a patch landed its body in is a member card. A
-/// requirement has no card of its own when the member card it lands on is absent from the mirror, and a root table states a
-/// series rather than a reach: neither is answered here.
+/// requirement lands in the card's own `[dependencies]`, and in the table `target.'cfg(windows)'.dependencies` only where that
+/// card states one: a crate a patch reads is read by the module the patch writes, which no target a card states narrows. A
+/// root card states a series the take already answers, so a requirement landing there is written by the root table and not
+/// here.
 function carriedPatchEdges(text, crates) {
   if (crates.length === 0) return text;
-  if (text.includes('[workspace.dependencies]')) {
-    throw new Error('[absorbed-sources] a requirement lands on a root card, and a root card states a series the take already answers');
-  }
+  if (text.includes('[workspace.dependencies]')) return text;
   const fresh = crates.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
   if (fresh.length === 0) return text;
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';
-  const rows = tableLines(text, WINDOWS_TABLE, 'the member card');
+  const table = text.includes(`[${WINDOWS_TABLE}]`) ? WINDOWS_TABLE : MEMBER_DEPENDENCIES_TABLE;
+  const rows = tableLines(text, table, 'the member card');
   const last = rows.findLast((line) => line.trim() !== '' && !line.trim().startsWith('#'));
-  if (last === undefined) throw new Error('[absorbed-sources] a requirement lands in a table of a card that states no entry in it');
-  const head = text.indexOf(`[${WINDOWS_TABLE}]`);
+  if (last === undefined) return text;
+  const head = text.indexOf(`[${table}]`);
   const found = text.indexOf(`${last}${run}`, head);
-  if (found < 0) throw new Error('[absorbed-sources] a card states no line the table holding the requirement keeps');
+  if (found < 0) return text;
   const at = found + last.length + run.length;
   return `${text.slice(0, at)}${fresh.map((crate) => memberEdgeOf(crate, run)).join('')}${text.slice(at)}`;
 }
@@ -464,34 +467,29 @@ const SNAPSHOT_HEADER = [
 ];
 
 /// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
-/// `find` that stands exactly once is the span the patch means, and a `find` that stands zero or twice names no span, and
-/// one span of text is replaced once however many replacements name it. A declaration that states bodies and lands none
-/// of them answers `idle`, so a patch whose anchors no longer stand in the source it names reads as that and not as a
-/// patch that changed nothing because it had nothing to change. The snapshot and the mirror are two copies of one tree,
-/// so both are written by this reading rather than each deciding for itself whether a patch is in.
+/// `find` that stands exactly once is the span the patch means, and a `find` that stands zero or twice names no span.
+/// Every `find` that stands any other number of times comes back in `lost`, so a patch whose anchors no longer stand in
+/// the source it names reads as one that landed nothing rather than as one that changed nothing. The snapshot and the
+/// mirror are two copies of one tree, so both are written by this reading rather than each deciding for itself whether a
+/// patch is in.
 export function patchSource(source, face) {
-  const replacements = face?.replacements ?? [];
-  const found = [];
-  for (const replacement of replacements) {
-    if (typeof replacement?.find !== 'string' || replacement.find === '') continue;
-    if (typeof replacement.replace !== 'string') continue;
-    if (source.split(replacement.find).length - 1 !== 1) continue;
-    if (found.some((one) => source.slice(one.at, one.end) === replacement.find)) continue;
-    const at = source.indexOf(replacement.find);
-    found.push({ at, end: at + replacement.find.length, replace: replacement.replace });
-  }
-  const stated = replacements.filter(
+  const replacements = (face?.replacements ?? []).filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
-  ).length;
-  const idle = stated > 0 && found.length === 0;
-  const overlapping = found.some((one, position) =>
-    found.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
-  if (overlapping) return { text: source, landed: 0, stated, idle: false, overlapping: true };
+  );
+  const lost = replacements
+    .map((replacement) => ({ find: replacement.find, count: source.split(replacement.find).length - 1 }))
+    .filter((one) => one.count !== 1);
+  const found = replacements
+    .filter((replacement) => source.split(replacement.find).length - 1 === 1)
+    .map((replacement) => {
+      const at = source.indexOf(replacement.find);
+      return { at, end: at + replacement.find.length, replace: replacement.replace };
+    });
   let text = source;
   for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
     text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
   }
-  return { text, landed: found.length, stated, idle, overlapping: false };
+  return { text, stated: replacements.length, lost };
 }
 
 /// What one declaration says it changes, read off the two shapes `patches/` states it in: a declaration names one source
@@ -614,12 +612,12 @@ export function writeSnapshot(project) {
     ...SNAPSHOT_HEADER,
     `# <<< lvpa-snapshot ${SNAPSHOT_HEADER_WHERE}`,
   ];
-  const idle = [];
+  const missed = [];
   for (const where of [...cards.keys()].sort()) {
     const card = cards.get(where);
     const patched = patchedCard(project, where, card.text);
     const text = carriedPatchEdges(patched.text, edgesAt.get(where) ?? []);
-    idle.push(...patched.idle);
+    missed.push(...patched.missed);
     const run = cardRun(text);
     const body = normalized(text).split('\n').map((line) => bodyHeld(run === RUN_NONE ? line : `${line}${runCharacters(run)}`));
     body.pop();
@@ -630,9 +628,9 @@ export function writeSnapshot(project) {
   }
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${lines.join('\n')}\n`, 'utf8');
-  for (const missed of idle) {
+  for (const lost of missed) {
     process.stdout.write(
-      `[absorbed-sources] patches/${missed.name}: its anchors stand 0 times in ${missed.file}, so the snapshot card stands as the tree states it\n`,
+      `[absorbed-sources] patches/${lost.name}: ${lost.find} stands ${lost.count} times in ${lost.file}, so the snapshot card stands as the tree states it\n`,
     );
   }
   return cards.size;
@@ -640,17 +638,17 @@ export function writeSnapshot(project) {
 
 /// A card as the snapshot states it: the take's own text with every patch this repository declares for that place landed
 /// on it, so the copy settled below `.lvpa/settle/` and the copy the mirror carries are one text read of one patch set.
-/// A declaration whose anchors stand nowhere in the card leaves the card as it is and comes back named, so the run says
-/// which declaration missed rather than reading as a patch that changed nothing.
+/// A declaration whose anchors stand anywhere but once in the card leaves the card as it is and comes back with every
+/// anchor of it that missed, so the run says which declaration missed rather than reading as a patch that changed nothing.
 function patchedCard(project, where, text) {
   let held = text;
-  const idle = [];
+  const missed = [];
   for (const patch of patchesAt(project, where)) {
     const landed = patchSource(held, patch);
-    held = landed.text;
-    if (landed.idle) idle.push({ name: patch.name, file: patch.file });
+    if (landed.lost.length === 0) held = landed.text;
+    for (const one of landed.lost) missed.push({ name: patch.name, file: patch.file, ...one });
   }
-  return { text: held, idle };
+  return { text: held, missed };
 }
 
 /// The card a tree states at one place, read off the line the take runs on: a card a tree states is the card the take writes,
@@ -1150,6 +1148,41 @@ export function crateMemberEntry(project) {
 
 export function memberCard(project) {
   return mirrorMember(project, crateCardOf(project));
+}
+
+/// The rows the declaration states for a tree's root table, each re-rooted to where the mirror lays the crate: a path is
+/// read below the tree root the declaration states and written from the root of this repository, which is the reach a
+/// member card states as `workspace = true` and the row it resolves through.
+export function declaredWorkspaceEdges(project) {
+  const declared = project?.sync?.workspaceDependencies;
+  if (declared === undefined || declared === null) return [];
+  if (typeof declared !== 'object' || Array.isArray(declared)) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` declares \`sync.workspaceDependencies\` as ${JSON.stringify(declared)}, ` +
+        'which is not an object keyed by the crate whose row it states',
+    );
+  }
+  return Object.entries(declared)
+    .filter(([key]) => !key.startsWith('_'))
+    .map(([key, row]) => {
+      if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+        throw new Error(`[absorbed-sources] the project \`${project?.id}\` states the row of \`${key}\` as ${JSON.stringify(row)}, which names no place`);
+      }
+      const path = row.path;
+      if (typeof path !== 'string' || path === '' || path.startsWith('/') || path.includes('\\') || path.split('/').includes('..')) {
+        throw new Error(
+          `[absorbed-sources] the project \`${project?.id}\` states the row of \`${key}\` at ${JSON.stringify(path)}, which is not a place below its root`,
+        );
+      }
+      return {
+        key,
+        value: `{ path = "${mirrorMember(project, path)}" }`,
+        lines: [],
+        standing: MEMBER,
+        from: project.snapshotFile,
+        standingNote: `${project.snapshotFile} at the row \`${key}\` its \`sync.workspaceDependencies\` states`,
+      };
+    });
 }
 
 export function strippedDirectoryPath(project, root = projectRoot(project)) {

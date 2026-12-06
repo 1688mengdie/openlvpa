@@ -1100,7 +1100,7 @@ export function replayPatches(project, landing, patches) {
       if (replacements.length > 0 && existsSync(file)) {
         const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
         const landedText = patchSource(source, { replacements });
-        if (!landedText.overlapping && landedText.text !== source) {
+        if (landedText.lost.length === 0 && landedText.text !== source) {
           writeFileSync(file, landedText.text);
           written.push(landed);
         }
@@ -1133,7 +1133,7 @@ export function replayMemberPatches() {
       if (!existsSync(file)) continue;
       const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
       const landedText = patchSource(source, { replacements });
-      if (landedText.overlapping || landedText.text === source) continue;
+      if (landedText.lost.length !== 0 || landedText.text === source) continue;
       writeFileSync(file, landedText.text);
       written.push(inside.join('/'));
     }
