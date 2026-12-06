@@ -1138,7 +1138,6 @@ pub fn apply_rule(
             }
         }
         Locate::Completion(completion) => crate::rules::completion::wrap(&current, completion),
-        Locate::Surround(surround) => crate::rules::rename::surround(&current, surround),
         Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
     };
 
@@ -1273,7 +1272,6 @@ fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
             named_seam(seam)
         }
         Locate::Completion(completion) => named_seam(completion.seam),
-        Locate::Surround(surround) => named_seam(surround.seam),
         Locate::Verified(carried) => named_seam(carried.seam),
     }
 }

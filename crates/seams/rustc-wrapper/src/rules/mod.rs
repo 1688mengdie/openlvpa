@@ -8,7 +8,6 @@ pub mod computer_use;
 pub mod desktop;
 pub mod passage;
 pub mod relay_service;
-pub mod rename;
 pub mod webdriver;
 
 macro_rules! specs {
@@ -188,7 +187,6 @@ impl Rule {
 pub enum Locate {
     Composition(composition::Composition),
     Completion(completion::Completion),
-    Surround(rename::Surround),
     Verified(passage::Narrowing),
 }
 
