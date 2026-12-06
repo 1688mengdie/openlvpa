@@ -802,10 +802,6 @@ function bare(value) {
   return quoted === null ? text : quoted[1];
 }
 
-function unquoted(value) {
-  return String(value).match(/^"([^"]*)"$/)?.[1] ?? null;
-}
-
 function profileHeader(line) {
   const header = line.trim().match(/^\[(profile\..+)\]$/);
   if (header === null) throw new Error(`profile: ${JSON.stringify(line)} is not a profile table header this step can carry`);
@@ -1170,9 +1166,9 @@ function statedValue(stated) {
   const value = stated.replace(/\s*\n\s*/g, ' ');
   const bareSeries = value.match(/^"([^"]*)"$/);
   const fields = bareSeries === null ? fieldsOf(value) : new Map([['version', bareSeries[1]]]);
-  if (fields.size === 1 && unquoted(fields.get('workspace')) === 'true') return { form: 'Inherited', fields, stated: '`workspace = true`' };
+  if (fields.size === 1 && parseBoolean(fields.get('workspace')) === true) return { form: 'Inherited', fields, stated: '`workspace = true`' };
   if (fields.has('version')) return { form: 'Table', fields, stated: value };
-  if (fields.has('path')) return { form: 'Path', path: unquoted(fields.get('path')), fields, stated: value };
+  if (fields.has('path')) return { form: 'Path', path: bare(fields.get('path')), fields, stated: value };
   throw new Error(
     `workspace data: an entry states \`${fieldRow(fields)}\`, and a row stands as a series, as a path, or as \`workspace = true\` alone`,
   );
@@ -1224,35 +1220,34 @@ function renderDependencyRows(merged) {
 }
 
 export function caretRange(version) {
-  const match = String(version).trim().match(/^(\^|=|~)?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
-  return match === null
-    ? null
-    : {
-      op: match[1] ?? '',
-      major: Number(match[2]),
-      minor: match[3] === undefined ? null : Number(match[3]),
-      patch: match[4] === undefined ? null : Number(match[4]),
-    };
+  const match = String(version).trim().match(/^(\^|=|~)?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
+  if (match === null) return null;
+  const [major, minor, patch] = [match[2], match[3], match[4]].map((part) => (part === undefined ? null : Number(part)));
+  const op = match[1] ?? '';
+  if (op === '=') return { op, low: [major, minor, patch], high: [major, minor, patch] };
+  if (op === '~') return { op, low: [major, minor, patch], high: [major, minor === null ? null : minor + 1, null] };
+  if (major !== 0) return { op, low: [major, minor, patch], high: [major + 1, null, null] };
+  if (minor === null) return { op, low: [0, null, null], high: [1, null, null] };
+  if (minor !== 0) return { op, low: [0, minor, patch], high: [0, minor + 1, null] };
+  if (patch === null) return { op, low: [0, 0, null], high: [0, 1, null] };
+  return { op, low: [0, 0, patch], high: [0, 0, patch + 1] };
 }
 
 export function caretAllows(range, version) {
   const other = caretRange(version);
   if (other === null) return false;
-  if (range.op === '=') return range.major === other.major && range.minor === other.minor && range.patch === other.patch;
-  if (!caretAdmitsLow(range, other)) return false;
-  return range.op !== '~' || range.patch !== null || range.minor === null || other.minor === range.minor;
+  if (!caretReaches(range.low, other.low)) return false;
+  return range.high === null || !caretReaches(range.high, other.low);
 }
 
-function caretAdmitsLow(range, other) {
-  if (range.major !== 0 || other.major !== 0) {
-    if (range.major !== other.major) return false;
-    if (range.minor !== null && other.minor !== null && range.minor > other.minor) return false;
-    return !(range.minor !== null && other.minor !== null && range.minor === other.minor && range.patch !== null && other.patch !== null && range.patch > other.patch);
+function caretReaches(bound, low) {
+  if (bound === null) return true;
+  for (let at = 0; at < bound.length; at += 1) {
+    if (bound[at] === null) return true;
+    if (low[at] === null) return false;
+    if (bound[at] !== low[at]) return bound[at] < low[at];
   }
-  if (range.minor === null) return true;
-  if (other.minor !== range.minor) return false;
-  if (range.patch === null || other.patch === null) return true;
-  return range.patch <= other.patch;
+  return true;
 }
 
 function landedTable() {
@@ -1281,7 +1276,7 @@ function landedFace(name) {
     );
   }
   const held = new Map();
-  const seen = new Map();
+  const seen = new Set();
   for (const [at, rows] of Object.entries(face)) {
     if (at.startsWith('_')) continue;
     if (!Array.isArray(rows)) {
@@ -1304,66 +1299,76 @@ function landedFace(name) {
             `stating crate = ${JSON.stringify(row.crate)}, and a row stands on one crate or stands on the mirror`,
         );
       }
-      const rowAt = crate === null ? `\`${row.package}\`` : `\`${row.package}\` on \`${crate}\``;
-      const twice = seen.get(rowAt);
-      if (twice !== undefined) {
+      const rowAt = `${crate ?? ''}\u0000${row.package}\u0000${typeof row.scope === 'string' ? row.scope : ''}`;
+      if (seen.has(rowAt)) {
         throw new Error(
-          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries ${rowAt} twice on the \`${name}\` face ` +
-            `(\`${twice}\` and \`${at}\`), and one reading states that row once`,
+          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${row.package}\` twice on the \`${name}.${at}\` ` +
+            'face, and one reading states that row once',
         );
       }
-      seen.set(rowAt, at);
-      const one = name === 'series'
-        ? row.package
-        : `${crate ?? ''}\u0000${row.package}\u0000${typeof row.scope === 'string' ? row.scope : ''}`;
-      if (!held.has(one)) held.set(one, []);
-      held.get(one).push({ ...row, at });
+      seen.add(rowAt);
+      if (!held.has(rowAt)) held.set(rowAt, []);
+      held.get(rowAt).push({ ...row, at });
     }
-  }
-  return held;
-}
-
-function landedGraph() {
-  const held = new Map();
-  for (const [packageName, rows] of landedFace('series')) {
-    const at = rows.find((row) => row.at === 'graph');
-    if (at !== undefined) held.set(packageName, at.version);
   }
   return held;
 }
 
 function landedSeries(key, home) {
-  const rows = landedFace('series').get(key);
-  if (rows === undefined) return null;
-  if (rows.length !== 1 || rows[0].at !== 'graph') return null;
-  if (home !== undefined && rows[0].crate !== undefined && rows[0].crate !== null) return null;
-  const row = rows[0];
-  if (typeof row.version !== 'string') {
-    throw new Error(
-      `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`series.graph\` for \`${key}\` stating ` +
-        `version = ${JSON.stringify(row.version)}, and a series row states the one series the mirror resolves`,
-    );
+  const settled = landedSeriesRows()[key];
+  if (settled === undefined) return null;
+  if (home !== undefined && settled.crate !== null) return null;
+  return landedSeriesFields(settled);
+}
+
+function landedSeriesRows() {
+  const held = {};
+  for (const [row] of landedFace('series').values()) {
+    const version = row.at === 'graph' && typeof row.version === 'string' ? row.version : null;
+    const features = ownedFeatures(row.scope, row.package);
+    if (version === null && features.length === 0) continue;
+    held[row.package] = { version, features, crate: row.crate ?? null };
   }
-  const features = landedFeatureNames(key);
+  return held;
+}
+
+function landedSeriesFields({ version, features }) {
   return {
     form: 'Table',
     fields: new Map([
-      ['version', row.version],
+      ...(version === null ? [] : [['version', version]]),
       ...(features.length === 0 ? [] : [['features', `[${features.map((name) => JSON.stringify(name)).join(', ')}]`]]),
     ]),
-    stated: JSON.stringify(row.version),
+    stated: version === null ? null : JSON.stringify(version),
   };
 }
 
-function landedFeatureNames(packageName) {
+function ownedFeatures(scope, packageName) {
   const names = new Set();
-  for (const rows of landedFace('features').values()) {
-    for (const row of rows) {
-      if (row.package !== packageName) continue;
-      for (const name of Array.isArray(row.features) ? row.features : []) names.add(name);
-    }
+  for (const row of landedFace('features').get(`\u0000${packageName}\u0000${scope}`) ?? []) {
+    for (const name of Array.isArray(row.features) ? row.features : []) names.add(name);
   }
   return [...names];
+}
+
+function landedGraph() {
+  const held = new Map();
+  for (const [packageName, settled] of Object.entries(landedSeriesRows())) {
+    if (settled.version !== null) held.set(packageName, settled.version);
+  }
+  return held;
+}
+
+function settledSeries(key) {
+  const settled = landedSeriesRows()[key];
+  if (settled === undefined) {
+    throw new Error(
+      `[sync-absorbed-members] Cargo.toml inherits \`${key}\` from \`[workspace.dependencies]\`, and ` +
+        `${LANDED_EDGES.split(/[\\/]/).pop()} settles neither a series nor features for it: a row the root states names ` +
+        'the one series the mirror resolves',
+    );
+  }
+  return landedSeriesFields(settled);
 }
 
 function statedVersion(value) {
@@ -1447,7 +1452,7 @@ function buildDependencyLines(collected) {
               'one key stands once in the root table',
           );
         }
-        merged.set(entry.key, { ...entry, trees: [snapshotName] });
+        merged.set(entry.key, { ...settledSeries(entry.key), trail: entry.trail, trees: [snapshotName] });
         continue;
       }
       const series = landedSeries(entry.key);

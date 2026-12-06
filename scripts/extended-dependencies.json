@@ -25,6 +25,11 @@
         "package": "windows-core",
         "version": "0.61",
         "scope": "workspace.dependencies.windows-core"
+      },
+      {
+        "package": "windows-future",
+        "version": "0.2",
+        "scope": "workspace.dependencies.windows-future"
       }
     ]
   },
@@ -61,6 +66,12 @@
           "limits"
         ],
         "scope": "dependencies.rusqlite"
+      },
+      {
+        "crate": "openbitfun-computer-use",
+        "package": "windows-future",
+        "features": [],
+        "scope": "dependencies.windows-future"
       }
     ],
     "miniapp-market-service": [
