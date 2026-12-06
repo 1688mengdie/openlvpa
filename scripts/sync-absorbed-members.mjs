@@ -803,9 +803,7 @@ function bare(value) {
 }
 
 function unquoted(value) {
-  const stated = String(value);
-  const quoted = stated.match(/^"([^"]*)"$/) ?? stated.match(/^'([^']*)'$/);
-  return quoted === null ? stated : quoted[1];
+  return String(value).match(/^"([^"]*)"$/)?.[1] ?? null;
 }
 
 function profileHeader(line) {
@@ -923,7 +921,7 @@ function mergeProfileTables(collected) {
       if (!table.trees.includes(project.id)) table.trees.push(project.id);
       for (const line of block.slice(1).map((one) => rewritePathValues(one, project)).filter((one) => !/^\s*#/.test(one) && one.trim() !== '')) {
         const at = line.indexOf('=');
-        const key = line.slice(0, at).trim();
+        const key = bare(line.slice(0, at).trim());
         const value = line.slice(at + 1).trim();
         const held = table.entries.get(key);
         if (held === undefined) {
@@ -1044,9 +1042,9 @@ function directDependencyEntries() {
         if (/\boptional\s*=\s*true/.test(strip)) continue;
         const value = dependencyValue({ key, value: strip }, edge);
         const landed = landedSeries(key, project.id);
-        const form = landed === null ? value.form : 'Table';
-        if (form === 'Inherited') continue;
+        if (value.form === 'Inherited' && landed === null) continue;
         const fields = landed === null ? value.fields : mergedFields(landed.fields, value.fields);
+        const form = landed === null ? value.form : 'Table';
         if (form !== 'Path' && !fields.has('version')) continue;
         if (standing === EXCLUDED && landed === null) continue;
         entries.push({
@@ -1090,7 +1088,8 @@ function workspaceTrueDemands() {
   for (const project of compiledProjects()) {
     for (const { text } of memberTexts(project)) {
       for (const entry of entriesOfTables(text, DEPENDENCY_TABLES, `${project.id}/${crateCardOf(project)}`)) {
-        if (/^\{\s*workspace\s*=\s*true\b/.test(entry.value)) demanded.add(entry.key);
+        if (demanded.has(entry.key)) continue;
+        if (entry.value.startsWith('{') && statedValue(entry.value.replace(/\s*\n\s*/g, ' ')).form === 'Inherited') demanded.add(entry.key);
       }
     }
   }
@@ -1116,19 +1115,12 @@ function fieldsOf(body) {
 
 function pathFields(fields) {
   const path = fields.get('path');
-  const ring = [...fields].filter(([field]) => field !== 'path' && field !== 'workspace');
-  return new Map([...(path === undefined ? [] : [['path', path]]), ...ring]);
+  const ring = [...fields].filter(([field]) => field !== 'path');
+  return path === undefined ? new Map(ring) : new Map([['path', path], ...ring]);
 }
 
 function versionFields(fields) {
-  const version = fields.get('version');
-  if (fields.has('workspace')) {
-    throw new Error(`workspace data: an entry states \`${fieldRow(fields)}\`, and one row is inherited or states its series, never both`);
-  }
-  if (version === undefined) {
-    throw new Error('workspace data: an entry stands as a table and states no `version`, so the row written off it names no series');
-  }
-  return new Map([['version', version], ...[...fields].filter(([field]) => field !== 'version')]);
+  return new Map([['version', fields.get('version')], ...[...fields].filter(([field]) => field !== 'version')]);
 }
 
 function fieldRow(fields) {
@@ -1177,20 +1169,14 @@ export function splitFields(body) {
 }
 
 function statedValue(value) {
-  if (/^"/.test(value)) return { form: 'Bare', fields: new Map([['version', value.slice(1, -1)]]), stated: value };
+  if (/^"/.test(value)) return { form: 'Table', fields: new Map([['version', value]]), stated: value.slice(1, -1) };
   const fields = fieldsOf(value);
-  if (unquoted(fields.get('workspace') ?? '') === 'true') return { form: 'Inherited', fields, stated: '`workspace = true`' };
-  const version = value.match(/\bversion\s*=\s*"([^"]*)"/)?.[1] ?? null;
-  if (version !== null) {
-    fields.set('version', JSON.stringify(version));
-    return { form: 'Table', fields, stated: value };
-  }
-  const reach = value.match(/\bpath\s*=\s*"([^"]*)"/);
-  if (reach !== null) {
-    fields.delete('path');
-    return { form: 'Path', path: reach[1].replace(/\\/g, '/'), fields, stated: value };
-  }
-  return { form: 'Bare', fields, stated: value };
+  if (fields.size === 1 && unquoted(fields.get('workspace')) === 'true') return { form: 'Inherited', fields, stated: '`workspace = true`' };
+  if (fields.has('version')) return { form: 'Table', fields, stated: value };
+  if (fields.has('path')) return { form: 'Path', path: unquoted(fields.get('path')), fields, stated: value };
+  throw new Error(
+    `workspace data: an entry states \`${fieldRow(fields)}\`, and a row stands as a series, as a path, or as \`workspace = true\` alone`,
+  );
 }
 
 function dependencyValue(entry, edge) {
@@ -1216,7 +1202,7 @@ function landedGitEdge(key, read, edge) {
 const RENDERED_FORMS = {
   Table: (fields) => fieldRow(versionFields(fields)),
   Path: (fields) => fieldRow(pathFields(fields)),
-  Inherited: (fields) => fieldRow(new Map([['workspace', 'true'], ...fields])),
+  Inherited: () => 'workspace = true',
 };
 
 function renderDependency(key, value) {
@@ -1383,9 +1369,7 @@ function landedFeatureNames(packageName) {
 }
 
 function statedVersion(value) {
-  const held = value.fields.get('version');
-  if (held !== undefined) return held;
-  return value.form === 'Bare' ? value.stated : null;
+  return value.fields.get('version') ?? null;
 }
 
 function mergeDependency(key, base, incoming) {
