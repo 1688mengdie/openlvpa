@@ -17,9 +17,7 @@ import {
   absorbedProjects,
   assertMechanismPairing,
   crateCardOf,
-  crateDirectoryPath,
   crateMemberEntry,
-  cratePlacePath,
   compiledProjects,
   frontendRoots,
   mechanism,
@@ -27,9 +25,7 @@ import {
   mirrorMember,
   mirrorRoot,
   nativeOnlyCards,
-  patchedCrateEdges,
   productFace,
-  rootEdgeOf,
   snapshotMemberOf,
   snapshotMemberText,
   snapshotSections,
@@ -1151,8 +1147,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
     ? tableEntries(absorbedText, 'workspace.dependencies', snapshotName).map(withContinuation).filter((entry) => !hostOwn.has(entry.key))
     : [];
   const home = absorbedProjects().find((project) => project.id === snapshotName.split('/')[0]);
-  const landed = carriedEdgesOn(home, hostOwn);
-  const demanded = new Set([...workspaceTrueDemands(), ...landed.map((entry) => entry.key)]);
+  const demanded = new Set(workspaceTrueDemands());
   const reached = declared.filter((entry) => demanded.has(entry.key) || demanded.has(renamedPackage(entry.value)));
   for (const entry of declared) {
     if (reached.includes(entry)) continue;
@@ -1172,38 +1167,12 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
-      ...landed,
     ],
     hostOwn,
   };
 }
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
-
-/// 补丁要求的那条边在根卡的 `[workspace.dependencies]` 里只有一个写入口：本函数产出的条目走 `dataRows` 那一批，由
-/// `buildDependencyLines()` 直接成行，不另立区段，也不与任何一段表文本合并。成员卡那一行由 `memberEdgeOf()` 写，
-/// 两处都读 `patchedCrateEdges()` 的同一份数据。
-function carriedEdgesOn(home, hostOwn) {
-  if (home === undefined) return [];
-  return patchedCrateEdges(home).flatMap(([, edges]) => edges.map((crate) => {
-    const row = rootEdgeOf(home, crate);
-    return {
-      key: crate.key,
-      indent: '',
-      kind: 'path',
-      value: row,
-      path: cratePath(cratePlacePath(home, crate.key), cardBase(mirrorRoot(home))),
-      version: null,
-      rest: crate.features.length === 0 ? '' : `features = [${crate.features.map((name) => JSON.stringify(name)).join(', ')}]`,
-      lines: [row],
-      trail: '',
-      standing: MEMBER,
-      from: `${home.id}/${TREE_MANIFEST}`,
-      standingNote: `${home.id} at the root table row a crate patches/ requires stands on, \`${crate.key}\``,
-      origin: 'card',
-    };
-  })).filter((entry) => !hostOwn.has(entry.key));
-}
 
 function directDependencyEntries() {
   const entries = [];
@@ -1405,7 +1374,7 @@ function bareEnding(raw) {
   return note === '' ? raw : raw.slice(0, raw.length - note.length);
 }
 
-function renderDependencyRows(merged) {
+function renderDependencyRows(merged, yielded) {
   if (merged === null) return null;
   for (const [key, entry] of merged) {
     if (entry.kind === 'path') continue;
@@ -1674,8 +1643,6 @@ function featuresOf(fields) {
 
 function buildDependencyLines(collected) {
   const merged = new Map();
-  const yielded = new Map([...new Set(landedEdges().map((edge) => edge.package))]
-    .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
   const landed = new Map();
   for (const { snapshotName, entries } of collected) {
     for (const entry of entries) {
@@ -2635,7 +2602,9 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
   })));
-  const dataRows = data === null ? null : [...dataNote(declared[0]), ...renderDependencyRows(data)];
+  const yielded = new Map([...new Set(landedEdges().map((edge) => edge.package))]
+    .map((packageName) => [packageName, edgeRest({ features: landedFeatureNames(packageName) })]));
+  const dataRows = data === null ? null : [...dataNote(declared[0]), ...renderDependencyRows(data, yielded)];
 
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageRows = packageDataLines(expected, hostText);

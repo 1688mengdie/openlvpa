@@ -209,7 +209,7 @@ function takenCardsOf(project) {
 const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
 const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
 
-/// 补丁要求的根表那一行落进的表：`[workspace.dependencies]`，成员卡按 `workspace = true` 读它。
+/// 补丁要求的根表那一行只有这一个写者：它写在 `.lvpa/settle/` 的卡上，与「剥离后成码」同一条链，合成仓根那一步读的就是这一份。
 const ROOT_DEPENDENCIES_TABLE = 'workspace.dependencies';
 
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
@@ -552,7 +552,7 @@ export function patchedCrateEdges(project) {
 
 /// 快照只有这一处写：树这一轮落下的卡连同我方补丁，写到 `.lvpa/settle/<树名>/` 的同一份文本，`snapshotSections()` 只读这
 /// 一处。写成哪几处由 `takeCards()` 说出，读回哪几处由 `statedWheres()` 说出，两者都从同一份 take 名单上长出来。成员卡
-/// 那一行由 `carriedPatchEdges()` 写，根表那一行由 `carriedRootRows()` 写，后者读前者写下的行。
+/// 那一行由 `carriedPatchEdges()` 写，根表那一行由 `carriedRootRows()` 写。
 export function writeSnapshot(project) {
   const root = takeRoot(project);
   if (!existsSync(root)) {
