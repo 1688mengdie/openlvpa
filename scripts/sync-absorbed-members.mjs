@@ -606,9 +606,10 @@ function generatedNote() {
   ];
 }
 
-/// The rows a segment's entries stand on, opening with the note: a marker whose entries stand below it states the note once.
+/// The rows a segment's entries stand on, opening with the note: a marker whose entries stand below it states the note once,
+/// and a segment a tree states nothing under is written whole as `null` rather than as the note alone.
 function segmentRows(rows) {
-  return [...generatedNote(), ...rows];
+  return rows.length === 0 ? null : [...generatedNote(), ...rows];
 }
 
 /// The rows the table of the tree's own path entries stands on, read off the tree the card is read at: the row's own place
