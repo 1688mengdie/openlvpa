@@ -73,12 +73,6 @@ impl Key {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Written {
-    Given,
-    Any,
-}
-
 #[derive(Clone, PartialEq, Eq)]
 pub enum Version(String);
 
@@ -124,24 +118,16 @@ impl<T> Stated<T> {
 pub struct Scope {
     pub table: Dotted,
     pub key: Key,
-    pub written: Written,
-    pub keys: Stated<Key>,
 }
 
 impl Scope {
     pub fn parse(stated: &str) -> Option<Self> {
         let (table, key) = Dotted::of(stated)?.holding()?;
-        Some(Self { table, key: key.clone(), written: Written::Given, keys: Stated::Given(key) })
+        Some(Self { table, key })
     }
 
     pub fn of(line: &str, table: Dotted) -> Option<Self> {
-        let key = Key::of(key_of(line)?)?;
-        Some(Self { table, key: key.clone(), written: Written::Given, keys: Stated::Given(key) })
-    }
-
-    fn of_a_written_row(stated: &str) -> Option<Self> {
-        let (table, key) = Dotted::of(stated)?.holding()?;
-        Some(Self { table, key, written: Written::Any, keys: Stated::None })
+        Some(Self { table, key: Key::of(key_of(line)?)? })
     }
 }
 
@@ -168,7 +154,7 @@ pub struct CardEdge {
     pub table: TableName,
     pub path: Option<String>,
     pub version: Stated<Version>,
-    pub features: Stated<Vec<String>>,
+    pub features: Vec<String>,
     pub origin: Option<String>,
 }
 
@@ -181,28 +167,6 @@ impl CardEdge {
 pub struct CardAnchors {
     pub crate_name: CrateName,
     pub rows: Vec<CardEdge>,
-}
-
-impl CardAnchors {
-    pub fn keys_at(&self, row: &TableEdge) -> Vec<&str> {
-        match &row.scope {
-            Some(scope) => self
-                .rows
-                .iter()
-                .filter(|one| one.table.segments == scope.table && one.key() == scope.key.as_str())
-                .map(CardEdge::key)
-                .collect(),
-            None => match row.card.as_ref() {
-                Some(card) => self
-                    .rows
-                    .iter()
-                    .filter(|one| same_crate(one.key(), card.as_str()))
-                    .map(CardEdge::key)
-                    .collect(),
-                None => self.rows.iter().map(CardEdge::key).collect(),
-            },
-        }
-    }
 }
 
 pub fn same_crate(card_name: &str, table_name: &str) -> bool {
@@ -241,10 +205,7 @@ pub fn declared() -> Vec<TableEdge> {
                 continue;
             };
             let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
-            let scope = match field("scope").as_deref().and_then(Scope::parse) {
-                Some(scope) => Some(scope),
-                None => field("scope").as_deref().and_then(Scope::of_a_written_row),
-            };
+            let scope = field("scope").as_deref().and_then(Scope::parse);
             let features = features_of_a_row(&row);
             let (version, path) = (Stated::from(field("version").as_deref()), field("path"));
             match out.entry((card.clone(), package.clone())) {
@@ -252,9 +213,6 @@ pub fn declared() -> Vec<TableEdge> {
                     let edge = stood.get_mut();
                     if edge.version.given().is_none() {
                         edge.version = version;
-                    }
-                    if edge.scope.is_none() {
-                        edge.scope = scope;
                     }
                     match edge.features.given_mut().filter(|_| matches!(features, Stated::Given(_))) {
                         Some(stated) => stated.extend(features.given().cloned().unwrap_or_default()),
@@ -344,7 +302,7 @@ fn edge_of(line: &str, table: &Dotted) -> Option<CardEdge> {
     Some(CardEdge {
         origin: Some(line.to_string()),
         version: stated_version(line),
-        features: Stated::Given(features_of(line)),
+        features: features_of(line),
         table: TableName { segments: scope.table, key: scope.key.as_str().to_string() },
         path: None,
         package,
@@ -377,12 +335,8 @@ pub fn cards_of_a_row(row: &TableEdge, anchors: &[CardAnchors]) -> BTreeSet<&str
     }
 }
 
-pub fn landed(text: &str, row: &CardEdge, version: &Version, features: &[String]) -> Option<String> {
-    let named = match features.is_empty() {
-        true => row.features.given().cloned().unwrap_or_default(),
-        false => features.to_vec(),
-    };
-    let in_a_list: Vec<String> = vec![quoted_in_a_list(&named)];
+pub fn landed(text: &str, row: &CardEdge, version: &Version) -> Option<String> {
+    let in_a_list: Vec<String> = vec![quoted_in_a_list(&row.features)];
     Some(land_the_line(text, row.key(), &[("version", &[quoted(version.as_str())]), ("features", &in_a_list)]))
 }
 

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use crate::edges::{CardAnchors, CardEdge, Package, TableEdge, Version, Written};
+use crate::edges::{CardAnchors, CardEdge, Package, TableEdge, Version};
 use crate::rewrite::Footprint;
 
 pub fn cards_of_the_trees() -> Vec<(String, PathBuf)> {
@@ -119,7 +119,7 @@ pub fn land_every_card(footprint: &mut Footprint) {
             let Some(series) = series_of(&rows, at, &row.package) else {
                 continue;
             };
-            let next = match crate::edges::landed(&text, row, series, &[]) {
+            let next = match crate::edges::landed(&text, row, series) {
                 Some(next) => next,
                 None => {
                     eprintln!(
@@ -154,15 +154,7 @@ pub fn land_every_card(footprint: &mut Footprint) {
 fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> Vec<&CardEdge> {
     let name = card.crate_name.as_str();
     let mut out: Vec<&CardEdge> = Vec::new();
-    for row in rows {
-        let written = row.scope.as_ref().map(|scope| scope.written).unwrap_or(Written::Any);
-        let lands_here = match written {
-            Written::Given => crate::edges::cards_of_a_row(row, anchors).contains(name),
-            Written::Any => card.rows.iter().any(|held| held.package == row.package),
-        };
-        if !lands_here {
-            continue;
-        }
+    for row in rows.iter().filter(|row| crate::edges::cards_of_a_row(row, anchors).contains(name)) {
         let Some(stated) = card.rows.iter().find(|held| held.package == row.package) else {
             continue;
         };
