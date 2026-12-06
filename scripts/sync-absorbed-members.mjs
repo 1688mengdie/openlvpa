@@ -203,8 +203,6 @@ const REGIONS = [
   { key: 'absorbed byte fidelity', file: 'attributes', holder: 'tree', table: null, array: null, endsAtTable: false },
 ];
 
-const OWN_REGIONS = ['seam members', 'seam excludes', 'own workspace data'];
-
 function regionStem(key, holder) {
   return `${key}${holder === '' ? '' : `: ${holder}`}`;
 }
@@ -222,6 +220,8 @@ function orderOf(stem, region, treeIds) {
   return Number(treeIds.some((holder) => stem === `${regionStem(region.key, holder)}` || stem === `${region.key} ${holder}`));
 }
 
+/// A span is answered by the holder its marker names: the name stands inside the stem the writer writes, so the span is found
+/// under the first holder of the region whose own stem is that name, and no region reads a span as any holder but its own.
 function sortSpans(spans, region, declared, treeIds) {
   const named = [];
   const unnamed = [];
@@ -238,6 +238,8 @@ function sortSpans(spans, region, declared, treeIds) {
   return { named: ordered(named), unnamed: ordered(unnamed), stray };
 }
 
+/// The one holder a span's marker states: the region and the holder are one stem, so a span answers the holder whose stem it is
+/// and no other, whichever of the region's holders the plan below is currently ranking.
 function holdersOf(region, stem, declared, treeIds) {
   const holders = [];
   for (const holder of declared) {
@@ -336,22 +338,24 @@ function hostStatedText(hostText, regionKey) {
 /// span, and a second span under one holder is the marker read twice.
 /// The sections the run writes are the regions it plans, so the spans are read under those alone: a region the run answers with a
 /// written span is a region whose span the run rewrites, and one it only reads off the card stands where it stands.
-function regionPlans(name, file, located, sections, rank) {
+/// A region stands in a plan of its own at the span it already holds: the region and the holder are one span, so a region the
+/// sections state a holder of rewrites that span and a region they state no holder of stands at the place it belongs. The
+/// sections that state a body are the ones written, and a span whose holder no section states is a span the run no longer writes.
+function regionPlans(name, file, located, sections, dropped, regions) {
   const plans = [];
   let cursor = 0;
-  for (const region of REGIONS.filter((entry) => entry.file === name && OWN_REGIONS.includes(entry.key))) {
+  for (const region of regions.filter((entry) => entry.file === name)) {
     const held = [...(located.get(region.key) ?? [])].sort((left, right) => left.span.from - right.span.from);
-    const owned = sections
-      .filter((entry) => entry.key === region.key)
-      .sort((left, right) => rank(name, region, left.holder) - rank(name, region, right.holder));
+    const owned = sections.filter((entry) => entry.key === region.key);
     const live = owned.filter((section) => section.body !== null).length;
-    const blocks = owned.map((section) => ({
+    const blocks = owned.filter((section) => section.body !== null).map((section) => ({
       holder: section.holder,
       rows: sectionBlock(section, file.terminator),
     }));
-    const declaring = new Set(owned.filter((section) => section.body !== null).map((section) => section.holder));
-    const standing = held.filter((entry) => declaring.has(entry.holder));
-    if (standing.length === 0 || live === 0) {
+    const holders = new Set(blocks.map((block) => block.holder));
+    dropped.push(...held.filter((entry) => !holders.has(entry.holder)));
+    const standing = held.filter((entry) => holders.has(entry.holder));
+    if (standing.length === 0) {
       const at = insertionPoint(file.lines, region, cursor).inserted;
       plans.push({
         file: name,
@@ -362,17 +366,16 @@ function regionPlans(name, file, located, sections, rank) {
         live,
         swallowed: [],
         claimedRows: [],
-        again: held.flatMap((entry) => [entry, ...entry.again]),
+        again: [],
       });
       if (live > 0) cursor = at;
       continue;
     }
     const content = file.lines.map(contentOf);
-    const markers = standing.flatMap((entry) => [...Array(entry.span.to - entry.span.from + 1).keys()].map((offset) => entry.span.from + offset));
+    const header = region.table === null ? -1 : content.findIndex((line) => line.trim() === `[${region.table}]`);
     const slots = standing.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder, again: entry.again }));
     const ends = new Map();
     const brackets = new Map();
-    const header = region.table === null ? -1 : content.findIndex((line) => line.trim() === `[${region.table}]`);
     for (const slot of slots) {
       const inner = header !== -1 && header > slot.from && header < slot.to
         ? closingBracket(content, header, slot.to + 1)
@@ -380,14 +383,14 @@ function regionPlans(name, file, located, sections, rank) {
       brackets.set(slot, []);
       if (inner === -1) continue;
       ends.set(slot, inner);
-      for (let at = slot.from; at <= inner; at += 1) if (!markers.includes(at)) brackets.get(slot).push(at);
+      for (let at = slot.from; at <= inner; at += 1) brackets.get(slot).push(at);
     }
     plans.push(...slots.map((slot) => ({
       file: name,
       region,
       blocks,
       at: slot.from,
-      span: { from: region.endsAtTable && ends.has(slot) ? ends.get(slot) : slot.to, to: slot.to },
+      span: { from: region.endsAtTable && ends.has(slot) ? ends.get(slot) : slot.from, to: slot.to },
       live,
       swallowed: [...located.values()].flat().filter(
         (entry) => entry.region.key !== region.key && entry.span.from > slot.from && entry.span.to <= slot.to,
@@ -400,19 +403,19 @@ function regionPlans(name, file, located, sections, rank) {
   return plans;
 }
 
-export function writeRegions(manifestText, attributesText, sections, treeIds) {
+export function writeRegions(manifestText, attributesText, sections, treeIds, regions = REGIONS) {
   const files = new Map([
     ['manifest', { terminator: lineTerminator(manifestText), lines: splitLines(manifestText) }],
     ['attributes', { terminator: lineTerminator(attributesText), lines: splitLines(attributesText) }],
   ]);
   const namesOf = new Map();
-  for (const region of REGIONS) {
+  for (const region of regions) {
     if (!files.has(region.file)) {
       throw new Error(`host manifest: ${region.key} names the file ${JSON.stringify(region.file)}, which this step does not write`);
     }
     namesOf.set(region.key, new Set(sections.filter((section) => section.key === region.key).map(({ holder }) => holder)));
   }
-  for (const region of REGIONS) {
+  for (const region of regions) {
     const content = files.get(region.file).lines.map(contentOf);
     if (region.table !== null && !content.some((line) => line.trim() === `[${region.table}]`)) {
       throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
@@ -424,9 +427,10 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
   const claimed = new Set();
   const held = new Map();
   const orphans = [];
+  const dropped = [];
   const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
   const placedAt = new Set();
-  for (const region of REGIONS) {
+  for (const region of regions) {
     const { named, unnamed, stray } = sortSpans(spans.get(region.file), region, namesOf.get(region.key), treeIds);
     const taken = new Set();
     const take = (span, holder) => {
@@ -453,17 +457,12 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
       if (take(span, '')) orphans.push({ file: region.file, span });
     }
   }
-  const rank = (file, region, holder) => {
-    const at = held.get(`${file}\u0000${regionStem(region.key, holder)}`);
-    return at === undefined ? Number.MAX_SAFE_INTEGER : at.span.from;
-  };
   const located = { manifest: new Map(), attributes: new Map() };
-  for (const [name, entry] of held) {
-    const [file] = name.split('\u0000');
+  for (const [name, entry] of held) {    const [file] = name.split('\u0000');
     if (!located[file].has(entry.region.key)) located[file].set(entry.region.key, []);
     located[file].get(entry.region.key).push(entry);
   }
-  const plans = [...files].flatMap(([name, file]) => regionPlans(name, file, located[name], sections, rank));
+  const plans = [...files].flatMap(([name, file]) => regionPlans(name, file, located[name], sections, dropped, regions));
   for (const plan of plans) {
     if (plan.swallowed.length === 0) continue;
     throw new Error(
@@ -486,6 +485,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     }
   }
   const edits = orphans.map((orphan) => ({ file: orphan.file, from: orphan.span.from, to: orphan.span.to, rows: [] }));
+  for (const entry of dropped) edits.push({ file: entry.region.file, from: entry.span.from, to: entry.span.to, rows: [''] });
   for (const plan of plans) {
     if (plan.span === null) {
       const rows = plan.blocks.flatMap((block) => block.rows);
@@ -496,7 +496,7 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     }
     for (const slot of plan.slots) {
       const rows = plan.blocks.filter((block) => block.holder === slot.holder).flatMap((block) => block.rows);
-      edits.push({ file: plan.file, from: plan.span.from, to: slot.to, rows });
+      edits.push({ file: plan.file, from: plan.span.from, to: plan.span.to, rows });
     }
     for (const stale of plan.again) edits.push({ file: plan.file, from: stale.from, to: stale.to, rows: [] });
   }
@@ -514,18 +514,7 @@ function insertionPoint(lines, region, cursor) {
   if (header <= 0) {
     throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
   }
-  const close = nextHeader(content, header);
-  const last = close - 1;
-  if (region.array === null) return { inserted: Math.min(Math.max(cursor, header), last) };
-  const opened = arrayAnchor(content, region.array, header);
-  if (opened === -1) {
-    throw new Error(`host manifest: ${region.key} stands nowhere and its array ${region.array} = [ is not in the table`);
-  }
-  const shut = closingBracket(content, opened, close);
-  if (shut === -1) {
-    throw new Error(`host manifest: ${region.array} = [ is never closed in the table`);
-  }
-  return { inserted: Math.min(Math.max(cursor, shut - 1), last) };
+  return { inserted: Math.min(Math.max(cursor, header), nextHeader(content, header) - 1) };
 }
 
 function closingBracket(content, from, limit) {
