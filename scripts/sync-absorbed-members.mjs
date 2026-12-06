@@ -1118,11 +1118,18 @@ function fieldsOf(body) {
 
 function pathFieldsTo(fields, path) {
   const ring = [...fields].filter(([field]) => field !== 'path');
-  return new Map([['path', JSON.stringify(path)], ...ring]);
+  return new Map([['path', path], ...ring]);
 }
 
+const FIELD_FORMS = new Map([
+  ['version', (held) => JSON.stringify(held)],
+  ['features', (held) => `[${held.map((name) => JSON.stringify(name)).join(', ')}]`],
+]);
+
+const FIELD_FORM = (held) => held;
+
 function fieldRow(fields) {
-  return [...fields].map(([field, held]) => `${field} = ${held}`).join(', ');
+  return [...fields].map(([field, held]) => `${field} = ${(FIELD_FORMS.get(field) ?? FIELD_FORM)(held)}`).join(', ');
 }
 
 export function splitFields(body) {
@@ -1167,11 +1174,11 @@ export function splitFields(body) {
 }
 
 function statedValue(stated) {
-  const value = stated.replace(/\s*\n\s*/g, ' ');
+  const value = typeof stated === 'string' ? stated.replace(/\s*\n\s*/g, ' ') : JSON.stringify(stated);
   const fields = fieldsOf(/^["']/.test(value) ? `version = ${value}` : value);
   if (fields.size === 1 && parseBoolean(fields.get('workspace')) === true) return { form: 'Inherited', fields, stated: '`workspace = true`' };
   const path = fields.get('path');
-  if (fields.has('version')) return { form: 'Table', fields, stated: value };
+  if (fields.has('version')) return { form: 'Table', fields, stated: bare(fields.get('version')) };
   if (path !== undefined) return { form: 'Path', path: pathStated(path), fields, stated: value };
   throw new Error(
     `workspace data: an entry states \`${fieldRow(fields)}\`, and a row stands as a series, as a path, or as \`workspace = true\` alone`,
@@ -1184,7 +1191,10 @@ function dependencyValue(entry, edge) {
 }
 
 function statedFields(stated) {
-  return statedValue(JSON.stringify(stated)).fields;
+  const fields = new Map();
+  if (typeof stated.version === 'string') fields.set('version', stated.version);
+  if (Array.isArray(stated.features) && stated.features.length !== 0) fields.set('features', stated.features);
+  return fields;
 }
 
 function landedGitEdge(key, read, edge) {
@@ -1326,8 +1336,10 @@ function landedSeries() {
     const series = row.at === 'graph' && typeof row.version === 'string' ? row.version : null;
     const features = ownedFeatures(row.at === 'graph' ? 'one-series' : row.scope, row.package);
     if (series === null && features.length === 0) continue;
-    const stated = series === null ? { features } : features.length === 0 ? series : { version: series, features };
-    held[row.package] = statedValue(JSON.stringify(stated));
+    const fields = new Map();
+    if (series !== null) fields.set('version', series);
+    if (features.length !== 0) fields.set('features', features);
+    held[row.package] = { form: 'Table', fields, stated: series };
   }
   return held;
 }
@@ -1355,7 +1367,7 @@ function ownedFeatures(scope, packageName) {
 function landedGraph() {
   const held = new Map();
   for (const [packageName, { stated }] of Object.entries(landedSeries())) {
-    if (stated !== null) held.set(packageName, bare(stated));
+    if (stated !== null) held.set(packageName, stated);
   }
   return held;
 }
@@ -1394,18 +1406,13 @@ function mergeDependency(key, base, incoming) {
   );
 }
 
-function featuresOf(fields) {
-  const read = fields.get('features');
-  return read === undefined ? [] : [...read];
-}
-
 function mergedFields(one, other, series) {
   const fields = new Map([
     ...one,
     ...[...other].filter(([field]) => !one.has(field)),
   ]);
   const chosen = series ?? fields.get('version') ?? null;
-  const features = new Set([...featuresOf(one), ...featuresOf(other)]);
+  const features = new Set([...(one.get('features') ?? []), ...(other.get('features') ?? [])]);
   const merged = new Map([...fields].filter(([field]) => field !== 'version' && field !== 'features'));
   if (chosen !== null) merged.set('version', chosen);
   if (features.size !== 0) merged.set('features', [...features]);
@@ -1414,6 +1421,12 @@ function mergedFields(one, other, series) {
 
 function settlesHostRow(graph, owned, key) {
   if (!owned.has(key)) return false;
+  if (!graph.has(key)) {
+    throw new Error(
+      `workspace data: Cargo.toml states \`${key}\` at ${owned.get(key)} on the host root, and \`series\` in ` +
+        `${LANDED_EDGES.split(/[\\/]/).pop()} states no version for it, so no series stands for the row the host root answers`,
+    );
+  }
   if (owned.get(key) === graph.get(key)) return true;
   console.log(
     `[sync-absorbed-members] \`${key}\` stands at ${owned.get(key)} on the host root and at ` +
@@ -1433,11 +1446,16 @@ function buildDependencyLines(collected) {
   for (const { snapshotName, origin, entries } of collected) {
     for (const entry of entries) {
       const from = entry.from ?? snapshotName;
+      const series = landed[entry.key] ?? null;
+      const fields = series === null ? entry.fields : mergedFields(entry.fields, series.fields);
       if (entry.form === 'Inherited') {
         if (origin === 'card') {
           const at = cards.get(entry.key);
-          if (at === undefined) cards.set(entry.key, { ...entry, trees: [snapshotName] });
-          else at.trees = [...new Set([...at.trees, snapshotName])];
+          if (at === undefined) cards.set(entry.key, { ...entry, fields, trees: [snapshotName] });
+          else {
+            at.trees = [...new Set([...at.trees, snapshotName])];
+            at.fields = mergedFields(at.fields, fields);
+          }
           continue;
         }
         if (merged.has(entry.key)) {
@@ -1446,11 +1464,10 @@ function buildDependencyLines(collected) {
               'one key stands once in the root table',
           );
         }
-        merged.set(entry.key, { ...settledSeries(landed, entry.key), trail: entry.trail, trees: [snapshotName] });
+        merged.set(entry.key, { form: 'Table', fields, stated: fields.get('version') ?? null, trail: entry.trail, trees: [snapshotName] });
         continue;
       }
-      const series = landed[entry.key] ?? null;
-      const incoming = { ...entry, fields: series === null ? entry.fields : mergedFields(entry.fields, series.fields), from };
+      const incoming = { ...entry, fields, from };
       if (origin === 'card') {
         const at = cards.get(entry.key);
         if (at === undefined) {
@@ -1468,7 +1485,7 @@ function buildDependencyLines(collected) {
         continue;
       }
       const trees = [...new Set([...held.trees, snapshotName])];
-      const fields = mergeDependency(entry.key, held, incoming);
+      const kept = mergeDependency(entry.key, held, incoming);
       const table = held.form === 'Table' ? held : incoming.form === 'Table' ? incoming : null;
       if (table === null) {
         throw new Error(
@@ -1476,9 +1493,12 @@ function buildDependencyLines(collected) {
             `${incoming.from}, and no table entry stands on either side to hold the one shape both trees can read`,
         );
       }
+      const moved = new Map(kept);
+      if (fields.has('features')) moved.set('features', fields.get('features'));
       merged.set(entry.key, {
         ...table,
-        fields,
+        fields: moved,
+        stated: kept.get('version') ?? null,
         trail: table.trail || (table === held ? incoming.trail : held.trail),
         from: held.from,
         trees,
@@ -1499,7 +1519,7 @@ function hostOwnedKeys(text) {
   }
   return new Map([...settledDependencies(content, opened)]
     .filter(([, entry]) => entry.form === 'Table')
-    .map(([key, entry]) => [key, entry.stated]));
+    .map(([key, entry]) => [key, entry.fields.get('version') ?? null]));
 }
 
 function settledDependencies(content, opened) {
@@ -1508,7 +1528,8 @@ function settledDependencies(content, opened) {
     const value = statedValue(entry.value);
     const at = charted.get(entry.key);
     const fields = at === undefined ? value.fields : mergedFields(at.fields, value.fields);
-    charted.set(entry.key, { form: 'Table', fields, stated: fields.get('version') ?? null });
+    const raised = value.form === 'Table' || at?.form === 'Table';
+    charted.set(entry.key, { form: raised ? 'Table' : value.form, fields });
   };
   for (let at = opened + 1; at < content.length; at += 1) {
     const stem = sentinelStem(content[at]);
