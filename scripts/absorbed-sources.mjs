@@ -217,22 +217,15 @@ const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/
 
 const ROOT_TABLE = /^workspace\.dependencies$/;
 
-/// 走在树上的一处目录，每个条目只过一条去留：树自己的 crate 那一层由 `heldByCrateEntry()` 先判，其余由剥净面的判据答。两处
-/// 各判一次即一处规则落在两处，故此处合成一条。
 export function walksInto(project, face, entry, where) {
   return heldByCrateEntry(project, entry, where) || face.strip(entry, where) !== true;
 }
 
-/// Whether an entry is one of the crate a tree states for itself: a tree that hands in one crate states it on the card at its
-/// root, and every source of that crate stands below that root, so a rule that strips a build root by name does not reach the
-/// tree's own crate. A tree that states members of its own card is told by a step below its root alone.
 function heldByCrateEntry(project, entry, where) {
   if (mechanism(project) === 'cargo-workspace') return entry.name === crateName(project);
   return where === '' && (entry.name === 'src' || entry.name === 'build.rs' || entry.name === TREE_MANIFEST);
 }
 
-/// The first step below the tree root that holds the crate the tree hands in, read off the same declaration every reader of the
-/// tree's layers reads: a tree that states members of its own card hands in the crate a step below that root names.
 function crateName(project) {
   if (mechanism(project) !== 'cargo-workspace') return null;
   const directory = crateDirectoryPath(project);
@@ -843,12 +836,12 @@ function speaksAlone(project, manifest, name, above, directory) {
   });
 }
 
-/// 树的 crate 卡是 workspace 根读成员的那一份，且它不按任何名规则离开：锁与它兄弟清单的对应只答清单件与锁，不答卡。
+/// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no
+/// card: the card is the promise a member stands on, so it leaves by no name rule and only `excludedCrates` takes one.
 export function stripManifest(project) {
   return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
 }
 
-/// 清单件的名字只有这一处取：开根处那两份清单与其余按名发声的件同住一张表，读它的地方不问这张表准不准只问自己在不在其中。
 function manifestNames(project) {
   return stripManifest(project)[SPEAKS_ALONE.names];
 }
@@ -874,8 +867,7 @@ function siblingOfLock(named) {
   return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
 }
 
-/// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。开根处那两份清单是
-/// 包管理器读的那一份，故它们无论判据怎么答都留着。
+/// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。
 export function stripRules(project) {
   const face = stripManifest(project);
   return {
@@ -893,7 +885,6 @@ function nameOf(entry) {
   return typeof entry === 'string' ? entry : entry.name;
 }
 
-/// 一个条目是不是包管理器开根处的那一份清单，判在它的名字上：开根处由 `sync.packageManifest` 与 `sync.buildConfigFiles` 两处声明。
 function cardAtRoot(project, entry, where) {
   if (isDirectoryEntry(entry)) return false;
   const named = nameOf(entry);
