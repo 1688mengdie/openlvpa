@@ -866,11 +866,13 @@ function siblingOfLock(named) {
 
 export function stripRules(project) {
   const face = stripManifest(project);
+  const members = existsSync(join(takeRoot(project), TREE_WORKSPACE_CARD));
   return {
     strip: (entry, where = '') => {
       const named = nameOf(entry);
       const at = where === '' ? packageManagerRoot(project) : where;
       if (cardAtRoot(project, entry, at)) return false;
+      if (memberList(members, named, at)) return false;
       return leftByTake(face, at === '' ? named : `${at}/${named}`, at)
         || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry));
     },
@@ -890,6 +892,13 @@ function cardAtRoot(project, entry, where) {
 
 function isDirectoryEntry(entry) {
   return typeof entry !== 'string' && entry.isDirectory();
+}
+
+/// Whether a file is the member list a tree's frontends are read from: the workspace card a take carries at the tree root, where
+/// the tree states one. That card is the only one a tree's own root card installs beside, and every other card of the name stands
+/// at a root the tree states for itself, so it is a package the tree carries rather than the list of the members it installs.
+function memberList(members, named, where) {
+  return named === TREE_WORKSPACE_CARD && members && where.split('/').every((part) => part === '');
 }
 
 export const NATIVE_ONLY_EDGES = ['wry = { workspace = true }', 'webview2-com = { workspace = true }'];
