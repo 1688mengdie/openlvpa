@@ -174,13 +174,14 @@ export function prunedTargets(text) {
   return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join('\n');
 }
 
-/// The own segment names only the keys the root table does not already carry: the absorbed segment writes every key its trees
-/// demand, so a key written there again is a second statement of one key in one table.
+/// The own segment names only the keys the root table carries not: the absorbed segment writes every key its trees demand, so a
+/// key written there again is a second statement of one key in one table.
 function ownDependencyLines(taken) {
+  const takenKeys = new Set([...taken].filter(([, held]) => held.region !== null).map(([key]) => key));
   const blocks = [];
   const built = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !taken.has(key));
+    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !takenKeys.has(key));
     if (fresh.length === 0) continue;
     for (const [key, value] of fresh) built.set(key, value);
     blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
@@ -286,6 +287,8 @@ function sentinelStem(line) {
 /// where its own span would.
 function regionKeyOf(stem) {
   const named = stem.endsWith(SENTINEL_ABSENT) ? stem.slice(0, -SENTINEL_ABSENT.length) : stem;
+  const whole = REGIONS.map((region) => region.key).filter((key) => named === key);
+  if (whole.length !== 0) return whole[0];
   const holder = REGIONS.map((region) => region.key).filter((key) => named.startsWith(`${key}: `));
   return holder.length === 0 ? named : holder[0];
 }
@@ -2065,40 +2068,30 @@ function assertListedCards(seedPath) {
 }
 
 /// The one reading of `[workspace.dependencies]`, keyed by row, each row told apart by the marker region it stands in and by
-/// nothing else: a row whose region is `null` is one the host root states for itself.
+/// nothing else: a row whose region is `null` is one the host root states for itself. A region marker is a header, so the lines a
+/// region names are the rows and notes below it, and the marker itself states no row: a region whose rows are region markers all
+/// the way down is a region with no row of its own, and it states that about no key.
 function dependencyRows(text, sourceName) {
-  const content = contentLines(text);
-  const opened = content.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
-  if (opened === -1) {
+  const lines = splitLines(text);
+  const spans = spansFor(lines.map(contentOf));
+  const head = lines.findIndex((line) => contentOf(line).trim() === `[${DEPENDENCIES_TABLE}]`);
+  if (head === -1) {
     throw new Error(
       `[sync-absorbed-members] ${sourceName} carries no [${DEPENDENCIES_TABLE}], and the keys the host root answers for ` +
         'itself stand in that table',
     );
   }
+  const covered = new Set(spans.flatMap((span) => [...Array(span.to - span.from + 1).keys()].map((offset) => span.from + offset)));
+  const regions = spans
+    .filter((span) => span.key === DEPENDENCIES_TABLE)
+    .map((span) => ({ region: span.stem, lines: lines.slice(span.from + 1, span.to).map(contentOf) }));
   const rows = new Map();
-  const add = (key, region, line) => {
-    const held = rows.get(key);
-    if (held === undefined) rows.set(key, { region, rows: [line] });
-    else held.rows.push(line);
-  };
-  for (let at = opened + 1; at < content.length; at += 1) {
-    if (!content[at].trim().startsWith('[')) continue;
-    const stem = sentinelStem(content[at]);
-    if (stem?.sentinel !== 'Opened') {
-      if (stem === null) break;
-      continue;
+  for (const { region, lines: stated } of [...regions, { region: null, lines: lines.filter((line, at) => at > head && !covered.has(at)).map(contentOf) }]) {
+    for (const entry of tableEntries(stated.join('\n'), DEPENDENCIES_TABLE, sourceName)) {
+      const listed = stated.find((line) => patchKey(line) === entry.key);
+      if (listed === undefined || rows.has(entry.key)) continue;
+      rows.set(entry.key, { region, rows: [listed] });
     }
-    const shut = content.findIndex((line, index) => index > at && line === `${SENTINEL_PREFIX} ${stem.stem}${SENTINEL_END}`);
-    if (shut === -1) throw new Error(`host manifest: end sentinel not found for ${content[at]}`);
-    for (const entry of tableEntries(content.slice(at, shut).join('\n'), DEPENDENCIES_TABLE, sourceName)) {
-      const listed = content.slice(at + 1, shut).find((line) => patchKey(line) === entry.key);
-      if (listed !== undefined) add(entry.key, stem.stem, listed);
-    }
-    at = shut;
-  }
-  for (const entry of tableEntries(text, DEPENDENCIES_TABLE, sourceName)) {
-    const listed = content.find((line, index) => index > opened && patchKey(line) === entry.key);
-    if (!rows.has(entry.key) && listed !== undefined) add(entry.key, null, listed);
   }
   return rows;
 }
@@ -2137,7 +2130,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     origin: 'workspace',
     entries: segments.dependencies ?? [],
-  })), dependencyRows(hostText, ROOT_MANIFEST));
+  })), new Map());
   const packageRows = packageDataLines(expected, hostText);
   const owned = ownDependencyLines(data);
   for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
