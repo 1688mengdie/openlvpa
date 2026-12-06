@@ -262,26 +262,26 @@ fn edges_of(card: &Path) -> Vec<CardEdge> {
             table = Dotted::of(trimmed.trim_matches(['[', ']']).trim());
             continue;
         }
-        let Some(scope) = table.clone().and_then(|table| place_of(trimmed, &table)) else {
+        let Some(row) = table.as_ref().and_then(|table| edge_of(trimmed, table)) else {
             continue;
         };
-        let Some(package) = Package::of(scope.key.as_str()) else {
-            continue;
-        };
-        if package.as_str() != edge_package_of(trimmed, package.as_str()) {
-            continue;
-        }
-        let key = scope.key.as_str().to_string();
-        out.push(CardEdge {
-            package,
-            origin: Some(trimmed.to_string()),
-            version: stated_version(trimmed),
-            features: features_of(trimmed),
-            table: TableName { segments: scope.table, key },
-            path: None,
-        });
+        out.push(row);
     }
     out
+}
+
+/// One row of a card, where the line states a table that holds dependencies, a key that settles itself, and no place.
+fn edge_of(line: &str, table: &Dotted) -> Option<CardEdge> {
+    let scope = place_of(line, table).filter(|scope| scope.table.states_a_dependency())?;
+    let package = Package::of(scope.key.as_str()).filter(|one| one.as_str() == edge_package_of(line, one.as_str()))?;
+    Some(CardEdge {
+        origin: Some(line.to_string()),
+        version: stated_version(line),
+        features: features_of(line),
+        table: TableName { segments: scope.table, key: scope.key.as_str().to_string() },
+        path: None,
+        package,
+    })
 }
 
 fn rows_stated(text: &str) -> Vec<String> {
