@@ -36,6 +36,14 @@ fn groups(face: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     rows
 }
 
+/// Whether the table states this package on the `series` face: those rows name no crate and settle the one instance the whole
+/// graph resolves, so the root table answers the edge for every crate the mirror carries.
+fn graph_states(package: &str) -> bool {
+    crate::rules::relay_service::relay_dependencies()
+        .iter()
+        .any(|(_, held, _)| held == package)
+}
+
 pub fn declared() -> Vec<Written> {
     let Some(root) = crate::sources::workspace_root() else {
         return Vec::new();
@@ -88,14 +96,15 @@ pub fn declared() -> Vec<Written> {
                                 crate::rules::relay_service::landed_in_rows(crate_name, scope.as_deref(), &package)
                             })
                             .collect::<Vec<String>>();
-                        match read.is_empty() {
-                            true => crate::rules::relay_service::relay_graph()
+                        match (read.is_empty(), graph_states(&package)) {
+                            (false, _) => read,
+                            (true, true) => crate::rules::relay_service::relay_graph(),
+                            (true, false) => crate::rules::relay_service::relay_graph()
                                 .into_iter()
                                 .filter(|crate_name| {
                                     crate::rules::relay_service::card_states(crate_name, scope.as_deref(), &package)
                                 })
                                 .collect(),
-                            false => read,
                         }
                     }
                 };
