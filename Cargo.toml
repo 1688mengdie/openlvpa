@@ -93,10 +93,7 @@ exclude = [
 
 [workspace.package]
 version = "0.1.0"
-# [upstream-sync] absorbed package data (generated; do not edit by hand)
-# [upstream-sync] carried by openbitfun, whose cards read it from the root
-license-file = "LICENSE"
-# [upstream-sync] absorbed package data end
+# [upstream-sync] absorbed package data absent
 authors = ["1688mengdie"]
 edition = "2021"
 rust-version = "1.88"

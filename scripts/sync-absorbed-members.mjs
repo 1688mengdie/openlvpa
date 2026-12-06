@@ -840,6 +840,10 @@ function statedTargets(project, cardText) {
 
 const PATCH_UNCARRIED = ['tao', 'wry'];
 
+/// The keys a tree states a licence on: this repository's own licence is stated by its own card, so a licence key an absorbed
+/// tree states — the SPDX string as well as the file-name form — is no row the root carries.
+const LICENCE_KEYS = new Set(['license', 'license-file']);
+
 /// The crates one cargo graph resolves once, each under a series it refuses in place of another: two such edges answer the
 /// resolver for one graph. The first tree that states an edge on the crate names the series the root table holds; every later
 /// tree's edge on that crate answers to that series rather than to a second one, and the edges stand in the root table as one
@@ -1918,7 +1922,7 @@ function packageDataLines(expected, hostText) {
   const carried = new Map();
   for (const { project, segments } of expected) {
     for (const [key, value] of segments.package ?? []) {
-      if (from.has(key)) continue;
+      if (from.has(key) || LICENCE_KEYS.has(key)) continue;
       const other = carried.get(key);
       if (other !== undefined && other.value !== value) {
         throw new Error(
@@ -2310,13 +2314,24 @@ const CARD_LINE = (line) => line.replace(/\r?\n$/, '');
 /// The card a tree states as its surface: the dependency table a tree states below its own library stands on the targets that
 /// read it, so a table whose every crate no line of the card reaches anywhere, above the library as well as below it, is read by
 /// nothing and leaves the card, while a table one of whose crates the card reaches anywhere stays where the tree states it.
+///
+/// A member card inherits a licence key from the root package table, and the root states no licence key an absorbed tree states:
+/// the row leaves the card whole, since the two forms state different things and one reads for the other nowhere.
 export function treeCard(text, series = null) {
-  const held = treeLines(memberEdgeSeries(series === null ? text : memberVersionCard(text, series)));
+  const held = treeLines(memberEdgeSeries(series === null ? text : memberVersionCard(text, series)))
+    .filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
   const reached = treeReached(held);
   const idle = treeTableHeads(held)
     .filter((table) => TREE_EDGE_TABLE.test(table.head) && treeNothingReached(table, reached))
     .map((table) => table.at);
   return treeWithout(held, idle).join('');
+}
+
+/// The key a row of a card states: a row names the key it writes first, and a line that states no row names none.
+function rowKey(stated) {
+  const assigned = stated.match(/^\s*(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=/);
+  if (assigned === null) return null;
+  return assigned[1] ?? assigned[2] ?? assigned[3];
 }
 
 /// The rows below a table head at a line: a card is read by table, and a table stands on the lines written below its head up to
