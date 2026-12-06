@@ -189,9 +189,11 @@ impl<T> Stated<T> {
 
 impl CardAnchors {
     pub fn holds(&self, row: &TableEdge) -> bool {
-        self.rows
-            .iter()
-            .any(|one| one.table == row.table && one.key() == row.key.as_str())
+        self.on(row).is_some()
+    }
+
+    pub fn on(&self, row: &TableEdge) -> Option<&CardEdge> {
+        self.rows.iter().find(|one| one.table == row.table && one.key() == row.key.as_str())
     }
 }
 

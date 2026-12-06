@@ -400,16 +400,26 @@ export function carriedRootRows(project, text, crates) {
   const lines = splitLines(text).map(contentOf);
   const stated = new Set(entriesOfTables(text, ROOT_TABLE, ROOT_DEPENDENCIES_TABLE).map((entry) => entry.key));
   const fresh = landed.filter((crate) => !stated.has(crate.key));
-  if (fresh.length === 0) return text;
-  const at = tableEnd(lines, ROOT_DEPENDENCIES_TABLE);
-  if (at < 0) {
-    throw new Error(
-      `[absorbed-sources] ${project.id} states no \`[${ROOT_DEPENDENCIES_TABLE}]\`, and the row a crate patches/ requires is ` +
-        'read by every member out of that table',
-    );
+  const at = tableEnd(lines, rootTableAt(lines) ?? -1);
+  if (fresh.length !== 0) {
+    if (at < 0) {
+      throw new Error(
+        `[absorbed-sources] ${project.id} states no \`[${ROOT_DEPENDENCIES_TABLE}]\` head and no \`${ROOT_DEPENDENCIES_TABLE}.<key>\` row ` +
+          'in place of it, and the row a crate patches/ requires is read by every member out of that table',
+      );
+    }
+    lines.splice(at, 0, ...fresh.map((crate) => rootEdgeOf(project, crate)));
   }
-  lines.splice(at, 0, ...fresh.map((crate) => rootEdgeOf(project, crate)));
   return lines.join(run);
+}
+
+/// The line the `[workspace.dependencies]` head stands on: a card that opens the table and a card that opens it by its first
+/// row are the one table, and a row written under either is a row of that table.
+function rootTableAt(lines) {
+  const open = lines.findIndex((line) => line.trim() === `[${ROOT_DEPENDENCIES_TABLE}]`);
+  if (open >= 0) return open;
+  const stated = new RegExp(`^\\s*${ROOT_DEPENDENCIES_TABLE.replace('.', '\\.')}\\.[A-Za-z0-9_-]+\\s*=`, 'u');
+  return lines.findIndex((line) => stated.test(line));
 }
 
 /// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
