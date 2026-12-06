@@ -76,6 +76,7 @@ members = [
 "crates/seams/codebuddy-adapter",
 "crates/seams/qoder-adapter",
 "crates/seams/rustc-wrapper",
+"crates/wiring/shape",
 # [upstream-sync] seam members end
 ]
 exclude = [
