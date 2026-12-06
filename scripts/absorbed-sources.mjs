@@ -960,18 +960,27 @@ const CARD_PLACES = Object.freeze({
 
 /// 一个清单件站在树的哪个位置：源码树自己的清单，或包管理器在树根与构建根开根的那一张。树根、构建根、源码树内三处都由树自己那几处
 /// 声明答：树根是 `sync.packageManifest` 的目录，构建根是树声明的 `sync.buildConfigFiles` 里清单件的目录，源码树内是其下的其余各处。
+/// `sync.buildConfigFiles` 在别处是跳过名单，此处只取其中清单件本身，不认它为第二义。
 function cardPlace(project, where) {
-  const roots = [packageManifestPath(project), ...(project?.sync?.buildConfigFiles ?? [])].map(directoryOf);
+  const manifests = (project?.sync?.buildConfigFiles ?? [])
+    .filter((one) => basename(one) === TREE_PACKAGE_MANIFEST)
+    .map(directoryOf);
+  const roots = [directoryOf(packageManifestPath(project)), ...manifests];
   return roots.includes(where) ? CARD_PLACES.root : CARD_PLACES.source;
 }
 
 /// 一张清单的锁与它同生共死：名字只说明它是锁，去留由同一处位置判法答。原地解析的锁随树带走，包管理器在根上解析的锁随根上的清单走。
-const LOCK_NAMES = new Set(['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'yarn.lock', 'bun.lock', 'bun.lockb']);
-
+/// 锁与它兄弟清单的对应只在此一处答：认不得的名字原样返回，读者据它答「不是锁」；没有兄弟清单的那把锁由 `ownsNoManifest` 认。
 function siblingOfLock(named) {
   return named
     .replace(/^pnpm-lock\.ya?ml$/u, 'pnpm-workspace.yaml')
+    .replace(/^package-lock\.json$|^npm-shrinkwrap\.json$/u, TREE_PACKAGE_MANIFEST)
     .replace(/^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST);
+}
+
+/// 自己开根的清单：仓库根的 `Cargo.toml` 就是它的清单，其旁没有第二张，故它不按兄弟清单问去留。
+function ownsNoManifest(named) {
+  return named === TREE_MANIFEST.replace(/\.toml$/u, '.lock');
 }
 
 /// 清单件剥不剥只由一处答：包管理器开根的那一处清单与它的锁一道剥净，源码树自己的清单与它的锁一并留存。
@@ -979,11 +988,8 @@ function cardLeaves(project, entry, where) {
   const named = nameOf(entry);
   if (isDirectoryEntry(entry)) return undefined;
   const stated = stripManifest(project)[SPEAKS_ALONE.names];
-  if (LOCK_NAMES.has(named)) {
-    const twin = siblingOfLock(named);
-    if (twin === named || !stated.includes(twin)) return true;
-    return cardPlace(project, where) !== CARD_PLACES.source;
-  }
+  const twin = siblingOfLock(named);
+  if (twin !== named) return !ownsNoManifest(twin) && stated.includes(twin) && cardPlace(project, where) !== CARD_PLACES.source;
   if (!stated.includes(named)) return undefined;
   return cardPlace(project, where) !== CARD_PLACES.source;
 }
@@ -996,7 +1002,7 @@ export function stripRules(project) {
       const named = nameOf(entry);
       const at = where === '' ? directoryOf(packageManifestPath(project)) : where;
       return cardLeaves(project, entry, at)
-        ?? (leftByTake(face, `${at}${named}`, at)
+        ?? (leftByTake(face, at === '' ? named : `${at}/${named}`, at)
           || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry)));
     },
   };
