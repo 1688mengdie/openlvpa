@@ -62,6 +62,7 @@ pub fn declared() -> Vec<Written> {
     };
     let features = groups(table.get("features"));
     let series = groups(table.get("series"));
+    let cards = crate::rules::relay_service::cards_of_the_trees();
     let mut out: Vec<Written> = Vec::new();
     for edge in features.iter().chain(series.iter()) {
         let field = |key: &str| edge.get(key).and_then(|one| one.as_str()).map(str::to_string);
@@ -96,11 +97,10 @@ pub fn declared() -> Vec<Written> {
                 let card_key = field("key");
                 let stands = match crate_name {
                     Some(crate_name) => vec![crate_name],
-                    None => graph_of(&package)
-                        .into_iter()
-                        .filter(|crate_name| {
-                            crate::rules::relay_service::card_states(crate_name.as_str(), scope.as_deref(), &package)
-                        })
+                    None => cards
+                        .iter()
+                        .filter(|(_, card)| states_package(&edges_of(card), scope.as_deref(), &package))
+                        .filter_map(|(crate_name, _)| Settled::named(crate_name.clone()))
                         .collect::<Vec<Settled>>(),
                 };
                 for crate_name in stands {
@@ -121,18 +121,10 @@ pub fn declared() -> Vec<Written> {
     out
 }
 
-/// The crates the mirror resolves that state `package`, read off the cards: a row that names no crate lands on the cards
-/// that state the edge, and a card that does not state it answers to a library the row never settles.
-fn graph_of(package: &str) -> Vec<Settled> {
-    crate::rules::relay_service::cards_of_the_trees()
-        .into_iter()
-        .filter(|(_, card)| states_package(&edges_of(card), None, package))
-        .filter_map(|(name, _)| Settled::named(name))
-        .collect()
-}
-
-/// The edges a card states, read once: every reader of one card reads this and none reads the text again. A card that does
-/// not state a line, or states it beside a place, states the edge to nothing, so the two leave the reading here.
+/// The edges a card states, read once: every reader of one card reads this and none reads the text again. A card states an
+/// edge under a key of a dependency table, and a line stated under any other table is no edge of it. A card that states a
+/// line beside a place, or under a key that is not the package it settles, states the edge to nothing, so the two leave the
+/// reading here.
 fn edges_of(card: &Path) -> Vec<Stated> {
     let Ok(text) = std::fs::read_to_string(card) else {
         return Vec::new();
@@ -153,6 +145,10 @@ fn edges_of(card: &Path) -> Vec<Stated> {
         if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('.') || !trimmed.contains('=') {
             continue;
         }
+        let held = table.as_str();
+        if !DEPENDENCY_TABLES.contains(&held) {
+            continue;
+        }
         let mut whole = line.to_string();
         while inline_holds(&whole) && at < lines.len() {
             whole.push(' ');
@@ -168,7 +164,7 @@ fn edges_of(card: &Path) -> Vec<Stated> {
             key: key.to_string(),
             package,
             features: features_of(&whole),
-            stated: !whole.contains("path ="),
+            stated: key == package && !whole.contains("path ="),
         });
     }
     out
@@ -185,9 +181,33 @@ struct Stated {
 fn states_package(stated: &[Stated], table: Option<&str>, package: &str) -> bool {
     stated.iter().any(|edge| {
         edge.stated
-            && edge.package == package
+            && same_crate(&edge.key, package)
             && table.is_none_or(|held| held.split('.').last() == Some(edge.table.as_str()))
     })
+}
+
+/// The tables a card states an edge under: an edge is a dependency the resolver takes, so a key stated under any other
+/// table of the card is no edge of it.
+const DEPENDENCY_TABLES: [&str; 7] = [
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies",
+    "target",
+    "workspace.dependencies",
+    "workspace.dev-dependencies",
+    "workspace.build-dependencies",
+];
+
+/// The tables `table` names, from the table a card states it under to the table itself: a row names its table with the key it
+/// settles, and a card may state that table above the key or with the key inside it.
+fn tables_of(table: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = vec![table];
+    for (at, one) in table.char_indices() {
+        if one == '.' {
+            out.push(&table[..at]);
+        }
+    }
+    out
 }
 
 pub fn written_features(card: &Path, name: &str, package: &str) -> Vec<String> {
@@ -199,13 +219,9 @@ pub fn written_features(card: &Path, name: &str, package: &str) -> Vec<String> {
 }
 
 impl Written {
-    pub fn version_str(&self) -> Option<&'static str> {
-        let held: &'static str = Box::leak(self.version.clone().into_boxed_str());
-        if held.is_empty() {
-            None
-        } else {
-            Some(held)
-        }
+    pub fn version_str(&self) -> Option<&str> {
+        let held: &str = &self.version;
+        (!held.is_empty()).then_some(held)
     }
 
     pub fn landed_key(&self) -> &'static str {
@@ -230,14 +246,10 @@ pub fn same_crate(card_name: &str, table_name: &str) -> bool {
 }
 
 pub fn landed_in(card: &Path, table: &str, key: &str) -> bool {
-    let segments: Vec<&str> = table.split('.').collect();
-    let header = match segments.last() {
-        Some(last) if *last == key => segments[..segments.len() - 1].join("."),
-        _ => table.to_string(),
-    };
+    let named = tables_of(table);
     edges_of(card)
         .iter()
-        .any(|edge| edge.table == header && edge.stated && same_crate(&edge.key, key))
+        .any(|edge| named.contains(&edge.table.as_str()) && edge.stated && same_crate(&edge.key, key))
 }
 
 pub fn edge_key_of(line: &str) -> Option<&str> {

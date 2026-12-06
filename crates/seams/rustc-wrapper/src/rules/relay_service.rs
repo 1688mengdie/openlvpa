@@ -131,11 +131,11 @@ pub fn relay_dependencies() -> Vec<(Option<String>, String, String)> {
 /// The series the table states for one package, read as the crate named resolves it: the row that settles it for that crate
 /// is the one that names that crate or names none, and one of the two settles it. The group a row is written under names the
 /// crates it was written for rather than the crate it settles, so the group is no part of the reading.
-pub fn stated_series_of(
-    landed: &[(Option<String>, String, String)],
+pub fn stated_series_of<'a>(
+    landed: &'a [(Option<String>, String, String)],
     crate_name: &str,
     package: &str,
-) -> Option<&'static str> {
+) -> Option<&'a str> {
     for (stated_crate, stated_package, version) in landed {
         if stated_package != package {
             continue;
@@ -143,21 +143,9 @@ pub fn stated_series_of(
         if stated_crate.as_deref().is_some_and(|name| !crate::edges::same_crate(name, crate_name)) {
             continue;
         }
-        return Some(Box::leak(version.clone().into_boxed_str()));
+        return Some(version);
     }
     None
-}
-
-/// Whether the crate named stands on an edge of `package` in the table `scope` names, read off the one place that reads a
-/// card's edges: a row of the series face that names no crate is one the calls it lands answer to on every crate the table
-/// settles that package for, and the table settles it for the cards that state the edge under the table the row names.
-pub fn card_states(crate_name: &str, scope: Option<&str>, package: &str) -> bool {
-    let table = scope.unwrap_or("dependencies");
-    crate::edges::declared().iter().any(|edge| {
-        crate::edges::same_crate(edge.crate_name.as_str(), crate_name)
-            && edge.package == package
-            && edge.scope_str() == table
-    })
 }
 
 fn package_of(card: &str) -> Option<String> {
@@ -323,9 +311,10 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
                 exit(93);
             }
             let landed_features: &'static [String] = Box::leak(edge.features_at(&card).into_boxed_slice());
+            let landed_for = relay_dependencies();
             let series = match edge.version_str() {
                 Some(series) => series,
-                None => match stated_series_of(&relay_dependencies(), &name, &edge.package) {
+                None => match stated_series_of(&landed_for, &name, &edge.package) {
                     Some(held) => held,
                     None => {
                         eprintln!(
