@@ -172,8 +172,7 @@ function readJson(at) {
 }
 
 /// 一份 payload 声明：哪棵树、什么运行时、入口在哪、前端在哪、依赖闭包在哪。
-/// 不参与编译的树由宿主托管运行时跑它，故身份卡里没有「语言」一项——那是 Tauri 时代
-/// 把每棵树都当前端时的写法，与现在的两类树对不上。
+/// 不参与编译的树由宿主托管运行时跑它，故身份卡里没有「语言」一项，与现在的两类树相合。
 export function payloadDeclaration() {
   if (!existsSync(DECLARATION)) {
     throw new Error(`[payload] the payload declaration is missing: ${DECLARATION}`);

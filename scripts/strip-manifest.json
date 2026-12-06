@@ -42,7 +42,9 @@
     "fixtures",
     "conftest.",
     "benchmark_",
-    "test_"
+    "test_",
+    "collect-tauri-",
+    "generate-tauri-"
   ],
   "speaksAloneSuffixes": [
     "_test.rs",

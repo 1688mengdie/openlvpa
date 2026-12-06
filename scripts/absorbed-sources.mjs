@@ -1002,9 +1002,8 @@ export function crateCardOf(project) {
   return directory === '' ? TREE_MANIFEST : `${directory}/${TREE_MANIFEST}`;
 }
 
-/// The directory a single-crate tree hands in does not leave the tree when it outlives that tree's shell: the tree's Tauri
-/// shell is the one this repository gives up, its window card with it, while the crate below the directory is the backend that
-/// becomes a member. A tree whose directory carries nothing but the window gives that directory up whole.
+/// The directory a single-crate tree hands in stays where it stands while the crate below it becomes a member: a tree whose
+/// directory carries nothing but the window gives that directory up whole.
 export function shellIsGivenUp(project) {
   if (mechanism(project) === 'cargo-workspace') return shellDirectory(project) !== '';
   return crateCardOf(project) === '' || shellDirectory(project) === '';
@@ -1062,8 +1061,8 @@ const SHELL_INTERNAL = 'bench';
 
 const SHELL_OWN_KEYS = ['_comment', 'crate', 'frame'];
 
-/// 壳面只有 Tauri 时代存在：2.0 的原生外壳 NSH 由上游自己带，本仓不再声明一份壳面，
-/// 也不从树里挑窗口卡。`_shell` 缺省即无壳面，读到壳面的步骤据 `null` 自行歇业。
+/// 2.0 的原生外壳 NSH 由上游自己带，本仓不再声明一份壳面，也不从树里挑窗口卡。
+/// `_shell` 缺省即无壳面，读到壳面的步骤据 `null` 自行歇业。
 export function shellFace() {
   const named = declaration()?.[SHELL_KEY];
   if (named === undefined || named === null) return null;
