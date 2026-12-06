@@ -369,7 +369,8 @@ export function patchedCrateEdges(project) {
 }
 
 /// 快照只有这一处写：树这一轮落下的卡连同我方补丁，写到 `.lvpa/settle/<树名>/` 的同一份文本，`snapshotSections()` 只读这
-/// 一处。写成哪几处由 `takeCards()` 说出，读回哪几处由 `statedWheres()` 说出，两者都从同一份 take 名单上长出来。
+/// 一处。写成哪几处由 `takeCards()` 说出，读回哪几处由 `statedWheres()` 说出，两者都从同一份 take 名单上长出来。落进根卡的
+/// 要求由根表自己写，成员卡是它唯一的落点。
 export function writeSnapshot(project) {
   const root = takeRoot(project);
   if (!existsSync(root)) {
@@ -379,7 +380,7 @@ export function writeSnapshot(project) {
     );
   }
   const held = patchedCards(project);
-  const edgesAt = new Map(patchedCrateEdges(project));
+  const edgesAt = new Map(patchedCrateEdges(project).filter(([where]) => where !== TREE_MANIFEST));
   const missed = [];
   for (const [where, card] of held) {
     const text = carriedPatchEdges(card.text, edgesAt.get(where) ?? []);
@@ -891,41 +892,6 @@ export function crateMemberEntry(project) {
 
 export function memberCard(project) {
   return mirrorMember(project, crateCardOf(project));
-}
-
-/// The rows the declaration states for a tree's root table, each re-rooted to where the mirror lays the crate: a path is
-/// read below the tree root the declaration states and written from the root of this repository, which is the reach a
-/// member card states as `workspace = true` and the row it resolves through.
-export function declaredWorkspaceEdges(project) {
-  const declared = project?.sync?.workspaceDependencies;
-  if (declared === undefined || declared === null) return [];
-  if (typeof declared !== 'object' || Array.isArray(declared)) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` declares \`sync.workspaceDependencies\` as ${JSON.stringify(declared)}, ` +
-        'which is not an object keyed by the crate whose row it states',
-    );
-  }
-  return Object.entries(declared)
-    .filter(([key]) => !key.startsWith('_'))
-    .map(([key, row]) => {
-      if (row === null || typeof row !== 'object' || Array.isArray(row)) {
-        throw new Error(`[absorbed-sources] the project \`${project?.id}\` states the row of \`${key}\` as ${JSON.stringify(row)}, which names no place`);
-      }
-      const path = row.path;
-      if (typeof path !== 'string' || path === '' || path.startsWith('/') || path.includes('\\') || path.split('/').includes('..')) {
-        throw new Error(
-          `[absorbed-sources] the project \`${project?.id}\` states the row of \`${key}\` at ${JSON.stringify(path)}, which is not a place below its root`,
-        );
-      }
-      return {
-        key,
-        value: `{ path = "${mirrorMember(project, path)}" }`,
-        lines: [],
-        standing: MEMBER,
-        from: `${project.id}/${crateCardOf(project)}`,
-        standingNote: `${project.id}/${crateCardOf(project)} at the row \`${key}\` its \`sync.workspaceDependencies\` states`,
-      };
-    });
 }
 
 export function strippedDirectoryPath(project, root = projectRoot(project)) {

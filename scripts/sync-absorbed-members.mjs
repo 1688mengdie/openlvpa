@@ -20,8 +20,6 @@ import {
   crateDirectoryPath,
   crateMemberEntry,
   compiledProjects,
-  declaredPatchFiles,
-  declaredWorkspaceEdges,
   frontendRoots,
   mechanism,
   memberCard,
@@ -1195,7 +1193,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
-      ...(settled === null ? [] : carriedEdgesOn(settled, demanded, hostOwn, snapshotName, home)),
+      ...(settled === null ? [] : carriedEdgesOn(settled, patchedByTheRoot(home), hostOwn, snapshotName, home)),
     ],
     hostOwn,
   };
@@ -1203,19 +1201,22 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-/// The edges `patches/` requires as the card the snapshot writes carries them: `writeSnapshot()` states a requirement in the
-/// card it lands on, and the root card of a tree that states `[workspace]` is laid the mirror while the take keeps none, so a
-/// requirement that lands there is read here. A card that states one is the root card the root table is written from, and a
-/// row stands as that card states it where the root table supplies the crate, so a key the root owns is one row and not two.
-/// A row states a place below the tree's root, and a tree that hands its crate in below that root names a place the root
-/// writes: the place it names is the one the mirror lays that crate at.
-function carriedEdgesOn(settled, demanded, hostOwn, snapshotName, home) {
+/// A requirement `patches/` lands in a tree's root card is read back at that one card: the edges the root writes are the
+/// edges `patchedCrateEdges()` answers for `Cargo.toml`, so the reply is that answer's keys and no second reading of it.
+function patchedByTheRoot(project) {
+  const where = patchedCrateEdges(project).find(([at]) => at === TREE_MANIFEST);
+  return new Set((where?.[1] ?? []).map((edge) => edge.key));
+}
+
+/// The requirements `patches/` states on the root card a tree stands on, as the card the snapshot writes carries them: a
+/// requirement the root writes is read here off that copy, and a key the root table supplies is one row, not two.
+function carriedEdgesOn(settled, patched, hostOwn, snapshotName, home) {
   const entries = [];
   const root = settled.get(TREE_MANIFEST);
   if (root === undefined) return entries;
   for (const entry of tableEntries(root.text, 'workspace.dependencies', `${snapshotName}:${TREE_MANIFEST}`).map(withContinuation)) {
     if (hostOwn.has(entry.key)) continue;
-    if (!demanded.has(entry.key) && !demanded.has(renamedPackage(entry.value))) continue;
+    if (!patched.has(entry.key) && !patched.has(renamedPackage(entry.value))) continue;
     const value = dependencyValue(entry);
     const placed = value.kind === 'path' && !isAbsolute(value.path)
       ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
@@ -2125,13 +2126,12 @@ function claimPatchTable(project, rootText, crateText) {
   return rootText;
 }
 
-/// A requirement `patches/` lands in the root card settles in no table of that card: the root writes the table every member
-/// reaches, and a series stated beside it is a second answer to the one series the graph resolves, which no tree adopts. Two
-/// rules reach the keys of that card, `writeSnapshot()` before the merge up to the keys the root owns and this step over them,
-/// so a requirement lands where the root writes the table and nowhere else.
+/// A requirement `patches/` lands settles in no table of the card it lands on: `writeSnapshot()` states it in the card it
+/// lands on and the mirror card is written from the root table, so the copy this step reads carries a row no member reads,
+/// and that one copy is where the row leaves. A requirement landing on the root card is the root's row already.
 function settledEdgesOff(text, edges) {
-  if (edges.length === 0) return text;
-  const kept = new Set(edges.map((edge) => edge.key));
+  const kept = new Set(edges.filter(([where]) => where !== TREE_MANIFEST).flatMap(([, held]) => held.map((edge) => edge.key)));
+  if (kept.size === 0) return text;
   const lines = splitLines(text);
   let under = false;
   const held = lines.filter((line) => {
