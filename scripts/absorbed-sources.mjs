@@ -251,7 +251,7 @@ function cratePlaces(project, key) {
           const found = stated.key === key ? stated.value.match(/\bpath\s*=\s*"([^"]*)"/u) : null;
           if (found === null) continue;
           const path = found[1].replace(/\\/gu, '/');
-          places.push({ table, path, at: resolve(mirror, directoryOf(named), path).replace(/\\/gu, '/') });
+          places.push({ table, at: resolve(mirror, directoryOf(named), path).replace(/\\/gu, '/') });
         }
       }
     }
