@@ -30,7 +30,6 @@ import {
   nativeOnlyCards,
   patchedCrateEdges,
   productFace,
-  projectRoot,
   snapshotMemberOf,
   snapshotMemberText,
   snapshotRunningSections,
@@ -168,90 +167,28 @@ function snapshotDeclaresWorkspaceText(text) {
   return /^[ \t]*\[workspace\]/m.test(text);
 }
 
-/// Every entry a `${TREE_MANIFEST}` carries names a file a crate stands on: the build script, the library source, a bin, an
-/// example, a test or a bench. An entry whose file the tree no longer carries names a file that stands nowhere, so it leaves
-/// the card with the file the strip took off the tree. What opens an entry stands or leaves with the entry, and a package
-/// field that names a file leaves the same way. What the snapshot states is what stands: a line the snapshot does not carry
-/// under an entry, a second entry the snapshot does not open, and a package field the snapshot does not state are lines no
-/// tree ever read, and they leave the card the same way.
-const TARGET_TABLES = /^(?:bin|example|test|bench)(?:\..*)?$/;
-
 const CARD_HEADER = /^\[{1,2}([A-Za-z0-9_.-]+)\]{1,2}\s*$/;
 
-/// A path as the card states it, read from the directory the card stands in when it names none and from the root it names when it
-/// names one, and null for a path that names neither: a card states a file below its own directory or from a root, and one of
-/// the two is always stated.
-function resolvedFile(value, directory = '') {
-  const stated = value.replace(/\\/g, '/');
-  if (/^[A-Za-z]:\//.test(stated)) return stated.replace(/\/+/g, '/');
-  if (stated.startsWith('/')) return stated;
-  const resolved = [];
-  for (const part of stated.split('/')) {
-    if (part === '' || part === '.') continue;
-    if (part === '..') resolved.pop();
-    else resolved.push(part);
-  }
-  return resolved.length === 0 ? null : join(directory, ...resolved);
-}
-
-/// A card the strip leaves off its tree stands on the snapshot alone, and what the snapshot states is what the card says: a
-/// line the snapshot does not carry under an entry, a second entry the snapshot does not open, and a package field the
-/// snapshot does not state are lines no tree ever read. Where the tree carries the card, the tree's own file settles the
-/// entry beside the file the card names, and the entry leaves with its file and with every line the entry opens.
-export function prunedTargets(text, project, at = null) {
+/// A card a tree states keeps one table of each kind it may state twice and no table twice: a second `[lib]` on one card is two
+/// answers to the one library a crate is, so the second table leaves the card with every line it opens. A card names a file in a
+/// table, and a file the card names but the tree does not carry is no reason to write the table out: cargo reports it where it
+/// reads the table, and a synthesised card that guesses which target the tree meant is a second answer to what the tree stated.
+/// A card a tree writes for one member, read in the snapshot on the line the take runs on, stands as the tree states it.
+export function prunedTargets(text) {
   const lines = splitLines(text);
-  const held = ownTargets(lines);
-  const root = at === null ? projectRoot(project) : dirname(at);
   const gone = new Map();
-  for (const [key, at] of held.fields) {
-    const file = key === 'build' ? resolvedFile(held.values.get(key)) : null;
-    if (file === null || file === '') continue;
-    if (!existsSync(join(root, ...file.split('/')))) gone.set(at, key);
-  }
-  for (const target of held.heads) {
-    const file = target.path === null ? null : resolvedFile(target.path);
-    if (file === null || file === '') continue;
-    const roams = /^(?:bin|example|test|bench)\./.test(target.head) || target.head === 'lib';
-    if (roams || existsSync(join(root, ...file.split('/')))) continue;
-    gone.set(target.open, 'entry');
-    for (const inside of target.inside) gone.set(inside, 'entry');
-    for (let before = target.open - 1; before >= 0 && lines[before].trim() === ''; before -= 1) gone.set(before, 'space');
-    for (let after = target.open + 1; after < lines.length && lines[after].trim() === ''; after += 1) {
-      if (contentOf(lines[after]) === undefined) continue;
-      gone.set(after, 'space');
-      break;
+  let lib = false;
+  let opened = -1;
+  for (let at = 0; at < lines.length; at += 1) {
+    const header = contentOf(lines[at]).trim().match(CARD_HEADER);
+    if (header !== null) {
+      opened = header[1] === 'lib' && lib ? at : -1;
+      if (header[1] === 'lib') lib = true;
     }
+    if (opened >= 0) gone.set(at, 'lib');
   }
   if (gone.size === 0) return text;
   return lines.filter((line, at) => !gone.has(at)).join('\n');
-}
-
-function ownTargets(lines) {
-  const heads = [];
-  const fields = new Map();
-  const values = new Map();
-  let table = null;
-  let target = null;
-  for (let at = 0; at < lines.length; at += 1) {
-    const trimmed = contentOf(lines[at]).trim();
-    const header = trimmed.match(CARD_HEADER);
-    if (header !== null) {
-      table = header[1];
-      target = TARGET_TABLES.test(table) ? { open: at, head: table, path: null, inside: [] } : null;
-      if (target !== null) heads.push(target);
-      continue;
-    }
-    const stated = trimmed.match(/^([A-Za-z0-9_.-]+)\s*=\s*"([^"]*)"$/);
-    if (target !== null) {
-      target.inside.push(at);
-      if (stated !== null && stated[1] === 'path') target.path = stated[2];
-      continue;
-    }
-    if (table !== 'package' || stated === null) continue;
-    fields.set(stated[1], at);
-    values.set(stated[1], stated[2]);
-  }
-  return { heads, fields, values };
 }
 
 function seamMemberLines() {
@@ -2331,19 +2268,6 @@ function rootSeriesLine(line) {
   return `${indent}${key}${assign}{ ${[['version', `"${landed}"`], ...kept].map(([field, held]) => `${field} = ${held}`).join(', ')} }${trail}`;
 }
 
-function cardStanding(at, root) {
-  const project = absorbedProjects().find((entry) => at.startsWith(root(entry)));
-  if (project === undefined) return MEMBER;
-  const held = root(project);
-  const card = join(held, TREE_MANIFEST);
-  if (!existsSync(card)) return MEMBER;
-  const text = readFileSync(card, 'utf8');
-  const directory = at.slice(held.length).split(/[\\/]/).filter((part) => part !== '').slice(0, -1).join('/');
-  const holds = (list) => list.some((entry) => directory === entry || directory.startsWith(`${entry}/`));
-  if (holds(readStringArray(text, 'exclude', card))) return EXCLUDED;
-  return holds(readStringArray(text, 'members', card)) ? MEMBER : UNLISTED;
-}
-
 /// Every card a member is read against, read where it stands: a card stands on a crate the root lists as a member, and a
 /// member the root lists is a directory cargo is handed, so the card is the one the mirror carries there.
 ///
@@ -2358,7 +2282,8 @@ function treeCards(projects) {
     const sections = snapshotSections(project);
     for (const [where, section] of sections) {
       const name = where.split('/').pop();
-      if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;      cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
+      if (name !== TREE_PACKAGE_MANIFEST && name !== TREE_MANIFEST) continue;
+      cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
     }
   }
   return cards;
@@ -2367,10 +2292,6 @@ function treeCards(projects) {
 const CARD_SECTION = /^\s*\[/;
 
 const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
-
-const TREE_TARGET = /^(test|bench|example|bin)(?:\.(.+))?$/;
-
-const TREE_TARGETS = { test: 'tests/', bench: 'benches/', example: 'examples/', bin: 'src/bin/' };
 
 const TREE_EDGE = /^([\w-]+)\s*=\s*(.+)$/;
 
@@ -2386,20 +2307,11 @@ function treeLines(text) {
 
 const CARD_LINE = (line) => line.replace(/\r?\n$/, '');
 
-/// The card a tree states as its surface: every target table names a file the crate stands on, and a target table whose file
-/// the tree carries nowhere stands at no place the compiler reads, so the table leaves the card. Every other target table stays
-/// as the tree states it, at the path it states. The dependency table a tree states below its own library stands on the targets
-/// that read it: a table whose every crate no line of the card reaches anywhere, above the library as well as below it, is read by
-/// nothing, and it leaves the same way, while a table one of whose crates the card reaches anywhere stays.
-export function treeCard(text, directory = null, series = null) {
-  const lines = treeLines(text);
-  const tables = treeTableHeads(lines).map((table) => ({ ...table, target: TREE_TARGET.exec(table.head) }));
-  const departed = tables
-    .filter((table) => table.target !== null && !(table.target instanceof RegExp))
-    .filter((table) => treeStandsNowhere(table.target, table.rows, directory))
-    .map((table) => table.at);
-  const left = treeWithout(lines, departed);
-  const held = treeLines(memberEdgeSeries(series === null ? left.join('') : memberVersionCard(left.join(''), series)));
+/// The card a tree states as its surface: the dependency table a tree states below its own library stands on the targets that
+/// read it, so a table whose every crate no line of the card reaches anywhere, above the library as well as below it, is read by
+/// nothing and leaves the card, while a table one of whose crates the card reaches anywhere stays where the tree states it.
+export function treeCard(text, series = null) {
+  const held = treeLines(memberEdgeSeries(series === null ? text : memberVersionCard(text, series)));
   const reached = treeReached(held);
   const idle = treeTableHeads(held)
     .filter((table) => TREE_EDGE_TABLE.test(table.head) && treeNothingReached(table, reached))
@@ -2415,20 +2327,6 @@ function treeRows(lines, at) {
     rows.push(CARD_LINE(lines[below]));
   }
   return rows;
-}
-
-/// Whether a target table stands at a place the tree carries no file for: the file a table states is the path it names, or the
-/// file its name stands under below the directory cargo reads that kind of target in when it names none, and a path a card
-/// states from the root of its drive stands where it states it. A card the mirror carries at no place is a card cargo reads at
-/// no directory of its own, and no table of it names a file, so the card stands as the take landed it.
-function treeStandsNowhere(target, rows, directory) {
-  if (directory === null) return false;
-  const stated = rows.map((row) => row.trim().match(/^path\s*=\s*"([^"]*)"/)).find((found) => found !== undefined && found !== null);
-  const name = rows.map((row) => row.trim().match(/^name\s*=\s*"([^"]*)"/)).find((found) => found !== undefined && found !== null);
-  if (stated === undefined && name === undefined) return true;
-  const at = stated !== undefined ? stated[1] : `${TREE_TARGETS[target[1]] ?? ''}${name[1].replace(/\./g, '/')}.rs`;
-  const file = resolvedFile(at, directory);
-  return file === null || !existsSync(file);
 }
 
 /// The lines a card stands on with the tables at these lines taken out, each table being its head and the rows below it.
@@ -2589,10 +2487,9 @@ function packageRow(lines) {
   return lines.slice(open + 1, end < 0 ? lines.length : end).join(' ');
 }
 
-function writtenCard(project, where, held, standing) {
-  const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
+function writtenCard(project, where, held) {
   const series = memberSeries(project, where);
-  return oneSeriesCard(project, where, nativeOnlyCard(project, where, treeCard(held.text, standing === UNLISTED ? null : dirname(at), series)));
+  return oneSeriesCard(project, where, nativeOnlyCard(project, where, treeCard(held.text, series)));
 }
 
 /// A card is written where it stands and nowhere else: the mirror is the one place a tree is laid, so the card the check
@@ -2634,9 +2531,8 @@ function writeSnapshotCards(frontend) {
       continue;
     }
     listed.push({ project, where });
-    const standing = cardStanding(place, mirrorRoot);
     const there = existsSync(place) ? readFileSync(place, 'utf8') : null;
-    const held = writtenCard(project, where, { text, there }, standing);
+    const held = writtenCard(project, where, { text, there });
     if (there === held) continue;
     mkdirSync(dirname(place), { recursive: true });
     writeFileSync(place, held, 'utf8');

@@ -198,7 +198,7 @@ export function restoreTreeCards(projects) {
     for (const [where, section] of snapshotSections(project)) {
       if (where.split('/').pop() !== TREE_MANIFEST) continue;
       const place = join(mirrorRoot(project), ...where.split('/'));
-      const outside = prunedTargets(cardBody(section.text), project, place);
+      const outside = prunedTargets(cardBody(section.text));
       mkdirSync(dirname(place), { recursive: true });
       const held = cutCard(place, cardWithoutTestTables(outside, excludedCard(project, place)));
       if (existsSync(place) && readFileSync(place, 'utf8') === held) continue;
