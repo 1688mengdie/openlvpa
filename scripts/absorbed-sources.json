@@ -54,9 +54,11 @@
       "stripManifest": "scripts/strip-manifest.json",
       "sync": {
         "mechanism": "python-payload",
-        "backendRoot": ".",
-        "entry": "app.py",
-        "requirements": "requirements.txt",
+        "backend": {
+          "entry": "app.py",
+          "requirements": "requirements.txt",
+          "served": "."
+        },
         "frontend": {
           "roots": [
             {

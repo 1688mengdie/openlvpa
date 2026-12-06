@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, mirrorRoot, packageManifestPath, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, buildConfigFiles, crateDirectoryPath, frontendMembership, frontendRoots, mirrorRoot, packageManifestPath, patchSource, patchSourceFiles, payloadFrontendRoot, stripRules } from './absorbed-sources.mjs';
 import { MODULES_DIR, PNPM_HOME_DIR, PNPM_STORE_DIR, targetDir, targetPath } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -797,9 +797,10 @@ function selfContainedFrontend(root, page) {
   return { page: inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`), styles: sheets };
 }
 
-/// The entry a MiniApp's backend stands at inside its own landing, refused here rather than carried: a program named
-/// outside the landing is a program the host reads from a place this chain never wrote.
-function backendInside(payload) {
+/// The places a backend stands at inside its own landing, refused here rather than carried: a program named outside the landing
+/// is a program the host reads from a place this chain never wrote. The parts a tree states beside them are its own statement
+/// and stand as that tree wrote them.
+function backendInside(payload, project) {
   const inside = (held) => {
     const parts = String(held).split(/[\\/]/).filter((part) => part !== '' && part !== '.');
     return parts.some((part) => part === '..') ? null : parts.join('/');
@@ -816,12 +817,58 @@ function backendInside(payload) {
     );
     return undefined;
   }
-  return { entry, root, requirements };
+  return { ...declaredBackend(project), entry, root, requirements };
+}
+
+/// The places one tree states for the backend it carries, as that tree writes them, kept to the three this landing reads: the
+/// program it starts, the requirements file its closure is read from, and the sources it serves.
+const BACKEND_PLACES = ['entry', 'requirements', 'served'];
+
+function declaredBackend(project) {
+  const backend = project?.sync?.backend;
+  if (typeof backend !== 'object' || backend === null || Array.isArray(backend)) {
+    throw new Error(`[sync-openalgo-frontend] ${project?.id} states no \`sync.backend\`, so the landing carries no program`);
+  }
+  const declared = {};
+  for (const place of BACKEND_PLACES) {
+    const stated = backend[place];
+    if (typeof stated === 'string' && stated !== '') declared[place] = stated;
+  }
+  if (declared.entry === undefined || declared.requirements === undefined) {
+    throw new Error(`[sync-openalgo-frontend] ${project.id} states the backend it carries on no entry or no requirements file`);
+  }
+  return declared;
+}
+
+/// One place of a tree the landing carries, walked by the strip's own answer about every entry: a directory the strip takes
+/// whole is a directory the landing never reads, and a directory it walks is carried with what it leaves below it. The places
+/// the tree states as its frontend are the one exclusion, since the host reads the page this chain builds rather than the
+/// sources that page stands on.
+function carriedPlace(project, place) {
+  const root = mirrorRoot(project);
+  const at = resolve(join(root, ...String(place).split(/[\\/]/).filter((part) => part !== '' && part !== '.')));
+  const listed = relative(resolve(root), at).split('\\').join('/');
+  if (listed === '' || listed === '..' || listed.startsWith('../') || isAbsolute(listed)) {
+    throw new Error(`[sync-openalgo-frontend] ${project.id} states ${JSON.stringify(place)} beside its backend, which stands outside the tree`);
+  }
+  const face = stripRules(project);
+  const frontends = new Set(frontendRoots(project));
+  const kept = [];
+  const walk = (dir, here) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = here === '' ? entry.name : `${here}/${entry.name}`;
+      if (frontends.has(named) || face.strip(entry, here) === true) continue;
+      if (entry.isDirectory()) walk(join(dir, entry.name), named);
+      else kept.push(named);
+    }
+  };
+  walk(at, '');
+  return kept;
 }
 
 /// The frontend the host compiles from the landing, and the backend it starts from the same landing: the entry, the root
-/// the program starts in and the requirements file the closure is read from.
-function identityCard(payload) {
+/// the program starts in, the requirements file the closure is read from and the sources it serves.
+function identityCard(payload, project) {
   return JSON.stringify(
     {
       id: payload.appId,
@@ -840,7 +887,7 @@ function identityCard(payload) {
         node: { enabled: false, max_memory_mb: 128, timeout_ms: 5000 },
       },
       ai_context: null,
-      backend: backendInside(payload),
+      backend: backendInside(payload, project),
     },
     null,
     2,
@@ -982,14 +1029,41 @@ function withdrawLanding(target) {
   }
 }
 
+/// The backend a payload carries, written where the declaration states each place: the program the host starts, the
+/// requirements file its closure is read from, and the sources it serves, all below the landing and all beside the page. A
+/// place that states a directory is carried with the files the strip leaves below it; a place that states one file is carried
+/// as that file. What is carried is what withdraws on the next landing, so a place that leaves this landing takes nothing else
+/// with it.
+function landBackend(project, payload, target) {
+  const carried = backendInside(payload, project);
+  if (carried === undefined) return [];
+  const bundle = join(target, 'source');
+  const written = [];
+  for (const place of BACKEND_PLACES) {
+    const stated = carried[place];
+    if (stated === undefined) continue;
+    const at = [carried.root, stated].filter((part) => part !== '').join('/');
+    const from = join(mirrorRoot(project), ...at.split('/').filter((part) => part !== ''));
+    const held = statSync(from).isDirectory() ? carriedPlace(project, at) : [at];
+    for (const name of held) {
+      mkdirSync(dirname(join(bundle, ...name.split('/'))), { recursive: true });
+      writeFileSync(join(bundle, ...name.split('/')), readFileSync(join(mirrorRoot(project), ...name.split('/'))));
+      written.push(`source/${name}`);
+    }
+  }
+  return written;
+}
+
 export function landBundle(payload, project, target, built) {
   const facts = landingFacts(payload, project);
+  const carried = landBackend(project, payload, target);
+  const files = [...LANDING_FILES, ...carried];
   const record = landingRecord(target);
   withdrawLanding(target);
-  mkdirSync(join(target, 'source'), { recursive: true });
+  const bundle = join(target, 'source');
+  mkdirSync(bundle, { recursive: true });
 
   const frontend = selfContainedFrontend(built, SOURCE_INDEX);
-  const bundle = join(target, 'source');
   writeFileSync(join(bundle, SOURCE_INDEX), frontend.page);
   writeFileSync(join(bundle, SOURCE_STYLE), frontend.styles.join('\n'));
   writeFileSync(join(bundle, SOURCE_UI), PLACEHOLDER_UI);
@@ -998,16 +1072,16 @@ export function landBundle(payload, project, target, built) {
 
   const card = `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`;
   writeFileSync(join(bundle, SOURCE_PACKAGE), card);
-  writeFileSync(join(target, 'meta.json'), identityCard(payload));
+  writeFileSync(join(target, 'meta.json'), identityCard(payload, project));
   writeFileSync(join(target, SOURCE_PACKAGE), card);
 
   const rebuilt = record.rebuilt || !existsSync(join(target, 'compiled.html'));
   if (rebuilt) writeFileSync(join(target, 'compiled.html'), PLACEHOLDER_DOCUMENT);
   writeFileSync(
     join(target, LANDING_RECORD),
-    `${JSON.stringify({ files: [...LANDING_FILES, LANDING_RECORD], rebuilt }, null, 2)}\n`,
+    `${JSON.stringify({ files: [...files, LANDING_RECORD], rebuilt }, null, 2)}\n`,
   );
-  return { files: LANDING_FILES.length, rebuilt, facts };
+  return { files: files.length, rebuilt, facts };
 }
 
 export function replayPatches(project, landing, patches) {
