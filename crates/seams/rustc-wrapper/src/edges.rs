@@ -7,8 +7,7 @@ pub const TABLE: &str = "scripts/extended-dependencies.json";
 
 pub const PATCHES: &str = "patches";
 
-/// A crate name a row settles, as the table states it: a row that names no crate states none of these, so the type a written
-/// edge carries states a crate or the row wrote no crate at all, and the two readings never share one value.
+/// A crate a row settles, as the table states it: a row that names no crate settles none.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Settled(String);
 
@@ -22,7 +21,24 @@ impl Settled {
     }
 }
 
-/// A card's name as the card states it in `[package]`, `None` when the card states none.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Named(String);
+
+impl Named {
+    pub fn named(name: String) -> Option<Self> {
+        (!name.is_empty()).then_some(Self(name))
+    }
+
+    pub fn at(line: &str) -> Option<Self> {
+        let key = edge_key_of(line)?;
+        (edge_package_of(line, key, false) == key).then(|| Self(key.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 pub fn card_name(card: &Path) -> Option<String> {
     let body = std::fs::read_to_string(card).ok()?;
     let mut inside = false;
@@ -49,13 +65,11 @@ pub fn card_name(card: &Path) -> Option<String> {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Written {
     pub crate_name: Settled,
-    pub name: String,
+    pub name: Option<Named>,
     pub path: Option<String>,
     pub package: String,
     pub version: String,
     pub features: Vec<String>,
-    /// The place the row states this edge in, `None` when the row states none: a row that names no crate leaves the table to
-    /// the card, and such a row states only the series the edge answers to.
     pub place: Option<String>,
 }
 
@@ -118,7 +132,7 @@ pub fn declared() -> Vec<Written> {
                 }
             }
             None => {
-                let name = field("name").unwrap_or_else(|| package.clone());
+                let name = field("name").and_then(Named::named);
                 let version = field("version").unwrap_or_default();
                 let stands = match crate_name {
                     Some(crate_name) => vec![crate_name],
@@ -146,8 +160,6 @@ pub fn declared() -> Vec<Written> {
     out
 }
 
-/// The cards one pass reads, each with the name its own `[package]` states: the pass reads them once and holds them while it
-/// lands each row it reads.
 #[derive(Default)]
 struct CardNames {
     held: BTreeMap<PathBuf, Option<String>>,
@@ -171,31 +183,28 @@ impl CardNames {
     }
 }
 
-/// The edges a card states, read once: every reader of one card reads this and none reads the text again. A card states an
-/// edge under a key of a dependency table, and a line stated under any other table is no edge of it. A card that states a
-/// line beside a place, or under a key that is not the package it settles, states the edge to nothing, so the two leave the
-/// reading here. `[package]` is no dependency table, so the name it states is no edge either.
-fn edges_of(card: &Path) -> Vec<Stated> {
+fn edges_of(card: &Path) -> Vec<Written> {
     let Ok(text) = std::fs::read_to_string(card) else {
         return Vec::new();
     };
     let lines: Vec<&str> = text.lines().collect();
-    let mut out: Vec<Stated> = Vec::new();
+    let mut out: Vec<Written> = Vec::new();
     let mut at = 0;
-    let mut table = String::new();
+    let mut table = "";
     while at < lines.len() {
         let line = lines[at];
         let trimmed = line.trim_start_matches('\u{feff}').trim();
         at += 1;
         if trimmed.starts_with('[') {
-            let inner = trimmed.trim_start_matches('[').trim_end_matches(']').trim();
-            table = inner.to_string();
+            table = trimmed.trim_start_matches('[').trim_end_matches(']').trim();
             continue;
         }
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('.') || !trimmed.contains('=') {
-            continue;
-        }
-        if !states_dependency(table.as_str()) {
+        if trimmed.is_empty()
+            || trimmed.starts_with('#')
+            || trimmed.starts_with('.')
+            || !trimmed.contains('=')
+            || !states_dependency(table)
+        {
             continue;
         }
         let mut whole = String::from(line);
@@ -207,54 +216,54 @@ fn edges_of(card: &Path) -> Vec<Stated> {
         let Some(key) = edge_key_of(&whole) else {
             continue;
         };
-        let package = edge_package_of(&whole, key, false);
-        out.push(Stated {
-            table: table.clone(),
-            key: key.to_string(),
-            package,
+        let Some(crate_name) = Settled::named(key.to_string()) else {
+            continue;
+        };
+        let Some(place) = place_of(table) else {
+            continue;
+        };
+        out.push(Written {
+            crate_name,
+            name: Named::at(&whole),
+            path: whole.contains("path =").then(|| String::new()),
+            package: edge_package_of(&whole, key, false),
+            version: String::new(),
             features: features_of(&whole),
-            stated: key == package && !whole.contains("path ="),
+            place: Some(place.to_string()),
         });
     }
     out
 }
 
-struct Stated {
-    table: String,
-    key: String,
-    package: String,
-    features: Vec<String>,
-    stated: bool,
-}
-
-fn states_package(stated: &[Stated], table: Option<&str>, package: &str) -> bool {
+fn states_package(stated: &[Written], table: Option<&str>, package: &str) -> bool {
     stated.iter().any(|edge| {
-        edge.stated
-            && same_crate(&edge.key, package)
-            && table.is_none_or(|held| place_of(held).is_none_or(|(table, _)| table == edge.table))
+        edge.path.is_none()
+            && edge.name.as_ref().is_some_and(|name| same_crate(name.as_str(), package))
+            && table.is_none_or(|held| place_of(held).is_none() || Some(held) == edge.place.as_deref())
     })
 }
 
-/// A card states an edge under the table its section names: the section name is the table name, so a table is a dependency
-/// table when it is one of the three, or when it states one of the three below a section it opens.
 fn states_dependency(table: &str) -> bool {
-    DEPENDENCY_TABLES
-        .iter()
-        .any(|name| table == *name || table.strip_suffix(name).is_some_and(|above| above.ends_with('.')))
+    table
+        .rsplit('.')
+        .next()
+        .is_some_and(|name| DEPENDENCY_TABLES.contains(&name))
 }
 
 const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 
-/// The place of a crate inside one name the table states against it: a name whose last segment is not the crate names the
-/// table holding it, and a name that is a table names the table itself.
-fn place_of(named: &str) -> Option<(&str, &str)> {
-    named.rsplit_once('.')
+fn place_of(named: &str) -> Option<&str> {
+    let above = named.rsplit_once('.').map(|(above, _)| above).unwrap_or(named);
+    (!above.is_empty() && states_dependency(above)).then_some(named)
 }
 
 pub fn written_features(card: &Path, name: &str, package: &str) -> Vec<String> {
     edges_of(card)
         .into_iter()
-        .find(|edge| (edge.key == name || edge.package == package) && !edge.features.is_empty())
+        .find(|edge| {
+            (edge.name.as_ref().is_some_and(|held| held.as_str() == name) || edge.package == package)
+                && !edge.features.is_empty()
+        })
         .map(|edge| edge.features)
         .unwrap_or_default()
 }
@@ -269,7 +278,10 @@ impl Written {
         if !self.features.is_empty() {
             return self.features.clone();
         }
-        written_features(card, &self.name, &self.package)
+        match &self.name {
+            Some(name) => written_features(card, name.as_str(), &self.package),
+            None => Vec::new(),
+        }
     }
 }
 
@@ -277,14 +289,15 @@ pub fn same_crate(card_name: &str, table_name: &str) -> bool {
     card_name.replace('-', "_") == table_name.replace('-', "_")
 }
 
-/// The line of one crate in a card: `place` names where the row states it, and a name that is the table states the key the
-/// crate itself stands under.
 pub fn edge_line_of(card: &Path, place: &str, package: &str) -> Option<String> {
-    let (table, key) = place_of(place).unwrap_or((place, package));
+    let place = place_of(place)?;
+    let key = place.rsplit_once('.').map(|(_, key)| key).unwrap_or(package);
     edges_of(card)
         .iter()
-        .find(|edge| edge.table == table && same_crate(&edge.key, key))
-        .map(|edge| format!("{table}.{}", edge.key))
+        .find(|edge| {
+            edge.place.as_deref() == Some(place) && edge.name.as_ref().is_some_and(|name| same_crate(name.as_str(), key))
+        })
+        .and_then(|edge| edge.name.as_ref().map(|name| format!("{place}.{}", name.as_str())))
 }
 
 pub fn edge_key_of(line: &str) -> Option<&str> {
@@ -431,9 +444,7 @@ pub fn inline_holds(line: &str) -> bool {
     depth != 0
 }
 
-/// The fields an edge states beside its version, as the card writes them: a card that states the same edge twice states two
-/// statements of one crate, so the table a landed edge stands in keeps the fields the card wrote and none the table did not
-/// name. A `workspace = true` is the card deferring to the root table, so it leaves with the version the table lands.
+/// The fields an edge states beside its version, as the card wrote them; `workspace = true` leaves with the landed version.
 pub fn fields_beside(whole: &str) -> Vec<(String, String)> {
     let Some(cut) = whole.find('=') else {
         return Vec::new();
@@ -478,17 +489,16 @@ fn edge_line(key: &str, version: &str, features: &[String], beside: &[(String, S
     format!("{key} = {{ {} }}", fields.join(", "))
 }
 
-/// The key a line states, `package` included: a line that states no package stands under its own key.
+/// The key a line states, `package` included.
 pub fn key_of(line: &str) -> Option<String> {
     let key = line.split_once('=')?.0;
     Some(key.split('.').next()?.trim().to_string()).filter(|key| !key.is_empty())
 }
 
-/// Lands the series on the line of one crate the card states: `name` is the table holding the line, and a name that is the
-/// table leaves the key as the card wrote it.
+/// Lands the series on the line of one crate the card states, `name` naming the table that holds the line.
 pub fn land_one_edge(text: &str, name: &str, version: &str, features: &[String]) -> Option<String> {
-    let said = place_of(name);
-    let at_the_line = |held: &str| said.is_none_or(|(_, key)| same_crate(held, key));
+    let said = place_of(name).and_then(|held| held.rsplit_once('.').map(|(_, key)| key));
+    let at_the_line = |held: &str| said.is_none_or(|key| same_crate(held, key));
     let mut out = String::with_capacity(text.len());
     let mut standing = false;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
@@ -524,8 +534,7 @@ pub fn land_one_edge(text: &str, name: &str, version: &str, features: &[String])
     standing.then_some(out)
 }
 
-/// The features the landed edge states: the ones the table names, and the ones the card already wrote where the table names
-/// none, since a field the card carries beside a version the table settles is a promise the card inherits.
+/// The features the landed edge states: the table's where it names any, the card's own otherwise.
 fn features_at_the_card(whole: &str, named: &[String]) -> Vec<String> {
     if !named.is_empty() {
         return named.to_vec();
