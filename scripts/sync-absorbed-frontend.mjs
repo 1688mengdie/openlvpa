@@ -12,6 +12,7 @@ import {
   UNLISTED,
   absorbedProjects,
   cutCard,
+  frontendCards,
   frontendDestinations,
   frontendMember,
   frontendMembership,
@@ -47,8 +48,7 @@ const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 /// whose card the tree must stand: `nsh` compiles an `nsh-app` root and `pnpm` resolves no dependency of it, so it stands no
 /// card and the closure is read off the roots the tree states cards for.
 function statedRoots(project) {
-  const byName = snapshotManifests(project);
-  const stated = new Set([...byName.values()].map((entry) => entry.directory));
+  const stated = new Set(frontendDirectories(project).values());
   const roots = frontendRoots(project);
   for (const root of roots) {
     if (!stated.has(root) && frontendMembership(project, root) === 'pnpm-closure') {
@@ -129,8 +129,7 @@ function workspaceDeps(manifest, where) {
 
 function snapshotManifests(project) {
   const byName = new Map();
-  for (const [where, section] of snapshotSections(project)) {
-    if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) continue;
+  for (const [where, section] of frontendCards(project)) {
     const directory = where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '.';
     const manifest = readManifest(section.text, `${project.id}/${where}`);
     const name = manifest?.name;
@@ -139,6 +138,12 @@ function snapshotManifests(project) {
     }
   }
   return byName;
+}
+
+/// The directory each frontend card of a tree stands at, keyed by the name that card gives the package: the names are what a
+/// `workspace:` specifier resolves against, and the directory is where the card that answers one stands.
+function frontendDirectories(project) {
+  return new Map([...snapshotManifests(project)].map(([name, entry]) => [name, entry.directory]));
 }
 
 /// The root a MiniApp payload is landed from: the tree's own root, which is where the card, the sources and the page of

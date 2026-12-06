@@ -622,7 +622,8 @@ function statedWheres(project) {
 /// The cards a tree states, read at the one place they are written: `.lvpa/settle/` of this round, which `writeSnapshot()` lays
 /// before any reader of a card runs. A place that copy holds nothing at is a card the declaration states and the take carries no
 /// copy of, and its text is the one the take carries at that place. No reader of a card reaches the mirror, which the strip lays
-/// from that same take.
+/// from that same take. Every card a tree states stands on this list, whatever its name: a reader of the tree's member cards asks
+/// `snapshotMemberOf()` for the one card its crates stand on.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const taken = takenCardsOf(declared);
@@ -644,6 +645,18 @@ export function snapshotSections(project) {
     kept.push([where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: held ?? '' }]);
   }
   return new Map(kept.map(([where, held]) => [snapshotCardKey(where), held]));
+}
+
+/// The frontend cards of a tree: the card standing at each root the tree declares in `sync.frontend` and the card at the tree
+/// root beside them. The roots are where the tree says its frontends stand, so the list is read off that declaration and off the
+/// cards the tree really carries there, and a root the tree declares and stands no card at answers no card here.
+export function frontendCards(project) {
+  const roots = new Set(frontendRoots(project).map((root) => (root === '.' ? '' : root)));
+  return new Map(
+    [...snapshotSections(project)].filter(([where]) => (
+      where.split('/').pop() === TREE_PACKAGE_MANIFEST && roots.has(directoryOf(where))
+    )),
+  );
 }
 
 /// The one card a tree states its members in stands on the take, and no tree states it twice: a second card of that name
