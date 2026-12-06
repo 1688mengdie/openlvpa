@@ -120,15 +120,10 @@ pub fn land_every_card(mut footprint: Footprint) -> Footprint {
             let Some(edge) = card.rows.iter().find(|stated| stated.table.rank() == row.table.rank()) else {
                 continue;
             };
-            match series_of(&rows, name, &row.package) {
-                Some(series) => text = crate::edges::landed(&text, edge, series),
-                None => eprintln!(
-                    "[lvpa-wrapper] SKIP: {} states the series of {} for none of the rows of {name}, so `{}` stands as it was.",
-                    crate::edges::TABLE,
-                    row.package.as_str(),
-                    edge.key()
-                ),
-            }
+            let Some(series) = series_of(&rows, name, &row.package) else {
+                continue;
+            };
+            text = crate::edges::landed(&text, edge, series);
         }
         if text.as_bytes() == original.as_slice() {
             continue;
