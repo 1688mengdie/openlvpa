@@ -2132,7 +2132,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })), new Map());
   const packageRows = packageDataLines(expected, hostText);
   const owned = ownDependencyLines(new Set(data.keys()));
-  for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
+  for (const [key, value] of owned.built) if (!data.has(key)) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
   const once = {
     'seam members': [
       '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
