@@ -1946,17 +1946,9 @@ function writtenCard(project, where, held) {
 
 function writeSnapshotCards() {
   const projects = compiledProjects();
-  const unread = new Set();
   const unplaced = [];
   for (const { project, where } of treeCards(projects).values()) {
-    if (!existsSync(mirrorRoot(project))) unread.add(mirrorRoot(project));
     if (!takeCards(project).has(where)) unplaced.push(`${project.id}\u0000${where}`);
-  }
-  if (unread.size !== 0) {
-    console.log(
-      `[sync-absorbed-members] ${unread.size} tree(s) stand unread (${[...unread].join(', ')}); the mirror carries what the ` +
-        'take landed, and a card no mirror carries stands nowhere',
-    );
   }
   if (unplaced.length !== 0) {
     throw new Error(
