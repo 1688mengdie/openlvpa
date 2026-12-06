@@ -635,12 +635,7 @@ fn edge_statement(whole: &str, rows: &mut EdgeRows, section: &mut String) {
     let Some(key) = crate::edges::key_of(whole) else {
         return;
     };
-    let body = whole.split_once('=').map(|(_, rest)| rest.trim()).unwrap_or("");
-    let read = match body.starts_with('{') {
-        true => crate::edges::fields_beside(whole),
-        false => vec![("version".to_string(), body.to_string())],
-    };
-    rows.insert(key, (section.clone(), read));
+    rows.insert(key, (section.clone(), crate::edges::fields_beside(whole)));
 }
 
 fn read_held(card: &str) -> EdgeRows {
@@ -684,10 +679,10 @@ fn narrow_the_sub_dependencies(text: &mut String, above: &EdgeRows) {
     for (whole, ending, rows) in edge_statements(text) {
         let narrowed = crate::edges::key_of(&whole).and_then(|key| {
             let (section, fields) = rows.get(&key)?;
+            let (_, stated) = above.get(&key)?;
             if !is_sub_dependency(section) || !states_the_origin(fields) {
                 return None;
             }
-            let (_, stated) = above.get(&key)?;
             let version = held_version(fields);
             if !states_the_origin(stated) && !version.is_empty() && held_version(stated) == version {
                 return None;

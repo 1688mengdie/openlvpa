@@ -117,17 +117,11 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
         .map(|(name, card)| crate::edges::anchors_of(name, card))
         .collect();
     let mut landed_here = Vec::new();
-    let mut done: Vec<(String, String)> = Vec::new();
     for (card, (at, path)) in anchors.iter().zip(cards.iter()) {
         for row in rows_on(card, &rows, &anchors) {
-            let landed_at = (at.clone(), row.package.as_str().to_string());
-            if done.contains(&landed_at) {
-                continue;
-            }
             let Some(series) = series_of(&rows, at, &row.package) else {
                 continue;
             };
-            done.push(landed_at);
             let original = std::fs::read(path).unwrap_or_default();
             let text = String::from_utf8_lossy(&original).into_owned();
             let landed = match crate::edges::landed(&text, row, series, &row.features) {
@@ -167,8 +161,8 @@ pub fn land_every_card(footprint: &mut Footprint) -> Vec<String> {
     landed_here
 }
 
-/// The rows one card lands: every row the table settles for the crate that card states, one per package, dropped where the
-/// card does not state the key that row names. A row that lands nowhere lands on no card and stops nothing.
+/// The rows one card lands: the rows the table settles for the crate that card states, one per package, each the card's own
+/// row. A row that lands on no card, or on a card whose tables state no key it names, lands nowhere and stops nothing.
 fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> Vec<&CardEdge> {
     let name = card.crate_name.as_str();
     let mut out: Vec<&CardEdge> = Vec::new();
@@ -176,10 +170,7 @@ fn rows_on(card: &CardAnchors, rows: &[TableEdge], anchors: &[CardAnchors]) -> V
         if !crate::edges::cards_of_a_row(row, anchors).contains(name) {
             continue;
         }
-        let Some(scope) = row.scope.as_ref() else {
-            continue;
-        };
-        let Some(key) = card.key_at(scope) else {
+        let Some(key) = row.scope.as_ref().and_then(|scope| card.key_at(scope)) else {
             continue;
         };
         let Some(stated) = card

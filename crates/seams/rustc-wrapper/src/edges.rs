@@ -8,7 +8,7 @@ pub const TABLE: &str = "scripts/extended-dependencies.json";
 pub const PATCHES: &str = "patches";
 
 /// A crate of the trees, named as its own card names it.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CrateName(String);
 
 impl CrateName {
@@ -22,7 +22,7 @@ impl CrateName {
 }
 
 /// The package an edge settles, read as the edge settles it rather than as the key it stands under.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Package(String);
 
 impl Package {
@@ -35,17 +35,15 @@ impl Package {
     }
 }
 
-/// A name stated as dotted segments: a table a card states an edge under, or a row naming table and key at once.
+/// A name read as dotted segments: a table a card states an edge under, or a row naming table and key at once.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Dotted(Vec<String>);
 
 impl Dotted {
     fn of(stated: &str) -> Option<Self> {
         let segments: Vec<String> = stated.split('.').map(|one| one.trim().to_string()).collect();
-        segments
-            .iter()
-            .all(|one| !one.is_empty() && one.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-'))
-            .then_some(Self(segments))
+        let named = |one: &String| !one.is_empty() && one.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-');
+        segments.iter().all(named).then_some(Self(segments))
     }
 
     fn states_a_dependency(&self) -> bool {
@@ -56,6 +54,11 @@ impl Dotted {
 
     fn stated(&self) -> String {
         self.0.join(".")
+    }
+
+    fn holding(&self) -> Option<(&Self, Key)> {
+        let (key, table) = self.0.split_last()?;
+        Some((&Self(table.to_vec()), Key(key.clone())))
     }
 }
 
@@ -92,12 +95,8 @@ impl Scope {
     /// `workspace.dependencies.libsqlite3-sys` reads as the table `workspace.dependencies` holding the key
     /// `libsqlite3-sys`, and a card's `[workspace.dependencies]` holding `libsqlite3-sys` reads as the same pair.
     pub fn parse(stated: &str) -> Option<Self> {
-        let held = Dotted::of(stated)?;
-        let key = held.0.last()?.clone();
-        Some(Self {
-            table: Dotted(held.0[..held.0.len() - 1].to_vec()),
-            key: Key(key),
-        })
+        let (table, key) = Dotted::of(stated)?.holding()?;
+        Some(Self { table, key })
     }
 
     pub fn states(&self) -> String {
@@ -140,6 +139,7 @@ pub struct CardAnchors {
 }
 
 impl CardAnchors {
+    /// The key a row states, where the card states it under the table that row names.
     pub fn key_at(&self, scope: &Scope) -> Option<&Key> {
         self.rows
             .iter()
@@ -147,6 +147,8 @@ impl CardAnchors {
             .map(|_| &scope.key)
     }
 }
+
+pub const RELAY_KEY: &str = "openbitfun-relay-service";
 
 pub fn same_crate(card_name: &str, table_name: &str) -> bool {
     card_name.replace('-', "_") == table_name.replace('-', "_")
@@ -163,42 +165,31 @@ pub fn declared() -> Vec<TableEdge> {
     let Ok(table) = serde_json::from_str::<serde_json::Value>(&text) else {
         return Vec::new();
     };
-    let features = rows_of(table.get("features"));
-    let series = rows_of(table.get("series"));
     let mut out: Vec<TableEdge> = Vec::new();
-    for row in features.iter().chain(series.iter()) {
+    for row in rows_of(table.get("features")).iter().chain(rows_of(table.get("series")).iter()) {
         let field = |key: &str| row.get(key).and_then(|one| one.as_str()).map(str::to_string);
         let Some(package) = field("package").and_then(|one| Package::of(&one)) else {
             continue;
         };
-        let held = field("crate").and_then(|one| CrateName::of(&one));
+        let card = field("crate").as_deref().and_then(CrateName::of);
         let scope = field("scope").as_deref().and_then(Scope::parse);
-        match out.iter_mut().find(|one| one.card == held && one.package == package) {
-            Some(one) => {
-                if one.version.is_empty() {
-                    one.version = field("version").unwrap_or_default();
+        let features = features_of_a_row(row);
+        let (version, path) = (field("version").unwrap_or_default(), field("path"));
+        match out.iter_mut().find(|edge| edge.card == card && edge.package == package) {
+            Some(edge) => {
+                if edge.version.is_empty() {
+                    edge.version = version;
                 }
-                if one.scope.is_none() {
-                    one.scope = scope;
+                if edge.scope.is_none() {
+                    edge.scope = scope;
                 }
-                for feature in features_of_a_row(row) {
-                    if !one.features.contains(&feature) {
-                        one.features.push(feature);
+                for feature in features {
+                    if !edge.features.contains(&feature) {
+                        edge.features.push(feature);
                     }
                 }
             }
-            None => {
-                let mut edge = TableEdge {
-                    card: held,
-                    package,
-                    scope,
-                    version: field("version").unwrap_or_default(),
-                    features: Vec::new(),
-                    path: field("path"),
-                };
-                edge.features = features_of_a_row(row);
-                out.push(edge);
-            }
+            None => out.push(TableEdge { card, package, scope, version, features, path }),
         }
     }
     out
@@ -210,10 +201,7 @@ fn rows_of(face: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     };
     let mut rows = Vec::new();
     for (at, group) in held {
-        if at.starts_with('_') {
-            continue;
-        }
-        if let Some(edges) = group.as_array() {
+        if let Some(edges) = group.as_array().filter(|_| !at.starts_with('_')) {
             rows.extend(edges.iter().cloned());
         }
     }
@@ -228,7 +216,11 @@ fn features_of_a_row(row: &serde_json::Value) -> Vec<String> {
 }
 
 pub fn card_name(card: &Path) -> Option<String> {
-    let body = std::fs::read_to_string(card).ok()?;
+    read_the_name(&std::fs::read_to_string(card).ok()?)
+}
+
+/// The name a card states in `[package]`.
+pub fn read_the_name(body: &str) -> Option<String> {
     let mut inside = false;
     for line in body.lines() {
         let trimmed = line.trim_start_matches('\u{feff}').trim();
@@ -236,13 +228,7 @@ pub fn card_name(card: &Path) -> Option<String> {
             inside = trimmed == "[package]";
             continue;
         }
-        if !inside {
-            continue;
-        }
-        let Some(rest) = trimmed.strip_prefix("name") else {
-            continue;
-        };
-        let Some(value) = rest.trim_start().strip_prefix('=') else {
+        let Some(value) = trimmed.strip_prefix("name").filter(|_| inside).and_then(|rest| rest.trim_start().strip_prefix('=')) else {
             continue;
         };
         return Some(value.trim().trim_matches(|one| one == '"' || one == '\'').to_string());
@@ -258,53 +244,59 @@ pub fn anchors_of(crate_name: &str, card: &Path) -> CardAnchors {
     }
 }
 
-/// The rows a card states: a line stated under a table that holds dependencies, under a key that is the package it settles,
-/// and beside no place. Any other line is no edge of the card.
+/// The rows a card states: a line under a table that holds dependencies, under a key that is the package it settles, and
+/// beside no place. Any other line is no edge of the card.
 fn edges_of(card: &Path) -> Vec<CardEdge> {
     let Ok(text) = std::fs::read_to_string(card) else {
         return Vec::new();
     };
     let mut out: Vec<CardEdge> = Vec::new();
-    let mut header: Option<String> = None;
-    let mut at = 0;
-    let lines: Vec<&str> = text.lines().collect();
-    while at < lines.len() {
-        let line = lines[at];
+    let mut table: Option<Dotted> = None;
+    for line in rows_stated(&text) {
         let trimmed = line.trim_start_matches('\u{feff}').trim();
-        at += 1;
         if trimmed.starts_with('[') {
-            header = Some(trimmed.trim_start_matches('[').trim_end_matches(']').trim().to_string());
+            table = Dotted::of(trimmed.trim_matches(['[', ']']).trim());
             continue;
         }
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('.') || !trimmed.contains('=') {
+        let Some(segments) = table.clone().filter(Dotted::states_a_dependency) else {
             continue;
-        }
-        let mut whole = String::from(line);
-        while inline_holds(&whole) && at < lines.len() {
-            whole.push(' ');
-            whole.push_str(lines[at]);
+        };
+        let Some(key) = key_of(trimmed) else {
+            continue;
+        };
+        let Some(row) = edge_of(trimmed, key, segments) else {
+            continue;
+        };
+        out.push(row);
+    }
+    out
+}
+
+/// One row of a card, where the line states a key that settles itself and stands beside no place.
+fn edge_of(line: &str, key: String, table: Dotted) -> Option<CardEdge> {
+    let package = Package::of(&edge_package_of(line, &key))?;
+    package.as_str().eq(&key).then(|| CardEdge {
+        package,
+        origin: Some(line.to_string()),
+        version: stated_version(line),
+        features: features_of(line),
+        table: TableName { segments: table, key },
+        path: None,
+    })
+}
+
+fn rows_stated(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let mut held = String::from(lines[at]);
+        at += 1;
+        while inline_holds(&held) && at < lines.len() {
+            held.push_str(lines[at]);
             at += 1;
         }
-        let Some(segments) = header.as_deref().and_then(Dotted::of).filter(Dotted::states_a_dependency) else {
-            continue;
-        };
-        let Some(key) = key_of(&whole) else {
-            continue;
-        };
-        if whole.contains("path =") || edge_package_of(&whole, &key) != key {
-            continue;
-        }
-        let Some(package) = Package::of(&key) else {
-            continue;
-        };
-        out.push(CardEdge {
-            package,
-            table: TableName { segments, key },
-            path: None,
-            version: version_of(&whole),
-            features: features_of(&whole),
-            origin: Some(whole.trim_end().to_string()),
-        });
+        out.push(held);
     }
     out
 }
@@ -322,36 +314,66 @@ pub fn cards_of_a_row(row: &TableEdge, anchors: &[CardAnchors]) -> BTreeSet<&str
     }
 }
 
-/// The card's text with the table's series landed on the one line the row states: the table's version and features, then the
-/// fields the card states beside them.
+/// The card's text with the table's series landed on the one line the row states: the table's version and features beside the
+/// fields the card states there.
 pub fn landed(text: &str, row: &CardEdge, version: &str, features: &[String]) -> Option<String> {
-    let stated = row.origin.as_deref().unwrap_or_default();
-    let line = key_of(stated).unwrap_or_else(|| row.key().to_string());
-    let mut fields: Vec<String> = Vec::new();
-    if !version.is_empty() {
-        fields.push(format!("version = \"{version}\""));
-    }
     let named = match features.is_empty() {
-        true => features_of(stated),
+        true => row.features.clone(),
         false => features.to_vec(),
     };
-    if !named.is_empty() {
-        let quoted: Vec<String> = named.iter().map(|name| format!("\"{name}\"")).collect();
-        fields.push(format!("features = [{}]", quoted.join(", ")));
+    Some(land_the_line(text, row.key(), &[("version", version), ("features", &named)]))
+}
+
+fn quoted(value: &str) -> String {
+    format!("\"{value}\"").filter(|_| !value.is_empty()).unwrap_or_default()
+}
+
+fn quoted_in_a_list(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|name| quoted(name)).collect();
+    format!("[{}]", quoted.join(", ")).filter(|_| !names.is_empty()).unwrap_or_default()
+}
+
+fn land_the_line(text: &str, key: &str, fields: &[(&str, &[String])]) -> String {
+    let landed = fields
+        .iter()
+        .filter_map(|(name, names)| {
+            let value = match *name {
+                "version" => quoted(names.first()?),
+                _ => quoted_in_a_list(names),
+            };
+            (!value.is_empty()).then(|| format!("{name} = {value}"))
+        })
+        .collect::<Vec<String>>()
+        .join(", ");
+    let replacement = format!("{key} = {{ {landed} }}");
+    let mut out = String::with_capacity(text.len() + landed.len());
+    let mut standing = false;
+    for line in rows_stated(text) {
+        let opening = line.trim_start_matches('\u{feff}').trim();
+        match !opening.starts_with(['[', '#']) && opening.starts_with(key) && !standing {
+            true => {
+                standing = true;
+                out.push_str(&replacement);
+                if line.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            false => out.push_str(&line),
+        }
     }
-    fields.extend(
-        fields_beside(stated)
-            .into_iter()
-            .map(|(name, value)| format!("{name} = {value}")),
-    );
-    Some(replace_a_line(text, &line, &fields.join(", ")))
+    out
+}
+
+/// The place an edge stands at on a line: the table the line states under, and the key it states there.
+pub fn place_of(line: &str, table: &Dotted) -> Option<Scope> {
+    Some(Scope {
+        table: table.clone(),
+        key: Key::of(&key_of(line)?)?,
+    })
 }
 
 pub fn edge_key_of(line: &str) -> Option<&str> {
-    if !line.contains('=') {
-        return None;
-    }
-    let body = line.splitn(2, '=').nth(1)?;
+    let body = line.split_once('=')?.1;
     if let Some(named) = body.split("package").nth(1).and_then(|rest| {
         let open = rest.find('"')?;
         let close = rest[open + 1..].find('"')?;
@@ -359,28 +381,16 @@ pub fn edge_key_of(line: &str) -> Option<&str> {
     }) {
         return Some(named);
     }
-    let key = line.split('=').next()?.trim();
-    let key = key.split('.').next()?.trim();
-    if key.is_empty() || !key.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-') {
-        return None;
-    }
-    Some(key)
+    let key = line.split('=').next()?.trim().split('.').next()?.trim();
+    key.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-').then_some(key).filter(|one| !one.is_empty())
 }
 
 pub fn edge_package_of(line: &str, key: &str) -> String {
-    let declared = fields_beside(line)
+    fields_beside(line)
         .into_iter()
         .find(|(name, _)| name == "package")
-        .map(|(_, value)| value.trim_start_matches(['"', '\'']).split(['"', '\'']).next().unwrap_or_default().to_string());
-    declared.unwrap_or_else(|| key.to_string())
-}
-
-fn version_of(line: &str) -> String {
-    let declared = fields_beside(line)
-        .into_iter()
-        .find(|(name, _)| name == "version")
-        .map(|(_, value)| value.trim().trim_matches(|one| one == '"' || one == '\'').to_string());
-    declared.unwrap_or_default()
+        .map(|(_, value)| value.trim_start_matches(['"', '\'']).split(['"', '\'']).next().unwrap_or_default().to_string())
+        .unwrap_or_else(|| key.to_string())
 }
 
 /// The feature names a list states, read as the quoted names between its brackets.
@@ -398,44 +408,44 @@ fn features_of(line: &str) -> Vec<String> {
 /// The fields a card states beside its key, as the card wrote them; the place and the version are restated by the landing,
 /// so neither is a field beside.
 pub fn fields_beside(line: &str) -> Vec<(String, String)> {
-    let Some((_, value)) = line.split_once('=') else {
-        return Vec::new();
+    split_fields(value_of(line))
+        .into_iter()
+        .filter_map(|field| field.split_once('=').map(|(name, held)| (name.trim().to_string(), held.trim().to_string())))
+        .filter(|(name, _)| !matches!(name.as_str(), "" | "version" | "workspace" | "path"))
+        .collect()
+}
+
+/// The version a card states on a line; the line's value is the version where the line states no table.
+pub fn stated_version(line: &str) -> String {
+    let body = value_of(line);
+    let fields = match body.starts_with('{') {
+        true => split_fields(body.trim_start_matches('{').rsplit_once('}').map_or(body, |(head, _)| head)),
+        false => vec![format!("version = {body}")],
     };
-    let body = value.trim().trim_start_matches('{');
-    let body = body.rsplit_once('}').map_or(body, |(head, _)| head);
-    let mut out: Vec<(String, String)> = Vec::new();
-    for field in split_fields(body) {
-        let Some((name, held)) = field.split_once('=') else {
-            continue;
-        };
-        let name = name.trim();
-        match name {
-            "" | "version" | "workspace" | "path" => continue,
-            _ => out.push((name.to_string(), held.trim().to_string())),
-        }
-    }
-    out
+    stated_field(&fields, "version")
+}
+
+fn stated_field(fields: &[String], wanted: &str) -> String {
+    fields
+        .iter()
+        .filter_map(|field| field.split_once('=').map(|(name, held)| (name.trim(), held.trim())))
+        .find(|(name, _)| *name == wanted)
+        .map(|(_, held)| held.trim_matches(|one| one == '"' || one == '\'').to_string())
+        .unwrap_or_default()
+}
+
+fn value_of(line: &str) -> &str {
+    line.split_once('=').map(|(_, value)| value.trim()).unwrap_or_default()
 }
 
 pub fn single_line(key: &str, version: &str, features: &[String]) -> String {
-    let mut fields: Vec<String> = Vec::new();
-    if !version.is_empty() {
-        fields.push(format!("version = \"{version}\""));
-    }
-    if !features.is_empty() {
-        let names: Vec<String> = features.iter().map(|name| format!("\"{name}\"")).collect();
-        fields.push(format!("features = [{}]", names.join(", ")));
-    }
-    format!("{key} = {{ {} }}", fields.join(", "))
+    land_the_line(&format!("{key} = {{ }}"), key, &[("version", version), ("features", features)])
 }
 
 pub fn inline_holds(line: &str) -> bool {
-    let Some(body) = line.split_once('=').map(|(_, rest)| rest.trim_start()) else {
+    let Some(body) = line.split_once('=').map(|(_, rest)| rest.trim_start()).filter(|one| one.starts_with('{')) else {
         return false;
     };
-    if !body.starts_with('{') {
-        return false;
-    }
     let mut depth = 0usize;
     let mut quote: Option<char> = None;
     for one in body.chars() {
@@ -454,76 +464,23 @@ pub fn inline_holds(line: &str) -> bool {
 }
 
 pub fn key_of(line: &str) -> Option<String> {
-    let key = line.split_once('=')?.0;
-    Some(key.split('.').next()?.trim().to_string()).filter(|key| !key.is_empty())
+    Some(line.split_once('=')?.0.split('.').next()?.trim().to_string()).filter(|key| !key.is_empty())
 }
 
 /// Lands the series on the line of one crate the card states, `name` naming the table that holds the line.
 pub fn land_one_edge(text: &str, name: &str, version: &str, features: &[String]) -> Option<String> {
     let key = Scope::parse(name)?.key;
-    let at_the_line = |held: &str| same_crate(held, key.as_str());
-    let mut standing = false;
-    let mut beside: Vec<(String, String)> = Vec::new();
-    let lines: Vec<&str> = text.lines().collect();
-    let mut at = 0;
-    while at < lines.len() {
-        let opening = lines[at].trim_start_matches('\u{feff}').trim();
-        let row = !opening.starts_with(['[', '#']) && key_of(&lines[at]).is_some_and(at_the_line);
-        let mut whole = String::from(lines[at]);
-        at += 1;
-        while inline_holds(&whole) && at < lines.len() {
-            whole.push(' ');
-            whole.push_str(lines[at]);
-            at += 1;
-        }
-        if row && !standing && !whole.contains("path =") {
-            standing = true;
-            beside = fields_beside(&whole);
-        }
-    }
-    standing.then(|| {
-        let mut fields: Vec<String> = Vec::new();
-        if !version.is_empty() {
-            fields.push(format!("version = \"{version}\""));
-        }
-        if !features.is_empty() {
-            let names: Vec<String> = features.iter().map(|name| format!("\"{name}\"")).collect();
-            fields.push(format!("features = [{}]", names.join(", ")));
-        }
-        fields.extend(
-            beside
-                .into_iter()
-                .map(|(name, value)| format!("{name} = {value}")),
-        );
-        replace_a_line(text, key.as_str(), &fields.join(", "))
-    })
-}
-
-fn replace_a_line(text: &str, key: &str, fields: &str) -> String {
-    let mut out = String::with_capacity(text.len() + fields.len());
-    let mut standing = false;
-    let lines: Vec<&str> = text.lines().collect();
-    let mut at = 0;
-    while at < lines.len() {
-        let opening = lines[at].trim_start_matches('\u{feff}').trim();
-        let row = !opening.starts_with(['[', '#']) && opening.starts_with(key);
-        let mut whole = String::from(lines[at]);
-        at += 1;
-        while inline_holds(&whole) && at < lines.len() {
-            whole.push(' ');
-            whole.push_str(lines[at]);
-            at += 1;
-        }
-        match row && !standing {
-            true => {
-                standing = true;
-                out.push_str(&format!("{key} = {{ {fields} }}"));
-            }
-            false => out.push_str(&whole),
-        }
-        out.push('\n');
-    }
-    out
+    let stated = rows_stated(text).into_iter().find(|line| {
+        let whole = line.trim_start_matches('\u{feff}').trim();
+        key_of(whole).is_some_and(|held| crate::edges::same_crate(&held, key.as_str()))
+            && !whole.split_once('=').map(|(_, value)| value).unwrap_or_default().contains("path =")
+    })?;
+    let beside = fields_beside(&stated);
+    let fields: Vec<(&str, &[String])> = vec![("version", version), ("features", features)]
+        .into_iter()
+        .chain(beside.iter().map(|(name, held)| (name.as_str(), std::slice::from_ref(held))))
+        .collect();
+    Some(land_the_line(text, key.as_str(), &fields))
 }
 
 fn split_fields(body: &str) -> Vec<String> {
