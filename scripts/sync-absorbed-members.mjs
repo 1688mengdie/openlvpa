@@ -290,6 +290,13 @@ function regionKeyOf(stem) {
   return holder.length === 0 ? named : holder[0];
 }
 
+/// A note stands inside the span of the region it speaks about, so a marker nested in a span is one that states a region of its
+/// own: an `Opened` or an `Absent` under the same key is a second span the one key names.
+function nested(marker, key) {
+  if (marker === null || !['Opened', 'Absent'].includes(marker.sentinel)) return false;
+  return regionKeyOf(marker.stem) === key;
+}
+
 /// A region's span is bounded by the marker that opens it and the marker that shuts it, and a marker that stands alone states the
 /// region it names over the one line it stands on: a span is answered for as a span, so two spans one region names stand apart and
 /// the lines between them answer to neither.
@@ -305,7 +312,7 @@ function spansFor(content) {
     }
     const close = content.findIndex((line, below) => below > index && line === `${SENTINEL_PREFIX} ${marker.stem}${SENTINEL_END}`);
     if (close === -1) throw new Error(`host manifest: end sentinel not found for ${content[index]}`);
-    if (content.slice(index + 1, close).some((line) => sentinelStem(line)?.key === key)) {
+    if (content.slice(index + 1, close).some((line) => nested(sentinelStem(line), key))) {
       spans.push({ from: index, to: index, stem: marker.stem, key });
       continue;
     }
