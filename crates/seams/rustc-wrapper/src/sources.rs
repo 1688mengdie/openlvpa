@@ -338,12 +338,39 @@ pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
 
 pub fn taken_members(repository: &Path, tree: &SourceTree) -> Result<Vec<String>, SourcesError> {
     let root = resolve_root(tree, repository);
-    let card = root.join(HOST_MANIFEST);
-    if !card.is_file() {
-        return members_under_root(repository, &root);
-    }
+    let mirror = root.join(HOST_MANIFEST);
+    let (place, card) = match mirror.is_file() {
+        true => (root.clone(), mirror),
+        false => match laid_card(&root) {
+            Some(place) => (place.clone(), place.join(HOST_MANIFEST)),
+            None => return members_under_root(repository, &root),
+        },
+    };
     let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
-    Ok(members_of(&text))
+    let below = place
+        .strip_prefix(&root)
+        .map(|held| held.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    Ok(members_of(&text)
+        .into_iter()
+        .map(|member| rejoin(&below, member))
+        .collect())
+}
+
+fn rejoin(below: &str, member: String) -> String {
+    match below.trim_matches('/').is_empty() {
+        true => member,
+        false => format!("{}/{}", below.trim_matches('/'), member.trim_start_matches("./")),
+    }
+}
+
+/// The card a tree lays its crates on when its root carries none: a tree whose members stand below one directory of its own
+/// states them there, and a tree that states none of them below a directory of its root hands in the members its root card
+/// lists.
+fn laid_card(root: &Path) -> Option<&Path> {
+    let read = std::fs::read_dir(root).ok()?;
+    read.filter_map(|entry| entry.ok().map(|one| one.path()))
+        .find(|path| path.is_dir() && path.join(HOST_MANIFEST).is_file())
 }
 
 /// The root card a tree's members are read off when the tree stands no card of its own: the card this pass generates below
