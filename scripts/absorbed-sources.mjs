@@ -732,7 +732,6 @@ export function stripRules(project) {
         ?? (leftByTake(face, at === '' ? named : `${at}/${named}`, at)
           || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry)));
     },
-    carries: (named) => stripManifest(project)[SPEAKS_ALONE.names].includes(named),
   };
 }
 
