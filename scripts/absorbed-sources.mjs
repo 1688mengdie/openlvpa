@@ -20,7 +20,6 @@ export const TREE_PACKAGE_MANIFEST = 'package.json';
 
 export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
 
-/// 声明面只有这一处读法：缺件即停，读到的一整份交出去。
 function declaration() {
   if (!existsSync(DECLARATION_PATH)) {
     throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
@@ -32,7 +31,6 @@ function readDeclaration() {
   return declaration()?.projects;
 }
 
-/// 仓根卡上的设置与树、补丁、前端根、payload 并列在这份声明面上：本仓自己定的一条写在这里，不在任何一棵树里。
 export function rootCardSettings() {
   const declared = declaration()?.rootCardSettings;
   if (declared === undefined) return [];
@@ -46,8 +44,6 @@ function isProject(project) {
   return typeof project === 'object' && project !== null && !Array.isArray(project) && typeof project.id === 'string';
 }
 
-/// 一棵树落在哪里只有一处答：`root`。旧键 `heldNames` 只写这棵树的旧名，落位靠 `root` 末段巧合相同才成立，读它的地方
-/// 只会把一个真名当成第二个 root，故读到即停，改在声明面上。
 function rejectLegacyHeldNames(project) {
   if (project?.heldNames === undefined) return;
   throw new Error(
@@ -205,10 +201,8 @@ function takenCardsOf(project) {
   return cards;
 }
 
-/// 一处凭据边落进的那张表：卡片自己的 `[dependencies]`。落点只此一处答。
 const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
 
-/// 补丁要求的根表那一行只有这一个写者：它写在 `.lvpa/settle/` 的卡上，与「剥离后成码」同一条链，合成仓根那一步读的就是这一份。
 const ROOT_DEPENDENCIES_TABLE = 'workspace.dependencies';
 
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
@@ -512,8 +506,6 @@ export function patchedCrateEdges(project) {
   return [...edges.entries()];
 }
 
-/// 快照只有这一处写：树这一轮落下的卡连同我方补丁，写到 `.lvpa/settle/<树名>/` 的同一份文本，`snapshotSections()` 只读这
-/// 一处。写成哪几处由 `takeCards()` 说出，读回哪几处由 `statedWheres()` 说出，两者都从同一份 take 名单上长出来。
 export function writeSnapshot(project) {
   const root = takeRoot(project);
   if (!existsSync(root)) {
@@ -542,8 +534,6 @@ export function writeSnapshot(project) {
   return held.size;
 }
 
-/// 一处卡连同我方补丁的文本只在这一处成形：写入 `.lvpa/settle/` 的那份与读回的那份是同一份。一份声明锚点不在一处落下的
-/// 卡照树原样交回，连同每一处落不下的锚点，故未落地说得出来，不读成什么也没改。
 function patchedCards(project) {
   const cards = takeCards(project);
   const held = new Map();
@@ -763,8 +753,6 @@ export function directoryCommands(text) {
   return held;
 }
 
-/// 剥净面只有一条判据：这一个是能自行发声的件。位置不另立判据，只作这一条谓词的取值面；一棵树要留的那一处由它自己声明，
-/// 判据不按树名分叉。锁是这一条谓词的一个名字，不是一个面：只给名字问去留的读法绕不过每条判据，所以锁名与其余名字同住一处。
 const SPEAKS_ALONE = Object.freeze({
   names: 'speaksAloneNames',
   prefixes: 'speaksAlonePrefixes',
@@ -808,8 +796,6 @@ function leftByTake(manifest, path, root = '') {
   });
 }
 
-/// 一处目录名、一处文件前缀、一处文件后缀、一处文件名、一处只在某个目录之下作数的说法，同过这一条谓词。一棵树声明要留的那一处
-/// 读在目录名之前：交付物与生成产物同名，能区分它们的只有树自己那一声明。
 function speaksAlone(project, manifest, name, above, directory) {
   const named = (key) => {
     const face = manifest[SPEAKS_ALONE[key]];
@@ -846,34 +832,28 @@ function manifestNames(project) {
   return stripManifest(project)[SPEAKS_ALONE.names];
 }
 
-/// 锁与它兄弟清单的对应：名字只说明它是锁，去留不在此答。
 const LOCK_SIBLINGS = Object.freeze([
   [/^pnpm-lock\.ya?ml$/u, TREE_WORKSPACE_CARD],
   [/^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST],
 ]);
 
-/// 包管理器在这一处开根的那几处：`sync.packageManifest` 的目录是树根、`sync.buildConfigFiles` 里清单件的目录是构建根。
-/// 这张表只是开根处的取值面，一处开没开根由 `cardAtRoot()` 答；树的 crate 卡不在此列，它的存废归
-/// `sync-absorbed-members` 的 `treeTableKeptOff()`——一处两个答案即两处各打一个补丁。
 function managerRoots(project) {
   const manifests = (project?.sync?.buildConfigFiles ?? [])
     .filter((one) => basename(one) === TREE_PACKAGE_MANIFEST)
     .map((one) => [directoryOf(one), TREE_PACKAGE_MANIFEST]);
-  return new Map([[directoryOf(packageManifestPath(project)), TREE_PACKAGE_MANIFEST], ...manifests]);
+  return new Map([[packageManagerRoot(project), TREE_PACKAGE_MANIFEST], ...manifests]);
 }
 
-/// 锁与它兄弟清单的对应，锁的名字之外原样返回：卡与锁走的是同一条答案。
 function siblingOfLock(named) {
   return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
 }
 
-/// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。
 export function stripRules(project) {
   const face = stripManifest(project);
   return {
     strip: (entry, where = '') => {
       const named = nameOf(entry);
-      const at = where === '' ? directoryOf(packageManifestPath(project)) : where;
+      const at = where === '' ? packageManagerRoot(project) : where;
       if (cardAtRoot(project, entry, at)) return false;
       return leftByTake(face, at === '' ? named : `${at}/${named}`, at)
         || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry));
@@ -946,8 +926,11 @@ function withinBlock(lines, block) {
 
 /// Every place a tree states for itself under `sync` is written as the part of it below `root`, and `root` is the one place
 /// the tree's stand is written: a key that carries the root's own segments states the tree's location a second time, and a
-/// place read down from a root already taken off would find the two statements disagreeing.
+/// place read down from a root already taken off would find the two statements disagreeing. A key of the package-manager
+/// face states a place below the tree root, and a tree landed as a payload reaches no package manager root: that tree answers
+/// the tree root and no directory of its own.
 function syncPath(project, key) {
+  if (PACKAGE_MANAGER_KEYS.includes(key) && mechanism(project) === 'python-payload') return '';
   const declared = project?.sync?.[key];
   if (typeof declared !== 'string' || declared === '') {
     throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares no \`sync.${key}\``);
@@ -978,6 +961,14 @@ function syncDirectory(project, key) {
 
 export function packageManifestPath(project) {
   return syncPath(project, 'packageManifest');
+}
+
+export const PACKAGE_MANAGER_KEYS = Object.freeze(['packageManifest', 'shellDirectory']);
+
+/// The directory a tree's package manager roots at: the card the tree states, and the tree root where that tree states none.
+function packageManagerRoot(project) {
+  const at = packageManifestPath(project);
+  return at === '' ? '' : directoryOf(at);
 }
 
 /// The directory a tree keeps its shell in, stated as the place it stands at below the tree root: a tree whose shell the
@@ -1077,8 +1068,6 @@ const SHELL_INTERNAL = 'bench';
 
 const SHELL_OWN_KEYS = ['_comment', 'crate', 'frame'];
 
-/// 2.0 的原生外壳 NSH 由上游自己带，本仓不再声明一份壳面，也不从树里挑窗口卡。
-/// `_shell` 缺省即无壳面，读到壳面的步骤据 `null` 自行歇业。
 export function shellFace() {
   const named = declaration()?.[SHELL_KEY];
   if (named === undefined || named === null) return null;
@@ -1140,7 +1129,6 @@ function declaredFiles(project, key) {
   return [...declared];
 }
 
-/// 三类树：Rust workspace（多 crate）、单 crate（一 crate 带一份清单）、python-payload（Python 源码与依赖闭包，不编译、不合成、不进 members）。
 export const MECHANISMS = Object.freeze(['cargo-workspace', 'single-crate', 'python-payload']);
 
 export function mechanism(project) {
@@ -1181,8 +1169,6 @@ export function frontendDestinations(project) {
   }));
 }
 
-/// 一棵树声明它把哪一处前端交给本仓，只有一种形状：`roots[]` 每项带 `membership`。编译树与不参与编译的树的差别
-/// 只在成员取值上，不在基数上，故读者不再按 `Array.isArray` 分两路读同一个键。
 export function frontend(project) {
   const declared = project?.sync?.frontend;
   if (declared === undefined || declared === null) return null;
@@ -1225,7 +1211,6 @@ export function frontendRoots(project) {
   return declared.roots.map((root) => root.path);
 }
 
-/// 作 MiniApp payload 落位的那一处前端根：一树只有一处，两处即一处落位与另一处声明不相符。
 export function payloadFrontendRoot(project) {
   const declared = frontend(project);
   if (declared === null) return null;
