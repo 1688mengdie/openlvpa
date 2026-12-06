@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, frontend, frontendMembership, frontendRoots, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot, stripRules } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, frontend, frontendMembership, frontendRoots, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot, stripRules, walksInto } from './absorbed-sources.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const PATCH_DIR = join(REPO_ROOT, 'patches');
@@ -783,7 +783,7 @@ function carriedPlace(project, place) {
   const walk = (dir, here) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = here === '' ? entry.name : `${here}/${entry.name}`;
-      if (frontends.has(named) || face.strip(entry, here) === true) continue;
+      if (frontends.has(named) || !walksInto(project, face, entry, here)) continue;
       if (entry.isDirectory()) walk(join(dir, entry.name), named);
       else kept.push(named);
     }
@@ -799,7 +799,7 @@ function identityCard(payload, project) {
     {
       id: payload.appId,
       name: payload.appId,
-      description: `${payload.appId}, landed from the absorbed tree as a MiniApp: no Tauri shell, no window.`,
+      description: `${payload.appId}, a MiniApp landed from the tree it names.`,
       icon: 'ChartCandlestick',
       category: 'finance',
       tags: [payload.appId],

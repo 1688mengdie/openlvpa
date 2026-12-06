@@ -217,13 +217,37 @@ const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/
 
 const ROOT_TABLE = /^workspace\.dependencies$/;
 
+/// 走在树上的一处目录，每个条目只过一条去留：树自己的 crate 那一层由 `heldByCrateEntry()` 先判，其余由剥净面的判据答。两处
+/// 各判一次即一处规则落在两处，故此处合成一条。
+export function walksInto(project, face, entry, where) {
+  return heldByCrateEntry(project, entry, where) || face.strip(entry, where) !== true;
+}
+
+/// Whether an entry is one of the crate a tree states for itself: a tree that hands in one crate states it on the card at its
+/// root, and every source of that crate stands below that root, so a rule that strips a build root by name does not reach the
+/// tree's own crate. A tree that states members of its own card is told by a step below its root alone.
+function heldByCrateEntry(project, entry, where) {
+  if (mechanism(project) === 'cargo-workspace') return entry.name === crateName(project);
+  return where === '' && (entry.name === 'src' || entry.name === 'build.rs' || entry.name === TREE_MANIFEST);
+}
+
+/// The first step below the tree root that holds the crate the tree hands in, read off the same declaration every reader of the
+/// tree's layers reads: a tree that states members of its own card hands in the crate a step below that root names.
+function crateName(project) {
+  if (mechanism(project) !== 'cargo-workspace') return null;
+  const directory = crateDirectoryPath(project);
+  return directory === '' ? null : directory.split('/')[0];
+}
+
 /// The places a required crate stands at, read off the cards the tree taken this round states: a requirement lands on the card
 /// the declaration names, and the table it lands in is the one that card states the crate at.
 function cratePlaces(project, key) {
   const places = [];
   const root = takeRoot(project);
+  const face = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!walksInto(project, face, entry, where)) continue;
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) walk(join(dir, entry.name), named);
       if (!SNAPSHOT_CARD_NAMES.includes(entry.name)) continue;
@@ -557,10 +581,10 @@ export function takeCards(project) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!INSTALLED_DIRECTORIES.includes(entry.name) && face.strip(entry, where) !== true) walk(join(dir, entry.name), named);
+        if (!INSTALLED_DIRECTORIES.includes(entry.name) && walksInto(project, face, entry, where)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where) !== false) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where)) continue;
       held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
     }
   };
@@ -574,21 +598,21 @@ export function takeCards(project) {
 /// Every card one copy of one tree carries, walked by the same predicate the strip acts with: a card the strip takes is a card
 /// this list never states, so the strip and the list are one answer about one file.
 export function carriedCardNames(project) {
-  return carriedByTree(takeRoot(project), stripRules(project)).map((where) => `${project.id}\u0000${where}`);
+  return carriedByTree(project, takeRoot(project), stripRules(project)).map((where) => `${project.id}\u0000${where}`);
 }
 
 /// The cards one copy of one tree states, walked by the same predicate the strip acts with: a card the strip takes is a card
 /// this list never states, so the strip and the list are one answer about one file.
-export function carriedByTree(root, face) {
+export function carriedByTree(project, root, face) {
   const cards = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (face.strip(entry, where) !== true) walk(join(dir, entry.name), named);
+        if (walksInto(project, face, entry, where)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || face.strip(entry, where) !== false) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where)) continue;
       cards.push(named);
     }
   };
@@ -819,10 +843,14 @@ function speaksAlone(project, manifest, name, above, directory) {
   });
 }
 
-/// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no
-/// card: the card is the promise a member stands on, so it leaves by no name rule and only `excludedCrates` takes one.
+/// 树的 crate 卡是 workspace 根读成员的那一份，且它不按任何名规则离开：锁与它兄弟清单的对应只答清单件与锁，不答卡。
 export function stripManifest(project) {
   return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
+}
+
+/// 清单件的名字只有这一处取：开根处那两份清单与其余按名发声的件同住一张表，读它的地方不问这张表准不准只问自己在不在其中。
+function manifestNames(project) {
+  return stripManifest(project)[SPEAKS_ALONE.names];
 }
 
 /// 锁与它兄弟清单的对应：名字只说明它是锁，去留不在此答。
@@ -832,7 +860,7 @@ const LOCK_SIBLINGS = Object.freeze([
 ]);
 
 /// 包管理器在这一处开根的那几处：`sync.packageManifest` 的目录是树根、`sync.buildConfigFiles` 里清单件的目录是构建根。
-/// 这张表只是开根处的取值面，一处开没开根由 `cardLeaves()` 答；树的 crate 卡不在此列，它的存废归
+/// 这张表只是开根处的取值面，一处开没开根由 `cardAtRoot()` 答；树的 crate 卡不在此列，它的存废归
 /// `sync-absorbed-members` 的 `treeTableKeptOff()`——一处两个答案即两处各打一个补丁。
 function managerRoots(project) {
   const manifests = (project?.sync?.buildConfigFiles ?? [])
@@ -841,41 +869,36 @@ function managerRoots(project) {
   return new Map([[directoryOf(packageManifestPath(project)), TREE_PACKAGE_MANIFEST], ...manifests]);
 }
 
-function isLockName(named) {
-  return LOCK_SIBLINGS.some(([shape]) => shape.test(named));
-}
-
 /// 锁与它兄弟清单的对应，锁的名字之外原样返回：卡与锁走的是同一条答案。
 function siblingOfLock(named) {
   return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
 }
 
-/// 一个条目去不去，看它所在的那一处是不是包管理器开根处：清单件与锁同走这一条，锁读它兄弟清单的同一条答案，自己不另判。
-/// 锁的答案不在此给：锁在 `takeLocks()` 一处答，一处开根处与它的锁得到同一条答案。
-function cardLeaves(project, entry, where) {
-  if (isDirectoryEntry(entry)) return undefined;
-  const named = nameOf(entry);
-  if (isLockName(named)) return undefined;
-  if (!stripManifest(project)[SPEAKS_ALONE.names].includes(named)) return undefined;
-  return !(managerRoots(project).get(where) ?? []).includes(siblingOfLock(named));
-}
-
-/// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。
+/// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。开根处那两份清单是
+/// 包管理器读的那一份，故它们无论判据怎么答都留着。
 export function stripRules(project) {
   const face = stripManifest(project);
   return {
     strip: (entry, where = '') => {
       const named = nameOf(entry);
       const at = where === '' ? directoryOf(packageManifestPath(project)) : where;
-      return cardLeaves(project, entry, at)
-        ?? (leftByTake(face, at === '' ? named : `${at}/${named}`, at)
-          || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry)));
+      if (cardAtRoot(project, entry, at)) return false;
+      return leftByTake(face, at === '' ? named : `${at}/${named}`, at)
+        || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry));
     },
   };
 }
 
 function nameOf(entry) {
   return typeof entry === 'string' ? entry : entry.name;
+}
+
+/// 一个条目是不是包管理器开根处的那一份清单，判在它的名字上：开根处由 `sync.packageManifest` 与 `sync.buildConfigFiles` 两处声明。
+function cardAtRoot(project, entry, where) {
+  if (isDirectoryEntry(entry)) return false;
+  const named = nameOf(entry);
+  return manifestNames(project).includes(named)
+    && (managerRoots(project).get(where) ?? []).includes(siblingOfLock(named));
 }
 
 function isDirectoryEntry(entry) {
