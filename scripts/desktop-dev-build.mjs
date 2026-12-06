@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT, nativeCard, resolveTake } from './absorbed-sources.mjs';
@@ -151,9 +151,9 @@ function buildEnvironment(binary) {
   return { ...compilerEnvironment(nshEnvironment(binary)), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() };
 }
 
-export async function build({ nsh, target = undefined } = {}) {
+export async function build({ nsh, target = undefined, ui = true } = {}) {
   const env = buildEnvironment(nsh);
-  const ui = stageApp(nsh, target);
+  const staged = ui ? stageApp(nsh, target) : { done: null };
   const triple = target === undefined ? [] : ['--target', target];
   const native = nativeCard();
   const features = [
@@ -172,13 +172,98 @@ export async function build({ nsh, target = undefined } = {}) {
       await cargo(['build', '--manifest-path', relative(REPO_ROOT, native), ...features], { cwd: REPO_ROOT, env });
       copyFileSync(builtRunner(target), runnerBinary(target));
     })(),
-    ui.done,
+    staged.done,
   ]);
   const app = appDir(target);
   for (const at of [runnerBinary(target), join(app, 'app.json')]) {
     if (!existsSync(at)) throw new Error(`[desktop-dev] ${at} stands nowhere after the build, so the dev chain starts nothing`);
   }
   return { runner: runnerBinary(target), app };
+}
+
+/// How long a burst of writes on one crate settles into the single rebuild it is.
+const QUIET_MS = 200;
+
+const SKIP = new Set(['.git', '.nsh', 'node_modules', 'target']);
+
+/// Every directory the crates a rebuild reads stand in: the cards, and the trees below them. A walk that meets no card is a tree
+/// this rebuild reads nothing of, and it answers none of it rather than standing the rebuild on no crate at all.
+function crateDirs(roots) {
+  const held = [];
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    if (entries.some((entry) => entry.isFile() && entry.name === 'Cargo.toml')) held.push(dir);
+    for (const entry of entries) {
+      if (!entry.isDirectory() || SKIP.has(entry.name)) continue;
+      walk(join(dir, entry.name));
+    }
+  };
+  for (const root of roots) walk(root);
+  return held;
+}
+
+function isRust(dir, name) {
+  return name === 'Cargo.toml' || name === 'Cargo.lock' || name.endsWith('.rs');
+}
+
+/// What a reload starts: the binary standing where the process that left was read from, so the window that comes back runs the code
+/// the rebuild just wrote. An install the running process holds open is written beside it and takes that name on the reload.
+function stagedAt(runner) {
+  return (from) => {
+    const at = join(dirname(from), basename(runner));
+    mkdirSync(dirname(at), { recursive: true });
+    copyFileSync(runner, `${at}.rebuilt`);
+    return `${at}.rebuilt`;
+  };
+}
+
+/// The development loop over the backend: a change under a crate the rebuild reads starts one build, and the window that stands on
+/// the binary a build copied comes back on the binary the next build copied. The launch is the one the dev chain holds, so a reload
+/// is that process leaving and the same log writing the next one; a build that fails leaves that log standing.
+export function watchBackend({ nsh, target = undefined, roots, launch }) {
+  let timer = null;
+  let running = false;
+  let again = false;
+  const settle = () => {
+    timer = null;
+    rebuild();
+  };
+  const rebuild = async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      // A frontend change is the dev server's to hot-update, so a rebuild the watch starts writes the backend alone.
+      await build({ nsh, target, ui: false });
+      launch({ runner: runnerBinary(target), stage: stagedAt(runnerBinary(target)) });
+    } catch (error) {
+      process.stderr.write(`${error.message}\n`);
+    } finally {
+      running = false;
+      if (again) {
+        again = false;
+        rebuild();
+      }
+    }
+  };
+  const watchers = crateDirs(roots).map((dir) =>
+    watch(dir, (_event, name) => {
+      if (typeof name !== 'string' || !isRust(dir, name)) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(settle, QUIET_MS);
+    }),
+  );
+  return () => {
+    if (timer !== null) clearTimeout(timer);
+    for (const watcher of watchers) watcher.close();
+  };
 }
 
 export function collectGarbage({ target = undefined, environment = process.env } = {}) {

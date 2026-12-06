@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REPO_ROOT } from './absorbed-sources.mjs';
-import { build, collectGarbage } from './desktop-dev-build.mjs';
+import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
+import { build, collectGarbage, watchBackend } from './desktop-dev-build.mjs';
 import { startDevServer } from './dev-server.mjs';
 import { nsh, nshEnvironment } from './nsh-tool.mjs';
 
@@ -36,8 +36,8 @@ function devDataDir(environment) {
   return home === undefined ? APP_DATA : join(home, 'data');
 }
 
-function startRunner({ nsh, runner, app, url, environment }) {
-  return spawn(runner, [], {
+function startRunner({ nsh, runner, app, url, environment, stage = (from) => from }) {
+  return spawn(stage(runner), [], {
     cwd: REPO_ROOT,
     env: { ...nshEnvironment(nsh), ...environment, NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url },
     stdio: 'inherit',
@@ -47,18 +47,6 @@ function startRunner({ nsh, runner, app, url, environment }) {
 
 function closed(child) {
   return new Promise((resolve) => child.on('close', (code, signal) => resolve(code ?? (signal === null ? 0 : 1))));
-}
-
-/// The exit of the one process this start holds: a handle that ends by a signal is an exit, and it answers as one rather than
-/// as the code a process that returned nothing left.
-function stopped(child) {
-  return new Promise((resolve, reject) => {
-    child.on('close', (code, signal) => {
-      if (code !== null) resolve(code);
-      else if (signal !== null) resolve(signal);
-      else reject(new Error(`[desktop-dev] ${child.spawnfile} closed and stated neither a code nor a signal`));
-    });
-  });
 }
 
 /// The session the runner stands on is the one this process opens: the runner reads it from `OPENBITFUN_DESKTOP_HOST_CHANNEL`,
@@ -173,34 +161,49 @@ export async function desktopDev(args = [], { settle = false } = {}) {
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   let ran = false;
+  const stands = new Set();
   try {
     const url = await server.url;
     ran = true;
-    const runner = startRunner({
-      nsh: binary,
-      runner: built.runner,
-      app: built.app,
-      url,
-      environment,
+    const windowGone = (code, signal) => {
+      throw new Error(`[desktop-dev] the window that stood on the binary left with ${code ?? signal}`);
+    };
+    const launch = ({ runner, app, stage }) => {
+      const child = startRunner({ nsh: binary, runner, app, url, environment, stage });
+      children.add(child);
+      stands.add(child);
+      const end = closed(child);
+      const replace = (next) => {
+        if (!stands.delete(child)) return;
+        const held = next();
+        held.catch(windowGone);
+        return held;
+      };
+      if (settle) end.then(windowGone, windowGone);
+      return { end, replace };
+    };
+    let window = launch({ ...built });
+    const leaving = server.exited.then(({ code, signal }) => {
+      throw new Error(`[desktop-dev] the dev server left with ${code ?? signal}, so the window it fed stands closed`);
     });
-    children.add(runner);
-    if (settle) {
-      const window = await Promise.race([
-        started(runner, session, before),
-        server.exited.then(({ code, signal }) => {
-          throw new Error(`[desktop-dev] the dev server left with ${code ?? signal}, so the window it fed stands closed`);
-        }),
-      ]);
-      const left = await stopped(runner);
-      if (left !== 0) throw new Error(`[desktop-dev] the window at ${window.at} stood up and left with ${left}`);
-      return 0;
+    const watch = watchBackend({
+      nsh: binary,
+      roots: [dirname(nativeCard()), dirname(join(REPO_ROOT, 'Cargo.toml'))],
+      launch: ({ runner, stage }) => {
+        window = window.replace(() => launch({ runner, app: built.app, stage }));
+      },
+    });
+    try {
+      if (settle) {
+        const opened = await Promise.race([started(window.end, session, before), leaving]);
+        const left = await window.end;
+        if (left !== 0) throw new Error(`[desktop-dev] the window at ${opened.at} stood up and left with ${left}`);
+        return 0;
+      }
+      return await Promise.race([window.end, leaving]);
+    } finally {
+      watch();
     }
-    return await Promise.race([
-      closed(runner),
-      server.exited.then(({ code, signal }) => {
-        throw new Error(`[desktop-dev] the dev server left with ${code ?? signal}, so the window it fed stands closed`);
-      }),
-    ]);
   } finally {
     stop('SIGTERM');
     await Promise.all([...children].map((child) => (child.exitCode !== null || child.signalCode !== null ? null : closed(child))));

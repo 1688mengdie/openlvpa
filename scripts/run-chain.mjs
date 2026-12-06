@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath, resolveTake } from './absorbed-sources.mjs';
@@ -107,6 +107,15 @@ function pnpmEnvironment() {
 function wrapper() {
   buildWrapper();
   say(`wrapper: ${wrapperBinary()} is in place`);
+}
+
+/// The development entrance stands on the wrapper a rebuild compiles through: the rebuild is one `cargo build` the dev chain's watch
+/// sends, and a wrapper that stands nowhere answers no build, so this step reads that binary before the chain goes on.
+function dev() {
+  if (!existsSync(wrapperBinary())) {
+    throw new Error(`[run-chain] ${wrapperBinary()} stands nowhere, and the rebuild the dev chain starts compiles through it`);
+  }
+  return desktopDev({ settle: true });
 }
 
 /// The one lock this step resolves is the crates': `generate-lockfile` reads the dependency declarations the merge cut into the
@@ -231,7 +240,7 @@ const RECIPES = new Map([
   ['lock', lock],
   ['frontend', frontend],
   ['dissolve', () => runStep('dissolve')],
-  ['dev', () => desktopDev({ settle: true })],
+  ['dev', dev],
   ['start', build],
 ]);
 
