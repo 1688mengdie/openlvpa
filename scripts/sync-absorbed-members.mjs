@@ -15,7 +15,10 @@ import {
   UNLISTED,
   absorbedProjects,
   assertMechanismPairing,
+  cardBase,
+  cardPath,
   crateCardOf,
+  crateDirectoryPath,
   crateMemberEntry,
   compiledProjects,
   featureNames,
@@ -33,6 +36,7 @@ import {
   stripManifest,
   takeCards,
   takeRoot,
+  workspaceEntry,
 } from './absorbed-sources.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -122,7 +126,7 @@ function patchGroupsOf(lines, snapshotName) {
   const groups = [];
   const open = [];
   for (const line of lines) {
-    if (CARD_SECTION.test(line)) continue;
+    if (CARD_TABLE.test(line.trim())) continue;
     const key = patchKey(line);
     if (key !== null) {
       groups.push({ key, lines: [...open, line] });
@@ -689,14 +693,12 @@ function reRootPathValue(open, target, close, line, project) {
   return `${open}${localPath(normalized, line, project)}${close}`;
 }
 
+/// A `path` a tree states on a member card is read from the directory that card stands at, and the mirror lays the tree at
+/// the place the root reads it: every row the card states is re-rooted against the tree's own root, which is the directory the
+/// mirror hands the workspace in.
 function localPath(normalized, line, project) {
   if (!isPathValue(line)) return normalized;
-  if (normalized.startsWith('/')) return normalized;
-  return cardPath(normalized, cardBase(project === null ? REPO_ROOT : edgeCardRoot(project)));
-}
-
-function edgeCardRoot(project) {
-  return join(mirrorRoot(project), ...dirname(crateCardOf(project)).split('/').filter((part) => part !== '' && part !== '.'));
+  return normalized.startsWith('/') ? normalized : cardPath(normalized, cardBase(mirrorRoot(project)));
 }
 
 function isFilePath(line) {
@@ -725,26 +727,6 @@ function treeNamedIn(line) {
     );
   }
   return named;
-}
-
-export function cardBase(root) {
-  const under = relative(REPO_ROOT, root);
-  if (under === '') return '';
-  if (under === '..' || under.startsWith(`..${sep}`) || isAbsolute(under)) {
-    throw new Error(
-      `[sync-absorbed-members] ${root} stands outside ${REPO_ROOT}, and a path the mirror states is read from the root of this repository`,
-    );
-  }
-  return under.split(sep).join('/');
-}
-
-export function cardPath(value, base) {
-  const stated = value.replace(/\\/g, '/');
-  if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/') || base === '') return stated;
-  const statedSegments = stated.split('/').filter((part) => part !== '');
-  const baseSegments = base.split('/').filter((part) => part !== '');
-  if (baseSegments.every((segment, at) => statedSegments[at] === segment)) return statedSegments.join('/');
-  return `${base}/${statedSegments.join('/')}`;
 }
 
 function entryReachesShell(project) {
@@ -1089,6 +1071,31 @@ function spanned(lines, from, opened) {
   return folded.join(' ');
 }
 
+/// The place one `path` row a member card states stands at, written from the root: the row is counted from the directory the
+/// card states it on, and the root writes every place below the repository root. A row that climbs above the repository states no
+/// place there and leaves with the entry it belongs to.
+function reRootedPath(path, where) {
+  const stated = String(path).replace(/\\/gu, '/');
+  if (isAbsolute(stated) || stated.startsWith('/')) return stated;
+  const parts = String(where).split('/').filter((part) => part !== '' && part !== '.').slice(0, -1);
+  for (const part of stated.split('/').filter((part) => part !== '' && part !== '.')) {
+    if (part !== '..') {
+      parts.push(part);
+      continue;
+    }
+    if (parts.length === 0) return null;
+    parts.pop();
+  }
+  return parts.join('/');
+}
+
+/// The place one `path` row of the tree's own card stands at below the repository: the row is counted from the tree's card, and
+/// this is the place the root states the crate that card names.
+function treePlacePath(project) {
+  const stated = crateDirectoryPath(project);
+  return stated === '' ? mirrorMember(project, '') : cardPath(stated, cardBase(mirrorRoot(project)));
+}
+
 function directDependencyEntries() {
   const entries = [];
   for (const project of compiledProjects()) {
@@ -1136,9 +1143,12 @@ function directDependencyEntries() {
         const read = landed === null ? value : mergedRow(value, landed);
         if (standing === EXCLUDED && landed === null) continue;
         if (read.form !== 'Path') continue;
+        const placed = reRootedPath(read.path, project);
+        if (placed === null) continue;
         entries.push({
           key,
           ...read,
+          path: placed,
           trail,
           origin: 'card',
           from: snapshotName,
@@ -1157,6 +1167,27 @@ function directDependencyEntries() {
 function renamedPackage(value) {
   const named = value.match(/package\s*=\s*"([^"]*)"/);
   return named === null ? '' : named[1];
+}
+
+/// The place one `path` row a card of a tree states stands at below the repository, written from the root: the row is counted
+/// from the directory its card states it on, and the card of a tree stands at the place the tree stands at below the mirror. A
+/// row that climbs above the repository states no place there and leaves with the entry it belongs to.
+function reRootedRow(row, where, project) {
+  const found = /\bpath\s*=\s*"([^"]*)"/u.exec(row);
+  if (found === null) return row;
+  const stated = found[1].replace(/\\/gu, '/');
+  if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/')) return row;
+  const parts = cardBase(mirrorRoot(project)).split('/').filter((part) => part !== '' && part !== '.');
+  parts.push(...String(where).split('/').filter((part) => part !== '' && part !== '.').slice(0, -1));
+  for (const part of stated.split('/').filter((part) => part !== '' && part !== '.')) {
+    if (part !== '..') {
+      parts.push(part);
+      continue;
+    }
+    if (parts.length === 0) return null;
+    parts.pop();
+  }
+  return row.replace(found[0], `path = ${JSON.stringify(parts.join('/'))}`);
 }
 
 function memberTexts(project) {
@@ -1336,6 +1367,26 @@ function statedValue(stated) {
 function dependencyValue(entry, edge) {
   const read = statedValue(entry.value);
   return GIT_FIELDS.some((field) => read.fields.has(field)) ? landedGitEdge(entry.key, read, edge) : read;
+}
+
+/// Every row a tree's own card states at one place, written at the place that row resolves to from the root: the tree's card is
+/// the one card every member of that tree reads a `path` row against, and the root states the place each row names below itself.
+/// A row that names the tree's own crate names no place a member reaches it at, and a row that climbs above the repository leaves.
+function treeRowsResolved(project, text) {
+  const lines = contentLines(text);
+  let under = false;
+  const kept = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) under = CARD_HEADER.test(trimmed);
+    if (!under || !/\bpath\s*=\s*"/.test(line)) {
+      kept.push(line);
+      continue;
+    }
+    const row = reRootedRow(line, TREE_MANIFEST, project);
+    if (row !== null) kept.push(row);
+  }
+  return kept.join('\n');
 }
 
 function landedGitEdge(key, read, edge) {
@@ -1589,6 +1640,7 @@ function buildDependencyLines(collected, taken) {
       const read = series === null ? entry : mergedRow(entry, series);
       if (read.form === 'Inherited') continue;
       const base = merged.get(entry.key);
+      if (base !== undefined && base.form === 'Table' && entry.form === 'Path') continue;
       const trees = [...new Set([...(base?.trees ?? []), snapshotName])];
       const incoming = { ...entry, ...read, from: snapshotName };
       if (incoming.form === 'Path' && isAbsolute(String(incoming.path))) continue;
@@ -1707,7 +1759,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const packageName = commands ? nameInTable(memberText, 'workspace.package') : null;
   const packageRows = commands
     ? entriesOfTables(memberText, /^workspace\.package$/, snapshotName)
-      .filter((entry) => !(entry.key === 'name' && packageName !== null))
+      .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))
       .map((entry) => [entry.key, entry.value.trim()])
     : [];
   const depended = ownDependencyEntries(edgesText, snapshotName, edge);
@@ -1725,10 +1777,10 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     if (members.length === 0) throw new Error(`${snapshotName}: members array is empty`);
     const upstreamExcludes = readStringArray(memberText, 'exclude', snapshotName);
     return {
-      members: segmentRows(outsideShell(project, statedMember(members, upstreamExcludes)).map((entry) => `"${mirrorMember(project, entry)}",`)),
+      members: segmentRows(outsideShell(project, statedMember(members, upstreamExcludes)).map((entry) => `"${workspaceEntry(project, entry)}",`)),
       excludes: segmentRows([
-        ...upstreamExcludes.map((entry) => `"${mirrorMember(project, entry)}",`),
-        ...excludedCratesOf(project).map((entry) => `"${mirrorMember(project, entry)}",`),
+        ...upstreamExcludes.filter((entry) => entry !== '.').map((entry) => `"${workspaceEntry(project, entry)}",`),
+        ...excludedCratesOf(project).map((entry) => `"${workspaceEntry(project, entry)}",`),
       ]),
       data: null,
       dependencies: depended,
@@ -1794,21 +1846,35 @@ function liveCardText(project) {
   return held;
 }
 
+/// The tables a tree's own card keeps for the workspace that card heads: a dependency table of that card is read by every member
+/// of that workspace, and the root these members are laid in is the root card, whose one table every member reaches through
+/// `workspace = true`. A table a cargo-workspace tree states on its own card therefore leaves with the workspace the root
+/// resolves, and the rows of it the root does not state are the rows the root states for the crates standing under that tree.
 function treeTableKeptOff(project) {
-  if (mechanism(project) === 'cargo-workspace') return false;
-  return /^[ \t]*\[(?:patch|profile)[./\]]/m.test(snapshotSections(project).get(TREE_MANIFEST)?.text ?? '');
+  return mechanism(project) === 'cargo-workspace';
 }
 
+/// The card of a tree with the tables the root resolves standing off it: the member cards of that tree read one table of the root
+/// through `workspace = true`, so every dependency table of the tree's own card leaves with the one table the root resolves, and
+/// the rows of it the root does not state are the rows the root states for the crates that tree stands alone in.
+function treeTablesResolved(text) {
+  const lines = treeLines(text).map(CARD_LINE);
+  return treeWithout(lines, treeTableHeads(lines).filter((table) => TREE_EDGE_TABLE.test(table.head)).map((table) => table.at)).join('\n');
+}
+
+/// The card of a tree with every `path` row its own card states written at the place that row resolves to from the root: the
+/// tree states those rows against the card it stands at, and every member of that tree reads a row against it, so a row written
+/// there and a row written from the root name one place.
 function memberEdgesText(project, commands, memberText, crateCard) {
-  if (commands) return memberText;
-  if (!/^[ \t]*\[patch\.crates-io\]/m.test(memberText)) return crateCard;
+  if (commands) return treeRowsResolved(project, treeTablesResolved(memberText));
+  if (!/^[ \t]*\[patch\.crates-io\]/m.test(memberText)) return treeRowsResolved(project, treeTablesResolved(crateCard));
   if (!/^[ \t]*\[patch\.crates-io\]/m.test(crateCard)) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} writes \`[patch.crates-io]\` on the card at its root and the crate its member stands ` +
         `on at ${JSON.stringify(crateCardOf(project))} writes none, so the edges stand on a card the root does not adopt`,
     );
   }
-  return memberText;
+  return treeRowsResolved(project, treeTablesResolved(memberText));
 }
 
 function treeCards(projects) {
@@ -1827,8 +1893,21 @@ function treeLines(text) {
   return text.split(/(?<=\n)/);
 }
 
+/// A card a tree hands the mirror is the card that tree states, and a table header or a key of it is read by TOML the same
+/// whether it is bracketed in quotes or bare: a bare header a key of this workspace reads stands unquoted, and a key a tree
+/// writes between quotes is written as the bare key it is. A feature name is a string a list holds and no key, so it keeps its
+/// quotes.
+function unquotedTree(text) {
+  return text.split('\n').map((line) => {
+    const header = /^\s*\[\s*"([A-Za-z0-9_.-]+)"\s*\]\s*$/u.exec(line);
+    if (header !== null) return `[${header[1]}]`;
+    const row = /^(\s*)"([A-Za-z0-9_-]+)"(\s*=\s*)(.*)$/u.exec(line);
+    return row === null ? line : `${row[1]}${row[2]}${row[3]}${row[4]}`;
+  }).join('\n');
+}
+
 function treeCard(text, series = null) {
-  const held = treeLines(series === null ? text : memberVersionCard(text, series))
+  const held = treeLines(unquotedTree(series === null ? text : memberVersionCard(text, series)))
     .filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
   const reached = treeReached(held);
   const idle = treeTableHeads(held)
@@ -1967,15 +2046,37 @@ function packageRow(lines) {
   return lines.slice(open + 1, end < 0 ? lines.length : end).join(' ');
 }
 
+/// A card row that states `license-file` is a file below the tree the row stands in rather than a value the root carries, and
+/// `license-file` stands beside `license` in no table: the row leaves the card and the file itself is not a root declaration,
+/// so the `license` the root states is the one every member reads.
+function cardFieldsWithoutLicenceFile(text) {
+  return text.split(/(?<=\n)/u).filter((line) => !/^\s*license-file(?:\.workspace)?\s*=/u.test(line)).join('');
+}
+
 function writtenCard(project, where, held) {
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  const card = treeCard(held.text, memberSeries(project, where));
+  if (where === TREE_MANIFEST && treeTableKeptOff(project)) return writeTreeRoot(project, at);
+  const stated = treeCard(held.text, memberSeries(project, where));
+  const card = cardFieldsWithoutLicenceFile(stated);
   return oneSeriesCard(
     where,
     at.split(/[\\/]/).join('/').endsWith(nativeOnlyCards()[0])
       ? cardEdgesOff(at, card, NATIVE_ONLY_EDGES.map((edge) => [treeEdgeName(edge), edge]))
       : card,
   );
+}
+
+/// The card of a tree's root with every `path` row of it written at the place that row resolves to from the root. The card the
+/// mirror settled this round stands where the strip laid it, and this reads that one: the root card leaves with the tables the
+/// root resolves, so its own reading stands beside no row it already wrote.
+function writeTreeRoot(project, at) {
+  const settled = join(settleRoot(project), TREE_MANIFEST);
+  if (!existsSync(settled)) {
+    throw new Error(`[sync-absorbed-members] ${settled} stands nowhere, and the card the tree hands the mirror is read from it`);
+  }
+  const text = leftCratesOff(project, readFileSync(settled, 'utf8'));
+  writeFileSync(at, `${treeCard(treeRowsResolved(project, treeTablesResolved(text)))}\n`, 'utf8');
+  return at;
 }
 
 function writeSnapshotCards() {
@@ -1992,22 +2093,44 @@ function writeSnapshotCards() {
   }
   const stated = treeCards(projects);
   let written = 0;
+  const backend = backendDirectories(projects);
   for (const { project, where, text } of stated.values()) {
     const place = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-    if (where === TREE_MANIFEST && treeTableKeptOff(project)) {
-      rmSync(place, { force: true });
-      continue;
-    }
     const there = existsSync(place) ? readFileSync(place, 'utf8') : null;
     const held = writtenCard(project, where, { text, there });
-    if (there === held) continue;
-    mkdirSync(dirname(place), { recursive: true });
-    writeFileSync(place, held, 'utf8');
-    written += 1;
+    if (there !== held && existsSync(place)) {
+      mkdirSync(dirname(place), { recursive: true });
+      writeFileSync(place, held, 'utf8');
+      written += 1;
+    }
+    const backendDirectory = backend.get(where);
+    if (backendDirectory !== undefined) {
+      const at = join(dirname(place), backendDirectory, TREE_MANIFEST);
+      if (!existsSync(at) || readFileSync(at, 'utf8') !== held) {
+        mkdirSync(dirname(at), { recursive: true });
+        writeFileSync(at, held, 'utf8');
+        written += 1;
+      }
+    }
   }
   for (const { project } of stated.values()) pruneVendor(project);
   assertListedCards(ROOT_SEED);
   return { cards: stated.size, written };
+}
+
+/// The directory one member card states its sources at, keyed by the place that card stands at: a member the root lists is a
+/// card at the place the workspace reads it, and a crate whose sources the tree keeps one directory below hands the same card
+/// in there, so that card stands at both places and the crate is read at the directory its sources stand in.
+function backendDirectories(projects) {
+  const held = new Map();
+  for (const project of projects) {
+    const directory = crateDirectoryPath(project);
+    if (directory === '') continue;
+    const where = `${project.id}/${snapshotMemberOf(project)}`;
+    if (crateCardOf(project) !== TREE_MANIFEST) continue;
+    held.set(where, directory);
+  }
+  return held;
 }
 
 function pruneVendor(project) {
@@ -2121,7 +2244,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
         && [...singleSeries.values()].some((held) => held.from === `${project.id}/${crateCardOf(project)}`);
       return {
         region,
-        holder: project.root,
+        holder: mirrorMember(project, ''),
         body: answersOneSeries ? null : {
           'absorbed members': segments.members,
           'absorbed excludes': segments.excludes,
@@ -2153,7 +2276,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
       endsAtTable: region.endsAtTable,
     });
   }
-  const roots = declared.map((project) => project.root);
+  const roots = declared.map((project) => mirrorMember(project, ''));
   const rows = writeRegions(hostText, hostAttributes, [...written.values()], roots);
   const attributes = rows.attributes.join('\n');
   if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
