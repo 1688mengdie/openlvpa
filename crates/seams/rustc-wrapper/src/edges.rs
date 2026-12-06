@@ -187,12 +187,8 @@ pub fn declared() -> Vec<TableEdge> {
                 if edge.scope.is_none() {
                     edge.scope = scope;
                 }
-                for feature in features {
-                    if !edge.features.contains(&feature) {
-                        edge.features.push(feature);
-                    }
-                }
-            }
+                let named = std::mem::take(&mut edge.features);
+                edge.features = named.into_iter().chain(features).collect();            }
             None => out.push(TableEdge { card, package, scope, version, features, path }),
         }
     }
