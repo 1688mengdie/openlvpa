@@ -316,7 +316,7 @@ function crateName(project) {
 /// held where the crate stands and the card and the files of that layer alone leave.
 function windowFace(project) {
   const shell = productFace(project);
-  if (shell.kind !== 'the-window') return null;
+  if (shell.face !== 'Window') return null;
   return { directory: shell.directory.split('/').filter((part) => part !== ''), files: [] };
 }
 

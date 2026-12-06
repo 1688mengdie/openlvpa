@@ -1089,7 +1089,7 @@ export function productFace(project) {
           'no directory',
       );
     }
-    return { kind: 'none', directory: null };
+    return { face: 'None', directory: null };
   }
   const directory = shellDirectory(project);
   if (directory === '') {
@@ -1100,9 +1100,9 @@ export function productFace(project) {
   }
   const crate = crateDirectoryPath(project);
   if (crate !== '' && (crate === directory || crate.startsWith(`${directory}/`))) {
-    return { kind: 'the-window', directory };
+    return { face: 'Window', directory };
   }
-  return { kind: 'the-directory', directory };
+  return { face: 'Directory', directory };
 }
 
 export const productShell = productFace;

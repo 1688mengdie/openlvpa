@@ -1314,20 +1314,26 @@ function dependencyValue(entry) {
   return { form: 'Opaque', fields: value };
 }
 
+function fieldRow(fields) {
+  return [...fields].map(([field, held]) => `${field} = ${held}`).join(', ');
+}
+
 function renderDependency(key, merged) {
   const { form, fields, lines, rewritten, trail } = merged;
   if (!rewritten) return lines;
   const note = trail ?? '';
-  const bare = String(fields).replace(/\}\s*(?:#[^\n"]*)?\s*$/, '').trim();
-  if (form !== 'Path' && statedVersion(fields) !== null) {
-    return [`${key} = { ${[`version = "${statedVersion(fields)}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
+  const held = fieldsOf(fields);
+  const version = held.get('version');
+  held.delete('version');
+  if (form !== 'Path' && version !== undefined) {
+    return [`${key} = { ${fieldRow(new Map([['version', version], ...held]))} }${note}`];
   }
-  return [`${key} = { ${[`path = "${merged.path}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
+  return [`${key} = { ${fieldRow(new Map([['path', `"${merged.path}"`], ...held]))} }${note}`];
 }
 
 function renderDependencyRows(merged) {
   for (const [key, entry] of merged) {
-    if (entry.form === 'Path' || statedVersion(entry.fields) !== null) continue;
+    if (entry.form === 'Path' || fieldsOf(entry.fields).has('version')) continue;
     throw new Error(
       `workspace data: \`${key}\` stands in the mirror with no version, and an entry written off it states no series: ` +
         'the row this step renders is one the mirror graph resolves',
@@ -1336,7 +1342,7 @@ function renderDependencyRows(merged) {
   return [...merged].flatMap(([key, entry]) => [
     ...(entry.trees.length === 1
       ? []
-      : [`# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ${JSON.stringify(statedVersion(entry.fields))}`]),
+      : [`# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ${JSON.stringify(fieldsOf(entry.fields).get('version'))}`]),
     ...renderDependency(key, { ...entry, rewritten: true }),
   ]);
 }
@@ -1676,7 +1682,7 @@ function buildDependencyLines(collected) {
           continue;
         }
         at.trees = [...new Set([...at.trees, snapshotName])];
-        at.fields = at.fields === incoming.fields ? at.fields : stricterFields(at.fields, incoming.fields);
+        at.fields = stricterFields(at.fields, incoming.fields);
         at.trail = at.trail || incoming.trail;
         continue;
       }
@@ -1721,7 +1727,7 @@ function buildDependencyLines(collected) {
         continue;
       }
       const pick = mergeDependencySeries(entry.key, held, incoming);
-      const fields = held.fields === incoming.fields ? held.fields : stricterFields(held.fields, incoming.fields);
+      const fields = stricterFields(held.fields, incoming.fields);
       merged.set(entry.key, {
         form: held.form,
         fields: graphSeries === null ? fields : stricterFields(fields, edgeRest({ features: landedFeatureNames(entry.key) })),
