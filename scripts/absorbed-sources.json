@@ -6,7 +6,6 @@
     {
       "id": "openbitfun",
       "root": ".lvpa/mirror/openbitfun",
-      "heldNames": ["obf"],
       "url": "https://github.com/GCWing/BitFun.git",
       "branch": "2.0.0-beta-prerelease",
       "takenCard": "package.json",
