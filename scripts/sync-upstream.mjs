@@ -650,7 +650,7 @@ function merge(projects) {
     const at = takeRoot(project);
     if (existsSync(at) && !existsSync(mirrorRoot(project))) mirrorTake(project, at);
   }
-  syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
+  syncAbsorbedMembers({ frontend: syncAbsorbedFrontend });
   const card = writeFrontendCard();
   console.log(
     `[sync-upstream] merge: ${card.packages} frontend member(s) stand in ${card.written ? 'a card this run wrote' : 'the card this run read'}`,

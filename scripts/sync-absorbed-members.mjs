@@ -1429,39 +1429,10 @@ function mergedFields(one, other, series) {
   return fieldsOf({ ...(version === null ? {} : { version }), features: [...features], ...Object.fromEntries(rest) });
 }
 
-function settlesHostRow(graph, owned, key) {
-  if (!owned.has(key)) return false;
-  if (owned.get(key).form !== 'Table') {
-    throw new Error(
-      `workspace data: Cargo.toml states \`${key}\` on the host root under another table, and the row \`series\` settles for it ` +
-        `stands in [${DEPENDENCIES_TABLE}]: a key the host root answers stands in that one table`,
-    );
-  }
-  if (!graph.has(key)) {
-    throw new Error(
-      `workspace data: Cargo.toml states \`${key}\` at ${owned.get(key).version} on the host root, and \`series\` in ` +
-        `${LANDED_EDGES.split(/[\\/]/).pop()} states no version for it, so no series stands for the row the host root answers`,
-    );
-  }
-  if (owned.get(key).version === graph.get(key)) return true;
-  console.log(
-    `[sync-absorbed-members] \`${key}\` stands at ${owned.get(key).version} on the host root and at ` +
-      `${graph.get(key)} in \`series.graph\`: the graph settles the version, and the host row is replaced`,
-  );
-  return false;
-}
-
-/// The keys the host root declares for itself, read off the seed card, which stands before any row this run writes.
-function hostOwnedKeys(text) {
-  const charted = new Map();
-  for (const entry of tableEntries(text, DEPENDENCIES_TABLE, ROOT_SEED)) {
-    const value = statedValue(entry.value);
-    const at = charted.get(entry.key);
-    const fields = at === undefined ? value.fields : mergedFields(at.fields, value.fields);
-    const raised = value.form === 'Table' || at?.form === 'Table';
-    charted.set(entry.key, { version: fields.get('version') ?? null, form: raised ? 'Table' : value.form });
-  }
-  return charted;
+/// A row the host root states for itself stands in no region of the card these lines are written into, and a row a tree's take
+/// enters stands in that tree's region: the region a row stands in is the whole answer to which of the two it is.
+function settlesHostRow(run, key) {
+  return run.get(key)?.region === null;
 }
 
 function opensDependencies(content, at) {
@@ -1469,12 +1440,11 @@ function opensDependencies(content, at) {
   return opened !== -1 && opened < nextHeader(content, at + 1);
 }
 
-function buildDependencyLines(collected, seedText) {
-  const owned = hostOwnedKeys(seedText);
+function buildDependencyLines(collected, run) {
   const charted = landedGraph();
   const landed = landedSeries();
   const merged = new Map([...charted.keys()]
-    .filter((packageName) => !settlesHostRow(charted, owned, packageName))
+    .filter((packageName) => !settlesHostRow(run, packageName))
     .map((packageName) => [packageName, { ...landed[packageName], trail: '', trees: [SERIES_HOME] }]));
   const cards = new Map();
   for (const { snapshotName, origin, entries } of collected) {
@@ -2031,7 +2001,8 @@ function assertListedCards(seedPath) {
   }
 }
 
-/// The one reading of `[workspace.dependencies]`, keyed by row, each told apart by the marker region it stands in.
+/// The one reading of `[workspace.dependencies]`, keyed by row, each row told apart by the marker region it stands in and by
+/// nothing else: which region a row stands in is the whole of what `settlesHostRow()` reads.
 function dependencyRows(text, sourceName) {
   const content = contentLines(text);
   const opened = content.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
@@ -2042,9 +2013,9 @@ function dependencyRows(text, sourceName) {
     );
   }
   const rows = new Map();
-  const add = (key, line, marker) => {
+  const add = (key, region, line) => {
     const held = rows.get(key);
-    if (held === undefined) rows.set(key, { rows: [line], marker });
+    if (held === undefined) rows.set(key, { region, rows: [line] });
     else held.rows.push(line);
   };
   for (let at = opened + 1; at < content.length; at += 1) {
@@ -2058,13 +2029,13 @@ function dependencyRows(text, sourceName) {
     if (shut === -1) throw new Error(`host manifest: end sentinel not found for ${content[at]}`);
     for (const entry of tableEntries(content.slice(at, shut).join('\n'), DEPENDENCIES_TABLE, sourceName)) {
       const listed = content.slice(at + 1, shut).find((line) => patchKey(line) === entry.key);
-      if (listed !== undefined) add(entry.key, listed, stem.stem);
+      if (listed !== undefined) add(entry.key, stem.stem, listed);
     }
     at = shut;
   }
   for (const entry of tableEntries(text, DEPENDENCIES_TABLE, sourceName)) {
     const listed = content.find((line, index) => index > opened && patchKey(line) === entry.key);
-    if (!rows.has(entry.key) && listed !== undefined) add(entry.key, listed, null);
+    if (!rows.has(entry.key) && listed !== undefined) add(entry.key, null, listed);
   }
   return rows;
 }
@@ -2099,12 +2070,12 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     blocks: segments.profiles ?? [],
   })));
 
+  const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     origin: 'workspace',
     entries: segments.dependencies ?? [],
-  })), seedText);
-  const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
+  })), dependencyRows(hostText, ROOT_MANIFEST));
   const packageRows = packageDataLines(expected, hostText);
   const owned = ownDependencyLines(new Set(data.keys()));
   for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
@@ -2169,7 +2140,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   const rows = writeRegions(hostText, hostAttributes, [...written.values()], roots);
   const run = dependencyRows(rows.manifest.join('\n'), ROOT_MANIFEST);
   const kept = [...dependencyRows(seedText, ROOT_SEED)]
-    .filter(([key]) => run.get(key)?.marker !== null)
+    .filter(([key]) => settlesHostRow(run, key))
     .flatMap(([, entry]) => entry.rows);
   const manifest = kept.length === 0 ? rows.manifest : writeRegions(
     rows.manifest.join('\n'),
