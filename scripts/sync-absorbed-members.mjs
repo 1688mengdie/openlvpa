@@ -175,16 +175,15 @@ export function prunedTargets(text) {
 }
 
 /// The own segment names only the keys the root table carries not: the absorbed segment writes every key its trees demand, so a
-/// key written there again is a second statement of one key in one table.
-function ownDependencyLines(taken) {
-  const takenKeys = new Set([...taken].filter(([, held]) => held.region !== null).map(([key]) => key));
+/// key written there again is a second statement of one key in one table. The root card this reads is the seed, which carries no
+/// absorbed segment: read off the card a take left, a key would be held back because a take already wrote it, and the next take
+/// would carry it no more.
+function ownDependencyLines() {
   const blocks = [];
   const built = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !takenKeys.has(key));
-    if (fresh.length === 0) continue;
-    for (const [key, value] of fresh) built.set(key, value);
-    blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
+    for (const [key, value] of entries) built.set(key, statedValue(value));
+    blocks.push([`# ${crate}`, ...entries.map(([key]) => key)]);
   }
   const foot = [
     '# The entries this repository\'s own crates read through `workspace = true`.',
@@ -293,30 +292,27 @@ function regionKeyOf(stem) {
   return holder.length === 0 ? named : holder[0];
 }
 
-/// A region's span is bounded by the marker that opens it and the marker that shuts it. A marker that stands alone states the
-/// region it names over the one line it stands on, and a marker a nested span carries stands in the nested span alone, so a region
-/// marked off inside another region never takes the enclosing region's lines for its own.
+/// A region's span is bounded by the marker that opens it and the marker that shuts it, and a marker that stands alone states the
+/// region it names over the one line it stands on: a span is answered for as a span, so two spans one region names stand apart and
+/// the lines between them answer to neither.
 function spansFor(content) {
   const spans = [];
-  let cursor = 0;
-  while (cursor < content.length) {
-    const at = content.findIndex((line, index) => index >= cursor && ['Opened', 'Absent', 'Closed'].includes(sentinelStem(line)?.sentinel));
-    if (at === -1) break;
-    const { stem, sentinel } = sentinelStem(content[at]);
-    const key = regionKeyOf(stem);
-    if (sentinel !== 'Opened') {
-      spans.push({ from: at, to: at, stem, key });
-      cursor = at + 1;
+  for (let index = 0; index < content.length; index += 1) {
+    const marker = sentinelStem(content[index]);
+    if (marker === null || !['Opened', 'Absent', 'Closed'].includes(marker.sentinel)) continue;
+    const key = regionKeyOf(marker.stem);
+    if (marker.sentinel !== 'Opened') {
+      spans.push({ from: index, to: index, stem: marker.stem, key });
       continue;
     }
-    const close = content.findIndex((line, index) => index > at && line === `${SENTINEL_PREFIX} ${stem}${SENTINEL_END}`);
-    if (close === -1) throw new Error(`host manifest: end sentinel not found for ${content[at]}`);
-    if (content.slice(at + 1, close).some((line) => sentinelStem(line)?.key === key)) {
-      cursor = at + 1;
+    const close = content.findIndex((line, below) => below > index && line === `${SENTINEL_PREFIX} ${marker.stem}${SENTINEL_END}`);
+    if (close === -1) throw new Error(`host manifest: end sentinel not found for ${content[index]}`);
+    if (content.slice(index + 1, close).some((line) => sentinelStem(line)?.key === key)) {
+      spans.push({ from: index, to: index, stem: marker.stem, key });
       continue;
     }
-    spans.push({ from: at, to: close, stem, key });
-    cursor = close + 1;
+    spans.push({ from: index, to: close, stem: marker.stem, key });
+    index = close;
   }
   return spans;
 }
@@ -329,6 +325,8 @@ function hostStatedText(hostText, regionKey) {
   return held.filter((line, at) => !dropped.has(at)).join('\n');
 }
 
+/// A span a region carries answers for the holder it names or it stands in no plan: the sections that write one holder write one
+/// span, and a second span under one holder is the marker read twice.
 function regionPlans(name, file, located, sections, rank) {
   const plans = [];
   let cursor = 0;
@@ -360,33 +358,35 @@ function regionPlans(name, file, located, sections, rank) {
       if (live > 0) cursor = at;
       continue;
     }
-    const from = standing[0].span.from;
-    const to = standing[standing.length - 1].span.to;
+    const content = file.lines.map(contentOf);
     const markers = standing.flatMap((entry) => [...Array(entry.span.to - entry.span.from + 1).keys()].map((offset) => entry.span.from + offset));
-    const header = region.table === null ? -1 : file.lines.findIndex((line) => contentOf(line).trim() === `[${region.table}]`);
-    const inner = header !== -1 && header > from && header < to
-      ? closingBracket(file.lines.map(contentOf), header, to + 1)
-      : -1;
-    const brackets = region.endsAtTable && inner !== -1
-      ? [...Array(inner - from + 1).keys()].map((offset) => from + offset)
-      : [];
-    const end = region.endsAtTable && inner !== -1 ? inner : to;
-    plans.push({
+    const slots = standing.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder, again: entry.again }));
+    const ends = new Map();
+    const brackets = new Map();
+    const header = region.table === null ? -1 : content.findIndex((line) => line.trim() === `[${region.table}]`);
+    for (const slot of slots) {
+      const inner = header !== -1 && header > slot.from && header < slot.to
+        ? closingBracket(content, header, slot.to + 1)
+        : -1;
+      brackets.set(slot, []);
+      if (inner === -1) continue;
+      ends.set(slot, inner);
+      for (let at = slot.from; at <= inner; at += 1) if (!markers.includes(at)) brackets.get(slot).push(at);
+    }
+    plans.push(...slots.map((slot) => ({
       file: name,
       region,
       blocks,
-      at: from,
-      span: { from: end, to },
+      at: slot.from,
+      span: { from: region.endsAtTable && ends.has(slot) ? ends.get(slot) : slot.to, to: slot.to },
       live,
       swallowed: [...located.values()].flat().filter(
-        (entry) =>
-          entry.region.key !== region.key &&
-          standing.some((own) => entry.span.from > own.span.from && entry.span.to <= own.span.to),
+        (entry) => entry.region.key !== region.key && entry.span.from > slot.from && entry.span.to <= slot.to,
       ),
-      claimedRows: brackets.filter((at) => !markers.includes(at)),
-      again: [...held.filter((entry) => !standing.includes(entry)).flatMap((entry) => [entry, ...entry.again]), ...standing.flatMap((entry) => entry.again)],
-      slots: standing.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder })),
-    });
+      claimedRows: brackets.get(slot),
+      again: slot.again,
+      slots: [slot],
+    })));
   }
   return plans;
 }
@@ -484,10 +484,8 @@ export function writeRegions(manifestText, attributesText, sections, treeIds) {
     }
     for (const slot of plan.slots) {
       const rows = plan.blocks.filter((block) => block.holder === slot.holder).flatMap((block) => block.rows);
-      const reach = slot.from === plan.span.from ? plan.span : slot;
-      edits.push({ file: plan.file, from: reach.from, to: reach.to, rows });
+      edits.push({ file: plan.file, from: plan.span.from, to: slot.to, rows });
     }
-    if (plan.blocks.length === 0) edits.push({ file: plan.file, from: plan.span.from, to: plan.span.to, rows: [] });
     for (const stale of plan.again) edits.push({ file: plan.file, from: stale.from, to: stale.to, rows: [] });
   }
   for (const edit of edits.sort((left, right) => right.from - left.from)) {
@@ -2132,7 +2130,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     entries: segments.dependencies ?? [],
   })), new Map());
   const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines(data);
+  const owned = ownDependencyLines();
   for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
   const once = {
     'seam members': [
