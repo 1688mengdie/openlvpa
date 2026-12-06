@@ -973,8 +973,9 @@ function buildProfileLines(collected) {
 }
 
 function withContinuation(entry) {
-  const { value, trail } = statedValue(entry.value);
-  return { ...entry, value, trail };
+  const stated = entry.lines.join(' ').replace(/^\s*[A-Za-z0-9_-]+\s*=\s*/, '');
+  const read = statedValue(stated);
+  return { ...read, key: entry.key, value: read, trail: read.trail };
 }
 
 function ownDependencyEntries(absorbedText, snapshotName, edge) {
@@ -1087,7 +1088,7 @@ function workspaceTrueDemands() {
     for (const { text } of memberTexts(project)) {
       for (const entry of entriesOfTables(text, DEPENDENCY_TABLES, `${project.id}/${crateCardOf(project)}`)) {
         if (demanded.has(entry.key)) continue;
-        if (statedValue(entry.value).form === 'Inherited') demanded.add(entry.key);
+        if (statedValue(entry.lines.join(' ').replace(/^\s*[A-Za-z0-9_-]+\s*=\s*/, '')).form === 'Inherited') demanded.add(entry.key);
       }
     }
   }
@@ -1100,34 +1101,49 @@ function landedGitEdges(project) {
   return new Map(Object.entries(declared).map(([key, row]) => [key, { version: row.version, features: Array.isArray(row.features) ? row.features : [] }]));
 }
 
+/// One row of a card as the fields it states: the first field is read from the row's own opening brace to the comma that
+/// closes it at depth zero, so a field list stated over several lines stands as one field rather than as a line of its own,
+/// and every field after it carries the value the card gave it.
 function cardFields(body) {
   const held = new Map();
+  let from = 0;
   for (const part of splitFields(body)) {
     const at = part.indexOf('=');
     if (at === -1) continue;
     const named = part.slice(0, at).trim();
-    if (named !== '') held.set(named, part.slice(at + 1).trim());
+    if (named === '') continue;
+    const value = part.slice(at + 1).trim();
+    const overLines = value.startsWith('{') && closingBrace(value) !== value.length - 1;
+    held.set(named, overLines ? body.slice(body.indexOf('=', from) + 1).trim() : value);
+    from += part.length;
+    if (overLines) break;
   }
   return held;
 }
 
+/// The fields one row states: every doubled line of a row is one line of the row, and a field the row states carries the
+/// value the card gave it, so a list stated over several lines stands as one field of the row it belongs to.
 function fieldsOf(stated) {
   if (typeof stated !== 'string') {
     throw new Error(`workspace data: a row is read off the card that states it, and ${JSON.stringify(stated)} is no stated row`);
   }
-  const value = stated.replace(/\s*\n\s*/g, ' ');
-  const read = /^["']/.test(value) ? new Map([['version', value]]) : cardFields(value);
+  const value = stated.replace(/\s*\n\s*/g, ' ').trim();
+  const close = value.startsWith('{') ? closingBrace(value) : -1;
+  const row = close === -1 ? value : value.slice(0, close + 1);
+  const tail = close === -1 ? '' : value.slice(close + 1).replace(/\s+/g, ' ');
+  const read = /^["']/.test(row) ? new Map([['version', row]]) : cardFields(row);
   const placed = new Map([...read].filter(([field, held]) => field !== 'features').map(([field, held]) => [field, bare(held)]));
   if (placed.has('path') && placed.has('version')) throwForm(placed);
   const fields = new Map([...placed, ['features', featureNames(read.get('features') ?? '')]]);
-  return rowOf(fields);
+  return { ...rowOf(fields), trail: tail };
 }
 
+/// A row that states `workspace = true` is inherited from the table above it whatever else it adds: `features`, `optional`
+/// and `default-features` beside it are the row's own reading of that one entry, not a second form of it.
 function rowOf(fields) {
   if (fields.has('path')) return { form: 'Path', fields, path: pathStated(fields.get('path')), stated: null };
   if (fields.has('version')) return { form: 'Table', fields, path: null, stated: fields.get('version') };
-  if ([...fields].every(([field, held]) => (field === 'features' && held.length === 0)
-    || (field === 'workspace' && parseBoolean(held) === true))) {
+  if ([...fields].some(([field, held]) => (field === 'workspace' || field.endsWith('.workspace')) && parseBoolean(held) === true)) {
     return { form: 'Inherited', fields, path: null, stated: null };
   }
   throw new Error(`workspace data: an entry states \`${[...fields.keys()].join(' and ') || 'no field'}\`, and a row stands as a series, as a path, or inherited from the table above it, and no fourth row stands`);
@@ -1153,6 +1169,8 @@ function fieldRow(fields) {
     .join(', ');
 }
 
+/// The position the `{` a row opens at closes at: the doubled lines of a row are folded before this runs, so the brace is
+/// counted with the quotes of the row in hand and a `}` a version string carries closes nothing.
 function closingBrace(text) {
   let depth = 0;
   let quote = null;
