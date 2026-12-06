@@ -1153,11 +1153,32 @@ function fieldRow(fields) {
     .join(', ');
 }
 
+function closingBrace(text) {
+  let depth = 0;
+  let quote = null;
+  for (let at = 0; at < text.length; at += 1) {
+    const character = text[at];
+    if (quote !== null) {
+      if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      continue;
+    }
+    if (character === '{' || character === '[' || character === '(') depth += 1;
+    if (character === '}' || character === ']' || character === ')') {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return -1;
+}
+
 export function splitFields(body) {
   const inner = body.trim();
-  const text = inner.startsWith('{') && inner.endsWith('}')
-    ? splitFields(inner.slice(1, -1)).map((field) => field.trim()).join(', ')
-    : inner;
+  const close = inner.startsWith('{') ? closingBrace(inner) : -1;
+  const text = close === -1 ? inner : inner.slice(1, close);
   const out = [];
   let depth = 0;
   let quote = null;
