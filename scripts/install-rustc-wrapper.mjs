@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OWN_CRATES } from "./own-crates.mjs";
-import { targetDir } from "./target-dir.mjs";
+import { targetDir, targetPath } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");
@@ -21,6 +21,22 @@ export const CARGO_WORKSPACE_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER'
 export const RUSTC_WRAPPER_ENV = 'RUSTC_WRAPPER';
 
 const CARRIED = /^(?:workspace\..+|patch\.crates-io)$/;
+
+const AT_PATH = /=\s*\{\s*path\s*=\s*"([^"]*)"/;
+
+const RELATIVE = /=\s*\{\s*path\s*=\s*([^,}"]+)/;
+
+const PATH_INTO_MIRROR = /^\.lvpa\/mirror\/[^/]+\//;
+
+const CARRIED_PATH = /third_party\/|^\.\.\/hack$|^\.\.\/\.\.\/\.\.\/\.\.\/third_party\//;
+
+function staysOut(bench, line) {
+  const quoted = AT_PATH.exec(line)?.[1];
+  const at = quoted ?? RELATIVE.exec(line)?.[1].trim();
+  if (at === undefined) return null;
+  if (!at.startsWith(".")) return existsSync(at) ? null : at;
+  return existsSync(join(bench, at.replace(PATH_INTO_MIRROR, ""))) || CARRIED_PATH.test(at) ? null : at;
+}
 
 const SENTINEL = "# [upstream-sync]";
 
@@ -91,13 +107,12 @@ function copyTree(from, into) {
   }
 }
 
-function seamWrite(bench) {
+function seamWrite(bench, card, text) {
   const members = OWN_CRATES.map((crate) => {
     const at = join(bench, ...crate.split("/"));
     copyTree(join(repository, ...crate.split("/")), at);
     return crate;
   });
-  const text = readFileSync(join(repository, "Cargo.toml"), "utf8");
   const rows = ["[workspace]", "resolver = \"2\"", "members = ["];
   for (const crate of members) rows.push(`"${crate}",`);
   rows.push("]");
@@ -110,6 +125,10 @@ function seamWrite(bench) {
       continue;
     }
     if (open === null || line.trim() === "" || line.trim().startsWith(SENTINEL)) continue;
+    const at = staysOut(bench, line);
+    if (at !== null) {
+      throw new Error(`[install-rustc-wrapper] ${card} names ${at} under [${open}], and the place it names stands nowhere from this bench: ${line}`);
+    }
     rows.push(line);
   }
   writeFileSync(join(bench, "Cargo.toml"), `${rows.join("\n")}\n`, "utf8");
@@ -119,7 +138,11 @@ function seamWrite(bench) {
 
 function seamBench() {
   const bench = mkdtempSync(join(tmpdir(), "lvpa-seam-workspace-"));
-  return { bench, members: seamWrite(bench) };
+  const card = targetPath("Cargo.toml");
+  if (!existsSync(card)) {
+    throw new Error(`[install-rustc-wrapper] ${card} stands nowhere, and the tables this bench carries are the rows the merge writes there: the card the chain hands this step stands below the merge that writes it`);
+  }
+  return { bench, members: seamWrite(bench, card, readFileSync(card, "utf8")) };
 }
 
 export function buildWrapper() {
