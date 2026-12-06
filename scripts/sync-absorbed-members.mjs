@@ -1043,7 +1043,7 @@ function ownDependencyEntries(absorbedText, snapshotName, edge) {
         );
       }
       const placed = value.form === 'Path' && home !== undefined && !isAbsolute(value.path)
-        ? { ...value, path: relative(REPO_ROOT, resolve(mirrorRoot(home), cardPath(value.path, cardBase(mirrorRoot(home))))).split(sep).join('/') }
+        ? { ...value, path: relative(REPO_ROOT, resolve(mirrorRoot(home), value.path)).split(sep).join('/') }
         : value;
       return { key: entry.key, form: placed.form, fields: placed.fields, path: placed.path, stated: placed.stated, trail: entry.trail ?? '' };
     }),
@@ -1224,6 +1224,8 @@ function throwForm(placed) {
 
 const FIELD_FORMS = new Map([
   ['version', (held) => JSON.stringify(held)],
+  ['path', (held) => JSON.stringify(held)],
+  ['package', (held) => JSON.stringify(held)],
   ['features', (held) => `[${held.map((name) => JSON.stringify(name)).join(', ')}]`],
 ]);
 
