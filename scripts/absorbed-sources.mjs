@@ -273,7 +273,20 @@ export function memberEdgeOf(crate) {
 }
 
 function featureFields(features) {
-  return features.length === 0 ? [] : [`features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`];
+  const stated = featureRow(features);
+  return stated === null ? [] : [stated];
+}
+
+/// The one reader of a feature list as a card states it.
+function featureNames(stated) {
+  return stated.replace(/^\[/, '').replace(/\]$/, '').split(',')
+    .map((name) => name.trim().match(/^"(.*)"$/u)?.[1] ?? name.trim().match(/^'(.*)'$/u)?.[1] ?? name.trim())
+    .filter((name) => name !== '');
+}
+
+/// The one writer of a feature list as a row: the empty list stands as no row at all.
+export function featureRow(features) {
+  return features.length === 0 ? null : `features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`;
 }
 
 /// The table a required crate lands in on a card: the table the tree states that crate at, and where the card no longer

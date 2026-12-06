@@ -13,11 +13,13 @@ import {
   REPO_ROOT,
   TREE_MANIFEST,
   UNLISTED,
+  absorbedFeatureNames,
   absorbedProjects,
   assertMechanismPairing,
   crateCardOf,
   crateMemberEntry,
   compiledProjects,
+  featureRow,
   frontendRoots,
   mechanism,
   memberCard,
@@ -1119,20 +1121,22 @@ function cardFields(body) {
 function fieldsOf(stated) {
   const value = typeof stated === 'string' ? stated.replace(/\s*\n\s*/g, ' ') : JSON.stringify(stated);
   const read = /^["']/.test(value) ? new Map([['version', value]]) : cardFields(value);
-  const features = read.has('features') ? read.get('features').replace(/^\[/, '').replace(/\]$/, '').split(',')
-    .map((name) => name.trim().match(/^"(.*)"$/u)?.[1] ?? name.trim().match(/^'(.*)'$/u)?.[1] ?? name.trim())
-    .filter((name) => name !== '') : [];
+  const features = read.has('features') ? absorbedFeatureNames(read.get('features')) : [];
   const fields = new Map([...read].filter(([field]) => field !== 'features'));
-  return { form: fields.has('version') ? 'Table' : 'Path', fields: new Map([...fields, ['features', features]]) };
+  if (read.has('path') === read.has('version')) throwForm(read);
+  return { form: read.has('path') ? 'Path' : 'Table', fields: new Map([...fields, ['features', features]]) };
 }
 
-function pathFieldsTo(fields, path) {
-  return new Map([['path', path], ...[...fields].filter(([field]) => field !== 'path')]);
+function throwForm(read) {
+  throw new Error(
+    `workspace data: an entry states \`${[...read.keys()].join(' and ') || 'no field'}\`, and a row stands as a series or as a ` +
+      'path: `version` states one and `path` states the other, and neither stands beside the other',
+  );
 }
 
 const FIELD_FORMS = new Map([
   ['version', (held) => JSON.stringify(held)],
-  ['features', (held) => `[${held.map((name) => JSON.stringify(name)).join(', ')}]`],
+  ['features', featureRow],
 ]);
 
 const FIELD_FORM = (held) => held;
@@ -1191,12 +1195,13 @@ function statedValue(stated) {
   const inherited = [...fields].every(([field, held]) => (field === 'features' && held.length === 0)
     || (field === 'workspace' && parseBoolean(held) === true));
   if (inherited) return { form: 'Inherited', fields, stated: '`workspace = true`' };
-  const path = fields.get('path');
+  if (fields.has('path') === fields.has('version')) {
+    throw new Error(
+      `workspace data: an entry states \`${fieldRow(fields)}\`, and a row stands as a series, as a path, or as \`workspace = true\` alone`,
+    );
+  }
   if (fields.has('version')) return { form, fields, stated: bare(fields.get('version')) };
-  if (path !== undefined) return { form: 'Path', path: pathStated(path), fields, stated: String(stated) };
-  throw new Error(
-    `workspace data: an entry states \`${fieldRow(fields)}\`, and a row stands as a series, as a path, or as \`workspace = true\` alone`,
-  );
+  return { form, path: pathStated(fields.get('path')), fields, stated: String(stated) };
 }
 
 function dependencyValue(entry, edge) {
@@ -1223,9 +1228,11 @@ function landedGitEdge(key, read, edge) {
   return { form: 'Table', fields, stated: fields.get('version') };
 }
 
+const PATH_FIRST = (fields, path) => new Map([['path', path], ...[...fields].filter(([field]) => field !== 'path')]);
+
 const RENDERED_FORMS = {
   Table: ({ fields }) => fieldRow(fields),
-  Path: ({ fields, path }) => fieldRow(pathFieldsTo(fields, path)),
+  Path: ({ fields, path }) => fieldRow(PATH_FIRST(fields, path)),
   Inherited: () => 'workspace = true',
 };
 
