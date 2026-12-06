@@ -32,7 +32,7 @@ import {
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
 import { wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { targetDir } from './target-dir.mjs';
+import { targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
 
@@ -586,7 +586,7 @@ function landRootSeries() {
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   const line = snapshotSections(home).get('Cargo.toml');
   if (line === undefined) return;
-  const at = join(REPO_ROOT, 'Cargo.toml');
+  const at = targetPath('Cargo.toml');
   const landed = landedRootSeries(readFileSync(at, 'utf8'), line.text);
   if (landed !== null) writeFileSync(at, landed, 'utf8');
 }

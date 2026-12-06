@@ -37,6 +37,7 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
+const ROOT_SEED = join(HOST_ROOT, 'Cargo.toml');
 const ROOT_MANIFEST = targetPath('Cargo.toml');
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
@@ -1427,13 +1428,13 @@ function mergedFields(one, other, series) {
 }
 
 function settlesHostRow(graph, owned, key) {
-  if (!owned.has(key)) return false;
   if (!graph.has(key)) {
     throw new Error(
       `workspace data: Cargo.toml states \`${key}\` at ${owned.get(key)} on the host root, and \`series\` in ` +
         `${LANDED_EDGES.split(/[\\/]/).pop()} states no version for it, so no series stands for the row the host root answers`,
     );
   }
+  if (!owned.has(key)) return false;
   if (owned.get(key) === graph.get(key)) return true;
   console.log(
     `[sync-absorbed-members] \`${key}\` stands at ${owned.get(key)} on the host root and at ` +
@@ -1546,7 +1547,7 @@ function settledDependencies(content, opened) {
       continue;
     }
     const header = content[at].trim().match(/^\[([^\]]+)\]$/);
-    if (header === null || header[1] === 'workspace.dependencies') continue;
+    if (header === null) continue;
     at = nextHeader(content, at + 1) - 1;
   }
   return charted;
@@ -2030,14 +2031,14 @@ function belowRoot(entry, project) {
 }
 
 function assertListedCards() {
-  const host = readStringArray(readFileSync(ROOT_MANIFEST, 'utf8'), 'members', ROOT_MANIFEST);
+  const host = readStringArray(readFileSync(ROOT_SEED, 'utf8'), 'members', ROOT_SEED);
   for (const project of compiledProjects()) {
     for (const entry of host) {
       const at = belowRoot(entry, project);
       if (at === null) continue;
       if (existsSync(join(mirrorRoot(project), ...at.split('/').filter((part) => part !== ''), TREE_MANIFEST))) continue;
       throw new Error(
-        `[sync-absorbed-members] ${ROOT_MANIFEST} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
+        `[sync-absorbed-members] ${ROOT_SEED} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
           `carries no ${TREE_MANIFEST} for ${JSON.stringify(at === '' ? '.' : at)}: a member the root lists is a card the tree ` +
           'states there, and a directory entered without one is a member cargo is handed and finds nothing at',
       );
