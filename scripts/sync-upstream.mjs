@@ -10,13 +10,11 @@ import {
   absorbedProjects,
   buildConfigFiles,
   carriedCardNames,
-  carriedPatchEdges,
   crateCardOf,
   crateDirectoryPath,
   declaredPatchFiles,
   mechanism,
   mirrorRoot,
-  patchedCrateEdges,
   patchSource,
   productFace,
   shellFace,
@@ -442,10 +440,6 @@ function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
-  for (const project of projects) {
-    const written = carriedEdgeCard(project);
-    if (written !== null) landed.push(written);
-  }
   for (const { name, face, files } of declared) {
     const stated = face?.landed;
     if (typeof stated !== 'string' || !stated.includes(':')) {
@@ -500,22 +494,6 @@ function applyPatch(name, face, entry, project) {
   }
   if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
   return `${name} lands ${landed.stated} statement(s) in ${entry.file}`;
-}
-
-/// The reach `patches/` requires written into the card every later step reads: the member card the patch lands its body in
-/// carries the reach of the root table, which `writeSnapshot()` states at the one place the cards of the round are written.
-function carriedEdgeCard(project) {
-  const written = [];
-  for (const [where, edges] of patchedCrateEdges(project)) {
-    const file = mirrorFile(project, `${project.id}/${where}`);
-    if (edges.length === 0 || file === null) continue;
-    const source = readFileSync(file, 'utf8');
-    const reached = carriedPatchEdges(project, where, source, edges);
-    if (reached === source) continue;
-    writeFileSync(file, reached, 'utf8');
-    written.push(`${project.id}/${where}`);
-  }
-  return written.length === 0 ? null : `${written.join(', ')}: the crates patches/ requires stand in the cards they land on`;
 }
 
 function mirrorFile(project, stated) {
