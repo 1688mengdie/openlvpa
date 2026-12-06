@@ -28,6 +28,7 @@ import {
   nativeOnlyCards,
   patchedCrateEdges,
   productFace,
+  rootEdgeOf,
   snapshotMemberOf,
   snapshotMemberText,
   snapshotSections,
@@ -1192,7 +1193,7 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
         return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'workspace' };
       }),
       ...directDependencyEntries().map((entry) => ({ ...entry, origin: 'card' })),
-      ...(home === undefined ? [] : carriedEdgesOn(home, hostOwn, snapshotName)),
+      ...(home === undefined ? [] : carriedEdgesOn(home, hostOwn)),
     ],
     hostOwn,
   };
@@ -1200,22 +1201,31 @@ function ownDependencyEntries(absorbedText, hostOwn, snapshotName) {
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-/// The edge `patches/` requires reaches the graph as the member card's `workspace = true` against the root table, so the row
-/// the root table states is the landing and the member card is its reach.
-function carriedEdgesOn(home, hostOwn, snapshotName) {
-  const root = snapshotSections(home).get(TREE_MANIFEST);
-  if (root === undefined) return [];
-  const demanded = new Set(workspaceTrueDemands());
-  return tableEntries(root.text, 'workspace.dependencies', `${snapshotName}:${TREE_MANIFEST}`)
-    .map(withContinuation)
-    .filter((entry) => !hostOwn.has(entry.key) && demanded.has(entry.key))
-    .map((entry) => {
-      const value = dependencyValue(entry);
-      const placed = value.kind === 'path' && !isAbsolute(value.path)
-        ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
-        : value;
-      return { ...entry, ...placed, rest: bareEnding(value.rest), trail: entry.trail ?? '', origin: 'card' };
-    });
+/// The edge `patches/` requires is one crate's one row: the root card states it in `[workspace.dependencies]` and the member
+/// card reaches it with `workspace = true`. Both rows stand on the one crate data `rootEdgeOf()` reads, so the requirement
+/// reaches the root table through the row written there rather than through the root card's text. The root row itself is
+/// written by `buildDependencyLines()` when it renders that table, and it reaches the member cards through this reach.
+function carriedEdgesOn(home, hostOwn) {
+  return patchedCrateEdges(home).flatMap(([, edges]) => edges.map((crate) => {
+    const held = dependencyValue({ value: rootEdgeOf(home, crate) });
+    return {
+      key: crate.key,
+      indent: '',
+      value: { path: held.path, rest: held.rest },
+      version: null,
+      rest: held.rest,
+      lines: [`${crate.key} = { ${requirementFields(held)} }`],
+      trail: '',
+      standing: MEMBER,
+      from: `${home.id}/${TREE_MANIFEST}`,
+      standingNote: `${home.id} at the root table row a crate patches/ requires stands on, \`${crate.key}\``,
+      origin: 'card',
+    };
+  })).filter((entry) => !hostOwn.has(entry.key));
+}
+
+function requirementFields(value) {
+  return value.rest === '' ? `path = ${JSON.stringify(value.path)}` : `path = ${JSON.stringify(value.path)}, ${value.rest}`;
 }
 
 function directDependencyEntries() {
@@ -1295,6 +1305,8 @@ function memberTexts(project) {
   return texts;
 }
 
+/// The keys a member of any absorbed tree reaches with `workspace = true`: a root table entry no member reaches stands read by
+/// nothing, so the mirror writes no row of it.
 function workspaceTrueDemands() {
   const demanded = new Set();
   for (const project of compiledProjects()) {
@@ -1976,6 +1988,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   };
   const patchRows = (groups) => (groups ?? []).flatMap((group) => group.lines);
   const patchKeys = (groups) => (groups ?? []).map((group) => group.key);
+  const edges = patchedCrateEdges(project).flatMap(([, crates]) => crates.map((crate) => rootEdgeOf(project, crate)));
 
   if (commands) {
     if (!snapshotDeclaresWorkspaceText(memberText)) {
@@ -2000,6 +2013,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       ]),
       data: null,
       dependencies: depended,
+      edges,
       patchKeys: patchKeys(patched()),
       patches: patchRows(patched()),
       profiles: profileTables(memberText),
@@ -2045,6 +2059,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     excludes: segmentRows([]),
     data: null,
     dependencies: depended,
+    edges,
     patchKeys: patchKeys(patched()),
     patches: patchRows(patched()),
     profiles: profileTables(tablesText),
@@ -2656,6 +2671,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     'absorbed workspace data': dataRows,
     'absorbed package data': packageRows,
     'absorbed profiles': profiles,
+    'patched crate edges': expected.flatMap(({ segments }) => segments.edges),
   };
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,

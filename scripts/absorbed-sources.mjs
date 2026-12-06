@@ -209,37 +209,161 @@ function takenCardsOf(project) {
 const WINDOWS_TABLE = "target.'cfg(windows)'.dependencies";
 const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
 
+/// 补丁要求的根表那一行落进的表：`[workspace.dependencies]`，成员卡按 `workspace = true` 读它。
+const ROOT_DEPENDENCIES_TABLE = 'workspace.dependencies';
+
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
 const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
-/// The card of a tree with the crates its patches require standing in it: a requirement states the reach every member has of
-/// the root table, with the features the declaration names for it, and a card a patch landed its body in is a member card. A
-/// requirement lands in the card's own `[dependencies]`, and in the table `target.'cfg(windows)'.dependencies` only where that
-/// card states one: a crate a patch reads is read by the module the patch writes, which no target a card states narrows. A
-/// root card states a series the take already answers, so a requirement landing there is written by the root table and not
-/// here.
-export function carriedPatchEdges(text, crates) {
-  if (crates.length === 0) return text;
-  const fresh = crates.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
-  if (fresh.length === 0) return text;
-  const run = lineTerminator(text) === '' ? '\n' : '\r\n';
-  const table = text.includes(`[${WINDOWS_TABLE}]`) ? WINDOWS_TABLE : MEMBER_DEPENDENCIES_TABLE;
-  const rows = tableLines(text, table, 'the member card');
-  const last = rows.findLast((line) => line.trim() !== '' && !line.trim().startsWith('#'));
-  if (last === undefined) return text;
-  const head = text.indexOf(`[${table}]`);
-  const found = text.indexOf(`${last}${run}`, head);
-  if (found < 0) return text;
-  const at = found + last.length + run.length;
-  return `${text.slice(0, at)}${fresh.map((crate) => memberEdgeOf(crate, run)).join('')}${text.slice(at)}`;
+/// The crates `patches/` requires of one tree, read once for every card that writes them: a crate a requirement names stands
+/// where that tree states it, and a tree that requires one crate on two cards requires it once. A crate the tree states
+/// nowhere is a requirement no row answers, and the reading stops naming the card and the crate.
+function requiredCrates(project) {
+  const held = new Map();
+  for (const [where, crates] of patchedCrateEdges(project)) {
+    for (const { key, features } of crates) {
+      const at = held.get(key) ?? { key, features: [], cards: [], place: cratePlace(project, key, where) };
+      for (const name of features) if (!at.features.includes(name)) at.features.push(name);
+      at.cards.push(where);
+      held.set(key, at);
+    }
+  }
+  return [...held.values()];
 }
 
-/// The one line a member card states for a crate a declaration names: the reach every member states for the root table, and
-/// the features that declaration names for it. A crate named with no features answers with that reach alone.
-function memberEdgeOf(crate, run) {
+/// The place a required crate stands: the one row a card of the tree states it at, as the place that row names. A tree that
+/// states the crate at two places states one crate twice, and nothing here picks one of them.
+function cratePlace(project, key, where) {
+  const places = [];
+  for (const [cardAt, card] of snapshotSections(project)) {
+    for (const [table, body] of Object.entries(cardStatements(card.text))) {
+      const stated = body.find((entry) => keyOf(entry) === key);
+      const found = stated === undefined ? null : stated.match(/\bpath\s*=\s*"([^"]*)"/u);
+      if (found !== null) places.push({ card: cardAt, table, path: found[1].replace(/\\/gu, '/') });
+    }
+  }
+  if (places.length === 0) {
+    throw new Error(
+      `[absorbed-sources] patches/ requires \`${key}\` on ${where} of ${project.id}, and no card of that tree states a place of ` +
+        'that crate: a requirement stands on the row the tree states, and no row of it stands anywhere',
+    );
+  }
+  if (new Set(places.map((one) => one.path)).size !== 1) {
+    throw new Error(
+      `[absorbed-sources] ${project.id} states \`${key}\` at ${places.map((one) => one.path).join(' and ')}, and a crate ` +
+        'patches/ requires stands at one place',
+    );
+  }
+  return places[0];
+}
+
+/// A card's tables as the statements each carries: a card is read by table, and a table stands on the lines written below its
+/// head up to the next head.
+function cardStatements(text) {
+  const tables = {};
+  let held = null;
+  for (const line of splitLines(text).map(contentOf)) {
+    const head = line.trim().match(/^\[([^\]]+)\]$/u);
+    if (head !== null) {
+      held = head[1].trim();
+      tables[held] = [];
+      continue;
+    }
+    if (held === null || line.trim() === '' || line.trim().startsWith('#')) continue;
+    tables[held].push(line.trim());
+  }
+  return tables;
+}
+
+function keyOf(stated) {
+  const named = stated.match(/^([A-Za-z0-9_-]+)\s*=/u);
+  return named === null ? null : named[1];
+}
+
+/// The row the root table states for one required crate: the place the crate stands at below the mirror and the features the
+/// declaration names, which are the two fields a requirement stands for and the whole of it.
+export function rootEdgeOf(project, crate) {
+  const fields = [`path = ${JSON.stringify(mirrorMember(project, crate.place.path))}`];
+  if (crate.features.length !== 0) fields.push(`features = [${crate.features.map((name) => JSON.stringify(name)).join(', ')}]`);
+  return `${crate.key} = { ${fields.join(', ')} }`;
+}
+
+/// The one line a member card states for a required crate: the reach every member has of the root table, and the features the
+/// declaration names for it, so the reach carries the feature face the root table inherits to it.
+export function memberEdgeOf(crate) {
   const held = ['workspace = true', ...(crate.features.length === 0 ? [] : [`features = [${crate.features.map((name) => JSON.stringify(name)).join(', ')}]`])];
-  return `${crate.key} = { ${held.join(', ')} }${run}`;
+  return `${crate.key} = { ${held.join(', ')} }`;
+}
+
+/// The table a required crate lands in on a card: the table the tree states that crate at, and where the card no longer
+/// carries that table the card's own `[dependencies]`, since a card states one row of one key.
+export function requiredTable(crate, text) {
+  if (text.includes(`[${crate.place.table}]`)) return crate.place.table;
+  return text.includes(`[${WINDOWS_TABLE}]`) ? WINDOWS_TABLE : MEMBER_DEPENDENCIES_TABLE;
+}
+
+/// The card of a tree with the crates its patches require standing in it: a requirement states the reach every member has of
+/// the root table, with the features the declaration names for it, and a card a patch landed its body in is a member card. A
+/// requirement lands in the table the card states the crate at, and in the table `target.'cfg(windows)'.dependencies` only
+/// where that card states one: a crate a patch reads is read by the module the patch writes, which no target a card states
+/// narrows. A root card states a series the take already answers, so a requirement landing there is written by the root table
+/// and not here.
+export function carriedPatchEdges(project, where, text, crates) {
+  const landed = requiredCrates(project).filter((crate) => crates.some((one) => one.key === crate.key));
+  if (landed.length === 0) return '';
+  const fresh = landed.filter((crate) => text.split(new RegExp(`^[ \\t]*${crate.key}[ \\t]*=`, 'mu')).length - 1 === 0);
+  if (fresh.length === 0) return '';
+  const run = lineTerminator(text) === '' ? '\n' : '\r\n';
+  const lines = splitLines(text).map(contentOf);
+  const added = [];
+  for (const table of [...new Set(fresh.map((crate) => requiredTable(crate, text)))]) {
+    const at = tableEnd(lines, table);
+    if (at < 0) {
+      throw new Error(
+        `[absorbed-sources] the card ${where} of ${project.id} carries no \`[${table}]\`, and patches/ requires a crate that ` +
+          'table is the reach of',
+      );
+    }
+    added.push({ at, rows: fresh.filter((crate) => requiredTable(crate, text) === table).map((crate) => memberEdgeOf(crate)) });
+  }
+  for (const { at, rows: held } of added.sort((left, right) => right.at - left.at)) lines.splice(at, 0, ...held);
+  return lines.join(run);
+}
+
+/// The line below the last statement of a table, up to the head that closes it.
+function tableEnd(lines, table) {
+  const open = lines.findIndex((line) => line.trim() === `[${table}]`);
+  if (open < 0) return -1;
+  let at = open + 1;
+  let last = open;
+  while (at < lines.length && !/^\s*\[/u.test(lines[at])) {
+    if (lines[at].trim() !== '') last = at;
+    at += 1;
+  }
+  return last + 1;
+}
+
+/// The root card a tree states, with the row of every crate `patches/` requires standing in `[workspace.dependencies]`: the
+/// row is the place the crate stands at below the mirror and the features the declaration names, which are one crate's one
+/// row in the one table the members reach it through. A card already stating a row of that crate holds that row rather than a
+/// second one.
+export function carriedRootRows(project, text, crates) {
+  const landed = requiredCrates(project).filter((crate) => crates.some((one) => one.key === crate.key));
+  if (landed.length === 0) return text;
+  const run = lineTerminator(text) === '' ? '\n' : '\r\n';
+  const lines = splitLines(text).map(contentOf);
+  const fresh = landed.filter((crate) => !lines.some((line) => keyOf(line.trim()) === crate.key));
+  if (fresh.length === 0) return text;
+  const at = tableEnd(lines, ROOT_DEPENDENCIES_TABLE);
+  if (at < 0) {
+    throw new Error(
+      `[absorbed-sources] ${project.id} states no \`[${ROOT_DEPENDENCIES_TABLE}]\`, and the row a crate patches/ requires is ` +
+        'read by every member out of that table',
+    );
+  }
+  lines.splice(at, 0, ...fresh.map((crate) => rootEdgeOf(project, crate)));
+  return lines.join(run);
 }
 
 /// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
@@ -348,7 +472,9 @@ export function patchesAt(project, where) {
 
 /// The crates every declaration of one tree requires, keyed by the card the requirement lands in and the features each crate
 /// is required under: every crate the tree carries is already stated by the root card, so a requirement lands on the member
-/// card the declaration names and states the reach every member has of that root table, with those features on it.
+/// card the declaration names and states the reach every member has of that root table, with those features on it. This is
+/// the whole of what `patches/` requires of a tree: the root card's row is written by `rootEdgeOf()` and the member card's row
+/// by `memberEdgeOf()`, both reading this one data rather than either reading the other's text.
 export function patchedCrateEdges(project) {
   const edges = new Map();
   for (const { tree, key, landed, features } of declaredPatchCrates()) {
@@ -383,7 +509,10 @@ export function writeSnapshot(project) {
   const edgesAt = new Map(patchedCrateEdges(project));
   const missed = [];
   for (const [where, card] of held) {
-    const text = carriedPatchEdges(card.text, edgesAt.get(where) ?? []);
+    const landing = edgesAt.get(where) ?? [];
+    const text = landing.length === 0
+      ? card.text
+      : carriedPatchEdges(project, where, carriedRootRows(project, card.text, landing), landing);
     missed.push(...card.missed);
     const settled = join(settleRoot(project), ...where.split('/'));
     mkdirSync(dirname(settled), { recursive: true });
