@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, liveTableEntries, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
@@ -57,6 +57,8 @@ const VENDOR_DIRECTORY = 'vendor';
 const SERIES_HOME = 'openbitfun';
 
 const LANDED_FACES = ['series', 'features'];
+
+const DEPENDENCIES_TABLE = 'workspace.dependencies';
 
 const DEPENDENCY_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
@@ -1428,23 +1430,49 @@ function mergedFields(one, other, series) {
 }
 
 function settlesHostRow(graph, owned, key) {
+  if (!owned.has(key)) return false;
+  if (owned.get(key).form !== 'Table') {
+    throw new Error(
+      `workspace data: Cargo.toml states \`${key}\` on the host root under another table, and the row \`series\` settles for it ` +
+        `stands in [${DEPENDENCIES_TABLE}]: a key the host root answers stands in that one table`,
+    );
+  }
   if (!graph.has(key)) {
     throw new Error(
-      `workspace data: Cargo.toml states \`${key}\` at ${owned.get(key)} on the host root, and \`series\` in ` +
+      `workspace data: Cargo.toml states \`${key}\` at ${owned.get(key).version} on the host root, and \`series\` in ` +
         `${LANDED_EDGES.split(/[\\/]/).pop()} states no version for it, so no series stands for the row the host root answers`,
     );
   }
-  if (!owned.has(key)) return false;
-  if (owned.get(key) === graph.get(key)) return true;
+  if (owned.get(key).version === graph.get(key)) return true;
   console.log(
-    `[sync-absorbed-members] \`${key}\` stands at ${owned.get(key)} on the host root and at ` +
+    `[sync-absorbed-members] \`${key}\` stands at ${owned.get(key).version} on the host root and at ` +
       `${graph.get(key)} in \`series.graph\`: the graph settles the version, and the host row is replaced`,
   );
   return false;
 }
 
-function buildDependencyLines(collected) {
-  const owned = hostOwnedKeys(readFileSync(ROOT_MANIFEST, 'utf8'));
+/// The keys the host root declares for itself, read off the seed card: the seed states the host's rows and the markers of this
+/// script alone, since the merge step writes the root card and the seed is the one file it hands the root before it writes a row
+/// into it, so a row of the seed is a host row and a row this run wrote stands in no seed at all.
+function hostOwnedKeys(text) {
+  const charted = new Map();
+  for (const entry of tableEntries(text, DEPENDENCIES_TABLE, ROOT_SEED)) {
+    const value = statedValue(entry.value);
+    const at = charted.get(entry.key);
+    const fields = at === undefined ? value.fields : mergedFields(at.fields, value.fields);
+    const raised = value.form === 'Table' || at?.form === 'Table';
+    charted.set(entry.key, { version: fields.get('version') ?? null, form: raised ? 'Table' : value.form });
+  }
+  return charted;
+}
+
+function opensDependencies(content, at) {
+  const opened = arrayAnchor(content, DEPENDENCIES_TABLE, at);
+  return opened !== -1 && opened < nextHeader(content, at + 1);
+}
+
+function buildDependencyLines(collected, seedText) {
+  const owned = hostOwnedKeys(seedText);
   const charted = landedGraph();
   const landed = landedSeries();
   const merged = new Map([...charted.keys()]
@@ -1512,45 +1540,6 @@ function buildDependencyLines(collected) {
     }
   }
   return new Map([...merged].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0)));
-}
-
-function hostOwnedKeys(text) {
-  const content = contentLines(text);
-  const opened = content.findIndex((line) => line.trim() === '[workspace.dependencies]');
-  if (opened === -1) {
-    throw new Error(
-      '[sync-absorbed-members] Cargo.toml carries no [workspace.dependencies], and the keys the host root answers for ' +
-        'itself stand in that table',
-    );
-  }
-  return new Map([...settledDependencies(content, opened)]
-    .filter(([, entry]) => entry.form === 'Table')
-    .map(([key, entry]) => [key, entry.fields.get('version') ?? null]));
-}
-
-function settledDependencies(content, opened) {
-  const charted = new Map();
-  const over = (entry) => {
-    const value = statedValue(entry.value);
-    const at = charted.get(entry.key);
-    const fields = at === undefined ? value.fields : mergedFields(at.fields, value.fields);
-    const raised = value.form === 'Table' || at?.form === 'Table';
-    charted.set(entry.key, { form: raised ? 'Table' : value.form, fields });
-  };
-  for (let at = opened + 1; at < content.length; at += 1) {
-    const stem = sentinelStem(content[at]);
-    if (stem?.sentinel === 'Opened') {
-      const shut = content.findIndex((line, index) => index > at && line === `${SENTINEL_PREFIX} ${stem.stem}${SENTINEL_END}`);
-      if (shut === -1) throw new Error(`host manifest: end sentinel not found for ${content[at]}`);
-      for (const entry of tableEntries(content.slice(at + 1, shut).join('\n'), stem.stem, ROOT_MANIFEST)) over(entry);
-      at = shut;
-      continue;
-    }
-    const header = content[at].trim().match(/^\[([^\]]+)\]$/);
-    if (header === null) continue;
-    at = nextHeader(content, at + 1) - 1;
-  }
-  return charted;
 }
 
 function nameInTable(text, table) {
@@ -1954,15 +1943,17 @@ function writtenCard(project, where, held) {
   );
 }
 
+/// The mirror card is the root card of the round, read off the seed the host root states its rows in: the merge step hands the
+/// root that file and the root answers one row of one key, so a card that classifies the root's rows where the seed states them
+/// reads a row the root writes as a card of this round's own. This step therefore writes a copy of the seed at that place, and
+/// reading the copy lets `takeCards()` answer the members and the excludes alone.
 function writeSnapshotCards() {
   const projects = compiledProjects();
-  const stated = treeCards(projects);
-  const carried = new Set(projects.flatMap((project) => [...takeCards(project).keys()].map((where) => `${project.id}\u0000${where}`)));
   const unread = new Set();
   const unplaced = [];
-  for (const { project, where } of stated.values()) {
+  for (const { project, where } of treeCards(projects).values()) {
     if (!existsSync(mirrorRoot(project))) unread.add(mirrorRoot(project));
-    if (!carried.has(`${project.id}\u0000${where}`)) unplaced.push(`${project.id}\u0000${where}`);
+    if (!takeCards(project).has(where)) unplaced.push(`${project.id}\u0000${where}`);
   }
   if (unread.size !== 0) {
     console.log(
@@ -1976,6 +1967,9 @@ function writeSnapshotCards() {
         `${unplaced.map((key) => key.split('\u0000')[1]).join(', ')}, and the take is where a tree states every card it carries`,
     );
   }
+  mkdirSync(dirname(ROOT_MANIFEST), { recursive: true });
+  copyFileSync(ROOT_SEED, ROOT_MANIFEST);
+  const stated = treeCards(projects);
   let written = 0;
   for (const { project, where, text } of stated.values()) {
     const place = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
@@ -1991,6 +1985,7 @@ function writeSnapshotCards() {
     written += 1;
   }
   for (const { project } of stated.values()) pruneVendor(project);
+  assertListedCards(ROOT_SEED);
   return { cards: stated.size, written };
 }
 
@@ -2024,26 +2019,64 @@ function patchSources(project) {
   return sources;
 }
 
-function belowRoot(entry, project) {
-  const under = mirrorMember(project, '').split('/').filter((part) => part !== '' && part !== '.');
-  const parts = entry.split('/').filter((part) => part !== '' && part !== '.');
-  return under.some((part, at) => parts[at] !== part) ? null : parts.slice(under.length).join('/');
-}
-
-function assertListedCards() {
-  const host = readStringArray(readFileSync(ROOT_SEED, 'utf8'), 'members', ROOT_SEED);
+/// A member the root card lists is a card the tree states where the mirror carries it: the seed is the root card of the round, and
+/// a directory the root enters as a member is a crate cargo is handed and finds nothing at unless its card stands there.
+function assertListedCards(seedPath) {
+  const host = readStringArray(readFileSync(seedPath, 'utf8'), 'members', seedPath);
   for (const project of compiledProjects()) {
+    const under = mirrorMember(project, '').split('/').filter((part) => part !== '' && part !== '.');
     for (const entry of host) {
-      const at = belowRoot(entry, project);
-      if (at === null) continue;
+      const parts = entry.split('/').filter((part) => part !== '' && part !== '.');
+      if (under.some((part, at) => parts[at] !== part)) continue;
+      const at = parts.slice(under.length).join('/');
       if (existsSync(join(mirrorRoot(project), ...at.split('/').filter((part) => part !== ''), TREE_MANIFEST))) continue;
       throw new Error(
-        `[sync-absorbed-members] ${ROOT_SEED} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
+        `[sync-absorbed-members] ${seedPath} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
           `carries no ${TREE_MANIFEST} for ${JSON.stringify(at === '' ? '.' : at)}: a member the root lists is a card the tree ` +
           'states there, and a directory entered without one is a member cargo is handed and finds nothing at',
       );
     }
   }
+}
+
+/// Every row that stands in `[workspace.dependencies]`, keyed by the row's key and told apart by the marker it stands under: a
+/// region writes an opening marker, the keys it writes and a closing marker, so a row read between two markers is a row of this
+/// run and a row read under no marker is a row of the host.
+function dependencyRows(text, sourceName) {
+  const content = contentLines(text);
+  const opened = content.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
+  if (opened === -1) {
+    throw new Error(
+      `[sync-absorbed-members] ${sourceName} carries no [${DEPENDENCIES_TABLE}], and the keys the host root answers for ` +
+        'itself stand in that table',
+    );
+  }
+  const rows = new Map();
+  const add = (key, line, marker) => {
+    const held = rows.get(key);
+    if (held === undefined) rows.set(key, { rows: [line], marker });
+    else held.rows.push(line);
+  };
+  for (let at = opened + 1; at < content.length; at += 1) {
+    if (!content[at].trim().startsWith('[')) continue;
+    const stem = sentinelStem(content[at]);
+    if (stem?.sentinel !== 'Opened') {
+      if (stem === null) break;
+      continue;
+    }
+    const shut = content.findIndex((line, index) => index > at && line === `${SENTINEL_PREFIX} ${stem.stem}${SENTINEL_END}`);
+    if (shut === -1) throw new Error(`host manifest: end sentinel not found for ${content[at]}`);
+    for (const entry of tableEntries(content.slice(at, shut).join('\n'), DEPENDENCIES_TABLE, sourceName)) {
+      const listed = content.slice(at + 1, shut).find((line) => patchKey(line) === entry.key);
+      if (listed !== undefined) add(entry.key, listed, stem.stem);
+    }
+    at = shut;
+  }
+  for (const entry of tableEntries(text, DEPENDENCIES_TABLE, sourceName)) {
+    const listed = content.find((line, index) => index > opened && patchKey(line) === entry.key);
+    if (!rows.has(entry.key) && listed !== undefined) add(entry.key, listed, null);
+  }
+  return rows;
 }
 
 export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
@@ -2055,6 +2088,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   }
   const declared = compiledProjects();
   const landed = writeSnapshotCards();
+  const seedText = readFileSync(ROOT_SEED, 'utf8');
   const stale = [];
   const expected = [];
   for (const project of declared) {
@@ -2079,7 +2113,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     origin: 'workspace',
     entries: segments.dependencies ?? [],
-  })));
+  })), seedText);
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageRows = packageDataLines(expected, hostText);
   const owned = ownDependencyLines(new Set(data.keys()));
@@ -2101,6 +2135,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     rows: segments.patches,
   })), hostText);
+  const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
   const written = new Map();
   for (const { region, holder, body } of REGIONS.flatMap((region) => (region.holder === 'tree'
     ? expected.map(({ project, segments }) => {
@@ -2140,15 +2175,23 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
       endsAtTable: region.endsAtTable,
     });
   }
-  const rows = writeRegions(
-    hostText,
-    readFileSync(HOST_ATTRIBUTES, 'utf8'),
-    [...written.values()],
-    declared.map((project) => project.root),
-  );
-  writeFileSync(ROOT_MANIFEST, rows.manifest.join('\n'), 'utf8');
+  const roots = declared.map((project) => project.root);
+  const rows = writeRegions(hostText, hostAttributes, [...written.values()], roots);
+  const run = dependencyRows(rows.manifest.join('\n'), ROOT_MANIFEST);
+  const kept = [...dependencyRows(seedText, ROOT_SEED)]
+    .filter(([key]) => run.get(key) === undefined || run.get(key).marker !== null)
+    .flatMap(([, entry]) => entry.rows);
+  const manifest = kept.length === 0 ? rows.manifest : writeRegions(
+    rows.manifest.join('\n'),
+    rows.attributes.join('\n'),
+    [...written.values()].map((place) => (place.key === 'own workspace data' && place.holder === ''
+      ? { ...place, body: [...generatedNote(), ...kept] }
+      : place)),
+    roots,
+  ).manifest;
   const attributes = rows.attributes.join('\n');
-  if (attributes !== readFileSync(HOST_ATTRIBUTES, 'utf8')) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
+  if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
+  writeFileSync(ROOT_MANIFEST, manifest.join('\n'), 'utf8');
   if (!quiet) {
     console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);
   }
