@@ -968,9 +968,8 @@ function buildProfileLines(collected) {
 }
 
 function withContinuation(entry) {
-  const trail = entry.value.match(/(\s+#[^\n"]*)$/)?.[1] ?? '';
-  const value = entry.lines.length <= 1 ? entry.value : entry.value.replace(/\s*\n\s*/g, ' ');
-  return { ...entry, value: value.slice(0, value.length - trail.length), trail };
+  const { value, trail } = statedValue(entry.value);
+  return { ...entry, value, trail };
 }
 
 function ownDependencyEntries(absorbedText, snapshotName, edge) {
@@ -1000,7 +999,7 @@ function ownDependencyEntries(absorbedText, snapshotName, edge) {
       const placed = value.form === 'Path' && home !== undefined && !isAbsolute(value.path)
         ? { ...value, path: cardPath(value.path, cardBase(mirrorRoot(home))) }
         : value;
-      return { key: entry.key, ...placed, trail: entry.trail ?? '', lines: entry.lines };
+      return { key: entry.key, ...placed, trail: entry.trail ?? '' };
     }),
     ...directDependencyEntries(),
   ];
@@ -1054,7 +1053,6 @@ function directDependencyEntries() {
           fields,
           stated: landed === null ? value.stated : landed.stated,
           trail,
-          lines: [line],
           origin: 'card',
           from: snapshotName,
           standingNote: standing === UNLISTED
@@ -1089,7 +1087,7 @@ function workspaceTrueDemands() {
     for (const { text } of memberTexts(project)) {
       for (const entry of entriesOfTables(text, DEPENDENCY_TABLES, `${project.id}/${crateCardOf(project)}`)) {
         if (demanded.has(entry.key)) continue;
-        if (entry.value.startsWith('{') && statedValue(entry.value.replace(/\s*\n\s*/g, ' ')).form === 'Inherited') demanded.add(entry.key);
+        if (statedValue(entry.value).form === 'Inherited') demanded.add(entry.key);
       }
     }
   }
@@ -1168,7 +1166,8 @@ export function splitFields(body) {
   return out;
 }
 
-function statedValue(value) {
+function statedValue(stated) {
+  const value = stated.replace(/\s*\n\s*/g, ' ');
   if (/^"/.test(value)) return { form: 'Table', fields: new Map([['version', value]]), stated: value.slice(1, -1) };
   const fields = fieldsOf(value);
   if (fields.size === 1 && unquoted(fields.get('workspace')) === 'true') return { form: 'Inherited', fields, stated: '`workspace = true`' };
@@ -1180,7 +1179,7 @@ function statedValue(value) {
 }
 
 function dependencyValue(entry, edge) {
-  const read = statedValue(entry.value.replace(/\s*\n\s*/g, ' '));
+  const read = statedValue(entry.value);
   return GIT_FIELDS.some((field) => read.fields.has(field)) ? landedGitEdge(entry.key, read, edge) : read;
 }
 
@@ -1206,13 +1205,12 @@ const RENDERED_FORMS = {
 };
 
 function renderDependency(key, value) {
-  const { form, fields, lines, rewritten, trail } = value;
-  if (!rewritten) return lines;
+  const { form, fields } = value;
   const stated = RENDERED_FORMS[form];
   if (stated === undefined) {
     throw new Error(`workspace data: \`${key}\` stands in the mirror as a ${form} entry, and a row the root states has one of ${Object.keys(RENDERED_FORMS).join(', ')}`);
   }
-  return [`${key} = { ${stated(fields)} }${trail ?? ''}`];
+  return [`${key} = { ${stated(fields)} }${value.trail ?? ''}`];
 }
 
 function renderDependencyRows(merged) {
@@ -1220,7 +1218,7 @@ function renderDependencyRows(merged) {
     const note = `# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ${statedVersion(entry)}`;
     return [
       ...(entry.trees.length === 1 ? [] : [note]),
-      ...renderDependency(key, { ...entry, rewritten: true }),
+      ...renderDependency(key, entry),
     ];
   });
 }
@@ -1431,7 +1429,7 @@ function buildDependencyLines(collected) {
   const charted = landedGraph();
   const merged = new Map([...charted.keys()]
     .filter((packageName) => !settlesHostRow(charted, owned, packageName))
-    .map((packageName) => [packageName, { ...landedSeries(packageName), trail: '', rewritten: true, trees: [SERIES_HOME] }]));
+    .map((packageName) => [packageName, { ...landedSeries(packageName), trail: '', trees: [SERIES_HOME] }]));
   const cards = new Map();
   for (const { snapshotName, origin, entries } of collected) {
     for (const entry of entries) {
@@ -1457,7 +1455,7 @@ function buildDependencyLines(collected) {
       if (origin === 'card') {
         const at = cards.get(entry.key);
         if (at === undefined) {
-          cards.set(entry.key, { ...incoming, rewritten: true, trees: [snapshotName] });
+          cards.set(entry.key, { ...incoming, trees: [snapshotName] });
           continue;
         }
         at.trees = [...new Set([...at.trees, snapshotName])];
@@ -1467,7 +1465,7 @@ function buildDependencyLines(collected) {
       }
       const held = merged.get(entry.key);
       if (held === undefined) {
-        merged.set(entry.key, { ...incoming, rewritten: true, trees: [snapshotName] });
+        merged.set(entry.key, { ...incoming, trees: [snapshotName] });
         continue;
       }
       const trees = [...new Set([...held.trees, snapshotName])];
@@ -1485,7 +1483,6 @@ function buildDependencyLines(collected) {
         trail: table.trail || (table === held ? incoming.trail : held.trail),
         from: held.from,
         trees,
-        rewritten: true,
       });
     }
   }
@@ -2061,7 +2058,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
   const packageRows = packageDataLines(expected, hostText);
   const owned = ownDependencyLines(new Set(data.keys()));
-  for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', rewritten: true, trees: [SERIES_HOME], stated: statedVersion(value) });
+  for (const [key, value] of owned.built) data.set(key, { ...value, trail: '', trees: [SERIES_HOME], stated: value.stated });
   const once = {
     'seam members': [
       '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
@@ -2071,7 +2068,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     'seam excludes': null,
     'own workspace data': owned.blocks.length === 0
       ? null
-      : [...owned.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.map((key) => renderDependency(key, { ...data.get(key), rewritten: true })[0])]), ...owned.foot],
+      : [...owned.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.map((key) => renderDependency(key, data.get(key))[0])]), ...owned.foot],
     'absorbed package data': packageRows,
     'absorbed profiles': profiles,
   };
