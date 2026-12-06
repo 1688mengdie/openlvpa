@@ -1276,7 +1276,7 @@ function dependencyValue(entry) {
     return { kind: 'table', version: version[1], rest };
   }
   const bare = value.match(/^"([^"]*)"$/);
-  if (bare !== null) return { kind: 'bare', version: bare[1], rest: '' };
+  if (bare !== null) return { version: bare[1], rest: '' };
   const held = value.match(/\bpath\s*=\s*"([^"]*)"/);
   if (held !== null) {
     return { kind: 'path', path: held[1].replace(/\\/g, '/'), version: null, rest: value.replace(/\bpath\s*=\s*"[^"]*"\s*,?\s*/g, '').replace(/^\{/, '').replace(/\}$/, '').replace(/,\s*$/, '').trim() };
@@ -1285,13 +1285,12 @@ function dependencyValue(entry) {
 }
 
 function renderDependency(key, merged) {
-  const { kind, version, rest, lines, rewritten, trail } = merged;
+  const { version, rest, lines, rewritten, trail } = merged;
   if (!rewritten) return lines;
   const note = trail ?? '';
   const bare = String(rest).replace(/\}\s*(?:#[^\n"]*)?\s*$/, '').trim();
-  if (kind === 'bare') return [`${key} = "${version}"${note}`];
-  if (kind === 'path') return [`${key} = { ${[`path = "${merged.path}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
-  return [`${key} = { ${[`version = "${version}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
+  if (version !== null) return [`${key} = { ${[`version = "${version}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
+  return [`${key} = { ${[`path = "${merged.path}"`, ...(bare === '' ? [] : [bare])].join(', ')} }${note}`];
 }
 
 function bareEnding(raw) {
@@ -1301,21 +1300,20 @@ function bareEnding(raw) {
 
 function renderDependencyRows(merged) {
   for (const [key, entry] of merged) {
-    if (entry.kind !== 'path' && entry.version === null) {
+    if (entry.kind === 'path' && entry.version === null) continue;
+    if (entry.version === null) {
       throw new Error(
         `workspace data: \`${key}\` stands in the mirror with no version, and an entry written off it states no series: ` +
           'the row this step renders is one the mirror graph resolves',
       );
     }
   }
-  return [...merged].flatMap(([key, entry]) => entry.kind === 'series'
-    ? [`${key} = { version = "${entry.version}"${entry.rest === '' ? '' : `, ${entry.rest}`} }`]
-    : [
-      ...(entry.trees.length === 1
-        ? []
-        : [`# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ${JSON.stringify(entry.version)}`]),
-      ...renderDependency(key, { ...entry, rewritten: true }),
-    ]);
+  return [...merged].flatMap(([key, entry]) => [
+    ...(entry.trees.length === 1
+      ? []
+      : [`# [upstream-sync] ${key} is named by ${entry.trees.join(' and ')}: the entry below states ${JSON.stringify(entry.version)}`]),
+    ...renderDependency(key, { ...entry, rewritten: true }),
+  ]);
 }
 
 export function caretRange(version) {
@@ -1586,12 +1584,23 @@ function featuresOf(fields) {
     .filter((name) => name !== '');
 }
 
+function hostCollides(graph, owned, key) {
+  if (!owned.has(key)) return false;
+  const stated = owned.get(key);
+  if (stated === (graph.get(key) ?? null)) return false;
+  console.log(
+    `[sync-absorbed-members] \`${key}\` stands at ${JSON.stringify(stated)} on the host root and at ` +
+      `${JSON.stringify(graph.get(key))} in \`series.graph\`: the graph settles the version, and the host row is replaced`,
+  );
+  return true;
+}
+
 function buildDependencyLines(collected) {
-  const declared = new Map([...landedGraph()].filter(([packageName]) => !hostOwnedKeys(readFileSync(ROOT_MANIFEST, 'utf8')).has(packageName)));
-  const graph = new Map([...declared].map(([packageName, series]) => [packageName, series]));
-  const merged = new Map([...declared].map(([packageName, series]) => [packageName, {
-    kind: 'series',
-    version: series,
+  const owned = hostOwnedKeys(readFileSync(ROOT_MANIFEST, 'utf8'));
+  const graph = landedGraph();
+  const declared = new Map([...graph].filter(([packageName]) => !hostCollides(graph, owned, packageName)));
+  const merged = new Map([...declared].keys().map((packageName) => [packageName, {
+    version: graph.get(packageName),
     path: null,
     rest: edgeRest({ features: landedFeatureNames(packageName) }),
     trail: '',
@@ -1618,7 +1627,6 @@ function buildDependencyLines(collected) {
           const at = landed.get(entry.key);
           const rest = at === undefined ? entry.rest : stricterRest(at.rest, entry.rest);
           landed.set(entry.key, {
-            kind: 'path',
             version: null,
             path: at === undefined ? entry.path : at.path,
             rest,
@@ -1640,7 +1648,6 @@ function buildDependencyLines(collected) {
         const at = landed.get(entry.key);
         if (at === undefined) {
           landed.set(entry.key, {
-            kind: 'table',
             version: mergeGraphSeries(graphSeriesOf(graph, entry.key), entry.key, incoming.version),
             rest: incoming.rest,
             lines: entry.lines,
@@ -1674,23 +1681,6 @@ function buildDependencyLines(collected) {
         continue;
       }
       const trees = [...new Set([...held.trees, snapshotName])];
-      if (held.kind === 'series') {
-        if (incoming.kind === 'path') {
-          throw new Error(
-            `workspace data: \`${entry.key}\` is a place in ${entry.from} and the mirror graph states it at ` +
-              `${JSON.stringify(held.version)}: a crate the graph settles is no crate a path holds`,
-          );
-        }
-        merged.set(entry.key, {
-          ...incoming,
-          version: graphSeries ?? incoming.version,
-          rest: held.rest === incoming.rest ? held.rest : stricterRest(held.rest, incoming.rest),
-          trail: held.trail || incoming.trail,
-          rewritten: true,
-          trees,
-        });
-        continue;
-      }
       if (held.kind !== incoming.kind) {
         const pick = mergeDependencyVersions(entry.key, held, incoming);
         const table = held.kind === 'table' ? held : incoming.kind === 'table' ? incoming : null;
@@ -1732,7 +1722,7 @@ function buildDependencyLines(collected) {
 }
 
 function hostOwnedKeys(text) {
-  const keys = new Set();
+  const keys = new Map();
   const content = splitLines(text).map(contentOf);
   const opened = content.findIndex((line) => line.trim() === '[workspace.dependencies]');
   if (opened === -1) {
@@ -1751,7 +1741,12 @@ function hostOwnedKeys(text) {
       continue;
     }
     const key = content[at].match(/^\s*([A-Za-z0-9_-]+)\s*=/);
-    if (key !== null) keys.add(key[1]);
+    if (key === null) continue;
+    keys.set(key[1], dependencyValue(withContinuation({
+      key: key[1],
+      value: content[at].slice(content[at].indexOf('=') + 1).trim(),
+      lines: [content[at], ...content.slice(at + 1, close)],
+    })).version);
   }
   return keys;
 }
