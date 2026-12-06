@@ -1,6 +1,7 @@
-//! User-side stream adapter (OUTSIDE the upstream git tree).
+//! User-side adapter (OUTSIDE the upstream git tree).
 //!
-//! Purpose: repair `finish_reason: ""` frames emitted by CodeBuddy.
+//! Purpose: repair `finish_reason: ""` frames emitted by CodeBuddy, and state
+//! the identity headers and the request id its requests are built with.
 //!
 //! Why unconditional: the OpenAI wire contract only ever carries `null` or a
 //! documented terminal reason on a terminal frame. An empty / whitespace-only
@@ -374,31 +375,44 @@ pub struct RequestFacts<'a> {
     pub api_key: &'a str,
 }
 
-/// The disguise header set on the request builder the host owns, for one
-/// outgoing request.
+/// The identity headers of one outgoing request, and the request id they carry.
+#[derive(Debug, Clone)]
+pub struct CodeBuddyRequest {
+    pub headers: Vec<(String, String)>,
+    pub request_id: String,
+}
+
+/// The disguise header set for one outgoing request, and the request id it was
+/// built with.
 ///
 /// The turn-stable request-group id and the trace group are judged from the
 /// serialized request body, so the caller hands over the body it is about to
-/// send rather than any value it resolved itself. The host cannot hand over its
-/// own config type: it comes from a different build, so naming it across the
-/// boundary would both drag the host tree into this crate's dependency graph
-/// and be rejected as a type mismatch at the call site.
+/// send rather than any value it resolved itself. `reqwest::RequestBuilder`
+/// carries generic parameters that cannot cross a seam at all, so the host owns
+/// its own builder and this returns the pairs to state on it: nothing host-typed
+/// crosses either way.
 impl RequestFacts<'_> {
-    pub fn blind_affinity_headers(
-        &self,
-        mut builder: reqwest::RequestBuilder,
-        url: &str,
-        request_body: &str,
-    ) -> reqwest::RequestBuilder {
+    pub fn blind_affinity_headers(&self, url: &str, request_body: &str) -> CodeBuddyRequest {
         let turn_id = codebuddy_turn_request_id(request_body);
         let config = AIConfig {
             custom_headers: self.custom_headers.cloned(),
             api_key: self.api_key.to_string(),
         };
-        for (name, value) in codebuddy_request_headers(&config, url, Some(&turn_id), request_body) {
-            builder = builder.header(name, value);
+        let mut request_id = None;
+        let headers: Vec<(String, String)> =
+            codebuddy_request_headers(&config, url, Some(&turn_id), request_body)
+                .into_iter()
+                .map(|(name, value)| {
+                    if name == "X-Request-ID" {
+                        request_id = Some(value.clone());
+                    }
+                    (name.to_string(), value)
+                })
+                .collect();
+        CodeBuddyRequest {
+            headers,
+            request_id: request_id.unwrap_or(turn_id),
         }
-        builder
     }
 }
 

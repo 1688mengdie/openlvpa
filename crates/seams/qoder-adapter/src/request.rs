@@ -16,7 +16,8 @@ use crate::wasm::QoderWasm;
 
 pub use crate::{
     X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO, is_qoder_url,
-    qoder_body_override_input, qoder_header_pairs, QoderSigningInput,
+    qoder_body_override_input, qoder_header_pairs, qoder_signed_outgoing, QoderOutgoing,
+    QoderSigningInput, QoderUnsignedRequest,
 };
 
 /// Gateway host used as the wasm signing endpoint (Qoder CN production).

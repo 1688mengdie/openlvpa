@@ -1,13 +1,13 @@
 //! User-side Qoder adapter seam (OUTSIDE the upstream git tree).
 //!
-//! Purpose: sign Qoder CN gateway inference requests (COSY signature) and decode
-//! gateway responses, using the embedded Qoder CLI wasm. The seam holds no
-//! credential store, and performs no network IO during signing — the host
-//! supplies already-resolved signing materials and does the transport.
+//! Purpose: sign Qoder CN gateway inference requests (COSY signature), unfold the
+//! gateway's per-chunk envelope, and follow the affinity cookie it pins a turn
+//! with, using the embedded Qoder CLI wasm. The seam holds no credential store,
+//! and performs no network IO during signing — the host supplies already-resolved
+//! signing materials and does the transport.
 //!
-//! The public face is five free functions plus two constants and one struct, and
-//! the inference path never returns `Result`: every failure collapses to `None`
-//! (or is absorbed internally) so a caller can fall back to the unsigned path.
+//! The inference path never returns `Result`: every failure collapses to the
+//! unsigned path, so a caller reads the outcome off one value.
 //!
 //! The credential lifecycle (`pat_login`/`refresh_credential`) deliberately does
 //! NOT live here: it performs live HTTPS IO and owns a persisted secret, which is
@@ -23,7 +23,7 @@ mod request;
 mod response;
 pub mod wasm;
 
-/// The host facts this seam needs, in the seam's own types.
+/// The host facts the signing path reads, in the seam's own types.
 ///
 /// The host compiles this crate as a separate workspace member, so it resolves
 /// its own instances of the crates below. Anything named across the boundary in
@@ -32,9 +32,9 @@ pub mod wasm;
 /// carries its own generic parameters, which cannot be forwarded through a seam
 /// at all.
 ///
-/// This struct is the replacement: the host copies the three fields the signing
-/// path reads into plain values, so nothing in the signature depends on which
-/// build either side happened to link.
+/// This struct is the replacement: the host copies the facts it owns into plain
+/// values, so nothing in the signature depends on which build either side
+/// happened to link.
 #[derive(Debug, Clone, Default)]
 pub struct QoderSigningInput {
     /// `AIConfig::model`, passed through to the wasm signer as the model key.
@@ -43,6 +43,30 @@ pub struct QoderSigningInput {
     pub api_key: String,
     /// `AIConfig::custom_headers`, the channel carrying pre-resolved materials.
     pub custom_headers: Option<std::collections::HashMap<String, String>>,
+    /// The request as the host would have sent it unsigned.
+    pub request: QoderUnsignedRequest,
+}
+
+/// One outgoing request as the host built it, before anything of the gateway's
+/// protocol is applied to it.
+#[derive(Debug, Clone, Default)]
+pub struct QoderUnsignedRequest {
+    /// `AIConfig::request_url`, the address the request is addressed to.
+    pub url: String,
+    /// The serialized body.
+    pub body: String,
+}
+
+/// The request the host sends in place of the one it built: the address, the
+/// body and the extra headers the gateway's protocol states.
+///
+/// Whatever the seam leaves unchanged is the host's own value, so a caller reads
+/// the outcome off this value instead of restating the rules.
+#[derive(Debug, Clone)]
+pub struct QoderOutgoing {
+    pub url: String,
+    pub body: String,
+    pub headers: Vec<(String, String)>,
 }
 
 impl QoderSigningInput {
@@ -65,6 +89,17 @@ impl QoderSigningInput {
     /// hand back in without naming a type of this crate.
     pub fn public_values(&self) -> (String, String, Option<std::collections::HashMap<String, String>>) {
         (self.model.clone(), self.api_key.clone(), self.custom_headers.clone())
+    }
+
+    /// This request as the host's [`QoderSigningInput`] states it.
+    pub fn of_request(&self, request: QoderUnsignedRequest) -> Self {
+        let (model, api_key, custom_headers) = self.public_values();
+        Self {
+            model,
+            api_key,
+            custom_headers,
+            request,
+        }
     }
 }
 
@@ -94,6 +129,31 @@ pub use response::{
     QueueRetryHint, UnfoldedFrame, envelope_is_unfamiliar, is_qoder_envelope, queue_retry_hint,
     unfold_frame,
 };
+
+/// The request the host sends for a gateway inference call, carrying the COSY
+/// signing of a Qoder CN request.
+///
+/// A request not addressed to the gateway leaves every field of the host's
+/// request as the host built it, so the one call serves both paths.
+pub fn qoder_signed_outgoing(input: &QoderSigningInput, signed_body: Option<&str>) -> QoderOutgoing {
+    let QoderUnsignedRequest { url, body } = &input.request;
+    let config = input.as_config();
+    let Some((signed_url, encrypted_body)) = qoder_body_override(&config, url, body) else {
+        return QoderOutgoing {
+            url: url.clone(),
+            body: body.clone(),
+            headers: Vec::new(),
+        };
+    };
+    let headers = qoder_header_pairs(input, url, body, signed_body.or(Some(&encrypted_body)))
+        .into_iter()
+        .collect();
+    QoderOutgoing {
+        url: signed_url,
+        body: encrypted_body,
+        headers,
+    }
+}
 
 /// Reads the Qoder machine id from the Qoder CN CLI's own auth file
 /// (`~/.qoder-cn/.auth/machine_id`), creating a fresh UUID v4 there on first use.

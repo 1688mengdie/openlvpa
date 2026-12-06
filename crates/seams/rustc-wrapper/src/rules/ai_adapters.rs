@@ -27,9 +27,11 @@ static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
 
 const ENVELOPE: &str = "let raw = match lvpa_qoder_adapter::unfold_frame(&sse.data) { Some(lvpa_qoder_adapter::UnfoldedFrame::Data(payload)) => payload, Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => \"[DONE]\".to_string(), Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => continue, None => { if lvpa_qoder_adapter::envelope_is_unfamiliar(&sse.data) { warn!(\"Qoder envelope this adapter cannot unfold: {:?}\", sse.data); } sse.data } };";
 
-const DEGENERATE_REASON: &str = "let finish_reason = finish_reason.filter(|reason| !reason.trim().is_empty());";
-
 const DEGENERATE_REASONS: &str = "let finish_reason = finish_reason.filter(|reason| !lvpa_codebuddy_adapter::drops_degenerate_finish_reason(Some(reason.as_str())));";
+
+const REQUEST_POLICY: &str = "|| {\n            let identity = lvpa_codebuddy_adapter::RequestFacts {\n                custom_headers: client.config.custom_headers.as_ref(),\n                api_key: &client.config.api_key,\n            }\n            .blind_affinity_headers(&url, &request_body.to_string());\n            let mut builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&lvpa_qoder_outgoing.url)),\n                &lvpa_qoder_outgoing.url,\n                request_context.as_ref(),\n            );\n            for (lvpa_codebuddy_name, lvpa_codebuddy_value) in identity.headers {\n                builder = builder.header(lvpa_codebuddy_name, lvpa_codebuddy_value);\n            }\n            for (lvpa_qoder_name, lvpa_qoder_value) in lvpa_qoder_outgoing.headers.iter() {\n                builder = builder.header(lvpa_qoder_name, lvpa_qoder_value);\n            }\n            match lvpa_session.header() {\n                Some(lvpa_cookie) => builder.header(reqwest::header::COOKIE, lvpa_cookie),\n                None => builder,\n            }\n        }";
+
+const COSY_REQUEST: &str = "let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;\n    let mut lvpa_session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    let lvpa_qoder_outgoing = lvpa_qoder_adapter::qoder_signed_outgoing(\n        &lvpa_qoder_adapter::QoderSigningInput {\n            model: client.config.model.clone(),\n            api_key: client.config.api_key.clone(),\n            custom_headers: client.config.custom_headers.clone(),\n            request: lvpa_qoder_adapter::QoderUnsignedRequest {\n                url: url.clone(),\n                body: request_body.to_string(),\n            },\n        },\n        None,\n    );\n    if lvpa_qoder_outgoing.url != url {\n        request_body = serde_json::Value::String(lvpa_qoder_outgoing.body.clone());\n    }";
 
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: "third_party/agent-sdk/src/crates/providers",
@@ -45,7 +47,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "qoder.response.envelope",
             file: "stream/stream_handler/openai.rs",
             hold_back_in: None,
-            locate: Locate::Surround(super::rename::Surround {
+            locate: Locate::Verified(super::passage::Narrowing {
                 from: "let raw = sse.data;",
                 to: ENVELOPE,
                 seam: "",
@@ -55,9 +57,39 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "codebuddy.terminal.empty_reason",
             file: "stream/types/openai.rs",
             hold_back_in: None,
-            locate: Locate::Surround(super::rename::Surround {
-                from: DEGENERATE_REASON,
+            locate: Locate::Verified(super::passage::Narrowing {
+                from: "let finish_reason = finish_reason.filter(|reason| !reason.trim().is_empty());",
                 to: DEGENERATE_REASONS,
+                seam: "",
+            }),
+        },
+        Rule {
+            id: "adapters.request.policy",
+            file: "providers/openai/chat.rs",
+            hold_back_in: None,
+            locate: Locate::Verified(super::passage::Narrowing {
+                from: "|| {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
+                to: REQUEST_POLICY,
+                seam: "",
+            }),
+        },
+        Rule {
+            id: "adapters.request.establish",
+            file: "providers/openai/chat.rs",
+            hold_back_in: None,
+            locate: Locate::Verified(super::passage::Narrowing {
+                from: "let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;",
+                to: COSY_REQUEST,
+                seam: "",
+            }),
+        },
+        Rule {
+            id: "qoder.response.affinity",
+            file: "providers/openai/chat.rs",
+            hold_back_in: None,
+            locate: Locate::Verified(super::passage::Narrowing {
+                from: "move |response, tx, tx_raw, remaining_ttft_timeout| {\n            handle_openai_stream(",
+                to: "move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_session.follow(&mut response);\n            handle_openai_stream(",
                 seam: "",
             }),
         },

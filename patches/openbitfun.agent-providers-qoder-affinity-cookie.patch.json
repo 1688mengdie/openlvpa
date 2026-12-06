@@ -3,16 +3,16 @@
   "file": "openbitfun/third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
   "replacements": [
     {
-      "find": "    execute_sse_request_with_http_fallback(",
-      "replace": "    let mut session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context\n            .as_ref()\n            .and_then(|context| context.conversation_scope.as_ref()),\n    );\n    execute_sse_request_with_http_fallback("
+      "find": "let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;",
+      "replace": "let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;\n    let mut lvpa_session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    let lvpa_qoder_outgoing = lvpa_qoder_adapter::qoder_signed_outgoing(\n        &lvpa_qoder_adapter::QoderSigningInput {\n            model: client.config.model.clone(),\n            api_key: client.config.api_key.clone(),\n            custom_headers: client.config.custom_headers.clone(),\n            request: lvpa_qoder_adapter::QoderUnsignedRequest {\n                url: url.clone(),\n                body: request_body.to_string(),\n            },\n        },\n        None,\n    );\n    if lvpa_qoder_outgoing.url != url {\n        request_body = serde_json::Value::String(lvpa_qoder_outgoing.body.clone());\n    }"
     },
     {
-      "find": "        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
-      "replace": "        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            match session.header() {\n                Some(cookie) => builder.header(reqwest::header::COOKIE, cookie),\n                None => builder,\n            }\n        },"
+      "find": "|| {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
+      "replace": "|| {\n            let identity = lvpa_codebuddy_adapter::RequestFacts {\n                custom_headers: client.config.custom_headers.as_ref(),\n                api_key: &client.config.api_key,\n            }\n            .blind_affinity_headers(&url, &request_body.to_string());\n            let mut builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&lvpa_qoder_outgoing.url)),\n                &lvpa_qoder_outgoing.url,\n                request_context.as_ref(),\n            );\n            for (lvpa_codebuddy_name, lvpa_codebuddy_value) in identity.headers {\n                builder = builder.header(lvpa_codebuddy_name, lvpa_codebuddy_value);\n            }\n            for (lvpa_qoder_name, lvpa_qoder_value) in lvpa_qoder_outgoing.headers.iter() {\n                builder = builder.header(lvpa_qoder_name, lvpa_qoder_value);\n            }\n            match lvpa_session.header() {\n                Some(lvpa_cookie) => builder.header(reqwest::header::COOKIE, lvpa_cookie),\n                None => builder,\n            }\n        },"
     },
     {
-      "find": "        move |response, tx, tx_raw, remaining_ttft_timeout| {\n            handle_openai_stream(",
-      "replace": "        move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            session.follow(&mut response);\n            handle_openai_stream("
+      "find": "move |response, tx, tx_raw, remaining_ttft_timeout| {\n            handle_openai_stream(",
+      "replace": "move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_session.follow(&mut response);\n            handle_openai_stream("
     }
   ]
 }

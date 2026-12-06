@@ -8,6 +8,8 @@
 //! `reqwest::Request` carries no cookie jar, so the cookie is held here, and its
 //! only holder is the turn's own session.
 
+use std::sync::Arc;
+
 /// The cookie the gateway pins a turn with.
 pub const AFFINITY_COOKIE: &str = "affinity";
 
@@ -55,16 +57,29 @@ impl AffinityCue {
 /// The affinity one turn holds: [`AffinitySession::follow`] reads it off the
 /// response at the stream's opening, and [`AffinitySession::header`] states it
 /// for every request the turn sends after that.
+///
+/// The turn is the runtime's execution-lifetime identity, handed in as the scope
+/// the turn is stated on: the gateway pins a turn by answering its first frame,
+/// so every request numbered from that frame on belongs to the same scope, and
+/// two turns holding two scopes never read each other's cookie. That scope is the
+/// one value [`AffinitySession::follow`] and [`AffinitySession::header`] both
+/// take their reading from.
 #[derive(Debug, Clone, Default)]
 pub struct AffinitySession {
+    /// The turn this value is the session of: the one value the turn's scope is
+    /// held in, so the boundary between two turns stands in the session rather
+    /// than in the order its requests happen to be built.
+    turn: Option<Arc<String>>,
     cue: Option<AffinityCue>,
 }
 
 impl AffinitySession {
-    /// A turn with no cookie read yet. The cookie's scope is this value: it
-    /// lives as long as the turn does and reaches no other turn.
-    pub fn of_turn() -> Self {
-        Self { cue: None }
+    /// The session of the turn `turn` names, with no cookie read yet.
+    pub fn of_turn(turn: Option<&Arc<String>>) -> Self {
+        Self {
+            turn: turn.cloned(),
+            cue: None,
+        }
     }
 
     /// The `Cookie` header every request of this turn carries from here on.
