@@ -971,16 +971,20 @@ function cardPlace(project, where) {
 
 /// 一张清单的锁与它同生共死：名字只说明它是锁，去留由同一处位置判法答。原地解析的锁随树带走，包管理器在根上解析的锁随根上的清单走。
 /// 锁与它兄弟清单的对应只在此一处答：认不得的名字原样返回，读者据它答「不是锁」；没有兄弟清单的那把锁由 `ownsNoManifest` 认。
+const LOCK_SIBLINGS = Object.freeze([
+  [/^pnpm-lock\.ya?ml$/u, TREE_WORKSPACE_CARD],
+  [/^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST],
+]);
+
+const UNBROTHERED_LOCKS = Object.freeze(['Cargo.lock']);
+
 function siblingOfLock(named) {
-  return named
-    .replace(/^pnpm-lock\.ya?ml$/u, 'pnpm-workspace.yaml')
-    .replace(/^package-lock\.json$|^npm-shrinkwrap\.json$/u, TREE_PACKAGE_MANIFEST)
-    .replace(/^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST);
+  return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
 }
 
-/// 自己开根的清单：仓库根的 `Cargo.toml` 就是它的清单，其旁没有第二张，故它不按兄弟清单问去留。
+/// 自己开根的锁：仓库根的 `Cargo.toml` 就是它的清单，其旁没有第二张，故它不按兄弟清单问去留。
 function ownsNoManifest(named) {
-  return named === TREE_MANIFEST.replace(/\.toml$/u, '.lock');
+  return UNBROTHERED_LOCKS.includes(named);
 }
 
 /// 清单件剥不剥只由一处答：包管理器开根的那一处清单与它的锁一道剥净，源码树自己的清单与它的锁一并留存。
@@ -989,7 +993,8 @@ function cardLeaves(project, entry, where) {
   if (isDirectoryEntry(entry)) return undefined;
   const stated = stripManifest(project)[SPEAKS_ALONE.names];
   const twin = siblingOfLock(named);
-  if (twin !== named) return !ownsNoManifest(twin) && stated.includes(twin) && cardPlace(project, where) !== CARD_PLACES.source;
+  if (twin !== named) return stated.includes(twin) && cardPlace(project, where) !== CARD_PLACES.source;
+  if (ownsNoManifest(named)) return true;
   if (!stated.includes(named)) return undefined;
   return cardPlace(project, where) !== CARD_PLACES.source;
 }
