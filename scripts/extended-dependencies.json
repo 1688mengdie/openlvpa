@@ -15,6 +15,21 @@
         "package": "sqlx",
         "version": "0.8",
         "scope": "workspace.dependencies.sqlx"
+      },
+      {
+        "package": "windows",
+        "version": "0.61",
+        "scope": "workspace.dependencies.windows"
+      },
+      {
+        "package": "windows-core",
+        "version": "0.61",
+        "scope": "workspace.dependencies.windows-core"
+      },
+      {
+        "package": "windows-future",
+        "version": "0.61",
+        "scope": "workspace.dependencies.windows-future"
       }
     ],
     "one-process": [
