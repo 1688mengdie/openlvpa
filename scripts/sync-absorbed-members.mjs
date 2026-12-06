@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, liveTableEntries, readStringArray, splitLines, tableEntries } from './toml-lines.mjs';
@@ -1964,8 +1964,6 @@ function writeSnapshotCards() {
         `${unplaced.map((key) => key.split('\u0000')[1]).join(', ')}, and the take is where a tree states every card it carries`,
     );
   }
-  mkdirSync(dirname(ROOT_MANIFEST), { recursive: true });
-  copyFileSync(ROOT_SEED, ROOT_MANIFEST);
   const stated = treeCards(projects);
   let written = 0;
   for (const { project, where, text } of stated.values()) {

@@ -129,20 +129,19 @@ export function buildWrapper() {
   const environment = wrapperEnvironment({ ...process.env, CARGO_TARGET_DIR: target });
 
   const { bench } = seamBench();
-  let built;
   try {
-    built = spawnSync("cargo", ["build", "--package", WRAPPER, "--bins"], {
+    const built = spawnSync("cargo", ["build", "--package", WRAPPER, "--bins"], {
       cwd: bench,
       env: environment,
       stdio: "inherit",
       shell: true,
     });
+    if (built.error !== undefined) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} neither comes up nor stands built (${built.error.message})`);
+    if (built.status !== 0) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} is not built and stands nowhere (cargo build answers ${built.status})`);
   } finally {
     rmSync(bench, { recursive: true, force: true });
   }
-  if (built.error !== undefined) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} neither comes up nor stands built (${built.error.message})`);
-  if (built.status !== 0) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} is not built and stands nowhere (cargo build answers ${built.status})`);
-
+  if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);
 }
 
