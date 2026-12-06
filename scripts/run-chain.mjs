@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, lockPath, resolveTake } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
+import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { runStep } from './sync-upstream.mjs';
@@ -25,10 +26,6 @@ function entrances() {
     }),
   );
 }
-
-const PNPM_LOCK = 'pnpm-lock.yaml';
-
-const PNPM_WORKSPACE = 'pnpm-workspace.yaml';
 
 function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
@@ -84,15 +81,19 @@ function install() {
   for (const line of `${settled.stdout ?? ''}`.trim().split('\n').filter((row) => row !== '')) say(`install: ${line}`);
 }
 
-/// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
-/// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states.
-/// `generate-lockfile` reads the crates the fetched index holds, and the install above has fetched every one of them. The pnpm
-/// lock is the one the merge resolved beside the frontend card, and this step names both halves of that one resolution.
+/// The one lock this step resolves is the crates': `generate-lockfile` reads the dependency declarations the merge cut into the
+/// root card, and the crates they name stand in the index every step reads. The frontend lock is resolved beside the frontend
+/// card, where the merge writes its importers, and this step names it nowhere a second time.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
   say(`lock: ${cargo} stands resolved over the cards the merge wrote`);
-  say(`lock: ${PNPM_LOCK} stands resolved beside ${PNPM_WORKSPACE}, as the merge resolved it`);
+}
+
+/// The MiniApp a clean clone ships is landed before the packages are fetched and long before the installer is formed: what this
+/// step writes is the copy an installation carries, so it lands ahead of the lock and the install rather than beside them.
+function payload() {
+  for (const held of syncOpenAlgoFrontend()) say(`payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
 }
 
 /// The frontend the native UI is built from is the app's own card, which the tree keeps and the root card does not list: nsh
@@ -164,39 +165,18 @@ function packaging() {
   return resolveTake('openbitfun', `scripts/${PACKAGED}.mjs`);
 }
 
-/// The card the profile is compiled from is the one the tree carries beside its own root card: that card states the harness the
-/// bridge is built against, and the profile it writes is what the package carries.
-const BRIDGE = 'packages/dsh-acp';
-
-/// The bridge the backend reads out of a package is the profile the packaging script stamps, and the tree's build writes none
-/// until that script has compiled the card it ships: the install and the compile are the script's own steps, and the stamp is the
-/// only thing a package reads a profile by. A package that carries the tree's placeholder ships no bridge while reading like one.
-const PROFILE_SCRIPT = 'scripts/prepare-dsh-profile.mjs';
-
-const UNSTAMPED = 'NOT-BUILT.md';
-const STAMP = '.openbitfun-bridge.json';
-
 /// The name a package is written under is the product's, read off the card the tree states at the root it hands in: every
 /// installer that script writes is named after it, so the one statement of it stands there.
 function packageName() {
   return JSON.parse(readFileSync(resolveTake('openbitfun', 'package.json'), 'utf8')).name;
 }
 
-function stamp() {
-  const card = dirname(resolveTake('openbitfun', PROFILE_SCRIPT));
-  run('npm', ['ci', '--no-audit', '--no-fund'], join(card, ...BRIDGE.split('/')), { ...process.env });
-  run('npm', ['run', 'build'], join(card, ...BRIDGE.split('/')), { ...process.env });
-  run(process.execPath, [resolveTake('openbitfun', PROFILE_SCRIPT)], card, { ...process.env });
-  say(`profile: the card below ${BRIDGE} stands installed and compiled, and its profile stamped where the package reads it`);
-}
-
 /// One command takes a clean clone to an installation: the platform's packaging script builds the shell, the backend and the UI
-/// from the mirror and writes them under the working root, and the profile is stamped before it runs because the package carries
-/// what is stamped by then. The command is sent and the chain goes on from it; the step answers the file an installation comes out
+/// from the mirror and writes them under the working root, and the profile is the script's own step, driven by the `--profile`
+/// this call hands it. The command is sent and the chain goes on from it; the step answers the file an installation comes out
 /// of, at the place the script roots it and under the name this host's name asks that script for.
 async function build() {
   const script = platformScript(packaging());
-  stamp();
   await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), cargoEnvironment());
   const name = INSTALLER_NAME.exec(readFileSync(script, 'utf8'))?.[1] ?? '';
   const version = VERSION_FIELD.exec(INSTALLER_VERSION.exec(readFileSync(script, 'utf8'))?.[0] ?? '')?.[1];
@@ -213,12 +193,12 @@ const RECIPES = new Map([
   ['absorb', () => runStep('absorb')],
   ['merge', () => runStep('merge')],
   ['patches', () => runStep('patches')],
+  ['payload', payload],
   ['lock', lock],
   ['install', install],
   ['frontend', frontend],
   ['dissolve', () => runStep('dissolve')],
   ['dev', () => desktopDev({ settle: true })],
-  ['build', build],
   ['start', build],
 ]);
 
