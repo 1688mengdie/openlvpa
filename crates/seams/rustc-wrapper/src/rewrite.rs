@@ -577,7 +577,7 @@ fn settle_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Pa
     for held in text.split_inclusive('\n') {
         let trimmed = held.trim();
         let at_key = !trimmed.starts_with(['#', '['])
-            && crate::edges::edge_key_of(held).is_some_and(|one| crate::edges::same_crate(one, &key));
+            && crate::edges::key_of(held).is_some_and(|one| crate::edges::same_crate(&one, &key));
         if !at_key {
             out.push_str(held);
             continue;
@@ -1210,15 +1210,6 @@ fn target_name(body: &[&str]) -> Option<String> {
     None
 }
 
-pub fn edge_key_of(line: &str) -> Option<&str> {
-    let name = line.split('=').next()?.trim();
-    let name = name.split('.').next()?.trim();
-    if name.is_empty() || !name.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-') {
-        return None;
-    }
-    Some(name)
-}
-
 fn crate_src_of(path: &Path) -> &Path {
     path.parent().unwrap_or(path)
 }
@@ -1335,7 +1326,7 @@ fn table_holds(card: &str, table: &str, key: &str) -> bool {
         if !inside || !trimmed.contains('=') {
             continue;
         }
-        if crate::edges::same_crate(crate::edges::edge_key_of(line).unwrap_or_default(), key) {
+        if crate::edges::same_crate(&crate::edges::stated_field(line, "package"), key) {
             return true;
         }
     }
