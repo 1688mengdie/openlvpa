@@ -1118,7 +1118,7 @@ function pathFields(fields) {
 }
 
 function versionFields(fields) {
-  return new Map([['version', fields.get('version')], ...[...fields].filter(([field]) => field !== 'version')]);
+  return new Map([['version', JSON.stringify(fields.get('version'))], ...[...fields].filter(([field]) => field !== 'version')]);
 }
 
 function fieldRow(fields) {
@@ -1168,8 +1168,8 @@ export function splitFields(body) {
 
 function statedValue(stated) {
   const value = stated.replace(/\s*\n\s*/g, ' ');
-  if (/^"/.test(value)) return { form: 'Table', fields: new Map([['version', value]]), stated: value.slice(1, -1) };
-  const fields = fieldsOf(value);
+  const bareSeries = value.match(/^"([^"]*)"$/);
+  const fields = bareSeries === null ? fieldsOf(value) : new Map([['version', bareSeries[1]]]);
   if (fields.size === 1 && unquoted(fields.get('workspace')) === 'true') return { form: 'Inherited', fields, stated: '`workspace = true`' };
   if (fields.has('version')) return { form: 'Table', fields, stated: value };
   if (fields.has('path')) return { form: 'Path', path: unquoted(fields.get('path')), fields, stated: value };
@@ -1195,7 +1195,7 @@ function landedGitEdge(key, read, edge) {
   const features = landed.features.length === 0
     ? []
     : [['features', `[${landed.features.map((name) => JSON.stringify(name)).join(', ')}]`]];
-  return { form: 'Table', fields: new Map([['version', JSON.stringify(landed.version)], ...features]), stated: JSON.stringify(landed.version) };
+  return { form: 'Table', fields: new Map([['version', landed.version], ...features]), stated: JSON.stringify(landed.version) };
 }
 
 const RENDERED_FORMS = {
@@ -1348,7 +1348,7 @@ function landedSeries(key, home) {
   return {
     form: 'Table',
     fields: new Map([
-      ['version', JSON.stringify(row.version)],
+      ['version', row.version],
       ...(features.length === 0 ? [] : [['features', `[${features.map((name) => JSON.stringify(name)).join(', ')}]`]]),
     ]),
     stated: JSON.stringify(row.version),
@@ -1383,7 +1383,7 @@ function mergeDependency(key, base, incoming) {
     return mergedFields(base.fields, incoming.fields, base.fields.get('version'));
   }
   if (caretAllows(caretRange(left), right)) return mergedFields(base.fields, incoming.fields, base.fields.get('version'));
-  if (caretAllows(caretRange(right), left)) return mergedFields(base.fields, incoming.fields, JSON.stringify(right));
+  if (caretAllows(caretRange(right), left)) return mergedFields(base.fields, incoming.fields, right);
   throw new Error(
     `workspace data: no single range satisfies both trees for \`${key}\`: ${base.from} names ${left} ` +
       `and ${incoming.from} names ${right}, and neither range accepts the other's version. ` +
@@ -1499,7 +1499,7 @@ function hostOwnedKeys(text) {
     );
   }
   return new Map([...settledDependencies(content, opened)].flatMap(([key, entry]) => {
-    const version = unquoted(statedVersion(entry));
+    const version = statedVersion(entry);
     return version === null ? [] : [[key, version]];
   }));
 }
