@@ -129,8 +129,9 @@ export function buildWrapper() {
   const environment = wrapperEnvironment({ ...process.env, CARGO_TARGET_DIR: target });
 
   const { bench } = seamBench();
+  let built;
   try {
-    spawnSync("cargo", ["build", "--package", WRAPPER, "--bins"], {
+    built = spawnSync("cargo", ["build", "--package", WRAPPER, "--bins"], {
       cwd: bench,
       env: environment,
       stdio: "inherit",
@@ -139,10 +140,17 @@ export function buildWrapper() {
   } finally {
     rmSync(bench, { recursive: true, force: true });
   }
+  if (built.error !== undefined) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} neither comes up nor stands built (${built.error.message})`);
+  if (built.status !== 0) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} is not built and stands nowhere (cargo build answers ${built.status})`);
 
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  buildWrapper();
+  try {
+    buildWrapper();
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  }
 }

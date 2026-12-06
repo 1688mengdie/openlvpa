@@ -252,5 +252,8 @@ export async function runChain(entranceName) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const requested = process.argv.slice(2);
   if (requested[0] === 'order') process.stdout.write(`${readShape()(requested[1] ?? 'dev').join('\n')}\n`);
-  else runChain(requested[requested[0] === 'step' ? 1 : 0]);
+  else runChain(requested[requested[0] === 'step' ? 1 : 0]).catch((error) => {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  });
 }
