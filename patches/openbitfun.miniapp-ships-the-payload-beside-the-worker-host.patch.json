@@ -1,0 +1,18 @@
+{
+  "landed": "member:openbitfun/scripts",
+  "files": [
+    {
+      "file": "openbitfun/scripts/desktop-nsh-package-common.mjs",
+      "replacements": [
+        {
+          "find": "    [join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
+          "replace": "    [join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],\n    [MINIAPPS_DIR, \"miniapps\"],"
+        },
+        {
+          "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {",
+          "replace": "const MINIAPPS_DIR = join(root, \"miniapps\");\n\nexport function backendResources({ webSite, flashgrep = null, dshProfile = null }) {"
+        }
+      ]
+    }
+  ]
+}
