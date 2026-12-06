@@ -301,22 +301,16 @@ export function frontendRootPath(project, payload) {
   return held === '.' ? root : join(root, ...held.split('/'));
 }
 
-/// The pages the landed copy needs beside the one it runs: the product states the first, and the second is the runner a
-/// user opens the app's own scripts from, which stands in the sources the build read.
+/// The pages the landed copy runs: the one the tree built, which the host compiles as the MiniApp's document.
 export function landingFacts(payload, project) {
   const product = frontendProductPath(project);
-  const root = frontendRootPath(project, payload);
-  const files = {};
-  for (const name of ['index.html', 'openscript-runner.html']) {
-    const at = existsSync(join(product, name)) ? join(product, name) : join(root, name);
-    if (!existsSync(at)) {
-      throw new Error(
-        `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the landed copy would carry no ${name} for the host to open`,
-      );
-    }
-    files[name] = at;
+  const at = join(product, SOURCE_INDEX);
+  if (!existsSync(at)) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the landed copy would carry no ${SOURCE_INDEX} for the host to open`,
+    );
   }
-  return { root: product, files };
+  return { root: product, files: { [SOURCE_INDEX]: at } };
 }
 
 /// The file a reference the build wrote names. A reference the build wrote from the site root answers from the
