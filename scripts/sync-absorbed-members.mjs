@@ -25,7 +25,7 @@ import {
   mirrorMember,
   mirrorRoot,
   nativeOnlyCards,
-  productFace,
+  shellDirectory,
   snapshotMemberOf,
   snapshotMemberText,
   snapshotSections,
@@ -1542,9 +1542,10 @@ function leftCratesOff(project, cardText) {
 }
 
 function outsideShell(project, entries) {
-  const shell = productFace(project);
-  if (shell.face !== 'Directory') return entries;
-  return entries.filter((entry) => `${project.root}/${entry === '.' ? '' : entry}`.replace(/\/+$/, '') !== `${project.root}/${shell.directory}`);
+  if (mechanism(project) !== 'single-crate') return entries;
+  const directory = shellDirectory(project);
+  if (directory === '') return entries;
+  return entries.filter((entry) => `${project.root}/${entry === '.' ? '' : entry}`.replace(/\/+$/, '') !== `${project.root}/${directory}`);
 }
 
 function treeTablesText(project, commands, rootText) {
@@ -1581,6 +1582,12 @@ function packageDataLines(expected, hostText) {
 }
 
 function buildExpectedSegments(project, snapshotMemberTextValue) {
+  if (mechanism(project) === 'python-payload') {
+    throw new Error(
+      `[sync-absorbed-members] ${project.id} is landed as a payload, so it states no crate card and no segment of the root card, ` +
+        'and a payload read as a crate is the root card written from a tree it carries nothing of',
+    );
+  }
   const snapshotName = `${project.id}/${crateCardOf(project)}`;
   const memberText = leftCratesOff(project, snapshotMemberTextValue);
   const commands = mechanism(project) === 'cargo-workspace';
@@ -1638,11 +1645,11 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
         'a member the mirror cannot name is the shell as readily as it is the crate',
     );
   }
-  const shell = productFace(project);
-  if (shell.face === 'Directory' && (shell.directory === memberDirectory || memberDirectory.startsWith(`${shell.directory}/`))) {
+  const directory = shellDirectory(project);
+  if (directory !== '' && (directory === memberDirectory || memberDirectory.startsWith(`${directory}/`))) {
     throw new Error(
       `[sync-absorbed-members] the crate ${project.id} hands in stands at ${JSON.stringify(memberDirectory)}, and the directory ` +
-        `${JSON.stringify(shell.directory)} the tree gives its shell up with stands there too, so the member the mirror carries ` +
+        `${JSON.stringify(directory)} the tree gives its shell up with stands there too, so the member the mirror carries ` +
         `would carry the tree's shell as well. ` +
         crateRole +
         'that tree is the shell a tree gives up, and its frontend enters by the MiniApp landing',

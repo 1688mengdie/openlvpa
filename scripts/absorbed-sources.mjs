@@ -1017,10 +1017,10 @@ export function crateCardOf(project) {
 }
 
 /// The directory a single-crate tree hands in stays where it stands while the crate below it becomes a member: a tree whose
-/// directory carries nothing but the window gives that directory up whole.
+/// directory carries nothing but the window gives that directory up whole, and a tree that states no directory states none to give.
 export function shellIsGivenUp(project) {
   if (mechanism(project) === 'cargo-workspace') return shellDirectory(project) !== '';
-  return crateCardOf(project) === '' || shellDirectory(project) === '';
+  return shellDirectory(project) === '';
 }
 
 export function memberEntry(project) {
@@ -1041,7 +1041,8 @@ export function strippedDirectoryPath(project, root = projectRoot(project)) {
 
 /// The directory a tree's shell was built in, read off the one directory that tree states for it: where that directory is the
 /// shell's layer and no crate's the tree gives it up whole, and where the crate the tree hands in stands below it the directory
-/// stays and its window card is what leaves. A workspace tree states no window and so no directory of its own.
+/// stays and its window card is what leaves. A workspace tree states no window and so no directory of its own, and a tree landed
+/// as a payload reaches no Cargo face and states neither.
 export function productFace(project) {
   if (mechanism(project) === 'cargo-workspace') {
     if (shellDirectory(project) !== '') {
@@ -1053,6 +1054,7 @@ export function productFace(project) {
     }
     return { face: 'None', directory: null };
   }
+  if (mechanism(project) === 'python-payload') return { face: 'None', directory: null };
   const directory = shellDirectory(project);
   if (directory === '') {
     throw new Error(
