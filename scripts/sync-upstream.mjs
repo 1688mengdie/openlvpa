@@ -565,14 +565,12 @@ function mirrorFile(project, stated) {
 }
 
 /// A lock speaks on its own and stands nowhere in the take the strip acts on, and the mirror is a copy of what that leaves: the
-/// take lands the tree it cloned, the lock the tree carries leaves that copy, and the root resolves the one lock. The one
-/// file leaves through the strip that runs over the whole take, and this is that verdict read at the place each lock stands on
-/// the take: the strip and this step answer the same question off one face, and a lock beside a rooted card stays.
+/// take lands the tree it cloned, the lock the tree carries leaves that copy, and the root resolves the one lock. A lock is
+/// answered here alone — no strip rule answers for one, and no card's leave is asked here — so every lock the take carries
+/// leaves and no place that roots a card overrules it.
 function takeLocks(project) {
-  const face = stripRules(project);
   const root = takeRoot(project);
-  const locks = carriedLocks(root).filter((where) => face.carries(nameOfPath(where))
-    && face.strip(nameOfPath(where), directoryOn(root, where)));
+  const locks = carriedLocks(root);
   for (const where of locks) rmSync(join(root, ...where.split('/')), { force: true });
   if (locks.length > 0) {
     console.log(
@@ -596,21 +594,11 @@ function carriedLocks(root) {
       if (LOCK_FILE.test(entry.name)) held.push(named);
     }
   };
-  walk(root, '');
+  if (existsSync(root)) walk(root, '');
   return held;
 }
 
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
-
-function nameOfPath(where) {
-  return where.split('/').pop();
-}
-
-function directoryOn(root, where) {
-  const parts = where.split('/');
-  parts.pop();
-  return join(root, ...parts);
-}
 
 /// 第 1 步「取料」：树整棵清空后重取，全量、不剥离、不修改。
 function take(projects) {

@@ -714,13 +714,13 @@ function siblingOfLock(named) {
 }
 
 /// 一个条目去不去，看它所在的那一处是不是包管理器开根处：清单件与锁同走这一条，锁读它兄弟清单的同一条答案，自己不另判。
-/// 一处开根，它的清单留下、它的锁随开根处而去，故卡与锁在这一处得到同一条答案。
+/// 锁的答案不在此给：锁在 `takeLocks()` 一处答，一处开根处与它的锁得到同一条答案。
 function cardLeaves(project, entry, where) {
   if (isDirectoryEntry(entry)) return undefined;
   const named = nameOf(entry);
-  if (!isLockName(named) && !stripManifest(project)[SPEAKS_ALONE.names].includes(named)) return undefined;
-  if ((managerRoots(project).get(where) ?? []).includes(siblingOfLock(named))) return false;
-  return isLockName(named);
+  if (isLockName(named)) return undefined;
+  if (!stripManifest(project)[SPEAKS_ALONE.names].includes(named)) return undefined;
+  return !(managerRoots(project).get(where) ?? []).includes(siblingOfLock(named));
 }
 
 /// 剥净面只有一处入口：一个条目的名字与它所在的那一处，答它去不去。只给名字即问这个文件站在树根时去不去。
