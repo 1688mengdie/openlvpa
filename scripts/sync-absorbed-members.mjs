@@ -2167,29 +2167,6 @@ function claimPatchTable(project, rootText, crateText) {
   return rootText;
 }
 
-export function lockSections(text) {
-  const sections = [];
-  const head = [];
-  for (const line of splitLines(text)) {
-    if (/^\s*\[\[[^\]]+\]\]\s*$/.test(line)) {
-      sections.push({ header: line.trim(), lines: [line] });
-      continue;
-    }
-    if (sections.length === 0) head.push(line);
-    else sections[sections.length - 1].lines.push(line);
-  }
-  return { head, sections };
-}
-
-export function lockFields(section) {
-  const fields = {};
-  for (const line of section.lines.slice(1)) {
-    const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"\s*$/);
-    if (match !== null) fields[match[1]] = match[2];
-  }
-  return fields;
-}
-
 function dependencyFields(text) {
   const fields = [];
   for (const part of splitFields(text)) {

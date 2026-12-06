@@ -534,6 +534,7 @@ function applyPatch(name, face, entry, project) {
   const source = readFileSync(file, 'utf8');
   const landed = patchSource(source, { replacements: entry.replacements.filter((replacement) => !holds(source, replacement)) });
   if (landed.overlapping) return `${name} names two anchors over one span of ${entry.file}, and the file stands as it is`;
+  if (landed.idle) return `${name}: its anchors stand 0 times in ${entry.file}, so the file stands as the tree states it`;
   if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
   return `${name} lands ${landed.landed} statement(s) in ${entry.file}`;
 }
@@ -592,16 +593,6 @@ function take(projects) {
     writeSnapshot(project);
   }
   return { projects };
-}
-
-function landAbsorbedMembers() {
-  const face = shellFace();
-  console.log(
-    `[sync-upstream] merge: ${absorbedProjects().map((project) => project.id).join(', ')} speak from the repository root alone, and the shell ` +
-      `face ${face === null ? 'stands nowhere, the baseline bringing its own' : `stands at ${face.where}`}`,
-  );
-  syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
-  landRootSeries();
 }
 
 /// The root tables are written from the cards the take carries, and a card a tree states the edges of the series in carries that
@@ -674,6 +665,9 @@ function absorb(projects) {
 /// and the tables its root card states left with the strip that step ran: no card of a member states one, and no card the root
 /// reads carries the tables of the workspace again. A card the strip leaves is laid here as the take states it, because a step
 /// that reads the cards of a tree reads the ones the tree carries rather than the ones the strip kept.
+///
+/// 第 3 步「合成仓根」由 `syncAbsorbedFrontend` 一处写、一处读：members 与 `exclude`、依赖表、补丁表随它写下的前端卡一次落根，
+/// 它所解析的前端锁与本次 writer 写下的 `Cargo.lock` 同出一源，本步不逐面各答一次。
 function merge(projects) {
   for (const project of projects) {
     const at = takeRoot(project);
@@ -684,7 +678,8 @@ function merge(projects) {
   console.log(
     `[sync-upstream] merge: ${card.packages} frontend member(s) stand in ${card.written ? 'a card this run wrote' : 'the card this run read'}`,
   );
-  landAbsorbedMembers();
+  syncAbsorbedMembers({ check: false, frontend: syncAbsorbedFrontend });
+  landRootSeries();
   landDependencyFaces();
 }
 

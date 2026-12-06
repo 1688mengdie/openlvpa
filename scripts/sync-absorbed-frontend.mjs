@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,7 @@ import {
   snapshotSections,
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
+import { PNPM_HOME_DIR, targetPath } from './target-dir.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
 
 const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
@@ -843,36 +845,34 @@ function laidMembers(hostText) {
 
 /// The importer table of the lock this step resolves is written from the cards the workspace members stand on and from the
 /// resolutions the lock states of them: a lock a package manager resolves carries that table already, so this step writes the
-/// table of a lock and resolves no version — the versions are the install's, and a second resolution here is a second answer to
-/// the one question the install settles.
-export function syncAbsorbedFrontend({ quiet = false, directed = null } = {}) {
-  if (!existsSync(HOST_LOCK)) {
-    throw new Error(
-      `[sync-absorbed-frontend] ${HOST_LOCK} stands nowhere, and the importer rows this step writes are written against the ` +
-        'resolutions of that lock: the lock is resolved before its importer table is written',
-    );
-  }
+/// table of a lock and resolves no version of its own — the versions are the install's, and a second resolution here is a second
+/// answer to the one question the install settles.
+export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { nextText, unique, carried } = frontendMembers();
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
-  const lock = readFileSync(HOST_LOCK, 'utf8');
   const members = laidMembers(nextText);
-  const rewritten = renderLock(lock, members);
-  const nextLock = rewritten.text;
-  for (const note of rewritten.dropped) console.log(`[sync-absorbed-frontend] ${note}`);
-  const stale = !existsSync(HOST_WORKSPACE) || nextText !== readFileSync(HOST_WORKSPACE, 'utf8') || nextLock !== lock;
-  if (!stale) {
-    if (!quiet) console.log(`[sync-absorbed-frontend] up to date: ${summary}`);
-    return { packages: unique.length, projects: carried };
-  }
   for (const [at, { project, where, stated }] of treeCards(absorbedProjects())) {
     if (!existsSync(dirname(at))) continue;
     const target = join(mirrorRoot(project), ...where.split('/'));
     writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
   }
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
-  if (nextLock !== lock) writeFileSync(HOST_LOCK, nextLock, 'utf8');
+  resolveLock();
+  writeFileSync(HOST_LOCK, renderLock(readFileSync(HOST_LOCK, 'utf8'), members).text, 'utf8');
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace and lock: ${summary}`);
   return { packages: unique.length, projects: carried };
+}
+
+/// The card this step writes states the members and the ranges, and the versions the members read are the releases the install
+/// picks for them: a row of an importer states a release the registry answers for, and only an install answers it. The card and
+/// its lock are resolved here once, so the lock a developer's own install reads afterwards is the lock this pipeline resolved
+/// rather than a second one resolved beside it.
+function resolveLock() {
+  spawnSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, PNPM_HOME: targetPath(PNPM_HOME_DIR) },
+    stdio: 'inherit',
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

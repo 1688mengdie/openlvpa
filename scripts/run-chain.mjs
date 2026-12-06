@@ -7,7 +7,7 @@ import { REPO_ROOT, lockPath, resolveTake } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
-import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
+import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
@@ -27,6 +27,8 @@ function entrances() {
 }
 
 const PNPM_LOCK = 'pnpm-lock.yaml';
+
+const PNPM_WORKSPACE = 'pnpm-workspace.yaml';
 
 function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
@@ -77,31 +79,30 @@ function wrapper() {
 /// The packages stand fetched before anything is locked: a lock is resolved against the packages the working root holds.
 function install() {
   run('cargo', ['fetch'], REPO_ROOT, cargoEnvironment());
-  say('install: the crates the root card and the mirror list resolve stand fetched');
+  say('install: the crates the root card and the mirror list stand fetched');
   const settled = run('pnpm', ['fetch'], REPO_ROOT, pnpmEnvironment());
   for (const line of `${settled.stdout ?? ''}`.trim().split('\n').filter((row) => row !== '')) say(`install: ${line}`);
 }
 
 /// One lock is resolved for each face, and each is persisted where the root resolves it: the tool that resolves over the card
 /// above it is the one that writes the lock, so the two files the tools write are the two locks this repository states.
+/// `generate-lockfile` reads the crates the fetched index holds, and the install above has fetched every one of them. The pnpm
+/// lock is the one the merge resolved beside the frontend card, and this step names both halves of that one resolution.
 function lock() {
   const cargo = lockPath(REPO_ROOT);
   run('cargo', ['generate-lockfile'], REPO_ROOT, cargoEnvironment());
-  run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
-  say(`lock: ${cargo} and ${REPO_ROOT}/${PNPM_LOCK} stand resolved over the card the merge wrote`);
+  say(`lock: ${cargo} stands resolved over the cards the merge wrote`);
+  say(`lock: ${PNPM_LOCK} stands resolved beside ${PNPM_WORKSPACE}, as the merge resolved it`);
 }
 
 /// The frontend the native UI is built from is the app's own card, which the tree keeps and the root card does not list: nsh
 /// resolves the entry and the packages the renderers are compiled with out of that card, and it stands inside the mirror every
-/// other frontend of the same tree stands in. Its producer is a package of this workspace, laid by the install at the root, so one
-/// link at the root serves both the app card and the script that copies the renderers into it.
+/// other frontend of the same tree stands in. The install lays the packages that card and the root card name.
 function frontend() {
-  writeFrontendCard();
-  syncAbsorbedFrontend();
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
   const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
   run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app, pnpmEnvironment());
-  say(`frontend: ${APP} stands linked from its own card beside the card this step wrote`);
+  say(`frontend: ${APP} stands linked from its own card beside the card the merge wrote`);
   return vendor();
 }
 
