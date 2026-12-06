@@ -6,8 +6,8 @@
         "version": "0.30",
         "scope": "workspace.dependencies.libsqlite3-sys",
         "source": {
-          "crate": "libsqlite3-sys",
-          "table": "workspace.dependencies",
+          "crate": "openbitfun/src/crates/services/relay-service",
+          "table": "dependencies",
           "key": "libsqlite3-sys"
         }
       },
@@ -16,7 +16,7 @@
         "version": "0.32",
         "scope": "workspace.dependencies.rusqlite",
         "source": {
-          "crate": "rusqlite",
+          "crate": "openbitfun",
           "table": "workspace.dependencies",
           "key": "rusqlite"
         }
@@ -26,7 +26,7 @@
         "version": "0.8",
         "scope": "workspace.dependencies.sqlx",
         "source": {
-          "crate": "sqlx",
+          "crate": "openbitfun",
           "table": "workspace.dependencies",
           "key": "sqlx"
         }
