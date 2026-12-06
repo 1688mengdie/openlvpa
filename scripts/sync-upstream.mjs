@@ -523,8 +523,13 @@ function patches(projects) {
 /// the copy the frontend chain builds is not read here, and neither is a patch that states no body.
 ///
 /// The body a patch lands is the one the tree states with the patch on it: the merge writes the card a run already carries
-/// back from the take before this step reads it, and a copy the last run landed already carries the replacement. Replacing
-/// a span that already holds the replacement is a second landing, and one declaration lands once.
+/// back from the take before this step reads it, and a copy the last run landed already carries the replacement.
+///
+/// Every source one declaration names is read here, and the spans of the source are read in one pass: a declaration that
+/// states the rewrites of one source in one list states what that source reads as once every rewrite of it has landed.
+/// Which of them has already landed is answered by the source alone — a span the source states once is a span this run still
+/// has to write — rather than by asking each `find` whether its own replacement stands somewhere in the source, because a
+/// body one rewrite writes may hold the span a second rewrite of the same source names.
 function applyPatch(name, face, entry, project) {
   const where = face.landed.split(':')[0].trim();
   if (where !== 'member') return `${name} lands as ${where} and is not read here`;
@@ -532,9 +537,8 @@ function applyPatch(name, face, entry, project) {
   const file = mirrorFile(project, entry.file);
   if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8');
-  const landed = patchSource(source, { replacements: entry.replacements.filter((replacement) => !holds(source, replacement)) });
+  const landed = patchSource(source, { replacements: entry.replacements });
   if (landed.overlapping) return `${name} names two anchors over one span of ${entry.file}, and the file stands as it is`;
-  if (landed.idle) return `${name}: its anchors stand 0 times in ${entry.file}, so the file stands as the tree states it`;
   if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
   return `${name} lands ${landed.landed} statement(s) in ${entry.file}`;
 }
@@ -553,14 +557,6 @@ function carriedEdgeCard(project) {
     written.push(`${project.id}/${where}`);
   }
   return written.length === 0 ? null : `${written.join(', ')}: the crates patches/ requires stand in the cards they land on`;
-}
-
-/// Whether the source already carries the body a replacement states: the span the declaration names stands as the
-/// declaration asks it to stand, so the landing this run would make is the one the last run made.
-function holds(source, replacement) {
-  return typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string'
-    && source.split(replacement.find).length - 1 === 0
-    && source.split(replacement.replace).length - 1 === 1;
 }
 
 function mirrorFile(project, stated) {

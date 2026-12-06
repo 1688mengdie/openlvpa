@@ -1,0 +1,47 @@
+{
+  "landed": "member:openbitfun/src/crates/contracts/product-domains",
+  "files": [
+    {
+      "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/worker.rs",
+      "replacements": [
+        {
+          "find": "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum InstallDepsPlan {\n    SkipMissingPackageJson,\n    Run(InstallCommand),\n}",
+          "replace": "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum InstallDepsPlan {\n    SkipMissingPackageJson,\n    SkipMissingRequirements,\n    Run(InstallCommand),\n}"
+        },
+        {
+          "find": "\npub fn worker_pool_capacity() -> usize {",
+          "replace": "\n/// A backend's closure is a requirements file rather than a package manifest, and the two are two statements of one intent:\n/// whichever the app carries is installed and the other is not read. A backend that names a requirements file the app does not\n/// carry asks for nothing, exactly as an app that carries no package manifest asks for nothing.\n/// The command is the requirements file's own, so no runtime branch the host detected to run the Worker beside it decides how a\n/// Python closure is installed.\npub fn plan_install_requirements(requirements_exists: bool) -> InstallDepsPlan {\n    if !requirements_exists {\n        return InstallDepsPlan::SkipMissingRequirements;\n    }\n    InstallDepsPlan::Run(REQUIREMENTS_COMMAND)\n}\n\npub const REQUIREMENTS_COMMAND: InstallCommand = InstallCommand {\n    program: \"python\",\n    args: &[\"-m\", \"pip\", \"install\", \"--requirement\", \"requirements.txt\"],\n};\n\npub fn worker_pool_capacity() -> usize {"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/worker_pool.rs",
+      "replacements": [
+        {
+          "find": "        let package_json = app_dir.join(\"package.json\");\n        let command = match plan_install_deps(\n            package_json.exists(),\n            &self.runtime.kind,\n            which::which(\"pnpm\").is_ok(),\n        ) {",
+          "replace": "        let plan = match self.backend_requirements(app_dir) {\n            Some(requirements) => plan_install_requirements(app_dir.join(requirements).exists()),\n            None => plan_install_deps(\n                app_dir.join(\"package.json\").exists(),\n                &self.runtime.kind,\n                which::which(\"pnpm\").is_ok(),\n            ),\n        };\n        let command = match plan {"
+        },
+        {
+          "find": "            InstallDepsPlan::SkipMissingPackageJson => {\n                return Ok(InstallResult {\n                    success: true,\n                    stdout: String::new(),\n                    stderr: String::new(),\n                });\n            }\n            InstallDepsPlan::Run(command) => command,\n        };",
+          "replace": "            InstallDepsPlan::SkipMissingPackageJson | InstallDepsPlan::SkipMissingRequirements => {\n                return Ok(InstallResult {\n                    success: true,\n                    stdout: String::new(),\n                    stderr: String::new(),\n                });\n            }\n            InstallDepsPlan::Run(command) => command,\n        };"
+        },
+        {
+          "find": "    /// Install npm dependencies for the app (bun install or npm/pnpm install).",
+          "replace": "    /// The requirements file a backend names, read off the `meta.json` the landing wrote: an app that carries no backend\n    /// installs the manifest it was landed with, and one that names a file inside its own directory installs that closure.\n    fn backend_requirements(&self, app_dir: &Path) -> Option<String> {\n        let meta: MiniAppMeta =\n            serde_json::from_str(&std::fs::read_to_string(app_dir.join(META_JSON)).ok()?).ok()?;\n        let named = meta.backend?.requirements;\n        let held = if named.is_empty() {\n            DEFAULT_REQUIREMENTS\n        } else {\n            named.as_str()\n        };\n        let parts: Vec<&str> = held\n            .split(['/', '\\\\'])\n            .filter(|part| !part.is_empty() && *part != \".\")\n            .collect();\n        (!parts.contains(&\"..\") && !parts.is_empty()).then(|| parts.join(\"/\"))\n    }\n\n    /// Install npm dependencies for the app (bun install or npm/pnpm install)."
+        },
+        {
+          "find": "use openbitfun_product_domains::miniapp::types::{NodePermissions, NpmDep};",
+          "replace": "use openbitfun_product_domains::miniapp::storage::META_JSON;\nuse openbitfun_product_domains::miniapp::types::{MiniAppMeta, NodePermissions, NpmDep};"
+        },
+        {
+          "find": "use openbitfun_product_domains::miniapp::worker::{\n    plan_install_deps, select_lru_worker, worker_is_idle, worker_pool_at_capacity, InstallDepsPlan,\n};",
+          "replace": "use openbitfun_product_domains::miniapp::worker::{\n    plan_install_deps, plan_install_requirements, select_lru_worker, worker_is_idle,\n    worker_pool_at_capacity, InstallDepsPlan,\n};"
+        },
+        {
+          "find": "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum MiniAppWorkerPoolErrorKind {",
+          "replace": "const DEFAULT_REQUIREMENTS: &str = \"requirements.txt\";\n\n#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum MiniAppWorkerPoolErrorKind {"
+        }
+      ]
+    }
+  ]
+}
