@@ -1451,9 +1451,7 @@ function settlesHostRow(graph, owned, key) {
   return false;
 }
 
-/// The keys the host root declares for itself, read off the seed card: the seed states the host's rows and the markers of this
-/// script alone, since the merge step writes the root card and the seed is the one file it hands the root before it writes a row
-/// into it, so a row of the seed is a host row and a row this run wrote stands in no seed at all.
+/// The keys the host root declares for itself, read off the seed card, which stands before any row this run writes.
 function hostOwnedKeys(text) {
   const charted = new Map();
   for (const entry of tableEntries(text, DEPENDENCIES_TABLE, ROOT_SEED)) {
@@ -1943,10 +1941,6 @@ function writtenCard(project, where, held) {
   );
 }
 
-/// The mirror card is the root card of the round, read off the seed the host root states its rows in: the merge step hands the
-/// root that file and the root answers one row of one key, so a card that classifies the root's rows where the seed states them
-/// reads a row the root writes as a card of this round's own. This step therefore writes a copy of the seed at that place, and
-/// reading the copy lets `takeCards()` answer the members and the excludes alone.
 function writeSnapshotCards() {
   const projects = compiledProjects();
   const unread = new Set();
@@ -2019,8 +2013,6 @@ function patchSources(project) {
   return sources;
 }
 
-/// A member the root card lists is a card the tree states where the mirror carries it: the seed is the root card of the round, and
-/// a directory the root enters as a member is a crate cargo is handed and finds nothing at unless its card stands there.
 function assertListedCards(seedPath) {
   const host = readStringArray(readFileSync(seedPath, 'utf8'), 'members', seedPath);
   for (const project of compiledProjects()) {
@@ -2039,9 +2031,7 @@ function assertListedCards(seedPath) {
   }
 }
 
-/// Every row that stands in `[workspace.dependencies]`, keyed by the row's key and told apart by the marker it stands under: a
-/// region writes an opening marker, the keys it writes and a closing marker, so a row read between two markers is a row of this
-/// run and a row read under no marker is a row of the host.
+/// The one reading of `[workspace.dependencies]`, keyed by row, each told apart by the marker region it stands in.
 function dependencyRows(text, sourceName) {
   const content = contentLines(text);
   const opened = content.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
@@ -2179,7 +2169,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   const rows = writeRegions(hostText, hostAttributes, [...written.values()], roots);
   const run = dependencyRows(rows.manifest.join('\n'), ROOT_MANIFEST);
   const kept = [...dependencyRows(seedText, ROOT_SEED)]
-    .filter(([key]) => run.get(key) === undefined || run.get(key).marker !== null)
+    .filter(([key]) => run.get(key)?.marker !== null)
     .flatMap(([, entry]) => entry.rows);
   const manifest = kept.length === 0 ? rows.manifest : writeRegions(
     rows.manifest.join('\n'),
