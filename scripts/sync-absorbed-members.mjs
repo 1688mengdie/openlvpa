@@ -363,7 +363,7 @@ function regionPlans(name, file, located, sections, dropped, regions) {
         headers: header,
         again: [],
       });
-      if (live > 0) cursor = at + header.length;
+      cursor = at + header.length;
       continue;
     }
     const content = file.lines.map(contentOf);
@@ -535,8 +535,9 @@ function insertionPoint(lines, region, cursor) {
     throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
   }
   const opened = region.array === null ? -1 : arrayAnchor(content, region.array, header);
-  if (opened === -1) return { inserted: Math.min(Math.max(cursor, header), nextHeader(content, header) - 1), header };
-  return { inserted: Math.min(Math.max(closingOf(content, opened, nextHeader(content, opened + 1)), cursor + 1), nextHeader(content, header) - 1), header };
+  const limit = nextHeader(content, header);
+  if (opened === -1) return { inserted: Math.min(Math.max(cursor, header), limit - 1), header };
+  return { inserted: Math.min(Math.max(closingOf(content, opened, nextHeader(content, opened + 1)), cursor + 1), limit - 1), header };
 }
 
 function nextHeader(content, from) {
@@ -2093,6 +2094,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })), hostStatedKeys(hostText));
   const packageRows = packageDataLines(expected, hostText);
   const owned = ownDependencyLines(data);
+  const held = expected.map(({ segments }) => segments);
   const once = {
     'seam members': [
       '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
@@ -2103,6 +2105,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     'own workspace data': owned.blocks.length === 0
       ? null
       : [...owned.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.map((key) => renderDependency(key, owned.built.get(key))[0])]), ...owned.foot],
+    'absorbed excludes': held.flatMap((segments) => segments.excludes ?? []),
     'absorbed package data': packageRows,
     'absorbed profiles': profiles,
   };
