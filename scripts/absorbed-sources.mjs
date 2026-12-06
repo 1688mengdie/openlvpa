@@ -339,7 +339,7 @@ function reachProblems(project, where, text, crates) {
 function featureNames(value) {
   const stated = value.match(/features\s*=\s*(\[[^\]]*\])/u)?.[1] ?? '[]';
   return [...stated.replace(/^\[/, '').replace(/\]$/, '').split(',')]
-    .map((name) => name.trim().replace(/^"|"$/g, ''))
+    .map((name) => name.trim().match(/^"(.*)"$/u)?.[1] ?? name.trim().match(/^'(.*)'$/u)?.[1] ?? name.trim())
     .filter((name) => name !== '');
 }
 
