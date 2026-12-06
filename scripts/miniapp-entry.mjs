@@ -797,8 +797,9 @@ function selfContainedFrontend(root, page) {
   return { page: inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`), styles: sheets };
 }
 
-/// The entry a MiniApp's backend stands at inside its own landing, refused here rather than carried: a program named
-/// outside the landing is a program the host reads from a place this chain never wrote.
+/// The program a MiniApp's backend is, and the closure it reads: the entry the payload names, its directory and its
+/// requirements file, each stated below the same landing every other file of this app stands in. A program the host starts
+/// and a closure it never installs are two halves of one statement, so this is the one place either is read.
 function backendInside(payload) {
   const inside = (held) => {
     const parts = String(held).split(/[\\/]/).filter((part) => part !== '' && part !== '.');
@@ -806,13 +807,13 @@ function backendInside(payload) {
   };
   const backend = payload.backend;
   if (backend === undefined || backend === null) return undefined;
-  const entry = typeof backend.entry === 'string' ? inside(backend.entry) : null;
+  const entry = typeof payload.entry === 'string' ? inside(payload.entry) : null;
   const root = backend.root === undefined ? '' : inside(backend.root);
   const requirements = backend.requirements === undefined ? '' : inside(backend.requirements);
   if (entry === null || entry === '' || root === null || requirements === null) {
     fail(
       `${DECLARATION} names a backend whose entry, root or requirements escapes the landing: ` +
-        `${JSON.stringify(backend)}, and the host starts a backend from the landing it read`,
+        `${JSON.stringify({ entry: payload.entry, ...backend })}, and the host starts a backend from the landing it read`,
     );
     return undefined;
   }
@@ -1071,13 +1072,31 @@ export function syncOpenAlgoFrontend() {
   const payload = payloadDeclaration();
   const project = payloadProject(payload);
   const target = resolveLanding(payload);
+  const tree = mirrorRoot(project);
   const runtime = join(mirrorRoot(absorbedProjects()[0]), ...TREE_RUNTIME.split('/').slice(1));
   if (!existsSync(runtime)) {
     throw new Error(`[sync-openalgo-frontend] ${runtime} stands nowhere, so the payload has no window to run in`);
   }
+  const backend = backendInside(payload);
+  if (backend === undefined) {
+    throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names no backend, so the landed MiniApp runs no program`);
+  }
+  const program = backend.root === '' ? backend.entry : `${backend.root}/${backend.entry}`;
+  if (!existsSync(join(tree, ...backend.root.split('/').filter((part) => part !== '')))) {
+    throw new Error(`[sync-openalgo-frontend] ${project.id}: ${backend.root} stands nowhere below ${tree}, so nothing starts there`);
+  }
+  if (!existsSync(join(tree, ...program.split('/')))) {
+    throw new Error(`[sync-openalgo-frontend] ${project.id}: ${program} stands nowhere below ${tree}, so the backend has no entry`);
+  }
+  if (!existsSync(join(tree, ...backend.requirements.split('/').filter((part) => part !== '')))) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id}: ${backend.requirements} stands nowhere below ${tree}, so the backend reads no closure`,
+    );
+  }
   const member = replayMemberPatches();
   const patches = declaredPatches(project);
   const landed = landBundle(payload, project, target, buildFrontend(project, payload));
+  const carried = replayPatches(project, target, patches);
   const patched = replayPatches(project, join(target, 'source'), patches);
-  return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, member, root: landed.facts.root }];
+  return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, carried, member, root: landed.facts.root }];
 }

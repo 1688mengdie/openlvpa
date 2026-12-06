@@ -1,0 +1,10 @@
+{
+  "landed": "member:openbitfun/src/crates/assembly/core",
+  "file": "openbitfun/src/crates/assembly/core/src/miniapp/mod.rs",
+  "replacements": [
+    {
+      "find": "    AgentPermissions, AiPermissions, EsmDep, FsPermissions, MiniApp, MiniAppAiContext, MiniAppMeta,",
+      "replace": "    AgentPermissions, AiPermissions, EsmDep, FsPermissions, MiniApp, MiniAppAiContext, MiniAppBackend,\n    MiniAppMeta,"
+    }
+  ]
+}

@@ -3,9 +3,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, lockPath, resolveTake } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, lockPath, resolveTake, snapshotCardText } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
+import { buildWrapper, compilerEnvironment } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
@@ -34,10 +34,13 @@ function say(what) {
 }
 
 /// The root card of a clone carries every generated region with its markers and no line inside them, and those regions are what the
-/// merge writes from the baseline trees: a card stated from the template beside the order card stands before any step reads it.
+/// merge writes from the baseline trees: a card stated from the template beside the order card stands before any step reads it. The
+/// seam binary stands built from that card here as well, because the merge hands the member edges to it and the card the wrapper is
+/// built from is the one this step just wrote.
 function coldStart() {
   runStep('cold-start');
-  say('cold-start: the root card stands written from the template a clone carries');
+  buildWrapper();
+  say('cold-start: the root card stands written from the template a clone carries, and the seam binary stands built from it');
 }
 
 /// A command that cannot be started at all is the one reading this step takes off it: what it would have written stands written
@@ -78,11 +81,6 @@ function pnpmEnvironment() {
   };
 }
 
-function wrapper() {
-  buildWrapper();
-  say(`wrapper: ${wrapperBinary()} is in place`);
-}
-
 /// The packages stand fetched before anything is locked: a lock is resolved against the packages the working root holds.
 function install() {
   run('cargo', ['fetch'], REPO_ROOT, cargoEnvironment());
@@ -104,12 +102,15 @@ function lock() {
 /// other frontend of the same tree stands in. Its producer is a package of this workspace and it stands above the app, so the
 /// handler of this repository resolves it from the root link the install at the root lays, and the link the root stands beside the
 /// app's card is taken out of that card before the app is linked and written back after it: one place answers what the card states,
-/// and a card stating the copy this repository writes is a card the next run reads twice.
+/// and a card stating the copy this repository writes is a card the next run reads twice. The card itself is one the strip leaves
+/// nowhere, because the package manager roots at it: it is written back from the snapshot before any install reads it, and every
+/// statement below reads that one copy.
 function frontend() {
   writeFrontendCard();
   syncAbsorbedFrontend();
   run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
   const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
+  writeFileSync(join(app, TREE_PACKAGE_MANIFEST), snapshotCardText('openbitfun', `${APP}/${TREE_PACKAGE_MANIFEST}`), 'utf8');
   const card = cardWithoutRootLinks(readFileSync(join(app, TREE_PACKAGE_MANIFEST), 'utf8'));
   run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app, pnpmEnvironment());
   writeFileSync(join(app, TREE_PACKAGE_MANIFEST), card, 'utf8');
@@ -211,10 +212,16 @@ function packageName() {
 }
 
 /// The bridge card is a package of its own, laid by the install at the tree's root and rooted at the bridge's own card: that is the
-/// card the package manager reads its lock beside and the one the install at the root already laid against it.
+/// card the package manager reads its lock beside and the one the install at the root already laid against it. The card and the
+/// lock are the bridge's own files, and the strip leaves both nowhere because the package manager roots at that card: the place
+/// the strip judged them at is the place they are written back from, and every statement below reads that one copy.
 function stamp() {
   const card = dirname(resolveTake('openbitfun', PROFILE_SCRIPT));
   const bridge = join(card, ...BRIDGE.split('/'));
+  for (const name of [TREE_PACKAGE_MANIFEST, PNPM_LOCK]) {
+    const stated = snapshotCardText('openbitfun', `${BRIDGE}/${name}`);
+    if (stated !== null) writeFileSync(join(bridge, name), stated, 'utf8');
+  }
   run('npm', ['install', '--no-audit', '--no-fund'], bridge, { ...process.env });
   run('npm', ['run', 'build'], bridge, { ...process.env });
   run(process.execPath, [resolveTake('openbitfun', PROFILE_SCRIPT)], card, { ...process.env });
@@ -249,9 +256,9 @@ async function build() {
 }
 
 /// 工序与 `crates/wiring/shape/chain.json` 的格同名：两处同名而这一处无格，运行到它即停。`build` 是入口名，`start` 是它跑到
-/// 的那一格，一个动作一个格一个名。
+/// 的那一格，一个动作一个格一个名。接缝件的编译只在 `merge` 那一格之前发出，故 `wrapper` 不占格：根卡先由 `cold-start` 写，
+/// 每一步按卡运行。
 const RECIPES = new Map([
-  ['wrapper', wrapper],
   ['cold-start', coldStart],
   ['take', () => runStep('take')],
   ['absorb', () => runStep('absorb')],

@@ -1,0 +1,42 @@
+{
+  "landed": "member:openbitfun/src/crates/assembly/core",
+  "file": "openbitfun/src/crates/assembly/core/src/miniapp/js_worker_pool.rs",
+  "replacements": [
+    {
+      "find": "use crate::miniapp::types::{NodePermissions, NpmDep};",
+      "replace": "use crate::miniapp::types::{MiniAppBackend, NodePermissions, NpmDep};"
+    },
+    {
+      "find": "    pub async fn get_or_spawn(\n        &self,\n        app_id: &str,\n        worker_revision: &str,",
+      "replace": "    pub async fn get_or_spawn(\n        &self,\n        app_id: &str,\n        backend: Option<&MiniAppBackend>,\n        worker_revision: &str,"
+    },
+    {
+      "find": "        self.inner\n            .get_or_spawn(app_id, worker_revision, policy_json, node_perms)",
+      "replace": "        self.inner\n            .get_or_spawn(app_id, backend, worker_revision, policy_json, node_perms)"
+    },
+    {
+      "find": "    pub async fn get_or_spawn_with_app_dir(\n        &self,\n        worker_key: &str,\n        app_id: &str,\n        app_dir: &Path,\n        worker_revision: &str,",
+      "replace": "    pub async fn get_or_spawn_with_app_dir(\n        &self,\n        worker_key: &str,\n        app_id: &str,\n        app_dir: &Path,\n        backend: Option<&MiniAppBackend>,\n        worker_revision: &str,"
+    },
+    {
+      "find": "            .get_or_spawn_with_app_dir(\n                worker_key,\n                app_id,\n                app_dir,\n                worker_revision,",
+      "replace": "            .get_or_spawn_with_app_dir(\n                worker_key,\n                app_id,\n                app_dir,\n                backend,\n                worker_revision,"
+    },
+    {
+      "find": "    pub async fn call(\n        &self,\n        app_id: &str,\n        worker_revision: &str,",
+      "replace": "    pub async fn call(\n        &self,\n        app_id: &str,\n        backend: Option<&MiniAppBackend>,\n        worker_revision: &str,"
+    },
+    {
+      "find": "            .call(\n                app_id,\n                worker_revision,",
+      "replace": "            .call(\n                app_id,\n                backend,\n                worker_revision,"
+    },
+    {
+      "find": "    pub async fn call_with_app_dir(\n        &self,\n        worker_key: &str,\n        app_id: &str,\n        app_dir: &Path,\n        worker_revision: &str,",
+      "replace": "    pub async fn call_with_app_dir(\n        &self,\n        worker_key: &str,\n        app_id: &str,\n        app_dir: &Path,\n        backend: Option<&MiniAppBackend>,\n        worker_revision: &str,"
+    },
+    {
+      "find": "            .call_with_app_dir(\n                worker_key,\n                app_id,\n                app_dir,\n                worker_revision,",
+      "replace": "            .call_with_app_dir(\n                worker_key,\n                app_id,\n                app_dir,\n                backend,\n                worker_revision,"
+    }
+  ]
+}

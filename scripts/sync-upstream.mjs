@@ -556,11 +556,14 @@ function carriedEdgeCard(project) {
 }
 
 /// Whether the source already carries the body a replacement states: the span the declaration names stands as the
-/// declaration asks it to stand, so the landing this run would make is the one the last run made.
+/// declaration asks it to stand, so the landing this run would make is the one the last run made. A replacement stating
+/// how many times its span stands asks for that many standings of the body, and one stating none asks for one.
 function holds(source, replacement) {
+  const standings = replacement?.occurrences ?? 1;
   return typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string'
+    && Number.isInteger(standings) && standings > 0
     && source.split(replacement.find).length - 1 === 0
-    && source.split(replacement.replace).length - 1 === 1;
+    && source.split(replacement.replace).length - 1 === standings;
 }
 
 function mirrorFile(project, stated) {

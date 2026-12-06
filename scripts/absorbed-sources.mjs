@@ -457,35 +457,49 @@ const SNAPSHOT_HEADER = [
   'and a card the declaration does not state is a card no later step reads.',
 ];
 
-/// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
-/// `find` that stands exactly once is the span the patch means, and a `find` that stands zero or twice names no span, and
-/// one span of text is replaced once however many replacements name it. A declaration that states bodies and lands none
-/// of them answers `idle`, so a patch whose anchors no longer stand in the source it names reads as that and not as a
-/// patch that changed nothing because it had nothing to change. The snapshot and the mirror are two copies of one tree,
-/// so both are written by this reading rather than each deciding for itself whether a patch is in.
+/// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a `find`
+/// names the spans the patch means, and a replacement that states `occurrences` names a span standing that many times while
+/// one that states none names a span standing once — a `find` that stands any other number of times names no span, and one
+/// span of text is replaced for every one of its standings whoever names it. A replacement whose span the source no longer
+/// carries is read against a source the rest of the same declaration already landed on, once: a patch whose bodies chain one
+/// onto the next is read whole, and not as one body standing and the rest naming no span. A declaration that states bodies
+/// and lands none of them answers `idle`, so a patch whose anchors no longer stand in the source it names reads as that and
+/// not as a patch that changed nothing because it had nothing to change. The snapshot and the mirror are two copies of one
+/// tree, so both are written by this reading rather than each deciding for itself whether a patch is in.
 export function patchSource(source, face) {
   const replacements = face?.replacements ?? [];
-  const found = [];
-  for (const replacement of replacements) {
-    if (typeof replacement?.find !== 'string' || replacement.find === '') continue;
-    if (typeof replacement.replace !== 'string') continue;
-    if (source.split(replacement.find).length - 1 !== 1) continue;
-    if (found.some((one) => source.slice(one.at, one.end) === replacement.find)) continue;
-    const at = source.indexOf(replacement.find);
-    found.push({ at, end: at + replacement.find.length, replace: replacement.replace });
-  }
   const stated = replacements.filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
-  ).length;
-  const idle = stated > 0 && found.length === 0;
-  const overlapping = found.some((one, position) =>
+  );
+  const spansIn = (text) => {
+    const found = [];
+    for (const replacement of stated) {
+      const standings = replacement.occurrences ?? 1;
+      if (!Number.isInteger(standings) || standings < 1) continue;
+      if (text.split(replacement.find).length - 1 !== standings) continue;
+      if (found.some((one) => text.slice(one.at, one.end) === replacement.find)) continue;
+      for (let at = text.indexOf(replacement.find); at !== -1; at = text.indexOf(replacement.find, at + 1)) {
+        found.push({ at, end: at + replacement.find.length, replace: replacement.replace });
+      }
+    }
+    return found;
+  };
+  const apply = (text, found) => {
+    let landed = text;
+    for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
+      landed = `${landed.slice(0, anchor.at)}${anchor.replace}${landed.slice(anchor.end)}`;
+    }
+    return landed;
+  };
+  const overlapping = (found) => found.some((one, position) =>
     found.slice(position + 1).some((other) => one.at < other.end && other.at < one.end));
-  if (overlapping) return { text: source, landed: 0, stated, idle: false, overlapping: true };
-  let text = source;
-  for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
-    text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
-  }
-  return { text, landed: found.length, stated, idle, overlapping: false };
+  const first = spansIn(source);
+  if (overlapping(first)) return { text: source, landed: 0, stated: stated.length, idle: false, overlapping: true };
+  const once = apply(source, first);
+  const rest = once === source ? [] : spansIn(once);
+  if (overlapping(rest)) return { text: source, landed: 0, stated: stated.length, idle: false, overlapping: true };
+  const landed = first.length + rest.length;
+  return { text: apply(once, rest), landed, stated: stated.length, idle: stated.length > 0 && landed === 0, overlapping: false };
 }
 
 /// What one declaration says it changes, read off the two shapes `patches/` states it in: a declaration names one source
@@ -650,7 +664,7 @@ function patchedCard(project, where, text) {
 
 /// The card a tree states at one place, read off the line the take runs on: a card a tree states is the card the take writes,
 /// and a place the line states no card at stands on no card of that tree.
-function snapshotCardText(project, where) {
+export function snapshotCardText(project, where) {
   const path = snapshotPath(project);
   if (path === null) return null;
   if (!existsSync(path)) {
@@ -957,30 +971,31 @@ const CARD_PLACES = Object.freeze({
 
 /// 一个清单件站在树的哪个位置：源码树自己的清单，或包管理器在树根与构建根开根的那一张。树根、构建根、源码树内三处都由树自己那几处
 /// 声明答：树根是 `sync.packageManifest` 的目录，构建根是树声明的 `sync.buildConfigFiles` 里清单件的目录，源码树内是其下的其余各处。
+/// 每一处都由声明给出的清单路径与它们所列件所在的目录算出：一条目录只算一层，故一条该处声明的目录下可能站两个清单（`package.json`
+/// 与 `Cargo.toml`），它们同属那一处。
 function cardPlace(project, where) {
   const roots = [packageManifestPath(project), ...(project?.sync?.buildConfigFiles ?? [])].map(directoryOf);
   return roots.includes(where) ? CARD_PLACES.root : CARD_PLACES.source;
 }
 
 /// 一张清单的锁与它同生共死：名字只说明它是锁，去留由同一处位置判法答。原地解析的锁随树带走，包管理器在根上解析的锁随根上的清单走。
-const LOCK_NAMES = new Set(['Cargo.lock', 'pnpm-lock.yaml', 'pnpm-lock.yml', 'yarn.lock', 'bun.lock', 'bun.lockb']);
-
-function siblingOfLock(named) {
-  return named
-    .replace(/^pnpm-lock\.ya?ml$/u, 'pnpm-workspace.yaml')
-    .replace(/^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST);
-}
+/// 锁与它同处的那张清单由一处映射答：一处目录里的锁归到该处包管理器读的那张清单名下，故「哪一处开根」这一件事仍只有一处判法。
+const LOCK_NAMES = new Map([
+  ['Cargo.lock', TREE_MANIFEST],
+  ['pnpm-lock.yaml', TREE_WORKSPACE_CARD],
+  ['pnpm-lock.yml', TREE_WORKSPACE_CARD],
+  ['yarn.lock', TREE_PACKAGE_MANIFEST],
+  ['bun.lock', TREE_PACKAGE_MANIFEST],
+  ['bun.lockb', TREE_PACKAGE_MANIFEST],
+]);
 
 /// 清单件剥不剥只由一处答：包管理器开根的那一处清单与它的锁一道剥净，源码树自己的清单与它的锁一并留存。
 function cardLeaves(project, entry, where) {
   const named = nameOf(entry);
   if (isDirectoryEntry(entry)) return undefined;
+  const twin = LOCK_NAMES.get(named);
+  if (twin !== undefined) return cardPlace(project, where) !== CARD_PLACES.source;
   const stated = stripManifest(project)[SPEAKS_ALONE.names];
-  if (LOCK_NAMES.has(named)) {
-    const twin = siblingOfLock(named);
-    if (twin === named || !stated.includes(twin)) return true;
-    return cardPlace(project, where) !== CARD_PLACES.source;
-  }
   if (!stated.includes(named)) return undefined;
   return cardPlace(project, where) !== CARD_PLACES.source;
 }
