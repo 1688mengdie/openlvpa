@@ -441,44 +441,6 @@ const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
 
 const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
-function landRootTable(text, edges) {
-  const rows = text.split('\n');
-  const open = rows.findIndex((row) => row.trim() === '[workspace.dependencies]');
-  if (open === -1) return null;
-  const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
-  const end = close === -1 ? rows.length : close;
-  const written = [...rows];
-  let changed = false;
-  for (let at = end - 1; at > open; at -= 1) {
-    const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(rows[at]);
-    if (key === null) continue;
-    const held = edges.get(key[2]);
-    if (held === undefined) continue;
-    const line = landEdgeLine(held, rows[at]);
-    if (line === null || line === rows[at]) continue;
-    written[at] = line;
-    changed = true;
-  }
-  return changed ? written.join('\n') : null;
-}
-
-function landEdgeLine(features, held) {
-  const stated = held.match(/^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/);
-  if (stated === null) return null;
-  const [, indent, named, assign, value] = stated;
-  const bare = value.replace(/\s+#[^\n"]*$/, '').trim();
-  if (!bare.startsWith('{')) return null;
-  const landed = `features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`;
-  const rest = bare
-    .slice(1)
-    .replace(/\}\s*(?:#.*)?$/, '')
-    .split(',')
-    .map((field) => field.trim())
-    .filter((field) => field !== '' && !/^version\s*=/.test(field) && !/^features\s*=/.test(field))
-    .join(', ');
-  return `${indent}${named}${assign}{ ${landed}${rest === '' ? '' : `, ${rest}`} }`;
-}
-
 function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();

@@ -278,7 +278,7 @@ function featureFields(features) {
 }
 
 /// The one reader of a feature list as a card states it.
-function featureNames(stated) {
+export function featureNames(stated) {
   return stated.replace(/^\[/, '').replace(/\]$/, '').split(',')
     .map((name) => name.trim().match(/^"(.*)"$/u)?.[1] ?? name.trim().match(/^'(.*)'$/u)?.[1] ?? name.trim())
     .filter((name) => name !== '');

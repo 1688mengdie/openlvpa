@@ -13,12 +13,12 @@ import {
   REPO_ROOT,
   TREE_MANIFEST,
   UNLISTED,
-  absorbedFeatureNames,
   absorbedProjects,
   assertMechanismPairing,
   crateCardOf,
   crateMemberEntry,
   compiledProjects,
+  featureNames,
   featureRow,
   frontendRoots,
   mechanism,
@@ -1121,27 +1121,28 @@ function cardFields(body) {
 function fieldsOf(stated) {
   const value = typeof stated === 'string' ? stated.replace(/\s*\n\s*/g, ' ') : JSON.stringify(stated);
   const read = /^["']/.test(value) ? new Map([['version', value]]) : cardFields(value);
-  const features = read.has('features') ? absorbedFeatureNames(read.get('features')) : [];
-  const fields = new Map([...read].filter(([field]) => field !== 'features'));
-  if (read.has('path') === read.has('version')) throwForm(read);
-  return { form: read.has('path') ? 'Path' : 'Table', fields: new Map([...fields, ['features', features]]) };
+  const placed = new Map([...read].filter(([field, held]) => field !== 'features').map(([field, held]) => [field, bare(held)]));
+  if (!placed.has('path') !== !placed.has('version')) throwForm(placed);
+  return {
+    form: placed.has('path') ? 'Path' : 'Table',
+    fields: new Map([...placed, ['features', featureNames(read.get('features') ?? '')]]),
+  };
 }
 
-function throwForm(read) {
+function throwForm(placed) {
   throw new Error(
-    `workspace data: an entry states \`${[...read.keys()].join(' and ') || 'no field'}\`, and a row stands as a series or as a ` +
+    `workspace data: an entry states \`${[...placed.keys()].join(' and ') || 'no field'}\`, and a row stands as a series or as a ` +
       'path: `version` states one and `path` states the other, and neither stands beside the other',
   );
 }
 
 const FIELD_FORMS = new Map([
   ['version', (held) => JSON.stringify(held)],
-  ['features', featureRow],
+  ['features', (held) => featureRow(held)],
 ]);
 
 const FIELD_FORM = (held) => held;
 
-/// One row per field, and the one place an empty feature list is dropped: a row that names no feature is no feature face.
 function fieldRow(fields) {
   return [...fields]
     .filter(([field, held]) => field !== 'features' || held.length !== 0)
@@ -1195,12 +1196,7 @@ function statedValue(stated) {
   const inherited = [...fields].every(([field, held]) => (field === 'features' && held.length === 0)
     || (field === 'workspace' && parseBoolean(held) === true));
   if (inherited) return { form: 'Inherited', fields, stated: '`workspace = true`' };
-  if (fields.has('path') === fields.has('version')) {
-    throw new Error(
-      `workspace data: an entry states \`${fieldRow(fields)}\`, and a row stands as a series, as a path, or as \`workspace = true\` alone`,
-    );
-  }
-  if (fields.has('version')) return { form, fields, stated: bare(fields.get('version')) };
+  if (fields.has('version')) return { form, fields, stated: fields.get('version') };
   return { form, path: pathStated(fields.get('path')), fields, stated: String(stated) };
 }
 
@@ -1915,9 +1911,10 @@ function memberVersionCard(text, series) {
   if (series === null) return text;
   return treeLines(text)
     .map((line) => {
-      const stated = CARD_LINE(line).match(/^(\s*)version\.workspace(\s*=\s*)true(\s*)$/);
-      const end = stated === null ? '' : line.slice(CARD_LINE(line).length);
-      return stated === null ? line : `${stated[1]}version${stated[2]}"${series}"${stated[3]}${end}`;
+      const held = CARD_LINE(line);
+      const stated = held.match(/^(\s*)version\.workspace\s*=\s*true(\s*)$/);
+      if (stated === null) return line;
+      return `${stated[1]}${fieldRow(new Map([['version', series]]))}${stated[2]}${line.slice(held.length)}`;
     })
     .join('');
 }
