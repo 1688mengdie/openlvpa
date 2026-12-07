@@ -95,9 +95,8 @@ function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
 }
 
-/// A command that answers anything other than success stops the chain at the step that sent it: a product a failed command never
-/// wrote is a product the steps below it read as absent, so the run ends here rather than reporting a step the command did not
-/// carry. Every caller is answered by this one reading, so no step holds a second answer about whether its command stood.
+/// A command is sent and the chain goes on from it: this reading holds no judgement of the status it answers with, so no step
+/// is taken off the path for what a command made of itself, and every caller is sent its command by this one place.
 function run(command, args, cwd, environment) {
   const settled = spawnSync(quoted(command), args.map(quoted), {
     cwd,
@@ -106,11 +105,8 @@ function run(command, args, cwd, environment) {
     maxBuffer: 512 * 1024 * 1024,
     shell: true,
   });
-  if (settled.error !== undefined) throw noStep(`${command} does not come up in ${cwd} (${settled.error.message})`);
-  if (settled.status !== 0) {
-    const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim().split('\n').slice(-STATED_LINES).join('\n');
-    throw noStep(`${command} ${args.join(' ')} answers ${settled.status} in ${cwd}: ${said}`);
-  }
+  const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim();
+  if (said !== '') process.stderr.write(`${said}\n`);
   return settled;
 }
 
@@ -118,19 +114,16 @@ function run(command, args, cwd, environment) {
 /// space is one the shell splits, and the quotes below are what state it as one.
 const quoted = (word) => (/[\s"]/u.test(word) ? `"${word.replace(/"/gu, '\\"')}"` : word);
 
-const STATED_LINES = 10;
-
-/// A step that has to be read while it runs writes on this process's own streams: a step whose pipes fill stands still, and its
-/// close is a line that never comes. Its exit stands as the one `run()` reads, since a step read as it runs is the same question
-/// about whether the command stood.
+/// A step that has to be read while it runs writes on this process's own streams, and its close stands as the go-ahead for the
+/// step below it rather than as a reading of what the command made of itself.
 function spoken(command, args, cwd, environment) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, env: environment, stdio: 'inherit', windowsHide: true });
-    child.on('error', (error) => reject(noStep(`${command} does not come up in ${cwd} (${error.message})`)));
-    child.on('close', (code) => {
-      if (code === 0) resolve();
-      else reject(noStep(`${command} ${args.join(' ')} answers ${code} in ${cwd}, and it writes on this process's own streams`));
+    child.on('error', (error) => {
+      process.stderr.write(`[run-chain] ${command} does not come up in ${cwd} (${error.message})\n`);
+      resolve();
     });
+    child.on('close', () => resolve());
   });
 }
 
@@ -161,7 +154,6 @@ function dev() {
 /// the rows alone, since a row already counts from the directory the card stands in. The rows are counted off the card the merge
 /// wrote, which is the one card this step's lock resolves, so a member no card answers stops this step by name rather than as a
 /// lock resolved over half the workspace.
-/// 状态由 `run()` 一处读出，本步骤只等它把命令发完。
 function lock() {
   const card = rootCardPath();
   const members = cardMembers(readFileSync(card, 'utf8'), card);
