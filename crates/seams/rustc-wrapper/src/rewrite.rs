@@ -543,54 +543,31 @@ fn seam_module_paths(
     }
     roots
 }
+/// One edge of a card as the row it stands as: a card is one table and the table ends at its first head, so a row a card
+/// does not state stands at the last row of the table and ahead of the head that table ends at.
 fn state_the_edge(
     text: &str,
     dependency: &rules::SeamDependency,
     manifest: &Path,
 ) -> Result<String, String> {
-    if !declares_edge(text, dependency) {
-        let line = manifest_edge_line(dependency, manifest, text).trim_end().to_string();
-        return Ok(match section_end(text, "dependencies") {
-            Some(at) => {
-                let mut landed = text.to_string();
-                landed.insert_str(at, &format!("{line}\n"));
-                landed
+    let line = manifest_edge_line(dependency, manifest, text).trim_end().to_string();
+    Ok(match section_end(text, "dependencies") {
+        Some(at) => {
+            let mut landed = text.to_string();
+            landed.insert_str(at, &format!("{line}\n"));
+            landed
+        }
+        None => {
+            let mut landed = text.to_string();
+            if !landed.ends_with('\n') {
+                landed.push('\n');
             }
-            None => {
-                let mut landed = text.to_string();
-                if !landed.ends_with('\n') {
-                    landed.push('\n');
-                }
-                landed.push_str(&format!("[dependencies]\n{line}\n"));
-                landed
-            }
-        });
-    }
-    Ok(settle_the_edge(text, dependency, manifest))
+            landed.push_str(&format!("[dependencies]\n{line}\n"));
+            landed
+        }
+    })
 }
 
-fn settle_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Path) -> String {
-    let key = dependency.declared_name();
-    let line = manifest_edge_line(dependency, manifest, text).trim_end().to_string();
-    let mut standing = false;
-    let mut out = String::with_capacity(text.len() + line.len() + 1);
-    for held in text.split_inclusive('\n') {
-        let trimmed = held.trim();
-        let at_key = !trimmed.starts_with(['#', '['])
-            && crate::edges::key_of(held).is_some_and(|one| crate::edges::same_crate(&one, &key));
-        if !at_key {
-            out.push_str(held);
-            continue;
-        }
-        if standing {
-            continue;
-        }
-        standing = true;
-        let ending = if held.ends_with('\n') { "\n" } else { "" };
-        out.push_str(&format!("{line}{ending}"));
-    }
-    out
-}
 fn manifest_edge_line(dependency: &rules::SeamDependency, manifest: &Path, card: &str) -> String {
     let key = dependency.declared_name();
     let workspace = card
@@ -616,7 +593,7 @@ fn edge_statements(text: &str) -> Vec<(String, String, EdgeRows)> {
     while at < lines.len() {
         let mut whole = String::from(lines[at]);
         at += 1;
-        while crate::edges::inline_holds(&whole) && at < lines.len() {
+        while crate::edges::value_of(&whole).starts_with('{') && at < lines.len() {
             whole.push_str(lines[at]);
             at += 1;
         }
@@ -1274,31 +1251,6 @@ pub fn modules_of(text: &str) -> Vec<String> {
     out
 }
 
-fn normalized_package(name: &str) -> String {
-    name.replace('-', "_").to_ascii_lowercase()
-}
-pub fn edge_key_of(line: &str) -> Option<&str> {
-    let cut = line.find('=')?;
-    let alias = line[..cut].trim();
-    if alias.is_empty()
-        || alias.starts_with('[')
-        || alias.starts_with('#')
-        || alias.contains(char::is_whitespace)
-    {
-        return None;
-    }
-    Some(alias)
-}
-fn declares_edge(text: &str, dependency: &rules::SeamDependency) -> bool {
-    let target = normalized_package(&dependency.package);
-    let key = dependency.declared_name();
-    text.lines().any(|line| {
-        let Some(held) = edge_key_of(line) else {
-            return false;
-        };
-        crate::edges::same_crate(held, &key) || normalized_package(held) == target
-    })
-}
 fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path, workspace: bool) -> String {
     if workspace {
         return dependency.path.to_string();

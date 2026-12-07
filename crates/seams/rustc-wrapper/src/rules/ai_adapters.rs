@@ -4,6 +4,14 @@ const CODEBUDDY_PACKAGE: &str = "lvpa-codebuddy-adapter";
 
 const QODER_PACKAGE: &str = "lvpa-qoder-adapter";
 
+/// The keys the adapter crates read through `workspace = true`, stated by the seam crate that reads them: the crate the seams
+/// are injected into names them itself, so the module written into it reads every key its source already spells. The registry
+/// settings `reqwest` inherits come with the mirror root, which states that one series for every crate of its workspace.
+static MEMBER_EDGES: &[SeamDependency] = &[
+    SeamMember::member("anyhow"), SeamMember::member("reqwest"), SeamMember::member("rustls"),
+    SeamMember::member("tokio"), SeamMember::member("wasmi"), SeamMember::member("getrandom"),
+];
+
 static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
     SeamDependency {
         name: CODEBUDDY_PACKAGE,
@@ -53,124 +61,12 @@ static SEAMS: &[Seam] = &[
     Seam {
         module: CODEBUDDY,
         seeds: &["lib.rs"],
-        dependencies: &[
-            SeamMember::of("crates/seams/codebuddy-adapter", CODEBUDDY_PACKAGE).into_dependency(),
-            SeamDependency {
-                name: "serde_json",
-                package: "serde_json",
-                version: Some("1"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-            SeamDependency {
-                name: "reqwest",
-                package: "reqwest",
-                version: Some("0.12"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-        ],
+        dependencies: MEMBER_EDGES,
     },
     Seam {
         module: QODER,
         seeds: &["lib.rs"],
-        dependencies: &[
-            SeamMember::of("crates/seams/qoder-adapter", QODER_PACKAGE).into_dependency(),
-            SeamDependency {
-                name: "anyhow",
-                package: "anyhow",
-                version: Some("1"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-            SeamDependency {
-                name: "serde_json",
-                package: "serde_json",
-                version: Some("1"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-            SeamDependency {
-                name: "reqwest",
-                package: "reqwest",
-                version: Some("0.13.4"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-            SeamDependency {
-                name: "rustls",
-                package: "rustls",
-                version: Some("0.23"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-            SeamDependency {
-                name: "tokio",
-                package: "tokio",
-                version: Some("1"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-            SeamDependency {
-                name: "wasmi",
-                package: "wasmi",
-                version: Some("0.31.2"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-            SeamDependency {
-                name: "getrandom",
-                package: "getrandom",
-                version: Some("0.2"),
-                path: "",
-                declared: "",
-                features: &[],
-                stands_down: false,
-                read_by: None,
-                landing: Landing::MemberManifest,
-                managed: Managed::Replaced,
-            },
-        ],
+        dependencies: MEMBER_EDGES,
     },
 ];
 
@@ -208,7 +104,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             file: "providers/openai/chat.rs",
             hold_back_in: None,
             locate: Locate::Verified(super::passage::Narrowing {
-                from: "|| {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
+                from: "let mut builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );",
                 to: REQUEST_POLICY,
                 seam: CODEBUDDY,
             }),
