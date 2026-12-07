@@ -35,7 +35,7 @@ function startRunner({ nsh, runner, app, url, environment, stage = (from) => fro
 
 /// Both faces of one window's start: the process it stands on, and the exit it ends with.
 function running(child) {
-  const ended = new Promise((resolve) => child.on('close', (code, signal) => resolve(code ?? (signal === null ? 0 : 1))));
+  const ended = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal })));
   return { child, end: ended };
 }
 
@@ -161,7 +161,9 @@ export async function desktopDev({ settle = false } = {}) {
   const before = new Set(hostEndpoints(session).map((held) => held.digest));
   const server = startDevServer({ nsh: binary });
   const children = new Set([server]);
+  let quitting = null;
   const stop = (signal) => {
+    quitting = signal;
     for (const child of children) {
       if (child.exitCode !== null || child.signalCode !== null) continue;
       if (typeof child.stop === 'function') child.stop();
@@ -169,7 +171,7 @@ export async function desktopDev({ settle = false } = {}) {
     }
   };
   const onSignal = (signal) => {
-    stop(signal);
+    if (quitting === null) stop(signal);
     process.exitCode = signal === 'SIGINT' ? 130 : 143;
   };
   process.on('SIGINT', onSignal);
@@ -179,7 +181,7 @@ export async function desktopDev({ settle = false } = {}) {
   try {
     const url = await server.url;
     ran = true;
-    const windowGone = (code, signal) => {
+    const windowGone = ({ code, signal }) => {
       process.stderr.write(`[desktop-dev] the window that stood on the binary left with ${code ?? signal}\n`);
     };
     const launch = ({ runner, app, stage }) => {
@@ -193,7 +195,7 @@ export async function desktopDev({ settle = false } = {}) {
         held.catch(windowGone);
         return held;
       };
-      if (settle) standing.end.then(windowGone, windowGone);
+      if (settle) standing.end.then(windowGone);
       return { ...standing, replace };
     };
     let window = launch({ ...built });
@@ -210,13 +212,13 @@ export async function desktopDev({ settle = false } = {}) {
     try {
       if (settle) {
         const opened = await Promise.race([started(window, session, before), leaving]);
-        const ended = await window.end;
-        if (ended !== 0) {
-          throw new Error(`[desktop-dev] the window at ${opened.at} stood up and left with ${ended === null ? 'no exit code' : ended}`);
+        const { code, signal } = await window.end;
+        if (code !== 0 && !(code === null && quitting !== null && signal === quitting)) {
+          throw new Error(`[desktop-dev] the window at ${opened.at} stood up and left with ${code ?? signal}`);
         }
         return 0;
       }
-      return await Promise.race([window.end, leaving]);
+      return await Promise.race([window.end.then(({ code }) => code), leaving]);
     } finally {
       watch();
     }
