@@ -160,28 +160,30 @@ export async function desktopDev({ settle = false } = {}) {
   const session = devDataDir(environment);
   const before = new Set(hostEndpoints(session).map((held) => held.digest));
   const children = new Set();
+  const windows = new Set();
   let quitting = null;
   const stand = (child) => {
-    children.add(child);
+    windows.add(child);
     if (quitting !== null) end(child);
     return child;
   };
   const end = async (child) => {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      child.unref();
-      return;
-    }
-    const gone = running(child).end;
-    if (process.platform !== 'win32') child.kill('SIGTERM');
-    else execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {}).on('error', () => {});
-    await gone;
+    if (!windows.delete(child)) return;
+    await running(child).end;
     child.unref();
   };
-  const stop = (signal) => {
+  const stop = async (signal) => {
     quitting = signal;
-    return Promise.all([...children].map(end));
+    for (const child of children) {
+      if (child.exitCode !== null || child.signalCode !== null) continue;
+      if (process.platform !== 'win32') child.kill('SIGTERM');
+      else execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {}).on('error', () => {});
+    }
+    await Promise.all([...windows].map(end));
   };
-  const server = stand(startDevServer({ nsh: binary }));
+  const server = startDevServer({ nsh: binary });
+  stand(server.child);
+  children.add(server.child);
   const onSignal = (signal) => {
     process.exitCode = signal === 'SIGINT' ? 130 : 143;
     if (quitting !== null) process.exit();

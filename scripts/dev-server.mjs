@@ -49,6 +49,7 @@ export function startDevServer({ nsh, entry }) {
     );
   });
   return {
+    child: server,
     url,
     exited,
     stop() {
