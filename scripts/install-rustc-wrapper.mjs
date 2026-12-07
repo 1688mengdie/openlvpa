@@ -2,10 +2,10 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OWN_CRATES, OWN_DEPENDENCIES } from "./own-crates.mjs";
-import { targetDir, targetPath } from "./target-dir.mjs";
+import { targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");
@@ -19,28 +19,6 @@ export const CARGO_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WRAPPER';
 export const CARGO_WORKSPACE_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER';
 
 export const RUSTC_WRAPPER_ENV = 'RUSTC_WRAPPER';
-
-const CARRIED = /^(?:workspace\..+|patch\.crates-io)$/;
-
-const DEPENDENCIES = "workspace.dependencies";
-
-const AT_PATH = /=\s*\{\s*path\s*=\s*"([^"]*)"/;
-
-const RELATIVE = /=\s*\{\s*path\s*=\s*([^,}"]+)/;
-
-const PATH_INTO_MIRROR = /^\.lvpa\/mirror\/[^/]+\//;
-
-const ROOTED_PATH = /^(?:\/|[A-Za-z]:[\\/])/;
-
-function staysOut(bench, line) {
-  const at = AT_PATH.exec(line)?.[1] ?? RELATIVE.exec(line)?.[1].trim();
-  if (at === undefined) return null;
-  if (ROOTED_PATH.test(at)) return at;
-  const inside = relative(repository, resolve(bench, at.replace(PATH_INTO_MIRROR, ""))).split(sep);
-  return inside[0] === ".." ? at : null;
-}
-
-const SENTINEL = "# [upstream-sync]";
 
 const PINNED = "rust-toolchain.toml";
 
@@ -109,41 +87,27 @@ function copyTree(from, into) {
   }
 }
 
-function seamWrite(bench, card, text) {
+/// The bench card is written out of `own-crates.mjs` alone: the crates this repository keeps beside no absorbed tree, and the
+/// edges each of them reads. Those two lists are the one statement of the crates and edges the bench resolves, and the fields
+/// the crates inherit are the seed card's `[workspace.package]` table, which is where the seed states them. No card of the
+/// working root is read here, so the bench stands the same whether or not a merge has run.
+function seamWrite(bench) {
   const members = OWN_CRATES.map((crate) => {
     const at = join(bench, ...crate.split("/"));
     copyTree(join(repository, ...crate.split("/")), at);
     return crate;
   });
-  const own = new Map([...OWN_DEPENDENCIES.values()].flat());
-  const rows = ["[workspace]", "resolver = \"2\"", "members = ["];
+  const rows = ["[workspace]", "members = ["];
   for (const crate of members) rows.push(`"${crate}",`);
-  rows.push("]");
-  let open = null;
-  let declared = false;
-  const keyed = (line) => line.match(/^\s*([A-Za-z0-9_-]+)\s*=/)?.[1];
-  for (const line of text.split(/\r?\n/)) {
-    const header = line.trim().match(/^\[([^\]]+)\]$/);
-    if (header !== null) {
-      open = CARRIED.test(header[1]) ? header[1] : null;
-      if (open !== null) rows.push("", `[${open}]`);
-      continue;
-    }
-    if (open === null || line.trim() === "" || line.trim().startsWith(SENTINEL)) continue;
-    const at = staysOut(bench, line);
-    if (at !== null) {
-      throw new Error(`[install-rustc-wrapper] ${card} names ${at} under [${open}], and the place it names stands nowhere from this bench: ${line}`);
-    }
-    if (open === DEPENDENCIES) {
-      if (!declared) {
-        rows.push(...[...own].map(([key, value]) => `${key} = ${value}`));
-        declared = true;
-      }
-      if (own.has(keyed(line))) continue;
-    }
-    rows.push(line);
-  }
-  if (open !== null && !declared) rows.push(...[...own].map(([key, value]) => `${key} = ${value}`));
+  rows.push("]", "");
+  const card = readFileSync(join(repository, "Cargo.toml"), "utf8").split("\n");
+  const opened = card.findIndex((line) => line.trim() === "[workspace.package]");
+  const closed = card.findIndex((line, at) => at > opened && /^\s*\[/.test(line));
+  rows.push("[workspace.package]", ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)));
+  rows.push("[workspace.dependencies]");
+  const declared = new Map();
+  for (const [key, value] of [...OWN_DEPENDENCIES.values()].flat()) declared.set(key, value);
+  for (const [key, value] of declared) rows.push(`${key} = ${value}`);
   writeFileSync(join(bench, "Cargo.toml"), `${rows.join("\n")}\n`, "utf8");
   writeFileSync(join(bench, PINNED), readFileSync(join(repository, PINNED)), "utf8");
   return members;
@@ -151,11 +115,7 @@ function seamWrite(bench, card, text) {
 
 function seamBench() {
   const bench = mkdtempSync(join(tmpdir(), "lvpa-seam-workspace-"));
-  const card = targetPath("Cargo.toml");
-  if (!existsSync(card)) {
-    throw new Error(`[install-rustc-wrapper] ${card} stands nowhere, and the tables this bench carries are the rows the merge writes there: the card the chain hands this step stands below the merge that writes it`);
-  }
-  return { bench, members: seamWrite(bench, card, readFileSync(card, "utf8")) };
+  return { bench, members: seamWrite(bench) };
 }
 
 export function buildWrapper() {
