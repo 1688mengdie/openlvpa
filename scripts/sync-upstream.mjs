@@ -408,6 +408,8 @@ function cutWindowFace(project, root, window) {
 /// The card a tree states for its own workspace keeps every table it states: the tables of that card are the ones the root
 /// table is written from. A segment a card states for a second card is no part of the card it stands in, so the headers inside
 /// it name no table of this card and leave with the segment.
+/// A table is the header and the rows below it, so the two leave or stay together: a header that leaves and a body that stays is
+/// a card cargo reads as rows of the table above it.
 export function takeWorkspaceTables(dir) {
   const card = join(dir, TREE_MANIFEST);
   if (!existsSync(card)) return;
@@ -415,6 +417,7 @@ export function takeWorkspaceTables(dir) {
   if (resolve(dir) === resolve(REPO_ROOT) || /^[ \t]*\[workspace\][ \t]*$/m.test(lines.join('\n'))) return;
   const kept = [];
   let inside = false;
+  let cut = false;
   for (const line of lines) {
     if (line.startsWith(SNAPSHOT_SEGMENT)) {
       inside = true;
@@ -425,11 +428,14 @@ export function takeWorkspaceTables(dir) {
       continue;
     }
     if (inside) continue;
-    if (!/^\s*\[(?:workspace\.|profile[.\]]|patch[.\]])/.test(line)) kept.push(line);
+    if (/^[ \t]*\[/.test(line)) cut = TAKEN_TABLE.test(line);
+    if (!cut) kept.push(line);
   }
   const text = kept.join('\n');
   if (text !== lines.join('\n')) writeFileSync(card, text, 'utf8');
 }
+
+const TAKEN_TABLE = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
 
 const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
 

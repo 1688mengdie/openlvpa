@@ -103,7 +103,9 @@ function seamRows(card) {
 
 /// A crate enters the workspace the mirror builds by the place it stands at from the card of that workspace: the entries of the
 /// members table are written inside the array its key opens, and a run that finds every entry there writes nothing, so a second
-/// run of this step reads the list this one wrote.
+/// run of this step reads the list this one wrote. The closing bracket is the one that closes the value the key opens: a card
+/// that holds it on the row the array opens and a card that holds it on a row of its own state one array, and an entry written
+/// past that bracket stands on no array at all.
 function addMembers(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
@@ -112,12 +114,35 @@ function addMembers(card) {
   const held = memberEntries(text);
   const missing = seamRows(card).map(({ path }) => path).filter((path) => !held.has(path));
   if (missing.length === 0) return;
-  const closed = rows.findIndex((line, at) => at > opened && /^\s*\]/u.test(line));
-  const last = closed === -1 ? rows.length : closed;
-  const entered = missing.map((path) => `    ${JSON.stringify(`${path}`)},`);
-  const before = rows.slice(0, last);
-  const landed = [...before, ...entered, ...(closed === -1 ? ["]"] : []), ...rows.slice(closed === -1 ? rows.length : closed)];
-  writeFileSync(card, landed.join("\n"), "utf8");
+  const inRow = closingBracket(rows[opened], rows[opened].indexOf("["));
+  if (inRow !== -1) {
+    const entries = missing.map((path) => JSON.stringify(path));
+    rows[opened] = `${rows[opened].slice(0, inRow).trimEnd()}, ${entries.join(", ")},${rows[opened].slice(inRow)}`;
+  } else {
+    const closed = rows.findIndex((line, at) => at > opened && /^\s*\]/u.test(line));
+    const entered = missing.map((path) => `    ${JSON.stringify(path)},`);
+    if (closed === -1) rows.splice(opened + 1, 0, ...entered, "]");
+    else rows.splice(closed, 0, ...entered);
+  }
+  writeFileSync(card, rows.join("\n"), "utf8");
+}
+
+function closingBracket(line, from) {
+  let quote = null;
+  for (let at = from; at < line.length; at += 1) {
+    const character = line[at];
+    if (quote !== null) {
+      if (character === "\\") at += 1;
+      else if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      continue;
+    }
+    if (character === "]") return at;
+  }
+  return -1;
 }
 
 /// A crate reads an adapter by the place that adapter holds in the mirror: the rows stand in the dependencies table of the crate
