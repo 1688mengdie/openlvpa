@@ -8,8 +8,8 @@ import {
   absorbedProjects,
   lockPath,
   mirrorWorkspaceRoot,
-  resolveTake,
   rootCardPath,
+  treeFileOf,
 } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
@@ -219,7 +219,7 @@ const APP = 'src/apps/desktop-nsh';
 /// script compiles from the packages the install laid. The vendor writer runs here, once, rather than from inside the packaging
 /// script's parallel build, where it would reach for that producer before anything built it.
 function vendor() {
-  const script = resolveTake('openbitfun', VENDOR_SCRIPT);
+  const script = treeFileOf('openbitfun', VENDOR_SCRIPT);
   run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
   say(`vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
@@ -267,13 +267,13 @@ function outputOf(script) {
 /// The packaging script of a tree reads its own cards and the sources the mirror lays, so both stand before it starts: what it
 /// writes is its own, and the chain reads that at the place this script roots it.
 function packaging() {
-  return resolveTake('openbitfun', `scripts/${PACKAGED}.mjs`);
+  return treeFileOf('openbitfun', `scripts/${PACKAGED}.mjs`);
 }
 
 /// The name a package is written under is the product's, read off the card the tree states at the root it hands in: every
 /// installer that script writes is named after it, so the one statement of it stands there.
 function packageName() {
-  return JSON.parse(readFileSync(resolveTake('openbitfun', 'package.json'), 'utf8')).name;
+  return JSON.parse(readFileSync(treeFileOf('openbitfun', 'package.json'), 'utf8')).name;
 }
 
 /// One command takes a clean clone to an installation: the platform's packaging script builds the shell, the backend and the UI

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REPO_ROOT, mirrorWorkspaceRoot, nativeCard, resolveTake } from './absorbed-sources.mjs';
+import { REPO_ROOT, mirrorWorkspaceRoot, nativeCard, treeFileOf } from './absorbed-sources.mjs';
 import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
@@ -123,7 +123,7 @@ function settled(child) {
 }
 
 async function vendor(binary) {
-  const script = resolveTake('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
+  const script = treeFileOf('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
   await settled(
     spawn(process.execPath, [script], {
       cwd: dirname(script),
@@ -300,7 +300,7 @@ export function watchBackend({ nsh, target = undefined, roots, launch }) {
 export function collectGarbage({ target = undefined, environment = process.env } = {}) {
   if (environment.CI) return;
   if (['0', 'false', 'no'].includes(String(environment.OPENBITFUN_TARGET_GC ?? '1').toLowerCase())) return;
-  const gc = resolveTake('openbitfun', 'scripts/cargo-target-gc.mjs');
+  const gc = treeFileOf('openbitfun', 'scripts/cargo-target-gc.mjs');
   for (const dir of [targetDir(), runnerTargetDir(target)]) {
     const args = [gc, '--profile', PROFILE, ...(target === undefined ? [] : ['--target', target])];
     const child = spawn(process.execPath, args, {

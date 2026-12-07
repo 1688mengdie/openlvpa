@@ -23,7 +23,7 @@ import {
   seedCardKeys,
   seedRootCard,
   snapshotSections,
-  takeRoot,
+  treeCopyRoot,
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
@@ -37,14 +37,10 @@ const WORKSPACE_CARD = 'pnpm-workspace.yaml';
 const HOST_WORKSPACE = join(mirrorWorkspaceRoot(), WORKSPACE_CARD);
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
-/// A tree that lists no member of its own stands no package the install resolves through a card of this repository: every card
-/// below it is a package the tree carries, and the list its own workspace card states is the one this step carries.
-///
-/// The list is read off the take, which is the tree as the material states it: the mirror carries the card this step writes, so a
-/// closure read there is this step's own last answer read back as its input, and a step that writes a card cannot be the reader of
-/// it. The take is dissolved at the end of the run, and every card of it is read while it stands.
+/// The cards the trees state are read at the one copy the chain reads, so this step reads a tree where every other reader of it
+/// reads rather than answering a copy for itself.
 function closureForProject(project) {
-  return workspaceMembers(takeRoot(project)) ?? [];
+  return workspaceMembers(treeCopyRoot(project)) ?? [];
 }
 
 function readManifest(text, where) {
@@ -334,7 +330,7 @@ export function frontendMembers() {
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
-    const card = join(takeRoot(project), WORKSPACE_CARD);
+    const card = join(treeCopyRoot(project), WORKSPACE_CARD);
     if (existsSync(card)) {
       const text = readFileSync(card, 'utf8');
       settings.push(...workspaceSettings(text));

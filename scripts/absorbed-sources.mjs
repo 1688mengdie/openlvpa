@@ -102,23 +102,28 @@ export function compiledProjects() {
 /// and NOTICE names it by: a declared root that stands anywhere else states a second copy of the same tree.
 export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
 
-/// A file a tree states, read at the one copy the chain keeps past its formation: the mirror is the copy every step of the
-/// chain reads, and the take the strip acts on is dissolved with it. A place the mirror holds no copy of stops the run by name
-/// rather than by a read that finds nothing.
-export function resolveTake(id, relative) {
+/// A file a tree states, read at the one copy the tree stands at: the take is the copy the strip acts on and the mirror is the
+/// copy it lays, so a round that has taken no second copy reads the mirror and a round inside the formation reads the take. A
+/// place that copy holds nothing at stops the run by name rather than by a read that finds nothing.
+export function treeFile(project, relative) {
+  const root = treeCopyRoot(project);
+  const at = join(root, ...relative.split('/').filter((part) => part !== '' && part !== '.'));
+  if (existsSync(at)) return at;
+  throw new Error(`[absorbed-sources] ${root} carries no ${relative}, so no step reads it`);
+}
+
+export function treeFileOf(id, relative) {
   const project = absorbedProjects().find((entry) => entry.id === id);
   if (project === undefined) {
     throw new Error(`[absorbed-sources] no project \`${id}\` is declared, so ${relative} is read below none`);
   }
-  const at = join(mirrorRoot(project), ...relative.split('/').filter((part) => part !== '' && part !== '.'));
-  if (existsSync(at)) return at;
-  throw new Error(`[absorbed-sources] ${mirrorRoot(project)} carries no ${relative}, so no step reads it`);
+  return treeFile(project, relative);
 }
 
-/// The runner's own card is the workspace the CLI builds the runner from: it stands below the tree the mirror lays, and the
+/// The runner's own card is the workspace the CLI builds the runner from: it stands below the tree the chain reads, and the
 /// release the CLI is taken at is the release that card states.
 export function nativeCard() {
-  return resolveTake('openbitfun', NATIVE_CARD);
+  return treeFileOf(SERIES_HOME, NATIVE_CARD);
 }
 
 export function projectRoot(project) {
