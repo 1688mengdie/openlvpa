@@ -2,10 +2,10 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
-import { OWN_CRATES, OWN_DEPENDENCIES } from "./own-crates.mjs";
+import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES } from "./own-crates.mjs";
 import { targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -73,6 +73,91 @@ export function wrapperArguments() {
   return [];
 }
 
+/// The workspace the provider crate the adapter seams are injected into stands in, as the place it holds below the mirror root.
+const SEAM_HOST = "third_party/agent-sdk";
+
+const SEAM_HOST_PACKAGE = "src/crates/providers";
+
+const MEMBERS_ROW = /^\s*members\s*=\s*\[/u;
+
+const DEPENDENCIES_HEAD = "[dependencies]";
+
+const PACKAGE_HEAD = "[workspace.package]";
+
+/// The rows the cards of the mirror carry so the seams this repository writes into the provider crate resolve: the crate stands
+/// a member of the workspace it is built in, the table above every member answers the toolchain it declares, and the crate itself
+/// reads the two adapters by the places they hold in the mirror.
+function seamHostCards() {
+  const host = join(mirrorWorkspaceRoot(), ...SEAM_HOST.split("/"));
+  addMembers(join(host, "Cargo.toml"));
+  addPackage(join(host, "Cargo.toml"));
+  addDependencyRows(join(host, ...SEAM_HOST_PACKAGE.split("/"), "Cargo.toml"));
+}
+
+function stateRow(text, at, row) {
+  const lines = text.split("\n");
+  lines.splice(at, 0, row);
+  return lines.join("\n");
+}
+
+/// The entries a members table holds, read from the bracket opening the value its key states to the bracket closing that value:
+/// the entries stand any number to a line, and a line that carries the bracket closing the table ends it.
+function memberEntries(text) {
+  const lines = text.split("\n");
+  const opened = lines.findIndex((line) => MEMBERS_ROW.test(line));
+  const held = new Set();
+  for (const line of lines.slice(opened + 1)) {
+    for (const found of line.matchAll(/"([^"]*)"/gu)) held.add(found[1]);
+    if (line.includes("]")) break;
+  }
+  return held;
+}
+
+/// A crate enters the workspace the mirror builds by the place it stands at from the card of that workspace: the members table
+/// stands the entry it holds and the entry below it is the place of that card, so the list is written once and a second run of
+/// this step reads it there. A card the mirror carries none of is a table no run of this step reaches.
+function addMembers(card) {
+  const text = readFileSync(card, "utf8");
+  const rows = text.split("\n");
+  const opened = rows.findIndex((line) => MEMBERS_ROW.test(line));
+  if (opened === -1) return;
+  const wanted = SEAM_CRATES.map((crate) => relative(dirname(card), join(mirrorWorkspaceRoot(), ...crate.split("/"))).replace(/\\/g, "/"));
+  const missing = wanted.filter((entry) => !memberEntries(text).has(entry));
+  if (missing.length === 0) return;
+  writeFileSync(card, stateRow(text, opened + 1, missing.map((entry) => `"${entry}",`).join("\n")), "utf8");
+}
+
+/// The toolchain a member card inherits is stated by the table above every member, and the workspace the seams stand in states
+/// none of it: the row stands at the opening of that table with the value the seed's own table carries, read there and written
+/// here rather than counted off any card.
+function addPackage(card) {
+  const text = readFileSync(card, "utf8");
+  const rows = text.split("\n");
+  const opened = rows.findIndex((line) => line.trim() === PACKAGE_HEAD);
+  if (opened === -1 || rows.slice(opened + 1).some((line) => /^\s*"?(?:rust-version)"?\s*=/u.test(line))) return;
+  const seed = readFileSync(join(repository, "Cargo.toml"), "utf8");
+  const stated = seed.split("\n").find((line) => /^\s*rust-version\s*=\s*"/u.test(line));
+  writeFileSync(card, stateRow(text, opened + 1, `"rust-version" = ${stated.slice(stated.indexOf("=") + 1).trim()}`), "utf8");
+}
+
+/// A crate reads an adapter by the place that adapter holds in the mirror: the rows stand in the dependencies table of the crate
+/// the seams are injected into, and a key the table already states is a key no run states again.
+function addDependencyRows(card) {
+  const text = readFileSync(card, "utf8");
+  const rows = text.split("\n");
+  const opened = rows.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
+  const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
+  const wanted = SEAM_CRATES.map((crate) => {
+    const name = `lvpa-${crate.split("/").pop()}`;
+    const path = relative(dirname(card), join(mirrorWorkspaceRoot(), ...crate.split("/"))).replace(/\\/g, "/");
+    return { name, row: `${name} = { path = "${path}" }` };
+  });
+  const missing = wanted.filter(({ name }) => !stated.has(name)).map(({ row }) => row);
+  if (missing.length === 0) return;
+  const end = rows.findIndex((line, at) => at > opened && /^\s*\[/u.test(line));
+  writeFileSync(card, stateRow(text, end === -1 ? rows.length : end, missing.join("\n")), "utf8");
+}
+
 function copyTree(from, into) {
   if (!statSync(from).isDirectory()) {
     mkdirSync(dirname(into), { recursive: true });
@@ -136,6 +221,7 @@ export function buildWrapper() {
     rmSync(bench, { recursive: true, force: true });
   }
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
+  seamHostCards();
   wrapperCard();
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);
 }
