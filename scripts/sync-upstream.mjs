@@ -513,10 +513,8 @@ function mirrorFile(project, stated) {
 
 /// A lock speaks on its own and stands nowhere in the take the mirror is laid from: the take lands the tree it cloned, the lock
 /// the tree carries leaves that copy, and the root resolves the one lock. A lock the crates are resolved on is answered here alone —
-/// no strip rule answers for one, and no card's leave is asked here — so every lock of that kind the take carries leaves and no
-/// place that roots a card overrules it. The frontend's lock stays: it is the one statement of which version each range resolves
-/// to, and a patch is declared against a resolved version rather than a range, so a run that resolves it again resolves the ranges
-/// afresh and every patch name falls away from the packages they were cut for.
+/// no lock rule answers for one — so every lock of that kind the take carries leaves and no place that roots a card overrules it.
+/// The frontend's lock is the one a strip rule answers for, and that rule answers for it wherever it stands.
 function takeLocks(project) {
   const root = takeRoot(project);
   const locks = carriedLocks(root).filter((where) => CRATE_LOCK.test(where));
