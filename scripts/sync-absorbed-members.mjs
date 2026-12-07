@@ -227,54 +227,14 @@ function patchLines(absorbed, edges) {
   return [...absorbed, ...edges.filter((row) => !stated.has(patchKey(row)))];
 }
 
-/// The root card is written by this step whole, at the mirror root: the tables of the clone stand first, then each part below as one
-/// table of its own. The one member list, the one excluded list and the one dependency table stand in this card and in no card a tree
-/// states, so each key stands here once and no row carries the mark that bounded a written span.
-function writeRootCard(manifestText, attributesText, parts, card) {
+/// The root card is written by this step whole, at the mirror root: each part below stands as one table of its own. The one member
+/// list, the one excluded list and the one dependency table stand in this card and in no card a tree states, so each key stands here
+/// once and no row carries the mark that bounded a written span.
+function writeRootCard(manifestText, attributesText, parts) {
   const terminator = lineTerminator(manifestText);
-  const settled = new Set(parts.map((part) => part.at));
-  const manifest = [...cloneRows(card, settled), ...parts.flatMap((part) => [`[${part.at}]`, ...part.lines, ''])];
+  const manifest = parts.flatMap((part) => [`[${part.at}]`, ...part.lines, '']);
   const attributes = [...attributesText.split(/\r?\n/).filter((line) => line !== ''), ...parts.filter((part) => part.at === 'root').flatMap((part) => part.lines)];
   return { manifest: manifest.map((line) => line + terminator), attributes };
-}
-
-/// The card a clone states, read at the parts this step writes for it: a table a part states leaves every key of it out, and a table
-/// named below the key of another stands with the keys no part writes. A key whose value is a list or a table opens a table of its
-/// own one level down, so that one stands as the head its rows are read at.
-function cloneRows(card, settled) {
-  const opening = new Set();
-  const heads = [];
-  for (const [table, held] of card) {
-    if (settled.has(table)) continue;
-    const head = table.split('.').slice(0, -1).join('.');
-    if (head === '' || settled.has(head)) {
-      for (const key of rowsOf(held).keys()) {
-        if (key !== table) opening.add(`${table}.${key}`);
-      }
-      continue;
-    }
-    if (!heads.includes(head)) heads.push(head);
-  }
-  const below = new Set([...card.keys()].filter((table) => heads.some((head) => table === head || table.startsWith(`${head}.`))));
-  const rows = [];
-  for (const [table, held] of card) {
-    if (settled.has(table) || below.has(table) || opening.has(table)) continue;
-    const key = table.split('.').pop();
-    const listed = rowsOf(held).get(key);
-    rows.push(`[${table}]`, ...(listed === undefined ? held : listed), '');
-  }
-  for (const head of heads) {
-    const stated = [...card].filter(([table]) => table === head || table.startsWith(`${head}.`));
-    rows.push(`[${head}]`, ...stated.flatMap(([table, held]) => [...rowsOf(held)]
-      .filter(([key]) => !opening.has(`${table}.${key}`) && key !== table.split('.').pop())
-      .flatMap(([, lines]) => lines)), '');
-    for (const [table, held] of stated.filter(([name]) => name !== head)) {
-      const key = table.split('.').pop();
-      if (!opening.has(`${table}.${key}`)) continue;
-      rows.push(`[${table}]`, ...rowsOf(held).get(key) ?? [], '');
-    }
-  }
-  return rows;
 }
 
 function nextHeader(content, from) {
@@ -1398,7 +1358,7 @@ function outsideShell(project, entries) {
 /// reads stands in the table above no crate of this repository, so it leaves with the tree that wrote it.
 function packageDataLines(expected, hostText) {
   const rows = [];
-  const from = new Set(liveTableEntries(hostStatedText(hostText, 'absorbed package data'), 'workspace.package', rootCardPath())
+  const from = new Set(liveTableEntries(hostText, 'workspace.package', rootCardPath())
     .map((entry) => entry.key));
   const carried = new Map();
   for (const { project, segments } of expected) {
@@ -1899,7 +1859,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     { at: 'root', lines: expected.flatMap(({ segments }) => segments.attributes ?? []) },
   ];
   const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
-  const rows = writeRootCard(hostText, hostAttributes, parts, cardTable(splitLines(hostText)));
+  const rows = writeRootCard(hostText, hostAttributes, parts);
   const attributes = rows.attributes.join('\n');
   if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
   writeFileSync(ROOT_MIRROR, rows.manifest.join('\n'), 'utf8');
