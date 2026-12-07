@@ -106,23 +106,36 @@ export function stageApp(binary, target = undefined) {
   return { done };
 }
 
-async function vendor(binary) {
-  const script = resolveTake('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
-  spawn(process.execPath, [script], {
-    cwd: dirname(script),
-    env: nshEnvironment(binary),
-    stdio: 'inherit',
-    windowsHide: true,
+/// The same reading for the two commands the app is staged by: the bundle is read for what it carries once the command that wrote
+/// it has left, and the vendor sync stands finished before the bundle reads the assets it lays.
+function settled(child) {
+  return new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', () => resolve());
   });
 }
 
+async function vendor(binary) {
+  const script = resolveTake('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
+  await settled(
+    spawn(process.execPath, [script], {
+      cwd: dirname(script),
+      env: nshEnvironment(binary),
+      stdio: 'inherit',
+      windowsHide: true,
+    }),
+  );
+}
+
 async function bundle(binary, at, out) {
-  spawn(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
-    cwd: REPO_ROOT,
-    env: nshEnvironment(binary),
-    stdio: 'inherit',
-    windowsHide: true,
-  });
+  await settled(
+    spawn(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
+      cwd: REPO_ROOT,
+      env: nshEnvironment(binary),
+      stdio: 'inherit',
+      windowsHide: true,
+    }),
+  );
   const missing = bundleAnswers(out);
   if (missing !== null) throw new Error(missing);
   return out;
@@ -130,7 +143,7 @@ async function bundle(binary, at, out) {
 
 async function cargo(args, { cwd, env }) {
   process.stdout.write(`$ cargo ${args.join(' ')}\n`);
-  spawn('cargo', args, { cwd, env, stdio: 'inherit', windowsHide: true });
+  await settled(spawn('cargo', args, { cwd, env, stdio: 'inherit', windowsHide: true }));
 }
 
 function buildEnvironment(binary) {
