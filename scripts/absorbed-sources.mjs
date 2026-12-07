@@ -131,8 +131,9 @@ export function treeMember(entry) {
 /// repository root, whatever card lists it: a card of this workspace states a member from the root the workspace is rooted
 /// on, and the card is a file the root reads rather than a directory the entries are counted from.
 export function mirrorMember(project, entry) {
+  const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
-  return inside === '' ? cardBase(mirrorRoot(project)) : cardPath(inside, cardBase(mirrorRoot(project)));
+  return rootedAt(inside, root) ? inside : cardPath(inside, root);
 }
 
 /// The place one member of a workspace card stands at, as the place below the repository root: the card hands each entry the
@@ -140,11 +141,19 @@ export function mirrorMember(project, entry) {
 /// below it. A tree that hands its crate in from a directory below its root states that entry twice — as the directory its card
 /// stands at, and as the crate whose sources that directory keeps — so the entry stands at the crate's directory.
 export function workspaceEntry(project, entry) {
-  const inside = treeMember(entry);
   const root = cardBase(mirrorRoot(project));
-  if (inside === '' || inside === root) return root;
+  const inside = treeMember(entry);
+  if (rootedAt(inside, root)) return inside;
+  if (inside === '') return root;
   const crate = crateDirectoryPath(project);
   return crate !== '' && inside === crate ? cardPath(crate, root) : `${root}/${inside}`;
+}
+
+/// Whether an entry already stands at the place it names below the repository root: the tree's own card states its members
+/// from the root the workspace is resolved on, and a list this repository writes states the same place, so an entry carrying
+/// that root names itself rather than a place inside it.
+function rootedAt(entry, base) {
+  return entry === base || (base !== '' && entry.startsWith(`${base}/`));
 }
 
 export function frontendMember(project, entry) {
@@ -161,9 +170,9 @@ export function cardBase(root) {
 }
 
 export function cardPath(value, base) {
-  const stated = value.replace(/\\/gu, '/');
+  const stated = value.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.').join('/');
   if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/') || base === '') return stated;
-  return `${base}/${stated.split('/').filter((part) => part !== '').join('/')}`;
+  return `${base}/${stated}`;
 }
 
 /// The take stands inside the working root under its own name, never at a place the mirror answers: the strip acts on the take

@@ -1101,36 +1101,6 @@ function spanned(lines, from, opened) {
   return folded.join(' ');
 }
 
-/// The place one `path` row of a member card stands at, counted from the card rather than from the root: a row that climbs above the
-/// root of the tree states no place there, and the entry it belongs to leaves with it.
-function treeRelative(path, where) {
-  const stated = String(path).replace(/\\/gu, '/');
-  if (isAbsolute(stated) || stated.startsWith('/')) return stated;
-  const parts = [];
-  for (let at = 0; at < where.split('/').filter((part) => part !== '').length - 1; at += 1) parts.push('');
-  for (const part of stated.split('/').filter((piece) => piece !== '' && piece !== '.')) {
-    if (part !== '..') {
-      parts.push(part);
-      continue;
-    }
-    if (parts.length === 0) return null;
-    parts.pop();
-  }
-  return parts.join('/');
-}
-
-/// The card one tree's `members` rows are counted from, as the place it stands at below the repository: the tree's own root, which
-/// is the place the root card lists the tree at, or the tree root itself where nothing states that place.
-function treeRootBase(project) {
-  return project.root === '' ? '' : `${mirrorMember(project, '')}/${project.root}`.replace(/\/+$/, '');
-}
-
-/// The place one `path` row of a card of one tree stands at below the repository: a row of the tree's own root card is counted from
-/// the card the root lists the tree at, and a row of a card below that root is counted from the directory that card stands at.
-function treePlacePath(project, where) {
-  return `${treeRootBase(project)}/${where.split('/').slice(0, -1).join('/')}`.replace(/\/+$/, '');
-}
-
 function directDependencyEntries() {
   const entries = [];
   for (const project of compiledProjects()) {
@@ -1178,12 +1148,12 @@ function directDependencyEntries() {
         const read = landed === null ? value : mergedRow(value, landed);
         if (standing === EXCLUDED && landed === null) continue;
         if (read.form !== 'Path') continue;
-        const placed = treeRelative(read.path, where);
+        const placed = reRootedRow(`path = ${JSON.stringify(read.path)}`, where, project);
         if (placed === null) continue;
         entries.push({
           key,
           ...read,
-          path: `${treePlacePath(project, where)}/${placed}`.replace(/\/+$/, ''),
+          path: placed.match(/\bpath\s*=\s*"([^"]*)"/u)[1],
           trail,
           origin: 'card',
           from: snapshotName,
@@ -1213,10 +1183,10 @@ function reRootedRow(row, where, project) {
   const stated = found[1].replace(/\\/gu, '/');
   if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/')) return row;
   const parts = cardBase(mirrorRoot(project)).split('/').filter((part) => part !== '' && part !== '.');
-  if (treeMember(where) !== TREE_MANIFEST) {
-    parts.push(...project.root.split('/').filter((part) => part !== '' && part !== '.'));
-    parts.push(...where.split('/').filter((part) => part !== '' && part !== '.').slice(0, -1));
-  }
+  const at = where.split('/').filter((part) => part !== '' && part !== '.').slice(0, -1);
+  const crate = crateDirectoryPath(project);
+  const counted = crate === '' ? at : at.slice(crate.split('/').filter((part) => part !== '').length);
+  parts.push(...project.root.split('/').filter((part) => part !== '' && part !== '.'), ...counted);
   for (const part of stated.split('/').filter((part) => part !== '' && part !== '.')) {
     if (part !== '..') {
       parts.push(part);
