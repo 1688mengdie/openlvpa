@@ -386,7 +386,7 @@ function closesAt(value) {
   return -1;
 }
 
-export function walksInto(project, face, entry, where, root = takeRoot(project)) {
+export function walksInto(project, face, entry, where, root = treeCopyRoot(project)) {
   return heldByCrateEntry(project, entry, where) || face.strip(entry, where, root) !== true;
 }
 
@@ -781,16 +781,17 @@ export function patchedCrateEdges(project) {
 /// the snapshot reads it: the snapshot states the card's own rows, and a lock standing there states a resolution the root answers
 /// alone. The snapshot reads the take, so the lock leaves there.
 export function writeSnapshot(project) {
-  const root = takeRoot(project);
+  const root = treeCopyRoot(project);
   if (!existsSync(root)) {
     throw new Error(
       `[absorbed-sources] ${root} stands nowhere, and it is where the cards of ${project.id} are read off: the snapshot of ` +
-        `${settleRoot(project)} is written from the take and from no other copy`,
+        `${settleRoot(project)} is written from the one copy the tree stands at and from no other`,
     );
   }
   takeCrateLock(project, root);
   const held = patchedCards(project);
   const missed = [];
+  mkdirSync(settleRoot(project), { recursive: true });
   for (const [where, card] of held) {
     missed.push(...card.missed);
     const settled = join(settleRoot(project), ...where.split('/'));
@@ -869,7 +870,8 @@ export function carriedCardNames(project) {
 
 /// The cards one copy of one tree states, walked by the same predicate the strip acts with: a card the strip takes is a card
 /// this list never states, so the strip and the list are one answer about one file.
-export function carriedByTree(project, root, face) {
+export function carriedByTree(project, face) {
+  const root = treeCopyRoot(project);
   const cards = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -893,10 +895,19 @@ function statedWheres(project) {
   return [...takeCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
 }
 
+/// The text one card the list states stands at: the card the snapshot wrote this round, and where the copy the tree stands at has
+/// left since that write, the card the take states at that place, which the snapshot carried as the text it wrote there.
+function settledText(snapshot, settled, carried, where) {
+  const at = join(settled, ...where.split('/').filter((part) => part !== '' && part !== '.'));
+  const written = snapshot.get(where)?.text;
+  if (existsSync(at)) return readFileSync(at, 'utf8');
+  return written !== undefined && written !== '' ? written : carried.get(where)?.text ?? null;
+}
+
 /// The cards a tree states, read at the one place they are written: `.lvpa/settle/` of this round, which `writeSnapshot()` lays
 /// before any reader of a card runs. A place that copy holds nothing at is a card the declaration states and the take carries no
-/// copy of, and its text is the one the take carries at that place. No reader of a card reaches the mirror, which the strip lays
-/// from that same take. Every card a tree states stands on this list, whatever its name: a reader of the tree's member cards asks
+/// copy of, and its text is the one the take states there. No reader of a card reaches the mirror, which the strip lays from that
+/// same take. Every card a tree states stands on this list, whatever its name: a reader of the tree's member cards asks
 /// `snapshotMemberOf()` for the one card its crates stand on.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
@@ -906,10 +917,10 @@ export function snapshotSections(project) {
   const problem = snapshotReadingProblem(declared);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
   const carried = takeCards(declared);
+  const snapshot = patchedCards(declared);
   const kept = [];
   for (const where of wheres.sort()) {
-    const at = join(settled, ...where.split('/').filter((part) => part !== '' && part !== '.'));
-    const held = existsSync(at) ? readFileSync(at, 'utf8') : carried.get(where)?.text ?? null;
+    const held = settledText(snapshot, settled, carried, where);
     if (held === null && !taken.has(where)) {
       throw new Error(
         `[absorbed-sources] ${settled} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
@@ -1126,7 +1137,7 @@ export function stripManifest(project) {
 export function stripRules(project) {
   const face = stripManifest(project);
   return {
-    strip: (entry, where = '', root = takeRoot(project)) => {
+    strip: (entry, where = '', root = treeCopyRoot(project)) => {
       const named = nameOf(entry);
       const at = where === '' ? packageManagerRoot(project) : where;
       if (memberList(existsSync(join(root, TREE_WORKSPACE_CARD)), named, at)) return false;
