@@ -49,13 +49,6 @@ const EXCLUDED_CRATES = 'excludedCrates';
 
 const EXCLUDED_FROM_VENDOR = 'excludedFromVendor';
 
-const WORKSPACE_NOTE = '# The members below stand here as one list: the trees list their own and this repository lists the seams beside them.';
-
-const SEAM_MEMBERS = [
-  '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
-  '# written once here and named after no tree.',
-];
-
 const VENDOR_DIRECTORY = 'vendor';
 
 const LANDED_FACES = ['series', 'features'];
@@ -217,7 +210,13 @@ function dependencyLines(absorbed, own) {
 }
 
 function memberLines(absorbed, seams) {
-  return [...absorbed, ...seams];
+  return [
+    '# The members below stand here as one list: the trees list their own and this repository lists the seams beside them.',
+    ...absorbed,
+    '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
+    '# written once here and named after no tree.',
+    ...seams,
+  ];
 }
 
 /// The rows of the patch table: every key a tree states once, then the edges of a crate no tree states a series of, so a key stands in
@@ -227,23 +226,109 @@ function patchLines(absorbed, edges) {
   return [...absorbed, ...edges.filter((row) => !stated.has(patchKey(row)))];
 }
 
-/// The root card is written by this step whole, at the mirror root: each part below stands as one table of its own. The one member
-/// list, the one excluded list and the one dependency table stand in this card and in no card a tree states, so each key stands here
-/// once and no row carries the mark that bounded a written span.
+/// A block of the root card is one head and the rows below it. A block states the head it is written at and the rows in the form that
+/// head's table takes, and it carries no head of its own: the head of a table is written by the card alone, once for the whole table.
+const ROWS = (at, lines) => ({ at, rows: lines });
+
+/// A table a tree declares rows in states those rows under the one list its key carries, and an excluded list leaves no key behind
+/// where it holds no entry.
+function workspaceExcludes(expected) {
+  const excludes = [...new Set(expected.flatMap(({ segments }) => segments.excludes ?? []))];
+  return excludes.length === 0 ? [] : ['exclude = [', ...excludes, ']', ''];
+}
+
+/// The tables the absorbed trees declare as profiles: each head stands once in the card, and each carries the rows the trees settled
+/// on it, up to the next head.
+function profileParts(profiles) {
+  const parts = [];
+  for (const line of profiles ?? []) {
+    if (CARD_SECTION.test(line)) parts.push(ROWS(lineHead(line), []));
+    else if (parts.length !== 0) parts[parts.length - 1].rows.push(line);
+  }
+  return parts;
+}
+
+/// A line of the card as the table it stands in and the part of it before any comment: a head opens the table it names, a dotted key opens
+/// the table it names, so `a.b = v` stands in `[a]` whatever head stands above it, and any other row stands in the table its head opened.
+/// A comment stands in no table of its own, whatever bracket the note inside it carries.
+function cardLine(line, head) {
+  const stated = CARD_LINE(line).replace(/\r/g, '');
+  if (!stated.trim().startsWith('#') && CARD_SECTION.test(stated)) return { head: lineHead(stated), stated };
+  const assigned = stated.match(TABLE_KEY);
+  return { head: assigned === null ? head : assigned[2].split('.').slice(0, -1).map(bareKey).join('.'), stated };
+}
+
+/// The card as the sections it is written in, keyed by the table each section states: a section opens at its head and its rows run to the
+/// next head, and what it holds is the rows below that head alone. A line before the first head stands in the card's root section, and a
+/// head the card opens twice is the one table both open.
+function cardSections(lines) {
+  const sections = new Map([['', []]]);
+  let head = '';
+  for (const line of lines) {
+    const read = cardLine(line, head);
+    head = read.head;
+    if (!sections.has(head)) sections.set(head, []);
+    const opens = CARD_SECTION.test(read.stated) && !read.stated.trim().startsWith('#');
+    if (!opens) sections.get(head).push(read.stated);
+  }
+  return sections;
+}
+
+/// The keys one section states, by TOML's own key grammar: a key it states twice is one key, and a section stating none answers none.
+function statedKeys(rows, where) {
+  const keys = new Set();
+  for (const row of rows) {
+    const assigned = row.match(TABLE_KEY);
+    if (assigned === null) continue;
+    const key = assigned[2].split('.').map(bareKey).pop();
+    if (keys.has(key)) {
+      throw new Error(`root card: \`[${where}]\` states \`${key}\` twice, and this step writes one key once in the table it stands in`);
+    }
+    keys.add(key);
+  }
+  return keys;
+}
+
+/// The main card as the blocks a step appends to it: the lines of the card stand as written, and a block whose head stands in the card
+/// already is written below that head, ahead of the head closing it. The row a block states leaves the block that stated it, and a head
+/// the card already opened keeps that opening, so a key one block states once stands in the card once and no table opens twice.
+function mergedCard(hostText, blocks) {
+  const sections = cardSections(splitLines(hostText).map(CARD_LINE));
+  const keys = new Map([...sections].map(([head, lines]) => [head, statedKeys(lines, head)]));
+  const added = new Map();
+  for (const block of blocks) {
+    if (!keys.has(block.at)) {
+      keys.set(block.at, new Set());
+      sections.set(block.at, []);
+    }
+    const held = keys.get(block.at);
+    for (const key of statedKeys(block.rows, block.at)) {
+      if (held.has(key)) {
+        throw new Error(`root card: \`[${block.at}]\` states \`${key}\` twice, and this step writes one key once in the table it stands in`);
+      }
+      held.add(key);
+    }
+    added.set(block.at, [...(added.get(block.at) ?? []), ...block.rows]);
+  }
+  const rows = [...(sections.get('') ?? [])];
+  while (rows.length !== 0 && rows[rows.length - 1] === '') rows.pop();
+  rows.push(...(added.get('') ?? []));
+  if (rows.length !== 0) rows.push('');
+  for (const [head, lines] of sections) {
+    if (head === '') continue;
+    const body = [...lines];
+    while (body.length !== 0 && body[body.length - 1] === '') body.pop();
+    rows.push(`[${head}]`, ...body, ...(added.get(head) ?? []), '');
+  }
+  return rows;
+}
+
 function writeRootCard(manifestText, attributesText, parts) {
   const terminator = lineTerminator(manifestText);
-  const manifest = parts.flatMap((part) => part.table ?? []);
+  const manifest = mergedCard(manifestText, parts.filter((part) => part.at !== undefined));
   const attributes = [...attributesText.split(/\r?\n/).filter((line) => line !== ''), ...parts.flatMap((part) => part.attributes ?? [])];
   return { manifest: manifest.map((line) => line + terminator), attributes };
 }
-
-/// A part of the root card stands as one table, and the form it is written in is the part's own: a row part states one row a line, an
-/// array part states a key over the lines its list holds, and the two lists of one table are two parts rather than one list of both.
-const ROWS = (at, lines) => ({ at, lines, table: [`[${at}]`, ...lines, ''] });
-
-const ARRAY = (at, key, lines) => ({ at, lines, table: [`[${at}]`, `${key} = [`, ...lines, ']', ''] });
-
-const ATTRIBUTES = (lines) => ({ lines, attributes: lines });
 
 function nextHeader(content, from) {
   for (let i = from; i < content.length; i += 1) {
@@ -1855,18 +1940,15 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })), hostText);
   const members = memberLines(
     expected.flatMap(({ project, segments }) => (segments.members ?? []).map((row) => `"${workspaceEntry(project, row.slice(1, -2))}",`)),
-    [...SEAM_MEMBERS, ...OWN_CRATES.map((entry) => `"${entry}",`)],
+    OWN_CRATES.map((entry) => `"${entry}",`),
   );
-  const excludes = [...new Set(expected.flatMap(({ segments }) => segments.excludes ?? []))];
   const parts = [
-    ROWS('workspace', [WORKSPACE_NOTE]),
-    ARRAY('workspace', 'members', members),
-    ARRAY('workspace', 'exclude', excludes),
+    ROWS('workspace', [...members, ...workspaceExcludes(expected)]),
     ROWS('workspace.dependencies', dependencyLines(data, owned)),
     ROWS('workspace.package', packageRows),
     ROWS('patch.crates-io', patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines))),
-    ...(profiles ?? []).map((line) => ({ at: 'profiles', lines: [line] })),
-    ATTRIBUTES(expected.flatMap(({ segments }) => segments.attributes ?? [])),
+    ...profileParts(profiles),
+    { attributes: expected.flatMap(({ segments }) => segments.attributes ?? []) },
   ];
   const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
   const rows = writeRootCard(hostText, hostAttributes, parts);
