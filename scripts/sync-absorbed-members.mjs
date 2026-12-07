@@ -29,6 +29,7 @@ import {
   nativeOnlyCards,
   patchedCrateEdges,
   rootCardPath,
+  rootDependencyKeys,
   shellDirectory,
   snapshotMemberOf,
   snapshotMemberText,
@@ -1772,6 +1773,8 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   };
 }
 
+/// The card a tree states, read off the copy this round's snapshot lays: it is the one card the root table is written from, and the
+/// one card the crates `patches/` requires of that tree are written against.
 function liveCardText(project) {
   const where = crateCardOf(project);
   const held = snapshotSections(project).get(where)?.text ?? '';
@@ -1987,11 +1990,12 @@ function cardFieldsWithoutLicenceFile(text) {
 }
 
 /// The card of a tree's root handed to the mirror: the one table every member of that workspace reaches stands written on it, so
-/// the crates `patches/` requires of the members stand in `[workspace.dependencies]` whole, and the table the tree states on some
-/// other card of its own stands here written as it states it.
+/// the crates `patches/` requires of the members stand in `[workspace.dependencies]` whole, read off the one table the tree states
+/// and written on the one card the crates' places are resolved from.
 function rootTablesCard(project) {
-  const text = treeRootText(project);
-  const tables = splitLines(text).map(contentOf);
+  const stated = rootDependencyKeys(liveCardText(project));
+  const facets = treeRootText(project);
+  const tables = splitLines(facets).map(contentOf);
   const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
   if (open === -1) {
     throw new Error(
@@ -2000,13 +2004,18 @@ function rootTablesCard(project) {
     );
   }
   const close = nextHeader(tables, open + 1);
-  const stated = new Set(tables.slice(open + 1, close).map(patchKey).filter((key) => key !== null));
   const edges = patchTableRows(memberEdgesText(project, true, snapshotMemberText(project), liveCardText(project)));
   const fresh = patchLines(edges, []).filter((line) => {
     const key = patchKey(line);
     return key !== null && !stated.has(key);
   });
-  return fresh.length === 0 ? text : [...tables.slice(0, close), ...fresh, ...tables.slice(close)].join('\n');
+  return fresh.length === 0 ? facets : [...tables.slice(0, close), ...fresh, ...tables.slice(close)].join('\n');
+}
+
+/// The card the root table is written from, read at the place the merge reads it: the one card an absorbed tree states its
+/// workspace dependencies in, and no card of this repository, whose own table stands beside the tables the trees state.
+function rootTemplateCard() {
+  return rootTablesCard(absorbedProjects().find((entry) => entry.id === SERIES_HOME));
 }
 
 function writtenCard(project, where, held, reach = new Map()) {
@@ -2031,16 +2040,14 @@ function treeRootAt(project) {
   return join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
 }
 
-/// The card of a tree's root with every `path` row of it written at the place that row resolves to from the root card. The card the
-/// mirror settled this round stands where the strip laid it, and this reads that one: the root card leaves with the tables the
-/// root resolves, so its own reading stands beside no row it already wrote.
+/// The card of a tree's root with every `path` row of it written at the place that row resolves to from the root card: the tree's
+/// root card leaves the workspace it heads, so a row of it resolves against the root card the mirror settles the workspace on, and
+/// no reader of it answers that place for itself.
 function treeRootText(project) {
-  const settled = join(settleRoot(project), ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
-  if (!existsSync(settled)) {
-    throw new Error(`[sync-absorbed-members] ${settled} stands nowhere, and the card the tree hands the mirror is read from it`);
+  if (!existsSync(settleRoot(project))) {
+    throw new Error(`[sync-absorbed-members] ${settleRoot(project)} stands nowhere, and the card the tree hands the mirror is read from it`);
   }
-  const text = leftCratesOff(project, readFileSync(settled, 'utf8'));
-  return `${treeCard(treeRowsResolved(project, treeTablesResolved(text)))}\n`;
+  return `${treeCard(treeRowsResolved(project, treeTablesResolved(liveCardText(project))))}\n`;
 }
 
 function writeSnapshotCards() {
@@ -2088,7 +2095,7 @@ function patchedMemberCards(projects) {
 function patchedReach(card, text, reach) {
   const held = reach.get(card);
   if (held === undefined) return text;
-  return carriedPatchEdges(held.project, card.split('\u0000')[1], text, held.crates);
+  return carriedPatchEdges(held.project, card.split('\u0000')[1], text, held.crates, liveCardText(held.project));
 }
 
 /// The directory one member card states its sources at, keyed by the place that card stands at: a member the root lists is a
@@ -2213,7 +2220,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   const rows = writeRootCard(hostText, hostAttributes, parts);
   const attributes = rows.attributes.join('\n');
   if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
-  writeFileSync(ROOT_MIRROR, patchedRootCard(rows.manifest.join('\n')), 'utf8');
+  writeFileSync(ROOT_MIRROR, patchedRootCard(rows.manifest.join('\n'), rootTemplateCard()), 'utf8');
   if (!quiet) {
     console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);
   }
@@ -2221,11 +2228,11 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
 }
 
 /// The mirror root card with the row of every crate `patches/` requires standing in `[workspace.dependencies]`: a member card
-/// reaches that row, so the table above it answers the key the member card was written against, and a key the card states
-/// already keeps its own row.
-function patchedRootCard(text) {
+/// reaches that row, so the table above it answers the key the member card was written against, and a key the one card off which
+/// an absorbed tree states that table already holds keeps its own row.
+function patchedRootCard(text, template) {
   const project = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
-  return carriedRootRows(project, text, compiledProjects().flatMap((tree) => patchedCrateEdges(tree).flatMap(([, crates]) => crates)));
+  return carriedRootRows(project, text, compiledProjects().flatMap((tree) => patchedCrateEdges(tree).flatMap(([, crates]) => crates)), template);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

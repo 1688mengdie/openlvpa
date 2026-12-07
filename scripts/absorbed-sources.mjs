@@ -345,7 +345,7 @@ const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/
 
 const ROOT_TABLE = /^workspace\.dependencies$/;
 
-const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/u;
+const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
 
 const CLOSED_BY = new Map([['{', '}'], ['[', ']'], ['(', ')']]);
 
@@ -356,9 +356,9 @@ const CARD_HEAD = (stated) => {
   return (named === null ? stated : named[1]).trim();
 };
 
-/// The bracket closing the value a card states from its first open one, and -1 where that value stays open: every bracket any
-/// kind opens is counted under the one it opens, so the value closes where the brackets it opened all close, and a bracket a
-/// quoted string states opens nothing.
+/// The line the value a card states from its first open bracket stands at, and -1 where no line closes it and it runs over the
+/// lines below: every bracket any kind opens is counted under the one it opens, so the value closes where the brackets it opened
+/// all close, and a bracket a quoted string states opens nothing.
 function closesAt(value) {
   const opened = value.search(/[{[(]/u);
   if (opened === -1) return -1;
@@ -381,7 +381,7 @@ function closesAt(value) {
     } else {
       holds.push(bracket);
     }
-    if (holds.length === 0) return opened + at;
+    if (holds.length === 0) return value.slice(0, at).split('\n').length - 1;
   }
   return -1;
 }
@@ -515,14 +515,14 @@ function tableEnd(lines, table) {
 /// module the patch writes, which no target a card states narrows.
 ///
 /// The card at a tree's root is the one table every member of that workspace reaches, so the requirement lands in
-/// `[workspace.dependencies]` there, entered the way the root table enters it and read off the same template that table is
-/// written from: a row that table already states is that row, and a row it lacks is fresh only by that reading.
+/// `[workspace.dependencies]` there, entered the way the root table enters it and read off the one card an absorbed tree states:
+/// a row that card states is that row, and a row it lacks is fresh only by that reading.
 export function carriedPatchEdges(project, where, text, crates, template) {
   if (crates.length === 0) return text;
   const root = where === TREE_MANIFEST && mechanism(project) === 'cargo-workspace';
   const tableOf = (crate) => (root ? ROOT_DEPENDENCIES_TABLE : requiredTable(project, crate, text));
   const rowOf = (crate) => (root ? rootEdgeOf(project, crate) : memberEdgeOf(crate));
-  const standing = new Set(statementKeys(root ? template : text, root ? ROOT_DEPENDENCIES_TABLE : MEMBER_DEPENDENCIES_TABLE).map((row) => row.key));
+  const standing = root ? rootDependencyKeys(template) : rootDependencyKeys(text);
   const fresh = crates.filter((crate) => !standing.has(crate.key));
   if (fresh.length === 0) return text;
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';
@@ -544,13 +544,13 @@ export function carriedPatchEdges(project, where, text, crates, template) {
 
 /// The root card a tree states, with the row of every required crate standing in `[workspace.dependencies]`: the row is the
 /// place the crate stands at below the tree root and the features the member cards declare for it, which are one crate's one row
-/// in the one table the members reach it through. A crate the template card the table is written from already states holds that
-/// row, since a row stands in that table once.
+/// in the one table the members reach it through, and that table is written off the one card an absorbed tree states, so a row
+/// that card states stands where it states it and no card of its own counts.
 export function carriedRootRows(project, text, crates, template) {
   if (crates.length === 0) return text;
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';
   const lines = splitLines(text).map(contentOf);
-  const held = new Set(statementKeys(template, ROOT_DEPENDENCIES_TABLE).map((row) => row.key));
+  const held = rootDependencyKeys(template);
   const keyed = new Set();
   const fresh = crates.filter((crate) => {
     if (held.has(crate.key) || keyed.has(crate.key)) return false;
@@ -575,7 +575,7 @@ export function carriedRootRows(project, text, crates, template) {
 /// table above it.
 function statementKeys(text, table) {
   const rows = [];
-  let under = null;
+  let under = table;
   let running = null;
   for (const line of splitLines(text).map(contentOf)) {
     const stated = line.trim();
@@ -585,12 +585,21 @@ function statementKeys(text, table) {
     }
     if (running === null && (stated === '' || stated.startsWith('#'))) continue;
     running = running === null ? line : `${running}\n${line}`;
+    const reads = running.split('\n').length - 1;
     const named = running.match(/^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=([\s\S]*)$/u);
-    if (named !== null && closesAt(named[3]) < 0) continue;
+    if (named !== null && closesAt(named[3]) > reads) continue;
     if (named !== null && under === table) rows.push({ key: named[2].split('.').map((part) => part.replace(/^["']|["']$/gu, '')).pop() });
     running = null;
   }
   return rows;
+}
+
+/// The keys one card states in the root table, which every member of the workspace reaches through `workspace = true`: a card
+/// that writes the keys there as `[workspace.dependencies]` rows and a card that names no head of it, which TOML reads the same
+/// way, state the one table.
+export function rootDependencyKeys(text) {
+  const tables = text.match(ROOT_DEPENDENCIES_TABLE) === null ? [''] : [ROOT_DEPENDENCIES_TABLE];
+  return new Set(tables.flatMap((table) => statementKeys(text, table).map((row) => row.key)));
 }
 
 /// The line below the last statement of the root table, up to the head that closes it: the table opens at its own head and at a
