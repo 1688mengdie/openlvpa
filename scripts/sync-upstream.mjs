@@ -29,7 +29,7 @@ import {
   writeSnapshot,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
-import { syncAbsorbedFrontend, writeFrontendCard } from './sync-absorbed-frontend.mjs';
+import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
@@ -630,14 +630,14 @@ function absorb(projects) {
 }
 
 /// The member tables of the root card, its dependency rows and its patch tables are written by `syncAbsorbedMembers`, and the
-/// closure of frontend members by `writeFrontendCard`: one writer per card, and this step is the first reader of the root card,
-/// so it stands first among the steps that write it.
+/// closure of frontend members with the cards that closure is read off by `syncAbsorbedFrontend`: one writer per card, and this
+/// step is the first reader of the root card, so it stands first among the steps that write it.
 function merge(projects) {
   strip(projects);
-  syncAbsorbedMembers({ frontend: syncAbsorbedFrontend });
-  const card = writeFrontendCard();
+  syncAbsorbedMembers();
+  const card = syncAbsorbedFrontend({ quiet: true });
   console.log(
-    `[sync-upstream] merge: ${card.packages} frontend member(s) stand in ${card.written ? 'a card this run wrote' : 'the card this run read'}`,
+    `[sync-upstream] merge: ${card.packages} frontend member(s) stand in the workspace card this run laid`,
   );
   landRootSeries();
   return new Set(['mirror', 'rootCard', 'attributes', 'pnpmWorkspace', 'pnpmLock']);

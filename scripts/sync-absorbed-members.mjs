@@ -2093,13 +2093,7 @@ function rootCardText() {
   return ROOT_MIRROR !== '' && existsSync(ROOT_MIRROR) ? readFileSync(ROOT_MIRROR, 'utf8') : readFileSync(ROOT_SEED, 'utf8');
 }
 
-export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
-  if (typeof frontend !== 'function') {
-    throw new Error(
-      '[sync-absorbed-members] no frontend card face is stated, and the cards this pass writes and the frontend cards that stand ' +
-        'beside them are one reading: the face is handed in rather than written a second time here',
-    );
-  }
+export function syncAbsorbedMembers({ quiet = false } = {}) {
   const declared = compiledProjects();
   const landed = writeSnapshotCards();
   const stale = [];
@@ -2164,7 +2158,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     const face = join(__dirname, 'sync-absorbed-frontend.mjs');
     import(pathToFileURL(face).href)
-      .then((held) => syncAbsorbedMembers({ frontend: held.syncAbsorbedFrontend }))
+      .then((held) => {
+        syncAbsorbedMembers();
+        held.syncAbsorbedFrontend();
+      })
       .catch((error) => {
         process.stderr.write(`[sync-absorbed-members] ${error.message}\n`);
         process.exit(1);
