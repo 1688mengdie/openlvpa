@@ -11,8 +11,8 @@ name = "lvpa-rustc-wrapper"
 path = "src/main.rs"
 
 [dependencies]
-syn = { workspace = true, features = ["visit", "full", "parsing", "printing", "proc-macro", "derive"] }
-proc-macro2 = { version = "1" }
-quote = { version = "1" }
-serde = { workspace = true }
-serde_json = { workspace = true }
+syn = { version = "2", features = ["visit", "full", "parsing", "printing", "proc-macro", "derive"] }
+proc-macro2 = "1"
+quote = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
