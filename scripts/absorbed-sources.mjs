@@ -153,9 +153,9 @@ export function workspaceEntry(project, entry) {
 
 /// Whether an entry already stands at the place it names below the root card: the tree's own card states its members from the root
 /// the workspace is resolved on, and a list this repository writes states the same place, so an entry carrying that root names
-/// itself rather than a place inside it.
+/// itself rather than a place inside it. A tree the root card stands at states no prefix, and an entry of it names itself alone.
 function rootedAt(entry, base) {
-  return entry === base || (base !== '' && entry.startsWith(`${base}/`));
+  return base === '' || entry === base || entry.startsWith(`${base}/`);
 }
 
 export function frontendMember(project, entry) {
