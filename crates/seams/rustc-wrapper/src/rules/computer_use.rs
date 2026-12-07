@@ -27,7 +27,6 @@ pub static SPEC: CrateSpec = CrateSpec {
     package: "openbitfun-computer-use",
     crate_name: "openbitfun_computer_use",
     package_module: None,
-    read_edges: &[],
     dependencies: &[],
     seams: &[],
     rules: &[

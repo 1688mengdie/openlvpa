@@ -352,22 +352,6 @@ pub fn inline_holds(line: &str) -> bool {
     depth != 0
 }
 
-/// The line that states a table this pass reads, written without the qualifier the rows of a manifest may carry: a card
-/// states `[dependencies]` and never `[target.'cfg(…).dependencies]`, so the empty head and the manifest's own head both read
-/// as the table they name.
-pub fn table_line(line: &str) -> Option<String> {
-    let trimmed = line.trim_start_matches('\u{feff}').trim();
-    let body = trimmed.strip_prefix('[')?.strip_suffix(']')?;
-    if body.starts_with('[') {
-        return None;
-    }
-    let segments = body.split('.').map(str::trim).collect::<Vec<&str>>();
-    Some(match segments.as_slice() {
-        ["", head] | [head] => (*head).to_string(),
-        [.., head] => (*head).to_string(),
-    })
-}
-
 pub fn key_of(line: &str) -> Option<String> {
     Some(line.split_once('=')?.0.split('.').next()?.trim().to_string()).filter(|key| !key.is_empty())
 }

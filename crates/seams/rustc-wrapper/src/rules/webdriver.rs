@@ -7,7 +7,6 @@ pub static SPEC: CrateSpec = CrateSpec {
     package: "openbitfun-webdriver",
     crate_name: "openbitfun_webdriver",
     package_module: None,
-    read_edges: &[],
     dependencies: &[],
     seams: &[],
     rules: &[Rule {
