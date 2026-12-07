@@ -28,6 +28,7 @@ import {
   seedCardKeys,
   seedRootCard,
   snapshotSections,
+  takeRoot,
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
@@ -298,11 +299,15 @@ function rootHoistPattern(project) {
 }
 
 /// The settings a card states are the rows of that card its members table does not hold, read as they stand: a table keeps the
-/// body written below its name, and a scalar keeps its own row. A row stating a path the tree holds answers from where that path
-/// stands, so it stands in the card of the tree and in no card laid out from it. A setting that orders the workspace the card is
-/// the card of answers for that workspace alone, and a card laid out from it lays its own members out: the setting is the tree's
-/// own and is carried nowhere, because a card of this repository that states it orders a workspace the tree's card never stated.
-function workspaceSettings(project, text) {
+/// body written below its name, and a scalar keeps its own row. A setting that orders the workspace the card is the card of
+/// answers for that workspace alone, and a card laid out from it lays its own members out: the setting is the tree's own and is
+/// carried nowhere, because a card of this repository that states it orders a workspace the tree's card never stated.
+///
+/// A row stating a value the tree carries answers from where that value stands, and the card laid out from the tree stands at
+/// that same root: a patch a row names lands beside the card that names it, so the row stands read by the install that reads the
+/// card. Dropping such a row leaves the package it patches resolved without the patch, which is a second answer to what that
+/// package is rather than a setting the tree keeps to itself.
+function workspaceSettings(text) {
   const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
   const settings = [];
   for (let at = 0; at < lines.length; at += 1) {
@@ -316,23 +321,9 @@ function workspaceSettings(project, text) {
     }
     at += value.length;
     const body = trimmed(value);
-    if (!declaresPaths(project, body)) settings.push([named[1], named[2] ?? '', body, notes]);
+    settings.push([named[1], named[2] ?? '', body, notes]);
   }
   return settings;
-}
-
-function declaresPaths(project, body) {
-  return body.some((row) => row.split(/:(?:\s|$)/).slice(1).some((stated) => treeHolds(project, stated.trim())));
-}
-
-function treeHolds(project, stated) {
-  const bare = quoted(stated) ?? stated;
-  return bare.includes('/') && existsSync(join(mirrorRoot(project), bare));
-}
-
-function quoted(stated) {
-  const held = /^"([^"]*)"$/.exec(stated) ?? /^'([^']*)'$/.exec(stated);
-  return held === null ? null : held[1];
 }
 
 function trimmed(rows) {
@@ -352,10 +343,10 @@ export function frontendMembers() {
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
-    const card = join(mirrorRoot(project), WORKSPACE_CARD);
+    const card = join(takeRoot(project), WORKSPACE_CARD);
     if (existsSync(card)) {
       const text = readFileSync(card, 'utf8');
-      settings.push(...workspaceSettings(project, text));
+      settings.push(...workspaceSettings(text));
     }
     const paths = closureForProject(project);
     if (paths.length === 0) continue;
