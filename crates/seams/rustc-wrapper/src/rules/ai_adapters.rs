@@ -45,9 +45,9 @@ const ENVELOPE: &str = "lvpa_qoder_stage: {\n                let lvpa_qoder_fram
 
 const DEGENERATE_REASONS: &str = "let finish_reason = finish_reason.filter(|reason| !lvpa_codebuddy_adapter::drops_degenerate_finish_reason(Some(reason.as_str())));";
 
-const REQUEST_POLICY: &str = "|| {\n            let identity = lvpa_codebuddy_adapter::RequestFacts {\n                custom_headers: client.config.custom_headers.as_ref(),\n                api_key: &client.config.api_key,\n            }\n            .blind_affinity_headers(&url, &request_body.to_string());\n            let mut builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&lvpa_qoder_outgoing.url)),\n                &lvpa_qoder_outgoing.url,\n                request_context.as_ref(),\n            );\n            for (lvpa_codebuddy_name, lvpa_codebuddy_value) in identity.headers {\n                builder = builder.header(lvpa_codebuddy_name, lvpa_codebuddy_value);\n            }\n            for (lvpa_qoder_name, lvpa_qoder_value) in lvpa_qoder_outgoing.headers.iter() {\n                builder = builder.header(lvpa_qoder_name, lvpa_qoder_value);\n            }\n            match lvpa_session.header() {\n                Some(lvpa_cookie) => builder.header(reqwest::header::COOKIE, lvpa_cookie),\n                None => builder,\n            }\n        }";
+const REQUEST_POLICY: &str = "|| {\n            let identity = lvpa_codebuddy_adapter::RequestFacts {\n                custom_headers: client.config.custom_headers.as_ref(),\n                api_key: &client.config.api_key,\n            }\n            .blind_affinity_headers(&url, &request_body.to_string());\n            let mut builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            for (lvpa_codebuddy_name, lvpa_codebuddy_value) in identity.headers {\n                builder = builder.header(lvpa_codebuddy_name, lvpa_codebuddy_value);\n            }\n            match lvpa_session.header() {\n                Some(lvpa_cookie) => builder.header(reqwest::header::COOKIE, lvpa_cookie),\n                None => builder,\n            }\n        }";
 
-const COSY_REQUEST: &str = "let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;\n    let mut lvpa_session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    let lvpa_qoder_outgoing = lvpa_qoder_adapter::qoder_signed_outgoing(\n        &lvpa_qoder_adapter::QoderSigningInput {\n            model: client.config.model.clone(),\n            api_key: client.config.api_key.clone(),\n            custom_headers: client.config.custom_headers.clone(),\n            request: lvpa_qoder_adapter::QoderUnsignedRequest {\n                url: url.clone(),\n                body: request_body.to_string(),\n            },\n        },\n        None,\n    );\n    if lvpa_qoder_outgoing.url != url {\n        request_body = serde_json::Value::String(lvpa_qoder_outgoing.body.clone());\n    }";
+const SESSION: &str = "let mut lvpa_session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;";
 
 static SEAMS: &[Seam] = &[
     Seam {
@@ -219,7 +219,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             hold_back_in: None,
             locate: Locate::Verified(super::passage::Narrowing {
                 from: "let mut request_body = try_build_request_body_with_context(\n        client,\n        &url,\n        openai_messages,\n        openai_tools,\n        extra_body,\n        request_context.as_ref(),\n    )?;",
-                to: COSY_REQUEST,
+                to: SESSION,
                 seam: QODER,
             }),
         },
@@ -228,8 +228,8 @@ pub static SPEC: CrateSpec = CrateSpec {
             file: "providers/openai/chat.rs",
             hold_back_in: None,
             locate: Locate::Verified(super::passage::Narrowing {
-                from: "move |response, tx, tx_raw, remaining_ttft_timeout| {\n            handle_openai_stream(",
-                to: "move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_session.follow(&mut response);\n            handle_openai_stream(",
+                from: "move |response, tx, tx_raw, remaining_ttft_timeout| {",
+                to: "move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_session.follow(&mut response);",
                 seam: QODER,
             }),
         },
