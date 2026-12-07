@@ -15,7 +15,7 @@ import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readStringArray } from './toml-lines.mjs';
-import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
+import { targetDir } from './target-dir.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { STEPS } from './sync-upstream.mjs';
 
@@ -95,25 +95,38 @@ function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
 }
 
-/// The command is sent and the chain goes on from it, whatever it answers: a step that never started writes nothing, and the step
-/// below it reads that absence as the empty product it is.
+/// A command that answers anything other than success stops the chain at the step that sent it: a product a failed command never
+/// wrote is a product the steps below it read as absent, so the run ends here rather than reporting a step the command did not
+/// carry. Every caller is answered by this one reading, so no step holds a second answer about whether its command stood.
 function run(command, args, cwd, environment) {
-  return spawnSync(command, args, {
+  const settled = spawnSync(command, args, {
     cwd,
     env: environment,
     encoding: 'utf8',
     maxBuffer: 512 * 1024 * 1024,
     shell: true,
   });
+  if (settled.error !== undefined) throw noStep(`${command} does not come up in ${cwd} (${settled.error.message})`);
+  if (settled.status !== 0) {
+    const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim().split('\n').slice(-STATED_LINES).join('\n');
+    throw noStep(`${command} ${args.join(' ')} answers ${settled.status} in ${cwd}: ${said}`);
+  }
+  return settled;
 }
 
+const STATED_LINES = 10;
+
 /// A step that has to be read while it runs writes on this process's own streams: a step whose pipes fill stands still, and its
-/// close is a line that never comes.
+/// close is a line that never comes. Its exit stands as the one `run()` reads, since a step read as it runs is the same question
+/// about whether the command stood.
 function spoken(command, args, cwd, environment) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env: environment, stdio: 'inherit', windowsHide: true });
-    child.on('error', () => resolve(null));
-    child.on('close', (code) => resolve(code));
+    child.on('error', (error) => reject(noStep(`${command} does not come up in ${cwd} (${error.message})`)));
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(noStep(`${command} ${args.join(' ')} answers ${code} in ${cwd}, and it writes on this process's own streams`));
+    });
   });
 }
 
@@ -121,15 +134,6 @@ function spoken(command, args, cwd, environment) {
 /// step lays them inside the working root, and the artifacts of a link read there as well.
 function cargoEnvironment() {
   return { ...compilerEnvironment(), CARGO_TARGET_DIR: targetDir() };
-}
-
-/// The store and the home the packages stand in are the two directories pnpm reads its own configuration for: a store named
-/// by an npm variable is a store pnpm never opens, so the one variable stated here is the one it resolves the store from.
-function pnpmEnvironment() {
-  return {
-    ...process.env,
-    PNPM_HOME: targetPath(PNPM_HOME_DIR),
-  };
 }
 
 function wrapper() {
@@ -153,13 +157,11 @@ function dev() {
 /// the rows alone, since a row already counts from the directory the card stands in. The rows are counted off the card the merge
 /// wrote, which is the one card this step's lock resolves, so a member no card answers stops this step by name rather than as a
 /// lock resolved over half the workspace.
+/// 状态由 `run()` 一处读出，本步骤只等它把命令发完。
 function lock() {
   const card = rootCardPath();
   const members = cardMembers(readFileSync(card, 'utf8'), card);
-  const resolved = run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
-  if (resolved.status !== 0) {
-    throw new Error(`[run-chain] ${card} resolves no lock: ${(resolved.stderr ?? '').trim()}`);
-  }
+  run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
   const cargo = lockPath();
   if (!existsSync(cargo)) {
     throw new Error(`[run-chain] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
@@ -197,9 +199,9 @@ function payload() {
 /// store before it climbs to the one the workspace root laid, so the app is installed on its own card as well while that card
 /// states no member row.
 function frontend() {
-  run('pnpm', ['install', '--ignore-scripts'], mirrorWorkspaceRoot(), pnpmEnvironment());
+  run('pnpm', ['install', '--ignore-scripts'], mirrorWorkspaceRoot());
   const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
-  run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app, pnpmEnvironment());
+  run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app);
   say(`frontend: ${APP} stands linked from its own card beside the card the merge wrote`);
   return vendor();
 }
@@ -212,7 +214,7 @@ const APP = 'src/apps/desktop-nsh';
 /// script's parallel build, where it would reach for that producer before anything built it.
 function vendor() {
   const script = resolveTake('openbitfun', VENDOR_SCRIPT);
-  run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
+  run(process.execPath, [script], dirname(dirname(script)));
   say(`vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
 

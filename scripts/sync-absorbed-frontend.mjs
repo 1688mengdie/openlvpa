@@ -30,7 +30,6 @@ import {
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
-import { PNPM_HOME_DIR, targetPath } from './target-dir.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -43,6 +42,10 @@ const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
 /// A tree that lists no member of its own stands no package the install resolves through a card of this repository: every card
 /// below it is a package the tree carries, and the list its own workspace card states is the one this step carries.
+///
+/// The root of that tree is a package of the workspace the one install resolves, and a member list names it as `.`: every member
+/// of the list is a place below the root, so the root is the one member no place of that list stands for, and a list that states
+/// it as below the root states a package no directory below the root holds.
 function closureForProject(project) {
   return workspaceMembers(mirrorRoot(project)) ?? [];
 }
@@ -328,7 +331,8 @@ function trimmed(rows) {
 }
 
 /// The card this repository carries is the one this step lays out, so it is laid out from the trees' cards alone: a card on disk
-/// is read for nothing, because a row no tree states is no row of that card.
+/// is read for nothing, because a row no tree states is no row of that card. A member stands on the card as pnpm names it, which
+/// is `"."` for the root of the tree the closure is read off and the place below that root for every other one.
 export function frontendMembers() {
   const carrier = payloadProject(payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
@@ -405,7 +409,6 @@ export function syncAbsorbedFrontend({ quiet = false } = {}) {
 function resolveLock() {
   spawnSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
     cwd: dirname(HOST_WORKSPACE),
-    env: { ...process.env, PNPM_HOME: targetPath(PNPM_HOME_DIR) },
     stdio: 'inherit',
   });
 }

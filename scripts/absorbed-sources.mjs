@@ -183,8 +183,12 @@ function rootedAt(entry, base) {
   return base === '' || entry === base || entry.startsWith(`${base}/`);
 }
 
+/// The place one member of a frontend closure stands at, as the row the card the install reads states it: the closure is read
+/// off one tree and laid out below the directory that card stands in, so a member stands at the place the tree holds it and the
+/// root of that tree is the one place no part of it names, which the card states as `.`.
 export function frontendMember(project, entry) {
-  return treeMember(entry);
+  const inside = treeMember(entry);
+  return inside === '' ? '.' : inside;
 }
 
 /// The place a `path` row of the root card is read from: the card states every row from the directory it stands in, so the row
@@ -1025,22 +1029,30 @@ function workspaceFiles(project) {
 }
 
 export function workspaceMembers(root) {
-  const at = join(root, TREE_WORKSPACE_CARD);
-  if (!existsSync(at)) return null;
+  return existsSync(join(root, TREE_WORKSPACE_CARD)) ? listedMembers(root) : null;
+}
+
+/// The members one workspace card lists, as the places they stand at below the directory the card stands in: a pattern the card
+/// states is answered by the directories that hold a card below it, and every other row is the place it names with the root
+/// written as no place at all. A tree that states a card of its own holds the root as a package, and a list that names the root
+/// as a place below it names a package no directory there holds.
+function listedMembers(root) {
   const listed = [];
-  if (existsSync(join(root, TREE_PACKAGE_MANIFEST))) listed.push('.');
   let table = null;
-  for (const line of splitLines(readFileSync(at, 'utf8')).map(contentOf)) {
+  for (const line of splitLines(readFileSync(join(root, TREE_WORKSPACE_CARD), 'utf8')).map(contentOf)) {
     const named = /^([A-Za-z][A-Za-z0-9]*):(?:\s+(.*))?$/.exec(line);
     if (named !== null) {
       table = named[1];
-      if (table === 'packages' && named[2] !== undefined) listed.push(...statedWorkspaceMembers(named[2]));
+      if (table === 'packages' && named[2] !== undefined) {
+        listed.push(...statedWorkspaceMembers(named[2]).map((one) => (one === '.' ? '' : one)));
+      }
       continue;
     }
     if (table !== 'packages' || !/^\s*-\s+\S/.test(line)) continue;
     const entry = /^\s*-\s+(?:"([^"]*)"|'([^']*)'|([^#'"]*?))\s*(?:#.*)?$/.exec(line);
     if (entry === null) continue;
-    listed.push(entry[1] ?? entry[2] ?? entry[3]);
+    const stated = entry[1] ?? entry[2] ?? entry[3];
+    listed.push(stated === '.' ? '' : stated);
   }
   const members = [];
   for (const one of listed) {
