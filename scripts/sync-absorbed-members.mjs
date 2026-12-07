@@ -232,10 +232,18 @@ function patchLines(absorbed, edges) {
 /// once and no row carries the mark that bounded a written span.
 function writeRootCard(manifestText, attributesText, parts) {
   const terminator = lineTerminator(manifestText);
-  const manifest = parts.flatMap((part) => [`[${part.at}]`, ...part.lines, '']);
-  const attributes = [...attributesText.split(/\r?\n/).filter((line) => line !== ''), ...parts.filter((part) => part.at === 'root').flatMap((part) => part.lines)];
+  const manifest = parts.flatMap((part) => [...part.table]);
+  const attributes = [...attributesText.split(/\r?\n/).filter((line) => line !== ''), ...parts.flatMap((part) => part.attributes ?? [])];
   return { manifest: manifest.map((line) => line + terminator), attributes };
 }
+
+/// A part of the root card stands as one table, and the form it is written in is the part's own: a row part states one row a line, an
+/// array part states a key over the lines its list holds, and the two lists of one table are two parts rather than one list of both.
+const ROWS = (at, lines) => ({ at, lines, table: [`[${at}]`, ...lines, ''] });
+
+const ARRAY = (at, key, lines) => ({ at, lines, table: [`[${at}]`, `${key} = [`, ...lines, ']', ''] });
+
+const ATTRIBUTES = (lines) => ({ lines, attributes: lines });
 
 function nextHeader(content, from) {
   for (let i = from; i < content.length; i += 1) {
@@ -1851,12 +1859,14 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   );
   const excludes = [...new Set(expected.flatMap(({ segments }) => segments.excludes ?? []))];
   const parts = [
-    { at: 'workspace', lines: [WORKSPACE_NOTE, ...members, ...excludes] },
-    { at: 'workspace.dependencies', lines: dependencyLines(data, owned) },
-    { at: 'workspace.package', lines: packageRows },
-    { at: 'patch.crates-io', lines: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
-    { at: 'profiles', lines: profiles ?? [] },
-    { at: 'root', lines: expected.flatMap(({ segments }) => segments.attributes ?? []) },
+    ROWS('workspace', [WORKSPACE_NOTE]),
+    ARRAY('workspace', 'members', members),
+    ARRAY('workspace', 'exclude', excludes),
+    ROWS('workspace.dependencies', dependencyLines(data, owned)),
+    ROWS('workspace.package', packageRows),
+    ROWS('patch.crates-io', patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines))),
+    ...(profiles ?? []).map((line) => ({ at: 'profiles', lines: [line] })),
+    ATTRIBUTES(expected.flatMap(({ segments }) => segments.attributes ?? [])),
   ];
   const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
   const rows = writeRootCard(hostText, hostAttributes, parts);
