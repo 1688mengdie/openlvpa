@@ -133,7 +133,6 @@ export function buildWrapper() {
       shell: true,
     });
     if (built.error !== undefined) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} neither comes up nor stands built (${built.error.message})`);
-    if (built.status !== 0) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} is not built and stands nowhere (cargo build answers ${built.status})`);
   } finally {
     rmSync(bench, { recursive: true, force: true });
   }

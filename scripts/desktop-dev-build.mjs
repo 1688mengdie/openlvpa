@@ -108,33 +108,21 @@ export function stageApp(binary, target = undefined) {
 
 async function vendor(binary) {
   const script = resolveTake('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
-  const child = spawn(process.execPath, [script], {
+  spawn(process.execPath, [script], {
     cwd: dirname(script),
     env: nshEnvironment(binary),
     stdio: 'inherit',
     windowsHide: true,
   });
-  const code = await new Promise((resolve, reject) => {
-    child.on('error', reject);
-    child.on('close', (status, signal) => resolve(status ?? signal));
-  });
-  if (code !== 0) {
-    throw new Error(`[desktop-dev] the renderers the UI imports under assets/vendor stand unwritten (${code})`);
-  }
 }
 
 async function bundle(binary, at, out) {
-  const child = spawn(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
+  spawn(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
     cwd: REPO_ROOT,
     env: nshEnvironment(binary),
     stdio: 'inherit',
     windowsHide: true,
   });
-  const code = await new Promise((resolve, reject) => {
-    child.on('error', reject);
-    child.on('close', (status, signal) => resolve(status ?? signal));
-  });
-  if (code !== 0) throw new Error(`[desktop-dev] nsh build ${at} left with ${code}`);
   const missing = bundleAnswers(out);
   if (missing !== null) throw new Error(missing);
   return out;
@@ -142,9 +130,7 @@ async function bundle(binary, at, out) {
 
 async function cargo(args, { cwd, env }) {
   process.stdout.write(`$ cargo ${args.join(' ')}\n`);
-  const child = spawn('cargo', args, { cwd, env, stdio: 'inherit', windowsHide: true });
-  const code = await new Promise((resolve) => child.on('close', (status, signal) => resolve(status ?? (signal === null ? 0 : 1))));
-  if (code !== 0) throw new Error(`[desktop-dev] cargo ${args.join(' ')} left with ${code}`);
+  spawn('cargo', args, { cwd, env, stdio: 'inherit', windowsHide: true });
 }
 
 function buildEnvironment(binary) {

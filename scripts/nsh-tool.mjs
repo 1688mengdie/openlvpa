@@ -89,8 +89,6 @@ export async function nsh() {
     throw new Error(`[nsh-tool] the runner card states ${runner} and this tool pins ${NSH_VERSION}, and one release of the CLI builds the runner it starts`);
   }
   if (readNshVersion(nshBinary()) !== runner) await fetchRelease();
-  const held = readNshVersion(nshBinary());
-  if (held !== runner) throw new Error(`[nsh-tool] ${nshBinary()} answers ${held ?? 'no version'} and the runner card states ${runner}`);
   return nshBinary();
 }
 

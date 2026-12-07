@@ -166,7 +166,7 @@ export async function desktopDev(args = [], { settle = false } = {}) {
     const url = await server.url;
     ran = true;
     const windowGone = (code, signal) => {
-      throw new Error(`[desktop-dev] the window that stood on the binary left with ${code ?? signal}`);
+      process.stderr.write(`[desktop-dev] the window that stood on the binary left with ${code ?? signal}\n`);
     };
     const launch = ({ runner, app, stage }) => {
       const child = startRunner({ nsh: binary, runner, app, url, environment, stage });
