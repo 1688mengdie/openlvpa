@@ -31,8 +31,10 @@ function startRunner({ nsh, runner, app, url, environment, stage = (from) => fro
   });
 }
 
-function closed(child) {
-  return new Promise((resolve) => child.on('close', (code, signal) => resolve(code ?? (signal === null ? 0 : 1))));
+/// Both faces of one window's start: the process it stands on, and the exit it ends with.
+function running(child) {
+  const ended = new Promise((resolve) => child.on('close', (code, signal) => resolve(code ?? (signal === null ? 0 : 1))));
+  return { child, end: ended };
 }
 
 /// The session the runner stands on is the one this process opens: the runner reads it from `OPENBITFUN_DESKTOP_HOST_CHANNEL`,
@@ -81,7 +83,8 @@ function hostEndpoints(dataDir) {
 /// UI opens its event channel as it starts, so a host endpoint written below the session this start opened is the window up. The
 /// session is the tree's own, which is why what stands there is this start's and not a host the user already runs. A process that
 /// left without writing one is a window that never came up, and a second endpoint is not this reading's to choose between.
-function started(child, dataDir, before) {
+function started(process, dataDir, before) {
+  const child = process.child;
   return new Promise((resolve, reject) => {
     let mine = null;
     let answered = false;
@@ -155,18 +158,17 @@ export async function desktopDev({ settle = false } = {}) {
       process.stderr.write(`[desktop-dev] the window that stood on the binary left with ${code ?? signal}\n`);
     };
     const launch = ({ runner, app, stage }) => {
-      const child = startRunner({ nsh: binary, runner, app, url, environment, stage });
-      children.add(child);
-      stands.add(child);
-      const end = closed(child);
+      const standing = running(startRunner({ nsh: binary, runner, app, url, environment, stage }));
+      children.add(standing.child);
+      stands.add(standing.child);
       const replace = (next) => {
-        if (!stands.delete(child)) return;
+        if (!stands.delete(standing.child)) return;
         const held = next();
         held.catch(windowGone);
         return held;
       };
-      if (settle) end.then(windowGone, windowGone);
-      return { end, replace };
+      if (settle) standing.end.then(windowGone, windowGone);
+      return { ...standing, replace };
     };
     let window = launch({ ...built });
     const leaving = server.exited.then(({ code, signal }) => {
@@ -181,7 +183,7 @@ export async function desktopDev({ settle = false } = {}) {
     });
     try {
       if (settle) {
-        const opened = await Promise.race([started(window.end, session, before), leaving]);
+        const opened = await Promise.race([started(window, session, before), leaving]);
         const left = await window.end;
         if (left !== 0) throw new Error(`[desktop-dev] the window at ${opened.at} stood up and left with ${left}`);
         return 0;
@@ -192,7 +194,7 @@ export async function desktopDev({ settle = false } = {}) {
     }
   } finally {
     stop('SIGTERM');
-    await Promise.all([...children].map((child) => (child.exitCode !== null || child.signalCode !== null ? null : closed(child))));
+    await Promise.all([...children].map((child) => (child.exitCode !== null || child.signalCode !== null ? null : running(child).end)));
     if (ran) collectGarbage();
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
