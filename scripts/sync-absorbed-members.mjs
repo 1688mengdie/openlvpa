@@ -124,13 +124,17 @@ const rowKey = (line) => {
 /// the row, and no name before it is a key of this table.
 const dottedKey = (rowed) => rowed.match(CARD_ROW)[2].split('.').map(bareKeyOf).pop();
 
-/// Whether the value a row states is a list: TOML tells a value of a key from a list of that key by the value beside it, so a `[` there
-/// states a list and anything else states a value. A `[` also opens the list a field of a table holds, so the value is read as a list
-/// only where the bracket beside it is the whole of it or continues after the quoted entry ending it.
-const opensList = (rowed) => /^\s*\[(?:[^\]"']|"[^"]*"|'[^']*')*$/u.test(rowed.match(CARD_ROW)[3]);
+/// Whether the value a row states runs past the line the row opens on: a value opens at a bracket, and a bracket any kind of value opens
+/// closes where the bracket closing it stands, so a value left open on the line it opens runs over the lines below it whatever bracket
+/// opened it. A value closed on that line states itself alone.
+const opensSpan = (rowed) => {
+  const stated = rowed.match(CARD_ROW)[3];
+  if (!/^\s*[{[(]/u.test(stated)) return false;
+  return closingBrace(stated) === -1 || /^\s*\[(?:[^\]"']|"[^"]*"|'[^']*')*$/u.test(stated);
+};
 
-/// The entries a list states, written between the row opening it and the bracket closing it: the row is read to its closing bracket, so an
-/// entry is no row of the table it stands in and the row after that bracket is.
+/// The entries a row that runs over several lines states, written between that row and the bracket closing it: the row is read to its
+/// closing bracket, so an entry is no row of the table it stands in and the row after that bracket is.
 function listRows(lines, from) {
   const opening = lines[from];
   const entries = [];
@@ -144,9 +148,9 @@ function listRows(lines, from) {
   return { opening, entries: entries.slice(0, -1), after: at + 1 };
 }
 
-/// The rows one table states, in the order the keys are first written there: a value stated twice is one key stated twice, a list stated
-/// beside a value is one key answered two ways, and either stops the run. A list holds the entries between its brackets, so the rows an
-/// entry stands on are those entries and no keys of the table.
+/// The rows one table states, in the order the keys are first written there: a value stated twice is one key stated twice, a row running
+/// over several lines is one key answered over them, and either stops the run. A row running over several lines holds the entries between
+/// its brackets, so the rows an entry stands on are those entries and no keys of the table.
 function statedRows(lines) {
   const held = new Map();
   for (let at = 0; at < lines.length; at += 1) {
@@ -158,7 +162,7 @@ function statedRows(lines) {
       const duplicate = `root card: \`${key}\` stands in one table twice, in \`${first.rows[0].trim()}\` and \`${rowed.trim()}\`, and this step writes one key once in the table it stands in`;
       throw new Error(duplicate);
     }
-    if (!opensList(rowed)) {
+    if (!opensSpan(rowed)) {
       held.set(key, { key, form: 'value', rows: [rowed] });
       continue;
     }
@@ -177,7 +181,7 @@ const entriesOf = (held, parts) => [held, ...parts].flatMap((row) => row.rows).f
 const listRow = (opening, entries) => [opening, ...entries, ']'];
 
 /// The physical rows one table states, written from the lines of that table alone: a row is a key, the value it states lies on the line it
-/// opens or between the brackets opening it and the brackets closing it, and a comment states no key.
+/// opens or between the bracket opening it and the bracket closing it, and a comment states no key.
 function tableRowsStated(lines) {
   const held = [];
   for (let at = 0; at < lines.length; at += 1) {
@@ -188,7 +192,7 @@ function tableRowsStated(lines) {
       continue;
     }
     held.push(rowed);
-    if (opensList(rowed)) at = listRows(lines, at).after - 1;
+    if (opensSpan(rowed)) at = listRows(lines, at).after - 1;
   }
   return held;
 }
