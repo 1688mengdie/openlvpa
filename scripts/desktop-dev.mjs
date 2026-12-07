@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -163,15 +163,22 @@ export async function desktopDev({ settle = false } = {}) {
   let quitting = null;
   const stand = (child) => {
     children.add(child);
-    if (quitting !== null) child.kill(quitting);
+    if (quitting !== null) end(child);
     return child;
+  };
+  const end = (child) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const whole = (run) =>
+      execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, run).on('error', () => {});
+    if (process.platform !== 'win32') {
+      child.kill('SIGTERM');
+      return;
+    }
+    whole(() => {});
   };
   const stop = (signal) => {
     quitting = signal;
-    for (const child of children) {
-      if (child.exitCode !== null || child.signalCode !== null) continue;
-      child.kill(signal);
-    }
+    for (const child of children) end(child);
   };
   const server = stand(startDevServer({ nsh: binary }));
   const onSignal = (signal) => {
