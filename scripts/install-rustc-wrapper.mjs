@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
-import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES } from "./own-crates.mjs";
+import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -13,7 +13,9 @@ const repository = resolve(here, "..");
 
 export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
-const REPOSITORY_ENV = "LVPA_REPO_ROOT";
+export const LAND = "--land-card-edges";
+
+export const PUT_BACK = "--put-back-the-cards";
 
 const PINNED = "rust-toolchain.toml";
 
@@ -25,13 +27,17 @@ const CARGO_DIRECTORY = ".cargo";
 
 const CARGO_CARD = "config.toml";
 
+const HOST_CARD = "Cargo.toml";
+
+const MEMBERS_ROW = /^\s*members\s*=\s*\[/u;
+
+const DEPENDENCIES_HEAD = "[dependencies]";
+
+const PACKAGE_HEAD = "[workspace.package]";
+
 export function wrapperBinary() {
   return join(targetDir(), "debug", `${WRAPPER}.exe`);
 }
-
-export const LAND = "--land-card-edges";
-
-export const PUT_BACK = "--put-back-the-cards";
 
 export function resolveGraph({ command, cwd = repository, environment = process.env, offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
@@ -52,10 +58,9 @@ export function resolveGraph({ command, cwd = repository, environment = process.
 export function wrapperEnvironment(environment = process.env) {
   const held = { ...environment };
   delete held.RUSTC_WRAPPER;
-  held[REPOSITORY_ENV] = repository;
   held[WRAPPER_ENV] = wrapperBinary();
   const inherited = environment[WRAPPER_ENV];
-  if (inherited !== undefined && inherited !== '' && existsSync(inherited)) held[WRAPPER_ENV] = inherited;
+  if (inherited !== undefined && inherited !== "" && existsSync(inherited)) held[WRAPPER_ENV] = inherited;
   return held;
 }
 
@@ -71,27 +76,6 @@ function wrapperCard() {
 
 export function wrapperArguments() {
   return [];
-}
-
-/// The workspace the provider crate the adapter seams are injected into stands in, as the place it holds below the mirror root.
-const SEAM_HOST = "third_party/agent-sdk";
-
-const SEAM_HOST_PACKAGE = "src/crates/providers";
-
-const MEMBERS_ROW = /^\s*members\s*=\s*\[/u;
-
-const DEPENDENCIES_HEAD = "[dependencies]";
-
-const PACKAGE_HEAD = "[workspace.package]";
-
-/// The rows the cards of the mirror carry so the seams this repository writes into the provider crate resolve: the crate stands
-/// a member of the workspace it is built in, the table above every member answers the toolchain it declares, and the crate itself
-/// reads the two adapters by the places they hold in the mirror.
-function seamHostCards() {
-  const host = join(mirrorWorkspaceRoot(), ...SEAM_HOST.split("/"));
-  addMembers(join(host, "Cargo.toml"));
-  addPackage(join(host, "Cargo.toml"));
-  addDependencyRows(join(host, ...SEAM_HOST_PACKAGE.split("/"), "Cargo.toml"));
 }
 
 function stateRow(text, at, row) {
@@ -114,8 +98,7 @@ function memberEntries(text) {
 }
 
 /// A crate enters the workspace the mirror builds by the place it stands at from the card of that workspace: the members table
-/// stands the entry it holds and the entry below it is the place of that card, so the list is written once and a second run of
-/// this step reads it there. A card the mirror carries none of is a table no run of this step reaches.
+/// stands the entry it holds, so the list is written once and a second run of this step reads it there.
 function addMembers(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
@@ -135,7 +118,7 @@ function addPackage(card) {
   const rows = text.split("\n");
   const opened = rows.findIndex((line) => line.trim() === PACKAGE_HEAD);
   if (opened === -1 || rows.slice(opened + 1).some((line) => /^\s*"?(?:rust-version)"?\s*=/u.test(line))) return;
-  const seed = readFileSync(join(repository, "Cargo.toml"), "utf8");
+  const seed = readFileSync(join(repository, HOST_CARD), "utf8");
   const stated = seed.split("\n").find((line) => /^\s*rust-version\s*=\s*"/u.test(line));
   writeFileSync(card, stateRow(text, opened + 1, `"rust-version" = ${stated.slice(stated.indexOf("=") + 1).trim()}`), "utf8");
 }
@@ -184,15 +167,15 @@ function seamWrite(bench) {
   const rows = ["[workspace]", "members = ["];
   for (const crate of members) rows.push(`"${crate}",`);
   rows.push("]", "");
-  const card = readFileSync(join(repository, "Cargo.toml"), "utf8").split("\n");
-  const opened = card.findIndex((line) => line.trim() === "[workspace.package]");
+  const card = readFileSync(join(repository, HOST_CARD), "utf8").split("\n");
+  const opened = card.findIndex((line) => line.trim() === PACKAGE_HEAD);
   const closed = card.findIndex((line, at) => at > opened && /^\s*\[/.test(line));
-  rows.push("[workspace.package]", ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)));
+  rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)));
   rows.push("[workspace.dependencies]");
   const declared = new Map();
   for (const [key, value] of [...OWN_DEPENDENCIES.values()].flat()) declared.set(key, value);
   for (const [key, value] of declared) rows.push(`${key} = ${value}`);
-  writeFileSync(join(bench, "Cargo.toml"), `${rows.join("\n")}\n`, "utf8");
+  writeFileSync(join(bench, HOST_CARD), `${rows.join("\n")}\n`, "utf8");
   writeFileSync(join(bench, PINNED), readFileSync(join(repository, PINNED)), "utf8");
   return members;
 }
@@ -221,9 +204,22 @@ export function buildWrapper() {
     rmSync(bench, { recursive: true, force: true });
   }
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
-  seamHostCards();
-  wrapperCard();
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);
+}
+
+/// The cards of the workspace the adapter seams are injected into, written once the mirror stands: the crate stands a member of
+/// the workspace it is built in, the table above every member answers the toolchain it declares, and the crate itself reads the
+/// two adapters by the places they hold in the mirror. No card of that workspace answers a run before the mirror is laid, so the
+/// write stands below the step that lays it.
+export function seamHostCards() {
+  const host = join(mirrorWorkspaceRoot(), ...SEAM_HOST.split("/"));
+  addMembers(join(host, HOST_CARD));
+  addPackage(join(host, HOST_CARD));
+  addDependencyRows(join(host, ...SEAM_HOST_PACKAGE.split("/"), HOST_CARD));
+}
+
+export function wrapperCardAt() {
+  return wrapperCard();
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -30,6 +30,7 @@ import {
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
+import { seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
@@ -628,6 +629,9 @@ function absorb(projects) {
 /// The member tables of the root card, its dependency rows and its patch tables are written by `syncAbsorbedMembers`, and the
 /// closure of frontend members with the cards that closure is read off by `syncAbsorbedFrontend`: one writer per card, and this
 /// step is the first reader of the root card, so it stands first among the steps that write it.
+///
+/// The card cargo reads the wrapper off and the cards of the workspace the adapter seams are injected into stand on the mirror
+/// this step finds laid, so the three are written here once, below the step that lays the mirror and ahead of the lock.
 function merge(projects) {
   syncAbsorbedMembers();
   const card = syncAbsorbedFrontend({ quiet: true });
@@ -635,6 +639,8 @@ function merge(projects) {
     `[sync-upstream] merge: ${card.packages} frontend member(s) stand in the workspace card this run laid`,
   );
   landRootSeries();
+  seamHostCards();
+  wrapperCardAt();
   return new Set(['mirror', 'rootCard', 'attributes', 'pnpmWorkspace', 'pnpmLock']);
 }
 
