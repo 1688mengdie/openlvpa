@@ -222,8 +222,14 @@ function memberLines(absorbed, seams) {
 /// The rows of the patch table: every key a tree states once, then the edges of a crate no tree states a series of, so a key stands in
 /// the table once and a crate the root resolves answers one row.
 function patchLines(absorbed, edges) {
-  const stated = new Set(absorbed.map((row) => patchKey(row)).filter((key) => key !== null));
-  return [...absorbed, ...edges.filter((row) => !stated.has(patchKey(row)))];
+  const stated = new Set();
+  const unique = absorbed.filter((row) => {
+    const key = patchKey(row);
+    if (key === null || stated.has(key)) return false;
+    stated.add(key);
+    return true;
+  });
+  return [...unique, ...edges.filter((row) => !stated.has(patchKey(row)))];
 }
 
 /// A block of the root card is one head and the rows below it. A block states the head it is written at and the rows in the form that
@@ -255,7 +261,8 @@ function cardLine(line, head) {
   const stated = CARD_LINE(line).replace(/\r/g, '');
   if (!stated.trim().startsWith('#') && CARD_SECTION.test(stated)) return { head: lineHead(stated), stated };
   const assigned = stated.match(TABLE_KEY);
-  return { head: assigned === null ? head : assigned[2].split('.').slice(0, -1).map(bareKey).join('.'), stated };
+  const opened = assigned === null ? head : assigned[2].split('.').slice(0, -1).map(bareKey).join('.');
+  return { head: opened === '' ? head : opened, stated };
 }
 
 /// The card as the sections it is written in, keyed by the table each section states: a section opens at its head and its rows run to the
