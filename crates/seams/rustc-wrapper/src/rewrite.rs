@@ -204,6 +204,15 @@ fn inject(
         .flat_map(|seam| seam.dependencies.iter())
         .collect();
     let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
+    let read: Vec<rules::SeamDependency> = spec
+        .read_edges
+        .iter()
+        .map(|edge| edge.edge(spec.source_tree))
+        .collect();
+    for dependency in &read {
+        cards.entry(host_manifest.clone()).or_default().push(dependency);
+        seam_dependencies.push(std::slice::from_ref(dependency));
+    }
     for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
         cards.entry(host_manifest.clone()).or_default().push(dependency);
     }
@@ -259,7 +268,11 @@ fn inject(
         !dependency.stands_down
             && dependency.managed.adds_an_edge()
             && !matches!(dependency.landing, rules::Landing::SeamModule)
-            && !seam_dependencies.iter().copied().flatten().any(|one| std::ptr::eq(one, *dependency))
+            && !seam_dependencies
+                .iter()
+                .copied()
+                .flatten()
+                .any(|one| one.is(dependency))
     }) {
         let card = dependency
             .declared_crate_root()
@@ -543,6 +556,9 @@ fn state_the_edge(
                 if !landed.ends_with('\n') {
                     landed.push('\n');
                 }
+                if landed.trim().is_empty() {
+                    landed.push_str("[package]\n");
+                }
                 landed.push_str(&format!("[dependencies]\n{line}\n"));
                 landed
             }
@@ -558,7 +574,8 @@ fn settle_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Pa
     let mut out = String::with_capacity(text.len() + line.len() + 1);
     for held in text.split_inclusive('\n') {
         let trimmed = held.trim();
-        let at_key = !trimmed.starts_with(['#', '['])
+        let at_key = !trimmed.starts_with('#')
+            && crate::edges::table_line(trimmed).is_none()
             && crate::edges::key_of(held).is_some_and(|one| crate::edges::same_crate(&one, &key));
         if !at_key {
             out.push_str(held);
@@ -687,17 +704,16 @@ fn narrow_the_sub_dependencies(text: &mut String, above: &EdgeRows) {
     *text = out;
 }
 fn section_end(text: &str, section: &str) -> Option<usize> {
-    let header = format!("[{section}]");
-    let mut at = 0usize;
     let mut found = false;
     let mut last = 0usize;
+    let mut at = 0usize;
     for line in text.split_inclusive('\n') {
         let body = line.trim();
         if body.starts_with('[') {
             if found {
                 return Some(last);
             }
-            found = body == header;
+            found = crate::edges::table_line(body).is_some_and(|held| held == section);
             at += line.len();
             continue;
         }

@@ -32,6 +32,9 @@ pub struct CrateSpec {
     pub package: &'static str,
     pub crate_name: &'static str,
     pub package_module: Option<&'static str>,
+    /// The edges this crate's card reads that the seam table writes: a card below a tree is read by the same rules as the
+    /// seam crates, so an edge the crate needs to take in is stated here and not only on the seam that named it first.
+    pub read_edges: &'static [CrateEdges],
     pub dependencies: &'static [SeamDependency],
     pub seams: &'static [Seam],
     pub rules: &'static [Rule],
@@ -93,7 +96,51 @@ impl SeamMember {
             stands_down: false,
             landing: Landing::SeamModule,
             managed: Managed::Host,
+            within: "",
         }
+    }
+}
+
+/// The edges a crate reads by a name the seam table writes into its card: the name the key states, the card the edge lands
+/// in, and the crate the edge is taken to be below that card's directory. A card of the mirror is written by the mirror's own
+/// member list, so every card below a tree is read the same way, whichever crate of the tree the card belongs to.
+pub struct CrateEdges {
+    pub member: &'static str,
+    pub package: &'static str,
+    pub declared: &'static str,
+    pub features: &'static [&'static str],
+}
+
+impl CrateEdges {
+    pub const fn of(
+        member: &'static str,
+        package: &'static str,
+        declared: &'static str,
+        features: &'static [&'static str],
+    ) -> Self {
+        Self {
+            member,
+            package,
+            declared,
+            features,
+        }
+    }
+
+    pub fn edge(&self, tree: &str) -> SeamDependency {
+        let mut edge = SeamDependency {
+            name: self.package,
+            package: self.package,
+            version: None,
+            path: self.member,
+            declared: self.declared,
+            features: &[],
+            stands_down: false,
+            landing: Landing::MemberManifest,
+            managed: Managed::Host,
+        };
+        edge.within = tree;
+        edge.features = self.features.iter().map(|feature| feature.to_string()).collect();
+        edge
     }
 }
 
@@ -140,8 +187,15 @@ pub struct SeamDependency {
     pub stands_down: bool,
     pub landing: Landing,
     pub managed: Managed,
+    /// The tree whose member list names the card this edge lands in; empty for a card this repository writes itself.
+    pub within: &'static str,
 }
 impl SeamDependency {
+    /// Whether two statements name the same edge: one crate, taken from one place, the same way.
+    pub fn is(&self, other: &Self) -> bool {
+        self.name == other.name && self.path == other.path && self.declared == other.declared
+    }
+
     pub fn scope_of(&self) -> String {
         match self.landing {
             Landing::HostManifest | Landing::SeamModule => format!("dependencies.{}", self.declared_name()),
@@ -198,13 +252,30 @@ impl SeamDependency {
     ///
     /// The repository root of a seam crate is the one `LVPA_REPO_ROOT` states: the wrapper runs with the mirror as its working
     /// directory, so the root a place of this repository is read from is named rather than walked to from where the compiler stands.
+    /// An edge that states the tree whose member list names its card stands below that tree, so an edge stated on one crate of a
+    /// tree is read by every crate of it.
     pub fn declared_crate_root(&self) -> Option<PathBuf> {
         let anchor = match self.landing {
             Landing::HostManifest | Landing::SeamModule => crate::sources::repository_root(),
-            Landing::MemberManifest => tree_of_a_dependency(self)?,
+            Landing::MemberManifest => self.tree_of_its_own()?,
         };
         Some(anchor.join(self.path.trim_end_matches('/')))
     }
+
+    fn tree_of_its_own(&self) -> Option<PathBuf> {
+        match self.within.is_empty() {
+            true => tree_of_a_dependency(self),
+            false => tree_root_named(self.within),
+        }
+    }
+}
+
+/// The root of the tree with this id, read from the same repository root every place of a tree is read from.
+pub fn tree_root_named(tree: &str) -> Option<PathBuf> {
+    let repository = crate::sources::repository_root();
+    let (_, trees) = crate::sources::trees().ok()?;
+    let tree = trees.iter().find(|held| held.id == tree)?;
+    Some(crate::sources::resolve_root(tree, &repository))
 }
 
 fn tree_of_a_dependency(dependency: &SeamDependency) -> Option<PathBuf> {
@@ -406,6 +477,22 @@ pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
     None
 }
 
+/// The direct contents of a crate's own source directory, read the way the compiler reads a module body: a rule of one crate
+/// may leave a module it writes beside the file it lands in, and a file that exists but is stated by no `mod` line is still
+/// reachable from the crate root.
+pub fn own_files(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let Ok(entry) = entry else { continue };
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        if entry.path().is_file() {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
 pub fn registered() -> Vec<&'static CrateSpec> {
     decl::declared()
         .registered
@@ -479,10 +566,7 @@ pub fn declared_root(spec: &CrateSpec) -> Option<String> {
 }
 
 fn tree_root_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
-    let repository = crate::sources::repository_root();
-    let (_, trees) = crate::sources::trees().ok()?;
-    let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    Some(crate::sources::resolve_root(tree, &repository))
+    tree_root_named(spec.source_tree)
 }
 
 fn within_a_tree_as(subject: &str) -> Option<String> {

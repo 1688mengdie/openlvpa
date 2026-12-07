@@ -1,5 +1,5 @@
 use super::{
-    CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamBody, SeamDependency, SeamHost, SeamMember,
+    CrateEdges, CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamBody, SeamDependency, SeamHost, SeamMember,
     SeamSeed,
 };
 
@@ -18,6 +18,7 @@ static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
         stands_down: false,
         landing: Landing::HostManifest,
         managed: Managed::Consolidated,
+        within: "",
     },
     SeamDependency {
         name: QODER_PACKAGE,
@@ -29,12 +30,22 @@ static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
         stands_down: false,
         landing: Landing::HostManifest,
         managed: Managed::Consolidated,
+        within: "",
     },
 ];
 
 const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
 
 const QODER: &str = "lvpa_qoder_adapter";
+
+/// The edges a card below a tree reads that this table writes: the managed runtime a MiniApp that states a backend runs on is
+/// resolved by the crate that owns runtimes, and the card of the domain that asks for it takes that crate in under its own name.
+const PRODUCT_DOMAINS_DEPENDENCIES: &[CrateEdges] = &[CrateEdges::of(
+    "src/crates/services/services-core",
+    "openbitfun-services-core",
+    "openbitfun_services_core",
+    &["process-runtime"],
+)];
 
 /// 包裹的是同一函数自己的调用：`handle_openai_stream` 的接缝体按写定的顺序调它一次，整段体落在那一次调用之前，
 /// 函数签名、参数与可见性因此原样不动，只改它自己的函数体。
@@ -69,6 +80,7 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
             SeamDependency {
                 name: "reqwest",
@@ -80,6 +92,7 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
         ],
     },
@@ -101,6 +114,7 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
             SeamDependency {
                 name: "serde_json",
@@ -112,6 +126,7 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
             SeamDependency {
                 name: "reqwest",
@@ -123,6 +138,7 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
             SeamDependency {
                 name: "rustls",
@@ -134,6 +150,7 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
             SeamDependency {
                 name: "tokio",
@@ -145,6 +162,7 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
             SeamDependency {
                 name: "wasmi",
@@ -156,6 +174,7 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
             SeamDependency {
                 name: "getrandom",
@@ -167,10 +186,24 @@ static SEAMS: &[Seam] = &[
                 stands_down: false,
                 landing: Landing::MemberManifest,
                 managed: Managed::Replaced,
+                within: "",
             },
         ],
     },
 ];
+
+pub static PRODUCT_DOMAINS: CrateSpec = CrateSpec {
+    crate_root: "src/crates/contracts/product-domains",
+    source_dir: "src/crates/contracts/product-domains/src",
+    source_tree: "openbitfun",
+    package: "openbitfun-product-domains",
+    crate_name: "openbitfun_product_domains",
+    package_module: None,
+    read_edges: PRODUCT_DOMAINS_DEPENDENCIES,
+    dependencies: &[],
+    seams: &[],
+    rules: &[],
+};
 
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: "third_party/agent-sdk/src/crates/providers",
@@ -179,6 +212,7 @@ pub static SPEC: CrateSpec = CrateSpec {
     package: "obf-agent-providers",
     crate_name: "obf_agent_providers",
     package_module: None,
+    read_edges: &[],
     dependencies: ADAPTER_DEPENDENCIES,
     seams: SEAMS,
     rules: &[
