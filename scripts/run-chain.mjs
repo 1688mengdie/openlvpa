@@ -306,7 +306,7 @@ function stepAt(name) {
 }
 
 export async function runChain(entranceName) {
-  const unfolded = entranceName === 'dev' && (readFileSync(SEED_RECORD, 'utf8').trim() !== seedFingerprint() || !seedManifest());
+  const unfolded = entranceName === 'dev' && (!existsSync(SEED_RECORD) || readFileSync(SEED_RECORD, 'utf8').trim() !== seedFingerprint() || !seedManifest());
   let grounded = new Set();
   for (const { name, visible } of readShape()(entranceName)) {
     if (entranceName === 'dev' && !unfolded && name === DEV_STEP) break;
