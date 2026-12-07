@@ -907,6 +907,7 @@ export function takeCards(project) {
         continue;
       }
       if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where, root)) continue;
+      if (!existsSync(join(dir, entry.name))) continue;
       held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
     }
   };
@@ -914,7 +915,45 @@ export function takeCards(project) {
   for (const where of takenCardsOf(project)) {
     if (!held.has(where)) held.set(where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: '' });
   }
-  return held;
+  return cardsWithoutStrippedTargets(face, held);
+}
+
+/// A card states the targets it carries as rows beside the code, and the strip takes a target's directory whole while the card
+/// stating it stays: a row naming a directory the strip took is a row pointing at nothing, and a card that states one is a card
+/// no reader of it parses. The rows and the directories are one answer about one statement, so the rows the strip took the
+/// directory of leave the card by the one predicate the strip acts with.
+function cardsWithoutStrippedTargets(face, held) {
+  const cards = new Map();
+  for (const [where, card] of held) {
+    const taken = card.kind === 'toml' && where !== TREE_MANIFEST ? strippedTargets(face, where, card.text) : new Set();
+    const text = taken.size === 0 ? card.text : card.text.replace(TARGET_ROW, (row, kind, body) => (taken.has(targetOf(kind, body)) ? '' : row));
+    cards.set(where, text === card.text ? card : { kind: card.kind, text });
+  }
+  return cards;
+}
+
+const TARGET_ROW = /^[ \t]*\[\[\s*(test|bench|example)\s*\]\][ \t]*\r?\n((?:(?![ \t]*\[)[^\r\n]*(?:\r?\n|$))*)/gmu;
+
+const TARGET_DIRECTORIES = Object.freeze({ test: 'tests', bench: 'benches', example: 'examples' });
+
+/// The targets one card states whose directory the strip takes whole: a target stands at the place its `path` names from the card's
+/// own directory, or at the directory of its kind beside the card, and the row leaves where the strip takes that directory. A path
+/// that climbs above the tree names no directory of it, so no row leaves by it.
+function strippedTargets(face, where, text) {
+  const directory = directoryOf(where);
+  const taken = new Set();
+  for (const [, kind, body] of text.matchAll(TARGET_ROW)) {
+    const stated = body.match(/^[ \t]*path[ \t]*=[ \t]*"([^"]*)"/mu)?.[1];
+    const at = stated === undefined ? `${directory}/${TARGET_DIRECTORIES[kind]}` : directoryOf(resolvedPlace(directory, stated));
+    const parts = at.split('/').filter((part) => part !== '');
+    const named = parts.pop();
+    if (named !== undefined && face.strip({ name: named, isDirectory: () => true }, parts.join('/'))) taken.add(targetOf(kind, body));
+  }
+  return taken;
+}
+
+function targetOf(kind, body) {
+  return `${kind} ${body.match(/^[ \t]*name[ \t]*=[ \t]*"([^"]*)"/mu)?.[1] ?? ''}`;
 }
 
 /// Every card one copy of one tree carries, walked by the same predicate the strip acts with: a card the strip takes is a card
