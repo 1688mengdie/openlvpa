@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { entriesOfTables, contentOf, lineTerminator, liveTableEntries, splitLines, tableEntries } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries } from './toml-lines.mjs';
 import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
 import {
   NATIVE_ONLY_EDGES,
@@ -176,9 +176,66 @@ const entriesOf = (held, parts) => [held, ...parts].flatMap((row) => row.rows).f
 /// that bracket stands on the line closing the list.
 const listRow = (opening, entries) => [opening, ...entries, ']'];
 
+/// The physical rows one table states, written from the lines of that table alone: a row is a key, the value it states lies on the line it
+/// opens or between the brackets opening it and the brackets closing it, and a comment states no key.
+function tableRowsStated(lines) {
+  const held = [];
+  for (let at = 0; at < lines.length; at += 1) {
+    const rowed = lines[at];
+    const assigned = rowed.match(CARD_ROW);
+    if (assigned === null) {
+      if (rowed.trim() !== '' && !rowed.trim().startsWith('#')) held.push(rowed);
+      continue;
+    }
+    held.push(rowed);
+    if (opensList(rowed)) at = listRows(lines, at).after - 1;
+  }
+  return held;
+}
+
+/// The rows one segment states in the table it names, written from those rows alone: a row stands on the row it states or on the
+/// comment noting it, so the physical rows of a segment are read by one walk over it rather than by a walk per key.
+function statedInTable(rows) {
+  const held = new Map();
+  for (const row of rows) {
+    const assigned = row.match(CARD_ROW);
+    const key = assigned === null ? null : dottedKey(row);
+    if (!held.has(key)) held.set(key, []);
+    held.get(key).push(row);
+  }
+  return held;
+}
+
+/// The key a row stands as in the table that row is written into: a dotted key is read one level down from the table it stands in, so the
+/// key it states in that table is the name joining the names above the last one, and any other row states the last name alone.
+const rowInTable = (row) => {
+  const assigned = row.match(CARD_ROW);
+  if (assigned === null) return null;
+  const names = assigned[2].split('.').map(bareKeyOf);
+  return names.length === 1 ? names[0] : names.slice(0, -1).join('.');
+};
+
+/// The rows one segment states in a table, cut to the keys the card states there: a key the segment states once is a row of its own, a key
+/// the segment states beside the card is one statement of that key, which is the statement of the card, and every row the segment states
+/// as some other key stands beside the card's own. A key stated twice by the sum of the segments is no key of any card and stops the run.
+function segmentRows(rows, card) {
+  const carded = new Set(card.map(rowInTable).filter((key) => key !== null));
+  const stated = statedInTable(rows);
+  for (const [key, held] of stated) {
+    if (key !== null && !carded.has(key) && held.filter((row) => row.match(CARD_ROW) !== null).length > 1) {
+      const twice = `root card: \`${key}\` stands twice in one table across the segments this step writes, and one key stands once in the table it stands in`;
+      throw new Error(twice);
+    }
+  }
+  return rows.filter((row) => {
+    const key = row.match(CARD_ROW) === null ? null : dottedKey(row);
+    return key === null || !carded.has(key) || stated.get(key)[0] === row;
+  });
+}
+
 /// The rows one table of the card stands as: the card's own rows where it writes them, with every list written as the one list its entries
-/// and the entries the parts state for it make, and the row each key a part states below the card's own. A value a part states beside a
-/// value the card states is the second statement of one key, which stops the run, and a list a part states stands as a list itself.
+/// and the entries the parts state for it make, and the row each key a part states below the card's own. A key the card states is a key no
+/// part states, and a key a part states below no row of the card's is a key the table states once.
 function tableRows(lines, parts) {
   const stated = statedRows(lines);
   const written = new Map();
@@ -191,10 +248,6 @@ function tableRows(lines, parts) {
   for (const [key, held] of stated) {
     const opened = written.get(key) ?? [];
     if (held.form === 'value') {
-      if (opened.length !== 0) {
-        const restated = `root card: \`${key}\` stands as a value the card states and a row this step writes states it again, and one key stands once in the table it stands in`;
-        throw new Error(restated);
-      }
       rows.push(...held.rows);
       continue;
     }
@@ -283,16 +336,15 @@ export function prunedTargets(text) {
   return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join('\n');
 }
 
-/// The own segment answers for every key `OWN_DEPENDENCIES` names that the absorbed segment states no row of: the two segments
-/// are the two halves of one table this step writes, so the key one of them states is the key the other leaves to it, and a key
-/// read off the root card would be a row the step has not written yet when the own segment is asked.
+/// The own segment answers for every key `OWN_DEPENDENCIES` names: the keys a segment states are cut to the keys the card states by the one
+/// place the segments meet the card, so a key this segment states beside a row of the card's own is a key of the card's row.
 /// `OWN_DEPENDENCIES` reads crate to the keys that crate reads, and the table is written key to the one row of it, so the keys
 /// are gathered the way the table is laid out and the crates naming one key stand beside it.
-function ownDependencyLines(absorbed, hostStated) {
+function ownDependencyLines(absorbed) {
   const gathered = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
     for (const [key, value] of entries) {
-      if (absorbed.built.has(key) || hostStated.has(key)) continue;
+      if (absorbed.built.has(key)) continue;
       const held = gathered.get(key);
       if (held === undefined) {
         gathered.set(key, { value: statedValue(value), crates: [crate] });
@@ -344,10 +396,6 @@ function patchLines(absorbed, edges) {
   return [...unique, ...edges.filter((row) => !stated.has(patchKey(row)))];
 }
 
-/// A block of the root card is one head and the rows below it. A block states the head it is written at and the rows in the form that
-/// head's table takes, and it carries no head of its own: the head of a table is written by the card alone, once for the whole table.
-const ROWS = (at, lines) => ({ at, rows: lines });
-
 /// A table a tree declares rows in states those rows under the one list its key carries, and an excluded list leaves no key behind
 /// where it holds no entry.
 function workspaceExcludes(expected) {
@@ -360,7 +408,7 @@ function workspaceExcludes(expected) {
 function profileParts(profiles) {
   const parts = [];
   for (const line of profiles ?? []) {
-    if (CARD_SECTION.test(line)) parts.push(ROWS(lineHead(line), []));
+    if (CARD_SECTION.test(line)) parts.push({ at: lineHead(line), rows: [] });
     else if (parts.length !== 0) parts[parts.length - 1].rows.push(line);
   }
   return parts;
@@ -395,12 +443,15 @@ function cardSections(lines) {
 
 /// The main card as the blocks a step appends to it: the rows of the card stand where it writes them, and the rows a block states stand
 /// below the rows of the head that block names, ahead of the head closing that table. A head the card already opened keeps that opening, so
-/// no table opens twice and a key stands in it once.
+/// no table opens twice and a key stands in it once. Every block is cut to the keys the card states in the table it names before it reads
+/// that table, so the one place a segment meets the keys of the card is here and no segment answers for a key of the card's own.
 function mergedCard(hostText, blocks) {
   const sections = cardSections(splitLines(hostText).map(CARD_LINE));
+  const card = new Map([...sections].map(([head, lines]) => [head, tableRowsStated(lines)]));
   const parts = new Map();
   for (const block of blocks) {
-    parts.set(block.at, [...(parts.get(block.at) ?? []), block.rows]);
+    const stated = segmentRows(block.rows, card.get(block.at) ?? []);
+    parts.set(block.at, [...(parts.get(block.at) ?? []), stated]);
     if (!sections.has(block.at)) sections.set(block.at, []);
   }
   const root = tableRows(sections.get('') ?? [], parts.get('') ?? []);
@@ -1530,15 +1581,14 @@ function outsideShell(project, entries) {
 }
 
 /// The rows the root card states under `[workspace.package]` for the absorbed trees: a key a tree states and no member of the root
-/// reads stands in the table above no crate of this repository, so it leaves with the tree that wrote it.
-function packageDataLines(expected, hostText) {
+/// reads stands in the table above no crate of this repository, so it leaves with the tree that wrote it. A key the card states a row of
+/// its own is a key of that row, which the segments are cut to where they meet the card.
+function packageDataLines(expected) {
   const rows = [];
-  const from = new Set(liveTableEntries(hostText, 'workspace.package', rootCardPath())
-    .map((entry) => entry.key));
   const carried = new Map();
   for (const { project, segments } of expected) {
     for (const [key, value] of segments.package ?? []) {
-      if (from.has(key) || LICENCE_KEYS.has(key) || segments.packageKeys.includes(key)) continue;
+      if (LICENCE_KEYS.has(key) || segments.packageKeys.includes(key)) continue;
       const other = carried.get(key);
       if (other !== undefined && other.value !== value) {
         throw new Error(
@@ -2005,13 +2055,12 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })));
 
   const hostText = rootCardText();
-  const hostStated = hostStatedKeys(hostText);
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
-  })), hostStated);
-  const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines(data, hostStated);
+  })), hostStatedKeys(hostText));
+  const packageRows = packageDataLines(expected);
+  const owned = ownDependencyLines(data);
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     rows: segments.patches,
@@ -2021,10 +2070,10 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     OWN_CRATES.map((entry) => `"${entry}",`),
   );
   const parts = [
-    ROWS('workspace', [...members, ...workspaceExcludes(expected)]),
-    ROWS('workspace.dependencies', dependencyLines(data, owned)),
-    ROWS('workspace.package', packageRows),
-    ROWS('patch.crates-io', patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines))),
+    { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
+    { at: DEPENDENCIES_TABLE, rows: dependencyLines(data, owned) },
+    { at: 'workspace.package', rows: packageRows },
+    { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
     ...profileParts(profiles),
     { attributes: expected.flatMap(({ segments }) => segments.attributes ?? []) },
   ];
