@@ -5,10 +5,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
-  TREE_MANIFEST,
   absorbedProjects,
   lockPath,
   resolveTake,
+  rootCardPath,
 } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
@@ -153,7 +153,7 @@ function dev() {
 /// wrote, which is the one card this step's lock resolves, so a member no card answers stops this step by name rather than as a
 /// lock resolved over half the workspace.
 function lock() {
-  const card = targetPath(TREE_MANIFEST);
+  const card = rootCardPath();
   const members = cardMembers(readFileSync(card, 'utf8'), card);
   const resolved = run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
   if (resolved.status !== 0) {

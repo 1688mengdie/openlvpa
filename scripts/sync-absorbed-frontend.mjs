@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   EXCLUDED,
@@ -11,6 +11,7 @@ import {
   TREE_PACKAGE_MANIFEST,
   UNLISTED,
   absorbedProjects,
+  cardBase,
   cutCard,
   frontendCards,
   frontendDestinations,
@@ -22,6 +23,7 @@ import {
   mirrorRoot,
   payloadFrontendRoot,
   projectRoot,
+  rootCardPath,
   rootCardSettings,
   snapshotSections,
   workspaceMembers,
@@ -169,10 +171,8 @@ function cardBody(text) {
 
 export function excludedCard(project, place) {
   if (project === undefined) return MEMBER;
-  const card = join(mirrorRoot(project), TREE_MANIFEST);
-  if (!existsSync(card)) return MEMBER;
-  const text = readFileSync(card, 'utf8');
-  const directory = relative(mirrorRoot(project), place).split(sep).slice(0, -1).join('/');
+  const text = readFileSync(rootCardPath(), 'utf8');
+  const directory = cardBase(place);
   const listed = (name) => (text.match(new RegExp(`^${name}\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm'))?.[1] ?? '')
     .split(/\r?\n/)
     .map((line) => /"([^"]+)"/.exec(line)?.[1])

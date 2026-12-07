@@ -17,6 +17,7 @@ import {
   mirrorRoot,
   patchSource,
   productFace,
+  rootCardPath,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
@@ -566,7 +567,7 @@ function landRootSeries() {
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   const line = snapshotSections(home).get('Cargo.toml');
   if (line === undefined) return;
-  const at = targetPath('Cargo.toml');
+  const at = rootCardPath();
   const landed = landedRootSeries(readFileSync(at, 'utf8'), line.text);
   if (landed !== null) writeFileSync(at, landed, 'utf8');
 }
