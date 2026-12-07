@@ -78,12 +78,6 @@ export function wrapperArguments() {
   return [];
 }
 
-function stateRow(text, at, row) {
-  const lines = text.split("\n");
-  lines.splice(at, 0, row);
-  return lines.join("\n");
-}
-
 /// The entries a members table holds, read from the bracket opening the value its key states to the bracket closing that value:
 /// the entries stand any number to a line, and no row past that bracket is an entry of that list.
 function memberEntries(text) {
@@ -126,32 +120,19 @@ function addMembers(card) {
   writeFileSync(card, landed.join("\n"), "utf8");
 }
 
-/// The toolchain a member card inherits is stated by the table above every member, and the workspace the seams stand in states
-/// none of it: the row stands at the opening of that table with the value the seed's own table carries, read there and written
-/// here rather than counted off any card. A key the table already states is a key no run states again, and no row it finds
-/// written is rewritten.
-function addPackage(card) {
-  const text = readFileSync(card, "utf8");
-  const rows = text.split("\n");
-  const opened = rows.findIndex((line) => line.trim() === PACKAGE_HEAD);
-  if (opened === -1 || rows.slice(opened + 1).some((line) => /^\s*"?(?:rust-version)"?\s*=/u.test(line))) return;
-  const seed = readFileSync(join(repository, HOST_CARD), "utf8");
-  const stated = seed.split("\n").find((line) => /^\s*rust-version\s*=\s*"/u.test(line));
-  writeFileSync(card, stateRow(text, opened + 1, `rust-version = ${stated.slice(stated.indexOf("=") + 1).trim()}`), "utf8");
-}
-
 /// A crate reads an adapter by the place that adapter holds in the mirror: the rows stand in the dependencies table of the crate
 /// the seams are injected into, and a key the table already states is a key no run states again.
 function addDependencyRows(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
   const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
-  const wanted = seamRows(card);
-  const missing = wanted.filter(({ name }) => !stated.has(name)).map(({ row }) => row);
+  const missing = seamRows(card).filter(({ name }) => !stated.has(name)).map(({ row }) => row);
   if (missing.length === 0) return;
   const opened = rows.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
   const end = rows.findIndex((line, at) => opened !== -1 && at > opened && /^\s*\[/u.test(line));
-  writeFileSync(card, stateRow(text, end === -1 ? rows.length : end, missing.join("\n")), "utf8");
+  const at = end === -1 ? rows.length : end;
+  rows.splice(at, 0, ...missing);
+  writeFileSync(card, rows.join("\n"), "utf8");
 }
 
 function copyTree(from, into) {
@@ -221,13 +202,11 @@ export function buildWrapper() {
 }
 
 /// The cards of the workspace the adapter seams are injected into, written once the mirror stands: the crate stands a member of
-/// the workspace it is built in, the table above every member answers the toolchain it declares, and the crate itself reads the
-/// two adapters by the places they hold in the mirror. No card of that workspace answers a run before the mirror is laid, so the
-/// write stands below the step that lays it.
+/// the workspace it is built in, and the crate itself reads the two adapters by the places they hold in the mirror. No card of
+/// that workspace answers a run before the mirror is laid, so the write stands below the step that lays it.
 export function seamHostCards() {
   const host = join(mirrorWorkspaceRoot(), ...SEAM_HOST.split("/"));
   addMembers(join(host, HOST_CARD));
-  addPackage(join(host, HOST_CARD));
   addDependencyRows(join(host, ...SEAM_HOST_PACKAGE.split("/"), HOST_CARD));
 }
 

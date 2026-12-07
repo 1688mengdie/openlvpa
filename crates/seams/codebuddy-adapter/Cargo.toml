@@ -3,7 +3,7 @@ name = "lvpa-codebuddy-adapter"
 version = "0.3.0"
 authors = ["CWing"]
 edition = "2024"
-rust-version.workspace = true
+rust-version = "1.88"
 license = "MIT"
 description = "User-side stream adapter: repairs empty finish_reason frames (CodeBuddy protocol deviation)"
 

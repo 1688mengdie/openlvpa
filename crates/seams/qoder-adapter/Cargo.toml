@@ -3,7 +3,7 @@ name = "lvpa-qoder-adapter"
 version = "0.3.0"
 authors = ["CWing"]
 edition = "2024"
-rust-version.workspace = true
+rust-version = "1.88"
 license = "MIT"
 description = "User-side adapter: WASM-signed Qoder gateway requests (sign + decrypt only)"
 
