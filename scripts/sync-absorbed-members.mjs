@@ -705,7 +705,7 @@ function isPathValue(line) {
 
 function underTrees(stated) {
   const base = stated.split('/').filter((part) => part !== '');
-  return absorbedProjects().filter((project) => {
+  return compiledProjects().filter((project) => {
     const root = mirrorMember(project, '').split('/').filter((part) => part !== '');
     return root.every((segment, at) => base[at] === segment);
   });
@@ -713,7 +713,7 @@ function underTrees(stated) {
 
 function treeNamedIn(line) {
   const normalized = line.replace(/\\/g, '/');
-  const named = absorbedProjects().filter((project) => normalized.includes(project.root));
+  const named = compiledProjects().filter((project) => normalized.includes(project.root));
   if (named.length > 1) {
     throw new Error(
       `[sync-absorbed-members] ${JSON.stringify(line.trim())} names ${named.map((one) => one.id).join(' and ')}, and one ` +

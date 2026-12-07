@@ -179,7 +179,7 @@ export function cardBase(root) {
 export function treeAt(place) {
   const parts = place.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
   if (parts[0] === '..') return null;
-  return mirrorRoot({ id: parts[0] });
+  return mirrorRoot(absorbedProjects().find((entry) => entry.id === parts[0]));
 }
 
 export function cardPath(value, base) {
