@@ -7,6 +7,7 @@ pub mod completion;
 pub mod computer_use;
 pub mod desktop;
 pub mod passage;
+pub mod product_domains;
 pub mod webdriver;
 
 macro_rules! specs {
@@ -23,7 +24,7 @@ macro_rules! specs {
     };
 }
 
-specs!(ai_adapters, computer_use, desktop, webdriver);
+specs!(ai_adapters, computer_use, desktop, product_domains, webdriver);
 
 pub struct CrateSpec {
     pub crate_root: &'static str,
@@ -91,6 +92,7 @@ impl SeamMember {
             declared: "",
             features: &[],
             stands_down: false,
+            read_by: None,
             landing: Landing::SeamModule,
             managed: Managed::Host,
         }
@@ -138,10 +140,17 @@ pub struct SeamDependency {
     pub declared: &'static str,
     pub features: &'static [String],
     pub stands_down: bool,
+    /// An edge a crate of this repository reads: it lands in the card stated at `path` itself, which is the crate of `name`
+    /// that reads it rather than the crate the spec stands on, and `declared` is the key it stands under there.
+    pub read_by: Option<&'static str>,
     pub landing: Landing,
     pub managed: Managed,
 }
 impl SeamDependency {
+    pub fn reads_a_crate(&self) -> bool {
+        self.read_by.is_some()
+    }
+
     pub fn scope_of(&self) -> String {
         match self.landing {
             Landing::HostManifest | Landing::SeamModule => format!("dependencies.{}", self.declared_name()),
@@ -201,19 +210,15 @@ impl SeamDependency {
     pub fn declared_crate_root(&self) -> Option<PathBuf> {
         let anchor = match self.landing {
             Landing::HostManifest | Landing::SeamModule => crate::sources::repository_root(),
-            Landing::MemberManifest => tree_of_a_dependency(self)?,
+            Landing::MemberManifest => self.card_of_the_reader()?,
         };
         Some(anchor.join(self.path.trim_end_matches('/')))
     }
-}
 
-fn tree_of_a_dependency(dependency: &SeamDependency) -> Option<PathBuf> {
-    let spec = registered().into_iter().find(|spec| {
-        spec.dependencies
-            .iter()
-            .any(|held| held.name == dependency.name && held.path == dependency.path)
-    })?;
-    tree_root_of(spec)
+    fn card_of_the_reader(&self) -> Option<PathBuf> {
+        let tree = self.read_by?;
+        Some(tree_root_named(tree)?.join(self.path.trim_end_matches('/')))
+    }
 }
 
 pub enum Managed {

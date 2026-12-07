@@ -45,6 +45,32 @@
       ]
     },
     {
+      "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/lifecycle.rs",
+      "replacements": [
+        {
+          "find": "    let mut app = MiniApp {\n        chrome: input.chrome,\n        id,\n        name: input.name,",
+          "replace": "    let mut app = MiniApp {\n        chrome: input.chrome,\n        backend: input.backend,\n        id,\n        name: input.name,"
+        },
+        {
+          "find": "    pub ai_context: Option<MiniAppAiContext>,\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\n#[derive(Debug, Clone, Default)]\npub struct MiniAppUpdatePatch {",
+          "replace": "    pub ai_context: Option<MiniAppAiContext>,\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    pub backend: Option<MiniAppBackend>,\n}\n\n#[derive(Debug, Clone, Default)]\npub struct MiniAppUpdatePatch {"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/apps/desktop/src/api/miniapp_api.rs",
+      "replacements": [
+        {
+          "find": "pub struct CreateMiniAppRequest {\n    pub name: String,\n    pub description: String,\n    pub icon: String,\n    pub category: String,\n    #[serde(default)]\n    pub tags: Vec<String>,\n    pub source: MiniAppSourceDto,\n    #[serde(default)]\n    pub permissions: MiniAppPermissions,\n    pub ai_context: Option<MiniAppAiContext>,\n    #[serde(default)]\n    pub chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,\n    #[serde(default)]\n    pub workspace_path: Option<String>,",
+          "replace": "pub struct CreateMiniAppRequest {\n    pub name: String,\n    pub description: String,\n    pub icon: String,\n    pub category: String,\n    #[serde(default)]\n    pub tags: Vec<String>,\n    pub source: MiniAppSourceDto,\n    #[serde(default)]\n    pub permissions: MiniAppPermissions,\n    pub ai_context: Option<MiniAppAiContext>,\n    #[serde(default)]\n    pub chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,\n    #[serde(default)]\n    pub backend: Option<openbitfun_product_domains::miniapp::types::MiniAppBackend>,\n    #[serde(default)]\n    pub workspace_path: Option<String>,"
+        },
+        {
+          "find": "    let app = state\n        .miniapp_manager\n        .create_with_input(\n            MiniAppCreateInput {\n                name: request.name,\n                description: request.description,\n                icon: request.icon,\n                category: request.category,\n                tags: request.tags,\n                source,\n                permissions: request.permissions,\n                ai_context: request.ai_context,\n                chrome: request.chrome,\n            },",
+          "replace": "    let app = state\n        .miniapp_manager\n        .create_with_input(\n            MiniAppCreateInput {\n                name: request.name,\n                description: request.description,\n                icon: request.icon,\n                category: request.category,\n                tags: request.tags,\n                source,\n                permissions: request.permissions,\n                ai_context: request.ai_context,\n                chrome: request.chrome,\n                backend: request.backend,\n            },"
+        }
+      ]
+    },
+    {
       "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/runtime_facade.rs",
       "replacements": [
         {

@@ -214,6 +214,24 @@ fn inject(
     }) {
         cards.entry(host_manifest.clone()).or_default().push(dependency);
     }
+    let read = spec.dependencies.iter().filter(|dependency| dependency.reads_a_crate());
+    for dependency in read {
+        let card = dependency
+            .declared_crate_root()
+            .map(|root| root.join(crate::sources::HOST_MANIFEST));
+        let Some(card) = card.filter(|held| held.is_file()) else {
+            unreachable_landing(
+                crate_src,
+                None,
+                &format!(
+                    "{} reads `{}` and no card of that crate stands below the tree it is stated against, so the edge it \
+                     owes lands in none",
+                    spec.package, dependency.package
+                ),
+            );
+        };
+        cards.entry(card).or_default().push(dependency);
+    }
     for seam in carried.iter().copied() {
         let seam_seed = seam.seeds.first().copied().unwrap_or("lib.rs");
         let flat = seam_seed.ends_with(".rs");
