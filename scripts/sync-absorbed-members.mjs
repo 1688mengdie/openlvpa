@@ -129,28 +129,48 @@ const dottedKey = (rowed) => rowed.match(CARD_ROW)[2].split('.').map(bareKeyOf).
 /// opened it. A value closed on that line states itself alone.
 const opensSpan = (rowed) => {
   const stated = rowed.match(CARD_ROW)[3];
-  if (!/^\s*[{[(]/u.test(stated)) return false;
-  return closingBrace(stated) === -1 || /^\s*\[(?:[^\]"']|"[^"]*"|'[^']*')*$/u.test(stated);
+  return /^\s*[{[(]/u.test(stated) && closingBrace(stated) === -1;
 };
 
-/// The entries a row that runs over several lines states, written between that row and the bracket closing it: the row is read to its
-/// closing bracket, so an entry is no row of the table it stands in and the row after that bracket is.
+/// The rows the value opening on line `from` states, written between the row opening it and the bracket closing it: the lines it runs over
+/// stand as they are written, the brackets they carry are counted under the bracket opening the value, so a bracket closing inside it leaves
+/// it open, and what the card writes after that bracket stands on the line closing it, so no remainder of that line is dropped and the line
+/// below is no entry of this value.
 function listRows(lines, from) {
-  const opening = lines[from];
-  const entries = [];
-  let at = from;
-  while (!opening.includes(']') && at + 1 < lines.length) {
-    at += 1;
-    entries.push(lines[at]);
-    if (lines[at].includes(']')) break;
+  const holds = [];
+  let quote = null;
+  for (let at = from; at < lines.length; at += 1) {
+    const rowed = lines[at];
+    const stated = at === from ? rowed.slice(rowed.search(/[=]/u) + 1) : rowed;
+    for (let to = 0; to < stated.length; to += 1) {
+      const character = stated[to];
+      if (quote !== null) {
+        if (character === quote) quote = null;
+        continue;
+      }
+      if (character === '"' || character === "'") {
+        quote = character;
+        continue;
+      }
+      const bracket = bracketAt(character, quote);
+      if (bracket === null) continue;
+      if (OPENED_BY.has(bracket)) {
+        if (closesUnder(holds, bracket)) holds.pop();
+      } else {
+        holds.push(bracket);
+      }
+      if (holds.length !== 0) continue;
+      const spans = lines.slice(from, at + 1);
+      if (at !== from) spans[spans.length - 1] += stated.slice(to + 1);
+      return { opening: lines[from], spans, entries: spans.slice(1, -1), after: at + 1 };
+    }
   }
-  if (!lines[at].includes(']')) throw new Error(`root card: the list \`${dottedKey(opening)}\` opens leaves no closing bracket`);
-  return { opening, entries: entries.slice(0, -1), after: at + 1 };
+  throw new Error(`root card: the value \`${dottedKey(lines[from])}\` states leaves no bracket closing on any line below it`);
 }
 
 /// The rows one table states, in the order the keys are first written there: a value stated twice is one key stated twice, a row running
 /// over several lines is one key answered over them, and either stops the run. A row running over several lines holds the entries between
-/// its brackets, so the rows an entry stands on are those entries and no keys of the table.
+/// its brackets, and a bracket it opens at and closes on that one line holds them on that line, so no entry of it is a key of the table.
 function statedRows(lines) {
   const held = new Map();
   for (let at = 0; at < lines.length; at += 1) {
@@ -167,7 +187,9 @@ function statedRows(lines) {
       continue;
     }
     const list = listRows(lines, at);
-    held.set(key, { key, form: 'list', rows: list.entries, opening: list.opening });
+    held.set(key, rowed.match(CARD_ROW)[3].trim().startsWith('[')
+      ? { key, form: 'list', rows: list.entries, opening: list.opening }
+      : { key, form: 'value', rows: list.spans, opening: list.opening });
     at = list.after - 1;
   }
   return held;
@@ -240,7 +262,8 @@ function segmentRows(rows, card) {
 
 /// The rows one table of the card stands as: the card's own rows where it writes them, with every list written as the one list its entries
 /// and the entries the parts state for it make, and the row each key a part states below the card's own. A key the card states is a key no
-/// part states, and a key a part states below no row of the card's is a key the table states once.
+/// part states, and a key a part states below no row of the card's is a key the table states once. A value that runs over several lines
+/// written at a bracket other than `[` is one value and no list, so it stands as it is written and no entry joins it.
 function tableRows(lines, parts) {
   const stated = statedRows(lines);
   const written = new Map();
@@ -257,10 +280,8 @@ function tableRows(lines, parts) {
       continue;
     }
     const kept = entriesOf({ rows: held.rows }, opened);
-    const whole = kept.length === 0 ? [held.opening, ']'] : listRow(held.opening, kept);
-    rows.push(...whole);
-  }
-  for (const [key, opened] of written) {
+    rows.push(...(kept.length === 0 ? [held.opening, ']'] : listRow(held.opening, kept)));
+  }  for (const [key, opened] of written) {
     if (stated.has(key)) continue;
     rows.push(...(opened.length === 1 && opened[0].form === 'value' ? opened[0].rows : listRow(opened[0].opening, entriesOf({ rows: [] }, opened))));
   }
@@ -1170,13 +1191,23 @@ function fieldRow(fields) {
     .join(', ');
 }
 
-/// The position the `{` a row opens at closes at: the doubled lines of a row are folded before this runs, so the brace is
-/// counted with the quotes of the row in hand and a `}` a version string carries closes nothing.
-function closingBrace(text) {
-  let depth = 0;
+const CLOSED_BY = new Map([['{', '}'], ['[', ']'], ['(', ')']]);
+
+const OPENED_BY = new Map([...CLOSED_BY].map(([opens, closes]) => [closes, opens]));
+
+/// The bracket a character is: a quote carries every bracket up to the quote closing it, so a bracket a string states opens and closes nothing.
+const bracketAt = (character, quote) => (quote !== null || !(CLOSED_BY.has(character) || OPENED_BY.has(character)) ? null : character);
+
+/// Whether a closer stands under the bracket it closes: a closer standing under another bracket is a bracket of that one, and one standing
+/// under no bracket closes nothing a value holds open.
+const closesUnder = (holds, bracket) => holds.length !== 0 && OPENED_BY.get(bracket) === holds[holds.length - 1];
+
+/// The position within `stated` the bracket closing the value `holds` opens at, and -1 where it stays open: every bracket any kind opens is
+/// counted under the one it opens, so the value closes where the brackets it opened all close.
+function closingAt(stated, holds) {
   let quote = null;
-  for (let at = 0; at < text.length; at += 1) {
-    const character = text[at];
+  for (let at = 0; at < stated.length; at += 1) {
+    const character = stated[at];
     if (quote !== null) {
       if (character === quote) quote = null;
       continue;
@@ -1185,13 +1216,25 @@ function closingBrace(text) {
       quote = character;
       continue;
     }
-    if (character === '{' || character === '[' || character === '(') depth += 1;
-    if (character === '}' || character === ']' || character === ')') {
-      depth -= 1;
-      if (depth === 0) return at;
+    const bracket = bracketAt(character, quote);
+    if (bracket === null) continue;
+    if (OPENED_BY.has(bracket)) {
+      if (closesUnder(holds, bracket)) holds.pop();
+    } else {
+      holds.push(bracket);
     }
+    if (holds.length === 0) return at;
   }
   return -1;
+}
+
+/// The position the first bracket of a value closes at: the doubled lines of a value are folded before this runs, so the bracket is
+/// counted with the quotes of the value in hand and a `}` a version string carries closes nothing.
+function closingBrace(text) {
+  const opened = text.search(/[{[(]/u);
+  if (opened === -1) return -1;
+  const close = closingAt(text.slice(opened), []);
+  return close === -1 ? -1 : opened + close;
 }
 
 export function splitFields(body) {
