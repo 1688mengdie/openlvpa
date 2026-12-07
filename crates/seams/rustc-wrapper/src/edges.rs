@@ -310,8 +310,46 @@ pub fn fields_beside(line: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-pub fn value_of(line: &str) -> &str {
+pub fn stated_field(line: &str, wanted: &str) -> String {
+    let Some((_, stated)) = line.split_once('=') else {
+        return String::new();
+    };
+    let stated = stated.trim();
+    let bare = |one: &str| one.trim_matches(['"', '\'']).to_string();
+    let Some(body) = stated.strip_prefix('{') else {
+        return bare(stated);
+    };
+    split_fields(body)
+        .into_iter()
+        .filter_map(|field| field.split_once('=').map(|(name, held)| (name.trim().to_string(), held.trim().to_string())))
+        .find(|(name, _)| name == wanted)
+        .map(|(_, held)| bare(&held))
+        .unwrap_or_default()
+}
+
+fn value_of(line: &str) -> &str {
     line.split_once('=').map(|(_, value)| value.trim()).unwrap_or_default()
+}
+
+pub fn inline_holds(line: &str) -> bool {
+    let Some(body) = line.split_once('=').map(|(_, rest)| rest.trim_start()).filter(|one| one.starts_with('{')) else {
+        return false;
+    };
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    for one in body.chars() {
+        match quote {
+            Some(held) if one == held => quote = None,
+            Some(_) => {}
+            None => match one {
+                '"' | '\'' => quote = Some(one),
+                '{' | '[' | '(' => depth += 1,
+                '}' | ']' | ')' => depth = depth.saturating_sub(1),
+                _ => {}
+            },
+        }
+    }
+    depth != 0
 }
 
 pub fn key_of(line: &str) -> Option<String> {
