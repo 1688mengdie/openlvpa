@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { targetDir, targetPath } from './target-dir.mjs';
@@ -320,8 +320,8 @@ const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/
 
 const ROOT_TABLE = /^workspace\.dependencies$/;
 
-export function walksInto(project, face, entry, where) {
-  return heldByCrateEntry(project, entry, where) || face.strip(entry, where) !== true;
+export function walksInto(project, face, entry, where, root = takeRoot(project)) {
+  return heldByCrateEntry(project, entry, where) || face.strip(entry, where, root) !== true;
 }
 
 function heldByCrateEntry(project, entry, where) {
@@ -630,6 +630,9 @@ export function patchedCrateEdges(project) {
   return [...edges.entries()];
 }
 
+/// The take carries a lock beside the crate it hands in and the root resolves the one lock, so that lock leaves the take before
+/// the snapshot reads it: the snapshot states the card's own rows, and a lock standing there states a resolution the root answers
+/// alone. The snapshot reads the take, so the lock leaves there.
 export function writeSnapshot(project) {
   const root = takeRoot(project);
   if (!existsSync(root)) {
@@ -638,6 +641,7 @@ export function writeSnapshot(project) {
         `${settleRoot(project)} is written from the take and from no other copy`,
     );
   }
+  takeCrateLock(project, root);
   const held = patchedCards(project);
   const missed = [];
   for (const [where, card] of held) {
@@ -652,6 +656,18 @@ export function writeSnapshot(project) {
     );
   }
   return held.size;
+}
+
+/// A lock a tree carries beside the crate it hands in speaks on its own, and the root resolves the one lock: the lock leaves the
+/// take. A card that states members at that place is another crate's card and states no lock of its own there.
+function takeCrateLock(project, root) {
+  if (mechanism(project) === 'python-payload') return;
+  const directory = dirname(join(root, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.')));
+  const card = join(directory, TREE_MANIFEST);
+  const lock = join(directory, 'Cargo.lock');
+  if (!existsSync(lock)) return;
+  if (existsSync(card) && /^[ \t]*\[workspace\][ \t]*$/m.test(readFileSync(card, 'utf8'))) return;
+  rmSync(lock, { force: true });
 }
 
 function patchedCards(project) {
@@ -762,7 +778,7 @@ export function snapshotSections(project) {
 /// carries rather than one the tree installs, so the member's own card is the card of the closure. A tree that lists no member
 /// stands its frontends at the roots in `sync.frontend` and nowhere else.
 export function frontendCards(project) {
-  const listed = workspaceFiles(project);
+  const listed = workspaceFiles(project, takeRoot(project));
   return new Map(
     [...snapshotSections(project)].filter(([where]) => {
       if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) return false;
@@ -928,7 +944,7 @@ function leftByTake(manifest, path, root = '') {
   });
 }
 
-function speaksAlone(project, manifest, name, above, directory) {
+function speaksAlone(project, root, manifest, name, above, directory) {
   const named = (key) => {
     const face = manifest[SPEAKS_ALONE[key]];
     if (!Array.isArray(face)) {
@@ -937,9 +953,9 @@ function speaksAlone(project, manifest, name, above, directory) {
     return face;
   };
   const here = [...above, name].join('/');
-  if (workspaceMember(project, here)) return false;
+  if (workspaceMember(project, root, here)) return false;
   if (directory && named('directories').includes(name)) return true;
-  if (named('names').includes(name) && !workspaceCards(project).has(here)) return true;
+  if (named('names').includes(name) && !workspaceCards(project, root).has(here)) return true;
   if (directory) return false;
   if (named('prefixes').some((prefix) => name.startsWith(prefix))) return true;
   if (named('suffixes').some((suffix) => name.endsWith(suffix))) return true;
@@ -978,17 +994,18 @@ function siblingOfLock(named) {
   return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
 }
 
+/// The rules act on the copy the caller walks, and the member list they read is the list that copy states: a tree stripped on the
+/// take answers its own root card and the copy the take is laid from states the same list, so one predicate answers one tree.
 export function stripRules(project) {
   const face = stripManifest(project);
-  const members = existsSync(join(takeRoot(project), TREE_WORKSPACE_CARD));
   return {
-    strip: (entry, where = '') => {
+    strip: (entry, where = '', root = takeRoot(project)) => {
       const named = nameOf(entry);
       const at = where === '' ? packageManagerRoot(project) : where;
       if (cardAtRoot(project, entry, at)) return false;
-      if (memberList(members, named, at)) return false;
+      if (memberList(existsSync(join(root, TREE_WORKSPACE_CARD)), named, at)) return false;
       return leftByTake(face, at === '' ? named : `${at}/${named}`, at)
-        || speaksAlone(project, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry));
+        || speaksAlone(project, root, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry));
     },
   };
 }
@@ -1018,14 +1035,14 @@ function memberList(members, entryName, where) {
   return entryName === TREE_WORKSPACE_CARD && members && where.split('/').every((part) => part === '');
 }
 
-/// The workspace files a tree states for itself, read off the copy the chain reads at that step and off the take while the take is
-/// the copy in place: one list, one tree, and the copy a step acts on. Every reader of the list asks this, so a pattern stands
-/// expanded against the tree the copy lays, and a pattern that names no directory stands in the card and names no member.
-function workspaceFiles(project) {
-  const mirrored = workspaceMembers(mirrorRoot(project));
-  if (mirrored !== null) return mirrored;
+/// The workspace files a tree states for itself, read off the copy the caller acts on: every reader asks this, so a pattern stands
+/// expanded against the tree the copy lays, and a pattern that names no directory stands in the card and names no member. The
+/// take is the copy in place only while it carries no workspace card, and it carries no card of its own when the tree states none.
+function workspaceFiles(project, root) {
+  const held = workspaceMembers(root);
+  if (held !== null) return held;
   const taken = takeRoot(project);
-  return existsSync(join(taken, TREE_WORKSPACE_CARD)) ? workspaceMembers(taken) : [];
+  return resolve(taken) === resolve(root) || !existsSync(join(taken, TREE_WORKSPACE_CARD)) ? [] : workspaceMembers(taken);
 }
 
 export function workspaceMembers(root) {
@@ -1088,17 +1105,17 @@ function statedWorkspaceMembers(stated) {
 
 /// Whether one file of a tree is the card its own member list holds: a member stands as the list states it, and the two cards that
 /// name a member's install are that member's own. A directory stands under a member by another answer, the pattern the list states.
-function workspaceMember(project, at) {
+function workspaceMember(project, root, at) {
   const parts = at.split('/');
   const card = parts.pop();
   const holds = parts.join('/');
-  return (card === TREE_PACKAGE_MANIFEST || card === TREE_WORKSPACE_CARD) && workspaceFiles(project).includes(holds);
+  return (card === TREE_PACKAGE_MANIFEST || card === TREE_WORKSPACE_CARD) && workspaceFiles(project, root).includes(holds);
 }
 
 /// Every card of a tree its own list holds, written as the place each one stands at below the tree root: the card of each member,
 /// and the workspace card a member states for the members inside it.
-function workspaceCards(project) {
-  return new Set(workspaceFiles(project).flatMap((member) => (
+function workspaceCards(project, root) {
+  return new Set(workspaceFiles(project, root).flatMap((member) => (
     member === '.' ? [TREE_PACKAGE_MANIFEST] : [`${member}/${TREE_PACKAGE_MANIFEST}`, `${member}/${TREE_WORKSPACE_CARD}`]
   )));
 }
