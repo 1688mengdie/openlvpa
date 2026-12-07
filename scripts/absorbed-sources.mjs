@@ -337,10 +337,12 @@ function crateName(project) {
 
 /// The places a required crate stands at, read off the cards the tree taken this round states: a requirement lands on the card
 /// the declaration names, and the table it lands in is the one that card states the crate at. The row is counted once, from the
-/// directory the card stating it stands in, and that directory is the place the card holds inside the tree.
+/// directory the card stating it stands in, and that directory is the place the card holds inside the tree. The take is the copy
+/// the strip answers on and the mirror is the copy it lays, so a round that has laid the mirror and taken no second copy reads the
+/// place off the one copy the tree stands at.
 function cratePlaces(project, key) {
   const places = [];
-  const root = takeRoot(project);
+  const root = existsSync(takeRoot(project)) ? takeRoot(project) : mirrorRoot(project);
   const face = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -381,27 +383,25 @@ export function cratePlacePath(project, key) {
         'requirement stands on the row the tree states, and no row of it stands anywhere',
     );
   }
-  return cardPath(relative(takeRoot(project), place.at).split('\\').join('/'), cardBase(mirrorRoot(project)));
+  const root = existsSync(takeRoot(project)) ? takeRoot(project) : mirrorRoot(project);
+  return cardPath(relative(root, place.at).split('\\').join('/'), cardBase(mirrorRoot(project)));
 }
 
 /// The row the root table states for one required crate: the place the crate stands at below the root card and the features the
-/// member cards declare for it, which are the two fields a requirement stands for and the whole of it.
+/// member cards declare for it, which are the two fields a requirement stands for and the whole of it. A declaration that states
+/// the place itself states it below the tree root, and a declaration that names no place states the place the tree's own cards
+/// state it at.
 export function rootEdgeOf(project, crate) {
-  return `${crate.key} = { ${[`path = ${JSON.stringify(requiredPlace(project, crate))}`, featureRow(crate.features)].join(', ')} }`;
+  const path = crate.path === null || crate.path === undefined
+    ? cratePlacePath(project, crate.key)
+    : cardPath(crate.path, cardBase(mirrorRoot(project)));
+  return `${crate.key} = { ${[`path = ${JSON.stringify(path)}`, featureRow(crate.features)].join(', ')} }`;
 }
 
 /// The one line a member card states for a required crate: the reach every member has of the root table, and the features the
 /// member cards declare for it, so the reach carries the feature face the root table inherits to it.
 export function memberEdgeOf(crate) {
   return `${crate.key} = { ${['workspace = true', featureRow(crate.features)].join(', ')} }`;
-}
-
-/// The place a required crate stands at, as a row of the root card names it: a declaration that states the place itself states it
-/// below the tree root, and a declaration that names no place takes the place the tree's own cards state it at.
-export function requiredPlace(project, crate) {
-  return crate.path === null || crate.path === undefined
-    ? cratePlacePath(project, crate.key)
-    : cardPath(crate.path, cardBase(mirrorRoot(project)));
 }
 
 /// The one reader of a feature list as a card states it.
@@ -477,9 +477,14 @@ export function carriedRootRows(project, text, crates) {
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';
   const lines = splitLines(text).map(contentOf);
   const held = new Set(tableEntries(text, ROOT_DEPENDENCIES_TABLE, project.id).map((entry) => entry.key));
-  const fresh = crates.filter((crate) => crate.path !== null && !held.has(crate.key));
+  const keyed = new Set();
+  const fresh = crates.filter((crate) => {
+    if (held.has(crate.key) || keyed.has(crate.key)) return false;
+    keyed.add(crate.key);
+    return true;
+  });
   if (fresh.length === 0) return text;
-  const at = tableEnd(lines, rootTableAt(lines) ?? -1);
+  const at = rootTableEnd(lines);
   if (at < 0) {
     throw new Error(
       `[absorbed-sources] ${project.id} states no \`[${ROOT_DEPENDENCIES_TABLE}]\` head and no \`${ROOT_DEPENDENCIES_TABLE}.<key>\` row ` +
@@ -488,6 +493,20 @@ export function carriedRootRows(project, text, crates) {
   }
   lines.splice(at, 0, ...fresh.map((crate) => rootEdgeOf(project, crate)));
   return lines.join(run);
+}
+
+/// The line below the last statement of the root table, up to the head that closes it: the table opens at its own head and at a
+/// row naming a key of it, so the rows below either opening are the rows of that one table.
+function rootTableEnd(lines) {
+  const open = rootTableAt(lines);
+  if (open < 0) return -1;
+  let at = open + 1;
+  let last = open;
+  while (at < lines.length && !/^\s*\[/u.test(lines[at])) {
+    if (lines[at].trim() !== '') last = at;
+    at += 1;
+  }
+  return last + 1;
 }
 
 /// The line the `[workspace.dependencies]` head stands on: a card that opens the table and a card that opens it by its first
@@ -606,6 +625,29 @@ export function patchesAt(project, where) {
   return held;
 }
 
+/// The card one landing names, as the place it stands at below the tree root: a body lands in a file the tree states, and the
+/// crate that builds that file is the crate whose card stands above it.
+function landingCard(project, landed) {
+  const stated = typeof landed === 'string' && landed.startsWith(MEMBER_LANDING) ? landed.slice(MEMBER_LANDING.length) : landed;
+  if (typeof stated !== 'string' || !stated.startsWith(`${project.id}/`)) {
+    throw new Error(
+      `[absorbed-sources] a patch of ${project.id} states its landing as ${JSON.stringify(landed)}, and a body lands in a file ` +
+        'of the tree it patches',
+    );
+  }
+  const held = stated.split('/').filter((part) => part !== '' && part !== '.');
+  for (let at = held.length - 1; at > 0; at -= 1) {
+    const where = `${held.slice(1, at + 1).join('/')}/${TREE_MANIFEST}`;
+    if (existsSync(join(mirrorRoot(project), ...where.split('/')))) return where;
+  }
+  throw new Error(
+    `[absorbed-sources] a patch of ${project.id} lands in ${stated}, and no card of that tree stands above the file: a crate the ` +
+      'table above it states a reach to is the crate no member card of that tree carries',
+  );
+}
+
+const MEMBER_LANDING = 'member:';
+
 /// The crates every declaration of one tree requires, keyed by the card the requirement lands in and the features each crate
 /// is required under: every crate the tree carries is already stated by the root card, so a requirement lands on the member
 /// card the declaration names and states the reach every member has of that root table, with those features on it. This is
@@ -615,9 +657,7 @@ export function patchedCrateEdges(project) {
   const edges = new Map();
   for (const { tree, key, landed, features, path } of declaredPatchCrates()) {
     if (tree !== project.id && tree !== project.root) continue;
-    const where = landed !== undefined && landed.startsWith('member:')
-      ? `${landed.slice('member:'.length).split('/').slice(1).join('/')}/${TREE_MANIFEST}`
-      : TREE_MANIFEST;
+    const where = landingCard(project, landed);
     const held = edges.get(where) ?? [];
     const at = held.find((one) => one.key === key);
     if (at === undefined) {
