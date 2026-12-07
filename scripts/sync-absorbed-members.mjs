@@ -425,13 +425,10 @@ function dependencyLines(absorbed, own) {
   ];
 }
 
-function memberLines(absorbed, seams) {
+function memberLines(absorbed) {
   return [
-    '# The members below stand here as one list: the trees list their own and this repository lists the seams beside them.',
+    '# The members below stand here as one list: the trees list their own and this repository lists the crates it keeps beside them.',
     ...[...new Set(absorbed)],
-    '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
-    '# written once here and named after no tree.',
-    ...[...new Set(seams)],
   ];
 }
 
@@ -2111,9 +2108,9 @@ function buildRoot() {
 /// The seam crates this repository keeps enter the mirror at the places they hold here: the root card lists them as members by
 /// those places, so a copy laid anywhere else is a member the card names and no directory carries.
 function landSeamSources() {
-  const at = join(mirrorWorkspaceRoot(), 'crates', 'seams');
-  mkdirSync(at, { recursive: true });
-  for (const crate of SEAM_CRATES) cpSync(join(HOST_ROOT, ...crate.split('/')), join(at, ...crate.split('/').slice(3)), { recursive: true });
+  for (const crate of SEAM_CRATES) {
+    cpSync(join(HOST_ROOT, ...crate.split('/')), join(mirrorWorkspaceRoot(), ...crate.split('/')), { recursive: true });
+  }
 }
 
 export function syncAbsorbedMembers({ quiet = false } = {}) {
@@ -2153,8 +2150,8 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
     rows: segments.patches,
   })), hostText);
   const members = memberLines(
-    expected.flatMap(({ project, segments }) => (segments.members ?? []).map((row) => `"${workspaceEntry(project, row.slice(1, -2))}",`)),
-    OWN_CRATES.map((entry) => `"${entry}",`),
+    [...expected.flatMap(({ project, segments }) => (segments.members ?? []).map((row) => `"${workspaceEntry(project, row.slice(1, -2))}",`)),
+      ...OWN_CRATES.map((entry) => `"${entry}",`)],
   );
   const parts = [
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
