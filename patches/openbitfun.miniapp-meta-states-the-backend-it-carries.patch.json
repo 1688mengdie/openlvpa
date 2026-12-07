@@ -5,16 +5,16 @@
       "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/types.rs",
       "replacements": [
         {
-          "find": "    pub i18n: Option<MiniAppI18n>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html).",
-          "replace": "    pub i18n: Option<MiniAppI18n>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    /// The backend this app carries, as the landing that wrote it states it.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html)."
+          "find": "    pub backend: Option<MiniAppBackend>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html).",
+          "replace": "    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    /// The backend this app carries, as the landing that wrote it states it.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html)."
         },
         {
-          "find": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\nimpl From<&MiniApp> for MiniAppMeta {",
-          "replace": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    /// The backend this app carries, as the landing that wrote it states it.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n\n/// The backend a MiniApp carries: the program the host starts, the directory it starts that program in, and the closure\n/// the program reads. All three stand inside the app's own landed directory.\n#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]\npub struct MiniAppBackend {\n    pub entry: String,\n    #[serde(default)]\n    pub root: String,\n    #[serde(default)]\n    pub requirements: String,\n}\n\nimpl From<&MiniApp> for MiniAppMeta {"
+          "find": "pub struct MiniAppMeta {\n    pub id: String,\n    pub name: String,\n    pub description: String,\n    pub icon: String,\n    pub category: String,\n    #[serde(default)]\n    pub tags: Vec<String>,\n    pub version: u32,\n    pub created_at: i64,\n    pub updated_at: i64,\n    #[serde(default)]\n    pub permissions: MiniAppPermissions,\n    #[serde(skip_serializing_if = \"Option::is_none\")]\n    pub ai_context: Option<MiniAppAiContext>,\n    #[serde(default)]\n    pub runtime: MiniAppRuntimeState,\n    #[serde(default)]\n    pub runtime_profile: MiniAppRuntimeProfile,\n    /// Optional per-locale overrides for `name` / `description` / `tags`.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub i18n: Option<MiniAppI18n>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    /// The backend this app carries, as the landing that wrote it states it.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n",
+          "replace": "pub struct MiniAppMeta {\n    pub id: String,\n    pub name: String,\n    pub description: String,\n    pub icon: String,\n    pub category: String,\n    #[serde(default)]\n    pub tags: Vec<String>,\n    pub version: u32,\n    pub created_at: i64,\n    pub updated_at: i64,\n    #[serde(default)]\n    pub permissions: MiniAppPermissions,\n    #[serde(skip_serializing_if = \"Option::is_none\")]\n    pub ai_context: Option<MiniAppAiContext>,\n    #[serde(default)]\n    pub runtime: MiniAppRuntimeState,\n    #[serde(default)]\n    pub runtime_profile: MiniAppRuntimeProfile,\n    /// Optional per-locale overrides for `name` / `description` / `tags`.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub i18n: Option<MiniAppI18n>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    /// The backend this app carries, as the landing that wrote it states it.\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n"
         },
         {
-          "find": "            i18n: app.i18n.clone(),\n            chrome: app.chrome.clone(),\n        }\n    }\n}",
-          "replace": "            i18n: app.i18n.clone(),\n            chrome: app.chrome.clone(),\n            backend: app.backend.clone(),\n        }\n    }\n}"
+          "find": "impl From<&MiniApp> for MiniAppMeta {\n    fn from(app: &MiniApp) -> Self {\n        Self {\n            id: app.id.clone(),\n            name: app.name.clone(),\n            description: app.description.clone(),\n            icon: app.icon.clone(),\n            category: app.category.clone(),\n            tags: app.tags.clone(),\n            version: app.version,\n            created_at: app.created_at,\n            updated_at: app.updated_at,\n            permissions: app.permissions.clone(),\n            ai_context: app.ai_context.clone(),\n            runtime: app.runtime.clone(),\n            runtime_profile: app.runtime_profile,\n            i18n: app.i18n.clone(),\n            chrome: app.chrome.clone(),\n            backend: app.backend.clone(),\n        }\n    }\n}\n",
+          "replace": "impl From<&MiniApp> for MiniAppMeta {\n    fn from(app: &MiniApp) -> Self {\n        Self {\n            id: app.id.clone(),\n            name: app.name.clone(),\n            description: app.description.clone(),\n            icon: app.icon.clone(),\n            category: app.category.clone(),\n            tags: app.tags.clone(),\n            version: app.version,\n            created_at: app.created_at,\n            updated_at: app.updated_at,\n            permissions: app.permissions.clone(),\n            ai_context: app.ai_context.clone(),\n            runtime: app.runtime.clone(),\n            runtime_profile: app.runtime_profile,\n            i18n: app.i18n.clone(),\n            chrome: app.chrome.clone(),\n            backend: app.backend.clone(),\n        }\n    }\n}\n"
         }
       ]
     },
@@ -22,16 +22,12 @@
       "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/storage.rs",
       "replacements": [
         {
-          "find": "            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n        })\n    }\n\n    /// Load only metadata (for list views).",
-          "replace": "            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n            backend: meta.backend,\n        })\n    }\n\n    /// Load only metadata (for list views)."
+          "find": "    pub async fn load(&self, app_id: &str) -> MiniAppStorageResult<MiniApp> {\n        let meta_path = self.meta_path(app_id);\n        let meta_content = tokio::fs::read_to_string(&meta_path).await.map_err(|e| {\n            if e.kind() == std::io::ErrorKind::NotFound {\n                MiniAppStorageError::not_found(format!(\"MiniApp not found: {}\", app_id))\n            } else {\n                MiniAppStorageError::io(format!(\"Failed to read meta: {}\", e))\n            }\n        })?;\n        let meta: MiniAppMeta = serde_json::from_str(&meta_content)\n            .map_err(|e| MiniAppStorageError::parse(format!(\"Invalid meta.json: {}\", e)))?;\n\n        let source = self.load_source(app_id).await?;\n        let compiled_html = self.load_compiled_html(app_id).await?;\n\n        Ok(MiniApp {\n            chrome: meta.chrome,\n            id: meta.id,\n            name: meta.name,\n            description: meta.description,\n            icon: meta.icon,\n            category: meta.category,\n            tags: meta.tags,\n            version: meta.version,\n            created_at: meta.created_at,\n            updated_at: meta.updated_at,\n            source,\n            compiled_html,\n            permissions: meta.permissions,\n            ai_context: meta.ai_context,\n            runtime: meta.runtime,\n            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n            backend: meta.backend,\n        })\n    }\n",
+          "replace": ""
         },
         {
-          "find": "            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n        })\n    }\n\n    pub async fn load_draft_manifest(",
-          "replace": "            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n            backend: meta.backend,\n        })\n    }\n\n    pub async fn load_draft_manifest("
-        },
-        {
-          "find": "            runtime_profile: Default::default(),\n            i18n: None,\n        }\n    }\n}",
-          "replace": "            runtime_profile: Default::default(),\n            i18n: None,\n            backend: None,\n        }\n    }\n}"
+          "find": "    pub async fn load_draft_app(\n        &self,\n        app_id: &str,\n        draft_id: &str,\n    ) -> MiniAppStorageResult<MiniApp> {\n        self.ensure_active_drafts_root_readable(app_id, draft_id)?;\n        let draft_dir = self.draft_dir(app_id, draft_id);\n        let meta_content = tokio::fs::read_to_string(draft_dir.join(META_JSON))\n            .await\n            .map_err(|e| {\n                if e.kind() == std::io::ErrorKind::NotFound {\n                    Self::draft_not_found(app_id, draft_id)\n                } else {\n                    MiniAppStorageError::io(format!(\"Failed to read draft meta: {}\", e))\n                }\n            })?;\n        let meta: MiniAppMeta = serde_json::from_str(&meta_content)\n            .map_err(|e| MiniAppStorageError::parse(format!(\"Invalid draft meta.json: {}\", e)))?;\n        let source = self\n            .load_source_from_dirs(self.draft_source_dir(app_id, draft_id), draft_dir.clone())\n            .await?;\n        let compiled_html = tokio::fs::read_to_string(draft_dir.join(COMPILED_HTML))\n            .await\n            .map_err(|e| {\n                if e.kind() == std::io::ErrorKind::NotFound {\n                    MiniAppStorageError::not_found(format!(\n                        \"MiniApp draft compiled HTML not found: {}/{}\",\n                        app_id, draft_id\n                    ))\n                } else {\n                    MiniAppStorageError::io(format!(\"Failed to read draft compiled.html: {}\", e))\n                }\n            })?;\n        Ok(MiniApp {\n            chrome: meta.chrome,\n            id: meta.id,\n            name: meta.name,\n            description: meta.description,\n            icon: meta.icon,\n            category: meta.category,\n            tags: meta.tags,\n            version: meta.version,\n            created_at: meta.created_at,\n            updated_at: meta.updated_at,\n            source,\n            compiled_html,\n            permissions: meta.permissions,\n            ai_context: meta.ai_context,\n            runtime: meta.runtime,\n            runtime_profile: meta.runtime_profile,\n            i18n: meta.i18n,\n            backend: meta.backend,\n        })\n    }\n",
+          "replace": ""
         }
       ]
     },
@@ -39,8 +35,8 @@
       "file": "openbitfun/src/crates/services/services-integrations/src/miniapp_market/package.rs",
       "replacements": [
         {
-          "find": "            runtime_profile: Default::default(),\n            i18n: None,\n        };\n\n        let bytes = build_market_package(&app).unwrap();",
-          "replace": "            runtime_profile: Default::default(),\n            i18n: None,\n            backend: None,\n        };\n\n        let bytes = build_market_package(&app).unwrap();"
+          "find": "MiniApp {\n            chrome: Some(\n                serde_json::from_value(serde_json::json!({\"titlebar\":{\"title\":\"Packaged window\"}}))\n                    .unwrap(),\n            ),\n            id: \"local-id\".to_string(),\n            name: \"Safe App\".to_string(),\n            description: \"A safe application\".to_string(),\n            icon: \"sparkles\".to_string(),\n            category: \"developer\".to_string(),\n            tags: vec![\"safe\".to_string()],\n            version: 8,\n            created_at: 1,\n            updated_at: 2,\n            source: openbitfun_product_domains::miniapp::types::MiniAppSource {\n                html: \"<main>Safe</main>\".to_string(),\n                css: String::new(),\n                ui_js: \"document.body.dataset.ready = '1';\".to_string(),\n                esm_dependencies: vec![],\n                worker_js: String::new(),\n                npm_dependencies: vec![],\n            },\n            compiled_html: String::new(),\n            permissions: MiniAppPermissions {\n                node: Some(NodePermissions {\n                    enabled: false,\n                    ..Default::default()\n                }),\n                ..Default::default()\n            },\n            ai_context: None,\n            runtime: Default::default(),\n            runtime_profile: Default::default(),\n            i18n: None,\n            backend: None,\n        };",
+          "replace": "MiniApp {\n            chrome: Some(\n                serde_json::from_value(serde_json::json!({\"titlebar\":{\"title\":\"Packaged window\"}}))\n                    .unwrap(),\n            ),\n            id: \"local-id\".to_string(),\n            name: \"Safe App\".to_string(),\n            description: \"A safe application\".to_string(),\n            icon: \"sparkles\".to_string(),\n            category: \"developer\".to_string(),\n            tags: vec![\"safe\".to_string()],\n            version: 8,\n            created_at: 1,\n            updated_at: 2,\n            source: openbitfun_product_domains::miniapp::types::MiniAppSource {\n                html: \"<main>Safe</main>\".to_string(),\n                css: String::new(),\n                ui_js: \"document.body.dataset.ready = '1';\".to_string(),\n                esm_dependencies: vec![],\n                worker_js: String::new(),\n                npm_dependencies: vec![],\n            },\n            compiled_html: String::new(),\n            permissions: MiniAppPermissions {\n                node: Some(NodePermissions {\n                    enabled: false,\n                    ..Default::default()\n                }),\n                ..Default::default()\n            },\n            ai_context: None,\n            runtime: Default::default(),\n            runtime_profile: Default::default(),\n            backend: None,\n            i18n: None,\n            backend: None,\n        };"
         }
       ]
     },
@@ -48,12 +44,20 @@
       "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/lifecycle.rs",
       "replacements": [
         {
-          "find": "    let mut app = MiniApp {\n        chrome: input.chrome,\n        id,\n        name: input.name,",
-          "replace": "    let mut app = MiniApp {\n        chrome: input.chrome,\n        backend: input.backend,\n        id,\n        name: input.name,"
+          "find": "        id,\n        name: input.name,\n        description: input.description,",
+          "replace": "        backend: input.backend,\n        id,\n        name: input.name,\n        description: input.description,"
         },
         {
-          "find": "    pub ai_context: Option<MiniAppAiContext>,\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\n#[derive(Debug, Clone, Default)]\npub struct MiniAppUpdatePatch {",
-          "replace": "    pub ai_context: Option<MiniAppAiContext>,\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    pub backend: Option<MiniAppBackend>,\n}\n\n#[derive(Debug, Clone, Default)]\npub struct MiniAppUpdatePatch {"
+          "find": "pub struct MiniAppCreateInput {\n    pub name: String,\n    pub description: String,\n    pub icon: String,\n    pub category: String,\n    pub tags: Vec<String>,\n    pub source: MiniAppSource,\n    pub permissions: MiniAppPermissions,\n    pub ai_context: Option<MiniAppAiContext>,\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    pub backend: Option<MiniAppBackend>,\n}\n",
+          "replace": "pub struct MiniAppCreateInput {\n    pub name: String,\n    pub description: String,\n    pub icon: String,\n    pub category: String,\n    pub tags: Vec<String>,\n    pub source: MiniAppSource,\n    pub permissions: MiniAppPermissions,\n    pub ai_context: Option<MiniAppAiContext>,\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    pub backend: Option<MiniAppBackend>,\n    pub backend: Option<MiniAppBackend>,\n}\n"
+        },
+        {
+          "find": "use crate::miniapp::types::{\n    MiniApp, MiniAppAiContext, MiniAppMeta, MiniAppPermissions, MiniAppRuntimeState, MiniAppSource,\n};",
+          "replace": "use crate::miniapp::types::{\n    MiniApp, MiniAppAiContext, MiniAppBackend, MiniAppMeta, MiniAppPermissions, MiniAppRuntimeState,\n    MiniAppSource,\n};"
+        },
+        {
+          "find": "pub struct MiniAppUpdatePatch {\n    pub name: Option<String>,\n    pub description: Option<String>,\n    pub icon: Option<String>,\n    pub category: Option<String>,\n    pub tags: Option<Vec<String>>,\n    pub source: Option<MiniAppSource>,\n    pub permissions: Option<MiniAppPermissions>,\n    pub ai_context: Option<MiniAppAiContext>,\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n",
+          "replace": "pub struct MiniAppUpdatePatch {\n    pub name: Option<String>,\n    pub description: Option<String>,\n    pub icon: Option<String>,\n    pub category: Option<String>,\n    pub tags: Option<Vec<String>>,\n    pub source: Option<MiniAppSource>,\n    pub permissions: Option<MiniAppPermissions>,\n    pub ai_context: Option<MiniAppAiContext>,\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    pub backend: Option<MiniAppBackend>,\n}\n"
         }
       ]
     },
@@ -61,12 +65,12 @@
       "file": "openbitfun/src/apps/desktop/src/api/miniapp_api.rs",
       "replacements": [
         {
-          "find": "pub struct CreateMiniAppRequest {\n    pub name: String,\n    pub description: String,\n    pub icon: String,\n    pub category: String,\n    #[serde(default)]\n    pub tags: Vec<String>,\n    pub source: MiniAppSourceDto,\n    #[serde(default)]\n    pub permissions: MiniAppPermissions,\n    pub ai_context: Option<MiniAppAiContext>,\n    #[serde(default)]\n    pub chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,\n    #[serde(default)]\n    pub workspace_path: Option<String>,",
-          "replace": "pub struct CreateMiniAppRequest {\n    pub name: String,\n    pub description: String,\n    pub icon: String,\n    pub category: String,\n    #[serde(default)]\n    pub tags: Vec<String>,\n    pub source: MiniAppSourceDto,\n    #[serde(default)]\n    pub permissions: MiniAppPermissions,\n    pub ai_context: Option<MiniAppAiContext>,\n    #[serde(default)]\n    pub chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,\n    #[serde(default)]\n    pub backend: Option<openbitfun_product_domains::miniapp::types::MiniAppBackend>,\n    #[serde(default)]\n    pub workspace_path: Option<String>,"
+          "find": "    pub chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,\n    #[serde(default)]\n    pub workspace_path: Option<String>,",
+          "replace": "    pub chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,\n    #[serde(default)]\n    pub backend: Option<openbitfun_product_domains::miniapp::types::MiniAppBackend>,\n    #[serde(default)]\n    pub workspace_path: Option<String>,"
         },
         {
-          "find": "    let app = state\n        .miniapp_manager\n        .create_with_input(\n            MiniAppCreateInput {\n                name: request.name,\n                description: request.description,\n                icon: request.icon,\n                category: request.category,\n                tags: request.tags,\n                source,\n                permissions: request.permissions,\n                ai_context: request.ai_context,\n                chrome: request.chrome,\n            },",
-          "replace": "    let app = state\n        .miniapp_manager\n        .create_with_input(\n            MiniAppCreateInput {\n                name: request.name,\n                description: request.description,\n                icon: request.icon,\n                category: request.category,\n                tags: request.tags,\n                source,\n                permissions: request.permissions,\n                ai_context: request.ai_context,\n                chrome: request.chrome,\n                backend: request.backend,\n            },"
+          "find": "                ai_context: request.ai_context,\n                chrome: request.chrome,\n            },",
+          "replace": "                ai_context: request.ai_context,\n                chrome: request.chrome,\n                backend: request.backend,\n            },"
         }
       ]
     },
@@ -74,8 +78,42 @@
       "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/runtime_facade.rs",
       "replacements": [
         {
-          "find": "            runtime_profile: Default::default(),\n            i18n: None,\n        }\n    }\n\n    #[test]\n    fn import_runtime_state_facade_applies_state_and_persists_once() {",
+          "find": "    chrome: None,\n            id: \"imported\".to_string(),",
+          "replace": "    chrome: None,\n            backend: None,\n            id: \"imported\".to_string(),"
+        },
+        {
+          "find": "            runtime_profile: Default::default(),\n            i18n: None,\n            backend: None,\n        }\n    }\n\n    #[test]\n    fn import_runtime_state_facade_applies_state_and_persists_once() {",
           "replace": "            runtime_profile: Default::default(),\n            i18n: None,\n            backend: None,\n        }\n    }\n\n    #[test]\n    fn import_runtime_state_facade_applies_state_and_persists_once() {"
+        },
+        {
+          "find": "                ai_context: None,\n            },\n            compiled_html,\n            now,\n        );\n        app.version = version;",
+          "replace": "                ai_context: None,\n                backend: None,\n            },\n            compiled_html,\n            now,\n        );\n        app.version = version;"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/apps/desktop/src/openbitfun_control_host/miniapps.rs",
+      "replacements": [
+        {
+          "find": "#[derive(Default, Deserialize)]\n#[serde(default, rename_all = \"camelCase\", deny_unknown_fields)]\nstruct Input {\n    app_id: Option<String>,\n    expected_version: Option<u32>,\n    name: Option<String>,\n    description: Option<String>,\n    icon: Option<String>,\n    category: Option<String>,\n    tags: Option<Vec<String>>,\n    permissions: Option<MiniAppPermissions>,\n    chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,\n    html: Option<String>,\n    css: Option<String>,\n    ui_js: Option<String>,\n    worker_js: Option<String>,\n    esm_dependencies: Option<Vec<EsmDep>>,\n    npm_dependencies: Option<Vec<NpmDep>>,\n}\n\n",
+          "replace": "#[derive(Default, Deserialize)]\n#[serde(default, rename_all = \"camelCase\", deny_unknown_fields)]\nstruct Input {\n    app_id: Option<String>,\n    expected_version: Option<u32>,\n    name: Option<String>,\n    description: Option<String>,\n    icon: Option<String>,\n    category: Option<String>,\n    tags: Option<Vec<String>>,\n    permissions: Option<MiniAppPermissions>,\n    chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,\n    entry: Option<String>,\n    root: Option<String>,\n    requirements: Option<String>,\n    html: Option<String>,\n    css: Option<String>,\n    ui_js: Option<String>,\n    worker_js: Option<String>,\n    esm_dependencies: Option<Vec<EsmDep>>,\n    npm_dependencies: Option<Vec<NpmDep>>,\n}\n\nfn carried_backend(\n    input: &mut Input,\n) -> Option<openbitfun_product_domains::miniapp::types::MiniAppBackend> {\n    let (root, requirements) = (input.root.take(), input.requirements.take());\n    let Some(entry) = input.entry.take() else {\n        input.root = root;\n        input.requirements = requirements;\n        return None;\n    };\n    Some(openbitfun_product_domains::miniapp::types::MiniAppBackend {\n        entry,\n        root: root.unwrap_or_default(),\n        requirements: requirements.unwrap_or_default(),\n    })\n}\n"
+        },
+        {
+          "find": "                    permissions: input.permissions.unwrap_or_default(),\n                    chrome: input.chrome,\n                    ai_context: None,\n                },",
+          "replace": "                    permissions: input.permissions.unwrap_or_default(),\n                    chrome: input.chrome.take(),\n                    ai_context: None,\n                    backend,\n                },"
+        },
+        {
+          "find": "    let source = input.patch_source(",
+          "replace": "    let backend = carried_backend(&mut input);\n    let source = input.patch_source("
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/crates/assembly/core/src/miniapp/manager.rs",
+      "replacements": [
+        {
+          "find": "        self.create_with_input(\n            MiniAppCreateInput {\n                name,\n                description,\n                icon,\n                category,\n                tags,\n                source,\n                permissions,\n                ai_context,\n                chrome: None,\n            },\n            workspace_root,",
+          "replace": "        self.create_with_input(\n            MiniAppCreateInput {\n                name,\n                description,\n                icon,\n                category,\n                tags,\n                source,\n                permissions,\n                ai_context,\n                chrome: None,\n                backend: None,\n            },\n            workspace_root,"
         }
       ]
     }
