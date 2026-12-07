@@ -1225,12 +1225,8 @@ const PATH_FIRST = (fields, path) => new Map([['path', path], ...[...fields].fil
 /// The one row a key stands as: a row whose only field is `version` states that series, so the row is the series it states and
 /// no table is written around it, and any other row stands as the table of its fields.
 function renderDependency(key, value) {
-  const { form, fields } = value;
-  const stated = RENDERED_FORMS[form];
-  if (stated === undefined) {
-    throw new Error(`workspace data: \`${key}\` stands in the mirror as a ${form} entry, and a row the root states has one of ${Object.keys(RENDERED_FORMS).join(', ')}`);
-  }
-  const row = fields.size === 1 && fields.has('version') ? fields.get('version') : `{ ${stated(value)} }`;
+  const { fields } = value;
+  const row = fields.size === 1 && fields.has('version') ? fields.get('version') : `{ ${fieldRow(fields)} }`;
   return [`${key} = ${row}${value.trail ?? ''}`];
 }
 
