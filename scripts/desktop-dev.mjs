@@ -2,28 +2,14 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
 import { build, collectGarbage, watchBackend } from './desktop-dev-build.mjs';
 import { startDevServer } from './dev-server.mjs';
 import { nsh, nshEnvironment } from './nsh-tool.mjs';
 
-const ISOLATED = '--isolated-data';
-
-/// The two roots a run keeps its own state below, and where it states neither the host's own directory: the endpoint a window
-/// writes stands in that directory, so the session is read from the place it writes as well.
 const USER_ROOT = 'OPENBITFUN_USER_ROOT';
 
 const PRODUCT_HOME = 'OPENBITFUN_HOME';
-
-export function dataEnvironment(args = [], environment = process.env) {
-  if (!args.includes(ISOLATED)) return {};
-  const root = join(REPO_ROOT, '.openbitfun', 'desktop-dev');
-  return {
-    OPENBITFUN_USER_ROOT: environment.OPENBITFUN_USER_ROOT ?? join(root, 'user'),
-    OPENBITFUN_HOME: environment.OPENBITFUN_HOME ?? join(root, 'home'),
-  };
-}
 
 const APP_DATA = join(process.env.APPDATA ?? process.env.HOME ?? REPO_ROOT, 'openbitfun');
 
@@ -139,10 +125,10 @@ function started(child, dataDir, before) {
   });
 }
 
-export async function desktopDev(args = [], { settle = false } = {}) {
+export async function desktopDev({ settle = false } = {}) {
   const binary = await nsh();
   const built = await build({ nsh: binary });
-  const environment = { ...dataEnvironment(args), OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
+  const environment = { OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
   const session = devDataDir(environment);
   const before = new Set(hostEndpoints(session).map((held) => held.digest));
   const server = startDevServer({ nsh: binary });
@@ -211,8 +197,4 @@ export async function desktopDev(args = [], { settle = false } = {}) {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
   }
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await desktopDev(process.argv.slice(2));
 }
