@@ -865,7 +865,7 @@ export function takeCards(project) {
 /// Every card one copy of one tree carries, walked by the same predicate the strip acts with: a card the strip takes is a card
 /// this list never states, so the strip and the list are one answer about one file.
 export function carriedCardNames(project) {
-  return carriedByTree(project, treeCopyRoot(project), stripRules(project)).map((where) => `${project.id}\u0000${where}`);
+  return carriedByTree(project, stripRules(project)).map((where) => `${project.id}\u0000${where}`);
 }
 
 /// The cards one copy of one tree states, walked by the same predicate the strip acts with: a card the strip takes is a card
