@@ -99,7 +99,7 @@ function say(what) {
 /// wrote is a product the steps below it read as absent, so the run ends here rather than reporting a step the command did not
 /// carry. Every caller is answered by this one reading, so no step holds a second answer about whether its command stood.
 function run(command, args, cwd, environment) {
-  const settled = spawnSync(command, args, {
+  const settled = spawnSync(quoted(command), args.map(quoted), {
     cwd,
     env: environment,
     encoding: 'utf8',
@@ -113,6 +113,10 @@ function run(command, args, cwd, environment) {
   }
   return settled;
 }
+
+/// A command or an argument as the shell reads it as one word: a shell joins the words it is handed on one line, so a word carrying a
+/// space is one the shell splits, and the quotes below are what state it as one.
+const quoted = (word) => (/[\s"]/u.test(word) ? `"${word.replace(/"/gu, '\\"')}"` : word);
 
 const STATED_LINES = 10;
 
@@ -200,8 +204,8 @@ function payload() {
 /// states no member row.
 function frontend() {
   run('pnpm', ['install', '--ignore-scripts'], mirrorWorkspaceRoot(), pnpmEnvironment());
-  const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
-  run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app, pnpmEnvironment());
+  const app = join(mirrorWorkspaceRoot(), ...APP.split('/'));
+  run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace', '--config.confirm-modules-purge=false'], app, pnpmEnvironment());
   say(`frontend: ${APP} stands linked from its own card beside the card the merge wrote`);
   return vendor();
 }
