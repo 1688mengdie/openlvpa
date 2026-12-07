@@ -786,8 +786,10 @@ function laidMembers(hostText) {
 /// table of a lock and resolves no version of its own — the versions are the install's, and a second resolution here is a second
 /// answer to the one question the install settles.
 ///
-/// The lock is resolved where its card is written, and only where the card is written anew: the card this step lays is settled
-/// before anything reads the closure it locks, so the resolution stands below the declaration it reads and above every install.
+/// The card this step writes states the members and the ranges, and the versions the members read are the releases the install
+/// picks for them: a row of an importer states a release the registry answers for, and only an install answers it. The card and
+/// its lock are resolved here once, and that resolution is the one writer of the lock: the table below is written over the lock
+/// that resolution leaves, never over one a run before this left on disk.
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { nextText, unique, carried } = frontendMembers();
   const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
@@ -798,18 +800,15 @@ export function syncAbsorbedFrontend({ quiet = false } = {}) {
     const target = join(mirrorRoot(project), ...where.split('/'));
     writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
   }
-  const written = !existsSync(HOST_WORKSPACE) || readFileSync(HOST_WORKSPACE, 'utf8') !== nextText;
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
-  if (written) resolveLock();
+  resolveLock();
   writeFileSync(HOST_LOCK, renderLock(readFileSync(HOST_LOCK, 'utf8'), members).text, 'utf8');
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace and lock: ${summary}`);
   return { packages: unique.length, projects: carried };
 }
 
-/// The card this step writes states the members and the ranges, and the versions the members read are the releases the install
-/// picks for them: a row of an importer states a release the registry answers for, and only an install answers it. The card and
-/// its lock are resolved here once, so the lock a developer's own install reads afterwards is the lock this pipeline resolved
-/// rather than a second one resolved beside it.
+/// The one resolution of the lock: the install reads the card this step just wrote, so the lock it leaves stands over that card
+/// and over no earlier one, and every importer row written afterwards is read off the lock this resolution settled.
 function resolveLock() {
   spawnSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
     cwd: REPO_ROOT,
