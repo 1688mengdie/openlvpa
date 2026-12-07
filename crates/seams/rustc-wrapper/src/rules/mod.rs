@@ -3,12 +3,7 @@ use std::process::exit;
 
 pub mod ai_adapters;
 pub mod composition;
-pub mod completion;
-pub mod computer_use;
-pub mod desktop;
 pub mod passage;
-pub mod product_domains;
-pub mod webdriver;
 
 macro_rules! specs {
     ($($module:ident),* $(,)?) => {
@@ -24,63 +19,25 @@ macro_rules! specs {
     };
 }
 
-specs!(ai_adapters, computer_use, desktop, product_domains, webdriver);
+specs!(ai_adapters);
 
 pub struct CrateSpec {
     pub crate_root: &'static str,
     pub source_dir: &'static str,
     pub source_tree: &'static str,
     pub package: &'static str,
-    pub crate_name: &'static str,
-    pub package_module: Option<&'static str>,
     pub dependencies: &'static [SeamDependency],
     pub seams: &'static [Seam],
     pub rules: &'static [Rule],
 }
 
-pub struct SeamHost(&'static str);
-
-pub struct SeamBody(&'static str);
-
 /// A seam crate placed in the mirror workspace as a member: the place it stands at from the repository root, and the crate
 /// the card at that place states itself as.
 pub struct SeamMember(&'static str, &'static str);
 
-impl SeamHost {
-    pub const fn of(path: &'static str) -> Self {
-        Self(path)
-    }
-
-    pub const fn named(&self) -> &'static str {
-        self.0
-    }
-
-    /// The place the seam body stands at: a seam is this repository's own crate, placed under `crates/seams/<名>/` and taken
-    /// in as a member of the mirror workspace, so the root a body is read from is the repository root every one is read from.
-    pub fn at(&self) -> Option<PathBuf> {
-        Some(crate::sources::workspace_root()?.join(self.0))
-    }
-}
-
-impl SeamBody {
-    pub const fn of(path: &'static str) -> Self {
-        Self(path)
-    }
-
-    /// The place the body is written from, read the way its host is: both are places below the repository root, and one rule
-    /// states which root a place of a seam is read from.
-    pub fn at(&self) -> Option<PathBuf> {
-        Some(crate::sources::workspace_root()?.join(self.0))
-    }
-}
-
 impl SeamMember {
     pub const fn of(path: &'static str, package: &'static str) -> Self {
         Self(path, package)
-    }
-
-    pub const fn path(&self) -> &'static str {
-        self.0
     }
 
     pub const fn into_dependency(self) -> SeamDependency {
@@ -105,11 +62,20 @@ pub fn inlines_a_seam(seam: &Seam) -> bool {
         .any(|dependency| matches!(dependency.landing, Landing::SeamModule))
 }
 
+/// One seam's own source, read at the place that seam is placed: the body is a crate of this repository, so the place it is read
+/// from is the place the member card states, resolved below the repository root every card of this repository is read from.
+pub fn seam_source(seam: &Seam) -> Option<PathBuf> {
+    let placed = seam
+        .dependencies
+        .iter()
+        .find(|dependency| matches!(dependency.landing, Landing::SeamModule))?;
+    Some(crate::sources::workspace_root()?.join(placed.path.trim_end_matches('/')).join(SEAM_SOURCE))
+}
+
+const SEAM_SOURCE: &str = "src/lib.rs";
+
 pub struct Seam {
     pub module: &'static str,
-    pub host: SeamHost,
-    pub body: SeamBody,
-    pub seed: SeamSeed,
     pub seeds: &'static [&'static str],
     pub dependencies: &'static [SeamDependency],
 }
@@ -125,10 +91,6 @@ impl Seam {
         let root = crate::sources::workspace_root()?;
         let card = root.join(placed.path.trim_end_matches('/')).join(crate::sources::HOST_MANIFEST);
         card.is_file().then_some(card)
-    }
-
-    pub fn named(&self) -> &'static str {
-        self.module
     }
 }
 
@@ -149,13 +111,6 @@ pub struct SeamDependency {
 impl SeamDependency {
     pub fn reads_a_crate(&self) -> bool {
         self.read_by.is_some()
-    }
-
-    pub fn scope_of(&self) -> String {
-        match self.landing {
-            Landing::HostManifest | Landing::SeamModule => format!("dependencies.{}", self.declared_name()),
-            Landing::MemberManifest => self.declared.to_string(),
-        }
     }
 
     pub fn origin(&self, relative: &str) -> String {
@@ -250,11 +205,6 @@ impl PartialEq for Landing {
     }
 }
 
-pub enum SeamSeed {
-    Module,
-    Imports,
-}
-
 pub struct Rule {
     pub id: &'static str,
     pub file: &'static str,
@@ -270,77 +220,12 @@ impl Rule {
 
 pub enum Locate {
     Composition(composition::Composition),
-    Completion(completion::Completion),
     Verified(passage::Narrowing),
 }
 
 pub enum Landed {
     Rewritten(String),
     Unlanded,
-}
-
-/// A stretch of the text a file is read from, held as the bytes it stands at: the seams rewrite that text in place, so a
-/// site is a place in the string and never a place a parser reports beside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TextRange {
-    start: usize,
-    end: usize,
-}
-
-impl TextRange {
-    pub fn of_call(call: &syn::ExprMethodCall, source: &str, cursor: usize) -> Self {
-        let mut innermost = call;
-        let mut reached = cursor;
-        let mut walked = call.receiver.as_ref();
-        loop {
-            let receiver = spelled_at(source, innermost.receiver.as_ref(), reached, reached);
-            reached = receiver.start;
-            match walked {
-                syn::Expr::MethodCall(nested) if nested.method == call.method => {
-                    innermost = nested;
-                    walked = nested.receiver.as_ref();
-                }
-                _ => break,
-            }
-        }
-        spelled_at(source, &syn::Expr::MethodCall(call.clone()), reached, reached)
-    }
-
-    pub fn of_text(start: usize, end: usize) -> Result<Self, String> {
-        match end < start {
-            true => Err("a seam site ended before it began".to_string()),
-            false => Ok(Self { start, end }),
-        }
-    }
-
-    pub fn start(self) -> usize {
-        self.start
-    }
-
-    pub fn ends_at(self, at: usize) -> bool {
-        self.end <= at
-    }
-
-    pub fn bytes(self) -> (usize, usize) {
-        (self.start, self.end)
-    }
-}
-
-/// The stretch a piece of the source covers in the text it was read from: a syntax tree carries no place in any text, so
-/// the piece is the name its own tokens spell, found from where the piece before it ended, and a name that stands nowhere
-/// after that place covers the place it was looked for from and nothing past it.
-fn spelled_at(source: &str, piece: &syn::Expr, from: usize, unsettled: usize) -> TextRange {
-    let spelled = quote::ToTokens::to_token_stream(piece).to_string();
-    match search_in(source, &spelled, from) {
-        Some(start) => TextRange {
-            start,
-            end: start + spelled.len(),
-        },
-        None => TextRange {
-            start: unsettled,
-            end: unsettled,
-        },
-    }
 }
 
 /// The place a stretch of source stands at in the text it was read from, after the stretch stated before it: the text a
@@ -384,74 +269,12 @@ pub struct Specs(&'static [&'static CrateSpec]);
 
 pub const DECLARATIONS: Specs = Specs(DECLARED_LIST);
 
-pub fn card_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
-    let (repository, trees) = crate::sources::trees().ok()?;
-    let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    let root = crate::sources::resolve_root(tree, &repository);
-    let members = match crate::sources::taken_members(&repository, tree) {
-        Ok(members) => members,
-        Err(error) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {} does not read the card of the members it lists, so no card of {} is found: \
-                 {error}. Nothing is rewritten.",
-                tree.id, spec.package
-            );
-            exit(97);
-        }
-    };
-    for member in members {
-        let card = root.join(member).join("Cargo.toml");
-        let Ok(body) = std::fs::read_to_string(&card) else {
-            continue;
-        };
-        if body.lines().any(|line| line.trim() == format!("name = \"{}\"", spec.package)) {
-            return Some(card);
-        }
-    }
-    None
-}
-
 pub fn registered() -> Vec<&'static CrateSpec> {
     decl::declared()
         .registered
         .iter()
         .map(Spec::crate_spec)
         .collect()
-}
-
-pub fn member_card(key: &str) -> Option<std::path::PathBuf> {
-    let (repository, trees) = crate::sources::trees().ok()?;
-    let mut standing = Vec::new();
-    for tree in &trees {
-        let root = crate::sources::resolve_root(tree, &repository);
-        let members = match crate::sources::taken_members(&repository, tree) {
-            Ok(members) => members,
-            Err(error) => {
-                eprintln!(
-                    "[lvpa-wrapper] FATAL: {} does not read the card of the members it lists, so the card of {key} is \
-                     told from no other: {error}. Nothing is rewritten.",
-                    tree.id
-                );
-                exit(97);
-            }
-        };
-        for name in members {
-            let card = root.join(name).join("Cargo.toml");
-            let Ok(body) = std::fs::read_to_string(&card) else {
-                continue;
-            };
-            let states = body
-                .lines()
-                .any(|line| crate::rewrite::edge_key_of(line).is_some_and(|held| crate::edges::same_crate(held, key)));
-            if states && !standing.contains(&card) {
-                standing.push(card);
-            }
-        }
-    }
-    match standing.len() {
-        1 => standing.pop(),
-        _ => None,
-    }
 }
 
 pub fn seams_named(module: &str) -> Vec<&'static Seam> {
@@ -464,30 +287,6 @@ pub fn seams_named(module: &str) -> Vec<&'static Seam> {
         }
     }
     out
-}
-
-pub fn spec_of_crate_root(root: &Path) -> Option<&'static CrateSpec> {
-    let root = crate::sources::normalize(root);
-    let claimed = registered()
-        .into_iter()
-        .filter(|spec| declared_root(spec).is_some_and(|declared| declared == root))
-        .collect::<Vec<&'static CrateSpec>>();
-    match claimed.as_slice() {
-        [only] => Some(*only),
-        _ => None,
-    }
-}
-
-pub fn declared_root(spec: &CrateSpec) -> Option<String> {
-    let tree_root = tree_root_of(spec)?;
-    Some(crate::sources::normalize(&tree_root.join(spec.crate_root)))
-}
-
-fn tree_root_of(spec: &CrateSpec) -> Option<std::path::PathBuf> {
-    let repository = crate::sources::repository_root();
-    let (_, trees) = crate::sources::trees().ok()?;
-    let tree = trees.iter().find(|tree| tree.id == spec.source_tree)?;
-    Some(crate::sources::resolve_root(tree, &repository))
 }
 
 fn within_a_tree_as(subject: &str) -> Option<String> {

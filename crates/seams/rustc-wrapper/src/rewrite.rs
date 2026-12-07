@@ -109,11 +109,11 @@ pub fn apply(args: &mut Vec<String>) -> Report {
 
     let mut missing_seams: Vec<(&str, String)> = Vec::new();
     for seam in spec.seams {
-        let source = seam.host.at();
+        let source = rules::seam_source(seam);
         if !source.as_deref().is_some_and(|at| at.is_file() || at.is_dir()) {
             let reason = format!(
                 "{} is not a readable file",
-                source.map(|at| at.display().to_string()).unwrap_or_else(|| seam.host.named().to_string())
+                source.map(|at| at.display().to_string()).unwrap_or_else(|| seam.module.to_string())
             );
             missing_seams.push((seam.module, reason));
         }
@@ -460,7 +460,7 @@ fn write_seam_module(
 ) -> std::io::Result<Option<(&'static str, &'static [&'static str])>> {
     let Some(declared) = declared_module_name(seam) else {
         return Err(landing_miss(
-            Path::new(seam.host.named()),
+            Path::new(seam.module),
             seam.module,
             "the seam states no dependency, so the crate name the host reads its module by stands nowhere",
         ));
@@ -506,9 +506,9 @@ fn write_seam_module(
 }
 
 fn want_the_seam_body(seam: &Seam) -> std::io::Result<PathBuf> {
-    seam.host.at().filter(|at| at.is_file()).ok_or_else(|| {
+    rules::seam_source(seam).filter(|at| at.is_file()).ok_or_else(|| {
         landing_miss(
-            Path::new(seam.host.named()),
+            Path::new(seam.module),
             seam.module,
             "the seam body stands nowhere under the repository root",
         )
@@ -518,7 +518,7 @@ fn want_the_seam_body(seam: &Seam) -> std::io::Result<PathBuf> {
 fn want_the_seam_member(seam: &Seam) -> std::io::Result<PathBuf> {
     seam.member().ok_or_else(|| {
         landing_miss(
-            Path::new(seam.host.named()),
+            Path::new(seam.module),
             seam.module,
             "the root lists the seam under no member card, so the crate it is stands nowhere",
         )
@@ -1127,7 +1127,7 @@ pub fn apply_rule(
                     "the seam it is written for is not in the rule table",
                 ),
             };
-            let carried = match seam.host.at() {
+            let carried = match rules::seam_source(seam) {
                 Some(at) => at.to_string_lossy().into_owned(),
                 None => unreachable_landing(
                     crate_src_of(path),
@@ -1143,7 +1143,6 @@ pub fn apply_rule(
                 None => crate::rules::Landed::Unlanded,
             }
         }
-        Locate::Completion(completion) => crate::rules::completion::wrap(&current, completion),
         Locate::Verified(carried) => crate::rules::passage::narrowing(&current, carried),
     };
 
@@ -1251,7 +1250,6 @@ fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
         Locate::Composition(crate::rules::composition::Composition::Envelope { seam, .. }) => {
             named_seam(seam)
         }
-        Locate::Completion(completion) => named_seam(completion.seam),
         Locate::Verified(carried) => named_seam(carried.seam),
     }
 }
