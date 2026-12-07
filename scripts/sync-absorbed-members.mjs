@@ -232,7 +232,7 @@ function patchLines(absorbed, edges) {
 /// once and no row carries the mark that bounded a written span.
 function writeRootCard(manifestText, attributesText, parts) {
   const terminator = lineTerminator(manifestText);
-  const manifest = parts.flatMap((part) => [...part.table]);
+  const manifest = parts.flatMap((part) => part.table ?? []);
   const attributes = [...attributesText.split(/\r?\n/).filter((line) => line !== ''), ...parts.flatMap((part) => part.attributes ?? [])];
   return { manifest: manifest.map((line) => line + terminator), attributes };
 }
