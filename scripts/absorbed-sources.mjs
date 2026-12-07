@@ -1471,3 +1471,43 @@ export function frontendMembership(project, root) {
   }
   return held.membership;
 }
+
+/// The card this repository states at its own root is the one answer to what the workspace it builds is, and a tree's root card
+/// is a card of that tree alone: a key the seed states is a key the mirror reads off the seed, so a tree that states the same key
+/// states a second answer to one question and the seed's answer is the one the chain runs on.
+const SEED_CARD = join(REPO_ROOT, TREE_PACKAGE_MANIFEST);
+
+/// The keys of the seed's root card that fix the workspace rather than describe a tree: the one place the chain reads whether the
+/// card it builds in is private, which package manager resolves its install, and which runtime runs it. A tree states its own
+/// answer to every one of them, and the mirror is the card the chain runs on, so it answers with the seed's.
+const SEED_CARD_KEYS = ['private', 'packageManager', 'engines'];
+
+export function seedCardKeys() {
+  if (!existsSync(SEED_CARD)) return new Map();
+  let held;
+  try {
+    held = JSON.parse(readFileSync(SEED_CARD, 'utf8'));
+  } catch (error) {
+    throw new Error(
+      `[absorbed-sources] ${SEED_CARD} does not read as JSON (${error.message}), so the keys the mirror is answered with stand read nowhere`,
+    );
+  }
+  return new Map(SEED_CARD_KEYS.filter((key) => held[key] !== undefined).map((key) => [key, held[key]]));
+}
+
+/// A tree's root card as the card the chain runs on: the keys a tree states stand as it states them, and the keys the seed fixes
+/// are written over them from the seed. A card the seed states a key in and a tree states no card for is no card the mirror reads,
+/// so the answer is the seed's card with the tree's own keys beside it, and a key the seed states an answer for stands once.
+export function seedRootCard(text, keys = seedCardKeys()) {
+  let card;
+  try {
+    card = JSON.parse(text);
+  } catch (error) {
+    throw new Error(
+      `[sync-absorbed-frontend] the root card a tree states does not read as JSON (${error.message}), so the keys the seed fixes stand written nowhere`,
+    );
+  }
+  for (const [key, value] of keys) card[key] = value;
+  const terminator = text.includes('\r\n') ? '\r\n' : '\n';
+  return `${JSON.stringify(card, null, 2).split('\n').join(terminator)}${terminator}`;
+}

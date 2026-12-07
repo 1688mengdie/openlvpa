@@ -26,6 +26,8 @@ import {
   projectRoot,
   rootCardPath,
   rootCardSettings,
+  seedCardKeys,
+  seedRootCard,
   snapshotSections,
   workspaceMembers,
 } from './absorbed-sources.mjs';
@@ -391,11 +393,13 @@ function belowRoot(path, project) {
 /// this step leaves beside the lock it resolves.
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { carried } = frontendMembers();
+  const seedKeys = seedCardKeys();
   restoreTreeCards(absorbedProjects());
   for (const [at, { project, where, stated }] of treeCards(absorbedProjects())) {
     if (!existsSync(dirname(at))) continue;
     const target = join(mirrorRoot(project), ...where.split('/'));
-    writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
+    const card = where === TREE_PACKAGE_MANIFEST && where.split('/').length === 1 ? seedRootCard(stated, seedKeys) : stated;
+    writeFileSync(target, cardWithoutTestTables(card, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
   }
   const { packages } = writeFrontendCard();
   resolveLock();
