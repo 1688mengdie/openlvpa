@@ -2010,11 +2010,8 @@ function rootBelow(project) {
 /// The rows of one `members` or `exclude` array a card states, read as TOML reads them: a row stands between the bracket the array
 /// opens on and the one it closes on, and a card that writes an array over one line states that line as its whole body.
 function arrayRows(text, key) {
-  const at = splitLines(text);
-  const open = at.findIndex((row) => new RegExp(`^\\s*${key}\\s*=\\s*\\[`, 'u').test(contentOf(row)));
-  if (open < 0) return [];
-  const shut = at.findIndex((row, below) => below > open && contentOf(row).trim().startsWith(']'));
-  return at.slice(open + 1, shut < 0 ? at.length : shut).map(contentOf).filter((row) => quotedRow(row) !== null);
+  const held = text.match(new RegExp(`^\\s*${key}\\s*=\\s*\\[([^\\]]*)\\]`, 'mu'));
+  return held === null ? [] : held[1].split('\n');
 }
 
 /// The place one quoted row of a member list names, and `null` for a row that names none.
