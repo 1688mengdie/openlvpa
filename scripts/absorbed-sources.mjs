@@ -489,6 +489,17 @@ export function requiredTable(project, crate, text) {
   return declared !== undefined && dependencyTables(text).includes(declared) ? declared : MEMBER_DEPENDENCIES_TABLE;
 }
 
+/// The keys one card states in its dependency tables, which Cargo reads as the keys of the card: a key stated under any one of
+/// them and a key stated again under another are one key the card states twice, so this is the whole of the card a requirement is
+/// asked of.
+export function memberDependencyKeys(text) {
+  return new Set(
+    [...new Set(dependencyTables(text))].flatMap((table) => (
+      tableEntries(text, table, TREE_MANIFEST).map((stated) => stated.key)
+    )),
+  );
+}
+
 /// The dependency tables one card states: the heads of it a crate stands in, each read as the table it is.
 function dependencyTables(text) {
   const heads = splitLines(text).map((line) => line.trim().match(/^\[([^\]]+)\]$/u)?.[1].trim() ?? '');
@@ -510,9 +521,12 @@ function tableEnd(lines, table) {
 
 /// The card of a tree with the crates its patches require standing in it: a requirement states the reach every member has of
 /// the root table, with the features the declaration names for it, a card a patch landed its body in is a member card, and a
-/// row the card does not state is the card's own to answer. The requirement lands in the table the card states the crate at,
+/// key the card does not state is the card's own to answer. The requirement lands in the table the card states the crate at,
 /// and in the table `target.'cfg(windows)'.dependencies` only where that card states one: a crate a patch reads is read by the
 /// module the patch writes, which no target a card states narrows.
+///
+/// Cargo reads a card's dependency keys as one set, so a key stated under one of those tables stands on the card: a card that
+/// states it there answers it, and the table a fresh key lands in is a place no key of the card stands at yet.
 ///
 /// The card at a tree's root is the one table every member of that workspace reaches, so the requirement lands in
 /// `[workspace.dependencies]` there, entered the way the root table enters it and read off the one card an absorbed tree states:
@@ -522,8 +536,7 @@ export function carriedPatchEdges(project, where, text, crates, template) {
   const root = where === TREE_MANIFEST && mechanism(project) === 'cargo-workspace';
   const tableOf = (crate) => (root ? ROOT_DEPENDENCIES_TABLE : requiredTable(project, crate, text));
   const rowOf = (crate) => (root ? rootEdgeOf(project, crate) : memberEdgeOf(crate));
-  const standing = root ? rootDependencyKeys(template) : rootDependencyKeys(text);
-  const fresh = crates.filter((crate) => !standing.has(crate.key));
+  const fresh = crates.filter((crate) => !memberDependencyKeys(text).has(crate.key));
   if (fresh.length === 0) return text;
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';
   const lines = splitLines(text).map(contentOf);
