@@ -23,8 +23,11 @@ function windows(target) {
   return target === undefined ? process.platform === 'win32' : target.includes('windows');
 }
 
+/// The one statement of where the staged files stand: the call that copies one into that directory is the call that lays it.
 function staged(file, target) {
-  return targetPath(PROFILE, ...(target === undefined ? [] : [target]), windows(target) ? `${file}.exe` : file);
+  const at = targetPath(PROFILE, ...(target === undefined ? [] : [target]), windows(target) ? `${file}.exe` : file);
+  mkdirSync(dirname(at), { recursive: true });
+  return at;
 }
 
 export function runnerBinary(target) {
