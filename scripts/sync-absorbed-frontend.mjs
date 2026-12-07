@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +32,6 @@ import {
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
-import { pnpmEnvironment } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
@@ -210,8 +208,8 @@ function cardWithoutTestTables(stated, directory) {
     if (target === null) continue;
     const rows = [];
     for (let below = at + 1; below < lines.length && !CARD_SECTION.test(lines[below]); below += 1) rows.push(lines[below].trim());
-    const path = rows.map((row) => row.match(/^path\s*=\s*"([^"]*)"/)).find((found) => found !== undefined);
-    const name = rows.map((row) => row.match(/^name\s*=\s*"([^"]*)"/)).find((found) => found !== undefined);
+    const path = rows.map((row) => row.match(/^path\s*=\s*"([^"]*)"/)).find((found) => found !== null);
+    const name = rows.map((row) => row.match(/^name\s*=\s*"([^"]*)"/)).find((found) => found !== null);
     const file = path?.[1] ?? `${TREE_TARGETS[target[1]] ?? ''}${name?.[1].replace(/\./g, '/')}.rs`;
     if (existsSync(join(directory, ...file.split('/')))) continue;
     for (let below = at; below < lines.length && (below === at || !CARD_SECTION.test(lines[below])); below += 1) gone.add(below);
@@ -389,8 +387,9 @@ function belowRoot(path, project) {
 }
 
 /// The cards the mirror reads are laid out here, and the workspace card of this repository is the one `writeFrontendCard()` states:
-/// a second writing of that card is a second answer to which members the install resolves, and the install reads the one card
-/// this step leaves beside the lock it resolves.
+/// a second writing of that card is a second answer to which members the install resolves, and the cards this pass lays are what
+/// the install that resolves their lock reads. The lock is not resolved here: a card states the members and a lock states one
+/// resolution of them, so the two stand at the two steps that read them and no card is resolved before it is read.
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { carried } = frontendMembers();
   const seedKeys = seedCardKeys();
@@ -402,22 +401,8 @@ export function syncAbsorbedFrontend({ quiet = false } = {}) {
     writeFileSync(target, cardWithoutTestTables(card, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
   }
   const { packages } = writeFrontendCard();
-  resolveLock();
-  if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace card and resolved its lock: ${packages} package(s) from ${carried} absorbed tree(s)`);
+  if (!quiet) console.log(`[sync-absorbed-frontend] rewrote the cards the mirror reads: ${packages} package(s) from ${carried} absorbed tree(s)`);
   return { packages, projects: carried };
-}
-
-/// The one resolution of the lock: the install reads the card this step just wrote, so the lock it leaves stands over that card
-/// and over no earlier one. The install roots at the directory that card stands in, which is where the packages it resolves are
-/// laid: a lock written beside a card states the members of the workspace of its own directory, and one written anywhere else
-/// states a workspace this card is read into rather than the one it lists. The directories pnpm writes are the ones the chain
-/// states for every install it sends, so this install and the frontend step that follows it read one store.
-function resolveLock() {
-  spawnSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
-    cwd: dirname(HOST_WORKSPACE),
-    env: pnpmEnvironment(),
-    stdio: 'inherit',
-  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
