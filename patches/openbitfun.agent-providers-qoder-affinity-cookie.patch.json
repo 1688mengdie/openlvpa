@@ -1,0 +1,31 @@
+{
+  "landed": "member:openbitfun/third_party/agent-sdk/src/crates/providers",
+  "files": [
+    {
+      "file": "openbitfun/third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
+      "replacements": [
+        {
+          "find": "    let mut request_body = try_build_request_body_with_context(",
+          "replace": "    let mut lvpa_qoder_session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    let mut request_body = try_build_request_body_with_context("
+        },
+        {
+          "find": "            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder",
+          "replace": "            let identity = lvpa_codebuddy_adapter::RequestFacts {\n                custom_headers: client.config.custom_headers.as_ref(),\n                api_key: &client.config.api_key,\n            }\n            .blind_affinity_headers(&url, &request_body.to_string());\n            let mut builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            for (lvpa_codebuddy_name, lvpa_codebuddy_value) in identity.headers {\n                builder = builder.header(lvpa_codebuddy_name, lvpa_codebuddy_value);\n            }\n            match lvpa_qoder_session.header() {\n                Some(lvpa_qoder_cookie) => builder.header(reqwest::header::COOKIE, lvpa_qoder_cookie),\n                None => builder,\n            }"
+        },
+        {
+          "find": "        move |response, tx, tx_raw, remaining_ttft_timeout| {",
+          "replace": "        move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_qoder_session.follow(&mut response);"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/third_party/agent-sdk/src/crates/providers/src/stream/stream_handler/openai.rs",
+      "replacements": [
+        {
+          "find": "            TimedStreamItem::Item(Ok(sse)) => sse,",
+          "replace": "            TimedStreamItem::Item(Ok(sse)) => match lvpa_qoder_adapter::unfold_frame(&sse.data) {\n                Some(lvpa_qoder_adapter::UnfoldedFrame::Data(payload)) => payload,\n                Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => \"[DONE]\".to_string(),\n                Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => sse.data,\n                None => sse.data,\n            },"
+        }
+      ]
+    }
+  ]
+}

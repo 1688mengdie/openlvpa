@@ -84,13 +84,13 @@ function stateRow(text, at, row) {
   return lines.join("\n");
 }
 
-/// The entries a members table holds: the rows the array its key opens runs over, the row the key stands on included, read to
-/// the bracket closing that array, since the entries stand any number to a line.
+/// The entries a members table holds, read from the bracket opening the value its key states to the bracket closing that value:
+/// the entries stand any number to a line, and no row past that bracket is an entry of that list.
 function memberEntries(text) {
   const lines = text.split("\n");
   const opened = lines.findIndex((line) => MEMBERS_ROW.test(line));
   const held = new Set();
-  for (const line of lines.slice(opened)) {
+  for (const line of lines.slice(opened + 1)) {
     for (const found of line.matchAll(/"([^"]*)"/gu)) held.add(found[1]);
     if (line.includes("]")) break;
   }
@@ -107,9 +107,9 @@ function seamRows(card) {
   });
 }
 
-/// A crate enters the workspace the mirror builds by the place it stands at from the card of that workspace: the members
-/// table names the entry just before the bracket closing that array, whether that bracket stands on the row the key opens or
-/// on one below it, and a run that finds every entry there writes nothing.
+/// A crate enters the workspace the mirror builds by the place it stands at from the card of that workspace: the entries of the
+/// members table are written inside the array its key opens, and a run that finds every entry there writes nothing, so a second
+/// run of this step reads the list this one wrote.
 function addMembers(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
@@ -118,27 +118,12 @@ function addMembers(card) {
   const held = memberEntries(text);
   const missing = seamRows(card).map(({ path }) => path).filter((path) => !held.has(path));
   if (missing.length === 0) return;
-  const entered = missing.map((path) => `    ${JSON.stringify(path)},`);
-  const opening = rows[opened].indexOf("[");
-  const closing = rows[opened].indexOf("]", opening);
-  if (closing !== -1) {
-    writeFileSync(card, enteredInto(rows, opened, closing, entered), "utf8");
-    return;
-  }
   const closed = rows.findIndex((line, at) => at > opened && line.includes("]"));
-  if (closed === -1) {
-    writeFileSync(card, [...rows, ...entered, "]"].join("\n"), "utf8");
-    return;
-  }
-  writeFileSync(card, enteredInto(rows, closed, rows[closed].indexOf("]"), entered), "utf8");
-}
-
-function enteredInto(rows, at, bracket, entered) {
-  const line = rows[at];
-  const head = line.slice(0, bracket);
-  const tail = line.slice(bracket);
-  const entered_on = head.trim() === "" ? [...entered] : [head, ...entered];
-  return [...rows.slice(0, at), ...entered_on, tail, ...rows.slice(at + 1)].join("\n");
+  const last = closed === -1 ? rows.length : closed;
+  const entered = missing.map((path) => `    ${JSON.stringify(`${path}`)},`);
+  const before = rows.slice(0, last);
+  const landed = [...before, ...entered, ...(closed === -1 ? ["]"] : []), ...rows.slice(closed === -1 ? rows.length : closed)];
+  writeFileSync(card, landed.join("\n"), "utf8");
 }
 
 /// The toolchain a member card inherits is stated by the table above every member, and the workspace the seams stand in states
