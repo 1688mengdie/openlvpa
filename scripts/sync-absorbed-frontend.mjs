@@ -417,30 +417,25 @@ function belowRoot(path, project) {
   return parts.slice(under.length).join('/');
 }
 
-/// The importer table of the lock this step resolves is written from the cards the workspace members stand on and from the
-/// resolutions the lock states of them: a lock a package manager resolves carries that table already, so this step writes the
-/// table of a lock and resolves no version of its own — the versions are the install's, and a second resolution here is a second
-/// answer to the one question the install settles.
-///
-/// The card this step writes states the members and the ranges, and the versions the members read are the releases the install
-/// picks for them: a row of an importer states a release the registry answers for, and only an install answers it.
+/// The cards the mirror reads are laid out here, and the workspace card of this repository is the one `writeFrontendCard()` states:
+/// a second writing of that card is a second answer to which members the install resolves, and the install reads the one card
+/// this step leaves beside the lock it resolves.
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
-  const { nextText, unique, carried } = frontendMembers();
-  const summary = `${unique.length} package(s) from ${carried} absorbed tree(s)`;
+  const { carried } = frontendMembers();
   restoreTreeCards(absorbedProjects());
   for (const [at, { project, where, stated }] of treeCards(absorbedProjects())) {
     if (!existsSync(dirname(at))) continue;
     const target = join(mirrorRoot(project), ...where.split('/'));
     writeFileSync(target, cardWithoutTestTables(stated, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
   }
-  writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
+  const { packages } = writeFrontendCard();
   resolveLock();
-  if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace card and resolved its lock: ${summary}`);
-  return { packages: unique.length, projects: carried };
+  if (!quiet) console.log(`[sync-absorbed-frontend] rewrote host pnpm workspace card and resolved its lock: ${packages} package(s) from ${carried} absorbed tree(s)`);
+  return { packages, projects: carried };
 }
 
 /// The one resolution of the lock: the install reads the card this step just wrote, so the lock it leaves stands over that card
-/// and over no earlier one, and every importer row written afterwards is read off the lock this resolution settled.
+/// and over no earlier one.
 function resolveLock() {
   spawnSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
     cwd: REPO_ROOT,
