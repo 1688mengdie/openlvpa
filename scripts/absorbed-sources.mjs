@@ -680,30 +680,34 @@ function rootTableAt(lines) {
   return lines.findIndex((line) => stated.test(line));
 }
 
-/// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: each
-/// `find` lands on its own, at the first place it stands. A `find` that stands twice lands at its first place and comes
-/// back in `lost` as the fact that it stands more than once, and a `find` that stands nowhere comes back in `lost` with a
-/// count of zero because the tree it names has moved out from under the anchor. The snapshot and the mirror are two copies
-/// of one tree, so both are written by this reading rather than each deciding for itself what a patch lands.
+/// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: the
+/// declarations stand one after another in the order they are stated, and each `find` is located in the text the ones before
+/// it have already landed on, so a `find` stated over a place an earlier one rewrote is read where that rewrite left it and
+/// no two anchors are answered off one text. A `find` that stands nowhere in the text it is read on comes back in `lost` with
+/// a count of zero because the tree it names has moved out from under the anchor, a `find` that stands twice comes back as
+/// the fact that it stands more than once, and each is reported at the order it was stated in rather than at the end. The
+/// snapshot and the mirror are two copies of one tree, so both are written by this reading rather than each deciding for
+/// itself what a patch lands.
 export function patchSource(source, face) {
   const replacements = (face?.replacements ?? []).filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
   );
-  const seen = replacements.map((replacement) => ({
-    find: replacement.find,
-    count: source.split(replacement.find).length - 1,
-    at: source.indexOf(replacement.find),
-    replace: replacement.replace,
-  }));
-  const lost = seen.filter((one) => one.count !== 1).map((one) => ({ find: one.find, count: one.count }));
-  const found = seen
-    .filter((one) => one.count >= 1)
-    .map((one) => ({ at: one.at, end: one.at + one.find.length, replace: one.replace }));
   let text = source;
-  for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
-    text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
-  }
+  const lost = [];
+  replacements.forEach(({ find, replace }, stated) => {
+    const count = occurrences(text, find);
+    if (count !== 1) {
+      lost.push({ find, count, order: stated + 1 });
+      return;
+    }
+    const at = text.indexOf(find);
+    text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
+  });
   return { text, stated: replacements.length, lost };
+}
+
+function occurrences(text, find) {
+  return text.split(find).length - 1;
 }
 
 /// What one declaration says it changes, read off the two shapes `patches/` states it in: a declaration names one source
