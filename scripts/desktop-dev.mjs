@@ -35,7 +35,10 @@ function startRunner({ nsh, runner, app, url, environment, stage = (from) => fro
 
 /// Both faces of one window's start: the process it stands on, and the exit it ends with.
 function running(child) {
-  const ended = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal })));
+  const ended = new Promise((resolve) => {
+    child.on('error', () => resolve({ code: null, signal: null }));
+    child.on('close', (code, signal) => resolve({ code, signal }));
+  });
   return { child, end: ended };
 }
 
@@ -214,6 +217,7 @@ export async function desktopDev({ settle = false } = {}) {
     };
     let window = launch({ ...built });
     const leaving = server.exited.then(({ code, signal }) => {
+      if (quitting !== null) return;
       throw new Error(`[desktop-dev] the dev server left with ${code ?? signal}, so the window it fed stands closed`);
     });
     const watch = watchBackend({
@@ -229,7 +233,8 @@ export async function desktopDev({ settle = false } = {}) {
       if (settle) {
         const opened = await Promise.race([started(window, session, before), leaving]);
         const { code, signal } = await window.end;
-        if (code !== 0 && quitting === null) {
+        if (quitting !== null) return 0;
+        if (code !== 0) {
           throw new Error(`[desktop-dev] the window at ${opened.at} stood up and left with ${code ?? signal}`);
         }
         return 0;
