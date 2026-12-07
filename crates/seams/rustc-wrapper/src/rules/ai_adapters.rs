@@ -36,10 +36,7 @@ const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
 
 const QODER: &str = "lvpa_qoder_adapter";
 
-/// 宿主读到的每一条 SSE 帧先交 Qoder 适配器展开：信封展开成宿主本来就懂的形态，
-/// 非信封的帧原样交回，宿主读到的仍是它原本会读到的那一条。展开出的帧由适配器排在同一列里，宿主按列取帧，
-/// 不另行一次等待，也不另动它的超时控制器。
-const ENVELOPE: &str = "let mut lvpa_qoder_unfolded = std::collections::VecDeque::new();\n        let lvpa_qoder_frame = match lvpa_qoder_unfolded.pop_front() {\n            Some(lvpa_qoder_frame) => lvpa_qoder_frame,\n            None => match next_stream_item(&mut stream, &timeout_controller).await {\n                TimedStreamItem::Item(Ok(sse)) => match lvpa_qoder_adapter::unfold_frame(&sse.data) {\n                    Some(lvpa_qoder_adapter::UnfoldedFrame::Data(payload)) => lvpa_qoder_adapter::unfolded_frame(payload),\n                    Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => lvpa_qoder_adapter::unfolded_frame(\"[DONE]\".to_string()),\n                    Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => continue,\n                    None => sse,\n                },\n                TimedStreamItem::End => TimedStreamItem::End,\n                TimedStreamItem::TimedOut(stage) => TimedStreamItem::TimedOut(stage),\n            },\n        };";
+const ENVELOPE: &str = "let sse = match next_stream_item(&mut stream, &timeout_controller).await {\n            TimedStreamItem::Item(Ok(mut sse)) => {\n                match lvpa_qoder_adapter::unfold_frame(&sse.data) {\n                    Some(lvpa_qoder_adapter::UnfoldedFrame::Data(payload)) => sse.data = payload,\n                    Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => sse.data = \"[DONE]\".to_string(),\n                    Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => continue,\n                    None => {}\n                }\n                sse\n            },";
 
 static ENVELOPE_UNFOLD: Narrowing = Narrowing {
     from: "let sse = match next_stream_item(&mut stream, &timeout_controller).await {\n            TimedStreamItem::Item(Ok(sse)) => match lvpa_qoder_adapter::unfold_frame(&sse.data) {\n                Some(lvpa_qoder_adapter::UnfoldedFrame::Data(payload)) => payload,\n                Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => \"[DONE]\".to_string(),\n                Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => sse.data,\n                None => sse.data,\n            },",
