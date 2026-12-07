@@ -220,7 +220,7 @@ function cardWithoutTestTables(stated, directory) {
     for (let below = at + 1; below < lines.length && !CARD_SECTION.test(lines[below]); below += 1) rows.push(lines[below].trim());
     const path = /^path\s*=\s*"([^"]*)"/.exec(rows.find((row) => /^path\s*=/.test(row)) ?? '');
     const name = /^name\s*=\s*"([^"]*)"/.exec(rows.find((row) => /^name\s*=/.test(row)) ?? '');
-    const files = name === null ? [] : path?.[1] ?? TREE_TARGETS[target[1]](name[1]);
+    const files = name === null ? [] : path?.[1] === undefined ? TREE_TARGETS[target[1]](name[1]) : [path[1]];
     if (files.some((file) => existsSync(join(directory, ...file.split('/'))))) continue;
     for (let below = at; below < lines.length && (below === at || !CARD_SECTION.test(lines[below])); below += 1) gone.add(below);
   }
