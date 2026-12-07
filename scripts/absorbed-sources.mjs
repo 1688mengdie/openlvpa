@@ -544,13 +544,12 @@ export function carriedPatchEdges(project, where, text, crates, template) {
 
 /// The root card a tree states, with the row of every required crate standing in `[workspace.dependencies]`: the row is the
 /// place the crate stands at below the tree root and the features the member cards declare for it, which are one crate's one row
-/// in the one table the members reach it through, and that table is written off the one card an absorbed tree states, so a row
-/// that card states stands where it states it and no card of its own counts.
-export function carriedRootRows(project, text, crates, template) {
+/// in the one table the members reach it through. The table the row lands in is the one card the row is written on, so a key that
+/// card already states stands where it states it and no card beside it answers for that key.
+export function carriedRootRows(project, text, crates) {
   if (crates.length === 0) return text;
-  const run = lineTerminator(text) === '' ? '\n' : '\r\n';
-  const lines = splitLines(text).map(contentOf);
-  const held = rootDependencyKeys(template);
+  const lines = splitLines(text);
+  const held = rootDependencyKeys(text);
   const keyed = new Set();
   const fresh = crates.filter((crate) => {
     if (held.has(crate.key) || keyed.has(crate.key)) return false;
@@ -558,15 +557,16 @@ export function carriedRootRows(project, text, crates, template) {
     return true;
   });
   if (fresh.length === 0) return text;
-  const at = rootTableEnd(lines);
+  const at = rootTableEnd(lines.map(contentOf));
   if (at < 0) {
     throw new Error(
       `[absorbed-sources] ${project.id} states no \`[${ROOT_DEPENDENCIES_TABLE}]\` head and no \`${ROOT_DEPENDENCIES_TABLE}.<key>\` row ` +
         'in place of it, and the row a crate patches/ requires is read by every member out of that table',
     );
   }
-  lines.splice(at, 0, ...fresh.map((crate) => rootEdgeOf(project, crate)));
-  return lines.join(run);
+  const run = text.includes('\r\n') ? '\r\n' : '\n';
+  lines.splice(at, 0, ...fresh.map((crate) => `${rootEdgeOf(project, crate)}${run}`));
+  return lines.join('\n');
 }
 
 /// Every row one card states in one table, as the key it states there: a head opens the table it names to the head after it, a

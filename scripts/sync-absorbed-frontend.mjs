@@ -1,13 +1,12 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
   TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
   absorbedProjects,
-  cutCard,
   frontendCards,
   frontendDestinations,
   frontendMember,
@@ -26,7 +25,6 @@ import {
   treeCopyRoot,
   workspaceMembers,
 } from './absorbed-sources.mjs';
-import { prunedTargets } from './sync-absorbed-members.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -101,6 +99,9 @@ function miniappRoot(payload) {
   return memberLanding(project, payloadFrontendRoot(project));
 }
 
+/// The cards the mirror is laid from are the ones the frontend members of a tree are read against: a directory that only
+/// carries a frontend root states no crate, and writing one into the mirror states a crate that tree never read a frontend
+/// from. A tree that carries no frontend root of its own answers one card at its root, which is the card the install reads.
 export function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
@@ -126,102 +127,25 @@ function facesFrontend(project, where) {
   });
 }
 
-/// A card is written once, at the mirror, and the crate the mirror lists is handed to cargo as a member: cargo reads that
-/// crate by the place its entry names rather than by the places a card stands below it, so a card below a member's root is no
-/// reading cargo opens. Every card the snapshot states for a crate is written here, and no later step writes a card again: a
-/// second writing of one file is two readings of one card, and the last writing is the one a build would read.
-/// An entry a card carries names a file a crate stands on, and an entry the tree no longer carries leaves the card with the
-/// file: a build script, a lib, a bin, an example, a test or a bench named at a path the tree states nowhere is a card no read
-/// of it agrees with.
-export function restoreTreeCards(projects) {
-  let written = 0;
-  for (const project of projects) {
-    for (const [where, section] of snapshotSections(project)) {
-      if (where.split('/').pop() !== TREE_MANIFEST) continue;
-      const place = join(mirrorRoot(project), ...where.split('/'));
-      const outside = prunedTargets(cardBody(section.text));
-      mkdirSync(dirname(place), { recursive: true });
-      const held = cutCard(place, cardWithoutTestTables(outside, dirname(place)));
-      if (existsSync(place) && readFileSync(place, 'utf8') === held) continue;
-      writeFileSync(place, held, 'utf8');
-      written += 1;
-    }
-  }
-  return written;
-}
-
-function split(text) {
-  return text.replace(/\r\n/g, '\n').split('\n').map((line) => line.replace(/\r$/, ''));
-}
-
 /// The lines a snapshot section states at the file it names: the markers that open and close the section name the file the
 /// snapshot stands over and stand in no card, so a card written from a section opens on the section's first line of text.
 function cardBody(text) {
-  const lines = split(text);
+  const lines = text.replace(/\r\n/g, '\n').split('\n').map((line) => line.replace(/\r$/, ''));
   const opened = lines[0] !== undefined && /^\s*#\s*>>>\s*lvpa-snapshot\b/.test(lines[0]);
   const closed = lines.length > 1 && /^\s*#\s*<<<\s*lvpa-snapshot\b/.test(lines[lines.length - 1]);
   if (!opened) return text;
   return lines.slice(1, closed ? -1 : undefined).join('\n');
 }
 
-const TREE_TARGET = /^(test|bench|example|bin)(?:\.(.+))?$/;
-
-/// Where cargo reads a target of each kind by the name the table gives it: an integration test, a benchmark and an example stand
-/// below their own directory, and a binary stands at `src/main.rs` when it carries the package name, so a binary the card names
-/// leaves its table only where the tree holds no file a binary of that name stands at.
-const TREE_TARGETS = {
-  test: (name) => [`tests/${name}.rs`, `tests/${name}/main.rs`],
-  bench: (name) => [`benches/${name}.rs`, `benches/${name}/main.rs`],
-  example: (name) => [`examples/${name}.rs`, `examples/${name}/main.rs`],
-  bin: (name) => ['src/main.rs', `src/bin/${name}.rs`, `src/bin/${name}/main.rs`],
-};
-
-const CARD_SECTION = /^\s*\[/;
-
-const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
-
-/// A card as the files it stands on leave it: a target table names a file the crate stands on, and a target table whose file the
-/// tree carries nowhere stands at no place the compiler reads, so the table leaves the card. The file a table without a `path`
-/// stands on is the one cargo infers from the kind and the name, and a table naming neither a path nor a name states no file any
-/// read of the card agrees on, so it stands.
+/// A card is written once, at the mirror, and the crate the mirror lists is handed to cargo as a member: cargo reads that
+/// crate by the place its entry names rather than by the places a card stands below it, so a card below a member's root is no
+/// reading cargo opens. Every card the snapshot states for a crate is written by the step that writes the mirror, and no later
+/// step writes a card again: a second writing of one file is two readings of one card, and the last writing is the one a build
+/// would read.
 ///
-/// The directory is the crate's own, and every card the mirror writes is read by this one answer: a card whose test file the take
-/// leaves and whose table stays is a card no read of it agrees with, and that holds for a member of the tree's workspace as much
-/// as for a crate the tree hands in alone.
-export function cardWithoutTestTables(stated, directory) {
-  const lines = stated.split(/\r?\n/);
-  const gone = new Set();
-  for (let at = 0; at < lines.length; at += 1) {
-    const named = CARD_TABLE.exec(lines[at].trim());
-    const target = named === null ? null : TREE_TARGET.exec(named[1].trim());
-    if (target === null) continue;
-    const end = tableEnd(lines, at);
-    const rows = lines.slice(at + 1, end).map((row) => row.trim());
-    const path = /^path\s*=\s*"([^"]*)"/.exec(rows.find((row) => /^path\s*=/.test(row)) ?? '');
-    const name = /^name\s*=\s*"([^"]*)"/.exec(rows.find((row) => /^name\s*=/.test(row)) ?? '');
-    const files = name === null ? [] : path?.[1] === undefined ? TREE_TARGETS[target[1]](name[1]) : [path[1]];
-    if (files.some((file) => existsSync(join(directory, ...file.split('/'))))) continue;
-    for (let below = at; below < end; below += 1) gone.add(below);
-  }
-  return lines.filter((line, at) => !gone.has(at)).join('\n');
-}
-
-/// The line a table at `at` closes on, as the line its next head stands at: a target table's rows are the lines between its head
-/// and the head of the table below it, so a `[dev-dependencies]` or a `[lints]` below a target table stands outside it.
-function tableEnd(lines, at) {
-  for (let below = at + 1; below < lines.length; below += 1) {
-    if (CARD_SECTION.test(lines[below])) return below;
-  }
-  return lines.length;
-}
-
 /// The closure one tree hands in is the members its own workspace card lists, read into the paths the host card states: a member
 /// the tree reaches below a directory the host card also states is a part of that entry, and a member it lists anywhere else is
 /// an entry of its own. A spec a card resolves through `workspace:` names a member of the same tree rather than a second one.
-function byByNameOrDirectory(byName, byDirectory, asked) {
-  return byName.get(asked) ?? byDirectory.get(asked);
-}
-
 function segment(key = REGION_KEY) {
   return {
     begin: `${SENTINEL} ${key} (generated; do not edit by hand)`,
@@ -380,19 +304,21 @@ function belowRoot(path, project) {
   return parts.slice(under.length).join('/');
 }
 
-/// The cards the mirror reads are laid out here, and the workspace card of this repository is the one `writeFrontendCard()` states:
-/// a second writing of that card is a second answer to which members the install resolves, and the cards this pass lays are what
-/// the install that resolves their lock reads. The lock is not resolved here: a card states the members and a lock states one
-/// resolution of them, so the two stand at the two steps that read them and no card is resolved before it is read.
+/// The closure the install resolves is written here, and the workspace card of this repository is the one `writeFrontendCard()`
+/// states: a second writing of that card is a second answer to which members the install resolves, and the cards this pass lays
+/// are what the install that resolves their lock reads. The lock is not resolved here: a card states the members and a lock
+/// states one resolution of them, so the two stand at the two steps that read them and no card is resolved before it is read.
+///
+/// The seed root card is the one card this pass states in a tree: it answers the packages a tree's own install resolves, and no
+/// other card of that tree names them. Every card a crate of the tree stands on is written by the step that writes the mirror,
+/// and this pass writes none of them, so one card stands written once.
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { carried } = frontendMembers();
   const seedKeys = seedCardKeys();
-  restoreTreeCards(absorbedProjects());
-  for (const { project, where, stated } of treeCards(absorbedProjects()).values()) {
-    const target = join(mirrorRoot(project), ...where.split('/'));
-    if (!existsSync(dirname(target))) continue;
-    const card = where === TREE_PACKAGE_MANIFEST && where.split('/').length === 1 ? seedRootCard(stated, seedKeys) : stated;
-    writeFileSync(target, cardWithoutTestTables(card, dirname(target)), 'utf8');
+  for (const { project } of treeCards(absorbedProjects()).values()) {
+    const at = join(mirrorRoot(project), TREE_PACKAGE_MANIFEST);
+    const stated = snapshotSections(project).get(TREE_PACKAGE_MANIFEST)?.text;
+    if (stated !== undefined) writeFileSync(at, seedRootCard(stated, seedKeys), 'utf8');
   }
   const { packages } = writeFrontendCard();
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote the cards the mirror reads: ${packages} package(s) from ${carried} absorbed tree(s)`);
