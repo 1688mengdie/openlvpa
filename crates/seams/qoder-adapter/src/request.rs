@@ -20,6 +20,7 @@ pub use crate::{
     QoderSigningInput, QoderUnsignedRequest,
 };
 
+
 /// Gateway host used as the wasm signing endpoint (Qoder CN production).
 pub(crate) const MODEL_BASE_URL: &str = "https://gateway.qoder.com.cn";
 

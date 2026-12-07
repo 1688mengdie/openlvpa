@@ -48,7 +48,7 @@ export function readEdges(keys) {
 /// The edges the adapter crates read through `workspace = true`, stated by the seam crate that reads them: the mirror root
 /// answers that reach for them, so the keys stand in its dependency table once and the crates name no series of their own when
 /// the mirror root is held to the one series its lock resolves.
-const ADAPTER_READS = ['anyhow', 'serde_json', 'reqwest', 'rustls', 'tokio'];
+const ADAPTER_READS = ['anyhow', 'serde', 'serde_json', 'reqwest', 'rustls', 'tokio', 'wasmi', 'getrandom'];
 
 export const OWN_DEPENDENCIES = new Map([
   ['crates/seams/codebuddy-adapter', [

@@ -4,7 +4,7 @@
     { "name": "take", "after": "wrapper", "writes": ["take"], "reads": [] },
     { "name": "snapshot", "after": "take", "writes": ["settle"], "reads": ["take"] },
     { "name": "absorb", "after": "snapshot", "writes": ["mirror"], "reads": ["take", "settle"] },
-    { "name": "merge", "after": "absorb", "writes": ["rootCard", "attributes", "pnpmWorkspace"], "reads": ["mirror", "rootCard", "attributes"] },
+    { "name": "merge", "after": "absorb", "writes": ["rootCard", "attributes", "pnpmWorkspace", "peerCards"], "reads": ["mirror", "rootCard", "attributes"] },
     { "name": "patches", "after": "merge", "writes": ["patched"], "reads": ["mirror"] },
     { "name": "payload", "after": "patches", "writes": ["payload"], "reads": ["mirror", "patched"] },
     { "name": "lock", "after": "payload", "writes": ["lock"], "reads": ["rootCard"] },
