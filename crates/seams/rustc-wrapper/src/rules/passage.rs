@@ -1,5 +1,6 @@
 use super::Landed;
 
+#[derive(Clone, Copy)]
 pub struct Narrowing {
     pub from: &'static str,
     pub to: &'static str,
