@@ -38,8 +38,13 @@ function noStep(what) {
 /// under every step the card states and under no other name, so the card and the recipes answer one question once here, before
 /// the run has started, rather than at the step the run reaches after the work above it is already done.
 ///
+/// A product stands written once: a name two steps write is a name no reader can tell the writer of, so the card states that
+/// disagreement rather than the run resolving one of the two. A product a step reads and no step above it writes stands at that
+/// step as absent, which is the one product a step sees without a writer.
+///
 /// The entrance the run asks for is the one the card states, and the step the card stands at a name is that name alone: what the
-/// run reaches is one path, read off the card rather than guessed at as the name asked for.
+/// run reaches is one path, read off the card rather than guessed at as the name asked for. Each step of that path is handed the
+/// products it reads, and a name outside them is a name that step never sees.
 function readShape() {
   const held = shape();
   const steps = held.steps ?? [];
@@ -50,6 +55,13 @@ function readShape() {
   }
   for (const { name, after } of steps) {
     if (after !== null && !names.has(after)) throw noStep(`the card stands the step named ${name} after ${after}, which it does not state`);
+  }
+  const written = new Map();
+  for (const { name, writes } of steps) {
+    for (const product of writes ?? []) {
+      if (written.has(product)) throw noStep(`the card states ${product} written by ${written.get(product)} and by ${name}, and a product stands written once`);
+      written.set(product, name);
+    }
   }
   const below = (terminus) => {
     const seen = new Set();
@@ -65,8 +77,16 @@ function readShape() {
   if (unfound.length !== 0) throw noStep(`a recipe stands under no step of the card: ${unfound.join(', ')}`);
   return (asked) => {
     const stated = (held.entrances ?? []).find(({ name }) => name === asked);
-    if (stated !== undefined) return [...below(stated.terminus), stated.terminus];
-    return names.has(asked) ? [...below(asked), asked] : below(asked);
+    const path = stated !== undefined
+      ? [...below(stated.terminus), stated.terminus]
+      : names.has(asked) ? [...below(asked), asked] : below(asked);
+    let above = new Set();
+    return path.map((name) => {
+      const { reads = [], writes = [] } = steps.find((step) => step.name === name) ?? {};
+      const visible = new Set(reads.filter((product) => above.has(product)));
+      above = new Set([...above, ...writes]);
+      return { name, visible };
+    });
   };
 }
 
@@ -116,12 +136,9 @@ function wrapper() {
   say(`wrapper: ${wrapperBinary()} is in place`);
 }
 
-/// The development entrance stands on the wrapper a rebuild compiles through: the rebuild is one `cargo build` the dev chain's watch
-/// sends, and a wrapper that stands nowhere answers no build, so this step reads that binary before the chain goes on.
+/// The development entrance stands below the wrapper step, which built the binary the rebuild the dev chain's watch sends
+/// compiles through: the card states that edge, so a run that reaches this step has the binary in place behind it.
 function dev() {
-  if (!existsSync(wrapperBinary())) {
-    throw new Error(`[run-chain] ${wrapperBinary()} stands nowhere, and the rebuild the dev chain starts compiles through it`);
-  }
   return desktopDev({ settle: true });
 }
 
@@ -132,13 +149,12 @@ function dev() {
 ///
 /// The card cargo resolves this workspace from is the one the merge writes, and that card stands one directory below the root it
 /// states every member and every `path` row from: the card is read as it stands, the lock stands beside it, and the members are
-/// the rows alone, since a row already counts from the directory the card stands in. The rows are counted off the seed the card
-/// is written from, which is the one statement of them that carries no span a merge has not settled yet. A member no card answers
-/// stops this step by name rather than as a lock resolved over half the workspace.
+/// the rows alone, since a row already counts from the directory the card stands in. The rows are counted off the card the merge
+/// wrote, which is the one card this step's lock resolves, so a member no card answers stops this step by name rather than as a
+/// lock resolved over half the workspace.
 function lock() {
   const card = targetPath(TREE_MANIFEST);
-  const seed = join(REPO_ROOT, TREE_MANIFEST);
-  const members = cardMembers(readFileSync(seed, 'utf8'), seed);
+  const members = cardMembers(readFileSync(card, 'utf8'), card);
   const resolved = run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
   if (resolved.status !== 0) {
     throw new Error(`[run-chain] ${card} resolves no lock: ${(resolved.stderr ?? '').trim()}`);
@@ -276,14 +292,14 @@ function stepAt(name) {
 
 export async function runChain(entranceName) {
   let grounded = new Set();
-  for (const name of readShape()(entranceName)) {
-    grounded = (await stepAt(name)(absorbedProjects(), grounded)) ?? grounded;
+  for (const { name, visible } of readShape()(entranceName)) {
+    grounded = (await stepAt(name)(absorbedProjects(), grounded, visible)) ?? grounded;
   }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const requested = process.argv.slice(2);
-  if (requested[0] === 'order') process.stdout.write(`${readShape()(requested[1] ?? 'dev').join('\n')}\n`);
+  if (requested[0] === 'order') process.stdout.write(`${readShape()(requested[1] ?? 'dev').map(({ name }) => name).join('\n')}\n`);
   else runChain(requested[requested[0] === 'step' ? 1 : 0]).catch((error) => {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;
