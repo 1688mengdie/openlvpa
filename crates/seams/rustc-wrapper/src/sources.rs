@@ -9,11 +9,7 @@ pub const RESOLVED_ENV: &str = "LVPA_ROOT_RESOLVED";
 
 pub const DECLARATION_RELATIVE: &str = "scripts/absorbed-sources.json";
 
-pub const WORK_ROOT: &str = ".lvpa";
-
 pub const HOST_MANIFEST: &str = "Cargo.toml";
-
-pub const ROOT_CARD: &str = ".lvpa/Cargo.toml";
 
 pub const ROOT_BESIDE: &str = "lvpa-root.txt";
 
@@ -341,13 +337,14 @@ pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
 pub fn taken_members(repository: &Path, tree: &SourceTree) -> Result<Vec<String>, SourcesError> {
     let root = resolve_root(tree, repository);
     let mirror = root.join(HOST_MANIFEST);
-    let (place, card) = match mirror.is_file() {
-        true => (root.clone(), mirror),
+    let card = match mirror.is_file() {
+        true => mirror,
         false => match laid_card(&root) {
-            Some(place) => (place.to_path_buf(), place.join(HOST_MANIFEST)),
-            None => return members_under_root(repository, &root),
+            Some(place) => place.join(HOST_MANIFEST),
+            None => return Err(SourcesError::Missing(mirror)),
         },
     };
+    let place = card.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone());
     let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
     let below = place
         .strip_prefix(&root)
@@ -373,28 +370,6 @@ fn laid_card(root: &Path) -> Option<PathBuf> {
     let read = std::fs::read_dir(root).ok()?;
     read.filter_map(|entry| entry.ok().map(|one| one.path()))
         .find(|path| path.is_dir() && path.join(HOST_MANIFEST).is_file())
-}
-
-/// The root card a tree's members are read off when the tree stands no card of its own: the card `writeRegions()` writes at
-/// `.lvpa/Cargo.toml` in the merge step, which is the one root card this repository has.
-fn members_under_root(repository: &Path, root: &Path) -> Result<Vec<String>, SourcesError> {
-    let card = repository.join(Path::new(ROOT_CARD));
-    let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
-    let below = root
-        .strip_prefix(repository)
-        .map(|held| held.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
-    let below = below.trim_matches('/');
-    if below.is_empty() {
-        return Ok(Vec::new());
-    }
-    Ok(members_of(&text)
-        .into_iter()
-        .filter(|member| {
-            let at = member.trim_start_matches("./");
-            at == below || at.starts_with(&format!("{below}/"))
-        })
-        .collect())
 }
 
 const VERBATIM_PREFIX: &str = r"\\?\";

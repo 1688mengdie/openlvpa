@@ -174,23 +174,33 @@ impl SeamDependency {
         }
     }
 
+    /// The name a package is read by as a crate: the one statement of it, which every name below is taken from.
     pub fn alias(&self) -> Option<String> {
         Some(self.package.replace('-', "_"))
     }
 
+    /// The key the edge stands under, read by the landing it carries: a seam crate this repository writes into a card of its own
+    /// states its name as package and as crate, so the key is the package's name; an edge landed in a card the mirror writes is
+    /// read by the crate name the package is, since that is the name the code the card serves spells.
     pub fn declared_name(&self) -> String {
-        match self.declared.is_empty() {
-            false => self.declared.to_string(),
-            true => self.alias().unwrap_or_else(|| self.name.to_string()),
+        match self.landing {
+            Landing::SeamModule => self.package.to_string(),
+            Landing::HostManifest | Landing::MemberManifest => match self.declared.is_empty() {
+                false => self.declared.to_string(),
+                true => self.alias().unwrap_or_else(|| self.name.to_string()),
+            },
         }
     }
 
     /// The place the edge stands at, read below the root the edge's own `path` is anchored to: this repository's own seam
     /// crate states `crates/seams/<name>` from the repository root, and a crate of an absorbed tree states the place it holds
     /// below that tree. The anchoring follows the landing the edge carries, which is the one declaration a seam already makes.
+    ///
+    /// The repository root of a seam crate is the one `LVPA_REPO_ROOT` states: the wrapper runs with the mirror as its working
+    /// directory, so the root a place of this repository is read from is named rather than walked to from where the compiler stands.
     pub fn declared_crate_root(&self) -> Option<PathBuf> {
         let anchor = match self.landing {
-            Landing::HostManifest | Landing::SeamModule => crate::sources::workspace_root()?,
+            Landing::HostManifest | Landing::SeamModule => crate::sources::repository_root(),
             Landing::MemberManifest => tree_of_a_dependency(self)?,
         };
         Some(anchor.join(self.path.trim_end_matches('/')))
