@@ -118,7 +118,7 @@ function addMembers(card) {
   const held = memberEntries(text);
   const missing = seamRows(card).map(({ path }) => path).filter((path) => !held.has(path));
   if (missing.length === 0) return;
-  const closed = rows.findIndex((line, at) => at > opened && line.includes("]"));
+  const closed = rows.findIndex((line, at) => at > opened && /^\s*\]/u.test(line));
   const last = closed === -1 ? rows.length : closed;
   const entered = missing.map((path) => `    ${JSON.stringify(`${path}`)},`);
   const before = rows.slice(0, last);
