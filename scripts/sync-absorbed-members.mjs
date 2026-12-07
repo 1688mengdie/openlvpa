@@ -2182,7 +2182,7 @@ function writeSnapshotCards() {
     }
   }
   for (const { project } of stated.values()) pruneVendor(project);
-  assertListedCards(ROOT_SEED);
+  assertListedCards(ROOT_MANIFEST);
   return { cards: stated.size, written };
 }
 
@@ -2231,8 +2231,11 @@ function patchSources(project) {
   return sources;
 }
 
-function assertListedCards(seedPath) {
-  const host = readStringArray(readFileSync(seedPath, 'utf8'), 'members', seedPath);
+/// Every member the card cargo resolves this workspace from lists answers a card of the mirror it stands at: the rows are read
+/// off the card the merge writes, which is the one card a later step reads the members from, so a member no such card answers is
+/// caught by the card cargo is handed rather than by a copy of it written somewhere else.
+function assertListedCards(cardPath) {
+  const host = readStringArray(readFileSync(cardPath, 'utf8'), 'members', cardPath);
   for (const project of compiledProjects()) {
     const under = mirrorMember(project, '').split('/').filter((part) => part !== '' && part !== '.');
     for (const entry of host) {
@@ -2241,7 +2244,7 @@ function assertListedCards(seedPath) {
       const at = parts.slice(under.length).join('/');
       if (existsSync(join(mirrorRoot(project), ...at.split('/').filter((part) => part !== ''), TREE_MANIFEST))) continue;
       throw new Error(
-        `[sync-absorbed-members] ${seedPath} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
+        `[sync-absorbed-members] ${cardPath} lists ${JSON.stringify(entry)} as a member, and the mirror of ${project.id} ` +
           `carries no ${TREE_MANIFEST} for ${JSON.stringify(at === '' ? '.' : at)}: a member the root lists is a card the tree ` +
           'states there, and a directory entered without one is a member cargo is handed and finds nothing at',
       );
