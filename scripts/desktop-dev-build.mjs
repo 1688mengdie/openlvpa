@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT, nativeCard, resolveTake } from './absorbed-sources.mjs';
@@ -130,6 +130,17 @@ async function vendor(binary) {
   );
 }
 
+/// The name the bundle carries into the app it writes is the tree's own: the card at the mirror root is the one that states it, and
+/// the dev server reads that name back off the `app.json` it finds in the staged directory rather than off the bundle's card.
+const CARD = 'package.json';
+
+function appName() {
+  const at = join(REPO_ROOT, ...MIRROR.split('/'), CARD);
+  const named = JSON.parse(readFileSync(at, 'utf8')).name;
+  if (typeof named !== 'string' || named === '') throw new Error(`[desktop-dev] ${at} names no app, and the staged card states the name the dev server runs it under`);
+  return named;
+}
+
 async function bundle(binary, at, out) {
   await settled(
     spawn(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
@@ -139,6 +150,11 @@ async function bundle(binary, at, out) {
       windowsHide: true,
     }),
   );
+  const card = join(out, 'app.json');
+  if (existsSync(card)) {
+    const identity = JSON.parse(readFileSync(card, 'utf8'));
+    if (identity.name === undefined) writeFileSync(card, JSON.stringify({ ...identity, name: appName() }), 'utf8');
+  }
   const missing = bundleAnswers(out);
   if (missing !== null) throw new Error(missing);
   return out;
