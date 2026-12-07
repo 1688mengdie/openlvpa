@@ -21,6 +21,7 @@ import {
   mechanism,
   memberLanding,
   mirrorRoot,
+  mirrorWorkspaceRoot,
   payloadFrontendRoot,
   projectRoot,
   rootCardPath,
@@ -32,13 +33,12 @@ import { prunedTargets } from './sync-absorbed-members.mjs';
 import { PNPM_HOME_DIR, targetPath } from './target-dir.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
 
-const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
-const HOST_LOCK = join(REPO_ROOT, 'pnpm-lock.yaml');
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
 const SETTINGS_KEY = 'absorbed frontend settings';
 const WORKSPACE_CARD = 'pnpm-workspace.yaml';
+const HOST_WORKSPACE = join(mirrorWorkspaceRoot(), WORKSPACE_CARD);
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
 /// A tree that lists no member of its own stands no package the install resolves through a card of this repository: every card
@@ -399,10 +399,12 @@ export function syncAbsorbedFrontend({ quiet = false } = {}) {
 }
 
 /// The one resolution of the lock: the install reads the card this step just wrote, so the lock it leaves stands over that card
-/// and over no earlier one.
+/// and over no earlier one. The install roots at the directory that card stands in, which is where the packages it resolves are
+/// laid: a lock written beside a card states the members of the workspace of its own directory, and one written anywhere else
+/// states a workspace this card is read into rather than the one it lists.
 function resolveLock() {
   spawnSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
-    cwd: REPO_ROOT,
+    cwd: dirname(HOST_WORKSPACE),
     env: { ...process.env, PNPM_HOME: targetPath(PNPM_HOME_DIR) },
     stdio: 'inherit',
   });

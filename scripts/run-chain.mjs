@@ -7,6 +7,7 @@ import {
   REPO_ROOT,
   absorbedProjects,
   lockPath,
+  mirrorWorkspaceRoot,
   resolveTake,
   rootCardPath,
 } from './absorbed-sources.mjs';
@@ -189,8 +190,14 @@ function payload() {
 /// the lock, which settled the root card before anything is built from it. It fetches as it lays: nothing the walk below it reads
 /// asks a package to stand here before the crates' lock is resolved, and a fetch of its own would be a second, earlier answer to
 /// the question this step settles.
+///
+/// The install roots at the workspace the merge wrote the cards of, which is the mirror: the members the card lists are a closure
+/// one store resolves, so a store laid anywhere else is that closure read against a card that names it from another directory. A
+/// builder of the closure stands at a member of that card, and node resolves a package of a member's card from the member's own
+/// store before it climbs to the one the workspace root laid, so the app is installed on its own card as well while that card
+/// states no member row.
 function frontend() {
-  run('pnpm', ['install', '--ignore-scripts'], REPO_ROOT, pnpmEnvironment());
+  run('pnpm', ['install', '--ignore-scripts'], mirrorWorkspaceRoot(), pnpmEnvironment());
   const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
   run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app, pnpmEnvironment());
   say(`frontend: ${APP} stands linked from its own card beside the card the merge wrote`);

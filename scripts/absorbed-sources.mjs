@@ -231,19 +231,31 @@ export function settleRoot(project) {
   return join(targetDir(), 'settle', project.id);
 }
 
-/// The one card every crate of this workspace is read against, and the one place it stands: a card that states members and a
-/// `path` row counts both from the directory the card stands in, so the root card stands at the root of the tree the mirror lays
-/// and every row of it is read there. A crate cargo is started in resolves the card above it, so the lock stands beside it.
-export function rootCardPath() {
+/// The one tree the workspace is read off, whose root card, frontend card and lock stand at its mirror root: every card the
+/// merge writes for the whole workspace stands there, so the directory they stand in is the one directory a package manager
+/// resolves the closure of that workspace from.
+function seriesHome() {
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   if (home === undefined) {
     throw new Error(`[absorbed-sources] no project \`${SERIES_HOME}\` is declared, and the mirror of that tree is where the root card stands`);
   }
-  return join(mirrorRoot(home), TREE_MANIFEST);
+  return home;
+}
+
+export function rootCardPath() {
+  return join(mirrorRoot(seriesHome()), TREE_MANIFEST);
 }
 
 export function lockPath() {
   return join(dirname(rootCardPath()), 'Cargo.lock');
+}
+
+/// The directory the workspace of this chain stands in, which is the mirror root of the tree the root card is read off: the card
+/// the merge writes for the whole workspace stands there, so the packages a frontend of it reads resolve from a store laid there
+/// rather than from the repository that carries the generator. One reading, so the install, the lock and the card that lists the
+/// members are three answers about one directory.
+export function mirrorWorkspaceRoot() {
+  return dirname(rootCardPath());
 }
 
 export function stripManifestPath(project) {
