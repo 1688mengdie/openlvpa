@@ -286,15 +286,23 @@ export function prunedTargets(text) {
 /// The own segment answers for every key `OWN_DEPENDENCIES` names that the absorbed segment states no row of: the two segments
 /// are the two halves of one table this step writes, so the key one of them states is the key the other leaves to it, and a key
 /// read off the root card would be a row the step has not written yet when the own segment is asked.
+/// `OWN_DEPENDENCIES` reads crate to the keys that crate reads, and the table is written key to the one row of it, so the keys
+/// are gathered the way the table is laid out and the crates naming one key stand beside it.
 function ownDependencyLines(absorbed) {
-  const blocks = [];
-  const built = new Map();
+  const gathered = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    const fresh = [...new Map(entries.map(([key, value]) => [key, statedValue(value)])).entries()].filter(([key]) => !absorbed.built.has(key));
-    if (fresh.length === 0) continue;
-    for (const [key, value] of fresh) built.set(key, value);
-    blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
+    for (const [key, value] of entries) {
+      if (absorbed.built.has(key)) continue;
+      const held = gathered.get(key);
+      if (held === undefined) {
+        gathered.set(key, { value: statedValue(value), crates: [crate] });
+        continue;
+      }
+      held.crates.push(crate);
+    }
   }
+  const built = new Map([...gathered].map(([key, { value }]) => [key, value]));
+  const blocks = [...gathered].flatMap(([key, { crates }]) => [`# ${key} is read by ${crates.join(' and ')}`, renderDependency(key, built.get(key))[0]]);
   const foot = [
     '# The entries this repository\'s own crates read through `workspace = true`.',
     '# They are stated here beside the rows the take writes: a key stands in this table once.',
@@ -305,11 +313,10 @@ function ownDependencyLines(absorbed) {
 function dependencyLines(absorbed, own) {
   const rows = new Map(absorbed.built);
   for (const [key, value] of own.built) if (!rows.has(key)) rows.set(key, value);
-  const ownKeys = new Set([...own.built.keys()]);
   return [
     ...dataNote(),
-    ...[...rows].filter(([key]) => !ownKeys.has(key)).flatMap(([key, value]) => renderDependencyRows(new Map([[key, value]]))),
-    ...own.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.filter((key) => rows.has(key)).map((key) => renderDependency(key, rows.get(key))[0])]),
+    ...renderDependencyRows(new Map([...rows].filter(([key]) => !own.built.has(key)))),
+    ...own.blocks,
     ...own.foot,
   ];
 }
@@ -1215,19 +1222,16 @@ function landedGitEdge(key, read, edge) {
 
 const PATH_FIRST = (fields, path) => new Map([['path', path], ...[...fields].filter(([field]) => field !== 'path')]);
 
-const RENDERED_FORMS = {
-  Table: ({ fields }) => fieldRow(fields),
-  Path: ({ fields, path }) => fieldRow(PATH_FIRST(fields, path)),
-  Inherited: () => 'workspace = true',
-};
-
+/// The one row a key stands as: a row whose only field is `version` states that series, so the row is the series it states and
+/// no table is written around it, and any other row stands as the table of its fields.
 function renderDependency(key, value) {
-  const { form } = value;
+  const { form, fields } = value;
   const stated = RENDERED_FORMS[form];
   if (stated === undefined) {
     throw new Error(`workspace data: \`${key}\` stands in the mirror as a ${form} entry, and a row the root states has one of ${Object.keys(RENDERED_FORMS).join(', ')}`);
   }
-  return [`${key} = { ${stated(value)} }${value.trail ?? ''}`];
+  const row = fields.size === 1 && fields.has('version') ? fields.get('version') : `{ ${stated(value)} }`;
+  return [`${key} = ${row}${value.trail ?? ''}`];
 }
 
 function renderDependencyRows(merged) {
