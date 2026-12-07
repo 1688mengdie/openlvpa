@@ -13,12 +13,7 @@
     "pnpm-workspace.yaml",
     "release-checks.conf.json",
     "updater-artifacts.conf.json",
-    "Cargo.lock",
-    "pnpm-lock.yaml",
-    "pnpm-lock.yml",
-    "yarn.lock",
-    "bun.lock",
-    "bun.lockb"
+    "Cargo.lock"
   ],
   "speaksAlonePrefixes": [
     ".npmrc",
