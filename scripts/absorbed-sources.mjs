@@ -20,6 +20,10 @@ export const TREE_PACKAGE_MANIFEST = 'package.json';
 
 export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
 
+/// The directory the root card stands in: `cargo` resolves every `members` row and every `path` row of that card against the
+/// card's own directory, so that one directory is the base every path this run writes is stated from.
+export const ROOT_CARD_DIRECTORY = dirname(targetPath(TREE_MANIFEST));
+
 function declaration() {
   if (!existsSync(DECLARATION_PATH)) {
     throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
@@ -152,10 +156,10 @@ export function frontendMember(project, entry) {
 }
 
 export function cardBase(root) {
-  const under = relative(REPO_ROOT, root);
+  const under = relative(ROOT_CARD_DIRECTORY, root);
   if (under === '') return '';
   if (under === '..' || under.startsWith(`..${sep}`) || isAbsolute(under)) {
-    throw new Error(`[absorbed-sources] ${root} stands outside ${REPO_ROOT}, and a path the mirror states is read from the root of this repository`);
+    throw new Error(`[absorbed-sources] ${root} stands outside ${ROOT_CARD_DIRECTORY}, and a path the mirror states is read from the directory the root card stands in`);
   }
   return under.split(sep).join('/');
 }
