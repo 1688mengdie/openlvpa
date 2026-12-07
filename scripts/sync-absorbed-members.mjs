@@ -21,7 +21,7 @@ import {
   frontendRoots,
   mechanism,
   memberCard,
-  mirrorMember,
+  memberLanding,
   mirrorRoot,
   nativeOnlyCards,
   rootCardPath,
@@ -33,6 +33,7 @@ import {
   stripManifest,
   takeRoot,
   workspaceEntry,
+  workspaceRow,
 } from './absorbed-sources.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -209,7 +210,7 @@ function regionStem(key, holder) {
 function namesHeld(stem, region, holder) {
   const named = [holder, holder.split('/').filter((part) => part !== '').pop()];
   for (const project of compiledProjects()) {
-    if (mirrorMember(project, '') !== holder) continue;
+    if (memberLanding(project, '') !== holder) continue;
     named.push(project.id, project.root.split('/').filter((part) => part !== '').pop());
   }
   return named.filter((name) => typeof name === 'string' && name !== '').some((name) => stem === `${regionStem(region.key, name)}` || stem === `${region.key} ${name}`);
@@ -662,7 +663,8 @@ function prunedSnapshot(snapshotText, stale, sourceName) {
 }
 
 function byteFidelityRows(project) {
-  return [`${mirrorMember(project, '')}/** -text`];
+  const landing = relative(HOST_ROOT, memberLanding(project, '')).split('\\').join('/');
+  return [`${landing === '' ? '' : `${landing}/`}** -text`];
 }
 
 function rewritePathValues(line, project) {
@@ -682,8 +684,8 @@ function reRootPathValue(open, target, close, line, project) {
         'a path the mirror states stands under one tree',
     );
   }
-  if (rooted.length === 1) return `${open}${cardPath(normalized, cardBase(mirrorRoot(rooted[0])))}${close}`;
-  if (below.length !== 0) return `${open}${cardPath(normalized, cardBase(mirrorRoot(below[0])))}${close}`;
+  if (rooted.length === 1) return `${open}${workspaceRow(rooted[0], relative(mirrorRoot(rooted[0]), resolve(mirrorRoot(rooted[0]), normalized)))}${close}`;
+  if (below.length !== 0) return `${open}${workspaceRow(below[0], normalized)}${close}`;
   return `${open}${localPath(normalized, line, project)}${close}`;
 }
 
@@ -706,7 +708,7 @@ function isPathValue(line) {
 function underTrees(stated) {
   const base = stated.split('/').filter((part) => part !== '');
   return compiledProjects().filter((project) => {
-    const root = mirrorMember(project, '').split('/').filter((part) => part !== '');
+    const root = memberLanding(project, '').split('/').filter((part) => part !== '');
     return root.every((segment, at) => base[at] === segment);
   });
 }
@@ -1799,7 +1801,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     );
   }
   return {
-    members: segmentRows([`"${mirrorMember(project, memberDirectory)}",`]),
+    members: segmentRows([`"${workspaceRow(project, memberDirectory)}",`]),
     excludes: segmentRows([]),
     data: null,
     dependencies: depended,
@@ -2205,7 +2207,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
         && [...singleSeries.values()].some((held) => held.from === `${project.id}/${crateCardOf(project)}`);
       return {
         region,
-        holder: mirrorMember(project, ''),
+        holder: memberLanding(project, ''),
         body: answersOneSeries ? null : {
           'absorbed members': segments.members,
           'absorbed excludes': segments.excludes,

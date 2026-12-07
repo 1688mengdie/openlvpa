@@ -19,7 +19,7 @@ import {
   frontendMembership,
   frontendRoots,
   mechanism,
-  mirrorMember,
+  memberLanding,
   mirrorRoot,
   payloadFrontendRoot,
   projectRoot,
@@ -102,7 +102,7 @@ function miniappRoot(payload) {
   if (project === undefined) {
     throw new Error(`[sync-absorbed-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no baseline tree is declared under that id`);
   }
-  return mirrorMember(project, payloadFrontendRoot(project));
+  return memberLanding(project, payloadFrontendRoot(project));
 }
 
 export function treeCards(projects) {
@@ -349,7 +349,7 @@ export function frontendMembers() {
   }
   settings.push(rootHoistPattern(absorbedProjects().find((project) => mechanism(project) === 'cargo-workspace')));
   const unique = [...new Set(collected)].sort();
-  const adopted = [...new Set([landing.root, ...frontendRoots(carrier).map((root) => mirrorMember(carrier, root))])];
+  const adopted = [...new Set([landing.root, ...frontendRoots(carrier).map((root) => memberLanding(carrier, root))])];
   const outside = adopted.filter((path) => unique.includes(path));
   if (outside.length > 0) {
     throw new Error(
@@ -375,7 +375,7 @@ export function writeFrontendCard() {
 /// member that stands outside that root belongs to another tree's card, and the answer is that it stands none of this
 /// card's entries.
 function belowRoot(path, project) {
-  const under = mirrorMember(project, '').split('/').filter((part) => part !== '' && part !== '.');
+  const under = memberLanding(project, '').split('/').filter((part) => part !== '' && part !== '.');
   const parts = path.split('/').filter((part) => part !== '' && part !== '.');
   if (under.some((part, at) => parts[at] !== part)) return null;
   return parts.slice(under.length).join('/');

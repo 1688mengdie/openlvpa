@@ -129,13 +129,38 @@ export function treeMember(entry) {
   return entry.split('/').filter((part) => part !== '' && part !== '.').join('/');
 }
 
-/// Every member this repository states in its own workspace cards is written as the place it stands at below the directory the root
-/// card stands in, whatever card lists it: a card states a member from the root the workspace is resolved on, and the card is a
-/// file the root reads rather than a directory the entries are counted from.
-export function mirrorMember(project, entry) {
+/// The place a member of a tree the workspace compiles stands at, as a row of a card states it: every such row is read from the
+/// directory the root card stands in, whatever card lists it.
+export function memberRow(project, entry) {
   const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
   return rootedAt(inside, root) ? inside : cardPath(inside, root);
+}
+
+/// The place a member of any tree stands at on disk, as the directory it is read at: a tree landed as a payload reaches no Cargo
+/// face and stands below no card, and no row names it, so the place it stands at is the mirror of that tree alone.
+export function memberLanding(project, entry) {
+  const inside = treeMember(entry);
+  return inside === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...inside.split('/'));
+}
+
+/// Whether a tree joins the workspace the root card heads: a payload tree states no crate, so no `members` row, no `exclude` row
+/// and no `path` row of that card names it.
+export function joinsWorkspace(project) {
+  return mechanism(project) !== 'python-payload';
+}
+
+/// The place a member of the root workspace stands at, as a row of the root card states it: a tree that joins the workspace is
+/// read from the directory the root card stands in, and a tree that stands outside that workspace names no row — a row reading
+/// it stops the run by name.
+export function workspaceRow(project, entry) {
+  if (!joinsWorkspace(project)) {
+    throw new Error(
+      `[absorbed-sources] ${project?.id} reaches no Cargo face, and a row of the root card naming it reads a member no card ` +
+        'states and no workspace resolves',
+    );
+  }
+  return memberRow(project, entry);
 }
 
 /// The place one member of a workspace card stands at, as the place below the directory the root card stands in: the card hands
@@ -1193,7 +1218,7 @@ export function shellIsGivenUp(project) {
 }
 
 export function memberEntry(project) {
-  return mirrorMember(project, crateDirectoryPath(project));
+  return workspaceRow(project, crateDirectoryPath(project));
 }
 
 export function crateMemberEntry(project) {
@@ -1201,7 +1226,7 @@ export function crateMemberEntry(project) {
 }
 
 export function memberCard(project) {
-  return mirrorMember(project, crateCardOf(project));
+  return workspaceRow(project, crateCardOf(project));
 }
 
 export function strippedDirectoryPath(project, root = projectRoot(project)) {
