@@ -85,7 +85,7 @@ function stateRow(text, at, row) {
 }
 
 /// The entries a members table holds, read from the bracket opening the value its key states to the bracket closing that value:
-/// the entries stand any number to a line, and a line that carries the bracket closing the table ends it.
+/// the entries stand any number to a line, and no row past that bracket is an entry of that list.
 function memberEntries(text) {
   const lines = text.split("\n");
   const opened = lines.findIndex((line) => MEMBERS_ROW.test(line));
@@ -97,22 +97,39 @@ function memberEntries(text) {
   return held;
 }
 
-/// A crate enters the workspace the mirror builds by the place it stands at from the card of that workspace: the members table
-/// stands the entry it holds, so the list is written once and a second run of this step reads it there.
+/// The row a crate the workspace the seams stand in reads stands under: read from the card of that workspace to the place the
+/// crate holds below the mirror root, so no card of the mirror counts the levels here.
+function seamRows(card) {
+  return SEAM_CRATES.map((crate) => {
+    const name = `lvpa-${crate.split("/").pop()}`;
+    const path = relative(dirname(card), join(mirrorWorkspaceRoot(), ...crate.split("/"))).replace(/\\/g, "/");
+    return { name, path, row: `${name} = { path = "${path}" }` };
+  });
+}
+
+/// A crate enters the workspace the mirror builds by the place it stands at from the card of that workspace: the entries of the
+/// members table are written inside the array its key opens, and a run that finds every entry there writes nothing, so a second
+/// run of this step reads the list this one wrote.
 function addMembers(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
   const opened = rows.findIndex((line) => MEMBERS_ROW.test(line));
   if (opened === -1) return;
-  const wanted = SEAM_CRATES.map((crate) => relative(dirname(card), join(mirrorWorkspaceRoot(), ...crate.split("/"))).replace(/\\/g, "/"));
-  const missing = wanted.filter((entry) => !memberEntries(text).has(entry));
+  const held = memberEntries(text);
+  const missing = seamRows(card).map(({ path }) => path).filter((path) => !held.has(path));
   if (missing.length === 0) return;
-  writeFileSync(card, stateRow(text, opened + 1, missing.map((entry) => `"${entry}",`).join("\n")), "utf8");
+  const closed = rows.findIndex((line, at) => at > opened && line.includes("]"));
+  const last = closed === -1 ? rows.length : closed;
+  const entered = missing.map((path) => `    ${JSON.stringify(`${path}`)},`);
+  const before = rows.slice(0, last);
+  const landed = [...before, ...entered, ...(closed === -1 ? ["]"] : []), ...rows.slice(closed === -1 ? rows.length : closed)];
+  writeFileSync(card, landed.join("\n"), "utf8");
 }
 
 /// The toolchain a member card inherits is stated by the table above every member, and the workspace the seams stand in states
 /// none of it: the row stands at the opening of that table with the value the seed's own table carries, read there and written
-/// here rather than counted off any card.
+/// here rather than counted off any card. A key the table already states is a key no run states again, and no row it finds
+/// written is rewritten.
 function addPackage(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
@@ -120,7 +137,7 @@ function addPackage(card) {
   if (opened === -1 || rows.slice(opened + 1).some((line) => /^\s*"?(?:rust-version)"?\s*=/u.test(line))) return;
   const seed = readFileSync(join(repository, HOST_CARD), "utf8");
   const stated = seed.split("\n").find((line) => /^\s*rust-version\s*=\s*"/u.test(line));
-  writeFileSync(card, stateRow(text, opened + 1, `"rust-version" = ${stated.slice(stated.indexOf("=") + 1).trim()}`), "utf8");
+  writeFileSync(card, stateRow(text, opened + 1, `rust-version = ${stated.slice(stated.indexOf("=") + 1).trim()}`), "utf8");
 }
 
 /// A crate reads an adapter by the place that adapter holds in the mirror: the rows stand in the dependencies table of the crate
@@ -128,16 +145,12 @@ function addPackage(card) {
 function addDependencyRows(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
-  const opened = rows.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
   const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
-  const wanted = SEAM_CRATES.map((crate) => {
-    const name = `lvpa-${crate.split("/").pop()}`;
-    const path = relative(dirname(card), join(mirrorWorkspaceRoot(), ...crate.split("/"))).replace(/\\/g, "/");
-    return { name, row: `${name} = { path = "${path}" }` };
-  });
+  const wanted = seamRows(card);
   const missing = wanted.filter(({ name }) => !stated.has(name)).map(({ row }) => row);
   if (missing.length === 0) return;
-  const end = rows.findIndex((line, at) => at > opened && /^\s*\[/u.test(line));
+  const opened = rows.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
+  const end = rows.findIndex((line, at) => opened !== -1 && at > opened && /^\s*\[/u.test(line));
   writeFileSync(card, stateRow(text, end === -1 ? rows.length : end, missing.join("\n")), "utf8");
 }
 
