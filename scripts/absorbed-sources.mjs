@@ -16,6 +16,8 @@ export const DECLARATION_PATH = join(SCRIPT_DIR, 'absorbed-sources.json');
 
 export const TREE_MANIFEST = 'Cargo.toml';
 
+export const SERIES_HOME = 'openbitfun';
+
 export const TREE_PACKAGE_MANIFEST = 'package.json';
 
 export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
@@ -127,19 +129,19 @@ export function treeMember(entry) {
   return entry.split('/').filter((part) => part !== '' && part !== '.').join('/');
 }
 
-/// Every member this repository states in its own workspace cards is written as the place it stands at below the
-/// repository root, whatever card lists it: a card of this workspace states a member from the root the workspace is rooted
-/// on, and the card is a file the root reads rather than a directory the entries are counted from.
+/// Every member this repository states in its own workspace cards is written as the place it stands at below the directory the root
+/// card stands in, whatever card lists it: a card states a member from the root the workspace is resolved on, and the card is a
+/// file the root reads rather than a directory the entries are counted from.
 export function mirrorMember(project, entry) {
   const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
   return rootedAt(inside, root) ? inside : cardPath(inside, root);
 }
 
-/// The place one member of a workspace card stands at, as the place below the repository root: the card hands each entry the
-/// root the workspace is resolved on, and the root hands it the directory the tree stands at together with the part of the entry
-/// below it. A tree that hands its crate in from a directory below its root states that entry twice — as the directory its card
-/// stands at, and as the crate whose sources that directory keeps — so the entry stands at the crate's directory.
+/// The place one member of a workspace card stands at, as the place below the directory the root card stands in: the card hands
+/// each entry the root the workspace is resolved on, and the root hands it the directory the tree stands at together with the part
+/// of the entry below it. A tree that hands its crate in from a directory below its root states that entry twice — as the directory
+/// its card stands at, and as the crate whose sources that directory keeps — so the entry stands at the crate's directory.
 export function workspaceEntry(project, entry) {
   const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
@@ -149,9 +151,9 @@ export function workspaceEntry(project, entry) {
   return crate !== '' && inside === crate ? cardPath(crate, root) : `${root}/${inside}`;
 }
 
-/// Whether an entry already stands at the place it names below the repository root: the tree's own card states its members
-/// from the root the workspace is resolved on, and a list this repository writes states the same place, so an entry carrying
-/// that root names itself rather than a place inside it.
+/// Whether an entry already stands at the place it names below the root card: the tree's own card states its members from the root
+/// the workspace is resolved on, and a list this repository writes states the same place, so an entry carrying that root names
+/// itself rather than a place inside it.
 function rootedAt(entry, base) {
   return entry === base || (base !== '' && entry.startsWith(`${base}/`));
 }
@@ -160,13 +162,24 @@ export function frontendMember(project, entry) {
   return treeMember(entry);
 }
 
+/// The place a `path` row of the root card is read from: the card states every row from the directory it stands in, so the row
+/// names the place the tree stands at below that directory and no other.
 export function cardBase(root) {
-  const under = relative(REPO_ROOT, root);
+  const from = dirname(rootCardPath());
+  const under = relative(from, root);
   if (under === '') return '';
   if (under === '..' || under.startsWith(`..${sep}`) || isAbsolute(under)) {
-    throw new Error(`[absorbed-sources] ${root} stands outside ${REPO_ROOT}, and a path the mirror states is read from the root of this repository`);
+    throw new Error(`[absorbed-sources] ${root} stands outside ${from}, and a row the root card states is read from the directory that card stands in`);
   }
   return under.split(sep).join('/');
+}
+
+/// The tree one place the root card states stands in, and `null` where that place climbs above the card: a row is read from the
+/// directory the card stands in, so a row that climbs above it names no tree this workspace holds.
+export function treeAt(place) {
+  const parts = place.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
+  if (parts[0] === '..') return null;
+  return mirrorRoot({ id: parts[0] });
 }
 
 export function cardPath(value, base) {
@@ -193,10 +206,19 @@ export function settleRoot(project) {
   return join(targetDir(), 'settle', project.id);
 }
 
-/// The one place the root's lock stands: a crate cargo is started in resolves the card above it, and the card a tree
-/// carries at its root is the one cargo reaches from every crate below, so the lock stands beside the card the merge writes.
+/// The one card every crate of this workspace is read against, and the one place it stands: a card that states members and a
+/// `path` row counts both from the directory the card stands in, so the root card stands at the root of the tree the mirror lays
+/// and every row of it is read there. A crate cargo is started in resolves the card above it, so the lock stands beside it.
+export function rootCardPath() {
+  const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
+  if (home === undefined) {
+    throw new Error(`[absorbed-sources] no project \`${SERIES_HOME}\` is declared, and the mirror of that tree is where the root card stands`);
+  }
+  return join(mirrorRoot(home), TREE_MANIFEST);
+}
+
 export function lockPath() {
-  return join(dirname(targetPath(TREE_MANIFEST)), 'Cargo.lock');
+  return join(dirname(rootCardPath()), 'Cargo.lock');
 }
 
 export function stripManifestPath(project) {
@@ -273,11 +295,11 @@ function crateName(project) {
 }
 
 /// The places a required crate stands at, read off the cards the tree taken this round states: a requirement lands on the card
-/// the declaration names, and the table it lands in is the one that card states the crate at.
+/// the declaration names, and the table it lands in is the one that card states the crate at. The row is counted once, from the
+/// directory the card stating it stands in, and that directory is the place the card holds inside the tree.
 function cratePlaces(project, key) {
   const places = [];
   const root = takeRoot(project);
-  const mirror = mirrorRoot(project);
   const face = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -291,7 +313,7 @@ function cratePlaces(project, key) {
           const found = stated.key === key ? stated.value.match(/\bpath\s*=\s*"([^"]*)"/u) : null;
           if (found === null) continue;
           const path = found[1].replace(/\\/gu, '/');
-          places.push({ table, at: resolve(mirror, directoryOf(named), path).replace(/\\/gu, '/') });
+          places.push({ table, at: resolve(root, directoryOf(named), path).replace(/\\/gu, '/') });
         }
       }
     }
@@ -307,7 +329,8 @@ function cratePlaces(project, key) {
   return places;
 }
 
-/// The place a required crate stands at below the mirror, as the place the row the tree states resolves to at the mirror root.
+/// The place a required crate stands at below the tree root, and `null` where it stands outside that root: a row a tree states
+/// climbs above the tree it stands in no place this workspace lays, so no row of the root card can name it.
 export function cratePlacePath(project, key) {
   const place = cratePlaces(project, key)[0];
   if (place === undefined) {
@@ -316,7 +339,7 @@ export function cratePlacePath(project, key) {
         'requirement stands on the row the tree states, and no row of it stands anywhere',
     );
   }
-  return relative(REPO_ROOT, place.at).split('\\').join('/');
+  return relative(takeRoot(project), place.at).split('\\').join('/');
 }
 
 /// The row the root table states for one required crate: the place the crate stands at below the mirror and the features the
@@ -330,21 +353,6 @@ export function rootEdgeOf(project, crate) {
 /// member cards declare for it, so the reach carries the feature face the root table inherits to it.
 export function memberEdgeOf(crate) {
   return `${crate.key} = { ${['workspace = true', featureRow(crate.features)].join(', ')} }`;
-}
-
-/// The row the root states for one crate a tree's own card names, at the place that row resolves to: a tree counts the row from
-/// the directory its card stands in, and the root states every place below the repository root.
-export function rootRowAt(row, base) {
-  const found = /\bpath\s*=\s*"([^"]*)"/u.exec(row);
-  if (found === null) return null;
-  const stated = found[1].replace(/\\/gu, '/');
-  if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/')) return row;
-  const parts = base.split('/').filter((part) => part !== '');
-  for (const part of stated.split('/').filter((part) => part !== '')) {
-    if (part === '..') parts.pop();
-    if (part !== '..') parts.push(part);
-  }
-  return parts.length === 0 ? null : row.replace(found[0], `path = ${JSON.stringify(parts.join('/'))}`);
 }
 
 /// The one reader of a feature list as a card states it.
@@ -413,13 +421,14 @@ export function carriedPatchEdges(project, where, text, crates) {
 }
 
 /// The root card a tree states, with the row of every required crate standing in `[workspace.dependencies]`: the row is the
-/// place the crate stands at below the mirror and the features the member cards declare for it, which are one crate's one row
+/// place the crate stands at below the tree root and the features the member cards declare for it, which are one crate's one row
 /// in the one table the members reach it through. A crate the root table already states holds that row.
 export function carriedRootRows(project, text, crates) {
   if (crates.length === 0) return text;
   const run = lineTerminator(text) === '' ? '\n' : '\r\n';
   const lines = splitLines(text).map(contentOf);
-  const fresh = crates.filter((crate) => crate.path !== null);
+  const held = new Set(tableEntries(text, ROOT_DEPENDENCIES_TABLE, project.id).map((entry) => entry.key));
+  const fresh = crates.filter((crate) => crate.path !== null && !held.has(crate.key));
   if (fresh.length === 0) return text;
   const at = tableEnd(lines, rootTableAt(lines) ?? -1);
   if (at < 0) {
@@ -581,16 +590,12 @@ export function writeSnapshot(project) {
     );
   }
   const held = patchedCards(project);
-  const edgesAt = patchedCrateEdges(project);
   const missed = [];
   for (const [where, card] of held) {
-    const landing = edgesAt.find(([at]) => at === where)?.[1] ?? [];
-    const reached = carriedPatchEdges(project, where, card.text, landing);
-    const rowed = where === TREE_MANIFEST ? carriedRootRows(project, reached, landing) : reached;
     missed.push(...card.missed);
     const settled = join(settleRoot(project), ...where.split('/'));
     mkdirSync(dirname(settled), { recursive: true });
-    writeFileSync(settled, rowed, 'utf8');
+    writeFileSync(settled, card.text, 'utf8');
   }
   for (const lost of missed) {
     process.stdout.write(
