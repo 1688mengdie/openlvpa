@@ -1298,8 +1298,7 @@ function hostStatedKeys(hostText) {
         'itself stand in that table',
     );
   }
-  const covered = new Set(spansFor(lines.map(contentOf)).flatMap((span) => [...Array(span.to - span.from + 1).keys()].map((offset) => span.from + offset)));
-  return new Set(lines.map((line, at) => (at > head && !covered.has(at) ? patchKey(line) : null)).filter((key) => key !== null));
+  return new Set(lines.map((line, at) => (at > head ? patchKey(contentOf(line)) : null)).filter((key) => key !== null));
 }
 
 /// A row stands once in the root table, so a key the host root states for itself is a key no tree's take enters: the rows the
