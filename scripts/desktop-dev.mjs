@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
 import { build, collectGarbage, watchBackend } from './desktop-dev-build.mjs';
@@ -61,27 +61,21 @@ function endpointDigest(endpoint) {
     .digest('hex');
 }
 
-/// Every host standing in one data directory, each read as the endpoint its own file states: a directory that carries no file of
+/// The host standing in one data directory, read as the endpoint its channel's own file states: a channel that carries no file of
 /// that name is no host, and a file that states no endpoint stops this reading rather than standing in for one.
 function hostEndpoints(dataDir) {
-  const root = hostFolder(dataDir);
-  if (!existsSync(root)) return [];
-  const held = [];
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    const at = join(root, entry.name, HOST_ENDPOINT);
-    if (!entry.isDirectory() || !existsSync(at)) continue;
-    let stated;
-    try {
-      stated = JSON.parse(readFileSync(at, 'utf8'));
-    } catch (error) {
-      throw new Error(`[desktop-dev] ${at} does not read as an endpoint (${error.message}), so no host stands behind it`);
-    }
-    if (typeof stated?.address !== 'string' || stated.address === '') {
-      throw new Error(`[desktop-dev] ${at} names no address, so the session it stands in answers no host`);
-    }
-    held.push({ at, digest: endpointDigest(stated) });
+  const at = join(hostFolder(dataDir), HOST_ENDPOINT);
+  if (!existsSync(at)) return [];
+  let stated;
+  try {
+    stated = JSON.parse(readFileSync(at, 'utf8'));
+  } catch (error) {
+    throw new Error(`[desktop-dev] ${at} does not read as an endpoint (${error.message}), so no host stands behind it`);
   }
-  return held;
+  if (typeof stated?.address !== 'string' || stated.address === '') {
+    throw new Error(`[desktop-dev] ${at} names no address, so the session it stands in answers no host`);
+  }
+  return [{ at, digest: endpointDigest(stated) }];
 }
 
 /// The session a host writes its folder below, and the lock it takes there before it writes anything: a host that finds that
@@ -106,11 +100,10 @@ function ownedElsewhere(dataDir) {
 }
 
 /// Whether the window came up on the server it was handed: the runner reaches its shell only once the backend attached, and the
-/// UI opens its event channel as it starts, so an endpoint written in the session this start opened while that host holds the
-/// session's lock is the window up. The session is the tree's own rather than a folder of this start, so what stands there may
-/// belong to a host the user already runs: the lock says which host owns the session, and one this start owns writes its
-/// endpoint there. A start that wrote nothing and holds no lock is a window that never came up, and a second endpoint is not
-/// this reading's to choose between.
+/// UI opens its event channel as it starts, so an endpoint written in the channel this start opened while that host holds the
+/// channel's lock is the window up. The channel is the tree's own rather than a folder of this start, so what stands there may
+/// belong to a host the user already runs: the lock says which host owns the channel, and one this start owns writes its
+/// endpoint there. A start that wrote nothing and holds no lock is a window that never came up.
 function started(process, dataDir, before) {
   const child = process.child;
   return new Promise((resolve, reject) => {
@@ -140,12 +133,8 @@ function started(process, dataDir, before) {
     const search = () => {
       if (mine !== null) return;
       if (child.exitCode !== null || child.signalCode !== null) return;
-      const held = fresh();
-      if (held.length > 1) {
-        stop(new Error(`[desktop-dev] ${held.map((one) => one.at).join(', ')} stand written by this start, and it opened one session`));
-        return;
-      }
-      if (held.length === 1 && !ownedElsewhere(dataDir)) mine = held[0];
+      const [held] = fresh();
+      if (held !== undefined && !ownedElsewhere(dataDir)) mine = held;
     };
     child.on('close', onClose);
     const polling = setInterval(search, HOST_POLL_MS);
