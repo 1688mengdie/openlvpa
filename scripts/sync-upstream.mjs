@@ -288,9 +288,9 @@ function mirrorPatchSources(project, to) {
 
 /// The strip acts on every tree and the steps each tree grounds share the one write of it: reaching a Cargo face decides what
 /// the lock take and the series edges read, and no compiler reading a tree leaves the faces its baseline carries standing in
-/// the mirror. A tree a step has already grounded by name is not grounded twice.
-function strip(projects, grounded) {
-  for (const project of projects) if (!grounded.has(project.id)) stripOne(project);
+/// the mirror.
+function strip(projects) {
+  for (const project of projects) stripOne(project);
 }
 
 /// The series edges are landed on the mirror, before the strip runs over it: the mirror is then the copy every later step reads,
@@ -469,6 +469,7 @@ function patches(projects) {
       + `landing in ${[...claimed].join(', ') || 'no tree'}`,
   );
   for (const where of landed) console.log(`[sync-upstream] patches: ${where}`);
+  return new Set(['patched']);
 }
 
 /// A patch whose landing is the mirror is applied here: the mirror is the copy every later step reads, so a
@@ -548,14 +549,14 @@ const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-sh
 /// later step of this one.
 function take(projects) {
   for (const project of projects) landTree(project);
-  return { projects };
+  return null;
 }
 
 /// The cards this round's tree states, together with the bodies `patches/` lands in them, stand at the settle root under the
 /// places they hold inside the tree, and every later reader of a card reads that copy.
 function snapshot(projects) {
   for (const project of projects) writeSnapshot(project);
-  return { projects };
+  return null;
 }
 
 /// The root tables are written from the cards the take carries, and a card a tree states the edges of the series in carries that
@@ -609,11 +610,9 @@ function compiledTrees(projects) {
 
 /// The face the tree states for itself is written where the tree lands, and that one copy is the mirror the rules and the series
 /// edges act on: a copy laid beside it is a second tree the later steps would have to be pointed at, so nothing stands past the
-/// mirror, and both the mirror and the settle are dissolved once the chain has read every one of them. A mirror a step below
-/// finds where this one left it is a mirror the strip has already grounded, so the chain that runs this step after that one
-/// grounds no tree twice.
+/// mirror, and both the mirror and the settle are dissolved once the chain has read every one of them. Every tree this step lays
+/// is stripped here, so the strip the merge asks for afterwards has no ground left to take.
 function absorb(projects) {
-  const grounded = new Set();
   for (const project of projects) {
     const take = takeRoot(project);
     if (!existsSync(take)) continue;
@@ -625,22 +624,22 @@ function absorb(projects) {
   for (const project of projects) {
     if (!existsSync(mirrorRoot(project))) continue;
     stripOne(project);
-    grounded.add(project.id);
   }
-  return grounded;
+  return new Set(['mirror']);
 }
 
 /// The member tables of the root card, its dependency rows and its patch tables are written by `syncAbsorbedMembers`, and the
 /// closure of frontend members by `writeFrontendCard`: one writer per card, and this step is the first reader of the root card,
 /// so it stands first among the steps that write it.
-function merge(projects, grounded) {
-  strip(projects, grounded);
+function merge(projects) {
+  strip(projects);
   syncAbsorbedMembers({ frontend: syncAbsorbedFrontend });
   const card = writeFrontendCard();
   console.log(
     `[sync-upstream] merge: ${card.packages} frontend member(s) stand in ${card.written ? 'a card this run wrote' : 'the card this run read'}`,
   );
   landRootSeries();
+  return new Set(['mirror', 'rootCard', 'attributes', 'pnpmWorkspace', 'pnpmLock']);
 }
 
 /// The take carries the tree the chain lands and the mirror carries the copy every later step reads, so both stand until the
@@ -654,18 +653,17 @@ export const STEPS = new Map([
   ['take', (projects) => take(projects)],
   ['snapshot', (projects) => snapshot(projects)],
   ['absorb', (projects) => absorb(projects)],
-  ['merge', (projects, grounded) => merge(projects, grounded)],
+  ['merge', (projects) => merge(projects)],
   ['patches', (projects) => patches(projects)],
   ['dissolve', () => dissolve()],
 ]);
 
 function runSteps(names) {
   const projects = absorbedProjects();
-  let grounded = new Set();
   for (const name of names) {
     const held = STEPS.get(name);
     if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
-    grounded = held(projects, grounded) ?? grounded;
+    held(projects);
     process.stdout.write(`[sync-upstream] ${name}: done\n`);
   }
 }
