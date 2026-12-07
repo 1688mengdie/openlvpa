@@ -107,6 +107,108 @@ function readJson(at) {
   }
 }
 
+/// A row of a table as TOML writes it: a header states no row, `a.b = v` states the row `b` one level down from the table it stands in,
+/// and the row below a header belongs to the table that header opened.
+const CARD_ROW = /^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/;
+
+const bareKeyOf = (part) => part.match(/^"(.*)"$/)?.[1] ?? part.match(/^'(.*)'$/)?.[1] ?? part;
+
+/// The key a row of a card states, whatever table it stands in: a quoted key and a bare key name one key, and a key names itself whether
+/// or not the row follows it with a value.
+const rowKey = (line) => {
+  const assigned = line.match(/^\s*(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=/);
+  return assigned === null ? null : assigned[1] ?? assigned[2] ?? assigned[3];
+};
+
+/// The key a row states in the table it stands in: TOML reads `a.b = v` one level down from that table, so the key is the last name of
+/// the row, and no name before it is a key of this table.
+const dottedKey = (rowed) => rowed.match(CARD_ROW)[2].split('.').map(bareKeyOf).pop();
+
+/// Whether the value a row states is a list: TOML tells a value of a key from a list of that key by the value beside it, so a `[` there
+/// states a list and anything else states a value. A `[` also opens the list a field of a table holds, so the value is read as a list
+/// only where the bracket beside it is the whole of it or continues after the quoted entry ending it.
+const opensList = (rowed) => /^\s*\[(?:[^\]"']|"[^"]*"|'[^']*')*$/u.test(rowed.match(CARD_ROW)[3]);
+
+/// The entries a list states, written between the row opening it and the bracket closing it: the row is read to its closing bracket, so an
+/// entry is no row of the table it stands in and the row after that bracket is.
+function listRows(lines, from) {
+  const opening = lines[from];
+  const entries = [];
+  let at = from;
+  while (!opening.includes(']') && at + 1 < lines.length) {
+    at += 1;
+    entries.push(lines[at]);
+    if (lines[at].includes(']')) break;
+  }
+  if (!lines[at].includes(']')) throw new Error(`root card: the list \`${dottedKey(opening)}\` opens leaves no closing bracket`);
+  return { opening, entries: entries.slice(0, -1), after: at + 1 };
+}
+
+/// The rows one table states, in the order the keys are first written there: a value stated twice is one key stated twice, a list stated
+/// beside a value is one key answered two ways, and either stops the run. A list holds the entries between its brackets, so the rows an
+/// entry stands on are those entries and no keys of the table.
+function statedRows(lines) {
+  const held = new Map();
+  for (let at = 0; at < lines.length; at += 1) {
+    const rowed = lines[at];
+    if (!CARD_ROW.test(rowed)) continue;
+    const key = dottedKey(rowed);
+    const first = held.get(key);
+    if (first !== undefined) {
+      const duplicate = `root card: \`${key}\` stands in one table twice, in \`${first.rows[0].trim()}\` and \`${rowed.trim()}\`, and this step writes one key once in the table it stands in`;
+      throw new Error(duplicate);
+    }
+    if (!opensList(rowed)) {
+      held.set(key, { key, form: 'value', rows: [rowed] });
+      continue;
+    }
+    const list = listRows(lines, at);
+    held.set(key, { key, form: 'list', rows: list.entries, opening: list.opening });
+    at = list.after - 1;
+  }
+  return held;
+}
+
+/// The entries one list holds: every entry of it once, in the order it is written, and the entries a part states for it after them.
+const entriesOf = (held, parts) => [held, ...parts].flatMap((row) => row.rows).filter((entry, at, all) => all.indexOf(entry) === at);
+
+/// The one list a key stands as: the row opening it stands as it is written, the entries stand between it and the bracket closing it, and
+/// that bracket stands on the line closing the list.
+const listRow = (opening, entries) => [opening, ...entries, ']'];
+
+/// The rows one table of the card stands as: the card's own rows where it writes them, with every list written as the one list its entries
+/// and the entries the parts state for it make, and the row each key a part states below the card's own. A value a part states beside a
+/// value the card states is the second statement of one key, which stops the run, and a list a part states stands as a list itself.
+function tableRows(lines, parts) {
+  const stated = statedRows(lines);
+  const written = new Map();
+  for (const part of parts) {
+    for (const row of statedRows(part).values()) {
+      written.set(row.key, [...(written.get(row.key) ?? []), row]);
+    }
+  }
+  const rows = [];
+  for (const [key, held] of stated) {
+    const opened = written.get(key) ?? [];
+    if (held.form === 'value') {
+      if (opened.length !== 0) {
+        const restated = `root card: \`${key}\` stands as a value the card states and a row this step writes states it again, and one key stands once in the table it stands in`;
+        throw new Error(restated);
+      }
+      rows.push(...held.rows);
+      continue;
+    }
+    const kept = entriesOf({ rows: held.rows }, opened);
+    const whole = kept.length === 0 ? [held.opening, ']'] : listRow(held.opening, kept);
+    rows.push(...whole);
+  }
+  for (const [key, opened] of written) {
+    if (stated.has(key)) continue;
+    rows.push(...(opened.length === 1 && opened[0].form === 'value' ? opened[0].rows : listRow(opened[0].opening, entriesOf({ rows: [] }, opened))));
+  }
+  return rows;
+}
+
 export function patchKey(line) {
   const match = contentOf(line).match(/^\s*([A-Za-z0-9_-]+)\s*=/);
   return match === null ? null : match[1];
@@ -212,10 +314,10 @@ function dependencyLines(absorbed, own) {
 function memberLines(absorbed, seams) {
   return [
     '# The members below stand here as one list: the trees list their own and this repository lists the seams beside them.',
-    ...absorbed,
+    ...[...new Set(absorbed)],
     '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
     '# written once here and named after no tree.',
-    ...seams,
+    ...[...new Set(seams)],
   ];
 }
 
@@ -240,7 +342,7 @@ const ROWS = (at, lines) => ({ at, rows: lines });
 /// where it holds no entry.
 function workspaceExcludes(expected) {
   const excludes = [...new Set(expected.flatMap(({ segments }) => segments.excludes ?? []))];
-  return excludes.length === 0 ? [] : ['exclude = [', ...excludes, ']', ''];
+  return excludes.length === 0 ? [] : ['exclude = [', ...excludes, ']'];
 }
 
 /// The tables the absorbed trees declare as profiles: each head stands once in the card, and each carries the rows the trees settled
@@ -281,51 +383,21 @@ function cardSections(lines) {
   return sections;
 }
 
-/// The keys one section states, by TOML's own key grammar: a key it states twice is one key, and a section stating none answers none.
-function statedKeys(rows, where) {
-  const keys = new Set();
-  for (const row of rows) {
-    const assigned = row.match(TABLE_KEY);
-    if (assigned === null) continue;
-    const key = assigned[2].split('.').map(bareKey).pop();
-    if (keys.has(key)) {
-      throw new Error(`root card: \`[${where}]\` states \`${key}\` twice, and this step writes one key once in the table it stands in`);
-    }
-    keys.add(key);
-  }
-  return keys;
-}
-
-/// The main card as the blocks a step appends to it: the lines of the card stand as written, and a block whose head stands in the card
-/// already is written below that head, ahead of the head closing it. The row a block states leaves the block that stated it, and a head
-/// the card already opened keeps that opening, so a key one block states once stands in the card once and no table opens twice.
+/// The main card as the blocks a step appends to it: the rows of the card stand where it writes them, and the rows a block states stand
+/// below the rows of the head that block names, ahead of the head closing that table. A head the card already opened keeps that opening, so
+/// no table opens twice and a key stands in it once.
 function mergedCard(hostText, blocks) {
   const sections = cardSections(splitLines(hostText).map(CARD_LINE));
-  const keys = new Map([...sections].map(([head, lines]) => [head, statedKeys(lines, head)]));
-  const added = new Map();
+  const parts = new Map();
   for (const block of blocks) {
-    if (!keys.has(block.at)) {
-      keys.set(block.at, new Set());
-      sections.set(block.at, []);
-    }
-    const held = keys.get(block.at);
-    for (const key of statedKeys(block.rows, block.at)) {
-      if (held.has(key)) {
-        throw new Error(`root card: \`[${block.at}]\` states \`${key}\` twice, and this step writes one key once in the table it stands in`);
-      }
-      held.add(key);
-    }
-    added.set(block.at, [...(added.get(block.at) ?? []), ...block.rows]);
+    parts.set(block.at, [...(parts.get(block.at) ?? []), block.rows]);
+    if (!sections.has(block.at)) sections.set(block.at, []);
   }
-  const rows = [...(sections.get('') ?? [])];
-  while (rows.length !== 0 && rows[rows.length - 1] === '') rows.pop();
-  rows.push(...(added.get('') ?? []));
-  if (rows.length !== 0) rows.push('');
+  const root = tableRows(sections.get('') ?? [], parts.get('') ?? []);
+  const rows = root.length === 0 ? [] : [...root, ''];
   for (const [head, lines] of sections) {
     if (head === '') continue;
-    const body = [...lines];
-    while (body.length !== 0 && body[body.length - 1] === '') body.pop();
-    rows.push(`[${head}]`, ...body, ...(added.get(head) ?? []), '');
+    rows.push(`[${head}]`, ...tableRows(lines, parts.get(head) ?? []), '');
   }
   return rows;
 }
@@ -1654,11 +1726,6 @@ function treeCard(text, series = null) {
     .filter((table) => TREE_EDGE_TABLE.test(table.head) && treeNothingReached(table, reached))
     .map((table) => table.at);
   return treeWithout(held, idle).join('');
-}
-
-function rowKey(stated) {
-  const assigned = stated.match(/^\s*(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=/);
-  return assigned === null ? null : assigned[1] ?? assigned[2] ?? assigned[3];
 }
 
 function treeRows(lines, at) {
