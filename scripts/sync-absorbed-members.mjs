@@ -303,10 +303,13 @@ function ownDependencyLines(absorbed) {
 }
 
 function dependencyLines(absorbed, own) {
+  const rows = new Map(absorbed.built);
+  for (const [key, value] of own.built) if (!rows.has(key)) rows.set(key, value);
+  const ownKeys = new Set([...own.built.keys()]);
   return [
     ...dataNote(),
-    ...renderDependencyRows(absorbed.built),
-    ...own.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.map((key) => renderDependency(key, own.built.get(key))[0])]),
+    ...[...rows].filter(([key]) => !ownKeys.has(key)).flatMap(([key, value]) => renderDependencyRows(new Map([[key, value]]))),
+    ...own.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.filter((key) => rows.has(key)).map((key) => renderDependency(key, rows.get(key))[0])]),
     ...own.foot,
   ];
 }
