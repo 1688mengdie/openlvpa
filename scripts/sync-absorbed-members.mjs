@@ -288,11 +288,11 @@ export function prunedTargets(text) {
 /// read off the root card would be a row the step has not written yet when the own segment is asked.
 /// `OWN_DEPENDENCIES` reads crate to the keys that crate reads, and the table is written key to the one row of it, so the keys
 /// are gathered the way the table is laid out and the crates naming one key stand beside it.
-function ownDependencyLines(absorbed) {
+function ownDependencyLines(absorbed, hostStated) {
   const gathered = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
     for (const [key, value] of entries) {
-      if (absorbed.built.has(key)) continue;
+      if (absorbed.built.has(key) || hostStated.has(key)) continue;
       const held = gathered.get(key);
       if (held === undefined) {
         gathered.set(key, { value: statedValue(value), crates: [crate] });
@@ -2005,12 +2005,13 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })));
 
   const hostText = rootCardText();
+  const hostStated = hostStatedKeys(hostText);
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
-  })), hostStatedKeys(hostText));
+  })), hostStated);
   const packageRows = packageDataLines(expected, hostText);
-  const owned = ownDependencyLines(data);
+  const owned = ownDependencyLines(data, hostStated);
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     rows: segments.patches,
