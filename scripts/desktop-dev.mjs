@@ -159,22 +159,23 @@ export async function desktopDev({ settle = false } = {}) {
   const environment = { OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
   const session = devDataDir(environment);
   const before = new Set(hostEndpoints(session).map((held) => held.digest));
-  const server = startDevServer({ nsh: binary });
-  const children = new Set([server]);
+  const children = new Set();
   let quitting = null;
+  const stand = (child) => {
+    children.add(child);
+    if (quitting !== null) child.kill(quitting);
+    return child;
+  };
   const stop = (signal) => {
+    quitting = signal;
     for (const child of children) {
       if (child.exitCode !== null || child.signalCode !== null) continue;
       child.kill(signal);
     }
   };
-  const onQuit = (signal) => {
-    if (quitting !== null) return;
-    quitting = signal;
-    stop(signal);
-  };
+  const server = stand(startDevServer({ nsh: binary }));
   const onSignal = (signal) => {
-    onQuit(signal);
+    if (quitting === null) stop(signal);
     process.exitCode = signal === 'SIGINT' ? 130 : 143;
   };
   process.on('SIGINT', onSignal);
@@ -188,8 +189,7 @@ export async function desktopDev({ settle = false } = {}) {
       process.stderr.write(`[desktop-dev] the window that stood on the binary left with ${code ?? signal}\n`);
     };
     const launch = ({ runner, app, stage }) => {
-      const standing = running(startRunner({ nsh: binary, runner, app, url, environment, stage }));
-      children.add(standing.child);
+      const standing = running(stand(startRunner({ nsh: binary, runner, app, url, environment, stage })));
       stands.add(standing.child);
       standing.end.then(() => stands.delete(standing.child));
       const replace = (next) => {
@@ -227,7 +227,6 @@ export async function desktopDev({ settle = false } = {}) {
     }
   } finally {
     stop('SIGTERM');
-    quitting = 'SIGTERM';
     await Promise.all([...children].map((child) => (child.exitCode !== null || child.signalCode !== null ? null : running(child).end)));
     if (ran) collectGarbage();
     process.off('SIGINT', onSignal);
