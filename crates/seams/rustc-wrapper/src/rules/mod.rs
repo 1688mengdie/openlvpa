@@ -84,7 +84,7 @@ impl SeamMember {
 
     pub const fn into_dependency(self) -> SeamDependency {
         SeamDependency {
-            name: "",
+            name: self.1,
             package: self.1,
             version: None,
             path: self.0,

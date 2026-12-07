@@ -3,10 +3,14 @@ use super::{
     SeamSeed,
 };
 
+const CODEBUDDY_PACKAGE: &str = "lvpa-codebuddy-adapter";
+
+const QODER_PACKAGE: &str = "lvpa-qoder-adapter";
+
 static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
     SeamDependency {
-        name: "lvpa-codebuddy-adapter",
-        package: "lvpa-codebuddy-adapter",
+        name: CODEBUDDY_PACKAGE,
+        package: CODEBUDDY_PACKAGE,
         version: None,
         path: "crates/seams/codebuddy-adapter",
         declared: "",
@@ -16,8 +20,8 @@ static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
         managed: Managed::Consolidated,
     },
     SeamDependency {
-        name: "lvpa-qoder-adapter",
-        package: "lvpa-qoder-adapter",
+        name: QODER_PACKAGE,
+        package: QODER_PACKAGE,
         version: None,
         path: "crates/seams/qoder-adapter",
         declared: "",
@@ -54,9 +58,9 @@ static SEAMS: &[Seam] = &[
         seed: SeamSeed::Module,
         seeds: &["lib.rs"],
         dependencies: &[
-            SeamMember::of("crates/seams/codebuddy-adapter", "lvpa-codebuddy-adapter").into_dependency(),
+            SeamMember::of("crates/seams/codebuddy-adapter", CODEBUDDY_PACKAGE).into_dependency(),
             SeamDependency {
-                name: "",
+                name: "serde_json",
                 package: "serde_json",
                 version: Some("1"),
                 path: "",
@@ -67,7 +71,7 @@ static SEAMS: &[Seam] = &[
                 managed: Managed::Replaced,
             },
             SeamDependency {
-                name: "",
+                name: "reqwest",
                 package: "reqwest",
                 version: Some("0.12"),
                 path: "",
@@ -86,9 +90,9 @@ static SEAMS: &[Seam] = &[
         seed: SeamSeed::Module,
         seeds: &["lib.rs"],
         dependencies: &[
-            SeamMember::of("crates/seams/qoder-adapter", "lvpa-qoder-adapter").into_dependency(),
+            SeamMember::of("crates/seams/qoder-adapter", QODER_PACKAGE).into_dependency(),
             SeamDependency {
-                name: "",
+                name: "anyhow",
                 package: "anyhow",
                 version: Some("1"),
                 path: "",
@@ -99,7 +103,7 @@ static SEAMS: &[Seam] = &[
                 managed: Managed::Replaced,
             },
             SeamDependency {
-                name: "",
+                name: "serde_json",
                 package: "serde_json",
                 version: Some("1"),
                 path: "",
@@ -110,7 +114,7 @@ static SEAMS: &[Seam] = &[
                 managed: Managed::Replaced,
             },
             SeamDependency {
-                name: "",
+                name: "reqwest",
                 package: "reqwest",
                 version: Some("0.13.4"),
                 path: "",
@@ -121,7 +125,7 @@ static SEAMS: &[Seam] = &[
                 managed: Managed::Replaced,
             },
             SeamDependency {
-                name: "",
+                name: "rustls",
                 package: "rustls",
                 version: Some("0.23"),
                 path: "",
@@ -132,7 +136,7 @@ static SEAMS: &[Seam] = &[
                 managed: Managed::Replaced,
             },
             SeamDependency {
-                name: "",
+                name: "tokio",
                 package: "tokio",
                 version: Some("1"),
                 path: "",
@@ -143,7 +147,7 @@ static SEAMS: &[Seam] = &[
                 managed: Managed::Replaced,
             },
             SeamDependency {
-                name: "",
+                name: "wasmi",
                 package: "wasmi",
                 version: Some("0.31.2"),
                 path: "",
@@ -154,7 +158,7 @@ static SEAMS: &[Seam] = &[
                 managed: Managed::Replaced,
             },
             SeamDependency {
-                name: "",
+                name: "getrandom",
                 package: "getrandom",
                 version: Some("0.2"),
                 path: "",
