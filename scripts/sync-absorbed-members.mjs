@@ -42,7 +42,6 @@ const HOST_ROOT = resolve(__dirname, '..');
 const ROOT_SEED = join(HOST_ROOT, 'Cargo.toml');
 const ROOT_MIRROR = rootCardPath();
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
-const MIRROR_ATTRIBUTES = join(mirrorWorkspaceRoot(), '.gitattributes');
 
 /// The seed files the mirror root carries as its own, read at the place they hold here and written at that place below the mirror
 /// root: a file this repository states once and every step of the chain reads stands in the mirror under the name it holds here.
@@ -2166,7 +2165,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
   const rows = writeRootCard(hostText, hostAttributes, parts);
   const attributes = rows.attributes.join('\n');
-  if (attributes !== hostAttributes) writeFileSync(MIRROR_ATTRIBUTES, attributes, 'utf8');
+  if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
   writeFileSync(ROOT_MIRROR, rows.manifest.join('\n'), 'utf8');
   if (!quiet) {
     console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);

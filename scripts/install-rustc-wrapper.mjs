@@ -85,103 +85,16 @@ function stateRow(text, at, row) {
 }
 
 /// The entries a members table holds, read from the bracket opening the value its key states to the bracket closing that value:
-/// the entries stand any number to a line, entry text alone opens and closes nothing, and a row past the row closing the value is no entry.
-function memberEntries(rows) {
+/// the entries stand any number to a line, and no row past that bracket is an entry of that list.
+function memberEntries(text) {
+  const lines = text.split("\n");
+  const opened = lines.findIndex((line) => MEMBERS_ROW.test(line));
   const held = new Set();
-  for (const row of memberValue(rows).entries) {
-    for (const found of entryText(row).matchAll(/"([^"]*)"/gu)) held.add(found[1]);
+  for (const line of lines.slice(opened + 1)) {
+    for (const found of line.matchAll(/"([^"]*)"/gu)) held.add(found[1]);
+    if (line.includes("]")) break;
   }
   return held;
-}
-
-/// The value the members key states, cut at the bracket closing it: the row before that bracket stands as written up to it, the rows the
-/// value runs over stand between the brackets, and the closing row keeps what it carries after that bracket. A value opening and closing on
-/// the one row holds its entries on that row, and that row is read again on the elements it states, so a bracket an element carries closes
-/// nothing and the row stands as it is written.
-function memberValue(rows) {
-  const opened = rows.findIndex((line) => MEMBERS_ROW.test(line));
-  const from = rows[opened];
-  let depth = 0;
-  let quote = null;
-  for (let at = from.search(/\[/u); at < from.length; at += 1) {
-    const character = from[at];
-    if (quote !== null) {
-      if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (character === "[") depth += 1;
-    else if (character === "]") depth -= 1;
-    if (depth !== 0) continue;
-    return { lines: [from], entries: elementsOf(from.slice(at + 1)), notes: trailingNotes(from.slice(at + 1)), rest: rows.slice(opened + 1) };
-  }
-  const closing = rows.findIndex((line, at) => at > opened && /^\s*\]/u.test(line));
-  const end = closing === -1 ? rows.length : closing;
-  return {
-    lines: [from, ...rows.slice(opened + 1, end)],
-    entries: [...new Set([...rows.slice(opened + 1, end), rows[end] ?? ""])],
-    notes: closing === -1 ? "" : rows[closing].slice(rows[closing].search(/\]/u) + 1),
-    rest: closing === -1 ? [] : rows.slice(end + 1),
-  };
-}
-
-/// The elements one row states beside the entries of a list, each written with the comma closing it: an element opens at a quote or a
-/// bracket and runs to the comma at its own depth, so a bracket or a comma an element carries opens and closes nothing of the list.
-function elementsOf(held) {
-  const elements = [];
-  let depth = 0;
-  let quote = null;
-  let from = 0;
-  for (let at = 0; at < held.length; at += 1) {
-    const character = held[at];
-    if (quote !== null) {
-      if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (character === "{" || character === "(") depth += 1;
-    else if (character === "}" || character === ")") depth -= 1;
-    if (character !== "," || depth !== 0) continue;
-    elements.push(held.slice(from, at + 1).trim());
-    from = at + 1;
-  }
-  return elements;
-}
-
-/// What a row states after the entries it carries: the note standing outside any string, and the bracket closing the value.
-function trailingNotes(held) {
-  let quote = null;
-  for (let at = 0; at < held.length; at += 1) {
-    const character = held[at];
-    if (quote !== null) {
-      if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (character === "#") return held.slice(at).trim();
-  }
-  return "";
-}
-
-/// The entries one members row states, as the text that row states: a row of entries stands as it is written, and the row closing the
-/// value carries only what stands ahead of the bracket closing it.
-function entryText(row) {
-  return /^\s*\]/u.test(row) ? row.slice(0, row.search(/\]/u)) : row;
-}
-
-/// The rows the members value stands written over, with the entries the list lacks ahead of the bracket closing it: the row closing the
-/// value is written last whether the value opened and closed on one row or ran over several.
-function membersRows(value, entered) {
-  return [...value.lines, ...value.entries, ...entered, `]${value.notes}`].map((row) => `${row}\n`);
 }
 
 /// The row a crate the workspace the seams stand in reads stands under: read from the card of that workspace to the place the
@@ -202,12 +115,14 @@ function addMembers(card) {
   const rows = text.split("\n");
   const opened = rows.findIndex((line) => MEMBERS_ROW.test(line));
   if (opened === -1) return;
-  const held = memberEntries(rows);
+  const held = memberEntries(text);
   const missing = seamRows(card).map(({ path }) => path).filter((path) => !held.has(path));
   if (missing.length === 0) return;
-  const value = memberValue(rows);
-  const entered = missing.map((path) => `"${path}",`);
-  const landed = [...rows.slice(0, opened), ...membersRows(value, entered), ...value.rest];
+  const closed = rows.findIndex((line, at) => at > opened && line.includes("]"));
+  const last = closed === -1 ? rows.length : closed;
+  const entered = missing.map((path) => `    ${JSON.stringify(`${path}`)},`);
+  const before = rows.slice(0, last);
+  const landed = [...before, ...entered, ...(closed === -1 ? ["]"] : []), ...rows.slice(closed === -1 ? rows.length : closed)];
   writeFileSync(card, landed.join("\n"), "utf8");
 }
 
