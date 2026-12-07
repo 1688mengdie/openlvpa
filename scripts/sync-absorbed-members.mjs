@@ -113,6 +113,25 @@ const CARD_ROW = /^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']
 
 const bareKeyOf = (part) => part.match(/^"(.*)"$/)?.[1] ?? part.match(/^'(.*)'$/)?.[1] ?? part;
 
+/// A line of the card as the card reads it: the note it carries from the `#` outside any string stands as no text of the card, so a bracket
+/// or a quote a note states opens nothing.
+const uncommented = (line) => {
+  let quote = null;
+  for (let at = 0; at < line.length; at += 1) {
+    const character = line[at];
+    if (quote !== null) {
+      if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      continue;
+    }
+    if (character === '#') return line.slice(0, at);
+  }
+  return line;
+};
+
 /// The key a row of a card states, whatever table it stands in: a quoted key and a bare key name one key, and a key names itself whether
 /// or not the row follows it with a value.
 const rowKey = (line) => {
@@ -128,7 +147,7 @@ const dottedKey = (rowed) => rowed.match(CARD_ROW)[2].split('.').map(bareKeyOf).
 /// closes where the bracket closing it stands, so a value left open on the line it opens runs over the lines below it whatever bracket
 /// opened it. A value closed on that line states itself alone.
 const opensSpan = (rowed) => {
-  const stated = rowed.match(CARD_ROW)[3];
+  const stated = uncommented(rowed.match(CARD_ROW)[3]);
   return /^\s*[{[(]/u.test(stated) && closingBrace(stated) === -1;
 };
 
@@ -141,7 +160,8 @@ function listRows(lines, from) {
   let quote = null;
   for (let at = from; at < lines.length; at += 1) {
     const rowed = lines[at];
-    const stated = at === from ? rowed.slice(rowed.search(/[=]/u) + 1) : rowed;
+    const text = uncommented(rowed);
+    const stated = at === from ? text.slice(text.search(/[=]/u) + 1) : text;
     for (let to = 0; to < stated.length; to += 1) {
       const character = stated[to];
       if (quote !== null) {
@@ -210,7 +230,7 @@ function tableRowsStated(lines) {
     const rowed = lines[at];
     const assigned = rowed.match(CARD_ROW);
     if (assigned === null) {
-      if (rowed.trim() !== '' && !rowed.trim().startsWith('#')) held.push(rowed);
+      if (uncommented(rowed).trim() !== '') held.push(rowed);
       continue;
     }
     held.push(rowed);
