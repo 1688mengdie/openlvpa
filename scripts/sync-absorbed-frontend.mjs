@@ -3,14 +3,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  EXCLUDED,
-  MEMBER,
   REPO_ROOT,
   TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
   UNLISTED,
   absorbedProjects,
-  cardBase,
   cutCard,
   frontendCards,
   frontendDestinations,
@@ -23,7 +20,6 @@ import {
   mirrorWorkspaceRoot,
   payloadFrontendRoot,
   projectRoot,
-  rootCardPath,
   rootCardSettings,
   seedCardKeys,
   seedRootCard,
@@ -114,11 +110,10 @@ export function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
     for (const [where, section] of snapshotSections(project)) {
-      const at = join(mirrorRoot(project), ...where.split('/'));
       const stated = where.split('/').pop() === TREE_MANIFEST ? cardBody(section.text) : section.text;
-      if (where.split('/').pop() === TREE_PACKAGE_MANIFEST) cards.set(at, { project, where, stated });
-      if (where.split('/').pop() === WORKSPACE_CARD) cards.set(at, { project, where, stated });
-      if (where.split('/').pop() === TREE_MANIFEST && facesFrontend(project, where)) cards.set(at, { project, where, stated });
+      if (where.split('/').pop() === TREE_PACKAGE_MANIFEST) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
+      if (where.split('/').pop() === WORKSPACE_CARD) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
+      if (where.split('/').pop() === TREE_MANIFEST && facesFrontend(project, where)) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
     }
   }
   return cards;
@@ -151,7 +146,7 @@ export function restoreTreeCards(projects) {
       const place = join(mirrorRoot(project), ...where.split('/'));
       const outside = prunedTargets(cardBody(section.text));
       mkdirSync(dirname(place), { recursive: true });
-      const held = cutCard(place, cardWithoutTestTables(outside, excludedCard(project, place), dirname(place)));
+      const held = cutCard(place, cardWithoutTestTables(outside, UNLISTED, dirname(place)));
       if (existsSync(place) && readFileSync(place, 'utf8') === held) continue;
       writeFileSync(place, held, 'utf8');
       written += 1;
@@ -174,20 +169,6 @@ function cardBody(text) {
   return lines.slice(1, closed ? -1 : undefined).join('\n');
 }
 
-export function excludedCard(project, place) {
-  if (project === undefined) return MEMBER;
-  const text = readFileSync(rootCardPath(), 'utf8');
-  const directory = cardBase(place);
-  const listed = (name) => (text.match(new RegExp(`^${name}\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm'))?.[1] ?? '')
-    .split(/\r?\n/)
-    .map((line) => /"([^"]+)"/.exec(line)?.[1])
-    .filter((entry) => entry !== undefined)
-    .map((entry) => entry.split('\\').join('/'));
-  const holds = (entry) => directory === entry || directory.startsWith(`${entry}/`);
-  if (listed('exclude').some(holds)) return EXCLUDED;
-  return listed('members').some(holds) ? MEMBER : UNLISTED;
-}
-
 const TREE_TARGET = /^(test|bench|example|bin)(?:\.(.+))?$/;
 
 /// Where cargo reads a target of each kind by the name the table gives it: an integration test, a benchmark and an example stand
@@ -207,8 +188,11 @@ const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
 /// A card as the files it stands on leave it: a target table names a file the crate stands on, and a target table whose file the
 /// tree carries nowhere stands at no place the compiler reads, so the table leaves the card. The file a table without a `path`
 /// stands on is the one cargo infers from the kind and the name, and a table naming neither a path nor a name states no file any
-/// read of the card agrees on, so it stands. The directory is the crate's own, and a card the root card lists nowhere answers the
+/// read of the card agrees on, so it stands. The directory is the crate's own, and a card the workspace lists nowhere answers the
 /// standing here rather than beside the call, so every caller hands one directory and one standing and no caller decides either.
+/// A standing of a member or an excluded crate is answered by the row of `[workspace]` one tree holds, and a `path` row that tree
+/// hands its crates in by is named in no such row: every caller here asks one table, and that table's answer for a crate is
+/// `UNLISTED`.
 export function cardWithoutTestTables(stated, standing, directory) {
   if (standing === UNLISTED) return stated;
   const lines = stated.split(/\r?\n/);
@@ -401,11 +385,11 @@ export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { carried } = frontendMembers();
   const seedKeys = seedCardKeys();
   restoreTreeCards(absorbedProjects());
-  for (const [at, { project, where, stated }] of treeCards(absorbedProjects())) {
-    if (!existsSync(dirname(at))) continue;
+  for (const { project, where, stated } of treeCards(absorbedProjects()).values()) {
     const target = join(mirrorRoot(project), ...where.split('/'));
+    if (!existsSync(dirname(target))) continue;
     const card = where === TREE_PACKAGE_MANIFEST && where.split('/').length === 1 ? seedRootCard(stated, seedKeys) : stated;
-    writeFileSync(target, cardWithoutTestTables(card, excludedCard(project, at), dirname(target)), 'utf8');
+    writeFileSync(target, cardWithoutTestTables(card, UNLISTED, dirname(target)), 'utf8');
   }
   const { packages } = writeFrontendCard();
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote the cards the mirror reads: ${packages} package(s) from ${carried} absorbed tree(s)`);
