@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
 import { build, collectGarbage, watchBackend } from './desktop-dev-build.mjs';
@@ -45,9 +45,12 @@ const HOST_SESSIONS = 'miniapp-desktop';
 
 const HOST_ENDPOINT = 'host.json';
 
+const HOST_LOCK = 'host.lock';
+
 const HOST_POLL_MS = 100;
 
-/// How long a window that has not stood up yet is still expected to: a start that ends here is a start that wrote nothing.
+/// How long the host folder the runner opens stands empty before this start stops reading a window out of it: a start that
+/// ends here is a start whose window wrote nothing.
 const HOST_WAIT_MS = 60_000;
 
 function endpointDigest(endpoint) {
@@ -59,7 +62,7 @@ function endpointDigest(endpoint) {
 /// Every host standing in one data directory, each read as the endpoint its own file states: a directory that carries no file of
 /// that name is no host, and a file that states no endpoint stops this reading rather than standing in for one.
 function hostEndpoints(dataDir) {
-  const root = join(dataDir, HOST_SESSIONS, HOST_CHANNEL);
+  const root = hostFolder(dataDir);
   if (!existsSync(root)) return [];
   const held = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -79,10 +82,33 @@ function hostEndpoints(dataDir) {
   return held;
 }
 
+/// The session a host writes its folder below, and the lock it takes there before it writes anything: a host that finds that
+/// lock held leaves the MiniApp windows of this profile to whoever holds it and says so on its log instead of writing.
+function hostFolder(dataDir) {
+  return join(dataDir, HOST_SESSIONS, HOST_CHANNEL);
+}
+
+/// Whether a host of this profile already owns the MiniApp windows the runner is about to want, read off the lock the runner
+/// would take. A lock this reading cannot take for itself is a host that owns them; one it takes and gives back while the
+/// window still runs is a start whose window wrote nothing.
+function ownedElsewhere(dataDir) {
+  const at = join(hostFolder(dataDir), HOST_LOCK);
+  if (!existsSync(at)) return false;
+  try {
+    closeSync(openSync(at, 'r+'));
+  } catch (error) {
+    if (error.code === 'EBUSY' || error.code === 'EACCES' || error.code === 'EPERM') return true;
+    throw new Error(`[desktop-dev] ${at} does not read as the host lock of this profile (${error.message})`);
+  }
+  return false;
+}
+
 /// Whether the window came up on the server it was handed: the runner reaches its shell only once the backend attached, and the
-/// UI opens its event channel as it starts, so a host endpoint written below the session this start opened is the window up. The
-/// session is the tree's own, which is why what stands there is this start's and not a host the user already runs. A process that
-/// left without writing one is a window that never came up, and a second endpoint is not this reading's to choose between.
+/// UI opens its event channel as it starts, so an endpoint written in the session this start opened while that host holds the
+/// session's lock is the window up. The session is the tree's own rather than a folder of this start, so what stands there may
+/// belong to a host the user already runs: the lock says which host owns the session, and one this start owns writes its
+/// endpoint there. A start that wrote nothing and holds no lock is a window that never came up, and a second endpoint is not
+/// this reading's to choose between.
 function started(process, dataDir, before) {
   const child = process.child;
   return new Promise((resolve, reject) => {
@@ -117,12 +143,20 @@ function started(process, dataDir, before) {
         stop(new Error(`[desktop-dev] ${held.map((one) => one.at).join(', ')} stand written by this start, and it opened one session`));
         return;
       }
-      if (held.length === 1) mine = held[0];
+      if (held.length === 1 && !ownedElsewhere(dataDir)) mine = held[0];
     };
     child.on('close', onClose);
     const polling = setInterval(search, HOST_POLL_MS);
     const expiry = setTimeout(() => {
-      if (mine === null) stop(new Error(`[desktop-dev] ${child.spawnfile} wrote no endpoint of its window within ${HOST_WAIT_MS} ms`));
+      if (mine === null && ownedElsewhere(dataDir)) {
+        stop(
+          new Error(
+            `[desktop-dev] another host owns the MiniApp windows of this profile and holds ${join(hostFolder(dataDir), HOST_LOCK)}, so ${child.spawnfile} raised none and this start has none to settle on; quit every OpenBitFun host and start again`,
+          ),
+        );
+        return;
+      }
+      if (mine === null) stop(new Error(`[desktop-dev] ${child.spawnfile} wrote no endpoint of its window in ${hostFolder(dataDir)} within ${HOST_WAIT_MS} ms`));
     }, HOST_WAIT_MS);
     search();
   });
@@ -161,6 +195,7 @@ export async function desktopDev({ settle = false } = {}) {
       const standing = running(startRunner({ nsh: binary, runner, app, url, environment, stage }));
       children.add(standing.child);
       stands.add(standing.child);
+      standing.end.then(() => stands.delete(standing.child));
       const replace = (next) => {
         if (!stands.delete(standing.child)) return;
         const held = next();
@@ -184,8 +219,10 @@ export async function desktopDev({ settle = false } = {}) {
     try {
       if (settle) {
         const opened = await Promise.race([started(window, session, before), leaving]);
-        const left = await window.end;
-        if (left !== 0) throw new Error(`[desktop-dev] the window at ${opened.at} stood up and left with ${left}`);
+        const ended = await window.end;
+        if (ended !== 0) {
+          throw new Error(`[desktop-dev] the window at ${opened.at} stood up and left with ${ended === null ? 'no exit code' : ended}`);
+        }
         return 0;
       }
       return await Promise.race([window.end, leaving]);
