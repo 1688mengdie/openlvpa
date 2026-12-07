@@ -150,7 +150,7 @@ export function restoreTreeCards(projects) {
       const place = join(mirrorRoot(project), ...where.split('/'));
       const outside = prunedTargets(cardBody(section.text));
       mkdirSync(dirname(place), { recursive: true });
-      const held = cutCard(place, cardWithoutTestTables(outside, excludedCard(project, place)));
+      const held = cutCard(place, cardWithoutTestTables(outside, excludedCard(project, place), dirname(place)));
       if (existsSync(place) && readFileSync(place, 'utf8') === held) continue;
       writeFileSync(place, held, 'utf8');
       written += 1;
@@ -206,10 +206,10 @@ const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
 /// A card as the files it stands on leave it: a target table names a file the crate stands on, and a target table whose file the
 /// tree carries nowhere stands at no place the compiler reads, so the table leaves the card. The file a table without a `path`
 /// stands on is the one cargo infers from the kind and the name, and a table naming neither a path nor a name states no file any
-/// read of the card agrees on, so it stands. A card read against no directory is a card cargo reads at no directory of its own,
-/// and it stands as the tree landed it.
-function cardWithoutTestTables(stated, directory) {
-  if (directory === null) return stated;
+/// read of the card agrees on, so it stands. The directory is the crate's own, and a card the root card lists nowhere answers the
+/// standing here rather than beside the call, so every caller hands one directory and one standing and no caller decides either.
+export function cardWithoutTestTables(stated, standing, directory) {
+  if (standing === UNLISTED) return stated;
   const lines = stated.split(/\r?\n/);
   const gone = new Set();
   for (let at = 0; at < lines.length; at += 1) {
@@ -408,7 +408,7 @@ export function syncAbsorbedFrontend({ quiet = false } = {}) {
     if (!existsSync(dirname(at))) continue;
     const target = join(mirrorRoot(project), ...where.split('/'));
     const card = where === TREE_PACKAGE_MANIFEST && where.split('/').length === 1 ? seedRootCard(stated, seedKeys) : stated;
-    writeFileSync(target, cardWithoutTestTables(card, excludedCard(project, at) === UNLISTED ? null : dirname(target)), 'utf8');
+    writeFileSync(target, cardWithoutTestTables(card, excludedCard(project, at), dirname(target)), 'utf8');
   }
   const { packages } = writeFrontendCard();
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote the cards the mirror reads: ${packages} package(s) from ${carried} absorbed tree(s)`);
