@@ -2008,10 +2008,15 @@ function rootBelow(project) {
 }
 
 /// The rows of one `members` or `exclude` array a card states, read as TOML reads them: a row stands between the bracket the array
-/// opens on and the one it closes on, and a card that writes an array over one line states that line as its whole body.
+/// opens on and the one it closes on, and the one it closes on is the one the bracket opened there closes on, since a marker a
+/// segment carries states brackets of its own and a line a card writes as its whole body is the line the two brackets stand on.
 function arrayRows(text, key) {
-  const held = text.match(new RegExp(`^\\s*${key}\\s*=\\s*\\[([^\\]]*)\\]`, 'mu'));
-  return held === null ? [] : held[1].split('\n');
+  const lines = contentLines(text);
+  const open = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=\\s*\\[`, 'u').test(line));
+  if (open < 0) return [];
+  const opened = lines[open].indexOf('[');
+  const shut = closingOf([lines[open].slice(opened), ...lines.slice(open + 1)], 0, lines.length);
+  return lines.slice(open + 1, open + shut + 1).map((line) => line.split(']')[0]);
 }
 
 /// The place one quoted row of a member list names, and `null` for a row that names none.
@@ -2273,7 +2278,7 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
     blocks: segments.profiles ?? [],
   })));
 
-  const hostText = readFileSync(ROOT_MANIFEST, 'utf8');
+  const hostText = readFileSync(ROOT_SEED, 'utf8');
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],

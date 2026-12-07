@@ -9,12 +9,11 @@ import {
   absorbedProjects,
   lockPath,
   resolveTake,
-  treeMember,
 } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { contentOf, splitLines } from './toml-lines.mjs';
+import { readStringArray } from './toml-lines.mjs';
 import { PNPM_HOME_DIR, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { STEPS } from './sync-upstream.mjs';
@@ -133,13 +132,14 @@ function dev() {
 ///
 /// The card cargo resolves this workspace from is the one the merge writes, and that card stands one directory below the root it
 /// states every member and every `path` row from: the card is read as it stands, the lock stands beside it, and the members are
-/// the rows alone, since a row already counts from the directory the card stands in. A member no card answers stops this step by
-/// name rather than as a lock resolved over half the workspace.
+/// the rows alone, since a row already counts from the directory the card stands in. The rows are counted off the seed the card
+/// is written from, which is the one statement of them that carries no span a merge has not settled yet. A member no card answers
+/// stops this step by name rather than as a lock resolved over half the workspace.
 function lock() {
   const card = targetPath(TREE_MANIFEST);
-  const root = dirname(card);
-  const members = cardMembers(readFileSync(card, 'utf8'));
-  const resolved = run('cargo', ['generate-lockfile'], root, cargoEnvironment());
+  const seed = join(REPO_ROOT, TREE_MANIFEST);
+  const members = cardMembers(readFileSync(seed, 'utf8'), seed);
+  const resolved = run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
   if (resolved.status !== 0) {
     throw new Error(`[run-chain] ${card} resolves no lock: ${(resolved.stderr ?? '').trim()}`);
   }
@@ -154,18 +154,10 @@ function lock() {
   say(`lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}`);
 }
 
-/// The rows a card states inside its `members` array, as the place each one stands at in the card itself: a row is counted from the
-/// directory its card stands at, which is the directory the command below runs on, and this step reads the rows the card names and
-/// reads no root into them a second time.
-function cardMembers(text) {
-  const rows = splitLines(text);
-  const open = rows.findIndex((row) => /^\s*members\s*=\s*\[/u.test(contentOf(row)));
-  if (open < 0) throw new Error('[run-chain] the root card states no members array, and this workspace resolves from one');
-  const shut = rows.findIndex((row, below) => below > open && /^\s*\]/u.test(contentOf(row)));
-  return rows.slice(open + 1, shut < 0 ? rows.length : shut)
-    .map((row) => /^\s*"([^"]+)"\s*,?\s*$/u.exec(contentOf(row))?.[1])
-    .filter((entry) => entry !== undefined)
-    .map((entry) => treeMember(entry));
+/// The rows a card states inside its `members` array are read by the one reading of a TOML array this repository holds, so the
+/// places they name are the places the merge wrote and no second reader of the same card stands beside it.
+function cardMembers(text, sourceName) {
+  return readStringArray(text, 'members', sourceName);
 }
 
 /// The MiniApp a clean clone ships is landed where the installer carries it, and the host releases that copy into the app
