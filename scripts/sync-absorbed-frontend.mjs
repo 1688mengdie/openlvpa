@@ -32,7 +32,6 @@ import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-en
 
 const HOST_WORKSPACE = join(REPO_ROOT, 'pnpm-workspace.yaml');
 const HOST_LOCK = join(REPO_ROOT, 'pnpm-lock.yaml');
-const HOST_MANIFEST = join(REPO_ROOT, 'Cargo.toml');
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
@@ -212,41 +211,6 @@ function cardWithoutTestTables(stated, directory) {
     for (let below = at; below < lines.length && (below === at || !CARD_SECTION.test(lines[below])); below += 1) gone.add(below);
   }
   return lines.filter((line, at) => !gone.has(at)).join('\n');
-}
-
-function directedDirectories() {
-  const hostText = readFileSync(HOST_MANIFEST, 'utf8');
-  const directories = new Set();
-  const at = (named) => {
-    for (const project of absorbedProjects()) {
-      if (named !== project.root && !named.startsWith(`${project.root}/`)) continue;
-      return join(mirrorRoot(project), ...named.slice(project.root.length).split('/').filter((part) => part !== ''));
-    }
-    return join(REPO_ROOT, ...named.split('/'));
-  };
-  for (const entry of membersOf(hostText)) directories.add(at(entry));
-  for (const [, target] of hostText.matchAll(/^\s*[A-Za-z0-9_-]+\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)"/gmu)) {
-    directories.add(at(target.replace(/\\/g, '/')));
-  }
-  return directories;
-}
-
-function membersOf(text) {
-  const lines = text.split('\n');
-  const start = lines.findIndex((line) => /^members\s*=\s*\[/.test(line));
-  if (start === -1) {
-    throw new Error(
-      `[sync-absorbed-frontend] ${HOST_MANIFEST} states no \`members\` array, so no directory is named as a member and no crate card ` +
-        'is read where the mirror stands',
-    );
-  }
-  const entries = [];
-  for (let at = start; at < lines.length; at += 1) {
-    const quoted = lines[at].match(/^\s*"([^"]+)"\s*,?\s*$/);
-    if (quoted !== null) entries.push(quoted[1]);
-    if (at > start && /^\s*\]/.test(lines[at])) break;
-  }
-  return entries;
 }
 
 /// The closure one tree hands in is the members its own workspace card lists, read into the paths the host card states: a member
