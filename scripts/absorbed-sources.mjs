@@ -1106,7 +1106,6 @@ export const NATIVE_ONLY_EDGES = ['wry = { workspace = true }', 'webview2-com = 
 
 export const MEMBER = 'member';
 export const EXCLUDED = 'excluded';
-export const UNLISTED = 'unlisted';
 
 /// The card a tree states for the desktop shell, written without the two edges it states on macOS alone: the tree names
 /// `wry` and `webview2-com` over the Windows surface, where the shell it builds is the webview the crate itself reaches, and
