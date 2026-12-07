@@ -1288,7 +1288,7 @@ function buildDependencyLines(collected, taken) {
       });
     }
   }
-  return new Map([...merged].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0)));
+  return { blocks: [], built: new Map([...merged].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0))), foot: [] };
 }
 
 function nameInTable(text, table) {
