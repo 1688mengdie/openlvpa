@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { targetDir, targetPath } from './target-dir.mjs';
 import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
@@ -974,26 +974,6 @@ export function stripManifest(project) {
   return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
 }
 
-function manifestNames(project) {
-  return stripManifest(project)[SPEAKS_ALONE.names];
-}
-
-const LOCK_SIBLINGS = Object.freeze([
-  [/^pnpm-lock\.ya?ml$/u, TREE_WORKSPACE_CARD],
-  [/^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$/u, TREE_PACKAGE_MANIFEST],
-]);
-
-function managerRoots(project) {
-  const manifests = (project?.sync?.buildConfigFiles ?? [])
-    .filter((one) => basename(one) === TREE_PACKAGE_MANIFEST)
-    .map((one) => [directoryOf(one), TREE_PACKAGE_MANIFEST]);
-  return new Map([[packageManagerRoot(project), TREE_PACKAGE_MANIFEST], ...manifests]);
-}
-
-function siblingOfLock(named) {
-  return LOCK_SIBLINGS.find(([shape]) => shape.test(named))?.[1] ?? named;
-}
-
 /// The rules act on the copy the caller walks, and the member list they read is the list that copy states: a tree stripped on the
 /// take answers its own root card and the copy the take is laid from states the same list, so one predicate answers one tree.
 export function stripRules(project) {
@@ -1002,8 +982,8 @@ export function stripRules(project) {
     strip: (entry, where = '', root = takeRoot(project)) => {
       const named = nameOf(entry);
       const at = where === '' ? packageManagerRoot(project) : where;
-      if (cardAtRoot(project, entry, at)) return false;
       if (memberList(existsSync(join(root, TREE_WORKSPACE_CARD)), named, at)) return false;
+      if (rootCard(entry, at)) return false;
       return leftByTake(face, at === '' ? named : `${at}/${named}`, at)
         || speaksAlone(project, root, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry));
     },
@@ -1014,14 +994,16 @@ function nameOf(entry) {
   return typeof entry === 'string' ? entry : entry.name;
 }
 
-/// A card a tree keeps at the root it roots its installs on is the tree's own and stays where it stands. A crate card the tree
-/// keeps at its root is the tree's workspace card, and that card is the one the merge reads the member list off: the tree hands
-/// it in at the root of the workspace whose members it lists, so it leaves the tree with the other cards of that workspace.
-function cardAtRoot(project, entry, where) {
-  if (isDirectoryEntry(entry)) return false;
-  const named = nameOf(entry);
-  return manifestNames(project).includes(named) && !named.endsWith(TREE_MANIFEST)
-    && (managerRoots(project).get(where) ?? []).includes(siblingOfLock(named));
+/// A tree's root cards are the two files that tree is built from, and the tree root is the one place the take keeps a card of
+/// either name: a card of that name below any other directory is a card a member carries, and that member is no crate this tree
+/// hands in. A rule stated by bare name takes every card of the name, and the tree's own card is one of them, so the two are
+/// answered here and no rule of the table reaches them.
+const ROOT_CARDS = Object.freeze([TREE_MANIFEST, TREE_PACKAGE_MANIFEST]);
+
+function rootCard(entry, at) {
+  if (isDirectoryEntry(entry) || !ROOT_CARDS.includes(nameOf(entry))) return false;
+  const inside = at.split('/').filter((part) => part !== '' && part !== '.');
+  return !inside.includes('..') && inside.length === 0;
 }
 
 function isDirectoryEntry(entry) {

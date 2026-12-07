@@ -7,7 +7,6 @@
   "workspaceTablePattern": "^\\s*\\[workspace(\\]|\\.)",
   "workspaceKeyPattern": "^\\s*\"workspaces\"\\s*:\\s*[\\[{]",
   "speaksAloneNames": [
-    "package.json",
     "package-lock.json",
     "npm-shrinkwrap.json",
     "pnpm-workspace.yaml",
