@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries } from './toml-lines.mjs';
-import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
+import { OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
 import {
   NATIVE_ONLY_EDGES,
   SERIES_HOME,
@@ -2105,8 +2105,10 @@ function buildRoot() {
   return at;
 }
 
-/// The seam crates this repository keeps enter the mirror at the places they hold here: the root card lists them as members by
-/// those places, so a copy laid anywhere else is a member the card names and no directory carries.
+/// The seam crates this repository keeps enter the mirror at the places they hold here, and the card of the workspace that reads
+/// them lists them as members by those places: a copy laid anywhere else is a member the card names and no directory carries.
+/// The mirror root states no member of them, since a crate stands in the one workspace that reads it and two workspaces resolve
+/// one crate into two instances.
 function landSeamSources() {
   for (const crate of SEAM_CRATES) {
     cpSync(join(HOST_ROOT, ...crate.split('/')), join(mirrorWorkspaceRoot(), ...crate.split('/')), { recursive: true });
@@ -2150,8 +2152,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
     rows: segments.patches,
   })), hostText);
   const members = memberLines(
-    [...expected.flatMap(({ project, segments }) => (segments.members ?? []).map((row) => `"${workspaceEntry(project, row.slice(1, -2))}",`)),
-      ...OWN_CRATES.map((entry) => `"${entry}",`)],
+    expected.flatMap(({ project, segments }) => (segments.members ?? []).map((row) => `"${workspaceEntry(project, row.slice(1, -2))}",`)),
   );
   const parts = [
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
