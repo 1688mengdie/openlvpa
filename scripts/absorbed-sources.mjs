@@ -329,8 +329,9 @@ function cratePlaces(project, key) {
   return places;
 }
 
-/// The place a required crate stands at below the tree root, and `null` where it stands outside that root: a row a tree states
-/// climbs above the tree it stands in no place this workspace lays, so no row of the root card can name it.
+/// The place a required crate stands at, as the place a row of the root card names it: the row is counted from the directory the
+/// card stating it stands in, and that directory is the place it holds inside the tree joined to the place the tree stands at
+/// below the root card. A tree the root card stands at states its own place alone.
 export function cratePlacePath(project, key) {
   const place = cratePlaces(project, key)[0];
   if (place === undefined) {
@@ -339,20 +340,27 @@ export function cratePlacePath(project, key) {
         'requirement stands on the row the tree states, and no row of it stands anywhere',
     );
   }
-  return relative(takeRoot(project), place.at).split('\\').join('/');
+  return cardPath(relative(takeRoot(project), place.at).split('\\').join('/'), cardBase(mirrorRoot(project)));
 }
 
-/// The row the root table states for one required crate: the place the crate stands at below the mirror and the features the
-/// member cards declare for it, which are the two fields a requirement stands for and the whole of it. A row a tree's own card
-/// states is counted from the directory that card stands in, and the root states it at the place the card's row resolves to.
+/// The row the root table states for one required crate: the place the crate stands at below the root card and the features the
+/// member cards declare for it, which are the two fields a requirement stands for and the whole of it.
 export function rootEdgeOf(project, crate) {
-  return `${crate.key} = { ${[`path = ${JSON.stringify(crate.path ?? cratePlacePath(project, crate.key))}`, featureRow(crate.features)].join(', ')} }`;
+  return `${crate.key} = { ${[`path = ${JSON.stringify(requiredPlace(project, crate))}`, featureRow(crate.features)].join(', ')} }`;
 }
 
 /// The one line a member card states for a required crate: the reach every member has of the root table, and the features the
 /// member cards declare for it, so the reach carries the feature face the root table inherits to it.
 export function memberEdgeOf(crate) {
   return `${crate.key} = { ${['workspace = true', featureRow(crate.features)].join(', ')} }`;
+}
+
+/// The place a required crate stands at, as a row of the root card names it: a declaration that states the place itself states it
+/// below the tree root, and a declaration that names no place takes the place the tree's own cards state it at.
+export function requiredPlace(project, crate) {
+  return crate.path === null || crate.path === undefined
+    ? cratePlacePath(project, crate.key)
+    : cardPath(crate.path, cardBase(mirrorRoot(project)));
 }
 
 /// The one reader of a feature list as a card states it.
