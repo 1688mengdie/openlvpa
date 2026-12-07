@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REPO_ROOT, nativeCard, resolveTake } from './absorbed-sources.mjs';
+import { REPO_ROOT, mirrorWorkspaceRoot, nativeCard, resolveTake } from './absorbed-sources.mjs';
 import { compilerEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
@@ -12,6 +12,10 @@ export const PROFILE = 'desktop-dev';
 export const NATIVE_DIR = '.lvpa/mirror/openbitfun/src/apps/desktop-nsh/native';
 
 const APP = 'src/apps/desktop-nsh';
+
+/// The backend the runner loads in-process: the crate `src/apps/desktop` builds as `cdylib`, read by the NSH process through
+/// `backend_protocol/ffi.rs`. The runner resolves it in its own directory, so the profile that writes both writes them together.
+const BACKEND = 'openbitfun-desktop';
 
 const MIRROR = '.lvpa/mirror/openbitfun';
 
@@ -160,6 +164,11 @@ async function bundle(binary, at, out) {
   return out;
 }
 
+function builtBackend(target) {
+  const name = windows(target) ? 'openbitfun_desktop_lib.dll' : `libopenbitfun_desktop_lib.${process.platform === 'darwin' ? 'dylib' : 'so'}`;
+  return targetPath(...(target === undefined ? [] : [target]), PROFILE, name);
+}
+
 async function cargo(args, { cwd, env }) {
   process.stdout.write(`$ cargo ${args.join(' ')}\n`);
   await settled(spawn('cargo', args, { cwd, env, stdio: 'inherit', windowsHide: true }));
@@ -190,11 +199,15 @@ export async function build({ nsh, target = undefined, ui = true } = {}) {
       await cargo(['build', '--manifest-path', relative(REPO_ROOT, native), ...features], { cwd: REPO_ROOT, env });
       copyFileSync(builtRunner(target), runnerBinary(target));
     })(),
+    cargo(
+      ['build', '--manifest-path', relative(REPO_ROOT, join(mirrorWorkspaceRoot(), 'Cargo.toml')), '-p', BACKEND, '--lib', '--profile', PROFILE, ...triple],
+      { cwd: REPO_ROOT, env },
+    ),
     staged.done,
   ]);
   const app = appDir(target);
-  for (const at of [runnerBinary(target), join(app, 'app.json')]) {
-    if (!existsSync(at)) throw new Error(`[desktop-dev] ${at} stands nowhere after the build, so the dev chain starts nothing`);
+  for (const at of [runnerBinary(target), builtBackend(target), join(app, 'app.json')]) {
+    if (!existsSync(at)) throw new Error(`[desktop-dev] ${at} stands nowhere after the build, so the window that stands on it starts nothing`);
   }
   return { runner: runnerBinary(target), app };
 }
