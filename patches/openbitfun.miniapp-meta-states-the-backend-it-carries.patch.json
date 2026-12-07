@@ -6,7 +6,7 @@
       "replacements": [
         {
           "find": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html).",
-          "replace": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html)."
+          "replace": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub backend: Option<MiniAppBackend>,\n}\n\n/// The backend a MiniApp carries: the program the host starts, the directory it starts that program in, and the\n/// closure the program reads. All three stand inside the MiniApp's own landed directory.\n#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]\npub struct MiniAppBackend {\n    pub entry: String,\n    #[serde(default)]\n    pub root: String,\n    #[serde(default)]\n    pub requirements: String,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html)."
         },
         {
           "find": "    pub i18n: Option<MiniAppI18n>,\n    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\nimpl From<&MiniApp> for MiniAppMeta {",
