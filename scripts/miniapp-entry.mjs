@@ -960,7 +960,7 @@ export function replayPatches(project, landing, patches) {
       if (replacements.length > 0 && existsSync(file)) {
         const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
         const landedText = patchSource(source, { replacements });
-        if (landedText.lost.length === 0 && landedText.text !== source) {
+        if (landedText.text !== source) {
           writeFileSync(file, landedText.text);
           written.push(landed);
         }

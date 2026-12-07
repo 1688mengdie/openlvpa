@@ -499,25 +499,25 @@ function rootTableAt(lines) {
   return lines.findIndex((line) => stated.test(line));
 }
 
-/// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: a
-/// `find` that stands exactly once is the span the patch means, and a `find` that stands zero or twice names no span.
-/// Every `find` that stands any other number of times comes back in `lost`, so a patch whose anchors no longer stand in
-/// the source it names reads as one that landed nothing rather than as one that changed nothing. The snapshot and the
-/// mirror are two copies of one tree, so both are written by this reading rather than each deciding for itself whether a
-/// patch is in.
+/// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: each
+/// `find` lands on its own, at the first place it stands. A `find` that stands twice lands at its first place and comes
+/// back in `lost` as the fact that it stands more than once, and a `find` that stands nowhere comes back in `lost` with a
+/// count of zero because the tree it names has moved out from under the anchor. The snapshot and the mirror are two copies
+/// of one tree, so both are written by this reading rather than each deciding for itself what a patch lands.
 export function patchSource(source, face) {
   const replacements = (face?.replacements ?? []).filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
   );
-  const lost = replacements
-    .map((replacement) => ({ find: replacement.find, count: source.split(replacement.find).length - 1 }))
-    .filter((one) => one.count !== 1);
-  const found = replacements
-    .filter((replacement) => source.split(replacement.find).length - 1 === 1)
-    .map((replacement) => {
-      const at = source.indexOf(replacement.find);
-      return { at, end: at + replacement.find.length, replace: replacement.replace };
-    });
+  const seen = replacements.map((replacement) => ({
+    find: replacement.find,
+    count: source.split(replacement.find).length - 1,
+    at: source.indexOf(replacement.find),
+    replace: replacement.replace,
+  }));
+  const lost = seen.filter((one) => one.count !== 1).map((one) => ({ find: one.find, count: one.count }));
+  const found = seen
+    .filter((one) => one.count >= 1)
+    .map((one) => ({ at: one.at, end: one.at + one.find.length, replace: one.replace }));
   let text = source;
   for (const anchor of [...found].sort((one, other) => other.at - one.at)) {
     text = `${text.slice(0, anchor.at)}${anchor.replace}${text.slice(anchor.end)}`;
@@ -652,7 +652,7 @@ export function writeSnapshot(project) {
   }
   for (const lost of missed) {
     process.stdout.write(
-      `[absorbed-sources] patches/${lost.name}: ${lost.find} stands ${lost.count} times in ${lost.file}, so the snapshot card stands as the tree states it\n`,
+      `[absorbed-sources] patches/${lost.name}: ${lost.find} stands ${lost.count} times in ${lost.file}, so that statement did not land\n`,
     );
   }
   return held.size;
@@ -678,7 +678,7 @@ function patchedCards(project) {
     const missed = [];
     for (const patch of patchesAt(project, where)) {
       const landed = patchSource(text, patch);
-      if (landed.lost.length === 0) text = landed.text;
+      text = landed.text;
       for (const one of landed.lost) missed.push({ name: patch.name, file: patch.file, ...one });
     }
     held.set(where, { text, missed });
