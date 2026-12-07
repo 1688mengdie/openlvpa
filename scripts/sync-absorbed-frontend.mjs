@@ -189,15 +189,25 @@ export function excludedCard(project, place) {
 
 const TREE_TARGET = /^(test|bench|example|bin)(?:\.(.+))?$/;
 
-const TREE_TARGETS = { test: 'tests/', bench: 'benches/', example: 'examples/', bin: 'src/bin/' };
+/// Where cargo reads a target of each kind by the name the table gives it: an integration test, a benchmark and an example stand
+/// below their own directory, and a binary stands at `src/main.rs` when it carries the package name, so a binary the card names
+/// leaves its table only where the tree holds no file a binary of that name stands at.
+const TREE_TARGETS = {
+  test: (name) => [`tests/${name}.rs`, `tests/${name}/main.rs`],
+  bench: (name) => [`benches/${name}.rs`, `benches/${name}/main.rs`],
+  example: (name) => [`examples/${name}.rs`, `examples/${name}/main.rs`],
+  bin: (name) => ['src/main.rs', `src/bin/${name}.rs`, `src/bin/${name}/main.rs`],
+};
 
 const CARD_SECTION = /^\s*\[/;
 
 const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
 
 /// A card as the files it stands on leave it: a target table names a file the crate stands on, and a target table whose file the
-/// tree carries nowhere stands at no place the compiler reads, so the table leaves the card. A card read against no directory is
-/// a card cargo reads at no directory of its own, and it stands as the tree landed it.
+/// tree carries nowhere stands at no place the compiler reads, so the table leaves the card. The file a table without a `path`
+/// stands on is the one cargo infers from the kind and the name, and a table naming neither a path nor a name states no file any
+/// read of the card agrees on, so it stands. A card read against no directory is a card cargo reads at no directory of its own,
+/// and it stands as the tree landed it.
 function cardWithoutTestTables(stated, directory) {
   if (directory === null) return stated;
   const lines = stated.split(/\r?\n/);
@@ -208,10 +218,10 @@ function cardWithoutTestTables(stated, directory) {
     if (target === null) continue;
     const rows = [];
     for (let below = at + 1; below < lines.length && !CARD_SECTION.test(lines[below]); below += 1) rows.push(lines[below].trim());
-    const path = rows.map((row) => row.match(/^path\s*=\s*"([^"]*)"/)).find((found) => found !== null);
-    const name = rows.map((row) => row.match(/^name\s*=\s*"([^"]*)"/)).find((found) => found !== null);
-    const file = path?.[1] ?? `${TREE_TARGETS[target[1]] ?? ''}${name?.[1].replace(/\./g, '/')}.rs`;
-    if (existsSync(join(directory, ...file.split('/')))) continue;
+    const path = /^path\s*=\s*"([^"]*)"/.exec(rows.find((row) => /^path\s*=/.test(row)) ?? '');
+    const name = /^name\s*=\s*"([^"]*)"/.exec(rows.find((row) => /^name\s*=/.test(row)) ?? '');
+    const files = name === null ? [] : path?.[1] ?? TREE_TARGETS[target[1]](name[1]);
+    if (files.some((file) => existsSync(join(directory, ...file.split('/'))))) continue;
     for (let below = at; below < lines.length && (below === at || !CARD_SECTION.test(lines[below])); below += 1) gone.add(below);
   }
   return lines.filter((line, at) => !gone.has(at)).join('\n');
