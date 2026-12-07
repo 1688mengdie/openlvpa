@@ -215,7 +215,9 @@ export async function desktopDev({ settle = false } = {}) {
     const watch = watchBackend({
       nsh: binary,
       roots: [dirname(nativeCard()), dirname(join(REPO_ROOT, 'Cargo.toml'))],
+      watching: () => quitting === null,
       launch: ({ runner, stage }) => {
+        if (quitting !== null) return;
         window = window.replace(() => launch({ runner, app: built.app, stage }));
       },
     });

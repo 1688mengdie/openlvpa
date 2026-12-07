@@ -256,7 +256,7 @@ function stagedAt(runner) {
 /// The development loop over the backend: a change under a crate the rebuild reads starts one build, and the window that stands on
 /// the binary a build copied comes back on the binary the next build copied. The launch is the one the dev chain holds, so a reload
 /// is that process leaving and the same log writing the next one; a build that fails leaves that log standing.
-export function watchBackend({ nsh, target = undefined, roots, launch }) {
+export function watchBackend({ nsh, target = undefined, roots, watching = () => true, launch }) {
   let timer = null;
   let running = false;
   let again = false;
@@ -265,14 +265,15 @@ export function watchBackend({ nsh, target = undefined, roots, launch }) {
     rebuild();
   };
   const rebuild = async () => {
+    if (!watching()) return;
     if (running) {
       again = true;
       return;
     }
     running = true;
     try {
-      // A frontend change is the dev server's to hot-update, so a rebuild the watch starts writes the backend alone.
       await build({ nsh, target, ui: false });
+      if (!watching()) return;
       launch({ runner: runnerBinary(target), stage: stagedAt(runnerBinary(target)) });
     } catch (error) {
       process.stderr.write(`${error.message}\n`);
