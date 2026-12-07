@@ -223,7 +223,7 @@ export async function desktopDev({ settle = false } = {}) {
       if (settle) {
         const opened = await Promise.race([started(window, session, before), leaving]);
         const { code, signal } = await window.end;
-        if (code !== 0 && !(code === null && quitting !== null && signal === quitting)) {
+        if (code !== 0 && quitting === null) {
           throw new Error(`[desktop-dev] the window at ${opened.at} stood up and left with ${code ?? signal}`);
         }
         return 0;
