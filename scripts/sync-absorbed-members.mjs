@@ -43,15 +43,18 @@ const ROOT_MIRROR = rootCardPath();
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
-const SENTINEL_PREFIX = '# [upstream-sync]';
-
-const SENTINEL_LINE = new RegExp(`^${SENTINEL_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (.+)$`);
-
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
 const EXCLUDED_CRATES = 'excludedCrates';
 
 const EXCLUDED_FROM_VENDOR = 'excludedFromVendor';
+
+const WORKSPACE_NOTE = '# The members below stand here as one list: the trees list their own and this repository lists the seams beside them.';
+
+const SEAM_MEMBERS = [
+  '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
+  '# written once here and named after no tree.',
+];
 
 const VENDOR_DIRECTORY = 'vendor';
 
@@ -79,11 +82,25 @@ const PROFILE_ORDER = ['opt-level', 'debug', 'strip', 'debug-assertions', 'overf
 
 const LICENCE_KEYS = new Set(['license', 'license-file']);
 
-const SENTINEL_OPEN = ' (generated; do not edit by hand)';
+/// The two rows of a key that stands in a table once, read by the one walk over it: the key a stated row carries, and the value it
+/// states beside it. A row a comment stands on states no key, so no reading of the card treats it as one.
+const TABLE_KEY = /^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/;
 
-const SENTINEL_END = ' end';
+const bareKey = (part) => part.match(/^"(.*)"$/)?.[1] ?? part.match(/^'(.*)'$/)?.[1] ?? part;
 
-const SENTINEL_ABSENT = ' absent';
+/// The keys a table states: TOML reads `a.b = v` one level down from the table it stands in, so the key a row states is the last name
+/// of it, and no name before that one is a key of this table.
+function rowsOf(lines) {
+  const held = new Map();
+  for (const line of lines) {
+    const assigned = line.trim().match(TABLE_KEY);
+    if (assigned === null) continue;
+    const key = assigned[2].split('.').map(bareKey).pop();
+    if (!held.has(key)) held.set(key, []);
+    held.get(key).push(line.trim());
+  }
+  return held;
+}
 
 function contentLines(text) {
   return splitLines(text).map(contentOf);
@@ -172,371 +189,92 @@ export function prunedTargets(text) {
 }
 
 /// The own segment answers for every key `OWN_DEPENDENCIES` names that the absorbed segment states no row of: the two segments
-/// are the two halves of one table this run writes, so the key one of them states is the key the other leaves to it, and a key
-/// read off the root card would be a row the run has not written yet when the own segment is asked.
+/// are the two halves of one table this step writes, so the key one of them states is the key the other leaves to it, and a key
+/// read off the root card would be a row the step has not written yet when the own segment is asked.
 function ownDependencyLines(absorbed) {
   const blocks = [];
   const built = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
-    const fresh = entries.map(([key, value]) => [key, statedValue(value)]).filter(([key]) => !absorbed.has(key));
+    const fresh = [...new Map(entries.map(([key, value]) => [key, statedValue(value)])).entries()].filter(([key]) => !absorbed.built.has(key));
     if (fresh.length === 0) continue;
     for (const [key, value] of fresh) built.set(key, value);
     blocks.push([`# ${crate}`, ...fresh.map(([key]) => key)]);
   }
   const foot = [
     '# The entries this repository\'s own crates read through `workspace = true`.',
-    '# They stand outside every absorbed segment: a key written here is a key no take rewrites.',
+    '# They are stated here beside the rows the take writes: a key stands in this table once.',
   ];
   return { blocks, built, foot };
 }
 
-const REGIONS = [
-  { key: 'absorbed members', file: 'manifest', holder: 'tree', table: 'workspace', array: 'members', endsAtTable: false },
-  { key: 'seam members', file: 'manifest', holder: 'none', table: 'workspace', array: 'members', endsAtTable: false },
-  { key: 'seam excludes', file: 'manifest', holder: 'none', table: 'workspace', array: 'exclude', endsAtTable: false },
-  { key: 'absorbed excludes', file: 'manifest', holder: 'all', table: 'workspace', array: 'exclude', endsAtTable: false },
-  { key: 'own workspace data', file: 'manifest', holder: 'none', table: 'workspace.dependencies', array: null, endsAtTable: false },
-  { key: 'absorbed workspace data', file: 'manifest', holder: 'tree', table: 'workspace.dependencies', array: null, endsAtTable: false },
-  { key: 'absorbed package data', file: 'manifest', holder: 'all', table: 'workspace.package', array: null, endsAtTable: false },
-  { key: 'absorbed patches', file: 'manifest', holder: 'tree', table: 'patch.crates-io', array: null, endsAtTable: true },
-  { key: 'absorbed profiles', file: 'manifest', holder: null, table: null, array: null, endsAtTable: false },
-  { key: 'absorbed byte fidelity', file: 'attributes', holder: 'tree', table: null, array: null, endsAtTable: false },
-];
-
-function regionStem(key, holder) {
-  return `${key}${holder === '' ? '' : `: ${holder}`}`;
+function dependencyLines(absorbed, own) {
+  return [
+    ...dataNote(),
+    ...renderDependencyRows(absorbed.built),
+    ...own.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.map((key) => renderDependency(key, own.built.get(key))[0])]),
+    ...own.foot,
+  ];
 }
 
-function namesHeld(stem, region, holder) {
-  const named = [holder, holder.split('/').filter((part) => part !== '').pop()];
-  for (const project of compiledProjects()) {
-    if (memberLanding(project, '') !== holder) continue;
-    named.push(project.id, project.root.split('/').filter((part) => part !== '').pop());
-  }
-  return named.filter((name) => typeof name === 'string' && name !== '').some((name) => stem === `${regionStem(region.key, name)}` || stem === `${region.key} ${name}`);
+function memberLines(absorbed, seams) {
+  return [...absorbed, ...seams];
 }
 
-function orderOf(stem, region, treeIds) {
-  return Number(treeIds.some((holder) => stem === `${regionStem(region.key, holder)}` || stem === `${region.key} ${holder}`));
+/// The rows of the patch table: every key a tree states once, then the edges of a crate no tree states a series of, so a key stands in
+/// the table once and a crate the root resolves answers one row.
+function patchLines(absorbed, edges) {
+  const stated = new Set(absorbed.map((row) => patchKey(row)).filter((key) => key !== null));
+  return [...absorbed, ...edges.filter((row) => !stated.has(patchKey(row)))];
 }
 
-/// A span is answered by the holder its marker names: the name stands inside the stem the writer writes, so the span is found
-/// under the first holder of the region whose own stem is that name, and no region reads a span as any holder but its own.
-function sortSpans(spans, region, declared, treeIds) {
-  const named = [];
-  const unnamed = [];
-  const stray = [];
-  for (const span of spans) {
-    if (span.key !== region.key) {
-      if (span.stem.startsWith(`${region.key} `)) stray.push(span);
-      continue;
-    }
-    if (span.stem === region.key || declared.has(span.stem.slice(region.key.length + 2))) named.push(span);
-    else unnamed.push(span);
-  }
-  const ordered = (entries) => entries.sort((left, right) => orderOf(left.stem, region, treeIds) - orderOf(right.stem, region, treeIds) || left.from - right.from);
-  return { named: ordered(named), unnamed: ordered(unnamed), stray };
+/// The root card is written by this step whole, at the mirror root: the tables of the clone stand first, then each part below as one
+/// table of its own. The one member list, the one excluded list and the one dependency table stand in this card and in no card a tree
+/// states, so each key stands here once and no row carries the mark that bounded a written span.
+function writeRootCard(manifestText, attributesText, parts, card) {
+  const terminator = lineTerminator(manifestText);
+  const settled = new Set(parts.map((part) => part.at));
+  const manifest = [...cloneRows(card, settled), ...parts.flatMap((part) => [`[${part.at}]`, ...part.lines, ''])];
+  const attributes = [...attributesText.split(/\r?\n/).filter((line) => line !== ''), ...parts.filter((part) => part.at === 'root').flatMap((part) => part.lines)];
+  return { manifest: manifest.map((line) => line + terminator), attributes };
 }
 
-/// The one holder a span's marker states: the region and the holder are one stem, so a span answers the holder whose stem it is
-/// and no other, whichever of the region's holders the plan below is currently ranking.
-function holdersOf(region, stem, declared, treeIds) {
-  const holders = [];
-  for (const holder of declared) {
-    if (stem === regionStem(region.key, holder)) holders.push(holder);
-  }
-  if (stem === region.key && declared.has('')) holders.push('');
-  if (region.holder === 'tree') {
-    for (const holder of treeIds) {
-      if (!namesHeld(stem, region, holder) || holders.includes(holder)) continue;
-      holders.push(holder);
-    }
-    return holders;
-  }
-  if (region.holder === 'all') {
-    for (const holder of treeIds) {
-      if (namesHeld(stem, region, holder)) holders.push('');
-    }
-    return holders;
-  }
-  for (const treeId of treeIds) {
-    if (stem === `${regionStem(region.key, treeId)}` || stem === `${region.key} ${treeId}`) holders.push('');
-  }
-  return holders;
-}
-
-function markers(holder, key) {
-  const name = `${SENTINEL_PREFIX} ${regionStem(key, holder)}`;
-  return {
-    absent: `${name}${SENTINEL_ABSENT}`,
-    begin: `${name}${SENTINEL_OPEN}`,
-    end: `${name}${SENTINEL_END}`,
-  };
-}
-
-function sentinelStem(line) {
-  const read = line.match(SENTINEL_LINE);
-  if (read === null) return null;
-  if (read[1].endsWith(SENTINEL_OPEN)) return { stem: read[1].slice(0, -SENTINEL_OPEN.length), sentinel: 'Opened' };
-  if (read[1].endsWith(SENTINEL_END)) return { stem: read[1].slice(0, -SENTINEL_END.length), sentinel: 'Closed' };
-  if (read[1].endsWith(SENTINEL_ABSENT)) return { stem: read[1].slice(0, -SENTINEL_ABSENT.length), sentinel: 'Absent' };
-  return { stem: read[1], sentinel: 'Note' };
-}
-
-/// A marker that names no holder at the shape of a marker that does is the statement of a region that stands with no holder, and
-/// the two are one region: the marker states which of the two it is, so a region answers to one name and its absent form stands
-/// where its own span would.
-function regionKeyOf(stem) {
-  const named = stem.endsWith(SENTINEL_ABSENT) ? stem.slice(0, -SENTINEL_ABSENT.length) : stem;
-  const whole = REGIONS.map((region) => region.key).filter((key) => named === key);
-  if (whole.length !== 0) return whole[0];
-  const holder = REGIONS.map((region) => region.key).filter((key) => named.startsWith(`${key}: `));
-  return holder.length === 0 ? named : holder[0];
-}
-
-/// A region's span is bounded by the marker that opens it and the marker that shuts it, and a marker that stands alone states the
-/// region it names over the one line it stands on.
-function spansFor(content) {
-  const spans = [];
-  const shut = new Set();
-  for (let index = 0; index < content.length; index += 1) {
-    const marker = sentinelStem(content[index]);
-    if (marker === null || !['Opened', 'Absent', 'Closed'].includes(marker.sentinel)) continue;
-    const key = regionKeyOf(marker.stem);
-    if (marker.sentinel === 'Opened') {
-      const close = content.findIndex((line, below) => below > index && contentOf(line) === `${SENTINEL_PREFIX} ${marker.stem}${SENTINEL_END}`);
-      if (close === -1) throw new Error(`host manifest: end sentinel not found for ${contentOf(content[index])}`);
-      spans.push({ from: index, to: close, stem: marker.stem, key });
-      shut.add(close);
-      index = close;
-      continue;
-    }
-    if (marker.sentinel === 'Closed' && shut.has(index)) continue;
-    spans.push({ from: index, to: index, stem: marker.stem, key });
-  }
-  return spans;
-}
-
-function hostStatedText(hostText, regionKey) {
-  const held = splitLines(hostText);
-  const dropped = new Set(spansFor(held.map(contentOf))
-    .filter((span) => span.key === regionKey)
-    .flatMap((span) => [...Array(span.to - span.from + 1).keys()].map((offset) => span.from + offset)));
-  return held.filter((line, at) => !dropped.has(at)).join('\n');
-}
-
-/// A span a region carries answers for the holder it names or it stands in no plan: the sections that write one holder write one
-/// span, and a second span under one holder is the marker read twice.
-/// The sections the run writes are the regions it plans, so the spans are read under those alone: a region the run answers with a
-/// written span is a region whose span the run rewrites, and one it only reads off the card stands where it stands.
-/// A region stands in a plan of its own at the span it already holds: the region and the holder are one span, so a region the
-/// sections state a holder of rewrites that span and a region they state no holder of stands at the place it belongs. The
-/// sections that state a body are the ones written, and a span whose holder no section states is a span the run no longer writes.
-function regionPlans(name, file, located, sections, dropped, regions) {
-  const plans = [];
-  let cursor = 0;
-  for (const region of regions.filter((entry) => entry.file === name)) {
-    const held = [...(located.get(region.key) ?? [])].sort((left, right) => left.span.from - right.span.from);
-    const owned = sections.filter((entry) => entry.key === region.key);
-    const live = owned.filter((section) => section.body !== null).length;
-    const blocks = owned.filter((section) => section.body !== null).map((section) => ({
-      holder: section.holder,
-      rows: sectionBlock(section, file.terminator),
-    }));
-    const holders = new Set(blocks.map((block) => block.holder));
-    const standing = held.filter((entry) => holders.has(entry.holder));
-    dropped.push(...held.filter((entry) => !holders.has(entry.holder)));
-    if (standing.length === 0) {
-      const placed = insertionPoint(file.lines, region, cursor);
-      const at = placed.inserted;
-      const header = region.table === null ? [] : [placed.header];
-      plans.push({
-        file: name,
-        region,
-        blocks,
-        at,
-        span: null,
-        live,
-        swallowed: [],
-        claimedRows: [],
-        headers: header,
-        again: [],
-      });
-      cursor = at + header.length;
-      continue;
-    }
-    const content = file.lines.map(contentOf);
-    const header = region.table === null ? -1 : content.findIndex((line) => line.trim() === `[${region.table}]`);
-    const slots = standing.map((entry) => ({ from: entry.span.from, to: entry.span.to, holder: entry.holder, again: entry.again }));
-    const ends = new Map();
-    const brackets = new Map();
-    const heads = new Map();
-    for (const slot of slots) {
-      const table = `[${region.table}]`;
-      heads.set(slot, region.table === null || content[slot.from].trim() !== table ? [] : [slot.from]);
-      const inner = header !== -1 && header > slot.from && header < slot.to
-        ? closingOf(content, header, slot.to + 1)
-        : -1;
-      brackets.set(slot, []);
-      if (inner === -1) continue;
-      ends.set(slot, inner);
-      for (let at = slot.from; at <= inner; at += 1) brackets.get(slot).push(at);
-    }
-    plans.push({
-      file: name,
-      region,
-      blocks,
-      at: slots[0].from,
-      span: slots.length === 1
-        ? { from: region.endsAtTable && ends.has(slots[0]) ? ends.get(slots[0]) : slots[0].from, to: slots[0].to }
-        : null,
-      live,
-      swallowed: [...located.values()].flat().filter(
-        (entry) => entry.region.key !== region.key && slots.some((slot) => entry.span.from > slot.from && entry.span.to <= slot.to),
-      ),
-      claimedRows: slots.flatMap((slot) => brackets.get(slot)),
-      headers: slots.flatMap((slot) => heads.get(slot)),
-      again: slots.flatMap((slot) => slot.again),
-      slots: slots.map((slot) => ({
-        from: slot.from,
-        to: slot.to,
-        holder: slot.holder,
-        at: slot.from,
-        span: { from: region.endsAtTable && ends.has(slot) ? ends.get(slot) : slot.from, to: slot.to },
-      })),
-    });
-  }
-  return plans;
-}
-
-export function writeRegions(manifestText, attributesText, sections, treeIds, regions = REGIONS) {
-  const files = new Map([
-    ['manifest', { terminator: lineTerminator(manifestText), lines: splitLines(manifestText) }],
-    ['attributes', { terminator: lineTerminator(attributesText), lines: splitLines(attributesText) }],
-  ]);
-  const namesOf = new Map();
-  for (const region of regions) {
-    if (!files.has(region.file)) {
-      throw new Error(`host manifest: ${region.key} names the file ${JSON.stringify(region.file)}, which this step does not write`);
-    }
-    namesOf.set(region.key, new Set(sections.filter((section) => section.key === region.key).map(({ holder }) => holder)));
-  }
-  for (const region of regions) {
-    const content = files.get(region.file).lines.map(contentOf);
-    if (region.table !== null && !content.some((line) => line.trim() === `[${region.table}]`)) {
-      throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
-    }
-    if (region.array !== null) {
-      const opened = arrayAnchor(content, region.array, region.table === null ? 0 : content.findIndex((line) => line.trim() === `[${region.table}]`) + 1);
-      if (opened === -1) throw new Error(`host manifest: ${region.key} stands nowhere and its array ${region.array} = [ is not in the file`);
-      if (closingOf(content, opened, nextHeader(content, opened + 1)) <= opened) {
-        throw new Error(`host manifest: ${region.key} names the array ${region.array} closed on the line it opens at ${opened + 1}, and a region stands inside the array it writes`);
+/// The card a clone states, read at the parts this step writes for it: a table a part states leaves every key of it out, and a table
+/// named below the key of another stands with the keys no part writes. A key whose value is a list or a table opens a table of its
+/// own one level down, so that one stands as the head its rows are read at.
+function cloneRows(card, settled) {
+  const opening = new Set();
+  const heads = [];
+  for (const [table, held] of card) {
+    if (settled.has(table)) continue;
+    const head = table.split('.').slice(0, -1).join('.');
+    if (head === '' || settled.has(head)) {
+      for (const key of rowsOf(held).keys()) {
+        if (key !== table) opening.add(`${table}.${key}`);
       }
-    }
-  }
-  const claimed = new Set();
-  const held = new Map();
-  const orphans = [];
-  const dropped = [];
-  const spans = new Map([...files].map(([name, file]) => [name, spansFor(file.lines.map(contentOf))]));
-  const placedAt = new Set();
-  for (const region of regions) {
-    const { named, unnamed, stray } = sortSpans(spans.get(region.file), region, namesOf.get(region.key), treeIds);
-    const taken = new Set();
-    const take = (span, holder) => {
-      const place = `${region.file}\u0000${span.from}`;
-      if (placedAt.has(place)) return false;
-      placedAt.add(place);
-      claimed.add(`${region.file}\u0000${span.stem}\u0000${span.from}`);
-      const at = `${region.file}\u0000${regionStem(region.key, holder)}`;
-      if (held.has(at)) {
-        held.get(at).again.push(span);
-        return true;
-      }
-      held.set(at, { region, span, holder, again: [] });
-      return true;
-    };
-    for (const span of [...named, ...unnamed]) {
-      const free = holdersOf(region, span.stem, namesOf.get(region.key), treeIds).find((one) => !taken.has(one));
-      if (free === undefined) continue;
-      taken.add(free);
-      take(span, free);
-    }
-    for (const span of stray) {
-      if (region.holder !== 'tree') continue;
-      if (take(span, '')) orphans.push({ file: region.file, span });
-    }
-  }
-  const located = { manifest: new Map(), attributes: new Map() };
-  for (const [name, entry] of held) {    const [file] = name.split('\u0000');
-    if (!located[file].has(entry.region.key)) located[file].set(entry.region.key, []);
-    located[file].get(entry.region.key).push(entry);
-  }
-  const plans = [...files].flatMap(([name, file]) => regionPlans(name, file, located[name], sections, dropped, regions));
-  for (const plan of plans) {
-    if (plan.swallowed.length === 0) continue;
-    throw new Error(
-      `host manifest: ${plan.region.key} would take in ${plan.swallowed.map((entry) => entry.region.key).join(', ')}, ` +
-        'which stand under other keys, and one region replaces only its own lines',
-    );
-  }
-  const claim = new Map();
-  const gap = plans.filter((plan) => plan.live !== 0 && plan.span === null).flatMap((plan) => [...plan.headers, plan.at]);
-  for (const plan of plans) {
-    if (plan.live === 0) continue;
-    const held = plan.claimedRows.length === 0 ? [...plan.headers, plan.at] : [...plan.claimedRows, ...plan.headers];
-    const rows = plan.span === null ? [...held, plan.at] : held;
-    for (const at of rows) {
-      if (gap.includes(at) && plan.span === null) continue;
-      const atHeld = claim.get(`${plan.file}\u0000${at}`);
-      if (atHeld === undefined) {
-        claim.set(`${plan.file}\u0000${at}`, plan);
-        continue;
-      }
-      if (atHeld === plan) continue;
-      if (plan.span !== null) continue;
-      throw new Error(
-        `host manifest: ${atHeld.region.key} and ${plan.region.key} both write line ${at} in the ${plan.file} file, ` +
-          'and one line answers one region',
-      );
-    }
-  }
-  const edits = orphans.map((orphan) => ({ file: orphan.file, from: orphan.span.from, to: orphan.span.to, rows: [] }));
-  for (const entry of dropped) edits.push({ file: entry.region.file, from: entry.span.from, to: entry.span.to, rows: [''] });
-  const fresh = [];
-  for (const plan of plans) {
-    if (plan.span === null) {
-      const rows = plan.blocks.flatMap((block) => block.rows);
-      const absentRow = plan.blocks.length === 1 && plan.blocks[0].rows.length === 1 && plan.live === 0;
-      if (rows.length > 0 && !absentRow) fresh.push({ file: plan.file, at: plan.at, rows: plan.headers.length === 0 ? rows : [...plan.headers.map((header) => files.get(plan.file).lines[header]), ...rows] });
-      if (!absentRow) for (const stale of plan.again) edits.push({ file: plan.file, from: stale.from, to: stale.to, rows: [] });
       continue;
     }
-    for (const slot of plan.slots) {
-      const rows = plan.blocks.filter((block) => block.holder === slot.holder).flatMap((block) => block.rows);
-      edits.push({ file: plan.file, from: plan.span.from, to: plan.span.to, rows });
+    if (!heads.includes(head)) heads.push(head);
+  }
+  const below = new Set([...card.keys()].filter((table) => heads.some((head) => table === head || table.startsWith(`${head}.`))));
+  const rows = [];
+  for (const [table, held] of card) {
+    if (settled.has(table) || below.has(table) || opening.has(table)) continue;
+    const key = table.split('.').pop();
+    const listed = rowsOf(held).get(key);
+    rows.push(`[${table}]`, ...(listed === undefined ? held : listed), '');
+  }
+  for (const head of heads) {
+    const stated = [...card].filter(([table]) => table === head || table.startsWith(`${head}.`));
+    rows.push(`[${head}]`, ...stated.flatMap(([table, held]) => [...rowsOf(held)]
+      .filter(([key]) => !opening.has(`${table}.${key}`) && key !== table.split('.').pop())
+      .flatMap(([, lines]) => lines)), '');
+    for (const [table, held] of stated.filter(([name]) => name !== head)) {
+      const key = table.split('.').pop();
+      if (!opening.has(`${table}.${key}`)) continue;
+      rows.push(`[${table}]`, ...rowsOf(held).get(key) ?? [], '');
     }
-    for (const stale of plan.again) edits.push({ file: plan.file, from: stale.from, to: stale.to, rows: [] });
   }
-  for (const edit of edits.sort((left, right) => right.from - left.from)) {
-    files.get(edit.file).lines.splice(edit.from, edit.to - edit.from + 1, ...edit.rows);
-  }
-  for (const write of fresh.sort((left, right) => right.at - left.at)) {
-    files.get(write.file).lines.splice(write.at + 1, 0, ...write.rows);
-  }
-  return { manifest: files.get('manifest').lines, attributes: files.get('attributes').lines };
-}
-
-function insertionPoint(lines, region, cursor) {
-  const content = lines.map(contentOf);
-  const header = region.table === null ? 0 : content.findIndex((line) => line.trim() === `[${region.table}]`) + 1;
-  if (region.table !== null && header === 0) {
-    throw new Error(`host manifest: ${region.key} stands nowhere and its table [${region.table}] is not in the file`);
-  }
-  const opened = region.array === null ? -1 : arrayAnchor(content, region.array, header);
-  const limit = nextHeader(content, header);
-  if (opened === -1) return { inserted: Math.min(Math.max(cursor, header), limit - 1), header };
-  return { inserted: Math.min(Math.max(closingOf(content, opened, nextHeader(content, opened + 1)), cursor + 1), limit - 1), header };
+  return rows;
 }
 
 function nextHeader(content, from) {
@@ -546,17 +284,6 @@ function nextHeader(content, from) {
   return content.length;
 }
 
-function generatedNote() {
-  return [
-    '# The host workspace root adopts these entries verbatim. Do not edit by hand:',
-    '# the next take regenerates the segment and any edit here is lost.',
-  ];
-}
-
-function segmentRows(rows) {
-  return rows.length === 0 ? null : [...generatedNote(), ...rows];
-}
-
 function dataNote() {
   return [
     '# Dependency entries the absorbed crates resolve through `workspace = true`.',
@@ -564,33 +291,6 @@ function dataNote() {
     '# where two trees both name it, the entry below stands only when one range admits both,',
     `# and a note above the entry says which trees it came from (${SERIES_HOME} at the absorbed root).`,
   ];
-}
-
-function arrayAnchor(content, name, from) {
-  const open = new RegExp(`^\\s*${name}\\s*=\\s*\\[`);
-  const limit = nextHeader(content, from);
-  for (let i = from; i < limit; i += 1) {
-    if (open.test(content[i])) return i;
-  }
-  return -1;
-}
-
-/// The line a bracket opened at closes on: a `[` a string or a comment carries opens nothing and a `]` those carry closes nothing.
-function closingOf(lines, from, limit) {
-  let depth = 0;
-  for (let at = from; at < limit; at += 1) {
-    const opened = [...lines[at]].filter((character) => character === '[').length;
-    const shut = [...lines[at]].filter((character) => character === ']').length;
-    depth += opened - shut;
-    if (depth === 0) return at;
-  }
-  throw new Error(`host manifest: the array opening at line ${from + 1} stands unterminated`);
-}
-
-function sectionBlock(section, terminator) {
-  const { marker, body } = section;
-  const rows = body === null ? [marker.absent] : [marker.begin, ...body.flatMap((line) => line.split('\n')), marker.end];
-  return rows.map((line) => line + terminator);
 }
 
 function crateCardsBelow(project) {
@@ -662,8 +362,10 @@ function prunedSnapshot(snapshotText, stale, sourceName) {
   return text;
 }
 
+/// The one row a tree answers for the bit fidelity it keeps: the tree's own directory below the card this step writes, as the card
+/// states it, so a clone states from the repository what the mirror stands at and never a place that card's host holds.
 function byteFidelityRows(project) {
-  const landing = relative(HOST_ROOT, memberLanding(project, '')).split('\\').join('/');
+  const landing = cardBase(mirrorRoot(project));
   return [`${landing === '' ? '' : `${landing}/`}** -text`];
 }
 
@@ -1755,11 +1457,11 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     if (members.length === 0) throw new Error(`${snapshotName}: members array is empty`);
     const upstreamExcludes = readStringArray(memberText, 'exclude', snapshotName);
     return {
-      members: segmentRows(outsideShell(project, statedMember(members, upstreamExcludes)).map((entry) => `"${workspaceEntry(project, entry)}",`)),
-      excludes: segmentRows([
+      members: outsideShell(project, statedMember(members, upstreamExcludes)).map((entry) => `"${workspaceEntry(project, entry)}",`),
+      excludes: [
         ...upstreamExcludes.filter((entry) => entry !== '.').map((entry) => `"${workspaceEntry(project, entry)}",`),
         ...excludedCratesOf(project).map((entry) => `"${workspaceEntry(project, entry)}",`),
-      ]),
+      ],
       data: null,
       dependencies: depended,
       patches: patched,
@@ -1801,8 +1503,8 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     );
   }
   return {
-    members: segmentRows([`"${workspaceRow(project, memberDirectory)}",`]),
-    excludes: segmentRows([]),
+    members: [`"${workspaceRow(project, memberDirectory)}",`],
+    excludes: [],
     data: null,
     dependencies: depended,
     patches: patched,
@@ -2180,67 +1882,25 @@ export function syncAbsorbedMembers({ quiet = false, frontend } = {}) {
   })), hostStatedKeys(hostText));
   const packageRows = packageDataLines(expected, hostText);
   const owned = ownDependencyLines(data);
-  const held = expected.map(({ segments }) => segments);
-  const once = {
-    'seam members': [
-      '# This repository\'s own seam crates. They take in no absorbed tree, so they are',
-      '# written once here and named after no tree.',
-      ...OWN_CRATES.map((entry) => `"${entry}",`),
-    ],
-    'seam excludes': null,
-    'own workspace data': owned.blocks.length === 0
-      ? null
-      : [...owned.blocks.flatMap(([comment, ...keys]) => [comment, ...keys.map((key) => renderDependency(key, owned.built.get(key))[0])]), ...owned.foot],
-    'absorbed excludes': held.flatMap((segments) => segments.excludes ?? []),
-    'absorbed package data': packageRows,
-    'absorbed profiles': profiles,
-  };
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     rows: segments.patches,
   })), hostText);
+  const members = memberLines(
+    expected.flatMap(({ project, segments }) => (segments.members ?? []).map((row) => `"${workspaceEntry(project, row.slice(1, -2))}",`)),
+    [...SEAM_MEMBERS, ...OWN_CRATES.map((entry) => `"${entry}",`)],
+  );
+  const excludes = [...new Set(expected.flatMap(({ segments }) => segments.excludes ?? []))];
+  const parts = [
+    { at: 'workspace', lines: [WORKSPACE_NOTE, ...members, ...excludes] },
+    { at: 'workspace.dependencies', lines: dependencyLines(data, owned) },
+    { at: 'workspace.package', lines: packageRows },
+    { at: 'patch.crates-io', lines: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
+    { at: 'profiles', lines: profiles ?? [] },
+    { at: 'root', lines: expected.flatMap(({ segments }) => segments.attributes ?? []) },
+  ];
   const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
-  const written = new Map();
-  for (const { region, holder, body } of REGIONS.flatMap((region) => (region.holder === 'tree'
-    ? expected.map(({ project, segments }) => {
-      const answersOneSeries = region.key === 'absorbed patches'
-        && [...singleSeries.values()].some((held) => held.from === `${project.id}/${crateCardOf(project)}`);
-      return {
-        region,
-        holder: memberLanding(project, ''),
-        body: answersOneSeries ? null : {
-          'absorbed members': segments.members,
-          'absorbed excludes': segments.excludes,
-          'absorbed workspace data': [...dataNote(), ...renderDependencyRows(data)],
-          'absorbed patches': segments.patches,
-          'absorbed byte fidelity': segments.attributes,
-        }[region.key],
-      };
-    })
-    : [{
-      region,
-      holder: '',
-      body: region.key === 'absorbed patches'
-        ? [...singleSeries.values()].flatMap((held) => held.lines)
-        : once[region.key],
-    }]))) {
-    const at = `${region.key}\u0000${holder}`;
-    if (written.has(at)) {
-      throw new Error(`host manifest: ${region.key} under ${JSON.stringify(holder)} is written twice, and one region writes once`);
-    }
-    written.set(at, {
-      key: region.key,
-      file: region.file,
-      table: region.table,
-      array: region.array,
-      holder,
-      marker: markers(holder, region.key),
-      body: Array.isArray(body) ? body : null,
-      endsAtTable: region.endsAtTable,
-    });
-  }
-  const roots = declared.map((project) => cardBase(mirrorRoot(project)));
-  const rows = writeRegions(hostText, hostAttributes, [...written.values()], roots);
+  const rows = writeRootCard(hostText, hostAttributes, parts, cardTable(splitLines(hostText)));
   const attributes = rows.attributes.join('\n');
   if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
   writeFileSync(ROOT_MIRROR, rows.manifest.join('\n'), 'utf8');
