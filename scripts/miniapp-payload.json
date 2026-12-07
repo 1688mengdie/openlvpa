@@ -2,10 +2,5 @@
   "source": "openalgo",
   "appId": "openalgo",
   "entry": "app.py",
-  "runtime": "python",
-  "backend": {
-    "entry": "source/app.py",
-    "root": "source",
-    "requirements": "source/requirements.txt"
-  }
+  "runtime": "python"
 }

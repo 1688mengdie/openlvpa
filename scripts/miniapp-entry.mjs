@@ -36,6 +36,10 @@ function frontendProductPath(project) {
 
 const SOURCE_PACKAGE = TREE_PACKAGE_MANIFEST;
 
+/// The one root the backend of a landing stands under: the identity card names it and the chain writes into it, so the
+/// place the host starts the program in is the place the program was written at.
+const BACKEND_ROOT = 'source';
+
 /// The host writes the page, the style and the module into one document, and reads the rest of what a MiniApp owns from
 /// the landing: a worker this chain lands runs no code, and the module the host runs is the page's own.
 const PLACEHOLDER_UI = 'export {};\n';
@@ -185,7 +189,7 @@ export function payloadDeclaration() {
   if (payload.runtime !== 'python') {
     fail(`${DECLARATION} names \`runtime\` as ${JSON.stringify(payload.runtime)}, and the one runtime this payload states is python`);
   }
-  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime', 'backend', 'frontend'].includes(key));
+  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime', 'frontend'].includes(key));
   if (extra.length > 0) {
     fail(`${DECLARATION} carries ${extra.join(', ')}, and a patch states itself in patches/ rather than a second time here`);
   }
@@ -708,35 +712,16 @@ function selfContainedFrontend(root, page) {
 }
 
 /// The backend a landing states on its identity card, read off the declaration this repository makes of the payload: the
-/// program the host starts, the directory it starts in and the requirements file its closure is read from, all inside the
-/// landing. A place that climbs out of the landing is reported here rather than carried: a program named outside the landing
-/// is a program the host reads from a place this chain never wrote.
-function backendInside(payload, project) {
-  const inside = (held) => {
-    const parts = String(held).split(/[\\/]/).filter((part) => part !== '' && part !== '.');
-    return parts.some((part) => part === '..') ? null : parts.join('/');
-  };
-  const backend = payload.backend;
-  if (backend === undefined || backend === null) return undefined;
-  const entry = typeof backend.entry === 'string' ? inside(backend.entry) : null;
-  const root = backend.root === undefined ? '' : inside(backend.root);
-  const requirements = backend.requirements === undefined ? '' : inside(backend.requirements);
-  if (entry === null || entry === '' || root === null || requirements === null) {
-    fail(
-      `${DECLARATION} names a backend whose entry, root or requirements escapes the landing: ` +
-        `${JSON.stringify(backend)}, and the host starts a backend from the landing it read`,
-    );
-    return undefined;
-  }
-  return { entry, root, requirements, served: declaredBackend(project).served ?? '.' };
-}
-
-/// What the identity card states of the backend: the three places the host reads, each relative to the landing's own root,
-/// and nothing of what this chain wrote the landing from.
+/// program the host starts and the requirements file its closure is read from, both below `BACKEND_ROOT` inside the landing,
+/// and the sources the program serves as that tree writes them. A place that climbs out of the landing is reported here
+/// rather than carried: a program named outside the landing is a program the host reads from a place this chain never wrote.
 function cardBackend(payload, project) {
-  const carried = backendInside(payload, project);
-  if (carried === undefined) return undefined;
-  return { entry: carried.entry, root: carried.root, requirements: carried.requirements };
+  const declared = declaredBackend(project);
+  return {
+    entry: placeInLanding(declared.entry, BACKEND_ROOT),
+    root: BACKEND_ROOT,
+    requirements: placeInLanding(declared.requirements, BACKEND_ROOT),
+  };
 }
 
 /// The places one tree states for the backend it carries, as that tree writes them: the program it starts, the
@@ -874,23 +859,22 @@ function withdrawLanding(target) {
 }
 
 /// The backend a payload carries, written at the places the identity card names: the sources the program serves, carried
-/// with the files the strip leaves below them, and then the entry and the requirements file the tree wrote among them. The
-/// card states a place relative to the landing's own root, so each is written at exactly the place the host reads it from.
-/// What is carried is what withdraws on the next landing, so a place that leaves this landing takes nothing else with it.
+/// with the files the strip leaves below them, and then the entry and the requirements file the tree wrote among them. Both
+/// the card and this landing read the one root `BACKEND_ROOT`, so each is written at exactly the place the host reads it
+/// from. What is carried is what withdraws on the next landing, so a place that leaves this landing takes nothing else with it.
 function landBackend(project, payload, target) {
-  const carried = backendInside(payload, project);
-  if (carried === undefined) return [];
+  const declared = declaredBackend(project);
   const written = [];
-  const served = carried.served ?? '.';
+  const served = declared.served ?? '.';
   for (const name of carriedPlace(project, served)) {
-    const place = placeInLanding(name, carried);
+    const place = placeInLanding(name, BACKEND_ROOT);
     const at = join(target, ...place.split('/'));
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, readFileSync(join(mirrorRoot(project), ...name.split('/'))));
     written.push(place);
   }
-  for (const stated of [carried.entry, carried.requirements]) {
-    const place = placeInLanding(stated, carried);
+  for (const stated of [declared.entry, declared.requirements]) {
+    const place = placeInLanding(stated, BACKEND_ROOT);
     if (written.includes(place)) continue;
     const from = join(mirrorRoot(project), ...stated.split('/'));
     if (!existsSync(from) || !statSync(from).isFile()) {
@@ -907,12 +891,16 @@ function landBackend(project, payload, target) {
   return written;
 }
 
-/// The place a file the strip carried stands at inside the landing: the tree's own sources stand below the root the card
-/// names for them, and a name that already reaches that root is the place it states.
-function placeInLanding(name, carried) {
-  const root = carried.root;
-  if (root === '' || name === root || name.startsWith(`${root}/`)) return name;
-  return join(root, name).split('\\').join('/');
+/// The place a file the strip carried stands at inside the landing: every file of the backend stands below the one root the
+/// card names for it, and a name that already reaches that root is the place it states.
+function placeInLanding(name, root) {
+  const held = String(name).split(/[\\/]/).filter((part) => part !== '' && part !== '.');
+  if (held.includes('..')) {
+    throw new Error(`[sync-openalgo-frontend] ${JSON.stringify(name)} climbs out of the landing, and the backend stands inside it`);
+  }
+  const stated = held.join('/');
+  if (stated === root || stated.startsWith(`${root}/`)) return stated;
+  return `${root}/${stated}`;
 }
 
 export function landBundle(payload, project, target, built) {
