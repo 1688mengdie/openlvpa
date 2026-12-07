@@ -12,7 +12,7 @@ import {
   rootCardPath,
 } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
+import { buildWrapper, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readStringArray } from './toml-lines.mjs';
 import { pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
@@ -130,7 +130,7 @@ function spoken(command, args, cwd, environment) {
 /// The packages a build of this workspace reads are the ones the root card and the mirror it lists resolve to: the frontend
 /// step lays them inside the working root, and the artifacts of a link read there as well.
 function cargoEnvironment() {
-  return { ...compilerEnvironment(), CARGO_TARGET_DIR: targetDir() };
+  return { ...wrapperEnvironment(), CARGO_TARGET_DIR: targetDir() };
 }
 
 function wrapper() {

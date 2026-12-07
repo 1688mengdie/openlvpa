@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, ex
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES } from "./own-crates.mjs";
 import { targetDir } from "./target-dir.mjs";
 
@@ -14,17 +15,15 @@ export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
 const REPOSITORY_ENV = "LVPA_REPO_ROOT";
 
-export const CARGO_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WRAPPER';
-
-export const CARGO_WORKSPACE_WRAPPER_ENV = 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER';
-
-export const RUSTC_WRAPPER_ENV = 'RUSTC_WRAPPER';
-
 const PINNED = "rust-toolchain.toml";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
 const BINS = [WRAPPER];
+
+const CARGO_DIRECTORY = ".cargo";
+
+const CARGO_CARD = "config.toml";
 
 export function wrapperBinary() {
   return join(targetDir(), "debug", `${WRAPPER}.exe`);
@@ -53,7 +52,6 @@ export function resolveGraph({ command, cwd = repository, environment = process.
 export function wrapperEnvironment(environment = process.env) {
   const held = { ...environment };
   delete held.RUSTC_WRAPPER;
-  delete held[CARGO_WRAPPER_ENV];
   held[REPOSITORY_ENV] = repository;
   held[WRAPPER_ENV] = wrapperBinary();
   const inherited = environment[WRAPPER_ENV];
@@ -61,13 +59,14 @@ export function wrapperEnvironment(environment = process.env) {
   return held;
 }
 
-export function compilerEnvironment(environment = process.env) {
-  const held = wrapperEnvironment(environment);
-  held[CARGO_WRAPPER_ENV] = held[WRAPPER_ENV];
-  held.RUSTC_WRAPPER = '';
-  held.RUSTC_WORKSPACE_WRAPPER = '';
-  held[CARGO_WORKSPACE_WRAPPER_ENV] = '';
-  return held;
+/// The card every compile the mirror is built by reads the wrapper off: cargo takes the compiler it wraps out of the `[build]`
+/// table of the card standing at the root of the workspace it resolves, so the binary stands written there and no command of this
+/// chain hands it one through the environment.
+function wrapperCard() {
+  const card = join(mirrorWorkspaceRoot(), CARGO_DIRECTORY, CARGO_CARD);
+  mkdirSync(dirname(card), { recursive: true });
+  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperBinary().replace(/\\/g, "/"))}\n`, "utf8");
+  return card;
 }
 
 export function wrapperArguments() {
@@ -137,6 +136,7 @@ export function buildWrapper() {
     rmSync(bench, { recursive: true, force: true });
   }
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
+  wrapperCard();
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);
 }
 
