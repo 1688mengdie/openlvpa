@@ -1986,9 +1986,34 @@ function cardFieldsWithoutLicenceFile(text) {
   return text.split(/(?<=\n)/u).filter((line) => !/^\s*license-file(?:\.workspace)?\s*=/u.test(line)).join('');
 }
 
+/// The card of a tree's root handed to the mirror: the one table every member of that workspace reaches stands written on it, so
+/// the crates `patches/` requires of the members stand in `[workspace.dependencies]` whole, and the table the tree states on some
+/// other card of its own stands here written as it states it.
+function rootTablesCard(project) {
+  const text = treeRootText(project);
+  const tables = splitLines(text).map(contentOf);
+  const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
+  if (open === -1) {
+    throw new Error(
+      `[sync-absorbed-members] ${project.id} hands its workspace root no [${DEPENDENCIES_TABLE}], and every crates row its ` +
+        'members state reaches the one table above them',
+    );
+  }
+  const close = nextHeader(tables, open + 1);
+  const stated = new Set(tables.slice(open + 1, close).map(patchKey).filter((key) => key !== null));
+  const edges = patchTableRows(memberEdgesText(project, true, snapshotMemberText(project), liveCardText(project)));
+  const fresh = patchLines(edges, []).filter((line) => {
+    const key = patchKey(line);
+    return key !== null && !stated.has(key);
+  });
+  return fresh.length === 0 ? text : [...tables.slice(0, close), ...fresh, ...tables.slice(close)].join('\n');
+}
+
 function writtenCard(project, where, held, reach = new Map()) {
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  if (where === TREE_MANIFEST && treeTableKeptOff(project)) return patchedReach(`${project.id}\u0000${where}`, treeRootText(project), reach);
+  if (where === TREE_MANIFEST && treeTableKeptOff(project)) {
+    return patchedReach(`${project.id}\u0000${where}`, rootTablesCard(project), reach);
+  }
   const stated = treeCard(held.text, memberSeries(project, where));
   const text = cardFieldsWithoutLicenceFile(stated);
   return patchedReach(`${project.id}\u0000${where}`, oneSeriesCard(
