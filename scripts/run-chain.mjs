@@ -190,23 +190,24 @@ function payload() {
   for (const held of syncOpenAlgoFrontend()) say(`payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
 }
 
-/// The frontend the native UI is built from is the app's own card, which the tree keeps and the root card does not list: nsh
-/// resolves the entry and the packages the renderers are compiled with out of that card, and it stands inside the mirror every
-/// other frontend of the same tree stands in. The install lays the packages that card and the root card name, and it stands below
-/// the lock, which settled the root card before anything is built from it. It fetches as it lays: nothing the walk below it reads
-/// asks a package to stand here before the crates' lock is resolved, and a fetch of its own would be a second, earlier answer to
-/// the question this step settles.
+/// The frontend the native UI is built from is the app's own sources, which the tree keeps and the root card does not list: nsh
+/// resolves the entry out of that app and the packages the renderers are compiled with out of the workspace, and the app stands
+/// inside the mirror every other frontend of the same tree stands in. The install lays the packages the root card and the cards
+/// its members state, and it stands below the lock, which settled the root card before anything is built from it. It fetches as
+/// it lays: nothing the walk below it reads asks a package to stand here before the crates' lock is resolved, and a fetch of its
+/// own would be a second, earlier answer to the question this step settles.
 ///
 /// The install roots at the workspace the merge wrote the cards of, which is the mirror: the members the card lists are a closure
-/// one store resolves, so a store laid anywhere else is that closure read against a card that names it from another directory. A
-/// builder of the closure stands at a member of that card, and node resolves a package of a member's card from the member's own
-/// store before it climbs to the one the workspace root laid, so the app is installed on its own card as well while that card
-/// states no member row.
+/// one store resolves, so a store laid anywhere else is that closure read against a card that names it from another directory. An
+/// app that states no card of its own is no package the store resolves, so it reads the closure from the one install the workspace
+/// root lays and no install of its own stands beside that one.
+///
+/// The patches a member's card declares are applied by the install that resolves the member, and the card that declares them
+/// stands at the root this install roots at: a pack the workspace states stays unpatched wherever the install skips the step that
+/// applies it, so the install applies them and the pack the build reads is the one the card describes.
 function frontend() {
-  run('pnpm', ['install', '--ignore-scripts'], mirrorWorkspaceRoot(), pnpmEnvironment());
-  const app = join(mirrorWorkspaceRoot(), ...APP.split('/'));
-  run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace', '--config.confirm-modules-purge=false'], app, pnpmEnvironment());
-  say(`frontend: ${APP} stands linked from its own card beside the card the merge wrote`);
+  run('pnpm', ['install'], mirrorWorkspaceRoot(), pnpmEnvironment());
+  say(`frontend: ${APP} reads the closure the card at the mirror root lays`);
   return vendor();
 }
 
