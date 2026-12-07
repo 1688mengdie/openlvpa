@@ -35,7 +35,6 @@ import {
   snapshotSections,
   settleRoot,
   stripManifest,
-  takeRoot,
   workspaceEntry,
   workspaceRow,
 } from './absorbed-sources.mjs';

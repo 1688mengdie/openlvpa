@@ -235,6 +235,13 @@ export function settleRoot(project) {
   return join(targetDir(), 'settle', project.id);
 }
 
+/// The one copy of a tree a reader of its cards reads: the take is the copy the strip acts on, and that copy is dissolved with the
+/// strip, so a round that has laid the mirror and taken no second copy reads the mirror. A tree answered at two roots answers two
+/// sets of cards, so every reader of a card asks this and none of them answers the root for itself.
+export function treeCopyRoot(project) {
+  return existsSync(takeRoot(project)) ? takeRoot(project) : mirrorRoot(project);
+}
+
 /// The one tree the workspace is read off, whose root card, frontend card and lock stand at its mirror root: every card the
 /// merge writes for the whole workspace stands there, so the directory they stand in is the one directory a package manager
 /// resolves the closure of that workspace from.
@@ -342,11 +349,11 @@ function crateName(project) {
 /// place off the one copy the tree stands at.
 function cratePlaces(project, key) {
   const places = [];
-  const root = existsSync(takeRoot(project)) ? takeRoot(project) : mirrorRoot(project);
+  const root = treeCopyRoot(project);
   const face = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!walksInto(project, face, entry, where)) continue;
+      if (!walksInto(project, face, entry, where, root)) continue;
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) walk(join(dir, entry.name), named);
       if (!SNAPSHOT_CARD_NAMES.includes(entry.name)) continue;
@@ -383,7 +390,7 @@ export function cratePlacePath(project, key) {
         'requirement stands on the row the tree states, and no row of it stands anywhere',
     );
   }
-  const root = existsSync(takeRoot(project)) ? takeRoot(project) : mirrorRoot(project);
+  const root = treeCopyRoot(project);
   return cardPath(relative(root, place.at).split('\\').join('/'), cardBase(mirrorRoot(project)));
 }
 
@@ -728,22 +735,22 @@ function patchedCards(project) {
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
 
-/// A card a tree carries and the strip leaves stands on the take, which is the copy the strip acts on: the take is the one copy
-/// of the tree at one commit, so a card that answers `strip` stands in no list — the list and the strip are one predicate read
-/// twice, never two answers about one file. A card a directory carries below an installed one speaks for a package no tree
-/// states, so that walk skips the one directory name. A take that stands nowhere answers the cards the declaration states there.
+/// A card a tree carries and the strip leaves stands on the copy the tree stands at: that copy is the one copy of the tree at one
+/// commit, so a card that answers `strip` stands in no list — the list and the strip are one predicate read twice, over one root,
+/// never two answers about one file. A card a directory carries below an installed one speaks for a package no tree states, so
+/// that walk skips the one directory name. A tree whose copy stands nowhere answers the cards the declaration states there.
 export function takeCards(project) {
-  const root = takeRoot(project);
+  const root = treeCopyRoot(project);
   const face = stripRules(project);
   const held = new Map();
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!INSTALLED_DIRECTORIES.includes(entry.name) && walksInto(project, face, entry, where)) walk(join(dir, entry.name), named);
+        if (!INSTALLED_DIRECTORIES.includes(entry.name) && walksInto(project, face, entry, where, root)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where)) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where, root)) continue;
       held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
     }
   };
@@ -757,7 +764,7 @@ export function takeCards(project) {
 /// Every card one copy of one tree carries, walked by the same predicate the strip acts with: a card the strip takes is a card
 /// this list never states, so the strip and the list are one answer about one file.
 export function carriedCardNames(project) {
-  return carriedByTree(project, takeRoot(project), stripRules(project)).map((where) => `${project.id}\u0000${where}`);
+  return carriedByTree(project, treeCopyRoot(project), stripRules(project)).map((where) => `${project.id}\u0000${where}`);
 }
 
 /// The cards one copy of one tree states, walked by the same predicate the strip acts with: a card the strip takes is a card
@@ -768,10 +775,10 @@ export function carriedByTree(project, root, face) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (walksInto(project, face, entry, where)) walk(join(dir, entry.name), named);
+        if (walksInto(project, face, entry, where, root)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where)) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where, root)) continue;
       cards.push(named);
     }
   };
@@ -779,9 +786,9 @@ export function carriedByTree(project, root, face) {
   return cards;
 }
 
-/// Every place a tree states a card of its own, read off the one take list: the take is the copy the strip acts on, and a card
-/// the strip takes is a card this list never states. A card a directory carries below an installed one is skipped by that walk,
-/// so the list is read the same way here.
+/// Every place a tree states a card of its own, read off the one copy the tree stands at: a card the strip takes is a card this
+/// list never states. A card a directory carries below an installed one is skipped by that walk, so the list is read the same way
+/// here.
 function statedWheres(project) {
   return [...takeCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
 }
@@ -818,7 +825,7 @@ export function snapshotSections(project) {
 /// carries rather than one the tree installs, so the member's own card is the card of the closure. A tree that lists no member
 /// stands its frontends at the roots in `sync.frontend` and nowhere else.
 export function frontendCards(project) {
-  const listed = workspaceFiles(project, takeRoot(project));
+  const listed = workspaceFiles(project, treeCopyRoot(project));
   return new Map(
     [...snapshotSections(project)].filter(([where]) => {
       if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) return false;
@@ -834,7 +841,7 @@ export function frontendCards(project) {
 function snapshotReadingProblem(declared) {
   const why = memberCardProblem(declared);
   if (why === null) return null;
-  return `${takeRoot(declared)} carries ${why}`;
+  return `${treeCopyRoot(declared)} carries ${why}`;
 }
 
 function memberCardProblem(project) {
