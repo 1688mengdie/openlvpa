@@ -13,13 +13,15 @@ const PRODUCT_HOME = 'OPENBITFUN_HOME';
 
 const APP_DATA = join(process.env.APPDATA ?? process.env.HOME ?? REPO_ROOT, 'openbitfun');
 
-/// The data directory a window of this start keeps its session below: the root a run states, and where it states none the
-/// product's own directory beside its home.
+/// The data directory a window of this start keeps its session below: the user root a run states, and where it states none the
+/// user config root the desktop reads on this host, which is the same directory the product's own runs keep theirs in.
 function devDataDir(environment) {
-  const home = environment[PRODUCT_HOME];
   const user = environment[USER_ROOT];
   if (user !== undefined) return user;
-  return home === undefined ? APP_DATA : join(home, 'data');
+  const config = process.env[PRODUCT_HOME];
+  if (config !== undefined) return join(config, 'data');
+  if (process.platform === 'win32' && process.env.APPDATA !== undefined) return join(process.env.APPDATA, 'openbitfun', 'data');
+  return process.env.HOME === undefined ? APP_DATA : join(process.env.HOME, '.config', 'openbitfun', 'data');
 }
 
 function startRunner({ nsh, runner, app, url, environment, stage = (from) => from }) {
