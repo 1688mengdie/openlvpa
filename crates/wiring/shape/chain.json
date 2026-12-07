@@ -1,14 +1,14 @@
 {
   "steps": [
     { "name": "wrapper", "after": null, "writes": [], "reads": [] },
-    { "name": "take", "after": "wrapper", "writes": [], "reads": [] },
-    { "name": "snapshot", "after": "take", "writes": [], "reads": [] },
-    { "name": "absorb", "after": "snapshot", "writes": [], "reads": [] },
-    { "name": "merge", "after": "absorb", "writes": ["mirror", "rootCard", "attributes", "pnpmWorkspace", "pnpmLock"], "reads": ["mirror", "rootCard", "attributes"] },
+    { "name": "take", "after": "wrapper", "writes": ["take"], "reads": [] },
+    { "name": "snapshot", "after": "take", "writes": ["settle"], "reads": ["take"] },
+    { "name": "absorb", "after": "snapshot", "writes": ["mirror"], "reads": ["take", "settle"] },
+    { "name": "merge", "after": "absorb", "writes": ["rootCard", "attributes", "pnpmWorkspace"], "reads": ["mirror", "rootCard", "attributes"] },
     { "name": "patches", "after": "merge", "writes": ["patched"], "reads": ["mirror"] },
     { "name": "payload", "after": "patches", "writes": ["payload"], "reads": ["mirror", "patched"] },
-    { "name": "lock", "after": "payload", "writes": ["lock"], "reads": ["rootCard", "patched", "payload"] },
-    { "name": "frontend", "after": "lock", "writes": ["installed"], "reads": ["mirror", "rootCard", "patched", "pnpmWorkspace", "pnpmLock", "lock"] },
+    { "name": "lock", "after": "payload", "writes": ["lock"], "reads": ["rootCard"] },
+    { "name": "frontend", "after": "lock", "writes": ["installed", "pnpmLock"], "reads": ["mirror", "rootCard", "patched", "pnpmWorkspace", "lock"] },
     { "name": "dissolve", "after": "frontend", "writes": [], "reads": ["installed"] },
     { "name": "dev", "after": "dissolve", "writes": [], "reads": ["lock", "rootCard", "installed", "wrapper"] },
     { "name": "start", "after": "dev", "writes": [], "reads": ["lock", "rootCard", "attributes", "installed"] }
