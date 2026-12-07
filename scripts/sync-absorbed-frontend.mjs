@@ -31,6 +31,7 @@ import {
 } from './absorbed-sources.mjs';
 import { prunedTargets } from './sync-absorbed-members.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
+import { pnpmEnvironment } from './target-dir.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
@@ -405,10 +406,12 @@ export function syncAbsorbedFrontend({ quiet = false } = {}) {
 /// The one resolution of the lock: the install reads the card this step just wrote, so the lock it leaves stands over that card
 /// and over no earlier one. The install roots at the directory that card stands in, which is where the packages it resolves are
 /// laid: a lock written beside a card states the members of the workspace of its own directory, and one written anywhere else
-/// states a workspace this card is read into rather than the one it lists.
+/// states a workspace this card is read into rather than the one it lists. The directories pnpm writes are the ones the chain
+/// states for every install it sends, so this install and the frontend step that follows it read one store.
 function resolveLock() {
   spawnSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], {
     cwd: dirname(HOST_WORKSPACE),
+    env: pnpmEnvironment(),
     stdio: 'inherit',
   });
 }

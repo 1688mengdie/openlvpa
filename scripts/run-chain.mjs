@@ -15,7 +15,7 @@ import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, compilerEnvironment, wrapperBinary } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readStringArray } from './toml-lines.mjs';
-import { targetDir } from './target-dir.mjs';
+import { pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { STEPS } from './sync-upstream.mjs';
 
@@ -199,9 +199,9 @@ function payload() {
 /// store before it climbs to the one the workspace root laid, so the app is installed on its own card as well while that card
 /// states no member row.
 function frontend() {
-  run('pnpm', ['install', '--ignore-scripts'], mirrorWorkspaceRoot());
+  run('pnpm', ['install', '--ignore-scripts'], mirrorWorkspaceRoot(), pnpmEnvironment());
   const app = join(dirname(resolveTake('openbitfun', VENDOR_SCRIPT)), ...APP.split('/'));
-  run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app);
+  run('pnpm', ['install', '--ignore-scripts', '--ignore-workspace'], app, pnpmEnvironment());
   say(`frontend: ${APP} stands linked from its own card beside the card the merge wrote`);
   return vendor();
 }
@@ -214,7 +214,7 @@ const APP = 'src/apps/desktop-nsh';
 /// script's parallel build, where it would reach for that producer before anything built it.
 function vendor() {
   const script = resolveTake('openbitfun', VENDOR_SCRIPT);
-  run(process.execPath, [script], dirname(dirname(script)));
+  run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
   say(`vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
 
