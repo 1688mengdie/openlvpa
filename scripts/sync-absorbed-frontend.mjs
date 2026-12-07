@@ -45,11 +45,11 @@ const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 /// A tree that lists no member of its own stands no package the install resolves through a card of this repository: every card
 /// below it is a package the tree carries, and the list its own workspace card states is the one this step carries.
 ///
-/// The root of that tree is a package of the workspace the one install resolves, and a member list names it as `.`: every member
-/// of the list is a place below the root, so the root is the one member no place of that list stands for, and a list that states
-/// it as below the root states a package no directory below the root holds.
+/// The list is read off the take, which is the tree as the material states it: the mirror carries the card this step writes, so a
+/// closure read there is this step's own last answer read back as its input, and a step that writes a card cannot be the reader of
+/// it. The take is dissolved at the end of the run, and every card of it is read while it stands.
 function closureForProject(project) {
-  return workspaceMembers(mirrorRoot(project)) ?? [];
+  return workspaceMembers(takeRoot(project)) ?? [];
 }
 
 function readManifest(text, where) {
@@ -373,6 +373,12 @@ export function writeFrontendCard() {
   const { nextText, unique } = frontendMembers();
   const written = !existsSync(HOST_WORKSPACE) || readFileSync(HOST_WORKSPACE, 'utf8') !== nextText;
   writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
+  if (unique.length === 0) {
+    throw new Error(
+      `[sync-absorbed-frontend] no member of any workspace card at the take stands in ${HOST_WORKSPACE}, and a card stating no ` +
+        'member is no closure the install resolves',
+    );
+  }
   return { packages: unique.length, written };
 }
 
