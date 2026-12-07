@@ -15,6 +15,7 @@ crate-type = ["rlib"]
 anyhow = "1"
 serde_json = "1"
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider"] }
+eventsource-stream = "0.2"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tokio = { version = "1", features = ["rt", "time"] }
 wasmi = { version = "0.31.2" }

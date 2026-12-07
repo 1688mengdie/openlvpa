@@ -127,7 +127,7 @@ pub use login::{
 pub use request::{QODER_COSY_VERSION, gateway_model_key};
 pub use response::{
     QueueRetryHint, UnfoldedFrame, envelope_is_unfamiliar, is_qoder_envelope, queue_retry_hint,
-    unfold_frame,
+    unfold_frame, unfolded_frame,
 };
 
 /// The request the host sends for a gateway inference call, carrying the COSY

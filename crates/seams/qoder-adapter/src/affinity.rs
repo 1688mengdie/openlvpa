@@ -8,7 +8,7 @@
 //! `reqwest::Request` carries no cookie jar, so the cookie is held here, and its
 //! only holder is the turn's own session.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The cookie the gateway pins a turn with.
 pub const AFFINITY_COOKIE: &str = "affinity";
@@ -70,7 +70,10 @@ pub struct AffinitySession {
     /// held in, so the boundary between two turns stands in the session rather
     /// than in the order its requests happen to be built.
     turn: Option<Arc<String>>,
-    cue: Option<AffinityCue>,
+    /// The cookie read off the turn's first frame. The host states the turn's
+    /// requests and reads its responses on two sides of one transport call, so
+    /// the value is held behind a shared cell rather than in the reader's hand.
+    cue: Arc<Mutex<Option<AffinityCue>>>,
 }
 
 impl AffinitySession {
@@ -78,25 +81,30 @@ impl AffinitySession {
     pub fn of_turn(turn: Option<&Arc<String>>) -> Self {
         Self {
             turn: turn.cloned(),
-            cue: None,
+            cue: Arc::new(Mutex::new(None)),
         }
     }
 
     /// The `Cookie` header every request of this turn carries from here on.
     pub fn header(&self) -> Option<String> {
-        self.cue.as_ref().map(AffinityCue::header)
+        self.cue
+            .lock()
+            .ok()
+            .and_then(|cue| cue.as_ref().map(AffinityCue::header))
     }
 
     /// Keeps the affinity cookie this response set for its turn.
-    pub fn follow(&mut self, response: &mut reqwest::Response) {
+    pub fn follow(&self, response: &mut reqwest::Response) {
         let found = response
             .headers()
             .get_all(reqwest::header::SET_COOKIE)
             .iter()
             .filter_map(|value| value.to_str().ok())
             .find_map(AffinityCue::of_set_cookie);
-        if let Some(cue) = found {
-            self.cue = Some(cue);
+        if let Some(cue) = found
+            && let Ok(mut held) = self.cue.lock()
+        {
+            *held = Some(cue);
         }
     }
 }

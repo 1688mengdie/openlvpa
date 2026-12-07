@@ -72,6 +72,14 @@ pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
     Some(UnfoldedFrame::Data(format!("data:{body}")))
 }
 
+/// The frame the host hands on in place of the envelope it received: the
+/// gateway's own `event` name, with `data` carrying the OpenAI payload.
+pub fn unfolded_frame(data: String) -> eventsource_stream::Event {
+    let mut event = eventsource_stream::Event::default();
+    event.data = data;
+    event
+}
+
 /// Queue-admission hint carried by a Qoder rate-limit envelope.
 ///
 /// The gateway answers an admitted-but-throttled inference with an HTTP 200
