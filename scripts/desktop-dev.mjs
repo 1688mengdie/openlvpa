@@ -163,15 +163,18 @@ export async function desktopDev({ settle = false } = {}) {
   const children = new Set([server]);
   let quitting = null;
   const stop = (signal) => {
-    quitting = signal;
     for (const child of children) {
       if (child.exitCode !== null || child.signalCode !== null) continue;
-      if (typeof child.stop === 'function') child.stop();
-      else child.kill(signal);
+      child.kill(signal);
     }
   };
+  const onQuit = (signal) => {
+    if (quitting !== null) return;
+    quitting = signal;
+    stop(signal);
+  };
   const onSignal = (signal) => {
-    if (quitting === null) stop(signal);
+    onQuit(signal);
     process.exitCode = signal === 'SIGINT' ? 130 : 143;
   };
   process.on('SIGINT', onSignal);
@@ -224,6 +227,7 @@ export async function desktopDev({ settle = false } = {}) {
     }
   } finally {
     stop('SIGTERM');
+    quitting = 'SIGTERM';
     await Promise.all([...children].map((child) => (child.exitCode !== null || child.signalCode !== null ? null : running(child).end)));
     if (ran) collectGarbage();
     process.off('SIGINT', onSignal);
