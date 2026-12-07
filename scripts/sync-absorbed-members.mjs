@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries } from './toml-lines.mjs';
-import { OWN_CRATES, OWN_DEPENDENCIES } from './own-crates.mjs';
+import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
 import {
   NATIVE_ONLY_EDGES,
   SERIES_HOME,
@@ -23,6 +23,7 @@ import {
   memberCard,
   memberLanding,
   mirrorRoot,
+  mirrorWorkspaceRoot,
   nativeOnlyCards,
   rootCardPath,
   shellDirectory,
@@ -41,6 +42,11 @@ const HOST_ROOT = resolve(__dirname, '..');
 const ROOT_SEED = join(HOST_ROOT, 'Cargo.toml');
 const ROOT_MIRROR = rootCardPath();
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
+
+/// The seed files the mirror root carries as its own, read at the place they hold here and written at that place below the mirror
+/// root: a file this repository states once and every step of the chain reads stands in the mirror under the name it holds here.
+const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
+
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
@@ -2093,6 +2099,23 @@ function rootCardText() {
   return ROOT_MIRROR !== '' && existsSync(ROOT_MIRROR) ? readFileSync(ROOT_MIRROR, 'utf8') : readFileSync(ROOT_SEED, 'utf8');
 }
 
+/// The seed files the mirror root carries: each stands at the mirror root under the name it holds in this repository, so a chain
+/// that reads the mirror reads the toolchain every crate of it is built with and the registry settings its install runs under.
+function buildRoot() {
+  const at = mirrorWorkspaceRoot();
+  mkdirSync(at, { recursive: true });
+  for (const name of HOST_ROOT_FILES) cpSync(join(HOST_ROOT, name), join(at, name));
+  return at;
+}
+
+/// The seam crates this repository keeps enter the mirror at the places they hold here: the root card lists them as members by
+/// those places, so a copy laid anywhere else is a member the card names and no directory carries.
+function landSeamSources() {
+  const at = join(mirrorWorkspaceRoot(), 'crates', 'seams');
+  mkdirSync(at, { recursive: true });
+  for (const crate of SEAM_CRATES) cpSync(join(HOST_ROOT, ...crate.split('/')), join(at, ...crate.split('/').slice(3)), { recursive: true });
+}
+
 export function syncAbsorbedMembers({ quiet = false } = {}) {
   const declared = compiledProjects();
   const landed = writeSnapshotCards();
@@ -2117,6 +2140,8 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   })));
 
   const hostText = rootCardText();
+  buildRoot();
+  landSeamSources();
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
