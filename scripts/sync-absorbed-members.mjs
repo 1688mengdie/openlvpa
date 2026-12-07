@@ -227,9 +227,10 @@ function segmentRows(rows, card) {
       throw new Error(twice);
     }
   }
+  const listed = new Set([...stated].filter(([, held]) => held.form === 'list').map(([key]) => key));
   return rows.filter((row) => {
     const key = row.match(CARD_ROW) === null ? null : dottedKey(row);
-    return key === null || !carded.has(key) || stated.get(key)[0] === row;
+    return key === null || !carded.has(key) || listed.has(key);
   });
 }
 
