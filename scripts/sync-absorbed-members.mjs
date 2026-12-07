@@ -1588,7 +1588,7 @@ function packageDataLines(expected) {
   const carried = new Map();
   for (const { project, segments } of expected) {
     for (const [key, value] of segments.package ?? []) {
-      if (LICENCE_KEYS.has(key) || segments.packageKeys.includes(key)) continue;
+      if (LICENCE_KEYS.has(key)) continue;
       const other = carried.get(key);
       if (other !== undefined && other.value !== value) {
         throw new Error(
