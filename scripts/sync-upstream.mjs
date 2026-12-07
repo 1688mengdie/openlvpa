@@ -106,7 +106,7 @@ function seriesEdges() {
 function stripOne(project) {
   const take = takeRoot(project);
   if (!existsSync(take)) throw new Error(`[sync-upstream] ${take} stands nowhere, and the strip acts on the take alone`);
-  takeWorkspaceTables(take);
+  takeWorkspaceTables(take, mechanism(project));
   takeDeclaredWorkspaceTables(project, take, declaredWorkspaceKeys(project));
   const removed = stripFace(project, take);
   if (removed.length > 0) {
@@ -394,7 +394,7 @@ function cutWindowFace(project, root, window) {
     rmSync(at, { recursive: true, force: true });
     removed.push(`${window.directory.join('/')}/${inside}`);
   }
-  takeWorkspaceTables(dir);
+  takeWorkspaceTables(dir, mechanism(project));
   return removed;
 }
 
@@ -410,11 +410,15 @@ function cutWindowFace(project, root, window) {
 /// it name no table of this card and leave with the segment.
 /// A table is the header and the rows below it, so the two leave or stay together: a header that leaves and a body that stays is
 /// a card cargo reads as rows of the table above it.
-export function takeWorkspaceTables(dir) {
+/// The tables a member card states are the ones the tree its workspace root resolves answers, so the rule reaches the cards of a
+/// tree that states its crates as members of its own card and no other: the card of a tree that hands in one crate and the card
+/// of a crate this repository keeps are cards the root of no workspace resolves.
+export function takeWorkspaceTables(dir, mechanismOfTree) {
   const card = join(dir, TREE_MANIFEST);
   if (!existsSync(card)) return;
+  if (mechanismOfTree !== 'cargo-workspace') return;
   const lines = readFileSync(card, 'utf8').split('\n');
-  if (resolve(dir) === resolve(REPO_ROOT) || /^[ \t]*\[workspace\][ \t]*$/m.test(lines.join('\n'))) return;
+  if (resolve(dir) === resolve(REPO_ROOT)) return;
   const kept = [];
   let inside = false;
   let cut = false;

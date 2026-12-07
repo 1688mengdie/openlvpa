@@ -79,11 +79,17 @@ export function wrapperArguments() {
 }
 
 /// The entries a members table holds, read from the bracket opening the value its key states to the bracket closing that value:
-/// the entries stand any number to a line, and no row past that bracket is an entry of that list.
+/// the entries stand any number to a line, and no row past that bracket is an entry of that list. A card that opens and closes
+/// the array on the row its key stands on states its entries on that row, so the value is read from there and no row past it.
 function memberEntries(text) {
   const lines = text.split("\n");
   const opened = lines.findIndex((line) => MEMBERS_ROW.test(line));
+  if (opened === -1) return new Set();
+  const from = lines[opened].indexOf("=") + 1;
+  const closed = closingBracket(lines[opened], from);
   const held = new Set();
+  for (const found of lines[opened].slice(from, closed === -1 ? undefined : closed).matchAll(/"([^"]*)"/gu)) held.add(found[1]);
+  if (closed !== -1) return held;
   for (const line of lines.slice(opened + 1)) {
     for (const found of line.matchAll(/"([^"]*)"/gu)) held.add(found[1]);
     if (line.includes("]")) break;
