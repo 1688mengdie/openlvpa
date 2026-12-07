@@ -438,9 +438,22 @@ function cratePlaces(project, key) {
   return places;
 }
 
-/// The place a required crate stands at, as the place a row of the root card names it: the row is counted from the directory the
-/// card stating it stands in, and that directory is the place it holds inside the tree joined to the place the tree stands at
-/// below the root card. A tree the root card stands at states its own place alone.
+/// The place one member of the root card stands at, as a row of that card names it: the base is the directory the card stands in,
+/// never the tree root, and every place below that base is read off it. A row is read from the directory of the card that states
+/// it, so the place a row states is that directory's; this answer is that place and no second reading of it.
+function rootCardRow(project, key, place) {
+  const under = relative(mirrorRoot(project), place).split(sep).join('/');
+  if (under === '..' || under.startsWith('../') || isAbsolute(under)) {
+    throw new Error(
+      `[absorbed-sources] a row of the root card states \`${key}\` at ${place}, which stands outside ${mirrorRoot(project)} and so ` +
+        'names no member of that workspace',
+    );
+  }
+  return cardPath(under, cardBase(mirrorRoot(project)));
+}
+
+/// The place a required crate stands at, as the place a row of the root card names it: the copy the cards are read off answers
+/// only where that place stands, so the take and the mirror answer one row and the row stands below the root card either way.
 export function cratePlacePath(project, key) {
   const place = cratePlaces(project, key)[0];
   if (place === undefined) {
@@ -449,18 +462,17 @@ export function cratePlacePath(project, key) {
         'requirement stands on the row the tree states, and no row of it stands anywhere',
     );
   }
-  const root = treeCopyRoot(project);
-  return cardPath(relative(root, place.at).split('\\').join('/'), cardBase(mirrorRoot(project)));
+  return rootCardRow(project, key, join(mirrorRoot(project), ...relative(treeCopyRoot(project), place.at).split(sep)));
 }
 
 /// The row the root table states for one required crate: the place the crate stands at below the root card and the features the
 /// member cards declare for it, which are the two fields a requirement stands for and the whole of it. A declaration that states
-/// the place itself states it below the tree root, and a declaration that names no place states the place the tree's own cards
-/// state it at.
+/// the place itself states it from the tree root, and a declaration that names no place takes the place the tree's own cards state
+/// it at; both are answered by the one reading of a row of the root card.
 export function rootEdgeOf(project, crate) {
   const path = crate.path === null || crate.path === undefined
     ? cratePlacePath(project, crate.key)
-    : cardPath(crate.path, cardBase(mirrorRoot(project)));
+    : rootCardRow(project, crate.key, join(mirrorRoot(project), ...crate.path.split('/').filter((part) => part !== '' && part !== '.')));
   return `${crate.key} = { ${[`path = ${JSON.stringify(path)}`, featureRow(crate.features)].join(', ')} }`;
 }
 
@@ -556,30 +568,60 @@ export function carriedPatchEdges(project, where, text, crates, template) {
 }
 
 /// The root card a tree states, with the row of every required crate standing in `[workspace.dependencies]`: the row is the
-/// place the crate stands at below the tree root and the features the member cards declare for it, which are one crate's one row
+/// place the crate stands at below the root card and the features the member cards declare for it, which are one crate's one row
 /// in the one table the members reach it through. The table the row lands in is the one card the row is written on, so a key that
-/// card already states stands where it states it and no card beside it answers for that key.
+/// card already states is a row read from the directory that card stands in whatever card stated it first, and a row that climbs
+/// above that directory is rewritten where it stands rather than answered a second time beside itself.
 export function carriedRootRows(project, text, crates) {
   if (crates.length === 0) return text;
-  const lines = splitLines(text);
+  const lines = splitLines(text).map(contentOf);
   const held = rootDependencyKeys(text);
   const keyed = new Set();
-  const fresh = crates.filter((crate) => {
-    if (held.has(crate.key) || keyed.has(crate.key)) return false;
+  for (const crate of crates) {
+    if (keyed.has(crate.key)) continue;
     keyed.add(crate.key);
-    return true;
-  });
-  if (fresh.length === 0) return text;
-  const at = rootTableEnd(lines.map(contentOf));
+    if (held.has(crate.key)) relandRootRow(project, lines, crate);
+  }
+  const fresh = crates.filter((crate) => held.has(crate.key) === false && keyed.has(crate.key));
+  const run = text.includes('\r\n') ? '\r\n' : '\n';
+  if (fresh.length === 0) return lines.join(run);
+  const at = rootTableEnd(lines);
   if (at < 0) {
     throw new Error(
       `[absorbed-sources] ${project.id} states no \`[${ROOT_DEPENDENCIES_TABLE}]\` head and no \`${ROOT_DEPENDENCIES_TABLE}.<key>\` row ` +
         'in place of it, and the row a crate patches/ requires is read by every member out of that table',
     );
   }
-  const run = text.includes('\r\n') ? '\r\n' : '\n';
   lines.splice(at, 0, ...fresh.map((crate) => `${rootEdgeOf(project, crate)}${run}`));
-  return lines.join('\n');
+  return lines.join(run);
+}
+
+/// The row one root table already states for a required crate, read from the directory the root card stands in: the card the row
+/// stands on is the one place every `path` row of it is counted from, and a card that carried the row in from another directory has
+/// it climbing above this one, so the place the row states is taken and the row written back as the place that stands. A row that
+/// states no place, or states one already below the card, is that row. A key a head opens on its own is no row of this table.
+function relandRootRow(project, lines, crate) {
+  const at = rootTableAt(lines);
+  if (at < 0) {
+    throw new Error(
+      `[absorbed-sources] \`${crate.key}\` stands among the keys of the root table and no one row of that table states it, so no row ` +
+        'of it is rewritten to the place the root card reads it from',
+    );
+  }
+  for (let line = at + 1; line < lines.length && !/^\s*\[/u.test(lines[line]); line += 1) {
+    const named = /^\s*([A-Za-z0-9_-]+(?:\.(?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*'))*)\s*=\s*(.*)$/u.exec(lines[line]);
+    if (named === null || memberKey(named[1]) !== crate.key) continue;
+    const stated = named[2].match(/\bpath\s*=\s*"([^"]*)"/u);
+    const climbs = stated === null ? null : stated[1].match(/^(?:\.\.\/)+(.+)$/u);
+    if (climbs === null) return;
+    lines[line] = lines[line].replace(stated[0], `path = ${JSON.stringify(cratePlacePath(project, crate.key))}`);
+    return;
+  }
+}
+
+/// The crate one row of a card names: the last segment of a dotted key, unquoted, which is the name TOML reads the row under.
+function memberKey(stated) {
+  return stated.split('.').map((part) => part.replace(/^["']|["']$/gu, '')).pop();
 }
 
 /// Every row one card states in one table, as the key it states there: a head opens the table it names to the head after it, a
