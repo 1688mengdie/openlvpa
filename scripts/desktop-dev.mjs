@@ -166,24 +166,26 @@ export async function desktopDev({ settle = false } = {}) {
     if (quitting !== null) end(child);
     return child;
   };
-  const end = (child) => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const whole = (run) =>
-      execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, run).on('error', () => {});
-    if (process.platform !== 'win32') {
-      child.kill('SIGTERM');
+  const end = async (child) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      child.unref();
       return;
     }
-    whole(() => {});
+    const gone = running(child).end;
+    if (process.platform !== 'win32') child.kill('SIGTERM');
+    else execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {}).on('error', () => {});
+    await gone;
+    child.unref();
   };
   const stop = (signal) => {
     quitting = signal;
-    for (const child of children) end(child);
+    return Promise.all([...children].map(end));
   };
   const server = stand(startDevServer({ nsh: binary }));
   const onSignal = (signal) => {
-    if (quitting === null) stop(signal);
     process.exitCode = signal === 'SIGINT' ? 130 : 143;
+    if (quitting !== null) process.exit();
+    else stop(signal).then(() => process.exit());
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -235,8 +237,7 @@ export async function desktopDev({ settle = false } = {}) {
       watch();
     }
   } finally {
-    stop('SIGTERM');
-    await Promise.all([...children].map((child) => (child.exitCode !== null || child.signalCode !== null ? null : running(child).end)));
+    await stop('SIGTERM');
     if (ran) collectGarbage();
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

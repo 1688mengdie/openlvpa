@@ -313,6 +313,7 @@ export async function runChain(entranceName) {
     grounded = (await stepAt(name)(absorbedProjects(), grounded, visible)) ?? grounded;
   }
   if (entranceName === 'dev' && unfolded) writeFileSync(SEED_RECORD, `${seedFingerprint()}\n`);
+  return 0;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

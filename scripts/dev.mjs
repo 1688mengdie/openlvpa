@@ -1,4 +1,4 @@
 #!/usr/bin/env node
 import { runChain } from './run-chain.mjs';
 
-await runChain('dev');
+process.exitCode = await runChain('dev');
