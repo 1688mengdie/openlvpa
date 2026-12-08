@@ -259,11 +259,7 @@ export function rootCardPath() {
 }
 
 export function lockPath() {
-  return join(mirrorWorkspaceRoot(), 'Cargo.lock');
-}
-
-export function mirrorWorkspaceRoot() {
-  return targetDir();
+  return join(targetDir(), 'Cargo.lock');
 }
 
 export function declarationOf(project) {

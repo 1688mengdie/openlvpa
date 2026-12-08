@@ -1,10 +1,10 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
-import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { SERIES_HOME, installStepFileOf, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
+import { ownEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
-import { spawnCommand, standRun, targetDir, targetPath } from './target-dir.mjs';
+import { spawnCommand, standRun, targetPath } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 export const PROFILE = 'desktop-dev';
@@ -202,11 +202,11 @@ function builtBackend(target) {
 
 async function cargo(args, { cwd, env }) {
   process.stdout.write(`$ cargo ${args.join(' ')}\n`);
-  await settled(spawnCommand('cargo', args, { cwd, environment: env, stdio: 'inherit', windowsHide: true }), cwd);
+  await settled(spawnCommand('cargo', args, { cwd, environment: ownEnvironment(env), stdio: 'inherit', windowsHide: true }), cwd);
 }
 
 function buildEnvironment(binary) {
-  return wrapperEnvironment({ ...nshEnvironment(binary), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() });
+  return ownEnvironment(nshEnvironment(binary));
 }
 
 export async function build({ nsh, target = undefined, ui = true } = {}) {
