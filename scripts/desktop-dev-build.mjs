@@ -298,22 +298,6 @@ export function watchBackend({ nsh, target = undefined, roots, watching = () => 
   };
 }
 
-export function collectGarbage({ target = undefined, environment = process.env } = {}) {
-  if (environment.CI) return;
-  if (['0', 'false', 'no'].includes(String(environment.OPENBITFUN_TARGET_GC ?? '1').toLowerCase())) return;
-  const gc = installStepFileOf('openbitfun', 'scripts/cargo-target-gc.mjs');
-  for (const dir of [targetDir(), runnerTargetDir(target)]) {
-    const args = [gc, '--profile', PROFILE, ...(target === undefined ? [] : ['--target', target])];
-    const child = spawn(process.execPath, args, {
-      cwd: REPO_ROOT,
-      env: { ...environment, CARGO_TARGET_DIR: dir },
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.on('error', () => {});
-  }
-}
-
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { nsh } = await import('./nsh-tool.mjs');
   const built = await build({ nsh: await nsh() });

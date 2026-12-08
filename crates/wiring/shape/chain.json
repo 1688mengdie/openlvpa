@@ -1,8 +1,8 @@
 {
   "steps": [
-    { "name": "取料", "after": null, "writes": ["取料处"], "reads": [] },
-    { "name": "合成", "after": "取料", "writes": ["成品仓"], "reads": ["取料处"] },
-    { "name": "消融", "after": "合成", "writes": [], "reads": ["取料处"] }
+    { "name": "取料", "after": null, "writes": ["取料处"] },
+    { "name": "合成", "after": "取料", "writes": ["成品仓"] },
+    { "name": "消融", "after": "合成", "writes": [] }
   ],
   "entrances": [
     { "name": "build", "unfold": "消融", "terminus": "打包" },

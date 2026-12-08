@@ -32,18 +32,6 @@ function noStep(what) {
   return new Error(`[run-chain] ${what}: ${STANDSTILL}`);
 }
 
-/// The one reading of the card this file and every entrance take: a step stands once by its name, its `after` names a step the
-/// card states or opens the chain, the steps close into no cycle, and an entrance stops at a step the card states and ends on a
-/// step it states. A recipe stands under every step the card states and under no other name, and the two entrances stand as the
-/// card names them, so the card and the recipes answer one question once here, before the run has started, rather than at the
-/// step the run reaches after the work above it is already done.
-///
-/// A product stands written once: a name two steps write is a name no reader can tell the writer of, so the card states that
-/// disagreement rather than the run resolving one of the two.
-///
-/// The entrance the run asks for is the one the card states, and the path it reaches is the steps below the step it unfolds at,
-/// that step, and its own terminus: `build` and `dev` both stand on `取料` and both end on a step of their own, so neither path
-/// passes the other's terminus and neither command stands as a step of the other.
 function readShape() {
   const held = shape();
   const steps = held.steps ?? [];
@@ -70,7 +58,7 @@ function readShape() {
     }
     return seen;
   };
-  const unrecipe = [...names].filter((name) => stepAt(name) === undefined);
+  const unrecipe = [...names].filter((name) => RECIPES.get(name) === undefined);
   if (unrecipe.length !== 0) throw noStep(`no recipe stands under the step named ${unrecipe.join(', ')}`);
   const unfound = [...RECIPES.keys()].filter((name) => !names.has(name));
   if (unfound.length !== 0) throw noStep(`a recipe stands under no step of the card: ${unfound.join(', ')}`);
@@ -91,10 +79,7 @@ function readShape() {
     if (path[path.length - 1 - below(entrance.unfold).length] !== entrance.unfold) {
       throw noStep(`the entrance ${asked} ends on ${entrance.terminus}, which the card does not stand below ${entrance.unfold}`);
     }
-    return path.map((name) => {
-      const { reads = [], writes = [] } = steps.find((step) => step.name === name) ?? {};
-      return { name, reads, writes };
-    });
+    return path;
   };
 }
 
@@ -140,14 +125,7 @@ function cargoEnvironment() {
   return { ...wrapperEnvironment(), CARGO_TARGET_DIR: targetDir() };
 }
 
-function wrapper() {
-  buildWrapper();
-  say(`wrapper: ${wrapperBinary()} is in place`);
-}
-
-/// The apparatus the two entries read off the mirror: the wrapper binary the rebuild compiles through. It stands inside `合成`,
-/// which writes the mirror it is read off, and it is laid ahead of the cards and the lock that read it.
-function apparatus() {
+function installWrapper() {
   buildWrapper();
   say(`wrapper: ${wrapperBinary()} is in place`);
 }
@@ -162,7 +140,7 @@ function apparatus() {
 /// as a lock resolved over half the workspace.
 function cratesLock() {
   const card = rootCardPath();
-  const members = cardMembers(readFileSync(card, 'utf8'), card);
+  const members = readStringArray(readFileSync(card, 'utf8'), 'members', card);
   run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
   const cargo = lockPath();
   if (!existsSync(cargo)) {
@@ -173,12 +151,6 @@ function cratesLock() {
     throw new Error(`[run-chain] ${cargo} states ${held} package(s) and ${card} lists ${members.length} member(s): a lock under the workspace it resolves is no lock`);
   }
   say(`lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}`);
-}
-
-/// The rows a card states inside its `members` array are read by the one reading of a TOML array this repository holds, so the
-/// places they name are the places the merge wrote and no second reader of the same card stands beside it.
-function cardMembers(text, sourceName) {
-  return readStringArray(text, 'members', sourceName);
 }
 
 /// The MiniApp a clean clone ships is landed where the installer carries it, and the host releases that copy into the app
@@ -290,7 +262,7 @@ async function pack() {
 /// The development mode stands on what `合成` laid, and it stands to its own end: a run that reaches it has the mirror, the
 /// cards and the lock behind it, and no step of the build's own entry stands between them.
 function fromMirror() {
-  return desktopDev({ settle: true });
+  return desktopDev();
 }
 
 /// 实现册与 `crates/wiring/shape/chain.json` 的格同名，一格一份，不带次序：次序由那张卡一处写出，本表只答「这一格怎么走」。
@@ -305,24 +277,20 @@ const RECIPES = new Map([
 /// `合成` 的七件在本进程里排定，故本格读两册：先是 `sync-upstream` 那一格整份实现，再是本册自己的三件。
 function composeStep() {
   runStep('合成');
-  apparatus();
+  installWrapper();
   cratesLock();
   frontend();
   payload();
 }
 
-function stepAt(name) {
-  return RECIPES.get(name);
-}
-
 export async function runChain(entranceName) {
-  for (const { name } of readShape()(entranceName)) await stepAt(name)();
+  for (const name of readShape()(entranceName)) await RECIPES.get(name)();
   return 0;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const requested = process.argv.slice(2);
-  if (requested[0] === 'order') process.stdout.write(`${readShape()(requested[1] ?? 'dev').map(({ name }) => name).join('\n')}\n`);
+  if (requested[0] === 'order') process.stdout.write(`${readShape()(requested[1] ?? 'dev').join('\n')}\n`);
   else runChain(requested[requested[0] === 'step' ? 1 : 0]).catch((error) => {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;
