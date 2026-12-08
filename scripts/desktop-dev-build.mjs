@@ -9,13 +9,9 @@ import { targetDir, targetPath } from './target-dir.mjs';
 
 export const PROFILE = 'desktop-dev';
 
-export const NATIVE_DIR = relative(REPO_ROOT, dirname(nativeCard()));
-
 const APP = 'src/apps/desktop-nsh';
 
 const BACKEND = 'openbitfun-desktop';
-
-const MIRROR = relative(REPO_ROOT, mirrorWorkspaceRoot());
 
 const APP_SKIP = new Set(['.nsh', 'native', 'node_modules', 'test', 'vendor']);
 
@@ -23,6 +19,10 @@ const BUNDLE_LIST = 'bundle.js.map';
 
 function windows(target) {
   return target === undefined ? process.platform === 'win32' : target.includes('windows');
+}
+
+function mirror() {
+  return mirrorWorkspaceRoot();
 }
 
 function staged(file, target) {
@@ -93,7 +93,7 @@ export function bundleAnswers(out) {
   }
   const stated = listedIn(out);
   if (stated === null) return `[desktop-dev] ${out} states no bundle card, so nothing says which sources it carries`;
-  const wanted = sources(join(REPO_ROOT, ...MIRROR.split('/'), ...APP.split('/'))).filter((one) => /\.(?:tsx?|jsx?)$/.test(one));
+  const wanted = sources(join(mirror(), ...APP.split('/'))).filter((one) => /\.(?:tsx?|jsx?)$/.test(one));
   const missing = wanted.filter((one) => !stated.listed.includes(one) && !stated.listed.includes(`${APP}/${one}`));
   if (missing.length > 0) return `[desktop-dev] ${out} states no file for ${missing.join(', ')}, and the bundle carries every source of ${APP}`;
   if (!stated.counted.some((count) => count >= wanted.length)) {
@@ -103,7 +103,7 @@ export function bundleAnswers(out) {
 }
 
 export function stageApp(binary, target = undefined) {
-  const at = join(REPO_ROOT, ...MIRROR.split('/'), ...APP.split('/'));
+  const at = join(mirror(), ...APP.split('/'));
   const out = appDir(target);
   rmSync(out, { recursive: true, force: true });
   const done = vendor(binary).then(() => bundle(binary, at, out));
@@ -132,7 +132,7 @@ async function vendor(binary) {
 const CARD = 'package.json';
 
 function appName() {
-  const at = join(REPO_ROOT, ...MIRROR.split('/'), CARD);
+  const at = join(mirror(), CARD);
   const named = JSON.parse(readFileSync(at, 'utf8')).name;
   if (typeof named !== 'string' || named === '') throw new Error(`[desktop-dev] ${at} names no app, and the staged card states the name the dev server runs it under`);
   return named;
@@ -193,7 +193,7 @@ export async function build({ nsh, target = undefined, ui = true } = {}) {
       copyFileSync(builtRunner(target), runnerBinary(target));
     })(),
     cargo(
-      ['build', '--manifest-path', relative(REPO_ROOT, join(mirrorWorkspaceRoot(), 'Cargo.toml')), '-p', BACKEND, '--lib', '--profile', PROFILE, ...triple],
+      ['build', '--manifest-path', join(mirror(), 'Cargo.toml'), '-p', BACKEND, '--lib', '--profile', PROFILE, ...triple],
       { cwd: REPO_ROOT, env },
     ),
     staged.done,
