@@ -17,6 +17,7 @@ import {
   lockPath,
   mechanism,
   mirrorRoot,
+  mirrorDirectory,
   patchSource,
   productFace,
   rootCardPath,
@@ -24,6 +25,7 @@ import {
   shellFrameDirectories,
   shellIsGivenUp,
   takeRoot,
+  takeDirectory,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
@@ -55,14 +57,18 @@ function copyTree(from, to) {
 
 export function landTree(project) {
   const at = takeRoot(project);
-  if (existsSync(at)) {
-    console.log(`[sync-upstream] ${project.id}: ${at} stands from an earlier run and is taken again whole, so nothing it carries reaches the merge`);
-  }
-  rmSync(at, { recursive: true, force: true });
   mkdirSync(dirname(at), { recursive: true });
   run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT);
   carryStatedCards(project, at);
   return at;
+}
+
+function takeCleared() {
+  rmSync(takeDirectory(), { recursive: true, force: true });
+}
+
+function mirrorCleared() {
+  rmSync(mirrorDirectory(), { recursive: true, force: true });
 }
 
 function carryStatedCards(project, at) {
@@ -214,7 +220,6 @@ function resourceRoot(tree) {
 
 function mirrorTake(project, from) {
   const to = mirrorRoot(project);
-  rmSync(to, { recursive: true, force: true });
   mkdirSync(dirname(to), { recursive: true });
   copyTree(from, to);
   mirrorPatchSources(project, to);
@@ -431,6 +436,7 @@ function carriedLocks(root) {
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
 function take(projects) {
+  takeCleared();
   for (const project of projects) landTree(project);
 }
 
@@ -496,6 +502,7 @@ function payload() {
 }
 
 function compose(projects) {
+  mirrorCleared();
   for (const project of projects) landMirror(project);
   writeCards();
   installWrapper();
@@ -506,7 +513,7 @@ function compose(projects) {
 }
 
 function dissolve() {
-  rmSync(takeRoot({ id: '' }), { recursive: true, force: true });
+  takeCleared();
 }
 
 export const STEPS = new Map([

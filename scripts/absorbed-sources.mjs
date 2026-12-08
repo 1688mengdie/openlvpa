@@ -210,11 +210,19 @@ export function asciiPath(segments) {
 }
 
 export function takeRoot(project) {
-  return join(targetDir(), TAKE_DIRECTORY, project.id);
+  return join(takeDirectory(), project.id);
 }
 
 export function mirrorRoot(project) {
-  return join(targetDir(), MIRROR_DIRECTORY, project.id);
+  return join(mirrorDirectory(), project.id);
+}
+
+export function takeDirectory() {
+  return join(targetDir(), TAKE_DIRECTORY);
+}
+
+export function mirrorDirectory() {
+  return join(targetDir(), MIRROR_DIRECTORY);
 }
 
 const SOURCES = Object.freeze({ take: takeRoot, mirror: mirrorRoot });
