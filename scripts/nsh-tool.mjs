@@ -136,8 +136,17 @@ async function releaseComponent() {
   if (!existsSync(nshRuntime(COMPONENT))) await fetchComponent();
 }
 
+async function releaseComponent() {
+  if (!existsSync(nshRuntime(COMPONENT))) await fetchComponent();
+}
+
 export async function nshReleaseEnvironment(environment) {
   await nsh();
-  await releaseComponent();
-  return { ...nshEnvironment(join(nshHome(), 'bin'), environment), NSH_HOME: nshHome(), NSH_RUNTIME: nshRuntime('') };
+  const at = nshHome();
+  return {
+    ...nshEnvironment(join(at, 'bin'), environment),
+    NSH_HOME: at,
+    OPENBITFUN_NSH_DIR: at,
+    ...(existsSync(nshRuntime(COMPONENT)) ? { NSH_RUNTIME: nshRuntime('') } : {}),
+  };
 }
