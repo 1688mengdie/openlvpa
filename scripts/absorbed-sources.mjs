@@ -742,6 +742,10 @@ function carriedText(patched, carried, where) {
   return landed !== undefined && landed !== '' ? landed : carried.get(where)?.text ?? null;
 }
 
+function rootCardText(project) {
+  return readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
+}
+
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const taken = takenCardsOf(declared);
@@ -752,7 +756,9 @@ export function snapshotSections(project) {
   const patched = patchedCards(declared);
   const kept = [];
   for (const where of wheres.sort()) {
-    const held = carriedText(patched, carried, where);
+    const held = where === snapshotMemberOf(declared)
+      ? rootCardText(declared)
+      : carriedText(patched, carried, where);
     if (held === null && !taken.has(where)) {
       throw new Error(
         `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
@@ -836,7 +842,7 @@ export function workspaceDirectories(project) {
   return [...found];
 }
 
-function directoryOf(where) {
+export function directoryOf(where) {
   return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
 }
 

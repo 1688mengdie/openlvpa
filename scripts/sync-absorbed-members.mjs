@@ -23,6 +23,7 @@ import {
   crateDirectoryPath,
   crateMemberEntry,
   compiledProjects,
+  directoryOf,
   featureNames,
   frontendRoots,
   mechanism,
@@ -32,6 +33,7 @@ import {
   mirrorTomlCards,
   nativeOnlyCards,
   patchedCrateEdges,
+  resolvedPlace,
   rootCardPath,
   rootDependencyKeys,
   shellDirectory,
@@ -52,6 +54,10 @@ const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
 const ATTRIBUTES_SENTINEL = '# [upstream-sync]';
+
+const COMMENTED = '//lvpa-commented//';
+
+const LEFT_BY_TAKE = 'leaves this take, and the tree states no edge onto it';
 
 const ATTRIBUTES_HOME = '.gitattributes';
 
@@ -475,9 +481,24 @@ function statedExcludeRows(text, written) {
       rows.push(line);
       continue;
     }
-    rows.push(written.find((row) => row.includes(JSON.stringify(named[1]))) ?? line);
+    const held = written.find((row) => relocatesTo(row, named[1]));
+    if (held === undefined) {
+      throw new Error(
+        `[sync-absorbed-members] the tree card excludes ${JSON.stringify(named[1])}, and no row of the root card states where that ` +
+          'path stands under this repository: an exclude row the root card keeps unrooted names a directory the workspace does not hold',
+      );
+    }
+    rows.push(held);
   }
   return rows;
+}
+
+function relocatesTo(row, entry) {
+  const stated = EXCLUDE_ROW.exec(row);
+  if (stated === null) return false;
+  const named = stated[1].split('/').filter((part) => part !== '' && part !== '.');
+  const wanted = entry.split('/').filter((part) => part !== '' && part !== '.');
+  return wanted.length <= named.length && named.slice(named.length - wanted.length).join('/') === wanted.join('/');
 }
 
 function workspaceExcludes(expected) {
@@ -645,13 +666,27 @@ function dataNote() {
   ];
 }
 
-function crateCardsBelow(project) {
+const MEMBERS_ROW = /^\s*members\s*=\s*\[/;
+
+function rootCardSections(project) {
+  const where = crateCardOf(project);
+  const card = snapshotSections(project).get(where)?.text ?? '';
+  if (!MEMBERS_ROW.test(card)) return new Set();
+  const exclude = /^\s*exclude\s*=\s*\[/m.test(card) ? new Set(readStringArray(card, 'exclude', where)) : new Set();
   const fronts = frontendRoots(project).map((root) => (root === '.' ? '' : root));
-  return [...snapshotSections(project).keys()].filter((where) => {
-    if (where.split('/').pop() !== TREE_MANIFEST) return false;
-    const directory = where.split('/').slice(0, -1).join('/');
+  const held = readStringArray(card, 'members', where)
+    .map((entry) => resolvedPlace(directoryOf(where), entry))
+    .filter((entry) => entry !== null)
+    .map((one) => (one === '' ? TREE_MANIFEST : `${one}/${TREE_MANIFEST}`));
+  return new Set(held.filter((at) => {
+    if (exclude.has(at.slice(0, -(TREE_MANIFEST.length + 1))) || !snapshotSections(project).has(at)) return false;
+    const directory = directoryOf(at);
     return !fronts.some((front) => front === directory || front.startsWith(`${directory}/`));
-  });
+  }));
+}
+
+function crateCardsBelow(project) {
+  return [...snapshotSections(project).keys()].filter((at) => at.split('/').pop() === TREE_MANIFEST && !rootCardSections(project).has(at));
 }
 
 function readStringArray(text, key, sourceName) {
@@ -1694,6 +1729,48 @@ function packageDataLines(expected) {
   return rows;
 }
 
+const LEAVING_ROW = /^\s*"([^"]+)"\s*,?\s*(?:#.*)?$/u;
+
+function excludedCratePaths(project) {
+  return new Set(excludedCratesOf(project).map((entry) => entry.split('/').filter((part) => part !== '' && part !== '.').join('/')));
+}
+
+function droppedByExclusion(project, memberText) {
+  const marks = new Map();
+  const left = excludedCratePaths(project);
+  let under = false;
+  let excluding = false;
+  for (const line of contentLines(memberText)) {
+    const stated = line.trim();
+    if (CARD_SECTION.test(stated)) {
+      under = CARD_HEADER.test(stated);
+      excluding = false;
+      continue;
+    }
+    if (!under) continue;
+    if (!excluding && /^exclude\s*=\s*\[/u.test(stated)) {
+      excluding = true;
+      continue;
+    }
+    if (!excluding) continue;
+    if (/^\s*\]/u.test(stated)) {
+      excluding = false;
+      under = false;
+      continue;
+    }
+    const named = stated.match(LEAVING_ROW);
+    if (named !== null && left.has(named[1].split('/').filter((part) => part !== '' && part !== '.').join('/'))) {
+      marks.set(contentOf(line), line.replace(named[0], `${named[0]} ${COMMENTED} ${named[1]} ${LEFT_BY_TAKE}`));
+    }
+  }
+  return marks;
+}
+
+function treeCardWithoutLeftovers(project, text) {
+  const marks = droppedByExclusion(project, text);
+  return treeCard(splitLines(text).map((line) => marks.get(contentOf(line)) ?? line).join('\n'));
+}
+
 function lintsParts() {
   const held = new Map();
   for (const project of compiledProjects()) {
@@ -1761,8 +1838,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const packageName = commands ? nameInTable(memberText, 'workspace.package') : null;
   const packageRows = commands
     ? entriesOfTables(memberText, /^workspace\.package$/, snapshotName)
-      .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))
-      .map((entry) => [entry.key, entry.value.trim()])
+      .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))      .map((entry) => [entry.key, entry.value.trim()])
     : [];
   const packageStated = commands ? declaredPackageRows(project) : [];
   const packageKeys = packageKeysItLeaves(memberText);
@@ -1781,7 +1857,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     if (members.length === 0) throw new Error(`${snapshotName}: members array is empty`);
     const upstreamExcludes = readStringArray(memberText, 'exclude', snapshotName);
     return {
-      members: outsideShell(project, statedMember(members, upstreamExcludes)).map((entry) => `"${workspaceEntry(project, entry)}",`),
+      members: outsideShell(project, statedMember(members, upstreamExcludes)).map((entry) => `"${workspaceRow(project, entry)}",`),
       excludes: [
         ...statedExcludeRows(memberText, workspaceExcludesOf(project, upstreamExcludes)),
         ...excludedCratesOf(project).map((entry) => `"${workspaceEntry(project, entry)}",`),
@@ -1839,10 +1915,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   };
 }
 
-function treeTableKeptOff(project) {
-  return mechanism(project) === 'cargo-workspace';
-}
-
 function treeTablesResolved(project, where, text) {
   if (where !== crateCardOf(project)) return text;
   const lines = treeLines(text).map(CARD_LINE);
@@ -1851,7 +1923,7 @@ function treeTablesResolved(project, where, text) {
 
 function memberEdgesText(project, commands, memberText, crateCard) {
   const where = crateCardOf(project);
-  if (commands) return treeRowsResolved(project, treeTablesResolved(project, where, memberText));
+  if (commands) return treeRowsResolved(project, treeTablesResolved(project, where, treeCardWithoutLeftovers(project, memberText)));
   if (!/^[ \t]*\[patch\.crates-io\]/m.test(memberText)) return treeRowsResolved(project, treeTablesResolved(project, where, crateCard));
   if (!/^[ \t]*\[patch\.crates-io\]/m.test(crateCard)) {
     throw new Error(
@@ -1866,7 +1938,7 @@ function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
     for (const [where, section] of snapshotSections(project)) {
-      if (!['package.json', TREE_MANIFEST].includes(where.split('/').pop())) continue;
+      if (where.split('/').pop() !== TREE_MANIFEST) continue;
       cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
     }
   }
@@ -2122,12 +2194,9 @@ function cardHead(text, at) {
 }
 
 function writtenCard(project, where, text, crates) {
+  if (where === crateCardOf(project)) return patchedReach(rootTablesCard(project), crates, project);
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  if (where === TREE_MANIFEST && treeTableKeptOff(project)) {
-    return patchedReach(rootTablesCard(project), crates, project);
-  }
-  const statements = snapshotSections(project);
-  const stated = treeCard(text, memberSeries(project, where, new Set(statements.keys())));
+  const stated = treeCard(text, memberSeries(project, where, new Set(snapshotSections(project).keys())));
   const card = cardFieldsWithoutLicenceFile(stated);
   const drawn = oneSeriesCard(
     where,
@@ -2192,9 +2261,9 @@ function settleCards(project) {
   let written = 0;
   for (const where of walked) {
     const place = join(root, ...where.split('/'));
-    const text = readFileSync(place, 'utf8');
+    const text = where === crateCardOf(project) ? treeRootText(project) : readFileSync(place, 'utf8');
     const held = rowsResolved(project, text, cardBase(dirname(place)));
-    if (held === text) continue;
+    if (readFileSync(place, 'utf8') === held) continue;
     writeFileSync(place, held, 'utf8');
     written += 1;
   }

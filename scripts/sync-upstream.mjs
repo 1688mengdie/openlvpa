@@ -192,16 +192,18 @@ function strippedCards(project, root, homes) {
   };
   walk(root, '');
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
+  const nested = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceRoots(project, cards) : new Set();
   for (const [where, text] of cards) {
     const stated = where === crateCardOf(project) ? treeRootStated(text) : text;
-    const held = strippedCard(project, where, stated, taken);
+    const held = nested.has(where) ? stated : strippedCard(project, where, stated, taken);
     if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
   const fields = mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map();
-  const nested = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
+  const rootFields = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
   for (const [where] of cards) {
+    if (nested.has(where)) continue;
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
-    const kept = tablesStated(held, where.split('/').length === 1 ? fields : nested);
+    const kept = tablesStated(held, where.split('/').length === 1 ? fields : rootFields);
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
@@ -324,6 +326,42 @@ function treeRootStated(text) {
     if (!taken) kept.push(line);
   }
   return kept.join('\n');
+}
+
+function nestedWorkspaceRoots(project, cards) {
+  const stated = new Map(cards);
+  const root = stated.get(crateCardOf(project)) ?? '';
+  const excluded = new Set(
+    readCardArray(root, 'exclude').map((entry) => entry.split('/').filter((part) => part !== '' && part !== '.').join('/')),
+  );
+  return new Set(
+    [...stated].filter(([where, text]) => {
+      if (where === crateCardOf(project)) return false;
+      if (where.split('/').pop() !== TREE_MANIFEST) return false;
+      if (!/^[ \t]*\[workspace\][ \t]*$/m.test(text)) return false;
+      const directory = where.split('/').slice(0, -1).join('/');
+      return excluded.has(directory) || !memberOfRoot(root, directory);
+    }).map(([where]) => where),
+  );
+}
+
+function memberOfRoot(root, directory) {
+  return readCardArray(root, 'members')
+    .some((entry) => entry === directory || directory.startsWith(`${entry}/`) || entry === (`${directory}`));
+}
+
+function readCardArray(text, key) {
+  const lines = splitLines(text);
+  const opened = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=\\s*\\[`, 'u').test(line));
+  if (opened === -1) return [];
+  const entries = [];
+  for (let at = opened + 1; at < lines.length; at += 1) {
+    const stated = lines[at].trim();
+    if (/^\]/u.test(stated)) break;
+    const named = stated.match(/^"([^"]+)"\s*,?\s*(?:#.*)?$/u);
+    if (named !== null) entries.push(named[1]);
+  }
+  return entries;
 }
 
 function strippedCard(project, where, text, taken) {
