@@ -102,8 +102,6 @@ const PLATFORM_SCRIPT = /^\s*(?:const|let|var)\s+\w+\s*=\s*\{([\s\S]*?)\n\};/gmu
 
 const PLATFORM_ENTRY = /^\s*([A-Za-z0-9_]+)\s*:\s*['"]([^'"\n]+)['"]\s*,?\s*$/gmu;
 
-const OUTPUT_DIRECTORY = /^\s*(?:const|let|var)\s+\w+\s*=\s*join\(\s*[^,;]+,\s*(['"])([^'"]+)\1\s*\);/gmu;
-
 const INSTALLER_NAME = /export\s+function\s+windowsInstallerFilename\s*\([^)]*\)\s*\{[\s\S]*?`([^`]*)`/mu;
 
 const INSTALLER_VERSION = /^\s*(?:const|let|var)\s+\w+\s*=\s*JSON\.parse\s*\([\s\S]*?package\.json[\s\S]*?\);/mu;
@@ -117,15 +115,14 @@ function platformScript(entry) {
   const held = [...text.matchAll(PLATFORM_SCRIPT)]
     .map((found) => new Map([...found[1].matchAll(PLATFORM_ENTRY)].map((one) => [one[1], one[2]])))
     .find((one) => one.has(process.platform));
-  return held === undefined ? null : join(dirname(entry), held.get(process.platform));
+  if (held === undefined) {
+    throw noStep(`${entry} names no packaging script for ${process.platform}, so no installation lands here`);
+  }
+  return join(dirname(entry), held.get(process.platform));
 }
 
-function outputOf(script) {
-  const held = [...readFileSync(script, 'utf8').matchAll(OUTPUT_DIRECTORY)].map((found) => found[2]);
-  if (held.length !== 1) {
-    throw noStep(`${script} states the directory it writes the installation to in ${held.length === 0 ? 'no place' : `${held.length} places`}`);
-  }
-  return asciiPath([PACKAGED, ...held[0].split('/')]);
+function outputOf() {
+  return asciiPath([PACKAGED]);
 }
 
 function packaging() {
@@ -141,7 +138,7 @@ async function pack() {
   await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), cargoEnvironment());
   const name = INSTALLER_NAME.exec(readFileSync(script, 'utf8'))?.[1] ?? '';
   const version = VERSION_FIELD.exec(INSTALLER_VERSION.exec(readFileSync(script, 'utf8'))?.[0] ?? '')?.[1];
-  const written = join(outputOf(script), name
+  const written = join(outputOf(), name
     .replace(TEMPLATE_SLOT, (_, slot) => ({ appName: packageName(), version, arch: /aarch64|arm64/u.test(process.arch) ? 'arm64' : 'x64' })[slot.split('.').pop()]));
   say(`build: ${written} is the installation the packaging script roots here`);
   return written;
