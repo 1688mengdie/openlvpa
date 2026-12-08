@@ -104,7 +104,7 @@ const PLATFORM_SCRIPT = /^\s*(?:const|let|var)\s+\w+\s*=\s*\{([\s\S]*?)\n\};/gmu
 
 const PLATFORM_ENTRY = /^\s*([A-Za-z0-9_]+)\s*:\s*['"]([^'"\n]+)['"]\s*,?\s*$/gmu;
 
-const OUTPUT_DIRECTORY = /^\s*(?:const|let|var)\s+\w+\s*=\s*join\(([^;]*)\);/gmu;
+const OUTPUT_DIRECTORY = /^\s*(?:const|let|var)\s+\w+\s*=\s*join\(\s*[^,;]+,\s*(['"])([^'"]+)\1\s*\);/gmu;
 
 const INSTALLER_NAME = /export\s+function\s+windowsInstallerFilename\s*\([^)]*\)\s*\{[\s\S]*?`([^`]*)`/mu;
 
@@ -123,8 +123,11 @@ function platformScript(entry) {
 }
 
 function outputOf(script) {
-  const [joined] = [...readFileSync(script, 'utf8').matchAll(OUTPUT_DIRECTORY)].map((found) => found[1].split(',').slice(1));
-  return asciiPath([PACKAGED, ...(joined ?? [])]);
+  const held = [...readFileSync(script, 'utf8').matchAll(OUTPUT_DIRECTORY)].map((found) => found[2]);
+  if (held.length !== 1) {
+    throw noStep(`${script} states the directory it writes the installation to in ${held.length === 0 ? 'no place' : `${held.length} places`}`);
+  }
+  return asciiPath([PACKAGED, ...held[0].split('/')]);
 }
 
 function packaging() {

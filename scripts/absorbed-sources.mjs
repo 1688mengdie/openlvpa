@@ -199,15 +199,14 @@ export const TAKE_DIRECTORY = 'take';
 
 export const MIRROR_DIRECTORY = 'mirror';
 
-const ASCII_SEGMENT = /^[A-Za-z0-9._-]*$/u;
+const NAMED_SEGMENT = /^[^\\/]+$/u;
 
 export function asciiPath(segments) {
-  const stated = segments.map((segment) => segment.trim().replace(/^['"]|['"]$/gu, ''));
-  const stray = stated.filter((segment) => !ASCII_SEGMENT.test(segment));
+  const stray = segments.filter((segment) => !NAMED_SEGMENT.test(segment));
   if (stray.length !== 0) {
-    throw new Error(`[absorbed-sources] ${segments.join(', ')} names ${stray.join(', ')} below the working root, and every segment there is ASCII`);
+    throw new Error(`[absorbed-sources] ${segments.join(', ')} names ${stray.join(', ')} as one name below the working root, and a name there is one segment of a path`);
   }
-  return targetPath(...stated);
+  return targetPath(...segments);
 }
 
 export function takeRoot(project) {
