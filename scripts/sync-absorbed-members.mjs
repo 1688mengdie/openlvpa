@@ -2003,7 +2003,7 @@ function pruneVendor(project) {
 function patchSources(project) {
   const cards = mirrorTomlCards(project);
   const sources = [];
-  for (const where of [TREE_MANIFEST, crateCardOf(project)]) {
+  for (const where of new Set([TREE_MANIFEST, crateCardOf(project)])) {
     const held = cards.get(where)?.text;
     if (held === undefined) continue;
     for (const row of patchTableRows(held)) {

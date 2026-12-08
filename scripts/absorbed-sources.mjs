@@ -300,7 +300,7 @@ const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
 
 export const ROOT_DEPENDENCIES_TABLE = 'workspace.dependencies';
 
-const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
+const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST, TREE_WORKSPACE_CARD];
 
 const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
 
@@ -665,6 +665,18 @@ function patchedCards(project) {
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
 
+const CARD_KINDS = new Map(SNAPSHOT_CARD_NAMES.map((name) => [name, name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml']));
+
+function cardKindOf(name) {
+  if (!CARD_KINDS.has(name)) {
+    throw new Error(
+      `[absorbed-sources] ${name} is read as a card and ${SNAPSHOT_CARD_NAMES.join(' and ')} are the card names the mirror ` +
+        'carries, so no reader opens a name that list leaves out',
+    );
+  }
+  return CARD_KINDS.get(name);
+}
+
 export function mirrorCards(project) {
   const root = mirrorRoot(project);
   const held = new Map();
@@ -675,20 +687,30 @@ export function mirrorCards(project) {
         if (!hiddenFromWalk(project, entry.name)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || hiddenFromWalk(project, entry.name)) continue;
+      if (!CARD_KINDS.has(entry.name) || hiddenFromWalk(project, entry.name)) continue;
       if (!existsSync(join(dir, entry.name))) continue;
-      held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
+      held.set(named, { kind: cardKindOf(entry.name), text: readFileSync(join(dir, entry.name), 'utf8') });
     }
   };
   if (existsSync(root)) walk(root, '');
   for (const where of takenCardsOf(project)) {
-    if (!held.has(where)) held.set(where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: '' });
+    const name = where.split('/').pop();
+    if (!held.has(where)) held.set(where, { kind: cardKindOf(name), text: '' });
   }
   return held;
 }
 
 export function mirrorTomlCards(project) {
   return new Map([...mirrorCards(project)].filter(([, card]) => card.kind === 'toml'));
+}
+
+export function mirrorCardOf(project, name) {
+  const held = mirrorCards(project).get(name);
+  if (held !== undefined) return held.text;
+  throw new Error(
+    `[absorbed-sources] the mirror of ${project.id} carries no ${name} at its root, and the readers of that name open it off that ` +
+      'card alone',
+  );
 }
 
 export function carriedCardNames(project) {

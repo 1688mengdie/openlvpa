@@ -15,9 +15,8 @@ import {
   frontendRoots,
   mechanism,
   memberLanding,
-  mirrorCards,
+  mirrorCardOf,
   mirrorRoot,
-  mirrorTomlCards,
   mirrorWorkspaceRoot,
   payloadFrontendRoot,
   rootCardSettings,
@@ -192,8 +191,7 @@ function renderSettings(settings) {
 
 function rootHoistPattern(project) {
   if (project === undefined) return ['publicHoistPattern', '[]', [], []];
-  const stated = mirrorCards(project).get(TREE_PACKAGE_MANIFEST)?.text;
-  if (stated === undefined) return ['publicHoistPattern', '[]', [], []];
+  const stated = mirrorCardOf(project, TREE_PACKAGE_MANIFEST);
   const card = readManifest(stated, `${project.id}/${TREE_PACKAGE_MANIFEST}`);
   const names = [...new Set(['dependencies', 'devDependencies'].flatMap((field) => Object.keys(card[field] ?? {})))].sort();
   return ['publicHoistPattern', JSON.stringify(names), [], []];
@@ -232,14 +230,7 @@ export function frontendMembers() {
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
-    const card = mirrorTomlCards(project).get(TREE_WORKSPACE_CARD)?.text;
-    if (card === undefined) {
-      throw new Error(
-        `[sync-absorbed-frontend] the mirror of ${project.id} carries no ${TREE_WORKSPACE_CARD}, and the packages every frontend closure carries are read off that card ` +
-          'alone: the install below resolves a closure no card of that tree states',
-      );
-    }
-    settings.push(...workspaceSettings(card));
+    settings.push(...workspaceSettings(mirrorCardOf(project, TREE_WORKSPACE_CARD)));
     const paths = workspaceMembers(mirrorRoot(project)) ?? [];
     if (paths.length === 0) continue;
     carried += 1;
