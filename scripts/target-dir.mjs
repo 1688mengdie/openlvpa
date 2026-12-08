@@ -123,8 +123,15 @@ export function spawnCommand(command, args, { environment = process.env, ...opti
   return spawn(file, argv, { ...opts, ...options, env: environment });
 }
 
-function standsNoProgram(command, args, cwd, error) {
-  return new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still (${error.message})`);
+function statedAt(cwd, environment) {
+  const held = ['CARGO_HOME', 'RUSTUP_HOME', 'CARGO_TARGET_DIR', 'RUSTC_WRAPPER', 'LVPA_RUSTC_WRAPPER']
+    .map((name) => `${name}=${environment[name] ?? ''}`)
+    .join(' ');
+  return `${cwd} under ${held}`;
+}
+
+function standsNoProgram(command, args, at, error) {
+  return new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${at} and comes up as no program, so the step it serves stands still (${error.message})`);
 }
 
 export function standRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
@@ -134,13 +141,13 @@ export function standRun(command, args, { environment = process.env, cwd = REPOS
   try {
     settled = spawnSync(file, argv, { ...held.opts, ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment });
   } catch (error) {
-    throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and reads back nothing (${error.message})`);
+    throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${statedAt(cwd, environment)} and reads back nothing (${error.message})`);
   }
-  if (settled.error !== undefined) throw standsNoProgram(command, args, cwd, settled.error);
+  if (settled.error !== undefined) throw standsNoProgram(command, args, statedAt(cwd, environment), settled.error);
   const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim();
   if (settled.status !== 0) {
     throw new Error(
-      `[target-dir] ${command} ${args.join(' ')} leaves with ${settled.status ?? settled.signal} in ${cwd}, and the step it serves reads ` +
+      `[target-dir] ${command} ${args.join(' ')} leaves with ${settled.status ?? settled.signal} in ${statedAt(cwd, environment)}, and the step it serves reads ` +
         `the product it was to lay: ${said}`,
     );
   }
@@ -152,7 +159,7 @@ export async function speakRun(command, args, { environment = process.env, cwd =
   const { file, argv } = held;
   return new Promise((resolve, reject) => {
     const child = spawn(file, argv, { ...held.opts, ...options, cwd, env: environment });
-    child.on('error', (error) => reject(standsNoProgram(command, args, cwd, error)));
+    child.on('error', (error) => reject(standsNoProgram(command, args, statedAt(cwd, environment), error)));
     child.on('close', (code, signal) => {
       if (code === 0) {
         resolve({ command, args, cwd, status: 0 });
