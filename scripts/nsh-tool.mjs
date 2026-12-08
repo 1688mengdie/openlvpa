@@ -123,6 +123,7 @@ async function fetchComponent() {
 
 export async function nsh() {
   if (readNshVersion(nshBinary()) !== nshVersion()) await fetchRelease();
+  for (const component of patchedComponents()) await releaseComponent(component);
   return nshBinary();
 }
 
@@ -145,7 +146,6 @@ function patchedComponents() {
 
 export async function nshReleaseEnvironment(environment) {
   await nsh();
-  for (const component of patchedComponents()) await releaseComponent(component);
   const at = nshHome();
   return {
     ...nshEnvironment(join(at, 'bin'), environment),
