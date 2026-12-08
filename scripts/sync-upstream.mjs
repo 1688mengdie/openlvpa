@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
+  TAKE_DIRECTORY,
   TREE_MANIFEST,
   absorbedProjects,
   buildConfigFiles,
@@ -257,7 +258,7 @@ function derivedWindow(face, project, tree) {
 
 function resourceRoot(card, tree) {
   const [root] = String(Object.keys(card.bundle.resources)[0] ?? '').split('/');
-  const declared = absorbedProjects().find((entry) => entry.root === root);
+  const declared = absorbedProjects().find((entry) => entry.id === root);
   return join(targetDir(), BENCH, declared === undefined ? root : declared.id);
 }
 
@@ -457,7 +458,7 @@ function patches(projects) {
     }
     for (const entry of files) {
       const anchored = entry.file.split('/')[0];
-      const project = projects.find((one) => one.id === anchored || one.root === anchored);
+      const project = projects.find((one) => one.id === anchored);
       if (project === undefined) {
         landed.push(`${name}: names ${entry.file}, and no declared tree stands at ${anchored}`);
         continue;
@@ -503,7 +504,7 @@ function applyPatch(name, face, entry, project) {
 function mirrorFile(project, stated) {
   const root = mirrorRoot(project);
   const head = stated.split('/')[0];
-  if (!existsSync(root) || (head !== project.id && head !== project.root)) return null;
+  if (!existsSync(root) || head !== project.id) return null;
   const file = resolve(join(root, ...stated.split('/').slice(1)));
   const inside = relative(root, file).split('/').join('/');
   if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) return null;
@@ -641,7 +642,7 @@ function compose(projects) {
 /// The take is the one place the trees are landed at and the mirror is the copy the build ships, so the take stands until the
 /// last step that reads it has run and leaves whole at this one: after it the working root carries the mirror alone.
 function dissolve() {
-  rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
+  rmSync(join(targetDir(), TAKE_DIRECTORY), { recursive: true, force: true });
 }
 
 /// 三步各自的本册实现，按 `crates/wiring/shape/chain.json` 的步名取：步的名集与次序由那张卡一处写出，本册不自带次序、不自立第二步名。

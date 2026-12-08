@@ -2,16 +2,12 @@
 obf/
 openalgo-desktop/
 
-# 合成后的镜像仓代码与镜像的取件暂存：生成产物，与构建产物同列
-.lvpa/mirror/
-.lvpa/take/
-
 # 仓根解析出的锁与前端成员卡：生成产物，由 lock 与 frontend 两格现写，不入本仓
 Cargo.lock
 pnpm-lock.yaml
 pnpm-workspace.yaml
 
-# 编译与安装产物
+# 编译与安装产物，含取料处与成品仓两处落点
 .lvpa/
 target/
 node_modules/

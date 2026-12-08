@@ -220,17 +220,21 @@ export function cardPath(value, base) {
   return `${base}/${stated}`;
 }
 
+export const TAKE_DIRECTORY = '取料处';
+
+export const MIRROR_DIRECTORY = '成品仓';
+
 /// The take is the copy the tree is landed at and the one copy every read of its cards answers: it is taken whole again on every
 /// run, so a card read off it is the card this round states and no run reads a value a run before it left. It is dissolved with
 /// the strip, and no copy of the tree stands beside it for a reader to answer a second time.
 export function takeRoot(project) {
-  return join(targetDir(), 'take', project.id);
+  return join(targetDir(), TAKE_DIRECTORY, project.id);
 }
 
 /// The mirror is the copy of the tree this chain builds and ships, below the working root and apart from the take: the strip acts
 /// on the take and lays its result here, and every step that reads the sources the build compiles reads them at this root.
 export function mirrorRoot(project) {
-  return join(targetDir(), 'mirror', project.id);
+  return join(targetDir(), MIRROR_DIRECTORY, project.id);
 }
 
 /// A script of a tree as a step below the install reads it: the take is the copy the tree is laid at and the install lays the
