@@ -8,23 +8,14 @@ const PATCH_DIR = join(REPO_ROOT, 'patches');
 export const PATCH_SUFFIX = '.patch.json';
 export const LANDINGS = Object.freeze(['frontend', 'member', 'create']);
 
-/// The directory an installation carries its MiniApps in, under the user root the backend resolves beside its own
-/// executable: the chain lands there and the host reads there, so the one name answers both.
 const INSTALLED_MINIAPPS = 'miniapps';
 
-/// The host hands a MiniApp one document. It reads `source/{index.html, style.css, ui.js, worker.js}` and compiles the
-/// page, the style and the module into one `srcdoc` blob, so a page that references a file beside it references a path
-/// in the blob and resolves nothing. What this chain lands is therefore the whole frontend: every script, every style
-/// and every chunk the build wrote is written into the page itself, and the three files beside it state what the host
-/// joins around that page.
 const SOURCE_INDEX = 'index.html';
 const SOURCE_STYLE = 'style.css';
 const SOURCE_UI = 'ui.js';
 const SOURCE_WORKER = 'worker.js';
 const SOURCE_DEPENDENCIES = 'esm_dependencies.json';
 
-/// A frontend is landed as the build product its tree ships: the tree writes `dist` and the host runs the page it
-/// holds, so a build run here would be a second product of one source.
 function frontendProductPath(project) {
   const built = frontend(project)?.build;
   if (typeof built !== 'string' || built === '') {
@@ -36,21 +27,14 @@ function frontendProductPath(project) {
 
 const SOURCE_PACKAGE = TREE_PACKAGE_MANIFEST;
 
-/// The one root the backend of a landing stands under: the identity card names it and the chain writes into it, so the
-/// place the host starts the program in is the place the program was written at.
 const BACKEND_ROOT = 'source';
 
-/// The host writes the page, the style and the module into one document, and reads the rest of what a MiniApp owns from
-/// the landing: a worker this chain lands runs no code, and the module the host runs is the page's own.
 const PLACEHOLDER_UI = 'export {};\n';
 const PLACEHOLDER_WORKER = 'export {};\n';
 const EMPTY_DEPENDENCIES = '[]\n';
 
-/// What the landing states when the host has still to compile its first document.
 const PLACEHOLDER_DOCUMENT = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>Loading...</body></html>';
 
-/// The type a resource is inlined under, as a data URI. A resource in a type this table does not state is the
-/// one a single document cannot carry: the page would reach for a file the host never read.
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],
   ['css', 'text/css'],
@@ -76,23 +60,14 @@ const RESOURCE_TYPES = new Map([
   ['webm', 'video/webm'],
 ]);
 
-/// The attributes a page and a style reach a file of their own by, and the one that marks a reference as an assembled
-/// address the host's CSP already governs: only a reference the build wrote without a scheme is read here.
 const REFERENCE_ATTRIBUTES = ['src', 'href', 'poster', 'data'];
 const REFERENCE_SCHEMES = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const MARKUP_REFERENCE = new RegExp(`\\s(${REFERENCE_ATTRIBUTES.join('|')})\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)`, 'g');
 const STYLE_REFERENCE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/g;
 
-/// The tags a page reaches a file of the build by: the one module it runs, the chunks it preloads beside it, the
-/// stylesheets it carries, and the icons it states.
 const MODULE_TAG =
   /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*>[\s\S]*?<\/script>|<link\b[^>]*\brel\s*=\s*["'](?:module)?preload["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bstylesheet\b[^"']*["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bicon\b[^"']*["'][^>]*>/gi;
 
-/// The statements a module declares another module by: the one a value is imported through, the one a file is read through
-/// when the reader asks for it later, and the two that hand a value out of another module. A statement the registry
-/// replaces is written as a read of one cell, and a value reached that way is reached at the start of an expression, so a
-/// read the chunk sits two characters in — the `$` of a `$&self` and the `.` of a `$&property` — is no statement of the
-/// module, and it is left as the build wrote it, together with the `$&` that follows its replacement.
 const QUOTED = '(?<quote>["\'`])(?<specifier>[^"\'`]+)\\k<quote>';
 const CELL = '__openalgo_modules__';
 const STATEMENT_LEAD = '(?:\\bfrom|\\bimport|\\bexport\\s*\\*\\s*from)';
@@ -102,18 +77,12 @@ const PROGRAM_TAKE = new RegExp(`(?<![\\w$.])(?<lead>\\bfrom)\\s*${QUOTED}`, 'g'
 const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$.])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
 const CELL_READ = new RegExp(`(?<![\\w$.])${CELL}\\s*\\[`, 'g');
 
-/// The chunks a body names, each read under the group its own statement gives it.
 function specifiersOf(body, pattern) {
   return [...body.matchAll(pattern)]
     .filter((match) => match.groups !== undefined && match.groups.specifier !== undefined)
     .map((match) => [match.groups.specifier, match.groups.lead, match.index]);
 }
 
-/// The chunks a body takes a value from at its own top level, in the order it names them. A page of one document states a
-/// chunk before every chunk that reads it, so this order is the order the page holds, and a chunk that reaches itself
-/// through it is a page that would never settle. A `from` that closes no import of its own — an `export … from`, a
-/// `modulepreload` list — names a chunk the page reads nothing of at that point, and a statement already in the table's
-/// form names a chunk the read itself reaches; neither is a read the page has to settle first.
 function topLevelReads(chunk, moduleOf, patterns = null) {
   const reads = [];
   for (const pattern of patterns === null ? [PROGRAM_IMPORT, DYNAMIC_IMPORT] : [patterns]) {
@@ -129,22 +98,13 @@ function topLevelReads(chunk, moduleOf, patterns = null) {
   return reads;
 }
 
-/// A statement that does not stand as a statement of its own — it reads on from the expression before it — is no
-/// declaration of a module: the cell it reads is already stated by the page, and the wait the replacement writes is the
-/// wait of the read itself.
 function touched(body, at, pattern) {
   return [...body.slice(0, at).matchAll(pattern)].some((cell) => at - (cell.index + cell[0].length) <= 2);
 }
 
-/// The two statements a module takes a value from another module by, and the two it hands one out of another module by,
-/// in one pass over the module, and each of the two kinds the module may also state on its own: the block the registry
-/// writes in their place reads a cell of the table, and `named`, `bare`, `star` and `list` are the names a statement
-/// states, each read under the group its own branch of the pattern gives it.
 const SPLIT =
   /(?<![\w$])(?<!\.)import\s*(?<named>\{[^}]*\}|[\w$]+|\*)\s*from\s*(?<take>["'`])(?<takeSpecifier>[^"'`]+)\k<take>|(?<![\w$])(?<!\.)import\s*(?<bare>["'`])(?<bareSpecifier>[^"'`]+)\k<bare>|\bexport\s*\*\s*(?:as\s+(?<namespace>[\w$]+)\s*)?from\s*(?<star>["'`])(?<starSpecifier>[^"'`]+)\k<star>|\bexport\s*\{(?<list>[^}]*)\}\s*(?:from\s*(?<quote>["'`])(?<handed>[^"'`]+)\k<quote>)?/g;
 
-/// The names a list states, in the order it states them: a list is read one name at a time, and a name it leaves empty
-/// states nothing. A name is read under the one after `as`, and under its own where it states none.
 function entries(stated) {
   return (stated ?? '')
     .split(',')
@@ -152,13 +112,8 @@ function entries(stated) {
     .filter((one) => one !== '');
 }
 
-/// A specifier this chain can name a chunk by: a module of the build addressed as a file, which is what a chunk of the
-/// page reaches for. An address the document states itself is not one of them, and it is left as the build wrote it.
 const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
 
-/// The address a module reads off itself. A chunk of the page is a file the build wrote beside the page, and a module the
-/// host never loads answers no address of its own, so the one address a landed chunk states is the one the page states
-/// for it in the table every other chunk is read through.
 const META_URL = /\bimport\s*\.\s*meta\s*\.\s*url\b/g;
 const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=\?|(?=[^\w$]))/g;
 
@@ -174,8 +129,6 @@ function readJson(at) {
   }
 }
 
-/// 一份 payload 声明：哪棵树、什么运行时、入口在哪、前端在哪、依赖闭包在哪。
-/// 不参与编译的树由宿主托管运行时跑它，故身份卡里没有「语言」一项，与现在的两类树相合。
 export function payloadDeclaration() {
   if (!existsSync(DECLARATION)) {
     throw new Error(`[payload] the payload declaration is missing: ${DECLARATION}`);
@@ -234,10 +187,6 @@ function readPatch(path) {
   return landing === null ? null : { path, name, patch, files, landing };
 }
 
-/// A patch states the copy it changes as `<tree>/<place>`: the leading segment is the `id` an absorbed tree is
-/// declared with, and the rest is the place the patch names inside that tree. A name whose leading segment is no
-/// declared `id` names no copy this chain holds, and it is reported rather than skipped: a patch that stands where
-/// nothing anchors it is a rewrite this repository states and never lands.
 function patchName(file) {
   const segments = file.split('/');
   const tree = absorbedProjects().find((entry) => segments[0] === entry.id);
@@ -274,10 +223,6 @@ export function readPatchDeclarations() {
   return patchFiles().map((path) => readPatch(path)).filter((held) => held !== null);
 }
 
-/// The directory an installation releases MiniApps from: it stands beside the executable, under the user root the
-/// backend reads its own resource root off, and the app the installer ships is one directory of it. The chain writes
-/// there because a clone has to carry the app before any installation runs, and the host copies it into
-/// `data/miniapps/<appId>` at startup — the one place the landing stands once the app is installed.
 export function resolveLanding(payload) {
   if (process.env.OPENBITFUN_MINIAPP_ROOT) {
     return join(process.env.OPENBITFUN_MINIAPP_ROOT, payload.appId);
@@ -297,15 +242,12 @@ export function resolveLanding(payload) {
   return join(userRoot, INSTALLED_MINIAPPS, payload.appId);
 }
 
-/// The root the frontend's sources stand at in the mirror: the tree's own root, with the root the tree declares as its
-/// payload stands below that one. The root is the one the tree's own declaration states, and this is its one reading.
 export function frontendRootPath(project, payload) {
   const root = mirrorRoot(project);
   const held = payloadFrontendRoot(project);
   return held === '.' ? root : join(root, ...held.split('/'));
 }
 
-/// The pages the landed copy runs: the one the tree built, which the host compiles as the MiniApp's document.
 export function landingFacts(payload, project) {
   const product = frontendProductPath(project);
   const at = join(product, SOURCE_INDEX);
@@ -317,9 +259,6 @@ export function landingFacts(payload, project) {
   return { root: product, files: { [SOURCE_INDEX]: at } };
 }
 
-/// The file a reference the build wrote names. A reference the build wrote from the site root answers from the
-/// build's root, and one written beside the referencing file answers beside it; both are normalised, so one file
-/// named two ways is read once. A reference that leaves that root names no file this build wrote.
 function builtPath(root, from, reference) {
   const clean = reference.split('#')[0].split('?')[0];
   if (clean === '') return null;
@@ -362,8 +301,6 @@ function quoteOf(quoted) {
   return quoted.startsWith('"') || quoted.startsWith("'") ? quoted[0] : '"';
 }
 
-/// Every reference a value makes to a file of its own, rewritten to the resource itself. A reference that carries a
-/// fragment keeps the fragment: the resource is inlined, and the fragment is still the resource's own.
 function inlineStyleReferences(root, from, text) {
   return text.replace(STYLE_REFERENCE, (whole, double, single, bare) => {
     const reference = (double ?? single ?? bare ?? '').trim();
@@ -375,9 +312,6 @@ function inlineStyleReferences(root, from, text) {
   });
 }
 
-/// Every reference a tag makes to a file of its own, rewritten to the resource itself. A missing file is not reported
-/// here: a tag that pointed at one is either stated by the page's module or carries a stylesheet, and both are read
-/// under their own name; what is left is a meta card stating an address a single document simply does not fetch.
 function inlineMarkupReferences(root, from, text) {
   return text.replace(MARKUP_REFERENCE, (whole, attribute, quoted) => {
     const reference = referenceOf(quoted);
@@ -391,24 +325,15 @@ function moduleSpecifier(tag) {
   return held === null ? null : referenceOf(held[1]);
 }
 
-/// The stylesheet a tag carries, if it carries one: a stylesheet is stated by its relation and not by the position of
-/// that relation in the tag.
 function isStylesheet(tag) {
   const rel = /\brel\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i.exec(tag);
   return rel !== null && /\bstylesheet\b/i.test(referenceOf(rel[1]));
 }
 
-/// A name a statement states, read off the group its own branch of the pattern gives it: a body of the page states the
-/// bindings it hands out in the block it keeps them in, and a hand-off names each of them after the one its block states.
 const BINDINGS = /\bexport\s*\{([^}]*)\}|\bexport\s+(?:const|let|var)\s+([\w$]+)/g;
 
-/// The names a statement of a body leaves behind under another name: a body reduced to one expression has said every
-/// binding it maps that way, so a statement handing one out reads the one map rather than a statement it no longer stands in.
 const MAPPED = /const\s+([\w$]+)\s*=\s*\{((?:\s*[\w$]+\s*:\s*[\w$]+,?)*)\s*\}/g;
 
-/// The names a statement of a body resolves to, in the one shape that replaces the module: the block a body keeps its
-/// bindings in names each of them under the name it hands them out as, and a binding kept under a name of its own is that
-/// name. A body reduced to one expression states no block and no binding, and it hands nothing out.
 function statedBindings(body) {
   const found = new Map();
   for (const match of String(body ?? '').matchAll(MAPPED)) {
@@ -425,22 +350,14 @@ function statedBindings(body) {
   return found;
 }
 
-/// A statement that hands a name out of a body the page carries inside itself reads the one map that body states: the name
-/// the body states it under is the key, and a body that states none of the names it is handed out under states nothing.
 function handedOver(body, stated, name) {
   const bindings = statedBindings(body);
   if (bindings === null) return null;
   return bindings.has(stated) ? bindings.get(stated) : null;
 }
 
-/// The names a chunk states to whoever reads it, as the assignment the object it enters the table carries: a statement
-/// that hands a list of names out, one that hands everything another chunk states out under one name, and one that hands
-/// a default out. A list states each of its names, so every name in it is read, and a name is read under the one after
-/// `as` where it states one.
 const EXPORT_NAME = /\bexport\s*\{([^}]*)\}|\bexport\s*\*\s*as\s+([\w$]+)\s+from\b|\bexport\s+default\b/g;
 
-/// The names a chunk states to whoever reads it, read off the one statement that states them: the export block gives each
-/// name after its last `as`, the block read whole, and a default is the name the whole table is settled under.
 function statedIn(chunk, name) {
   const stated = [...String(chunk.body ?? '').matchAll(EXPORT_NAME)].flatMap((match) =>
     match[1] === undefined ? [match[2] ?? 'default'] : entries(match[1]).map((entry) => entry.split(/\s+as\s+/).pop().trim()),
@@ -448,20 +365,6 @@ function statedIn(chunk, name) {
   return stated.includes(name) ? name : null;
 }
 
-/// The modules the page runs, in the order a browser would evaluate them: every chunk the build wrote beside the page,
-/// ordered so that a chunk is stated after every chunk it imports.
-///
-/// The document this chain lands declares no module from outside itself, so a statement that names a chunk of the build
-/// is replaced by a read of the one table those chunks enter, keyed by the chunk's own file name: an import becomes a read
-/// of the bindings it takes, a re-export becomes a read of the binding it hands out, and a body that names no module of
-/// the build is stated as it stands. A chunk the build never wrote is a module the page would reach for and find nothing,
-/// and a cycle among the chunks is a page whose evaluation would never settle: both are reported where they stand, because
-/// a single document is assembled once and cannot recover from either.
-/// The bindings a chunk states for whoever reads it are written onto the object it enters the table as: an inlined module
-/// is a function body rather than a module of its own, so a statement that hands a value out becomes the assignment that
-/// object reads instead. A name a chunk states out of another chunk is read off that chunk's cell under the name that
-/// chunk states it under. A statement naming a chunk the page carries inside a body of its own is settled inside that body:
-/// the body it reads stands where the read stands, and it states its bindings in the block the page carries for it.
 function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, nameOf = () => null) {
   const names = [];
   const defaults = [];
@@ -503,10 +406,7 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
         return `__openalgo_exports__[${JSON.stringify(as ?? local)}] = ${CELL}[${JSON.stringify(specifier)}][${JSON.stringify(local)}];`;
       })
       .join('\n');
-  };  /// A body is read in one pass, and each statement is written where it stands: an import becomes the reads it takes,
-  /// a re-export becomes the read it hands out, and the export block a body states of its own names becomes the export it
-  /// states. A statement that hands a value out of another chunk is written after the body, because the chunk it reads may
-  /// read this one in turn.
+  };
   let text = body;
   text = text.replace(/\bexport\s+default\s+/g, () => {
     defaults.push(`__openalgo_default__${defaults.length}`);
@@ -550,10 +450,6 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
   return rest === '' ? text : `${text}\n${rest}`;
 }
 
-/// The one module the page runs. The build states that module where the page it wrote runs it, which is the page's own
-/// head: the entry the sources stated as a source file is replaced by the chunk the build wrote, and every chunk that
-/// chunk reads at its top level is stated beside it as a preload. So the entry is the module among the script tags,
-/// and it is that one whether the build left it where the sources stated it or moved it.
 function pageEntry(page) {
   const scripts = (page.match(MODULE_TAG) ?? []).filter((tag) => /^<script\b/i.test(tag));
   const reached = scripts.map((tag) => moduleSpecifier(tag)).filter((reference) => reference !== null);
@@ -582,10 +478,6 @@ function selfContainedModule(root, page) {
     return '';
   }
   const entry = moduleOf(join(resolve(root), page), pageModule);
-  /// Every chunk the page states is read off one table, and the table closes over the chunks its own chunks name: a
-  /// chunk that names a chunk nothing has read yet brings it in, and the walk goes on until the page reaches no chunk the
-  /// table does not state. A chunk that is not one of the build's own files stands nowhere, and it is reported where the
-  /// ordering below reads it rather than passed over here.
   for (let index = 0; index < held.length; index += 1) {
     for (const pattern of [PROGRAM_IMPORT, DYNAMIC_IMPORT]) {
       for (const [specifier] of specifiersOf(held[index].body, pattern)) {
@@ -594,10 +486,6 @@ function selfContainedModule(root, page) {
     }
   }
   for (const chunk of held) {
-    /// A module this one reads at its own top level is a module that must stand before it; a module it reaches by
-    /// asking for it later stands after it, and a page states it after. Only the first kind orders the document, and
-    /// only the first kind can close a cycle: a page that is a single document cannot state a chunk before the chunk it
-    /// reads, and it cannot recover once that order is broken.
     chunk.reaches = topLevelReads(chunk, moduleOf, PROGRAM_TAKE);
     chunk.later = topLevelReads(chunk, moduleOf, DYNAMIC_IMPORT);
   }
@@ -613,9 +501,6 @@ function selfContainedModule(root, page) {
     ordered.push(held[index]);
   };
   for (let index = 0; index < held.length; index += 1) place(index);
-  /// A chunk that names another chunk of the build names it under the name the build gave it, and the table is keyed by
-  /// that same name: a statement naming a chunk the build never wrote is reported here rather than left as a read of a
-  /// cell nothing states, and it is why a chunk that stands nowhere is read through nothing.
   const named = (from, specifier) => {
     if (!SPECIFIER_SHAPE.test(specifier)) return null;
     const hit = moduleOf(from, specifier);
@@ -640,20 +525,10 @@ function selfContainedModule(root, page) {
   const bodies = new Map(held.map((chunk, index) => [index, handedOut(index)]));
   for (const index of awaiting) bodies.set(index, handedOut(index));
   const positionOf = new Map(ordered.map((chunk, position) => [chunk.name, position]));
-  /// The address a module reads off itself is the address of the chunk it stands as, so every chunk the page states is
-  /// given one before any module enters the table, and keyed by the chunk's own file name: a module reads it through the
-  /// table the way it reads every other chunk. A read of `import.meta` that is no such address is a module statement a
-  /// single document cannot carry, and it is reported where it stands.
   const addresses = ordered.map((chunk) => [
     chunk.name,
     `data:text/javascript;base64,${Buffer.from(chunk.body, 'utf8').toString('base64')}`,
   ]);
-  /// A module that reads an address of its own names the address the page states for the chunk it stands as: the
-  /// address a chunk of the page is read at is the page's own, so a read of `import.meta.url` is that address, and a
-  /// resolution against it is that address joined with the reference.
-  /// A chunk the page reaches by asking for it later is one the page would have fetched when that statement runs, and a
-  /// cell of the table answers it: the body runs where the page states every other chunk, and the statement that asks for
-  /// it reads the cell the body has already settled, which is one chunk the page states rather than two.
   const meta = (name, text) =>
     text
       .replace(META_RESOLVE, () => `((reference) => new URL(reference, __openalgo_meta__[${JSON.stringify(name)}]).href)(`)
@@ -681,11 +556,6 @@ function blanked(text) {
   return text.replace(/[^\n]/g, ' ');
 }
 
-/// The document a frontend of its own was built into, carried whole: the page states its own head, its own elements and
-/// the script it runs, so that script takes the place of the module and the elements the build split the frontend across
-/// leave the page, which would otherwise reach beside itself for a file the host never read. A stylesheet the build split
-/// into a file enters as the page's own style, and every reference the page still makes to a file of the build is the
-/// resource itself. The module this chain lands is therefore the one the page runs, and no second entry stands beside it.
 function selfContainedFrontend(root, page) {
   const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
   const body = selfContainedModule(root, page);
@@ -711,10 +581,6 @@ function selfContainedFrontend(root, page) {
   return { page: inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`), styles: sheets };
 }
 
-/// The backend a landing states on its identity card, read off the declaration this repository makes of the payload: the
-/// program the host starts and the requirements file its closure is read from, both below `BACKEND_ROOT` inside the landing,
-/// and the sources the program serves as that tree writes them. A place that climbs out of the landing is reported here
-/// rather than carried: a program named outside the landing is a program the host reads from a place this chain never wrote.
 function cardBackend(payload, project) {
   const declared = declaredBackend(project);
   return {
@@ -724,8 +590,6 @@ function cardBackend(payload, project) {
   };
 }
 
-/// The places one tree states for the backend it carries, as that tree writes them: the program it starts, the
-/// requirements file its closure is read from, and the sources the program serves.
 const BACKEND_PLACES = ['entry', 'requirements', 'served'];
 
 function declaredBackend(project) {
@@ -744,10 +608,6 @@ function declaredBackend(project) {
   return declared;
 }
 
-/// One place of a tree the landing carries, walked by the strip's own answer about every entry: a directory the strip takes
-/// whole is a directory the landing never reads, and a directory it walks is carried with what it leaves below it. The places
-/// the tree states as its frontend are the one exclusion, since the host reads the page this chain builds rather than the
-/// sources that page stands on.
 function carriedPlace(project, place) {
   const root = mirrorRoot(project);
   const at = resolve(join(root, ...String(place).split(/[\\/]/).filter((part) => part !== '' && part !== '.')));
@@ -770,8 +630,6 @@ function carriedPlace(project, place) {
   return kept;
 }
 
-/// The frontend the host compiles from the landing, and the backend it starts from the same landing: the entry, the root
-/// the program starts in, the requirements file the closure is read from and the sources it serves.
 function identityCard(payload, project) {
   return JSON.stringify(
     {
@@ -817,8 +675,6 @@ export function buildFrontend(project, payload) {
   return product;
 }
 
-/// The files this chain lands, by name: the identity card at the landing, and under `source/` the card a host reads
-/// dependencies from, the page and the three files the host joins around it.
 const LANDING_FILES = [
   'meta.json',
   `source/${SOURCE_PACKAGE}`,
@@ -829,13 +685,8 @@ const LANDING_FILES = [
   `source/${SOURCE_DEPENDENCIES}`,
 ];
 
-/// The one record of what this chain wrote, kept beside the landing rather than inside it: a re-landing removes what
-/// this list names and nothing else, so the pages under `versions/`, the drafts and the customization a user owns are
-/// left whole, and a version directory this chain never wrote is never read as its own.
 const LANDING_RECORD = '.lvpa-landing.json';
 
-/// The entries a re-landing never descends into: each is a state the host keeps for the user, and none is a file this
-/// chain writes.
 const LANDING_KEEP = ['versions', '.drafts', '.customization.json', 'storage.json'];
 
 function landingRecord(target) {
@@ -858,10 +709,6 @@ function withdrawLanding(target) {
   }
 }
 
-/// The backend a payload carries, written at the places the identity card names: the sources the program serves, carried
-/// with the files the strip leaves below them, and then the entry and the requirements file the tree wrote among them. Both
-/// the card and this landing read the one root `BACKEND_ROOT`, so each is written at exactly the place the host reads it
-/// from. What is carried is what withdraws on the next landing, so a place that leaves this landing takes nothing else with it.
 function landBackend(project, payload, target) {
   const declared = declaredBackend(project);
   const written = [];
@@ -891,8 +738,6 @@ function landBackend(project, payload, target) {
   return written;
 }
 
-/// The place a file the strip carried stands at inside the landing: every file of the backend stands below the one root the
-/// card names for it, and a name that already reaches that root is the place it states.
 function placeInLanding(name, root) {
   const held = String(name).split(/[\\/]/).filter((part) => part !== '' && part !== '.');
   if (held.includes('..')) {
