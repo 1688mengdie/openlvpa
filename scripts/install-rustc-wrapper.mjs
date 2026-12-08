@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
+import { homeCard, ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
-import { bench, chainEnvironment, standRun, targetDir, targetPath } from "./target-dir.mjs";
+import { bench, standRun, targetDir } from "./target-dir.mjs";
 
 export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
@@ -18,14 +19,6 @@ const WRAPPER = "lvpa-rustc-wrapper";
 
 const BINS = [WRAPPER];
 
-const CARGO_DIRECTORY = ".cargo";
-
-const CARGO_CARD = "config.toml";
-
-const WRAPPED_CARD = "config.lvpa.toml";
-
-const CARGO_HOME = "CARGO_HOME";
-
 const HOST_CARD = "Cargo.toml";
 
 const MEMBERS_ROW = /^\s*members\s*=\s*\[/u;
@@ -34,56 +27,12 @@ const DEPENDENCIES_HEAD = "[dependencies]";
 
 const PACKAGE_HEAD = "[workspace.package]";
 
-export function wrapperBinary() {
-  return targetPath("debug", `${WRAPPER}.exe`);
-}
-
 export function runsThroughWrapper(args) {
   return args.some((arg) => arg === LAND || arg === PUT_BACK);
 }
 
 function runCargo(args, { cwd, environment }) {
-  return standRun("cargo", args, { cwd, environment: runsThroughWrapper(args) ? environment : wrapperEnvironment(environment) });
-}
-
-export function wrapperEnvironment(environment = process.env) {
-  const held = ownEnvironment(environment);
-  delete held.CARGO_TARGET_DIR;
-  return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary(), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() }, held);
-}
-
-export function ownEnvironment(environment = process.env) {
-  const held = chainEnvironment({}, environment);
-  delete held.RUSTC_WRAPPER;
-  delete held[WRAPPER_ENV];
-  const home = ownCargoHome();
-  if (home === undefined) delete held[CARGO_HOME];
-  else held[CARGO_HOME] = home;
-  return held;
-}
-
-function ownCargoHome() {
-  if (!existsSync(wrapperBinary())) return undefined;
-  const inherited = repositoryCargoHome();
-  return inherited === undefined || !readsTheWrapper(inherited) ? inherited : targetPath("cargo-home");
-}
-
-function readsTheWrapper(home) {
-  return existsSync(join(home, CARGO_DIRECTORY, CARGO_CARD)) || existsSync(join(home, CARGO_DIRECTORY, WRAPPED_CARD));
-}
-
-function repositoryCargoHome() {
-  const stated = process.env[CARGO_HOME];
-  if (stated !== undefined && stated !== "") return resolve(stated);
-  const home = process.env.USERPROFILE ?? process.env.HOME ?? "";
-  return home === "" ? undefined : join(home, ".cargo");
-}
-
-function wrapperCard() {
-  const card = join(targetDir(), CARGO_DIRECTORY, CARGO_CARD);
-  mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(relative(targetDir(), wrapperBinary()).replace(/\\/g, "/"))}\n`, "utf8");
-  return card;
+  return standRun("cargo", args, { cwd, environment });
 }
 
 export function wrapperArguments() {
@@ -210,7 +159,7 @@ function seamBench() {
 export function buildWrapper() {
   const { bench: seam } = seamBench();
   try {
-    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment: ownEnvironment() });
+    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment: ownEnvironment(process.env) });
   } finally {
     rmSync(seam, { recursive: true, force: true });
   }
@@ -226,6 +175,7 @@ export function seamHostCards() {
 }
 
 export function wrapperCardAt() {
+  homeCard();
   return wrapperCard();
 }
 
