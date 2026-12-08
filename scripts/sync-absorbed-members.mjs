@@ -1071,9 +1071,15 @@ function producedText(text) {
 
 function unquoted(stated) {
   const literal = stated.match(/^"((?:[^"\\]|\\.)*)"$/u);
-  if (literal !== null) return JSON.parse(`"${literal[1]}"`);
-  const plain = stated.match(/^'([^']*)'$/u);
-  return plain === null ? stated : plain[1];
+  if (literal === null) {
+    const plain = stated.match(/^'([^']*)'$/u);
+    return plain === null ? stated : plain[1];
+  }
+  try {
+    return JSON.parse(`"${literal[1]}"`);
+  } catch {
+    return stated.slice(1, -1);
+  }
 }
 
 function tomlString(text) {
@@ -1098,7 +1104,7 @@ function conformingShape(field, held) {
 }
 
 function renderDependencyValue(held) {
-  if (held.at === 'string') return held.quoted;
+  if (held.at === 'string') return tomlString(held.text);
   if (held.at === 'boolean') return held.on ? 'true' : 'false';
   if (held.at === 'number') return held.text;
   if (held.at === 'array') return `[${held.items.map((item) => renderDependencyValue(withoutShellFeature(item))).join(', ')}]`;
@@ -1130,10 +1136,12 @@ function tomlValue(text) {
 
 function statedString(text) {
   const literal = text.match(/^"((?:[^"\\]|\\.)*)"$/u);
-  if (literal !== null) return JSON.parse(`"${literal[1]}"`);
-  const plain = text.match(/^'([^']*)'$/u);
-  if (plain !== null) return plain[1];
-  throw new Error(`[sync-absorbed-members] ${JSON.stringify(text)} does not read as one stated string`);
+  if (literal === null) return unquoted(text);
+  try {
+    return JSON.parse(`"${literal[1]}"`);
+  } catch {
+    return unquoted(text);
+  }
 }
 
 function asField(text) {
