@@ -1692,7 +1692,7 @@ function statedLints(text) {
   for (const line of textLines(text)) {
     const head = cardHeadOf(line);
     if (head !== null) {
-      current = /^workspace\.lints\.[^.]+$/u.test(head) ? { head, rows: [] } : null;
+      current = /^\[\[?workspace\.lints\.[^.[\]]+\]\]?$/u.test(head.key) ? { head: head.key.slice(1, -1), rows: [] } : null;
       if (current !== null) tables.push(current);
       continue;
     }
@@ -1858,22 +1858,77 @@ function treeCard(text, series = null) {
 
 function cardHeadOf(line) {
   const named = line.trim().match(CARD_TABLE);
-  return named === null ? null : named[1].trim();
+  return named === null ? null : { key: named[0].replace(/\s+/gu, ''), stated: line };
 }
 
 function treeRowsOfHeads(lines) {
-  const out = [];
-  const heads = new Set();
+  const heads = [];
+  const runs = new Map();
+  const counts = new Map();
+  let current = '';
+  let depth = 0;
+  let holding = null;
   for (const line of lines) {
     const head = cardHeadOf(line);
     if (head !== null) {
-      if (!heads.has(head)) out.push(line, ...(/^[a-z-]+$/u.test(head) ? [''] : []));
-      heads.add(head);
+      current = head.key;
+      holding = null;
+      const seen = counts.get(current) ?? 0;
+      counts.set(current, seen + 1);
+      if (!runs.has(current)) {
+        heads.push({ key: current, stated: head.stated });
+        runs.set(current, []);
+      }
+      if (seen !== 0) runs.get(current).push(head.stated);
       continue;
     }
-    if (/^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) out.push(line);
+    const run = runs.get(current);
+    if (run === undefined) continue;
+    if (holding !== null) {
+      holding.push(line);
+      depth = statementDepth(holding);
+      if (depth === 0) {
+        run.push(holding.join(''));
+        holding = null;
+      }
+      continue;
+    }
+    if (!/^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) {
+      run.push(line);
+      continue;
+    }
+    depth = statementDepth([line]);
+    if (depth === 0) {
+      run.push(line);
+      continue;
+    }
+    holding = [line];
   }
-  return out;
+  return heads.flatMap((head) => [
+    ...(head.stated === null ? [] : [head.stated, ...(/^[a-z-]+$/u.test(head.key) ? [''] : [])]),
+    ...runs.get(head.key),
+  ]);
+}
+
+const STATEMENT_OPENS = new Set(['{', '[', '(']);
+
+const STATEMENT_CLOSES = new Map([['}', '{'], [']', '['], [')', '(']]);
+
+function statementDepth(rows) {
+  const opens = [];
+  let quote = null;
+  for (const row of rows) {
+    for (const character of row) {
+      if (quote !== null) {
+        if (character === quote) quote = null;
+        continue;
+      }
+      if (character === '"' || character === "'") quote = character;
+      else if (STATEMENT_OPENS.has(character)) opens.push(character);
+      else if (opens.length !== 0 && STATEMENT_CLOSES.get(character) === opens[opens.length - 1]) opens.pop();
+    }
+  }
+  return opens.length;
 }
 
 function treeRows(lines, at) {
