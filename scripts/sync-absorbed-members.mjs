@@ -1643,9 +1643,9 @@ function packageDataLines(expected) {
   for (const { project, segments } of expected) {
     for (const [key, value] of segments.packageStated ?? []) {
       const other = carried.get(key);
-      if (other !== undefined && other.value !== value && !sameValue(other.value, value)) {
+      if (other !== undefined && other.from !== project.id && !sameValue(other.value, value)) {
         throw new Error(
-          `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} for the fields a nested workspace inherits, and ` +
+          `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} for the fields its cards inherit from the root, and ` +
             `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
         );
       }
