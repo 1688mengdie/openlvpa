@@ -15,7 +15,7 @@ import { buildWrapper, wrapperBinary, wrapperEnvironment } from './install-rustc
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readStringArray } from './toml-lines.mjs';
 import { pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
-import { runStep } from './sync-upstream.mjs';
+import { STEPS, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
@@ -80,6 +80,10 @@ function readShape() {
   }
   const stated = entrances.filter(({ name }) => RECIPES.has(name));
   if (stated.length !== entrances.length) throw noStep('a recipe stands under no entrance of the card');
+  const unstepped = [...STEPS.keys()].filter((name) => !names.has(name));
+  const unstood = [...names].filter((name) => !STEPS.has(name));
+  if (unstepped.length !== 0) throw noStep(`a step of sync-upstream stands under no step of the card: ${unstepped.join(', ')}`);
+  if (unstood.length !== 0) throw noStep(`a step of the card stands under no step of sync-upstream: ${unstood.join(', ')}`);
   return (asked) => {
     const entrance = entrances.find(({ name }) => name === asked);
     if (entrance === undefined) throw noStep(`the card states no entrance named ${asked}`);

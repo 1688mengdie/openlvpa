@@ -645,27 +645,16 @@ function dissolve() {
   rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
 }
 
+/// 三步各自的本册实现，按 `crates/wiring/shape/chain.json` 的步名取：步的名集与次序由那张卡一处写出，本册不自带次序、不自立第二步名。
 export const STEPS = new Map([
   ['取料', (projects) => take(projects)],
   ['合成', (projects) => compose(projects)],
   ['消融', () => dissolve()],
 ]);
 
-function runSteps(names) {
-  const projects = absorbedProjects();
-  for (const name of names) {
-    const held = STEPS.get(name);
-    if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
-    held(projects);
-    process.stdout.write(`[sync-upstream] ${name}: done\n`);
-  }
-}
-
 export function runStep(name) {
-  runSteps([name]);
-}
-
-const requested = process.argv.slice(2);
-if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  runSteps(requested.length === 0 ? [...STEPS.keys()] : requested);
+  const held = STEPS.get(name);
+  if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
+  held(absorbedProjects());
+  process.stdout.write(`[sync-upstream] ${name}: done\n`);
 }
