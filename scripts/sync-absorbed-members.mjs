@@ -615,35 +615,90 @@ function takenSwap(hostText, blocks) {
   return rows;
 }
 
+const ATTRIBUTES_GENERATED = ' (generated; do not edit by hand)';
+
+const attributesEnd = (begin) => `${begin.slice(0, -ATTRIBUTES_GENERATED.length).trimEnd()} end`;
+
 function byteFidelityRegion(project) {
   const at = cardBase(mirrorRoot(project));
   return {
-    begin: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} (generated; do not edit by hand)`,
+    begin: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at}${ATTRIBUTES_GENERATED}`,
     end: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} end`,
     rows: [`${at}/** -text`],
   };
 }
 
-function attributeText(attributesText, regionList) {
-  const plain = [];
-  let inRegion = 0;
+function attributeSpans(attributesText) {
+  const spans = [];
+  let opened = null;
   for (const line of textLines(attributesText)) {
-    const opening = regionList.find((region) => region.begin === line);
-    if (opening !== undefined) {
-      inRegion += 1;
+    const stated = line.replace(/\r$/, '');
+    if (!stated.startsWith(ATTRIBUTES_SENTINEL)) {
+      if (opened !== null) opened.rows.push(stated);
       continue;
     }
-    if (inRegion !== 0) {
-      if (regionList.some((region) => region.end === line)) inRegion -= 1;
-      continue;
+    if (opened !== null) {
+      if (stated === attributesEnd(opened.begin)) {
+        spans.push(opened);
+        opened = null;
+        continue;
+      }
+      throw attributesUnpaired(opened.begin, stated);
     }
-    if (regionList.some((region) => region.rows.includes(line))) continue;
-    plain.push(line);
+    if (!stated.endsWith(ATTRIBUTES_GENERATED)) throw attributesOutOfRegion(stated);
+    opened = { begin: stated, rows: [] };
   }
-  const held = plain.length === 0 ? [''] : plain;
-  const rows = held[held.length - 1] === '' ? held.slice(0, -1) : held;
-  if (rows.every((line) => line === '')) rows.pop();
-  return lineText([...rows, ...regionList.flatMap((region) => [region.begin, ...region.rows, region.end])], lineTerminator(attributesText));
+  if (opened !== null) throw attributesUnpaired(opened.begin, null);
+  return spans;
+}
+
+function attributesUnpaired(begin, stated) {
+  return new Error(
+    `[sync-absorbed-members] ${ATTRIBUTES_HOME} opens \`${begin}\` and states ${stated === null ? 'no row ending it above' : `\`${stated}\` where \`${attributesEnd(begin)}\` stands`}, ` +
+      'so the bytes this step writes stand bounded nowhere and every row beyond that marker stands seeded by hand',
+  );
+}
+
+function attributesOutOfRegion(stated) {
+  return new Error(
+    `[sync-absorbed-members] ${ATTRIBUTES_HOME} states \`${stated}\` outside a \`${ATTRIBUTES_SENTINEL} ...${ATTRIBUTES_GENERATED}\` ` +
+      'region, and every row of that file outside such a region stands seeded by hand',
+  );
+}
+
+function attributeText(attributesText, regionList) {
+  if (attributesText === '') return lineText(regionList.flatMap((region) => [region.begin, ...region.rows, region.end]), '\n');
+  const spans = attributeSpans(attributesText);
+  const stated = new Set(spans.map((span) => span.begin));
+  const missing = regionList.filter((region) => !stated.has(region.begin));
+  if (missing.length !== 0) {
+    throw new Error(
+      `[sync-absorbed-members] ${ATTRIBUTES_HOME} states no \`${missing[0].begin}\` region, and this step writes that region's rows ` +
+        'between its own markers alone: the rows beyond them stand seeded by hand and this step adds no region of its own there',
+    );
+  }
+  const replaced = new Map(regionList.map((region) => [region.begin, [region.begin, ...region.rows, region.end]]));
+  const held = [];
+  let opened = null;
+  for (const line of textLines(attributesText)) {
+    const stated = line.replace(/\r$/, '');
+    if (opened === null) {
+      if (!replaced.has(stated)) {
+        held.push(line);
+        continue;
+      }
+      opened = stated;
+      held.push(...replaced.get(stated));
+      continue;
+    }
+    if (stated === attributesEnd(opened)) opened = null;
+  }
+  return held.join(lineTerminator(attributesText));
+}
+
+function writeAttributes(text) {
+  if (readFileSync(HOST_ATTRIBUTES, 'utf8') === text) return;
+  writeFileSync(HOST_ATTRIBUTES, text, 'utf8');
 }
 
 function writeRootCard(manifestText, attributesText, parts) {
@@ -2357,9 +2412,8 @@ export function rootCard() {
     ...profileParts(profiles),
     { attributes: absorbedProjects().map((project) => byteFidelityRegion(project)) },
   ];
-  const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
-  const card = writeRootCard(hostText, hostAttributes, parts);
-  if (card.attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, card.attributes, 'utf8');
+  const card = writeRootCard(hostText, readFileSync(HOST_ATTRIBUTES, 'utf8'), parts);
+  writeAttributes(card.attributes);
   seedCard(card.manifest);
   return card.manifest;
 }
