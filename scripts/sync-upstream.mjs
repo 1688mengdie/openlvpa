@@ -2,10 +2,8 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
-  ROOT_DEPENDENCIES_TABLE,
   TREE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
@@ -25,12 +23,10 @@ import {
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
-  snapshotMemberText,
-  snapshotSections,
   takeRoot,
 } from './absorbed-sources.mjs';
-import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
-import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
+import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
@@ -103,14 +99,6 @@ function carriedTexts(project) {
   return carried;
 }
 
-const SERIES_HOME = 'openbitfun';
-
-const LANDED_EDGES = join(dirname(fileURLToPath(import.meta.url)), 'extended-dependencies.json');
-
-function seriesEdges() {
-  return readJson(LANDED_EDGES).series.graph.map((row) => row.package);
-}
-
 function stripOne(project) {
   const mirror = mirrorRoot(project);
   if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
@@ -178,18 +166,6 @@ function declaredWorkspaceRows(project) {
     );
   }
   return new Set(Object.keys(held).filter((name) => !name.startsWith('_')));
-}
-
-function seriesState(wanted, cards) {
-  const stated = new Map();
-  for (const card of cards) {
-    if (card === undefined || card === '') continue;
-    for (const row of card.split('\n')) {
-      const key = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(row);
-      if (key !== null && wanted.includes(key[1])) stated.set(key[1], key[2].replace(/\s+#[^\n"]*$/, '').trim());
-    }
-  }
-  return stated;
 }
 
 function writeDerivedFace(project, tree) {
@@ -458,38 +434,6 @@ function take(projects) {
   for (const project of projects) landTree(project);
 }
 
-function landRootSeries() {
-  const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
-  const line = snapshotSections(home).get(TREE_MANIFEST);
-  if (line === undefined) return;
-  const at = rootCardPath();
-  const landed = landedRootSeries(readFileSync(at, 'utf8'), line.text, snapshotMemberText(home));
-  if (landed !== null) writeFileSync(at, landed, 'utf8');
-}
-
-function landedRootSeries(text, home, node) {
-  const rows = text.split('\n');
-  const open = rootTableStart(rows);
-  if (open === -1) return null;
-  const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
-  const end = close === -1 ? rows.length : close;
-  const edges = seriesEdges();
-  const stated = seriesState(edges, [home, node]);
-  const written = [...rows];
-  let changed = false;
-  for (let at = open + 1; at < end; at += 1) {
-    const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(rows[at]);
-    if (key === null) continue;
-    const value = stated.get(key[2]);
-    if (value === undefined) continue;
-    const row = `${key[1]}${key[2]}${key[3]}${value}`;
-    if (row === rows[at]) continue;
-    written[at] = row;
-    changed = true;
-  }
-  return changed ? written.join('\n') : null;
-}
-
 function compiledTrees(projects) {
   return projects.filter((project) => mechanism(project) !== 'python-payload');
 }
@@ -504,10 +448,10 @@ function landMirror(project) {
 }
 
 function writeCards(projects) {
+  const card = frontendEntries();
   syncAbsorbedMembers();
-  const card = syncAbsorbedFrontend({ quiet: true });
+  writeFrontendText(hostWorkspace(), card.nextText);
   console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
-  landRootSeries();
   seamHostCards();
   wrapperCardAt();
 }

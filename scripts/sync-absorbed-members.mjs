@@ -2016,6 +2016,10 @@ function rootCardText() {
   return readFileSync(ROOT_SEED, 'utf8');
 }
 
+function writeRootText(text) {
+  writeFileSync(rootCardPath(), text, 'utf8');
+}
+
 function buildRoot() {
   const at = mirrorWorkspaceRoot();
   mkdirSync(at, { recursive: true });
@@ -2029,34 +2033,18 @@ function landSeamSources() {
   }
 }
 
-export function syncAbsorbedMembers({ quiet = false } = {}) {
-  const declared = compiledProjects();
-  const landed = writeMemberCards();
-  const stale = [];
-  const expected = [];
-  for (const project of declared) {
-    const sourceName = `${project.id}/${snapshotMemberOf(project)}`;
-    const written = snapshotMemberText(project);
-    const projectStale = staleSnapshotEntries(project, written, sourceName);
-    const memberText = prunedSnapshot(written, projectStale, sourceName);
-    stale.push(...projectStale);
-    expected.push({ project, segments: buildExpectedSegments(project, memberText) });
-  }
-
+export function rootCard() {
+  const expected = expectedSegments();
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     project,
     blocks: segments.profiles ?? [],
   })));
-
-  const hostText = rootCardText();
-  buildRoot();
-  landSeamSources();
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
-  })), hostStatedKeys(declared.find((project) => project.id === SERIES_HOME)));
-  const packageRows = packageDataLines(expected);
+  })), hostStatedKeys(expected.find(({ project }) => project.id === SERIES_HOME)?.project));
   const owned = ownDependencyLines(data);
+  const hostText = rootCardText();
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     rows: segments.patches,
@@ -2067,7 +2055,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   const parts = [
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
     { at: DEPENDENCIES_TABLE, rows: dependencyLines(data, owned) },
-    { at: 'workspace.package', rows: packageRows },
+    { at: 'workspace.package', rows: packageDataLines(expected) },
     { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
     ...profileParts(profiles),
     { attributes: expected.flatMap(({ segments }) => segments.attributes ?? []) },
@@ -2076,7 +2064,29 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   const rows = writeRootCard(hostText, hostAttributes, parts);
   const attributes = rows.attributes.join('\n');
   if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
-  writeFileSync(rootCardPath(), patchedRootCard(rows.manifest.join('\n')), 'utf8');
+  return patchedRootCard(rows.manifest.join('\n'));
+}
+
+function expectedSegments() {
+  const expected = [];
+  for (const project of compiledProjects()) {
+    const sourceName = `${project.id}/${snapshotMemberOf(project)}`;
+    const written = snapshotMemberText(project);
+    const memberText = prunedSnapshot(written, staleSnapshotEntries(project, written, sourceName), sourceName);
+    expected.push({ project, segments: buildExpectedSegments(project, memberText) });
+  }
+  return expected;
+}
+
+export function syncAbsorbedMembers({ quiet = false } = {}) {
+  const landed = writeMemberCards();
+  const stale = compiledProjects().flatMap((project) => {
+    const written = snapshotMemberText(project);
+    return staleSnapshotEntries(project, written, `${project.id}/${snapshotMemberOf(project)}`);
+  });
+  buildRoot();
+  landSeamSources();
+  writeRootText(rootCard());
   if (!quiet) {
     console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);
   }
@@ -2101,7 +2111,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     import(pathToFileURL(face).href)
       .then((held) => {
         syncAbsorbedMembers();
-        held.syncAbsorbedFrontend();
+        held.writeFrontendCard();
       })
       .catch((error) => {
         process.stderr.write(`[sync-absorbed-members] ${error.message}\n`);

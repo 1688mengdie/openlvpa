@@ -35,8 +35,14 @@ const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
 const LIFECYCLE_SCRIPTS = new Set(['preinstall', 'install', 'postinstall', 'prepare']);
 
-function hostWorkspace() {
+export function hostWorkspace() {
   return join(mirrorWorkspaceRoot(), TREE_WORKSPACE_CARD);
+}
+
+export function writeFrontendText(card, text) {
+  const written = !existsSync(card) || readFileSync(card, 'utf8') !== text;
+  writeFileSync(card, text, 'utf8');
+  return written;
 }
 
 function withoutLifecycle(text, where, keys) {
@@ -263,18 +269,20 @@ export function frontendMembers() {
   return { nextText, unique, carrier, carried };
 }
 
-export function writeFrontendCard() {
+export function frontendEntries() {
   const { nextText, unique } = frontendMembers();
-  const card = hostWorkspace();
-  const written = !existsSync(card) || readFileSync(card, 'utf8') !== nextText;
-  writeFileSync(card, nextText, 'utf8');
   if (unique.length === 0) {
     throw new Error(
-      `[sync-absorbed-frontend] no member of any workspace card at the take stands in ${card}, and a card stating no ` +
+      `[sync-absorbed-frontend] no member of any workspace card at the take stands in ${hostWorkspace()}, and a card stating no ` +
         'member is no closure the install resolves',
     );
   }
-  return { packages: unique.length, written };
+  return { nextText, packages: unique.length };
+}
+
+export function writeFrontendCard() {
+  const { nextText } = frontendEntries();
+  writeFrontendText(hostWorkspace(), nextText);
 }
 
 function belowRoot(path, project) {
@@ -282,21 +290,4 @@ function belowRoot(path, project) {
   const parts = path.split('/').filter((part) => part !== '' && part !== '.');
   if (under.some((part, at) => parts[at] !== part)) return null;
   return parts.slice(under.length).join('/');
-}
-
-export function syncAbsorbedFrontend({ quiet = false } = {}) {
-  const { carried } = frontendMembers();
-  const seedKeys = seedCardKeys();
-  for (const { project, where } of treeCards(absorbedProjects()).values()) {
-    if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) continue;
-    const stated = snapshotSections(project).get(where)?.text;
-    if (stated !== undefined) writeFileSync(join(mirrorRoot(project), ...where.split('/')), withoutLifecycle(stated, `${project.id}/${where}`, seedKeys), 'utf8');
-  }
-  const { packages } = writeFrontendCard();
-  if (!quiet) console.log(`[sync-absorbed-frontend] rewrote the cards the mirror reads: ${packages} package(s) from ${carried} absorbed tree(s)`);
-  return { packages, projects: carried };
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  syncAbsorbedFrontend();
 }
