@@ -198,20 +198,19 @@ const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
 
 function strippedCards(project, root, cards) {
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
-  for (const [where, text] of cards) {
-    const stated = where === crateCardOf(project) ? treeRootStated(text) : text;
-    const held = strippedCard(project, where, stated, taken);
-    if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
-  }
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
-  const roots = statesWorkspace === null ? new Map() : workspaceRoots(project, new Map(cards));
-  const seeded = statesWorkspace === null ? new Map() : statedFields(new Map(cards).get(statesWorkspace) ?? '');
-  const declared = statesWorkspace === null ? new Map() : seedFields(seeded, project, cards);
-  for (const [where] of cards) {
-    const held = readFileSync(join(root, ...where.split('/')), 'utf8');
-    const fields = where === statesWorkspace ? declared : upstreamWorkspace(where, roots, cards, declared);
-    const kept = tablesStated(held, fields, where === statesWorkspace);
-    if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
+  const stated = new Map(cards);
+  const roots = statesWorkspace === null ? new Map() : workspaceRoots(project, stated);
+  const seeded = statesWorkspace === null ? new Map() : statedFields(stated.get(statesWorkspace) ?? '');
+  const declared = statesWorkspace === null ? new Map() : seedFields(seeded, project, stated);
+  const fields = new Map([...stated].map(([where, text]) => [
+    where,
+    where === statesWorkspace ? declared : upstreamWorkspace(where, roots, stated, declared, text),
+  ]));
+  for (const [where, text] of cards) {
+    const hole = where === crateCardOf(project) ? treeRootStated(text) : text;
+    const held = tablesStated(strippedCard(project, where, hole, taken), fields.get(where), where === statesWorkspace);
+    if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
   for (const [where] of cards) {
     if (where.split('/').pop() !== TREE_MANIFEST) continue;
@@ -358,19 +357,19 @@ function directoryOf(where) {
 
 function seedFields(seeded, project, cards) {
   const held = new Map(seeded);
-  for (const [field, value] of inheritedFields(new Map(cards).get(crateCardOf(project)) ?? '')) {
+  for (const [field, value] of inheritedFields(cards.get(crateCardOf(project)) ?? '')) {
     if (seeded.has(field)) continue;
     held.set(field, value);
   }
   return held;
 }
 
-function upstreamWorkspace(where, roots, cards, seeded) {
+function upstreamWorkspace(where, roots, cards, seeded, text) {
   const root = roots.get(where) ?? '';
-  const stated = where === root ? new Map() : statedFields(new Map(cards).get(root) ?? '');
+  const above = where === root ? new Map() : statedFields(cards.get(root) ?? '');
   const fields = new Map();
-  for (const [field, held] of inheritedFields(new Map(cards).get(where) ?? '')) {
-    fields.set(field, stated.get(field) ?? held ?? seeded.get(field) ?? null);
+  for (const field of inheritedFields(text).keys()) {
+    fields.set(field, above.get(field) ?? seeded.get(field) ?? null);
   }
   return fields;
 }
