@@ -279,18 +279,16 @@ function tablesStated(held, fields, root) {
   const rows = [];
   let head = '';
   let sealing = false;
-  let opened = false;
-  let stated = false;
+  let state = 'before';
   const written = new Set();
   const rustVersion = fields.get('rust-version');
   for (const line of splitLines(held)) {
     const named = line.trim().match(/^\[([^\]]+)\]$/u);
     if (named !== null) {
-      if (rustVersion !== undefined && head === 'package' && opened && !stated) rows.push(`rust-version = ${rustVersion}`);
+      if (state === 'package') rows.push(`rust-version = ${rustVersion}`);
       head = named[1];
       sealing = root && /^workspace(?:\.dependencies)?$/u.test(head);
-      opened = head === 'package';
-      stated = false;
+      state = rustVersion !== undefined && head === 'package' ? 'package' : 'other';
       rows.push(line);
       if (head === 'workspace.package') {
         for (const [field, value] of fields) {
@@ -304,16 +302,15 @@ function tablesStated(held, fields, root) {
       const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
       if (field !== null && written.has(field[1])) continue;
     }
-    if (root && head === 'package' && rustVersion !== undefined && /^\s*(?:"rust-version"|rust-version)\s*=/u.test(line)) {
-      if (stated) continue;
+    if (state === 'package' && /^\s*(?:"rust-version"|rust-version)\s*=/u.test(line)) {
       rows.push(`rust-version = ${rustVersion}`);
-      stated = true;
+      state = 'done';
       continue;
     }
     if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
     rows.push(line);
   }
-  if (rustVersion !== undefined && head === 'package' && opened && !stated) rows.push(`rust-version = ${rustVersion}`);
+  if (state === 'package' && rustVersion !== undefined) rows.push(`rust-version = ${rustVersion}`);
   return rows.join('\n');
 }
 
