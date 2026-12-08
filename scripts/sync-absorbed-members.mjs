@@ -37,8 +37,8 @@ import {
   snapshotMemberOf,
   snapshotMemberText,
   snapshotSections,
-  settleRoot,
   stripManifest,
+  takeRoot,
   workspaceEntry,
   workspaceRow,
 } from './absorbed-sources.mjs';
@@ -1772,14 +1772,14 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   };
 }
 
-/// The card a tree states, read off the copy this round's snapshot lays: it is the one card the root table is written from, and the
-/// one card the crates `patches/` requires of that tree are written against.
+/// The card a tree states, read off the take this round lands: it is the one card the root table is written from, and the one
+/// card the crates `patches/` requires of that tree are written against.
 function liveCardText(project) {
   const where = crateCardOf(project);
   const held = snapshotSections(project).get(where)?.text ?? '';
   if (held === '') {
     throw new Error(
-      `[sync-absorbed-members] ${settleRoot(project)} carries no ${where}, so the crate the member stands on ` +
+      `[sync-absorbed-members] ${takeRoot(project)} carries no ${where}, so the crate the member stands on ` +
         'states neither its dependencies nor the edges it patches',
     );
   }
@@ -1992,12 +1992,12 @@ function cardFieldsWithoutLicenceFile(text) {
   return text.split(/(?<=\n)/u).filter((line) => !/^\s*license-file(?:\.workspace)?\s*=/u.test(line)).join('');
 }
 
-/// The card of a tree's root handed to the mirror: the one table every member of that workspace reaches stands written on it, so
-/// the crates `patches/` requires of the members stand in `[workspace.dependencies]` whole, read off the one table the tree states
-/// and written on the one card the crates' places are resolved from.
+/// The root card a tree states carries every `path` row of it read from the root card's directory rather than from the place the
+/// tree's own card stood at: the crates `patches/` requires of the members stand in `[workspace.dependencies]` on that card, so
+/// the card is read against the tree's own tables.
 function rootTablesCard(project) {
   const stated = rootDependencyKeys(liveCardText(project));
-  const facets = treeRootText(project);
+  const facets = treeCard(treeRowsResolved(project, treeTablesResolved(liveCardText(project))));
   const tables = splitLines(facets).map(contentOf);
   const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
   if (open === -1) {
@@ -2051,9 +2051,6 @@ function treeRootAt(project) {
 /// root card leaves the workspace it heads, so a row of it resolves against the root card the mirror settles the workspace on, and
 /// no reader of it answers that place for itself.
 function treeRootText(project) {
-  if (!existsSync(settleRoot(project))) {
-    throw new Error(`[sync-absorbed-members] ${settleRoot(project)} stands nowhere, and the card the tree hands the mirror is read from it`);
-  }
   return `${treeCard(treeRowsResolved(project, treeTablesResolved(liveCardText(project))))}\n`;
 }
 
@@ -2063,7 +2060,7 @@ function treeRootText(project) {
 /// member the root already answers by that member's place, so it is no card the build opens and it stands in the mirror only so a
 /// tree that reads its own directory finds it. A card below such a member is written where the tree states it, and no card is
 /// written twice on one run.
-function writeSnapshotCards() {
+function writeMemberCards() {
   const projects = compiledProjects();
   const stated = treeCards(projects);
   let written = 0;
@@ -2206,7 +2203,7 @@ function landSeamSources() {
 
 export function syncAbsorbedMembers({ quiet = false } = {}) {
   const declared = compiledProjects();
-  const landed = writeSnapshotCards();
+  const landed = writeMemberCards();
   const stale = [];
   const expected = [];
   for (const project of declared) {
