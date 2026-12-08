@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf } from './absorbed-sources.mjs';
+import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf, mirrorWorkspaceRoot } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { standRun, speakRun, cargoEnvironment } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
@@ -91,15 +91,15 @@ const PACKAGED = 'desktop-nsh-package';
 
 const PROFILE = 'release';
 
+const OUTPUTS = 'outputs';
+
+const INSTALLER_CARD = 'app.json';
+
+const INSTALLER_NAME = 'installerName';
+
 const PLATFORM_SCRIPT = /^\s*(?:const|let|var)\s+\w+\s*=\s*\{([\s\S]*?)\n\};/gmu;
 
 const PLATFORM_ENTRY = /^\s*([A-Za-z0-9_]+)\s*:\s*['"]([^'"\n]+)['"]\s*,?\s*$/gmu;
-
-const INSTALLER_NAME = /export\s+function\s+windowsInstallerFilename\s*\([^)]*\)\s*\{[\s\S]*?`([^`]*)`/mu;
-
-const INSTALLER_VERSION = /^\s*(?:const|let|var)\s+\w+\s*=\s*JSON\.parse\s*\([\s\S]*?package\.json[\s\S]*?\);/mu;
-
-const VERSION_FIELD = /\bversion\s*:\s*["']([^"']+)["']/u;
 
 const TEMPLATE_SLOT = /\$\{([A-Za-z0-9_.]+)\}/gu;
 
@@ -115,7 +115,7 @@ function platformScript(entry) {
 }
 
 function outputOf() {
-  return asciiPath([PACKAGED]);
+  return asciiPath([PACKAGED, OUTPUTS]);
 }
 
 function packaging() {
@@ -126,14 +126,28 @@ function packageName() {
   return JSON.parse(readFileSync(installStepFileOf(SERIES_HOME, 'package.json'), 'utf8')).name;
 }
 
+function installerTemplate() {
+  const card = join(mirrorWorkspaceRoot(), PACKAGED, INSTALLER_CARD);
+  if (!existsSync(card)) {
+    throw noStep(`${card} stands nowhere, and it is the card that states the name of the installation this step reads, so no installation lands here`);
+  }
+  const named = JSON.parse(readFileSync(card, 'utf8'))[INSTALLER_NAME];
+  if (typeof named !== 'string' || named === '') {
+    throw noStep(`${card} states no \`${INSTALLER_NAME}\`, and that field is the name of the installation this step reads, so no installation lands here`);
+  }
+  return named;
+}
+
 async function pack() {
-  const script = platformScript(packaging());
   await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), cargoEnvironment());
-  const name = INSTALLER_NAME.exec(readFileSync(script, 'utf8'))?.[1] ?? '';
-  const version = VERSION_FIELD.exec(INSTALLER_VERSION.exec(readFileSync(script, 'utf8'))?.[0] ?? '')?.[1];
-  const written = join(outputOf(), name
-    .replace(TEMPLATE_SLOT, (_, slot) => ({ appName: packageName(), version, arch: /aarch64|arm64/u.test(process.arch) ? 'arm64' : 'x64' })[slot.split('.').pop()]));
-  say(`build: ${written} is the installation the packaging script roots here`);
+  const version = readFileSync(installStepFileOf(SERIES_HOME, 'package.json'), 'utf8').match(/"version"\s*:\s*"([^"]+)"/u)?.[1];
+  const written = join(outputOf(), installerTemplate().replace(TEMPLATE_SLOT, (_, slot) => ({
+    appName: packageName(),
+    version,
+    arch: /aarch64|arm64/u.test(process.arch) ? 'arm64' : 'x64',
+  })[slot.split('.').pop()]));
+  if (!existsSync(written)) throw noStep(`${written} stands nowhere once the packaging step stands done, so no installation lands here`);
+  say(`build: ${written} is the installation the packaging step roots here`);
   return written;
 }
 
