@@ -84,6 +84,8 @@ const HOST_VARIABLES = [
   ['CARGO_TARGET_DIR', 'CargoTargetDir'],
   ['RUSTC_WRAPPER', 'RustcWrapper'],
   ['LANG', 'Lang'],
+  ['CI', 'Ci'],
+  ['GITHUB_PATH', 'GithubPath'],
 ];
 
 export function hostEnvironment() {
