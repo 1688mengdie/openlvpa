@@ -108,11 +108,17 @@ function addDependencyRows(card) {
   const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
   const missing = seamRows(dirname(card)).filter(({ name }) => !stated.has(name)).map(({ row }) => row);
   if (missing.length === 0) return;
-  const opened = rows.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
+  const head = cardHeadOf(rows);
+  const opened = rows.findIndex((line) => line.trim() === head);
   const end = rows.findIndex((line, at) => opened !== -1 && at > opened && /^\s*\[/u.test(line));
   const at = end === -1 ? rows.length : end;
   rows.splice(at, 0, ...missing);
   writeFileSync(card, rows.join("\n"), "utf8");
+}
+
+function cardHeadOf(rows) {
+  const root = rows.some((line) => line.trim() === "[workspace]");
+  return root ? "[workspace.dependencies]" : DEPENDENCIES_HEAD;
 }
 
 function copyTree(from, into) {
