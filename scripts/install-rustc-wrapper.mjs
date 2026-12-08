@@ -14,6 +14,8 @@ export const PUT_BACK = "--put-back-the-cards";
 
 const PINNED = "rust-toolchain.toml";
 
+const WASM_TARGET = "wasm32-unknown-unknown";
+
 const WRAPPER = "lvpa-rustc-wrapper";
 
 const BINS = [WRAPPER];
@@ -176,6 +178,7 @@ export function cratesLock(environment) {
   const card = rootCardPath();
   const members = readStringArray(readFileSync(card, "utf8"), "members", card);
   standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: ownEnvironment(environment) });
+  standRun("rustup", ["target", "add", WASM_TARGET], { environment: ownEnvironment(environment) });
   const cargo = lockPath();
   if (!existsSync(cargo)) throw new Error(`[install-rustc-wrapper] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
   const held = (readFileSync(cargo, "utf8").match(/^\[\[package\]\]/gmu) ?? []).length;
