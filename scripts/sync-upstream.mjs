@@ -201,7 +201,7 @@ function strippedCards(project, root, homes) {
     if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
-  const fields = statesWorkspace === null ? new Map() : nestedWorkspaceFields(cards, statesWorkspace);
+  const fields = statesWorkspace === null ? new Map() : inheritedFields(new Map(cards).get(statesWorkspace) ?? '');
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
     if (where === statesWorkspace) {
@@ -261,10 +261,17 @@ function workspaceFields(cards, rootCard) {
 }
 
 function nestedWorkspaceFields(cards, where) {
+  const stated = new Map(cards).get(where) ?? '';
   const held = new Map();
-  for (const line of splitLines(new Map(cards).get(where) ?? '')) {
-    const named = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=\s*(.+)$/u);
-    if (named !== null && /^[A-Za-z0-9_.-]+$/u.test(named[2].trim())) held.set(named[1], named[2].trim());
+  let head = '';
+  for (const line of splitLines(stated)) {
+    const named = line.trim().match(/^\[([^\]]+)\]$/u);
+    if (named !== null) {
+      head = named[1];
+      continue;
+    }
+    const field = head === 'workspace.package' ? line.trim().match(/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/u) : null;
+    if (field !== null && /^[A-Za-z0-9_.-]+$/u.test(field[2].trim())) held.set(field[1], field[2].trim());
   }
   return held;
 }
