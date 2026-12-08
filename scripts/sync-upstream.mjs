@@ -24,10 +24,11 @@ import {
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
+  snapshotMemberText,
   snapshotSections,
   stripRules,
-  takeCards,
   takeRoot,
+  walksInto,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
@@ -77,8 +78,8 @@ export function landTree(project) {
 
 function carryStatedCards(project, at) {
   if (mechanism(project) === 'python-payload') return;
-  const held = takeCards(project);
-  for (const [where, section] of carriedLines(project)) {
+  const held = carriedLines(project);
+  for (const [where, section] of carriedTexts(project)) {
     if (held.has(where)) continue;
     const place = join(at, ...where.split('/').filter((part) => part !== '' && part !== '.'));
     if (existsSync(place)) continue;
@@ -88,8 +89,26 @@ function carryStatedCards(project, at) {
 }
 
 function carriedLines(project) {
-  const carried = new Set(carriedCardNames(project).map((key) => key.split('\u0000')[1]));
-  return [...takeCards(project)].filter(([where]) => where.split('/').pop() === TREE_MANIFEST && !carried.has(where));
+  return new Set(carriedCardNames(project).map((key) => key.split('\u0000')[1]));
+}
+
+function carriedTexts(project) {
+  const face = stripRules(project);
+  const root = takeRoot(project);
+  const carried = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = where === '' ? entry.name : `${where}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules' && walksInto(project, face, entry, where, root)) walk(join(dir, entry.name), named);
+        continue;
+      }
+      if (entry.name !== TREE_MANIFEST || !walksInto(project, face, entry, where, root)) continue;
+      carried.push([named, { text: readFileSync(join(dir, entry.name), 'utf8') }]);
+    }
+  };
+  if (existsSync(root)) walk(root, '');
+  return carried;
 }
 
 const SERIES_HOME = 'openbitfun';
@@ -101,20 +120,20 @@ function seriesEdges() {
 }
 
 function stripOne(project) {
-  const take = takeRoot(project);
-  if (!existsSync(take)) throw new Error(`[sync-upstream] ${take} stands nowhere, and the strip acts on the take alone`);
-  takeWorkspaceTables(take, mechanism(project));
-  takeDeclaredWorkspaceTables(project, take, declaredWorkspaceKeys(project));
-  const removed = stripFace(project, take);
+  const mirror = mirrorRoot(project);
+  if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
+  takeWorkspaceTables(mirror, mechanism(project));
+  takeDeclaredWorkspaceTables(project, mirror, declaredWorkspaceTables(project, takeRoot(project)));
+  const removed = stripFace(project, mirror);
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
 }
 
-function declaredWorkspaceKeys(project) {
+function declaredWorkspaceTables(project, from) {
   const declared = declaredWorkspaceRows(project);
   if (declared.size === 0) return [];
-  const card = join(takeRoot(project), ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
+  const card = join(from, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
   if (!existsSync(card)) return [];
   const keys = [];
   let inTable = false;
@@ -160,27 +179,25 @@ function declaredWorkspaceRows(project) {
   return new Set(Object.keys(held).filter((name) => !name.startsWith('_')));
 }
 
-function landSeriesEdges(project, root) {
+function landSeriesEdges(project) {
   if (project.id === SERIES_HOME) return;
+  const root = mirrorRoot(project);
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   const line = new Map(snapshotSections(home));
+  const wanted = seriesEdges();
   for (const where of snapshotSections(project).keys()) {
     const held = join(root, ...where.split('/').filter((part) => part !== '' && part !== '.'));
     if (!existsSync(held)) continue;
     const stated = line.get(where);
     if (stated === undefined) continue;
-    const text = seriesTable(readFileSync(held, 'utf8'), stated.text, seriesEdges());
+    const text = seriesTable(readFileSync(held, 'utf8'), seriesState(wanted, [stated.text]), wanted);
     if (text !== null) writeFileSync(held, text, 'utf8');
   }
 }
 
-function seriesTable(text, home, wanted) {
-  const stated = new Map();
-  for (const row of home.split('\n')) {
-    const key = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(row);
-    if (key !== null && wanted.includes(key[1])) stated.set(key[1], key[2].replace(/\s+#[^\n"]*$/, '').trim());
-  }
-  if (stated.size === 0) return null;
+function seriesTable(text, stated, wanted) {
+  const live = stated.size === 0 ? seriesState(wanted, [text]) : stated;
+  if (live.size === 0) return null;
   let inTable = false;
   let changed = false;
   const rows = text.split('\n').map((row) => {
@@ -192,7 +209,7 @@ function seriesTable(text, home, wanted) {
     if (!inTable) return row;
     const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(row);
     if (key === null) return row;
-    const value = stated.get(key[2]);
+    const value = live.get(key[2]);
     if (value === undefined) return row;
     const landed = `${key[1]}${key[2]}${key[3]}${value}`;
     if (landed === row) return row;
@@ -200,6 +217,18 @@ function seriesTable(text, home, wanted) {
     return landed;
   });
   return changed ? rows.join('\n') : null;
+}
+
+function seriesState(wanted, cards) {
+  const stated = new Map();
+  for (const card of cards) {
+    if (card === undefined || card === '') continue;
+    for (const row of card.split('\n')) {
+      const key = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(row);
+      if (key !== null && wanted.includes(key[1])) stated.set(key[1], key[2].replace(/\s+#[^\n"]*$/, '').trim());
+    }
+  }
+  return stated;
 }
 
 function writeDerivedFace(project, tree) {
@@ -271,7 +300,7 @@ function mirrorPatchSources(project, to) {
 }
 
 function landSeries(projects) {
-  for (const project of compiledTrees(projects)) landSeriesEdges(project, mirrorRoot(project));
+  for (const project of compiledTrees(projects)) landSeriesEdges(project);
 }
 
 function crateName(project) {
@@ -487,25 +516,21 @@ function take(projects) {
 
 function landRootSeries() {
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
-  const line = snapshotSections(home).get('Cargo.toml');
+  const line = snapshotSections(home).get(TREE_MANIFEST);
   if (line === undefined) return;
   const at = rootCardPath();
-  const landed = landedRootSeries(readFileSync(at, 'utf8'), line.text);
+  const landed = landedRootSeries(readFileSync(at, 'utf8'), line.text, snapshotMemberText(home));
   if (landed !== null) writeFileSync(at, landed, 'utf8');
 }
 
-function landedRootSeries(text, home) {
+function landedRootSeries(text, home, node) {
   const rows = text.split('\n');
   const open = rows.findIndex((row) => row.trim() === '[workspace.dependencies]');
   if (open === -1) return null;
   const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
   const end = close === -1 ? rows.length : close;
   const edges = seriesEdges();
-  const stated = new Map();
-  for (const row of home.split('\n')) {
-    const key = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(row);
-    if (key !== null && edges.includes(key[1])) stated.set(key[1], key[2].replace(/\s+#[^\n"]*$/, '').trim());
-  }
+  const stated = seriesState(edges, [home, node]);
   const written = [...rows];
   let changed = false;
   for (let at = open + 1; at < end; at += 1) {
@@ -530,8 +555,8 @@ function landMirror(project) {
   if (!existsSync(take)) return;
   writeDerivedFace(project, take);
   takeLocks(project);
-  stripOne(project);
   mirrorTake(project, take);
+  stripOne(project);
 }
 
 function writeCards(projects) {
