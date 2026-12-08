@@ -304,7 +304,7 @@ function tablesStated(held, fields, root) {
       const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
       if (field !== null && written.has(field[1])) continue;
     }
-    if (root && head === 'package' && rustVersion !== undefined && !stated && /^\s*rust-version\s*=/u.test(line)) {
+    if (root && head === 'package' && rustVersion !== undefined && !stated && /^\s*(?:"rust-version"|rust-version)\s*=/u.test(line)) {
       rows.push(`rust-version = ${rustVersion}`);
       stated = true;
       continue;
