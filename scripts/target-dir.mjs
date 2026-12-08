@@ -32,7 +32,7 @@ export function cargoEnvironment() {
 }
 
 export function pnpmEnvironment() {
-  const added = { PNPM_HOME: targetPath(PNPM_HOME_DIR) };
+  const added = { PNPM_HOME: targetPath(PNPM_HOME_DIR), pnpm_config_pm_on_fail: 'ignore', PNPM_CONFIG_PM_ON_FAIL: 'ignore' };
   for (const [key, directory] of PNPM_CONFIGURATION) {
     const name = key.replace(/-/gu, '_');
     added[`pnpm_config_${name}`] = targetPath(directory);
