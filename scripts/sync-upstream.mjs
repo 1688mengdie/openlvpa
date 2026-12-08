@@ -105,12 +105,16 @@ function carriedTexts(project) {
   return carried;
 }
 
-function stripOne(project) {
+function mirroredHomes(projects) {
+  return new Set(projects.map((project) => mirrorRoot(project)).filter((root) => existsSync(root)));
+}
+
+function stripOne(project, homes) {
   const mirror = mirrorRoot(project);
   if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
   takeWorkspaceTables(mirror, mechanism(project));
   takeDeclaredWorkspaceTables(project, mirror, declaredWorkspaceTables(project, takeRoot(project)));
-  const removed = stripFace(project, mirror);
+  const removed = stripFace(project, mirror, homes);
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
@@ -218,12 +222,12 @@ function resourceRoot(tree) {
   return targetPath(BENCH, declared === undefined ? root : declared.id);
 }
 
-function mirrorTake(project, from) {
+function mirrorTake(project, from, homes) {
   const to = mirrorRoot(project);
   mkdirSync(dirname(to), { recursive: true });
   copyTree(from, to);
   mirrorPatchSources(project, to);
-  strippedCards(project, to);
+  strippedCards(project, to, homes);
   console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}, carrying what the strip left`);
 }
 
@@ -231,13 +235,13 @@ const STRIPPED_CARD = '# [upstream-sync]';
 
 const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
 
-function strippedCards(project, root) {
+function strippedCards(project, root, homes) {
   const cards = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (hiddenFromWalk(project, entry.name)) continue;
+        if (hiddenFromWalk(project, entry.name) || homes.has(resolve(dir, entry.name))) continue;
         walk(join(dir, entry.name), named);
         continue;
       }
@@ -248,7 +252,7 @@ function strippedCards(project, root) {
   walk(root, '');
   const taken = cards.filter(([, text]) => statesTheWorkspace(text)).map(([where]) => where);
   for (const [where, text] of cards) {
-    const held = strippedCard(text, project, where, taken);
+    const held = strippedCard(project, where, text, taken);
     if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
 }
@@ -257,7 +261,7 @@ function statesTheWorkspace(text) {
   return splitLines(text).some((line) => line.trim() === '[workspace]');
 }
 
-function strippedCard(text, project, where, taken) {
+function strippedCard(project, where, text, taken) {
   const rows = splitLines(text).map((line) => {
     const held = walkedRow(project, where, line, taken);
     return held === null ? line : held;
@@ -266,23 +270,23 @@ function strippedCard(text, project, where, taken) {
 }
 
 function walkedRow(project, where, line, taken) {
-  const outside = outsideTheMirror(project, where, line);
+  const outside = outsideTheMirror(project, where, line, taken);
   if (outside === null) return null;
   const root = where === TREE_MANIFEST && /^\s*(members|default-members)\s*=/u.test(line);
-  const named = line.slice(0, line.indexOf('=')).trim();
-  if (root) return taken.includes(outside) ? null : `${STRIPPED_CARD} ${outside} is a member the strip leaves`;
-  return taken.includes(outside) ? null : `${STRIPPED_CARD} ${named} reads ${outside}, and the strip leaves no such member`;
+  return root ? `${STRIPPED_CARD} the member ${outside} leaves` : `${STRIPPED_CARD} ${outside} leaves, and a path row read it`;
 }
 
-function outsideTheMirror(project, where, line) {
+const EXCLUDED = /^\s*exclude\s*=/u;
+
+function outsideTheMirror(project, where, line, taken) {
   const stated = PATH_ROW.exec(line);
   if (stated === null) return null;
   const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated[1].split('/').filter((part) => part !== ''));
   const under = relative(mirrorRoot(project), at);
   if (under !== '' && (under.startsWith('..') || isAbsolute(under))) return null;
   if (existsSync(at)) return null;
-  const named = under.split(sep).join('/');
-  return where === TREE_MANIFEST ? named : `${where.split('/').slice(0, -1).join('/')}/${named}`.replace(/^\//u, '');
+  const named = (where === TREE_MANIFEST ? under : [where.split('/').slice(0, -1).join('/'), under].filter((part) => part !== '').join('/')).split(sep).join('/');
+  return taken.includes(named) || EXCLUDED.test(line) ? null : named;
 }
 
 function mirrorPatchSources(project, to) {
@@ -306,14 +310,15 @@ function windowFace(project) {
   return { directory: shell.directory.split('/').filter((part) => part !== ''), files: [] };
 }
 
-function stripFace(project, root) {
+function stripFace(project, root, homes) {
   const window = windowFace(project);
   const frame = shellIsGivenUp(project) ? shellFrameDirectories(project) : [];
-  const homes = buildScriptHomes(root);
+  const scripts = buildScriptHomes(root);
   const removed = [];
   removed.push(...cutWindowFace(project, root, window));
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (homes.has(resolve(dir, entry.name))) continue;
       if (hiddenFromWalk(project, entry.name)) {
         rmSync(join(dir, entry.name), { recursive: true, force: true });
         removed.push(`${where}${entry.name}`);
@@ -321,7 +326,7 @@ function stripFace(project, root) {
       }
       if (isDirectoryEntry(entry) && crateEntryOf(project, entry.name, where)) continue;
       if (givenUpFrame(entry, where, frame)) continue;
-      if (entry.isDirectory() && homes.has(`${where}${entry.name}/`)) continue;
+      if (entry.isDirectory() && scripts.has(`${where}${entry.name}/`)) continue;
       if (entry.isDirectory()) walk(join(dir, entry.name), `${where}${entry.name}/`);
     }
   };
@@ -501,13 +506,13 @@ function compiledTrees(projects) {
   return projects.filter((project) => mechanism(project) !== 'python-payload');
 }
 
-function landMirror(project) {
+function landMirror(project, homes) {
   const take = takeRoot(project);
   if (!existsSync(take)) return;
   writeDerivedFace(project, take);
   takeLocks(project);
-  mirrorTake(project, take);
-  stripOne(project);
+  mirrorTake(project, take, homes);
+  stripOne(project, homes);
 }
 
 function writeCards() {
@@ -547,7 +552,8 @@ function payload() {
 
 function compose(projects) {
   mirrorCleared();
-  for (const project of projects) landMirror(project);
+  const homes = mirroredHomes(projects);
+  for (const project of projects) landMirror(project, homes);
   writeCards();
   installWrapper();
   patches(projects);
