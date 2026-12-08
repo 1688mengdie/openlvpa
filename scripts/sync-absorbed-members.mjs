@@ -1104,7 +1104,7 @@ function conformingShape(field, held) {
 }
 
 function renderDependencyValue(held) {
-  if (held.at === 'string') return tomlString(held.text);
+  if (held.at === 'string') return isStated(held.quoted) ? held.quoted : tomlString(held.text);
   if (held.at === 'boolean') return held.on ? 'true' : 'false';
   if (held.at === 'number') return held.text;
   if (held.at === 'array') return `[${held.items.map((item) => renderDependencyValue(withoutShellFeature(item))).join(', ')}]`;
@@ -1122,6 +1122,10 @@ function rowFields(fields) {
     .sort(([one], [other]) => rank(one) - rank(other))
     .map(([field, held]) => `${field} = ${renderDependencyValue(held)}`)
     .join(', ');
+}
+
+function isStated(text) {
+  return text !== undefined && text !== '' && (text[0] === '"' || text[0] === "'") && text[text.length - 1] === text[0];
 }
 
 function tomlValue(text) {
