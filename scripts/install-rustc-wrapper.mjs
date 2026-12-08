@@ -56,11 +56,11 @@ function memberEntries(text) {
   return held;
 }
 
-function seamRows() {
+function seamRows(from) {
   const root = targetDir();
   return SEAM_CRATES.map((crate) => {
     const name = `lvpa-${crate.split("/").pop()}`;
-    const path = relative(root, join(root, ...crate.split("/"))).replace(/\\/g, "/");
+    const path = relative(from, join(root, ...crate.split("/"))).replace(/\\/g, "/");
     return { name, path, row: `${name} = { path = "${path}" }` };
   });
 }
@@ -71,7 +71,7 @@ function addMembers(card) {
   const opened = rows.findIndex((line) => MEMBERS_ROW.test(line));
   if (opened === -1) return;
   const held = memberEntries(text);
-  const missing = seamRows().map(({ path }) => path).filter((path) => !held.has(path));
+  const missing = seamRows(dirname(card)).map(({ path }) => path).filter((path) => !held.has(path));
   if (missing.length === 0) return;
   const inRow = closingBracket(rows[opened], rows[opened].indexOf("["));
   if (inRow !== -1) {
@@ -108,7 +108,7 @@ function addDependencyRows(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
   const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
-  const missing = seamRows().filter(({ name }) => !stated.has(name)).map(({ row }) => row);
+  const missing = seamRows(dirname(card)).filter(({ name }) => !stated.has(name)).map(({ row }) => row);
   if (missing.length === 0) return;
   const opened = rows.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
   const end = rows.findIndex((line, at) => opened !== -1 && at > opened && /^\s*\[/u.test(line));
@@ -183,8 +183,8 @@ export function cratesLock() {
 
 export function seamHostCards() {
   const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
-  addMembers(join(host, HOST_CARD));
   addDependencyRows(join(host, ...SEAM_HOST_PACKAGE.split("/"), HOST_CARD));
+  addMembers(join(host, HOST_CARD));
   addMembers(rootCardPath());
 }
 

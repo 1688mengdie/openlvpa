@@ -300,7 +300,7 @@ function tablesStated(text, fields) {
   return rows.join('\n');
 }
 
-const TAKEN_TABLE = /^[ \t]*\[(?:workspace|profile[.\]]|patch[.\]])/;
+const TAKEN_TABLE = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
 
 function statesTheWorkspace(project, where) {
   return where === crateCardOf(project);

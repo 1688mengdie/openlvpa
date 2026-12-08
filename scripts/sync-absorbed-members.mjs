@@ -457,9 +457,44 @@ function patchLines(absorbed, edges) {
   return [...unique, ...edges.filter((row) => !stated.has(patchKey(row)))];
 }
 
+function workspaceExcludesOf(project, entries) {
+  return entries.filter((entry) => entry !== '.').map((entry) => `"${workspaceEntry(project, entry)}",`);
+}
+
+const EXCLUDE_ROW = /^\s*"([^"]*)"\s*,?\s*$/u;
+
+function statedExcludeRows(text, written) {
+  const lines = textLines(text);
+  const open = lines.findIndex((line) => /^\s*exclude\s*=\s*\[/u.test(line));
+  if (open === -1) return written;
+  const rows = [];
+  for (const line of lines.slice(open + 1)) {
+    if (/^\s*\]/u.test(line)) break;
+    const named = EXCLUDE_ROW.exec(line);
+    if (named === null) {
+      rows.push(line);
+      continue;
+    }
+    rows.push(written.find((row) => row.includes(JSON.stringify(named[1]))) ?? line);
+  }
+  return rows;
+}
+
 function workspaceExcludes(expected) {
-  const excludes = [...new Set(expected.flatMap(({ segments }) => segments.excludes ?? []))];
-  return excludes.length === 0 ? [] : ['exclude = [', ...excludes, ']'];
+  const rows = expected.flatMap(({ segments }) => segments.excludes ?? []);
+  if (rows.length === 0) return [];
+  const members = new Set();
+  const kept = [];
+  for (const row of rows) {
+    if (row.trim() === '' || row.trim().startsWith('#')) {
+      kept.push(row);
+      continue;
+    }
+    if (members.has(row)) continue;
+    members.add(row);
+    kept.push(row);
+  }
+  return ['exclude = [', ...kept, ']'];
 }
 
 function profileParts(profiles) {
@@ -1748,7 +1783,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     return {
       members: outsideShell(project, statedMember(members, upstreamExcludes)).map((entry) => `"${workspaceEntry(project, entry)}",`),
       excludes: [
-        ...upstreamExcludes.filter((entry) => entry !== '.').map((entry) => `"${workspaceEntry(project, entry)}",`),
+        ...statedExcludeRows(memberText, workspaceExcludesOf(project, upstreamExcludes)),
         ...excludedCratesOf(project).map((entry) => `"${workspaceEntry(project, entry)}",`),
       ],
       data: null,
