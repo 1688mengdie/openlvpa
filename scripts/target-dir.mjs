@@ -95,28 +95,33 @@ function line(file, args) {
 
 function program(command, args, environment) {
   const file = laidOnPath(command, environment);
-  if (!runFile(file)) return [file, args];
-  return [environment.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', line(file, args)], { windowsVerbatimArguments: true }];
+  if (!runFile(file)) return { file, argv: args, opts: {} };
+  return {
+    file: environment.ComSpec ?? 'cmd.exe',
+    argv: ['/d', '/s', '/c', line(file, args)],
+    opts: { windowsVerbatimArguments: true },
+  };
 }
 
 export function spawnCommand(command, args, { environment = process.env, ...options } = {}) {
-  const [file, argv] = program(command, args, environment);
-  return spawn(file, argv, { ...options, env: environment });
+  const { file, argv, opts } = program(command, args, environment);
+  return spawn(file, argv, { ...opts, ...options, env: environment });
 }
 
-function failed(at, argv, environment) {
-  const settled = spawnSync(at, ['--version', ...argv], { environment, encoding: 'utf8', windowsHide: true });
+function failed({ file, argv, opts }, environment) {
+  const settled = spawnSync(file, argv, { ...opts, environment, encoding: 'utf8', windowsHide: true });
   return settled.error !== undefined || settled.status === null || settled.status !== 0;
 }
 
 export function standRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
-  const [file, argv] = program(command, args, environment);
-  if (failed(file, argv, environment)) {
+  const held = program(command, args, environment);
+  const { file, argv } = held;
+  if (failed(held, environment)) {
     throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still`);
   }
   let settled;
   try {
-    settled = spawnSync(file, argv, { ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment });
+    settled = spawnSync(file, argv, { ...held.opts, ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment });
   } catch (error) {
     throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and reads back nothing (${error.message})`);
   }
@@ -134,12 +139,13 @@ export function standRun(command, args, { environment = process.env, cwd = REPOS
 }
 
 export async function speakRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
-  const [file, argv] = program(command, args, environment);
-  if (failed(file, argv, environment)) {
+  const held = program(command, args, environment);
+  const { file, argv } = held;
+  if (failed(held, environment)) {
     throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still`);
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(file, argv, { ...options, cwd, env: environment });
+    const child = spawn(file, argv, { ...held.opts, ...options, cwd, env: environment });
     child.on('error', (error) => reject(new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and reads back nothing (${error.message})`)));
     child.on('close', (code, signal) => {
       if (code === 0) {
