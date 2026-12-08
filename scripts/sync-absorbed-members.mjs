@@ -441,12 +441,82 @@ function ownDependencyLines(taken) {
 }
 
 export function dependencyLines(absorbed) {
-  return [
+  return oneSeries([
     ...dataNote(),
     ...absorbed.rows,
     ...absorbed.own.blocks,
     ...absorbed.own.foot,
-  ];
+  ]);
+}
+
+const SERIES = /^[~^]?(\d+)/u;
+
+const EXACT_SERIES = /^=\s*(\d+)(?:\.|$)/u;
+
+const RANGE = /^>=?\s*\d+(?:\.\d+)*\s*,\s*<=?\s*\d+(?:\.\d+)*\s*$/u;
+
+function seriesOf(stated) {
+  const carried = RANGE.test(stated) ? null : (SERIES.exec(stated) ?? EXACT_SERIES.exec(stated));
+  return carried === null ? null : Number(carried[1]);
+}
+
+function statedVersion(row) {
+  const at = row.indexOf('=');
+  if (at === -1) return null;
+  const held = tomlValue(row.slice(at + 1));
+  return held.at === 'table' ? (held.fields.get('version') ?? null) : held;
+}
+
+function statedKey(row) {
+  const at = row.indexOf('=');
+  return at === -1 ? null : row.slice(0, at).trim();
+}
+
+function widened(stated, series, key) {
+  const named = seriesOf(stated);
+  if (named === null || named === series) return stated;
+  throw new Error(
+    `[sync-absorbed-members] \`${key}\` states ${JSON.stringify(stated)} in one tree and a series of ${series} in another, and one key is one ` +
+      'series every inheriting crate reads',
+  );
+}
+
+function seriesOfKeys(rows) {
+  const gathered = new Map();
+  for (const row of rows) {
+    const version = statedVersion(row);
+    const named = version === null || version.at !== 'string' ? null : seriesOf(version.text);
+    if (named === null) continue;
+    const key = statedKey(row);
+    gathered.set(key, [...(gathered.get(key) ?? []), { row, stated: version.text, named }]);
+  }
+  const raised = new Map();
+  for (const [key, entries] of gathered) {
+    const series = entries.map(({ named }) => named).sort((one, other) => other - one)[0];
+    for (const { row, stated } of entries) {
+      const held = widened(stated, series, key);
+      if (held !== stated) raised.set(row, `${key} = ${renderDependencyValue(produceTable([['version', produceString(held)]]))}`);
+    }
+  }
+  return raised;
+}
+
+function oneSeries(rows) {
+  const raised = seriesOfKeys(rows);
+  const rank = (row) => {
+    const stated = statedVersion(row);
+    return raised.has(row) ? Number.MAX_SAFE_INTEGER : stated === null || stated.at !== 'string' ? -1 : (seriesOf(stated.text) ?? -1);
+  };
+  const first = new Map();
+  for (const row of rows) {
+    const key = statedKey(row);
+    const held = first.get(key);
+    if (key !== null && (held === undefined || rank(row) > rank(held))) first.set(key, row);
+  }
+  return rows.flatMap((row) => {
+    const key = statedKey(row);
+    return key !== null && first.get(key) !== row ? [] : [raised.get(row) ?? row];
+  });
 }
 
 function memberLines(absorbed, own) {
@@ -1652,8 +1722,7 @@ function gitEdgeRow(key, stated, project) {
 }
 
 function buildDependencyLines(stated) {
-  const rows = stated.flatMap(({ rows: held }) => held);
-  return { rows, own: ownDependencyLines(new Set(stated.flatMap(({ keys }) => keys))) };
+  return { rows: stated.flatMap(({ rows: held }) => held), own: ownDependencyLines(new Set(stated.flatMap(({ keys }) => keys))) };
 }
 
 function nameInTable(text, table) {
