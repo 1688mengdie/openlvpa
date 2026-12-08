@@ -633,11 +633,11 @@ function attributeText(attributesText, regionList) {
     if (regionList.some((region) => region.rows.includes(line))) continue;
     plain.push(line);
   }
-  const seal = plain.length === 0 || plain[plain.length - 1] !== '' ? plain.length - 1 : plain.length - 2;
-  const last = seal < 0 ? -1 : plain.lastIndexOf('', seal);
-  const at = last < 0 ? plain.length : last + 1;
-  const body = [...plain.slice(0, at), ...regionList.flatMap((region) => [region.begin, ...region.rows, region.end])];
-  return lineText([...body, ...plain.slice(at)], lineTerminator(attributesText));
+  const held = plain.length === 0 ? [''] : plain;
+  const rows = held[held.length - 1] === '' ? held.slice(0, -1) : held;
+  if (rows.every((line) => line === '')) rows.pop();
+  while (rows.length !== 0 && rows[rows.length - 1] === '') rows.pop();
+  return [...rows, ...regionList.flatMap((region) => [region.begin, ...region.rows, region.end])].join(lineTerminator(attributesText));
 }
 
 function writeRootCard(manifestText, attributesText, parts) {
