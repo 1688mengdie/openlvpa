@@ -2208,14 +2208,10 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   const expected = [];
   for (const project of declared) {
     const sourceName = `${project.id}/${snapshotMemberOf(project)}`;
-    const settledHere = mirrorRoot(project);
     const written = snapshotMemberText(project);
     const projectStale = staleSnapshotEntries(project, written, sourceName);
     const memberText = prunedSnapshot(written, projectStale, sourceName);
     stale.push(...projectStale);
-    if (!existsSync(settledHere) && !quiet) {
-      console.log(`[sync-absorbed-members] ${settledHere} stands nowhere; the mirror is where the take lands the tree and the card is read there`);
-    }
     expected.push({ project, segments: buildExpectedSegments(project, memberText) });
   }
 
