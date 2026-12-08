@@ -26,13 +26,14 @@ function noStep(what) {
 function readShape() {
   const held = shape();
   const steps = held.steps ?? [];
-  const names = new Set();
+  const entrances = held.entrances ?? [];
+  const stepNames = new Set();
   for (const { name } of steps) {
-    if (names.has(name)) throw noStep(`the card states the step named ${name} twice`);
-    names.add(name);
+    if (stepNames.has(name)) throw noStep(`the card states the step named ${name} twice`);
+    stepNames.add(name);
   }
   for (const { name, after } of steps) {
-    if (after !== null && !names.has(after)) throw noStep(`the card stands the step named ${name} after ${after}, which it does not state`);
+    if (after !== null && !stepNames.has(after)) throw noStep(`the card stands the step named ${name} after ${after}, which it does not state`);
   }
   const written = new Map();
   for (const { name, writes } of steps) {
@@ -41,36 +42,35 @@ function readShape() {
       written.set(product, name);
     }
   }
-  const below = (terminus) => {
+  const below = (name) => {
     const seen = [];
-    for (let at = steps.find((step) => step.name === terminus)?.after ?? null; at !== null; at = steps.find((step) => step.name === at)?.after ?? null) {
-      if (seen.includes(at)) throw noStep(`the card closes the steps below ${terminus} into a cycle at ${at}`);
+    for (let at = steps.find((step) => step.name === name)?.after ?? null; at !== null; at = steps.find((step) => step.name === at)?.after ?? null) {
+      if (seen.includes(at)) throw noStep(`the card closes the steps below ${name} into a cycle at ${at}`);
       seen.unshift(at);
     }
     return seen;
   };
-  const unrecipe = [...names].filter((name) => RECIPES.get(name) === undefined);
-  if (unrecipe.length !== 0) throw noStep(`no recipe stands under the step named ${unrecipe.join(', ')}`);
-  const unfound = [...RECIPES.keys()].filter((name) => !names.has(name));
-  if (unfound.length !== 0) throw noStep(`a recipe stands under no step of the card: ${unfound.join(', ')}`);
-  const entrances = held.entrances ?? [];
-  for (const { name, unfold, terminus } of entrances) {
-    if (!names.has(unfold) || !names.has(terminus)) throw noStep(`the card states the entrance ${name} at ${unfold} and ${terminus}, and it states neither step`);
-  }
-  const stated = entrances.filter(({ name }) => RECIPES.has(name));
-  if (stated.length !== entrances.length) throw noStep('a recipe stands under no entrance of the card');
-  const unstepped = [...STEPS.keys()].filter((name) => !names.has(name));
-  const unstood = [...names].filter((name) => !STEPS.has(name));
+  const names = new Set([...stepNames, ...entrances.flatMap(({ unfold, terminus }) => [unfold, terminus])]);
+  const unstepped = [...STEPS.keys()].filter((name) => !stepNames.has(name));
+  const unstood = [...stepNames].filter((name) => !STEPS.has(name));
   if (unstepped.length !== 0) throw noStep(`a step of sync-upstream stands under no step of the card: ${unstepped.join(', ')}`);
   if (unstood.length !== 0) throw noStep(`a step of the card stands under no step of sync-upstream: ${unstood.join(', ')}`);
+  for (const { name, unfold } of entrances) {
+    if (!stepNames.has(unfold)) throw noStep(`the card states the entrance ${name} unfolding at ${unfold}, which it does not state as a step`);
+  }
+  const unrecipe = [...names].filter((name) => RECIPES.get(name) === undefined);
+  if (unrecipe.length !== 0) throw noStep(`no recipe stands under the node named ${unrecipe.join(', ')}`);
+  const unfound = [...RECIPES.keys()].filter((name) => !names.has(name));
+  if (unfound.length !== 0) throw noStep(`a recipe stands under no node of the card: ${unfound.join(', ')}`);
   return (asked) => {
     const entrance = entrances.find(({ name }) => name === asked);
     if (entrance === undefined) throw noStep(`the card states no entrance named ${asked}`);
-    const path = [...below(entrance.terminus), entrance.terminus];
-    if (path[path.length - 1 - below(entrance.unfold).length] !== entrance.unfold) {
-      throw noStep(`the entrance ${asked} ends on ${entrance.terminus}, which the card does not stand below ${entrance.unfold}`);
+    const way = [...below(entrance.terminus), entrance.terminus];
+    if (way.slice(0, -1).join() !== below(entrance.unfold).join()) {
+      throw noStep(`the entrance ${asked} ends on ${entrance.terminus}, which the card does not stand after ${entrance.unfold}`);
     }
-    return path;
+    way.push(entrance.name);
+    return way;
   };
 }
 
