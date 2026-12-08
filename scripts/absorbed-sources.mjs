@@ -168,7 +168,7 @@ function rootedAt(entry, base) {
   return base === '' || entry === base || entry.startsWith(`${base}/`);
 }
 
-export function frontendMember(project, entry) {
+export function frontendMember(entry) {
   const inside = treeMember(entry);
   return inside === '' ? '.' : inside;
 }
@@ -416,7 +416,7 @@ function tableEnd(lines, table) {
   return last + 1;
 }
 
-export function carriedPatchEdges(project, where, text, crates, template) {
+export function carriedPatchEdges(project, where, text, crates) {
   if (crates.length === 0) return text;
   const root = where === TREE_MANIFEST && mechanism(project) === 'cargo-workspace';
   const tableOf = (crate) => (root ? ROOT_DEPENDENCIES_TABLE : requiredTable(crate, text));
@@ -900,7 +900,7 @@ function leftByTake(manifest, path, root = '') {
   });
 }
 
-function speaksAlone(project, root, manifest, name, above, directory) {
+function speaksAlone(manifest, name, above, directory) {
   const named = (key) => {
     const face = manifest[SPEAKS_ALONE[key]];
     if (!Array.isArray(face)) {
@@ -909,9 +909,9 @@ function speaksAlone(project, root, manifest, name, above, directory) {
     return face;
   };
   const here = [...above, name].join('/');
-  if (workspaceMember(project, root, here)) return false;
+  if (workspaceMember(manifest.root, here)) return false;
   if (directory && named('directories').includes(name)) return true;
-  if (named('names').includes(name) && !workspaceCards(project, root).has(here)) return true;
+  if (named('names').includes(name) && !workspaceCards(manifest.root).has(here)) return true;
   if (directory) return false;
   if (named('prefixes').some((prefix) => name.startsWith(prefix))) return true;
   if (named('suffixes').some((suffix) => name.endsWith(suffix))) return true;
@@ -929,7 +929,7 @@ export function stripManifest(project) {
   if (typeof face !== 'object' || face === null || Array.isArray(face)) {
     throw new Error(`[absorbed-sources] ${DECLARATION_PATH} states no \`strip\` table, so no name states what a take leaves`);
   }
-  return { project, ...face };
+  return { project, root: mirrorRoot(project), ...face };
 }
 
 export function hiddenFromWalk(project, name) {
@@ -1006,14 +1006,14 @@ function statedWorkspaceMembers(stated) {
   return held.slice(1, -1).split(',').map((one) => one.trim().replace(/^["']|["']$/gu, '')).filter((one) => one !== '');
 }
 
-function workspaceMember(project, root, at) {
+function workspaceMember(root, at) {
   const parts = at.split('/');
   const card = parts.pop();
   const holds = parts.join('/');
   return (card === TREE_PACKAGE_MANIFEST || card === TREE_WORKSPACE_CARD) && workspaceFiles(root).includes(holds);
 }
 
-function workspaceCards(project, root) {
+function workspaceCards(root) {
   return new Set(workspaceFiles(root).flatMap((member) => (
     member === '.' ? [TREE_PACKAGE_MANIFEST] : [`${member}/${TREE_PACKAGE_MANIFEST}`, `${member}/${TREE_WORKSPACE_CARD}`]
   )));

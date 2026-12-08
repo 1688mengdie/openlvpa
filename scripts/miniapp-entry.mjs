@@ -383,7 +383,7 @@ function statedBindings(body) {
   return found;
 }
 
-function handedOver(body, stated, name) {
+function handedOver(body, stated) {
   const bindings = statedBindings(body);
   if (bindings === null) return null;
   return bindings.has(stated) ? bindings.get(stated) : null;
@@ -409,7 +409,7 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
       const lines = [];
       for (const entry of entries(/\{([^}]*)\}/.exec(named)?.[1])) {
         const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
-        const over = handedOver(body, local, specifier);
+        const over = handedOver(body, local);
         if (over === null) continue;
         lines.push(`const ${stated ?? local} = ${over};`);
       }

@@ -70,16 +70,6 @@ function readManifest(text, where) {
   }
 }
 
-function workspaceDeps(manifest, where) {
-  const names = [];
-  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
-    for (const [name, spec] of Object.entries(manifest[field] ?? {})) {
-      if (typeof spec === 'string' && spec.startsWith('workspace:')) names.push(name);
-    }
-  }
-  return names;
-}
-
 function snapshotManifests(project) {
   const byName = new Map();
   for (const [where, section] of frontendCards(project)) {
@@ -234,7 +224,7 @@ export function frontendMembers() {
     const paths = workspaceMembers(mirrorRoot(project)) ?? [];
     if (paths.length === 0) continue;
     carried += 1;
-    collected.push(...paths.map((path) => frontendMember(project, path)));
+    collected.push(...paths.map(frontendMember));
   }
   settings.push(rootHoistPattern(absorbedProjects().find((project) => mechanism(project) === 'cargo-workspace')));
   const unique = [...new Set(collected)].sort();

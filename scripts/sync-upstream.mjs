@@ -174,7 +174,7 @@ function writeDerivedFace(project, tree) {
   const at = join(tree, ...shellFrameDirectories(project));
   if (!existsSync(at)) return;
   const stated = readJson(at);
-  const window = derivedWindow(face, project, tree);
+  const window = derivedWindow(face, tree);
   writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
 }
 
@@ -193,7 +193,7 @@ function resourceAt(at, source) {
   return relative(at, join(REPO_ROOT, ...segments)).split('\\').join('/');
 }
 
-function derivedWindow(face, project, tree) {
+function derivedWindow(face, tree) {
   const { card } = face;
   const resources = card.bundle?.resources;
   if (resources === undefined) return card;
@@ -201,13 +201,13 @@ function derivedWindow(face, project, tree) {
     ...card,
     bundle: {
       ...card.bundle,
-      resources: Object.fromEntries(restated(resources, resourceRoot(card, tree))),
+      resources: Object.fromEntries(restated(resources, resourceRoot(tree))),
     },
   };
 }
 
-function resourceRoot(card, tree) {
-  const [root] = String(Object.keys(card.bundle.resources)[0] ?? '').split('/');
+function resourceRoot(tree) {
+  const [root] = String(Object.keys(shellFace().card.bundle.resources)[0] ?? '').split('/');
   const declared = absorbedProjects().find((entry) => entry.id === root);
   return targetPath(BENCH, declared === undefined ? root : declared.id);
 }
@@ -256,7 +256,7 @@ function stripFace(project, root) {
         continue;
       }
       if (isDirectoryEntry(entry) && crateEntryOf(project, entry.name, where)) continue;
-      if (givenUpFrame(entry, where, where.split('/').filter((part) => part !== '').length, frame)) continue;
+      if (givenUpFrame(entry, where, frame)) continue;
       if (entry.isDirectory() && homes.has(`${where}${entry.name}/`)) continue;
       if (entry.isDirectory()) walk(join(dir, entry.name), `${where}${entry.name}/`);
     }
@@ -265,8 +265,8 @@ function stripFace(project, root) {
   return removed;
 }
 
-function givenUpFrame(entry, where, depth, frame) {
-  return depth === 0 && frame.includes(entry.name);
+function givenUpFrame(entry, where, frame) {
+  return where.split('/').filter((part) => part !== '').length === 0 && frame.includes(entry.name);
 }
 
 function buildScriptHomes(root) {
@@ -447,7 +447,7 @@ function landMirror(project) {
   stripOne(project);
 }
 
-function writeCards(projects) {
+function writeCards() {
   const card = frontendEntries();
   syncAbsorbedMembers();
   writeFrontendText(hostWorkspace(), card.nextText);
@@ -497,7 +497,7 @@ function payload() {
 
 function compose(projects) {
   for (const project of projects) landMirror(project);
-  writeCards(projects);
+  writeCards();
   installWrapper();
   patches(projects);
   cratesLock();

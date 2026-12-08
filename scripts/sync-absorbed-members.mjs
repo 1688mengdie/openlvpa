@@ -963,7 +963,7 @@ function rootCardKeys() {
   return new Set(['version', ...packageKeysOf(readFileSync(ROOT_SEED, 'utf8'))]);
 }
 
-function packageKeysItLeaves(project, memberText) {
+function packageKeysItLeaves(memberText) {
   const keys = rootCardKeys();
   return packageKeysOf(memberText).filter((key) => !keys.has(key));
 }
@@ -1395,7 +1395,7 @@ function ownedFeatures(lands, packageName) {
   const names = new Set();
   for (const [held, rows] of landedFace('features')) {
     const named = held.split('\u0000');
-    if (named[1] !== packageName) continue;
+    if (named[3] !== lands || named[1] !== packageName) continue;
     for (const row of rows) {
       for (const name of Array.isArray(row.features) ? row.features : []) names.add(name);
     }
@@ -1605,7 +1605,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))
       .map((entry) => [entry.key, entry.value.trim()])
     : [];
-  const packageKeys = packageKeysItLeaves(project, memberText);
+  const packageKeys = packageKeysItLeaves(memberText);
   const depended = ownDependencyEntries(edgesText, snapshotName, edge);
   const patchLines = buildPatchLines(edgesText, project);
   const patched = patchLines === null ? [] : patchGroupsOfTable(patchLines, snapshotName).flatMap((group) => group.lines);
@@ -1800,7 +1800,7 @@ function treeNothingReached(table, reached) {
 function oneSeriesCard(where, text) {
   if (where === null) return text;
   const below = where.split('/').filter((part) => part !== '' && part !== '.');
-  return cardEdgesOff(where, text, withheldEdges(below.slice(0, -1).join('/')));
+  return cardEdgesOff(text, withheldEdges(below.slice(0, -1).join('/')));
 }
 
 function withheldEdges(crate) {
@@ -1810,7 +1810,7 @@ function withheldEdges(crate) {
     .map((row) => [row.edge, null]);
 }
 
-function cardEdgesOff(card, text, edges) {
+function cardEdgesOff(text, edges) {
   if (edges.length === 0) return text;
   const lines = treeLines(text);
   const open = lines.findIndex((line) => lineHead(CARD_LINE(line)) === 'dependencies');
@@ -1899,15 +1899,10 @@ function writtenCard(project, where, text, crates) {
   const drawn = oneSeriesCard(
     where,
     at.split(/[\\/]/).join('/').endsWith(nativeOnlyCards()[0])
-      ? cardEdgesOff(at, card, NATIVE_ONLY_EDGES.map((edge) => [treeEdgeName(edge), edge]))
+      ? cardEdgesOff(card, NATIVE_ONLY_EDGES.map((edge) => [treeEdgeName(edge), edge]))
       : card,
   );
-  return crates.length === 0 || where.split('/').pop() !== TREE_MANIFEST ? drawn : patchedReach(drawn, crates, project);
-}
-
-function treeRootAt(project) {
-  const where = crateCardOf(project);
-  return join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
+  return drawn;
 }
 
 function treeRootText(project) {
@@ -1968,7 +1963,7 @@ function patchedCrates(projects) {
 }
 
 function patchedReach(text, crates, project) {
-  return carriedPatchEdges(project, TREE_MANIFEST, text, crates, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
+  return carriedPatchEdges(project, TREE_MANIFEST, text, crates);
 }
 
 function backendDirectories(projects) {
@@ -2044,7 +2039,7 @@ export function rootCard() {
   const data = buildDependencyLines(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     entries: segments.dependencies ?? [],
-  })), hostStatedKeys(expected.find(({ project }) => project.id === SERIES_HOME)?.project));
+  })), hostStatedKeys(expected.find(({ project }) => project.id === SERIES_HOME).project));
   const owned = ownDependencyLines(data);
   const hostText = rootCardText();
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
