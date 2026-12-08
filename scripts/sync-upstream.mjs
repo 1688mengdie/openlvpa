@@ -200,11 +200,8 @@ function strippedCards(project, root, homes) {
     const held = nested.has(where) ? stated : strippedCard(project, where, stated, taken);
     if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
-  const fields = new Map([
-    ...(mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map()),
-    ...(mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map()),
-  ]);
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
+  const fields = new Map([...(statesWorkspace === null ? [] : nestedWorkspaceFields(cards, statesWorkspace))]);
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
     if (where === statesWorkspace) {
