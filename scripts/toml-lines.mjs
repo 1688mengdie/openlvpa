@@ -11,11 +11,19 @@ export function contentOf(line) {
 }
 
 export function lineTerminator(text) {
-  return text.includes('\r\n') ? '\r' : '';
+  return text.includes('\r\n') ? '\r\n' : '\n';
 }
 
 export function splitLines(text) {
   return text.split('\n');
+}
+
+export function textLines(text) {
+  return splitLines(text).map(contentOf);
+}
+
+export function lineText(lines, terminator = '\n') {
+  return `${lines.join(terminator)}${terminator}`;
 }
 
 export function tableLines(text, table, sourceName) {

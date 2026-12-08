@@ -3,8 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
-import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -424,8 +424,8 @@ export function carriedPatchEdges(project, where, text, crates) {
   const rowOf = (crate) => (root ? rootEdgeOf(project, crate) : memberEdgeOf(crate));
   const fresh = crates.filter((crate) => !memberDependencyKeys(text).has(crate.key));
   if (fresh.length === 0) return text;
-  const run = lineTerminator(text) === '' ? '\n' : '\r\n';
-  const lines = splitLines(text).map(contentOf);
+  const run = lineTerminator(text);
+  const lines = textLines(text);
   const added = [];
   for (const table of [...new Set(fresh.map(tableOf))]) {
     const at = root ? rootTableEnd(lines) : tableEnd(lines, table);
@@ -442,26 +442,20 @@ export function carriedPatchEdges(project, where, text, crates) {
 }
 
 export function carriedRootRows(project, text, crates) {
-  if (crates.length === 0) return text;
-  const lines = splitLines(text).map(contentOf);
-  const held = rootDependencyKeys(text);
+  const lines = textLines(text);
+  const held = rootDependencyKeys(lines);
   const keyed = new Set();
+  const fresh = [];
   for (const crate of crates) {
     if (keyed.has(crate.key)) continue;
     keyed.add(crate.key);
     if (held.has(crate.key)) relandRootRow(project, lines, crate);
+    else fresh.push(crate);
   }
-  const fresh = crates.filter((crate) => held.has(crate.key) === false && keyed.has(crate.key));
-  const run = text.includes('\r\n') ? '\r\n' : '\n';
+  const run = lineTerminator(text);
   if (fresh.length === 0) return lines.join(run);
   const at = rootTableEnd(lines);
-  if (at < 0) {
-    throw new Error(
-      `[absorbed-sources] ${project.id} states no \`[${ROOT_DEPENDENCIES_TABLE}]\` head and no \`${ROOT_DEPENDENCIES_TABLE}.<key>\` row ` +
-        'in place of it, and the row a crate patches/ requires is read by every member out of that table',
-    );
-  }
-  lines.splice(at, 0, ...fresh.map((crate) => `${rootEdgeOf(project, crate)}${run}`));
+  lines.splice(at, 0, ...fresh.map((crate) => rootEdgeOf(project, crate)));
   return lines.join(run);
 }
 
@@ -509,9 +503,15 @@ function statementKeys(text, table) {
   return rows;
 }
 
-export function rootDependencyKeys(text) {
-  const tables = text.match(ROOT_DEPENDENCIES_TABLE) === null ? [''] : [ROOT_DEPENDENCIES_TABLE];
-  return new Set(tables.flatMap((table) => statementKeys(text, table).map((row) => row.key)));
+export function rootDependencyKeys(lines) {
+  const tables = lines.includes(`[${ROOT_DEPENDENCIES_TABLE}]`) ? [ROOT_DEPENDENCIES_TABLE] : [''];
+  return new Set(tables.flatMap((table) => statementKeys(lines.join('\n'), table).map((row) => row.key)));
+}
+
+function emptyHead(stated) {
+  if (/^\[+\s*\]+\s*$/u.test(stated)) return true;
+  const rows = stated.match(/^\[+\s*([\s\S]*?)\s*\]+\s*$/u);
+  return rows !== null && rows[1].split(',').every((row) => row.trim() === '');
 }
 
 function rootTableEnd(lines) {
@@ -520,7 +520,7 @@ function rootTableEnd(lines) {
   let at = open + 1;
   let last = open;
   while (at < lines.length && !/^\s*\[/u.test(lines[at])) {
-    if (lines[at].trim() !== '') last = at;
+    if (lines[at].trim() !== '' && !emptyHead(lines[at].trim())) last = at;
     at += 1;
   }
   return last + 1;

@@ -3,7 +3,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
 import { OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
 import { targetDir } from './target-dir.mjs';
 import {
@@ -71,9 +71,7 @@ const CARD_HEADER = /^\[{1,2}([A-Za-z0-9_.-]+)\]{1,2}\s*$/;
 
 const CARD_SECTION = /^\s*\[/;
 
-const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
-
-const TREE_EDGE = /^([\w-]+)\s*=\s*(.+)$/;
+const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;const TREE_EDGE = /^([\w-]+)\s*=\s*(.+)$/;
 
 const TREE_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-)?dependencies$/;
 
@@ -259,7 +257,7 @@ function segmentRows(rows, card) {
 }
 
 function tableRows(lines, parts) {
-  const stated = statedRows(lines);
+  const stated = statedRows(filledLines(lines, parts));
   const written = new Map();
   for (const part of parts) {
     for (const row of statedRows(part).values()) {
@@ -281,6 +279,11 @@ function tableRows(lines, parts) {
     rows.push(...(opened.length === 1 && opened[0].form === 'value' ? opened[0].rows : listRow(opened[0].opening, entriesOf({ rows: [] }, opened))));
   }
   return rows;
+}
+
+function filledLines(lines, pieces) {
+  const rows = pieces.flatMap((part) => part.rows);
+  return lines.some((line) => CARD_SECTION.test(line)) ? [...lines, ...rows] : rows;
 }
 
 export function patchKey(line) {
@@ -354,7 +357,7 @@ export function prunedTargets(text) {
     }
     if (opened >= 0) gone.add(at);
   }
-  return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join('\n');
+  return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join(lineTerminator(text));
 }
 
 function ownDependencyLines(taken) {
@@ -411,6 +414,10 @@ function patchLines(absorbed, edges) {
   return [...unique, ...edges.filter((row) => !stated.has(patchKey(row)))];
 }
 
+function patchCarried(rows) {
+  return rows.length === 0 ? [] : [`${ATTRIBUTES_SENTINEL} absorbed patches end`, ...rows];
+}
+
 function workspaceExcludes(expected) {
   const excludes = [...new Set(expected.flatMap(({ segments }) => segments.excludes ?? []))];
   return excludes.length === 0 ? [] : ['exclude = [', ...excludes, ']'];
@@ -425,12 +432,22 @@ function profileParts(profiles) {
   return parts;
 }
 
+function cardLiteral(stated) {
+  return stated.match(/^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/);
+}
+
+function sectionTag(stated) {
+  const assigned = cardLiteral(stated);
+  if (assigned === null) return null;
+  const named = assigned[2].split('.').slice(0, -1).map(bareKey).join('.');
+  return named === '' ? null : named;
+}
+
 function cardLine(line, head) {
   const stated = CARD_LINE(line).replace(/\r/g, '');
+  if (CARD_TABLE.test(stated)) return { head: lineHead(stated), stated };
   if (!stated.trim().startsWith('#') && CARD_SECTION.test(stated)) return { head: lineHead(stated), stated };
-  const assigned = stated.match(TABLE_KEY);
-  const opened = assigned === null ? head : assigned[2].split('.').slice(0, -1).map(bareKey).join('.');
-  return { head: opened === '' ? head : opened, stated };
+  return { head: stated.startsWith('#') ? head : sectionTag(stated) ?? head, stated };
 }
 
 function cardSections(lines) {
@@ -438,14 +455,20 @@ function cardSections(lines) {
   let head = '';
   for (const line of lines) {
     const read = cardLine(line, head);
+    if (!sections.has(read.head)) sections.set(read.head, []);
+    sections.get(read.head).push(read.stated);
     head = read.head;
-    if (!sections.has(head)) sections.set(head, []);
-    const opens = CARD_SECTION.test(read.stated) && !read.stated.trim().startsWith('#');
-    if (!opens) sections.get(head).push(read.stated);
   }
   return sections;
 }
 
+function cardStated(head, lines, segments) {
+  const opening = lines.find((row) => CARD_TABLE.test(row)) ?? `[${head}]`;
+  const body = lines.filter((row) => row !== opening);
+  const seated = segments.filter((part) => part.at === head).map((part) => part.rows);
+  if (takenDeclaration(`[${head}]`)) return [opening, ...body];
+  return [opening, ...tableRows(body, seated)];
+}
 const TAKEN_DECLARATION = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
 
 function takenDeclaration(line) {
@@ -453,35 +476,36 @@ function takenDeclaration(line) {
 }
 
 function takenSwap(hostText, blocks) {
-  const sections = cardSections(splitLines(hostText).map(CARD_LINE));
-  const card = new Map([...sections].map(([head, lines]) => [head, tableRowsStated(lines)]));
-  const taken = blocks.filter((block) => takenDeclaration(`[${block.at}]`));
-  const seats = new Map(taken.map((block) => [block.at, []]));
-  for (const block of taken) seats.get(block.at).push(...segmentRows(block.rows, card.get(block.at) ?? []));
-  const rest = blocks.filter((block) => seats.has(block.at) === false);
-  for (const block of rest) {
-    if (!sections.has(block.at)) sections.set(block.at, []);
+  const held = textLines(hostText);
+  const segments = [];
+  for (const block of blocks) {
+    const seated = segments.find((part) => part.at === block.at);
+    if (seated === undefined) segments.push({ at: block.at, rows: [...block.rows] });
+    else seated.rows.push(...block.rows);
   }
-  const parts = new Map();
-  for (const block of rest) {
-    const stated = segmentRows(block.rows, card.get(block.at) ?? []);
-    parts.set(block.at, [...(parts.get(block.at) ?? []), stated]);
+  const sections = cardSections(held);
+  for (const block of segments) {
+    if (sections.has(block.at)) continue;
+    sections.set(block.at, [`[${block.at}]`]);
   }
-  const rows = tableRows(sections.get('') ?? [], parts.get('') ?? []);
+  const rows = tableRows(sections.get('') ?? [], []);
+  const seams = segments.some((part) => part.at === DEPENDENCIES_TABLE)
+    ? []
+    : [`${ATTRIBUTES_SENTINEL} tables the root card holds in place of the tree's`];
+  let seated = false;
   for (const [head, lines] of sections) {
     if (head === '') continue;
-    rows.push(takenDeclaration(`[${head}]`) ? TAKEN_CARD : `[${head}]`, ...tableRows(lines, parts.get(head) ?? []), '');
+    rows.push(...cardStated(head, lines, segments), '');
+    if (head !== DEPENDENCIES_TABLE) continue;
+    rows.push(...seams);
+    seated = true;
   }
-  const restored = sections.get(TREE_ROOT_TABLE);
-  if (restored !== undefined) rows.push(`[${TREE_ROOT_TABLE}]`, ...tableRows(restored, []), '');
-  for (const [head, held] of seats) {
-    if (held.length !== 0) rows.push(`[${head}]`, ...held, '');
-  }
+  if (!seated) rows.push(`[${DEPENDENCIES_TABLE}]`, ...seams, '');
   return rows;
 }
 
 function byteFidelityRegion(project) {
-  const at = mirrorRoot(project).split(/[\\/]/).join('/');
+  const at = cardBase(mirrorRoot(project));
   return {
     begin: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} (generated; do not edit by hand)`,
     end: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} end`,
@@ -489,33 +513,37 @@ function byteFidelityRegion(project) {
   };
 }
 
-function attributeText(attributesText, regions) {
-  const terminator = lineTerminator(attributesText);
-  const held = attributesText.split(attributesText.includes('\r\n') ? '\r\n' : '\n').map(contentOf);
+function attributeText(attributesText, regionList) {
   const plain = [];
-  let inside = null;
-  for (const line of held) {
-    const opening = inside === null ? regions.find((region) => region.begin === line) : undefined;
+  let inRegion = 0;
+  for (const line of textLines(attributesText)) {
+    const opening = regionList.find((region) => region.begin === line);
     if (opening !== undefined) {
-      inside = opening;
+      inRegion += 1;
       continue;
     }
-    if (inside !== null) {
-      if (line === inside.end) inside = null;
+    if (inRegion !== 0) {
+      if (regionList.some((region) => region.end === line)) inRegion -= 1;
       continue;
     }
+    if (regionList.some((region) => region.rows.includes(line))) continue;
     plain.push(line);
   }
   const seal = plain.length === 0 || plain[plain.length - 1] !== '' ? plain.length - 1 : plain.length - 2;
-  return [...plain.slice(0, seal + 1), ...regions.flatMap((region) => [region.begin, ...region.rows, region.end]), ...plain.slice(seal + 1)].join(`${terminator}\n`);
+  const last = seal < 0 ? -1 : plain.lastIndexOf('', seal);
+  const at = last < 0 ? plain.length : last + 1;
+  const body = [...plain.slice(0, at), ...regionList.flatMap((region) => [region.begin, ...region.rows, region.end])];
+  return lineText([...body, ...plain.slice(at)], lineTerminator(attributesText));
 }
 
 function writeRootCard(manifestText, attributesText, parts) {
   const terminator = lineTerminator(manifestText);
   const blocks = parts.filter((part) => part.at !== undefined);
-  const manifest = [...takenSwap(manifestText, blocks), TAKEN_CARD];
+  const stated = lineText(takenSwap(manifestText, blocks), terminator);
   const regions = parts.flatMap((part) => part.attributes ?? []);
-  return { manifest: manifest.map((line) => line + terminator), attributes: attributeText(attributesText, regions) };
+  const manifest = lineText([...textLines(patchedRootCard(stated)), TAKEN_CARD], terminator);
+  const attributes = attributeText(attributesText, regions);
+  return { manifest, attributes };
 }
 
 function nextHeader(content, from) {
@@ -1292,7 +1320,7 @@ function treeRowsResolved(project, text) {
     const row = reRootedRow(line, TREE_MANIFEST, project);
     if (row !== null) kept.push(row);
   }
-  return kept.join('\n');
+  return kept.join(lineTerminator(text));
 }
 
 function landedGitEdge(key, read, edge) {
@@ -1532,7 +1560,7 @@ function leftCratesOff(project, cardText) {
     if (edge !== null && !keeps(edge[1])) continue;
     kept.push(line);
   }
-  return kept.join('\n');
+  return kept.join(lineTerminator(cardText));
 }
 
 function outsideShell(project, entries) {
@@ -1549,13 +1577,13 @@ function packageDataLines(expected) {
     for (const [key, value] of segments.package ?? []) {
       if (LICENCE_KEYS.has(key)) continue;
       const other = carried.get(key);
-      if (other !== undefined && other.value !== value) {
+      if (other !== undefined && other.value !== value && !sameValue(other.value, value)) {
         throw new Error(
           `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
             `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
         );
       }
-      carried.set(key, { value, from: project.id });
+      if (!carried.has(key)) carried.set(key, { value, from: project.id });
     }
   }
   for (const [key, { value, from: tree }] of carried) {
@@ -1563,6 +1591,12 @@ function packageDataLines(expected) {
     rows.push(`${key} = ${value}`);
   }
   return rows;
+}
+
+function sameValue(one, other) {
+  const read = tomlValue(one);
+  const held = tomlValue(other);
+  return renderDependencyValue(read) === renderDependencyValue(held);
 }
 
 function buildExpectedSegments(project, snapshotMemberTextValue) {
@@ -1662,7 +1696,7 @@ function treeTableKeptOff(project) {
 
 function treeTablesResolved(text) {
   const lines = treeLines(text).map(CARD_LINE);
-  return treeWithout(lines, treeTableHeads(lines).filter((table) => TREE_EDGE_TABLE.test(table.head)).map((table) => table.at)).join('\n');
+  return treeWithout(lines, treeTableHeads(lines).filter((table) => TREE_EDGE_TABLE.test(table.head)).map((table) => table.at)).join(lineTerminator(text));
 }
 
 function memberEdgesText(project, commands, memberText, crateCard) {
@@ -2030,19 +2064,18 @@ export function rootCard() {
     ownCrateMembers(),
   );
   const parts = [
+    { at: 'workspace.package', rows: packageDataLines(expected) },
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
     { at: DEPENDENCIES_TABLE, rows: dependencyLines(data) },
-    { at: 'workspace.package', rows: packageDataLines(expected) },
-    { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
+    { at: 'patch.crates-io', rows: patchCarried(patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines))) },
     ...profileParts(profiles),
-    { attributes: absorbedProjects().filter((project) => mechanism(project) !== 'python-payload').map((project) => byteFidelityRegion(project)) },
+    { attributes: absorbedProjects().map((project) => byteFidelityRegion(project)) },
   ];
   const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
-  const rows = writeRootCard(hostText, hostAttributes, parts);
-  if (rows.attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, rows.attributes, 'utf8');
-  const card = patchedRootCard(rows.manifest.join('\n'));
-  writeRootText(card);
-  return card;
+  const card = writeRootCard(hostText, hostAttributes, parts);
+  if (card.attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, card.attributes, 'utf8');
+  seedCard(card.manifest);
+  return card.manifest;
 }
 
 function expectedSegments() {
@@ -2071,12 +2104,12 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   return { cards: landed, stale };
 }
 
-function patchedRootCard(text) {
+function patchedRootCard(card) {
   const tree = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   const crates = patchedCrates(compiledProjects());
   const keyed = new Set();
   const fresh = crates.filter((crate) => (keyed.has(crate.key) ? false : keyed.add(crate.key)));
-  return carriedRootRows(tree, text, fresh);
+  return carriedRootRows(tree, card, fresh);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
