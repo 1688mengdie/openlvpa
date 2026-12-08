@@ -240,7 +240,7 @@ function inheritedFields(text) {
       head = named[1];
       continue;
     }
-    const inherited = head === 'workspace.package' ? line.match(INHERITED_FIELD) : null;
+    const inherited = head === 'package' ? line.match(INHERITED_FIELD) : null;
     if (inherited === null) continue;
     const stated = line.slice(line.indexOf('=') + 1).replace(/^[^"]*"([^"]*)".*/u, '$1').trim();
     fields.set(inherited[1], stated);
@@ -249,8 +249,7 @@ function inheritedFields(text) {
 }
 
 function workspaceFields(cards, rootCard) {
-  const root = new Map(cards).get(rootCard);
-  const stated = root === undefined ? new Map() : inheritedFields(root);
+  const stated = inheritedFields(new Map(cards).get(rootCard) ?? '');
   for (const [where, text] of cards) {
     if (where === rootCard) continue;
     for (const [field, held] of inheritedFields(text)) {
