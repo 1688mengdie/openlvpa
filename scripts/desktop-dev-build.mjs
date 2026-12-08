@@ -171,8 +171,9 @@ function packageName(text) {
 
 function backendLibrary() {
   const name = backendName();
-  const prefix = windows() ? '' : 'lib';
-  return `${prefix}${name.replace(/-/g, '_')}_lib.${windows() ? 'dll' : process.platform === 'darwin' ? 'dylib' : 'so'}`;
+  const win = windows(undefined);
+  const prefix = win ? '' : 'lib';
+  return `${prefix}${name.replace(/-/g, '_')}_lib.${win ? 'dll' : process.platform === 'darwin' ? 'dylib' : 'so'}`;
 }
 
 async function bundle(binary, at, out) {

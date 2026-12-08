@@ -383,10 +383,11 @@ function dependencyLines(absorbed, own) {
   ];
 }
 
-function memberLines(absorbed) {
+function memberLines(absorbed, own) {
   return [
     '# The members below stand here as one list: the trees list their own and this repository lists the crates it keeps beside them.',
     ...[...new Set(absorbed)],
+    ...own,
   ];
 }
 
@@ -2030,6 +2031,10 @@ function landSeamSources() {
   }
 }
 
+function ownCrateMembers() {
+  return SEAM_CRATES.map((crate) => `"${crate}",`);
+}
+
 export function rootCard() {
   const expected = expectedSegments();
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
@@ -2048,6 +2053,7 @@ export function rootCard() {
   })), hostText);
   const members = memberLines(
     expected.flatMap(({ project, segments }) => (segments.members ?? []).map((row) => `"${workspaceEntry(project, row.slice(1, -2))}",`)),
+    ownCrateMembers(),
   );
   const parts = [
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },

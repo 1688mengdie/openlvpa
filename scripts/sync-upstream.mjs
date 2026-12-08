@@ -59,7 +59,7 @@ function copyTree(from, to) {
 export function landTree(project) {
   const at = takeRoot(project);
   mkdirSync(dirname(at), { recursive: true });
-  run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT);
+  run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT, process.env);
   carryStatedCards(project, at);
   return at;
 }
