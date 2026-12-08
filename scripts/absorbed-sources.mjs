@@ -443,7 +443,7 @@ export function carriedPatchEdges(project, where, text, crates) {
 
 export function carriedRootRows(project, text, crates) {
   const lines = textLines(text);
-  const held = rootDependencyKeys(lines);
+  const held = rootDependencyKeys(text);
   const keyed = new Set();
   const fresh = [];
   for (const crate of crates) {
@@ -504,8 +504,9 @@ function statementKeys(text, table) {
 }
 
 export function rootDependencyKeys(lines) {
-  const tables = lines.includes(`[${ROOT_DEPENDENCIES_TABLE}]`) ? [ROOT_DEPENDENCIES_TABLE] : [''];
-  return new Set(tables.flatMap((table) => statementKeys(lines.join('\n'), table).map((row) => row.key)));
+  const stated = textLines(lines);
+  const tables = stated.includes(`[${ROOT_DEPENDENCIES_TABLE}]`) ? [ROOT_DEPENDENCIES_TABLE] : [''];
+  return new Set(tables.flatMap((table) => statementKeys(stated.join('\n'), table).map((row) => row.key)));
 }
 
 function emptyHead(stated) {

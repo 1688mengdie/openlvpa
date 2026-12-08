@@ -115,6 +115,7 @@ function readJson(at) {
 
 export const CARD_ROW = /^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/;
 
+
 const bareKeyOf = (part) => part.match(/^"(.*)"$/)?.[1] ?? part.match(/^'(.*)'$/)?.[1] ?? part;
 
 const uncommented = (line) => {
@@ -257,33 +258,48 @@ function segmentRows(rows, card) {
 }
 
 function tableRows(lines, parts) {
-  const stated = statedRows(filledLines(lines, parts));
+  const filled = filledLines(lines, parts);
+  const stated = statedRows(filled);
   const written = new Map();
   for (const part of parts) {
     for (const row of statedRows(part).values()) {
       written.set(row.key, [...(written.get(row.key) ?? []), row]);
     }
   }
-  const rows = [];
-  for (const [key, held] of stated) {
+  const rows = [...stated].flatMap(([key, held]) => {
     const opened = written.get(key) ?? [];
-    if (held.form === 'value') {
-      rows.push(...held.rows);
-      continue;
-    }
+    if (held.form === 'value') return held.rows;
     const kept = entriesOf({ rows: held.rows }, opened);
-    rows.push(...(kept.length === 0 ? [held.opening, ']'] : listRow(held.opening, kept)));
-  }
+    return kept.length === 0 ? [held.opening, ']'] : listRow(held.opening, kept);
+  });
   for (const [key, opened] of written) {
     if (stated.has(key)) continue;
     rows.push(...(opened.length === 1 && opened[0].form === 'value' ? opened[0].rows : listRow(opened[0].opening, entriesOf({ rows: [] }, opened))));
+  }
+  let inSpan = false;
+  for (const row of filled) {
+    if (CARD_ROW.test(row)) {
+      inSpan = opensSpan(row);
+      continue;
+    }
+    if (inSpan) {
+      inSpan = !/^\s*[\])}]\s*$/u.test(row);
+      continue;
+    }
+    rows.push(row);
   }
   return rows;
 }
 
 function filledLines(lines, pieces) {
   const rows = pieces.flatMap((part) => part.rows);
-  return lines.some((line) => CARD_SECTION.test(line)) ? [...lines, ...rows] : rows;
+  const filled = [];
+  for (const line of lines) {
+    const key = line.match(CARD_ROW);
+    if (key !== null && rows.some((row) => row.trim() === line.trim())) continue;
+    filled.push(line);
+  }
+  return [...filled, ...rows];
 }
 
 export function patchKey(line) {
@@ -360,6 +376,35 @@ export function prunedTargets(text) {
   return gone.size === 0 ? text : held.filter((line, at) => !gone.has(at)).join(lineTerminator(text));
 }
 
+function opensRow(stated) {
+  return (stated.match(/\[/g) ?? []).length > (stated.match(/\]/g) ?? []).length;
+}
+
+export function tableRowsIn(text, table) {
+  const rows = [];
+  let head = '';
+  let held = [];
+  let open = false;
+  for (const line of contentLines(text)) {
+    const header = line.trim().match(/^\[{1,2}(.+?)\]{1,2}\s*$/u);
+    if (header !== null) {
+      rows.push(...held);
+      held = [];
+      head = header[1];
+      open = opensRow(header[1]);
+      continue;
+    }
+    if (head !== table) continue;
+    if (open) {
+      held.push(line);
+      open = !/\]\s*$/u.test(line);
+      continue;
+    }
+    if (line.trim().startsWith('#') || line.includes('=')) rows.push(line);
+  }
+  return [...rows, ...held];
+}
+
 function ownDependencyLines(taken) {
   const gathered = new Map();
   for (const [crate, entries] of OWN_DEPENDENCIES) {
@@ -384,7 +429,7 @@ function ownDependencyLines(taken) {
   return { blocks, foot };
 }
 
-function dependencyLines(absorbed) {
+export function dependencyLines(absorbed) {
   return [
     ...dataNote(),
     ...absorbed.rows,
@@ -412,10 +457,6 @@ function patchLines(absorbed, edges) {
     return true;
   });
   return [...unique, ...edges.filter((row) => !stated.has(patchKey(row)))];
-}
-
-function patchCarried(rows) {
-  return rows.length === 0 ? [] : [`${ATTRIBUTES_SENTINEL} absorbed patches end`, ...rows];
 }
 
 function workspaceExcludes(expected) {
@@ -446,8 +487,8 @@ function sectionTag(stated) {
 function cardLine(line, head) {
   const stated = CARD_LINE(line).replace(/\r/g, '');
   if (CARD_TABLE.test(stated)) return { head: lineHead(stated), stated };
-  if (!stated.trim().startsWith('#') && CARD_SECTION.test(stated)) return { head: lineHead(stated), stated };
-  return { head: stated.startsWith('#') ? head : sectionTag(stated) ?? head, stated };
+  const tagged = stated.trim().startsWith('#') ? null : sectionTag(stated);
+  return { head: tagged ?? head, stated };
 }
 
 function cardSections(lines) {
@@ -467,8 +508,10 @@ function cardStated(head, lines, segments) {
   const body = lines.filter((row) => row !== opening);
   const seated = segments.filter((part) => part.at === head).map((part) => part.rows);
   if (takenDeclaration(`[${head}]`)) return [opening, ...body];
-  return [opening, ...tableRows(body, seated)];
+  const written = tableRows(body, seated);
+  return [opening, ...(written.length === 0 ? body : written)];
 }
+
 const TAKEN_DECLARATION = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
 
 function takenDeclaration(line) {
@@ -495,7 +538,14 @@ function takenSwap(hostText, blocks) {
   let seated = false;
   for (const [head, lines] of sections) {
     if (head === '') continue;
-    rows.push(...cardStated(head, lines, segments), '');
+    const opening = lines.find((row) => CARD_TABLE.test(row)) ?? `[${head}]`;
+    const body = lines.filter((row) => row !== opening);
+    const seatedRows = segments.find((part) => part.at === head)?.rows ?? [];
+    const own = (row) => row.trim().startsWith('#') || row.trim() === '';
+    const inside = takenDeclaration(opening)
+      ? [...body.filter(own), ...seatedRows]
+      : filledLines(body.filter(own), [{ rows: seatedRows }]);
+    rows.push(opening, ...inside, '');
     if (head !== DEPENDENCIES_TABLE) continue;
     rows.push(...seams);
     seated = true;
@@ -2063,11 +2113,11 @@ export function rootCard() {
     expected.flatMap(({ segments }) => segments.members ?? []),
     ownCrateMembers(),
   );
+  const tree = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   const parts = [
-    { at: 'workspace.package', rows: packageDataLines(expected) },
-    { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
+    { at: 'workspace.package', rows: packageDataLines(expected) },    { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
     { at: DEPENDENCIES_TABLE, rows: dependencyLines(data) },
-    { at: 'patch.crates-io', rows: patchCarried(patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines))) },
+    { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
     ...profileParts(profiles),
     { attributes: absorbedProjects().map((project) => byteFidelityRegion(project)) },
   ];
