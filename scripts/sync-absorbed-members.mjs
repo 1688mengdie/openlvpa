@@ -47,13 +47,17 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
 const ROOT_SEED = join(HOST_ROOT, 'Cargo.toml');
-const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
+const HOST_ATTRIBUTES = join(HOST_ROOT, ATTRIBUTES_HOME);
 
 const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
+
+const ATTRIBUTES_SENTINEL = '# [upstream-sync]';
+
+const ATTRIBUTES_HOME = '.gitattributes';
 
 const VENDOR_DIRECTORY = 'vendor';
 
@@ -455,11 +459,41 @@ function mergedCard(hostText, blocks) {
   return rows;
 }
 
+function byteFidelityRegion(project) {
+  const at = cardBase(mirrorRoot(project));
+  return {
+    begin: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} (generated; do not edit by hand)`,
+    end: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} end`,
+    rows: [`${at}/** -text`],
+  };
+}
+
+function attributeText(attributesText, regions) {
+  const terminator = lineTerminator(attributesText);
+  const held = attributesText.split(attributesText.includes('\r\n') ? '\r\n' : '\n').map(contentOf);
+  const plain = [];
+  let inside = null;
+  for (const line of held) {
+    const opening = inside === null ? regions.find((region) => region.begin === line) : undefined;
+    if (opening !== undefined) {
+      inside = opening;
+      continue;
+    }
+    if (inside !== null) {
+      if (line === inside.end) inside = null;
+      continue;
+    }
+    plain.push(line);
+  }
+  const seal = plain.length === 0 || plain[plain.length - 1] !== '' ? plain.length - 1 : plain.length - 2;
+  return [...plain.slice(0, seal + 1), ...regions.flatMap((region) => [region.begin, ...region.rows, region.end]), ...plain.slice(seal + 1)].join(`${terminator}\n`);
+}
+
 function writeRootCard(manifestText, attributesText, parts) {
   const terminator = lineTerminator(manifestText);
   const manifest = mergedCard(manifestText, parts.filter((part) => part.at !== undefined));
-  const attributes = [...attributesText.split(/\r?\n/).filter((line) => line !== ''), ...parts.flatMap((part) => part.attributes ?? [])];
-  return { manifest: manifest.map((line) => line + terminator), attributes };
+  const regions = parts.flatMap((part) => part.attributes ?? []);
+  return { manifest: manifest.map((line) => line + terminator), attributes: attributeText(attributesText, regions) };
 }
 
 function nextHeader(content, from) {
@@ -545,11 +579,6 @@ function prunedSnapshot(snapshotText, stale, sourceName) {
     );
   }
   return text;
-}
-
-function byteFidelityRows(project) {
-  const landing = cardBase(mirrorRoot(project));
-  return [`${landing === '' ? '' : `${landing}/`}** -text`];
 }
 
 function rewritePathValues(line, project) {
@@ -1539,7 +1568,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       patches: patched,
       profiles: profileTables(memberText),
       package: packageRows,
-      attributes: byteFidelityRows(project),
     };
   }
 
@@ -1583,7 +1611,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     profiles: profileTables(memberText),
     package: packageRows,
     packageKeys,
-    attributes: byteFidelityRows(project),
   };
 }
 
@@ -1964,12 +1991,11 @@ export function rootCard() {
     { at: 'workspace.package', rows: packageDataLines(expected) },
     { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
     ...profileParts(profiles),
-    { attributes: expected.flatMap(({ segments }) => segments.attributes ?? []) },
+    { attributes: absorbedProjects().filter((project) => mechanism(project) !== 'python-payload').map((project) => byteFidelityRegion(project)) },
   ];
   const hostAttributes = readFileSync(HOST_ATTRIBUTES, 'utf8');
   const rows = writeRootCard(hostText, hostAttributes, parts);
-  const attributes = rows.attributes.join('\n');
-  if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
+  if (rows.attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, rows.attributes, 'utf8');
   const card = patchedRootCard(rows.manifest.join('\n'));
   writeRootText(card);
   return card;
