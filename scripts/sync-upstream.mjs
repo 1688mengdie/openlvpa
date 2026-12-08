@@ -15,6 +15,7 @@ import {
   installStepFileOf,
   isDirectoryEntry,
   mechanism,
+  memberLanding,
   mirrorRoot,
   mirrorDirectory,
   patchSource,
@@ -25,6 +26,7 @@ import {
   shellIsGivenUp,
   takeRoot,
   takeDirectory,
+  treeAt,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
@@ -520,7 +522,7 @@ function applyPatch(name, face, entry, project) {
   const where = face.landed.split(':')[0].trim();
   if (where !== 'member') return `${name} lands as ${where} and is not read here`;
   if (entry.replacements.length === 0) return `${name} states no body in ${entry.file} and changes no source`;
-  const file = mirrorFile(entry.file);
+  const file = mirrorFile(project, entry.file);
   if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8');
   const landed = patchSource(source, { replacements: entry.replacements });
@@ -531,11 +533,10 @@ function applyPatch(name, face, entry, project) {
     : `${name} lands part of ${entry.file} and ${missed.join(', ')}`;
 }
 
-function mirrorFile(stated) {
-  const root = targetDir();
-  const file = resolve(join(root, ...stated.split('/').filter((part) => part !== '' && part !== '.')));
-  const inside = relative(root, file).split('/').join('/');
-  if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) return null;
+function mirrorFile(project, stated) {
+  const inside = treeAt(stated);
+  if (inside === null || resolve(inside) !== resolve(mirrorRoot(project))) return null;
+  const file = memberLanding(project, stated.split('/').slice(1).join('/'));
   return existsSync(file) ? file : null;
 }
 
