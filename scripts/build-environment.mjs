@@ -47,6 +47,14 @@ export function ownEnvironment(environment) {
   delete held.RUSTC_WRAPPER;
   delete held[WRAPPER_ENV];
   delete held.CARGO_TARGET_DIR;
-  held[CARGO_HOME] = join(targetDir(), OWN_HOME);
+  const home = inheritedHome();
+  if (home !== undefined) held[CARGO_HOME] = home;
   return held;
+}
+
+function inheritedHome() {
+  const stated = process.env[CARGO_HOME];
+  if (stated !== undefined && stated !== "") return stated;
+  const profile = process.env.USERPROFILE ?? process.env.HOME ?? "";
+  return profile === "" ? undefined : join(profile, CARGO_DIRECTORY);
 }
