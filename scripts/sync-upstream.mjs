@@ -200,17 +200,20 @@ function strippedCards(project, root, homes) {
     const held = nested.has(where) ? stated : strippedCard(project, where, stated, taken);
     if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
-  const fields = mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map();
+  const fields = new Map([
+    ...(mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map()),
+    ...(mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map()),
+  ]);
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
     if (where === statesWorkspace) {
-      const kept = tablesStated(held, fields);
+      const kept = tablesStated(held, fields, true);
       if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
       continue;
     }
     if (!nested.has(where)) continue;
-    const kept = tablesStated(held, nestedWorkspaceFields(cards, where));
+    const kept = tablesStated(held, nestedWorkspaceFields(cards, where), false);
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
@@ -269,7 +272,7 @@ function nestedWorkspaceFields(cards, where) {
   return held;
 }
 
-function tablesStated(held, fields) {
+function tablesStated(held, fields, sealed) {
   const rows = [];
   let head = '';
   let sealing = false;
@@ -278,7 +281,7 @@ function tablesStated(held, fields) {
     const named = line.trim().match(/^\[([^\]]+)\]$/u);
     if (named !== null) {
       head = named[1];
-      sealing = /^workspace(?:\.dependencies)?$/u.test(head);
+      sealing = sealed && /^workspace(?:\.dependencies)?$/u.test(head);
       rows.push(line);
       if (head === 'workspace.package') {
         for (const [field, value] of fields) {
