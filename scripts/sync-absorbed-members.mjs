@@ -77,6 +77,10 @@ const TREE_EDGE = /^([\w-]+)\s*=\s*(.+)$/;
 
 const TREE_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-)?dependencies$/;
 
+const TREE_ROOT_TABLE = 'workspace';
+
+const TAKEN_CARD = `${ATTRIBUTES_SENTINEL} tables the root card holds in place of the tree's`;
+
 const CARD_LINE = (line) => line.replace(/\r?\n$/, '');
 
 const PROFILE_ORDER = ['opt-level', 'debug', 'strip', 'debug-assertions', 'overflow-checks', 'lto', 'panic', 'incremental', 'codegen-units', 'rpath'];
@@ -271,7 +275,8 @@ function tableRows(lines, parts) {
     }
     const kept = entriesOf({ rows: held.rows }, opened);
     rows.push(...(kept.length === 0 ? [held.opening, ']'] : listRow(held.opening, kept)));
-  }  for (const [key, opened] of written) {
+  }
+  for (const [key, opened] of written) {
     if (stated.has(key)) continue;
     rows.push(...(opened.length === 1 && opened[0].form === 'value' ? opened[0].rows : listRow(opened[0].opening, entriesOf({ rows: [] }, opened))));
   }
@@ -441,20 +446,36 @@ function cardSections(lines) {
   return sections;
 }
 
-function mergedCard(hostText, blocks) {
+const TAKEN_DECLARATION = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
+
+function takenDeclaration(line) {
+  return TAKEN_DECLARATION.test(line);
+}
+
+function takenSwap(hostText, blocks) {
   const sections = cardSections(splitLines(hostText).map(CARD_LINE));
   const card = new Map([...sections].map(([head, lines]) => [head, tableRowsStated(lines)]));
-  const parts = new Map();
-  for (const block of blocks) {
-    const stated = segmentRows(block.rows, card.get(block.at) ?? []);
-    parts.set(block.at, [...(parts.get(block.at) ?? []), stated]);
+  const taken = blocks.filter((block) => takenDeclaration(`[${block.at}]`));
+  const seats = new Map(taken.map((block) => [block.at, []]));
+  for (const block of taken) seats.get(block.at).push(...segmentRows(block.rows, card.get(block.at) ?? []));
+  const rest = blocks.filter((block) => seats.has(block.at) === false);
+  for (const block of rest) {
     if (!sections.has(block.at)) sections.set(block.at, []);
   }
-  const root = tableRows(sections.get('') ?? [], parts.get('') ?? []);
-  const rows = root.length === 0 ? [] : [...root, ''];
+  const parts = new Map();
+  for (const block of rest) {
+    const stated = segmentRows(block.rows, card.get(block.at) ?? []);
+    parts.set(block.at, [...(parts.get(block.at) ?? []), stated]);
+  }
+  const rows = tableRows(sections.get('') ?? [], parts.get('') ?? []);
   for (const [head, lines] of sections) {
     if (head === '') continue;
-    rows.push(`[${head}]`, ...tableRows(lines, parts.get(head) ?? []), '');
+    rows.push(takenDeclaration(`[${head}]`) ? TAKEN_CARD : `[${head}]`, ...tableRows(lines, parts.get(head) ?? []), '');
+  }
+  const restored = sections.get(TREE_ROOT_TABLE);
+  if (restored !== undefined) rows.push(`[${TREE_ROOT_TABLE}]`, ...tableRows(restored, []), '');
+  for (const [head, held] of seats) {
+    if (held.length !== 0) rows.push(`[${head}]`, ...held, '');
   }
   return rows;
 }
@@ -491,7 +512,8 @@ function attributeText(attributesText, regions) {
 
 function writeRootCard(manifestText, attributesText, parts) {
   const terminator = lineTerminator(manifestText);
-  const manifest = mergedCard(manifestText, parts.filter((part) => part.at !== undefined));
+  const blocks = parts.filter((part) => part.at !== undefined);
+  const manifest = [...takenSwap(manifestText, blocks), TAKEN_CARD];
   const regions = parts.flatMap((part) => part.attributes ?? []);
   return { manifest: manifest.map((line) => line + terminator), attributes: attributeText(attributesText, regions) };
 }
