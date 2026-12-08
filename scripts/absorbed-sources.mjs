@@ -106,24 +106,24 @@ export function compiledProjects() {
 
 export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
 
-export function treeFile(project, relative) {
-  const root = takeRoot(project);
+export function treeFile(project, source, relative) {
+  const root = sourceTree(source, project.id);
   const at = join(root, ...relative.split('/').filter((part) => part !== '' && part !== '.'));
   if (existsSync(at)) return at;
-  const took = existsSync(root);
+  const laid = existsSync(root);
   throw new Error(
-    took
-      ? `[absorbed-sources] ${root} carries no ${relative}, and the take lands that tree before any step reads it`
-      : `[absorbed-sources] ${root} stands nowhere, and no take has landed there yet: run the \`取料\` step before a step reads ${relative} of it`,
+    laid
+      ? `[absorbed-sources] ${root} carries no ${relative}, and the ${source} lands that tree before any step reads it`
+      : `[absorbed-sources] ${root} stands nowhere, and no ${source} has landed there yet: run the \`${source === 'take' ? '取料' : '合成'}\` step before a step reads ${relative} of it`,
   );
 }
 
-export function treeFileOf(id, relative) {
-  return treeFile(declaredProject(id, relative), relative);
+export function treeFileOf(id, source, relative) {
+  return treeFile(declaredProject(id, relative), source, relative);
 }
 
 export function nativeCard() {
-  return treeFileOf(SERIES_HOME, NATIVE_CARD);
+  return treeFileOf(SERIES_HOME, takeRoot, NATIVE_CARD);
 }
 
 export function treeMember(entry) {
@@ -216,6 +216,16 @@ export function takeRoot(project) {
 
 export function mirrorRoot(project) {
   return join(targetDir(), MIRROR_DIRECTORY, project.id);
+}
+
+const SOURCES = Object.freeze({ take: takeRoot, mirror: mirrorRoot });
+
+export function sourceTree(source, id) {
+  const held = SOURCES[source];
+  if (held === undefined) {
+    throw new Error(`[absorbed-sources] \`${source}\` states no tree a card is read at, and the two this repository lays are ${Object.keys(SOURCES).join(' and ')}`);
+  }
+  return held(declaredProject(id, source));
 }
 
 export function installStepFileOf(id, relative) {
@@ -336,7 +346,7 @@ function closesAt(value) {
   return -1;
 }
 
-export function walksInto(project, face, entry, where, root = takeRoot(project)) {
+export function walksInto(project, face, entry, where, root) {
   return heldByCrateEntry(project, entry, where) || face.strip(entry, where, root) !== true;
 }
 
@@ -353,7 +363,7 @@ function crateName(project) {
 
 function cratePlaces(project, key) {
   const places = [];
-  const root = takeRoot(project);
+  const root = mirrorRoot(project);
   const face = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -402,7 +412,7 @@ export function cratePlacePath(project, key) {
         'requirement stands on the row the tree states, and no row of it stands anywhere',
     );
   }
-  return rootCardRow(project, key, join(mirrorRoot(project), ...relative(takeRoot(project), place.at).split(sep)));
+  return rootCardRow(project, key, place.at);
 }
 
 export function rootEdgeOf(project, crate) {
@@ -709,7 +719,7 @@ function takeCrateLock(project, root) {
 }
 
 function patchedCards(project) {
-  const cards = takeCards(project);
+  const cards = mirrorCards(project);
   const held = new Map();
   for (const [where, card] of cards) {
     let text = card.text;
@@ -726,8 +736,8 @@ function patchedCards(project) {
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
 
-export function takeCards(project) {
-  const root = takeRoot(project);
+export function mirrorCards(project) {
+  const root = mirrorRoot(project);
   const face = stripRules(project);
   const held = new Map();
   const walk = (dir, where) => {
@@ -746,13 +756,13 @@ export function takeCards(project) {
   for (const where of takenCardsOf(project)) {
     if (!held.has(where)) held.set(where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: '' });
   }
-  return cardsWithoutStrippedTargets(face, held);
+  return cardsWithoutStrippedTargets(face, held, root);
 }
 
-function cardsWithoutStrippedTargets(face, held) {
+function cardsWithoutStrippedTargets(face, held, root) {
   const cards = new Map();
   for (const [where, card] of held) {
-    const taken = card.kind === 'toml' && where !== TREE_MANIFEST ? strippedTargets(face, where, card.text) : new Set();
+    const taken = card.kind === 'toml' && where !== TREE_MANIFEST ? strippedTargets(face, where, card.text, root) : new Set();
     const text = taken.size === 0 ? card.text : card.text.replace(TARGET_ROW, (row, kind, body) => (taken.has(targetOf(kind, body)) ? '' : row));
     cards.set(where, text === card.text ? card : { kind: card.kind, text });
   }
@@ -763,7 +773,7 @@ const TARGET_ROW = /^[ \t]*\[\[\s*(test|bench|example)\s*\]\][ \t]*\r?\n((?:(?![
 
 const TARGET_DIRECTORIES = Object.freeze({ test: 'tests', bench: 'benches', example: 'examples' });
 
-function strippedTargets(face, where, text) {
+function strippedTargets(face, where, text, root) {
   const directory = directoryOf(where);
   const taken = new Set();
   for (const [, kind, body] of text.matchAll(TARGET_ROW)) {
@@ -771,7 +781,7 @@ function strippedTargets(face, where, text) {
     const at = stated === undefined ? `${directory}/${TARGET_DIRECTORIES[kind]}` : directoryOf(resolvedPlace(directory, stated));
     const parts = at.split('/').filter((part) => part !== '');
     const named = parts.pop();
-    if (named !== undefined && face.strip({ name: named, isDirectory: () => true }, parts.join('/'))) taken.add(targetOf(kind, body));
+    if (named !== undefined && face.strip({ name: named, isDirectory: () => true }, parts.join('/'), root)) taken.add(targetOf(kind, body));
   }
   return taken;
 }
@@ -781,11 +791,10 @@ function targetOf(kind, body) {
 }
 
 export function carriedCardNames(project) {
-  return carriedByTree(project, stripRules(project)).map((where) => `${project.id}\u0000${where}`);
+  return carriedByTree(project, stripRules(project), takeRoot(project)).map((where) => `${project.id}\u0000${where}`);
 }
 
-export function carriedByTree(project, face) {
-  const root = takeRoot(project);
+export function carriedByTree(project, face, root) {
   const cards = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -803,7 +812,7 @@ export function carriedByTree(project, face) {
 }
 
 function statedWheres(project) {
-  return [...takeCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
+  return [...mirrorCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
 }
 
 function carriedText(patched, carried, where) {
@@ -817,15 +826,15 @@ export function snapshotSections(project) {
   const wheres = statedWheres(declared);
   const problem = snapshotReadingProblem(declared);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
-  const carried = takeCards(declared);
+  const carried = mirrorCards(declared);
   const patched = patchedCards(declared);
   const kept = [];
   for (const where of wheres.sort()) {
     const held = carriedText(patched, carried, where);
     if (held === null && !taken.has(where)) {
       throw new Error(
-        `[absorbed-sources] ${takeRoot(declared)} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
-          'the take lands the tree and the declaration states its cards, so a card neither states stands written nowhere',
+        `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
+          'the mirror lands the stripped tree and the declaration states its cards, so a card neither states stands written nowhere',
       );
     }
     kept.push([where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: held ?? '' }]);
@@ -834,7 +843,7 @@ export function snapshotSections(project) {
 }
 
 export function frontendCards(project) {
-  const listed = workspaceFiles(takeRoot(project));
+  const listed = workspaceFiles(mirrorRoot(project));
   return new Map(
     [...snapshotSections(project)].filter(([where]) => {
       if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) return false;
@@ -848,7 +857,7 @@ export function frontendCards(project) {
 function snapshotReadingProblem(declared) {
   const why = memberCardProblem(declared);
   if (why === null) return null;
-  return `${takeRoot(declared)} carries ${why}`;
+  return `${mirrorRoot(declared)} carries ${why}`;
 }
 
 function memberCardProblem(project) {
@@ -879,7 +888,7 @@ export function snapshotMemberText(project) {
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 export function workspaceDirectories(project) {
-  const taken = takeCards(project);
+  const taken = mirrorCards(project);
   const found = new Set();
   for (const where of taken.keys()) {
     if (where.split('/').pop() === WORKSPACE_CARD_NAME) found.add(directoryOf(where));
@@ -1013,7 +1022,7 @@ export function stripManifest(project) {
 export function stripRules(project) {
   const face = stripManifest(project);
   return {
-    strip: (entry, where = '', root = takeRoot(project)) => {
+    strip: (entry, where, root) => {
       const named = nameOf(entry);
       const at = where === '' ? packageManagerRoot(project) : where;
       if (memberList(existsSync(join(root, TREE_WORKSPACE_CARD)), named, at)) return false;
