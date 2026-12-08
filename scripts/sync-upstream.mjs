@@ -481,11 +481,11 @@ function installWrapper() {
 }
 
 function frontend(projects) {
-  for (const tree of compiledTrees(projects)) {
-    const root = mirrorRoot(tree);
+  const closures = [...new Set(compiledTrees(projects).map((tree) => mirrorRoot(tree)))];
+  for (const closure of closures) {
     const environment = pnpmEnvironment();
-    run(process.execPath, [pnpmEntry(environment), 'install', '--ignore-scripts'], root, environment);
-    console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(root, TREE_WORKSPACE_CARD)} lays`);
+    run(process.execPath, [pnpmEntry(environment), 'install', '--ignore-scripts', `--dir=${closure}`], closure, environment);
+    console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(closure, TREE_WORKSPACE_CARD)} lays`);
   }
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
   run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
