@@ -842,7 +842,7 @@ export function workspaceDirectories(project) {
   const taken = mirrorCards(project);
   const found = new Set();
   for (const where of taken.keys()) {
-    if (where.split('/').pop() === WORKSPACE_CARD_NAME) found.add(directoryOf(where));
+    if (where.split('/').pop() === TREE_WORKSPACE_CARD) found.add(directoryOf(where));
   }
   for (const root of frontendRoots(project)) {
     found.add(directoryOf(root === '.' ? TREE_PACKAGE_MANIFEST : `${root}/${TREE_PACKAGE_MANIFEST}`));
@@ -864,8 +864,6 @@ export function workspaceDirectories(project) {
   }
   return [...found];
 }
-
-export const WORKSPACE_CARD_NAME = 'pnpm-workspace.yaml';
 
 function directoryOf(where) {
   return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';

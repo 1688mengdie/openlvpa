@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
   TREE_MANIFEST,
-  TREE_PACKAGE_MANIFEST,
+  TREE_WORKSPACE_CARD,
   absorbedProjects,
   carriedCardNames,
   crateCardOf,
@@ -37,14 +37,6 @@ import { readJsonText, readStringArray } from './toml-lines.mjs';
 import { spawnSyncCommand, cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
-
-const CLOSURE_CARD = 'pnpm-workspace.yaml';
-
-const CLOSURE_FORMAT = 'packages:';
-
-function closureCard(paths) {
-  return [CLOSURE_CARD, CLOSURE_FORMAT, ...paths.map((path) => `  - ${JSON.stringify(path)}`)].join('\n');
-}
 
 function readJson(at) {
   try {
@@ -593,35 +585,14 @@ function cratesLock() {
   console.log(`[sync-upstream] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}`);
 }
 
-function closureRoot(tree) {
-  const root = mirrorRoot(tree);
-  const card = join(root, TREE_PACKAGE_MANIFEST);
-  const heldCard = snapshotSections(tree).get(TREE_PACKAGE_MANIFEST)?.text;
-  if (heldCard === undefined) {
-    throw new Error(
-      `[sync-upstream] ${card} stands written nowhere, and the one install a frontend closure gets reads the members that card ` +
-        'states',
-    );
-  }
-  const closure = readJsonText(heldCard, card).workspaces;
-  if (!Array.isArray(closure) || closure.length === 0) {
-    throw new Error(
-      `[sync-upstream] ${card} states no member of the closure its card lays, and the one install a frontend closure gets runs at ` +
-        'the root of it',
-    );
-  }
-  writeFileSync(join(root, CLOSURE_CARD), closureCard(closure), 'utf8');
-  return root;
-}
-
 function frontend(projects) {
   for (const tree of compiledTrees(projects)) {
-    const root = closureRoot(tree);
+    const root = mirrorRoot(tree);
     const installed = run('pnpm', ['install'], root, pnpmEnvironment());
     if (installed.status !== 0) {
       throw new Error(`[sync-upstream] pnpm install leaves with ${installed.status ?? installed.error?.message} at ${root}, and ${APP} reads the closure that install lays`);
     }
-    console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(root, CLOSURE_CARD)} lays`);
+    console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(root, TREE_WORKSPACE_CARD)} lays`);
   }
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
   run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());

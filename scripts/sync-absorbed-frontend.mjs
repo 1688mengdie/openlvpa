@@ -31,11 +31,10 @@ const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
 const SETTINGS_KEY = 'absorbed frontend settings';
-const WORKSPACE_CARD = 'pnpm-workspace.yaml';
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
 function hostWorkspace() {
-  return join(mirrorWorkspaceRoot(), WORKSPACE_CARD);
+  return join(mirrorWorkspaceRoot(), TREE_WORKSPACE_CARD);
 }
 
 function closureForProject(project) {
@@ -109,7 +108,7 @@ export function treeCards(projects) {
     for (const [where, section] of snapshotSections(project)) {
       const stated = where.split('/').pop() === TREE_MANIFEST ? cardBody(section.text) : section.text;
       if (where.split('/').pop() === TREE_PACKAGE_MANIFEST) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
-      if (where.split('/').pop() === WORKSPACE_CARD) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
+      if (where.split('/').pop() === TREE_WORKSPACE_CARD) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
       if (where.split('/').pop() === TREE_MANIFEST && facesFrontend(project, where)) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
     }
   }
@@ -222,7 +221,7 @@ export function frontendMembers() {
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
-    const card = join(mirrorRoot(project), WORKSPACE_CARD);
+    const card = join(mirrorRoot(project), TREE_WORKSPACE_CARD);
     if (!existsSync(card)) {
       throw new Error(
         `[sync-absorbed-frontend] ${card} stands nowhere, and the packages every frontend closure carries are read off that card ` +
