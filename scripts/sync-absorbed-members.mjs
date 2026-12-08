@@ -588,7 +588,7 @@ function rewritePathValues(line, project) {
 function reanchored(target, line, project) {
   const normalized = target.replace(/\\/g, '/');
   if (!isFilePath(line) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized) || normalized.startsWith('$')) {
-    return JSON.stringify(normalized);
+    return normalized;
   }
   const rooted = underTrees(normalized);
   const below = treeNamedIn(line);
@@ -598,9 +598,9 @@ function reanchored(target, line, project) {
         'a path the mirror states stands under one tree',
     );
   }
-  if (rooted.length === 1) return JSON.stringify(workspaceRow(rooted[0], relative(mirrorRoot(rooted[0]), resolve(mirrorRoot(rooted[0]), normalized))));
-  if (below.length !== 0) return JSON.stringify(workspaceRow(below[0], normalized));
-  return JSON.stringify(localPath(normalized, line, project));
+  if (rooted.length === 1) return workspaceRow(rooted[0], relative(mirrorRoot(rooted[0]), resolve(mirrorRoot(rooted[0]), normalized)));
+  if (below.length !== 0) return workspaceRow(below[0], normalized);
+  return localPath(normalized, line, project);
 }
 
 function localPath(normalized, line, project) {
@@ -1098,7 +1098,7 @@ function conformingShape(field, held) {
 }
 
 function renderDependencyValue(held) {
-  if (held.at === 'string') return tomlString(held.text);
+  if (held.at === 'string') return held.quoted;
   if (held.at === 'boolean') return held.on ? 'true' : 'false';
   if (held.at === 'number') return held.text;
   if (held.at === 'array') return `[${held.items.map((item) => renderDependencyValue(withoutShellFeature(item))).join(', ')}]`;
@@ -1106,7 +1106,7 @@ function renderDependencyValue(held) {
 }
 
 function withoutShellFeature(held) {
-  return held.at === 'string' && held.text === '*' ? produceString('') : held;
+  return held.at === 'string' && held.text === '*' ? producedText('') : held;
 }
 
 function rowFields(fields) {
