@@ -35,6 +35,7 @@ import {
   patchedCrateEdges,
   resolvedPlace,
   rootCardPath,
+  rootCardSettings,
   rootDependencyKeys,
   shellDirectory,
   snapshotMemberOf,
@@ -1087,12 +1088,7 @@ function packageKeysOf(text) {
 }
 
 function rootCardKeys() {
-  return new Set(['version', ...packageKeysOf(readFileSync(rootCardPath(), 'utf8'))]);
-}
-
-function packageKeysItLeaves(memberText) {
-  const keys = rootCardKeys();
-  return packageKeysOf(memberText).filter((key) => !keys.has(key));
+  return new Set(rootCardSettings().map(([key]) => key));
 }
 
 function isPathValue(held) {
@@ -1815,7 +1811,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))      .map((entry) => [entry.key, entry.value.trim()])
     : [];
   const packageStated = commands ? declaredPackageRows(project) : [];
-  const packageKeys = packageKeysItLeaves(memberText);
   const depended = statedDependencyKeys(edgesText, snapshotName);
   const patchLines = buildPatchLines(edgesText);
   const patched = patchLines === null ? [] : patchGroupsOfTable(patchLines, snapshotName).flatMap((group) => group.lines);
@@ -1885,10 +1880,8 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     profiles: profileTables(memberText),
     package: packageRows,
     packageStated,
-    packageKeys,
   };
 }
-
 function treeTablesResolved(project, where, text) {
   if (where !== crateCardOf(project)) return text;
   const lines = treeLines(text).map(CARD_LINE);
@@ -2122,21 +2115,39 @@ function memberVersionCard(text, series) {
     .join('');
 }
 
-function memberSeries(project, where, series) {
-  if (!series.has(crateCardOf(project))) return null;
+function memberSeries(project, where) {
   const held = snapshotSections(project).get(crateCardOf(project))?.text ?? '';
   if (held === '') return null;
   const listed = JSON.stringify(where.split('/').slice(0, -1).join('/'));
   const named = splitLines(held).map(contentOf).find((line) => line.trim() === `${listed},`);
   if (named !== undefined) return named.match(/\bversion\s*=\s*"([^"]+)"/)?.[1] ?? null;
-  return packageRow(splitLines(held).map(contentOf)).match(/\bversion\s*=\s*"([^"]+)"/)?.[1] ?? null;
+  return statedSeries(project);
 }
 
-function packageRow(lines) {
-  const open = lines.findIndex((line) => line.trim() === '[workspace.package]');
-  if (open < 0) return '';
-  const end = lines.findIndex((line, index) => index > open && line.trim().startsWith('['));
-  return lines.slice(open + 1, end < 0 ? lines.length : end).join(' ');
+function statesItsSeries(where) {
+  return where.split('/').slice(0, -1).join('/') === shellDirectory(seriesHome());
+}
+
+function statedSeries(project) {
+  const held = snapshotSections(project).get(crateCardOf(project))?.text ?? '';
+  if (held === '') return null;
+  const row = rowValue(held, 'workspace.package', 'version');
+  return row === null ? null : row.match(/^"([^"]+)"/u)?.[1] ?? null;
+}
+
+function rowValue(text, table, key) {
+  let head = '';
+  for (const line of splitLines(text).map(contentOf)) {
+    const header = line.trim().match(/^\[([^\]]+)\]$/u);
+    if (header !== null) {
+      head = header[1];
+      continue;
+    }
+    if (head !== table) continue;
+    const row = line.trim().match(new RegExp(`^${key}\\s*=\\s*(.+)$`, 'u'));
+    if (row !== null) return row[1].trim();
+  }
+  return null;
 }
 
 function cardFieldsWithoutLicenceFile(text) {
@@ -2170,7 +2181,8 @@ function cardHead(text, at) {
 function writtenCard(project, where, text, crates) {
   if (where === crateCardOf(project)) return patchedReach(rootTablesCard(project), crates, project);
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  const stated = treeCard(text, memberSeries(project, where, new Set(snapshotSections(project).keys())));
+  const states_the_series = statesItsSeries(where);
+  const stated = treeCard(text, states_the_series ? memberSeries(project, where, new Set(snapshotSections(project).keys())) : null);
   const card = cardFieldsWithoutLicenceFile(stated);
   const drawn = oneSeriesCard(
     where,
