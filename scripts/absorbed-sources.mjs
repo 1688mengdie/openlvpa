@@ -298,7 +298,7 @@ function takenCardsOf(project) {
 
 const MEMBER_DEPENDENCIES_TABLE = 'dependencies';
 
-const ROOT_DEPENDENCIES_TABLE = 'workspace.dependencies';
+export const ROOT_DEPENDENCIES_TABLE = 'workspace.dependencies';
 
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST];
 
@@ -356,13 +356,15 @@ function rootCardRow(project, key, place) {
 }
 
 function rootEdgePath(project, crate) {
-  if (typeof crate.path !== 'string' || crate.path === '') {
+  const declared = declarationOf(project)?.sync?.workspaceDependencies?.[crate.key]?.path;
+  if (typeof declared !== 'string' || declared === '') {
     throw new Error(
-      `[absorbed-sources] patches/ requires \`${crate.key}\` of ${project.id} and states no \`path\` for it: the place that crate ` +
-        'stands at is declared once, and a row of the root card reads it from there',
+      `[absorbed-sources] patches/ requires \`${crate.key}\` of ${project.id} and \`sync.workspaceDependencies\` in ` +
+        `${DECLARATION_PATH} states no \`path\` for it: the place that crate stands at is declared once, and a row of the root ` +
+        'card reads it from there',
     );
   }
-  const place = join(mirrorRoot(project), ...crate.path.split('/').filter((part) => part !== '' && part !== '.'));
+  const place = join(mirrorRoot(project), ...declared.split('/').filter((part) => part !== '' && part !== '.'));
   return rootCardRow(project, crate.key, place);
 }
 
@@ -575,10 +577,13 @@ export function patchCrateEdges(name, face) {
     if (!Array.isArray(features) || !features.every((held) => typeof held === 'string' && held !== '')) {
       throw new Error(`[absorbed-sources] patches/${name} states the features of \`${crate.key}\` as ${JSON.stringify(crate.features)}, and a feature is named by its own name`);
     }
-    if (crate.path !== undefined && (typeof crate.path !== 'string' || crate.path === '')) {
-      throw new Error(`[absorbed-sources] patches/${name} states the path of \`${crate.key}\` as ${JSON.stringify(crate.path)}, and a crate a body reads stands at a place below the repository root`);
+    if (crate.path !== undefined) {
+      throw new Error(
+        `[absorbed-sources] patches/${name} states \`path\` for \`${crate.key}\`, and the place that crate stands at is declared ` +
+          'once, in `sync.workspaceDependencies`: a patch names the crates it reads and never where they stand',
+      );
     }
-    return { key: crate.key, features, path: crate.path ?? null };
+    return { key: crate.key, features };
   });
 }
 
@@ -620,11 +625,11 @@ export function patchesAt(project, where) {
 
 export function patchedCrateEdges(project) {
   const edges = [];
-  for (const { tree, key, features, path } of declaredPatchCrates()) {
+  for (const { tree, key, features } of declaredPatchCrates()) {
     if (tree !== project.id) continue;
     const at = edges.find((one) => one.key === key);
     if (at === undefined) {
-      edges.push({ key, features: [...features], path });
+      edges.push({ key, features: [...features] });
       continue;
     }
     for (const name of features) if (!at.features.includes(name)) at.features.push(name);

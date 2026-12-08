@@ -1,6 +1,6 @@
 {
   "landed": "member:openbitfun/src/crates/assembly/core",
-  "crates": [{ "key": "openbitfun-services-core", "features": ["process-runtime"], "path": "src/crates/services/services-core" }],
+  "crates": [{ "key": "openbitfun-services-core", "features": ["process-runtime"] }],
   "files": [
     {
       "file": "openbitfun/src/crates/assembly/core/src/infrastructure/app_paths/path_manager.rs",

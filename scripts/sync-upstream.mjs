@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
+  ROOT_DEPENDENCIES_TABLE,
   TREE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
@@ -179,46 +180,6 @@ function declaredWorkspaceRows(project) {
   return new Set(Object.keys(held).filter((name) => !name.startsWith('_')));
 }
 
-function landSeriesEdges(project) {
-  if (project.id === SERIES_HOME) return;
-  const root = mirrorRoot(project);
-  const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
-  const line = new Map(snapshotSections(home));
-  const wanted = seriesEdges();
-  for (const where of snapshotSections(project).keys()) {
-    const held = join(root, ...where.split('/').filter((part) => part !== '' && part !== '.'));
-    if (!existsSync(held)) continue;
-    const stated = line.get(where);
-    if (stated === undefined) continue;
-    const text = seriesTable(readFileSync(held, 'utf8'), seriesState(wanted, [stated.text]), wanted);
-    if (text !== null) writeFileSync(held, text, 'utf8');
-  }
-}
-
-function seriesTable(text, stated, wanted) {
-  const live = stated.size === 0 ? seriesState(wanted, [text]) : stated;
-  if (live.size === 0) return null;
-  let inTable = false;
-  let changed = false;
-  const rows = text.split('\n').map((row) => {
-    const header = /^\s*\[([^\]]+)\]\s*$/.exec(row);
-    if (header !== null) {
-      inTable = header[1].trim() === 'workspace.dependencies';
-      return row;
-    }
-    if (!inTable) return row;
-    const key = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)([\s\S]*)$/.exec(row);
-    if (key === null) return row;
-    const value = live.get(key[2]);
-    if (value === undefined) return row;
-    const landed = `${key[1]}${key[2]}${key[3]}${value}`;
-    if (landed === row) return row;
-    changed = true;
-    return landed;
-  });
-  return changed ? rows.join('\n') : null;
-}
-
 function seriesState(wanted, cards) {
   const stated = new Map();
   for (const card of cards) {
@@ -297,10 +258,6 @@ function mirrorPatchSources(project, to) {
     copyTree(carried, laid);
     console.log(`[sync-upstream] ${project.id}: ${entry.name} stands carried here at third_party/${entry.name}`);
   }
-}
-
-function landSeries(projects) {
-  for (const project of compiledTrees(projects)) landSeriesEdges(project);
 }
 
 function windowFace(project) {
@@ -512,7 +469,7 @@ function landRootSeries() {
 
 function landedRootSeries(text, home, node) {
   const rows = text.split('\n');
-  const open = rows.findIndex((row) => row.trim() === '[workspace.dependencies]');
+  const open = rootTableStart(rows);
   if (open === -1) return null;
   const close = rows.findIndex((row, at) => at > open && /^\s*\[/.test(row));
   const end = close === -1 ? rows.length : close;
@@ -547,7 +504,6 @@ function landMirror(project) {
 }
 
 function writeCards(projects) {
-  landSeries(projects);
   syncAbsorbedMembers();
   const card = syncAbsorbedFrontend({ quiet: true });
   console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);

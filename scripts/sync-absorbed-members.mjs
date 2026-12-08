@@ -1875,10 +1875,9 @@ function rootTablesCard(project) {
     const key = patchKey(line);
     return key !== null && !stated.has(key);
   });
+  if (open === -1) return `${facets}\n[${DEPENDENCIES_TABLE}]\n${fresh.join('')}`;
   if (fresh.length === 0) return facets;
-  return open === -1
-    ? `${facets}\n[${DEPENDENCIES_TABLE}]\n${fresh.join('')}`
-    : `${cardHead(facets, open)}${fresh.join('')}${cardHead(facets, close)}`;
+  return `${cardHead(facets, open)}${fresh.join('')}${cardHead(facets, close)}`;
 }
 
 function cardHead(text, at) {

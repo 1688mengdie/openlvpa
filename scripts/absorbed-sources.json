@@ -3,12 +3,6 @@
     "confirmModulesPurge": false
   },
   "strip": {
-    "workspaceTables": [
-      "[workspace]",
-      "[workspace.*]"
-    ],
-    "workspaceTablePattern": "^\\s*\\[workspace(\\]|\\.)",
-    "workspaceKeyPattern": "^\\s*\"workspaces\"\\s*:\\s*[\\[{]",
     "speaksAloneNames": [
       "package-lock.json",
       "npm-shrinkwrap.json",
