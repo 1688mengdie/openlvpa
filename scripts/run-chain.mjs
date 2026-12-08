@@ -164,9 +164,10 @@ async function undone(steps, at, environment, error) {
 
 export async function runChain(entranceName) {
   const steps = readShape()(entranceName);
-  const environment = await nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
+  let environment = ownEnvironment(hostEnvironment());
   for (let at = 0; at < steps.length; at += 1) {
     try {
+      if (steps[at] === PACKAGED) environment = await nshReleaseEnvironment(environment);
       await RECIPES.get(steps[at])(environment);
     } catch (error) {
       await undone(steps, at, environment, error);
