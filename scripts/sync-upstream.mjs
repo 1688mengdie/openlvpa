@@ -201,12 +201,11 @@ function strippedCards(project, root, homes) {
     if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
   const fields = mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map();
-  const nestedFields = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
     const atRoot = where === statesWorkspace;
-    const kept = tablesStated(held, atRoot ? fields : nestedFields, atRoot);
+    const kept = tablesStated(held, atRoot ? fields : nestedWorkspaceFields(cards, where), atRoot);
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
@@ -256,21 +255,11 @@ function workspaceFields(cards, rootCard) {
   return stated;
 }
 
-function nestedWorkspaceFields(project) {
-  const declared = project.sync?.workspacePackage;
-  if (declared === undefined) return new Map();
-  if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
-    throw new Error(
-      `[sync-upstream] \`sync.workspacePackage\` of ${project.id} is stated as ${JSON.stringify(declared)}, and the fields a nested ` +
-        'workspace inherits are an object of stated values',
-    );
-  }
+function nestedWorkspaceFields(cards, where) {
   const held = new Map();
-  for (const [field, value] of Object.entries(declared)) {
-    if (typeof value !== 'string' || value === '') {
-      throw new Error(`[sync-upstream] \`sync.workspacePackage.${field}\` of ${project.id} states ${JSON.stringify(value)}, and a field a nested workspace inherits states one value`);
-    }
-    held.set(field, JSON.stringify(value));
+  for (const line of splitLines(new Map(cards).get(where) ?? '')) {
+    const named = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=\s*(.+)$/u);
+    if (named !== null && /^[A-Za-z0-9_.-]+$/u.test(named[2].trim())) held.set(named[1], named[2].trim());
   }
   return held;
 }
