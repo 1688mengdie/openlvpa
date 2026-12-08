@@ -311,7 +311,7 @@ export function patchKey(line) {
   return match === null ? null : match[1];
 }
 
-export function patchTableRows(absorbedText) {
+export function patchTableRows(absorbedText, project) {
   const rows = [];
   let under = false;
   for (const line of contentLines(absorbedText)) {
@@ -321,9 +321,15 @@ export function patchTableRows(absorbedText) {
     }
     if (!under) continue;
     if (line.startsWith(SNAPSHOT_MARKER)) break;
-    rows.push(line);
+    rows.push(landedRow(line, project));
   }
   return rows;
+}
+
+function landedRow(line, project) {
+  const stated = PATH_ROW.exec(line);
+  if (stated === null || project === undefined) return line;
+  return line.replace(stated[0], `path = ${JSON.stringify(landedPlace(project, stated[1]))}`);
 }
 
 function patchGroupsOf(lines, snapshotName) {
@@ -1089,30 +1095,6 @@ function packageKeysItLeaves(memberText) {
   return packageKeysOf(memberText).filter((key) => !keys.has(key));
 }
 
-function reregistered(held, at, seam) {
-  if (isPathValue(held)) {
-    throw new Error(
-      `[sync-absorbed-members] a row of the take states ${JSON.stringify(held)}, which stands outside every tree the mirror carries, ` +
-        'and a path row of a tree card stands inside the tree that states it',
-    );
-  }
-  if (at === '' || at === seam) return held;
-  const trees = compiledProjects().filter((project) => underRoot(at, memberLanding(project, '').split(sep).join('/')));
-  if (trees.length === 0) {
-    throw new Error(
-      `[sync-absorbed-members] a row of the root card states ${JSON.stringify(at)}, which stands under no tree the mirror carries, ` +
-        'and every path the take states stands under one',
-    );
-  }
-  if (trees.length > 1) {
-    throw new Error(
-      `[sync-absorbed-members] ${JSON.stringify(at)} stands under ${trees.map((one) => one.id).join(' and ')}, and a path those rows ` +
-        'state stands under one tree',
-    );
-  }
-  return offTree(held, memberLanding(trees[0], '').split(sep).join('/'));
-}
-
 function isPathValue(held) {
   return /^[a-zA-Z]:\//u.test(held) || held.startsWith('/');
 }
@@ -1382,8 +1364,6 @@ function dependencyValue(entry, edge) {
 }
 
 function treeRowsResolved(project, text) {
-  const seam = cardBase(mirrorRoot(project));
-  const root = memberLanding(project, '').split(sep).join('/');
   const lines = contentLines(text);
   let under = false;
   const kept = [];
@@ -1395,45 +1375,19 @@ function treeRowsResolved(project, text) {
       kept.push(line);
       continue;
     }
-    const at = foldAside(seam, found[1]);
-    if (at === null) {
-      throw new Error(
-        `[sync-absorbed-members] a row of ${JSON.stringify(trimmed)} states ${JSON.stringify(found[1])}, which climbs above ${seam}, ` +
-          'and that row roots where the root card stands',
-      );
-    }
-    if (underRoot(at, root)) kept.push(line.replace(found[0], `path = ${JSON.stringify(offTree(at, root, project))}`));
-    else if (underRoot(at, seam)) kept.push(line.replace(found[0], `path = ${JSON.stringify(reregistered(at, seam, seam))}`));
-    else kept.push(line);  }
-  return kept.join(lineTerminator(text));
-}
-
-function rowsResolved(project, text, seam) {
-  const root = memberLanding(project, '').split(sep).join('/');
-  const lines = contentLines(text);
-  let under = false;
-  const kept = [];
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[')) under = CARD_HEADER.test(trimmed);
-    const found = under ? PATH_ROW.exec(line) : null;
-    if (found === null) {
+    const at = foldAside(found[1]);
+    if (at === null || isPathValue(at)) {
       kept.push(line);
       continue;
     }
-    const at = foldAside(seam, found[1]);
-    if (at === null || !underRoot(at, root)) {
-      kept.push(line);
-      continue;
-    }
-    kept.push(line.replace(found[0], `path = ${JSON.stringify(offTree(at, root, project))}`));
+    kept.push(line.replace(found[0], `path = ${JSON.stringify(at)}`));
   }
   return kept.join(lineTerminator(text));
 }
 
-function foldAside(seam, stated) {
+function foldAside(stated) {
   const parts = [];
-  for (const part of [...seam.split('/'), ...stated.replace(/\\/gu, '/').split('/')].filter((part) => part !== '' && part !== '.')) {
+  for (const part of stated.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.')) {
     if (part !== '..') {
       parts.push(part);
       continue;
@@ -1442,14 +1396,6 @@ function foldAside(seam, stated) {
     parts.pop();
   }
   return parts.join('/');
-}
-
-function underRoot(at, root) {
-  return at === root || at.startsWith(`${root}/`);
-}
-
-function offTree(at, root, project) {
-  return at === root ? '' : workspaceRow(project, at.slice(root.length + 1));
 }
 
 const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
@@ -1564,7 +1510,36 @@ function carryDependencyRow(key, value, trail, project) {
   if (held.at === 'array') throw new Error(`[sync-absorbed-members] \`${key}\` states ${renderDependencyValue(held)}, and a dependency row states a series or a table`);
   const fields = held.at === 'table' ? [...held.fields].map(([field, value]) => [field, conformingShape(field, value)]) : [];
   if (fields.some(([named]) => GIT_FIELDS.includes(named))) return landedGitRow(key, new Map(fields), project);
-  return `${key} = ${renderDependencyValue(held)}${trail}`;
+  return `${key} = ${renderDependencyValue(landedPath(held, project))}${trail}`;
+}
+
+function landedPath(held, project) {
+  if (held.at !== 'table') return held;
+  const fields = [...held.fields].map(([field, value]) => (
+    field === 'path' && value.at === 'string'
+      ? [field, producedText(landedPlace(project, value.text))]
+      : [field, value]
+  ));
+  return { ...held, fields };
+}
+
+function landedPlace(project, stated) {
+  const base = cardBase(mirrorRoot(project));
+  const parts = base.split('/').filter((part) => part !== '');
+  for (const part of stated.replace(/\\/gu, '/').split('/').filter((one) => one !== '' && one !== '.')) {
+    if (part === '..') {
+      if (parts.length === 0) {
+        throw new Error(
+          `[sync-absorbed-members] a row of ${project.id} states ${JSON.stringify(stated)}, which climbs above ${mirrorRoot(project)}, ` +
+            'and a path row of a tree card stands inside the tree that states it',
+        );
+      }
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return parts.join('/');
 }
 
 function dependencyRows(text, table, sourceName) {
@@ -2203,7 +2178,7 @@ function writtenCard(project, where, text, crates) {
       ? cardEdgesOff(card, NATIVE_ONLY_EDGES.map((edge) => [treeEdgeName(edge), edge]))
       : card,
   );
-  return where.split('/').pop() === TREE_MANIFEST ? rowsResolved(project, drawn, cardBase(dirname(at))) : drawn;
+  return where.split('/').pop() === TREE_MANIFEST ? treeRowsResolved(project, drawn) : drawn;
 }
 
 function treeRootText(project) {
@@ -2261,7 +2236,7 @@ function settleCards(project) {
   for (const where of walked) {
     const place = join(root, ...where.split('/'));
     const text = where === crateCardOf(project) ? treeRootText(project) : readFileSync(place, 'utf8');
-    const held = rowsResolved(project, text, cardBase(dirname(place)));
+    const held = treeRowsResolved(project, text);
     if (readFileSync(place, 'utf8') === held) continue;
     writeFileSync(place, held, 'utf8');
     written += 1;
@@ -2278,7 +2253,7 @@ function writeTreeCards(project, writtenWheres) {
     if (writtenWheres.has(`${project.id}\u0000${where}`)) continue;
     const place = join(mirrorRoot(project), ...where.split('/'));
     if (existsSync(place)) continue;
-    const held = rowsResolved(project, memberVersionCard(section.text, memberSeries(project, where, series)), cardBase(dirname(place)));
+    const held = treeRowsResolved(project, memberVersionCard(section.text, memberSeries(project, where, series)));
     mkdirSync(dirname(place), { recursive: true });
     writeFileSync(place, held, 'utf8');
     written += 1;
@@ -2385,7 +2360,7 @@ export function rootCard() {
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
     ...lintsParts(),
     { at: DEPENDENCIES_TABLE, rows: dependencyLines(data) },
-    { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
+    { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ project, segments }) => (segments.patches ?? []).map((row) => landedRow(row, project))), [...singleSeries.values()].flatMap((held) => held.lines)) },
     ...profileParts(profiles),
     { attributes: absorbedProjects().map((project) => byteFidelityRegion(project)) },
   ];

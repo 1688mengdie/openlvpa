@@ -353,7 +353,7 @@ function rootCardRow(project, key, place) {
         'names no member of that workspace',
     );
   }
-  return cardPath(under, cardBase(mirrorRoot(project)));
+  return cardPath(under, '');
 }
 
 function rootEdgePath(project, crate) {
@@ -471,9 +471,11 @@ function relandRootRow(project, lines, crate) {
     const named = /^\s*([A-Za-z0-9_-]+(?:\.(?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*'))*)\s*=\s*(.*)$/u.exec(lines[line]);
     if (named === null || memberKey(named[1]) !== crate.key) continue;
     const stated = named[2].match(/\bpath\s*=\s*"([^"]*)"/u);
-    const climbs = stated === null ? null : stated[1].match(/^(?:\.\.\/)+(.+)$/u);
-    if (climbs === null) return;
-    lines[line] = lines[line].replace(stated[0], `path = ${JSON.stringify(rootEdgePath(project, crate))}`);
+    if (stated === null) return;
+    const landed = /^(?:\.\.\/)+/u.test(stated[1])
+      ? rootEdgePath(project, crate)
+      : cardPath(stated[1], cardBase(mirrorRoot(project)));
+    lines[line] = lines[line].replace(stated[0], `path = ${JSON.stringify(landed)}`);
     return;
   }
 }
