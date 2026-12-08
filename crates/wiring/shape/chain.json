@@ -1,20 +1,11 @@
 {
   "steps": [
-    { "name": "wrapper", "after": null, "writes": [], "reads": [] },
-    { "name": "take", "after": "wrapper", "writes": ["take"], "reads": [] },
-    { "name": "snapshot", "after": "take", "writes": ["settle"], "reads": ["take"] },
-    { "name": "absorb", "after": "snapshot", "writes": ["mirror"], "reads": ["take", "settle"] },
-    { "name": "merge", "after": "absorb", "writes": ["rootCard", "attributes", "pnpmWorkspace", "peerCards"], "reads": ["mirror", "rootCard", "attributes"] },
-    { "name": "patches", "after": "merge", "writes": ["patched"], "reads": ["mirror"] },
-    { "name": "payload", "after": "patches", "writes": ["payload"], "reads": ["mirror", "patched"] },
-    { "name": "lock", "after": "payload", "writes": ["lock"], "reads": ["rootCard"] },
-    { "name": "frontend", "after": "lock", "writes": ["installed", "pnpmLock"], "reads": ["mirror", "rootCard", "patched", "pnpmWorkspace", "lock"] },
-    { "name": "dissolve", "after": "frontend", "writes": [], "reads": ["installed"] },
-    { "name": "dev", "after": "dissolve", "writes": [], "reads": ["lock", "rootCard", "installed", "wrapper"] },
-    { "name": "start", "after": "dev", "writes": [], "reads": ["lock", "rootCard", "attributes", "installed"] }
+    { "name": "取料", "after": null, "writes": ["取料处"], "reads": [] },
+    { "name": "合成", "after": "取料", "writes": ["成品仓"], "reads": ["取料处"] },
+    { "name": "消融", "after": "合成", "writes": [], "reads": ["取料处"] }
   ],
   "entrances": [
-    { "name": "dev", "terminus": "dev" },
-    { "name": "build", "terminus": "start" }
+    { "name": "build", "unfold": "消融", "terminus": "打包" },
+    { "name": "dev", "unfold": "消融", "terminus": "起" }
   ]
 }
