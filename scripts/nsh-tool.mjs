@@ -146,6 +146,5 @@ export async function nshReleaseEnvironment(environment) {
     ...chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment),
     NSH_HOME: at,
     OPENBITFUN_NSH_DIR: at,
-    NSH_RUNTIME: nshRuntime(''),
   };
 }
