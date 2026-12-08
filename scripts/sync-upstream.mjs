@@ -201,12 +201,12 @@ function strippedCards(project, root, homes) {
     if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
   const fields = mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map();
-  const rootFields = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
+  const nestedFields = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
-    const nestedRoot = nested.has(where);
-    const stated = nestedRoot || where.split('/').length !== 1 ? rootFields : fields;
-    const kept = tablesStated(held, stated, !nestedRoot);
+    const root = where === crateCardOf(project);
+    const stated = root ? fields : nestedFields;
+    const kept = tablesStated(held, stated, root);
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
@@ -275,20 +275,26 @@ function nestedWorkspaceFields(project) {
   return held;
 }
 
-function tablesStated(text, fields, sealed = true) {
+function tablesStated(held, fields, root) {
   const rows = [];
   let head = '';
   let sealing = false;
+  let opened = false;
+  let stated = false;
   const written = new Set();
-  for (const line of splitLines(text)) {
+  const rustVersion = fields.get('rust-version');
+  for (const line of splitLines(held)) {
     const named = line.trim().match(/^\[([^\]]+)\]$/u);
     if (named !== null) {
+      if (rustVersion !== undefined && head === 'package' && opened && !stated) rows.push(`rust-version = ${rustVersion}`);
       head = named[1];
-      sealing = sealed && /^workspace(?:\.dependencies)?$/u.test(head);
+      sealing = root && /^workspace(?:\.dependencies)?$/u.test(head);
+      opened = head === 'package';
+      stated = false;
       rows.push(line);
       if (head === 'workspace.package') {
-        for (const [field, held] of fields) {
-          rows.push(`${field} = ${held}`);
+        for (const [field, value] of fields) {
+          rows.push(`${field} = ${value}`);
           written.add(field);
         }
       }
@@ -298,9 +304,15 @@ function tablesStated(text, fields, sealed = true) {
       const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
       if (field !== null && written.has(field[1])) continue;
     }
+    if (root && head === 'package' && rustVersion !== undefined && !stated && /^\s*rust-version\s*=/u.test(line)) {
+      rows.push(`rust-version = ${rustVersion}`);
+      stated = true;
+      continue;
+    }
     if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
     rows.push(line);
   }
+  if (rustVersion !== undefined && head === 'package' && opened && !stated) rows.push(`rust-version = ${rustVersion}`);
   return rows.join('\n');
 }
 
