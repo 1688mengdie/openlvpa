@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   REPO_ROOT,
   TREE_MANIFEST,
@@ -246,29 +246,43 @@ function strippedCards(project, root) {
     }
   };
   walk(root, '');
+  const taken = cards.filter(([, text]) => statesTheWorkspace(text)).map(([where]) => where);
   for (const [where, text] of cards) {
-    const held = strippedCard(text, project, where);
+    const held = strippedCard(text, project, where, taken);
     if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
 }
 
-function strippedCard(text, project, where) {
+function statesTheWorkspace(text) {
+  return splitLines(text).some((line) => line.trim() === '[workspace]');
+}
+
+function strippedCard(text, project, where, taken) {
   const rows = splitLines(text).map((line) => {
-    const stated = PATH_ROW.exec(line);
-    return stated === null || standsInTheMirror(project, where, stated[1]) ? line : strippedRow(line, stated[1], where);
+    const held = walkedRow(project, where, line, taken);
+    return held === null ? line : held;
   });
   return rows.join('\n');
 }
 
-function standsInTheMirror(project, where, stated) {
-  const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated.split('/').filter((part) => part !== ''));
-  const under = relative(mirrorRoot(project), at);
-  return under === '' || (!under.startsWith('..') && !isAbsolute(under)) ? existsSync(at) : false;
+function walkedRow(project, where, line, taken) {
+  const outside = outsideTheMirror(project, where, line);
+  if (outside === null) return null;
+  const root = where === TREE_MANIFEST && /^\s*(members|default-members)\s*=/u.test(line);
+  const named = line.slice(0, line.indexOf('=')).trim();
+  if (root) return taken.includes(outside) ? null : `${STRIPPED_CARD} ${outside} is a member the strip leaves`;
+  return taken.includes(outside) ? null : `${STRIPPED_CARD} ${named} reads ${outside}, and the strip leaves no such member`;
 }
 
-function strippedRow(line, stated, where) {
-  const named = line.slice(0, line.indexOf('=')).trim();
-  return `${STRIPPED_CARD} ${where} states ${named} = ${stated}, and the strip leaves no such directory`;
+function outsideTheMirror(project, where, line) {
+  const stated = PATH_ROW.exec(line);
+  if (stated === null) return null;
+  const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated[1].split('/').filter((part) => part !== ''));
+  const under = relative(mirrorRoot(project), at);
+  if (under !== '' && (under.startsWith('..') || isAbsolute(under))) return null;
+  if (existsSync(at)) return null;
+  const named = under.split(sep).join('/');
+  return where === TREE_MANIFEST ? named : `${where.split('/').slice(0, -1).join('/')}/${named}`.replace(/^\//u, '');
 }
 
 function mirrorPatchSources(project, to) {
