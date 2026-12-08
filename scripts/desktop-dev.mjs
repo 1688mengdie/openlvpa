@@ -3,13 +3,13 @@ import { dirname } from 'node:path';
 import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
 import { build, watchBackend } from './desktop-dev-build.mjs';
 import { startDevServer } from './dev-server.mjs';
-import { nsh, nshEnvironment } from './nsh-tool.mjs';
+import { nsh, nshReleaseEnvironment } from './nsh-tool.mjs';
 import { spawnCommand, targetDir } from './target-dir.mjs';
 
-function startRunner({ nsh, runner, app, url, environment, stage = (from) => from }) {
+function startRunner({ runner, app, url, environment, stage = (from) => from }) {
   return spawnCommand(stage(runner), [], {
     cwd: REPO_ROOT,
-    environment: { ...nshEnvironment(nsh, environment), NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url },
+    environment: { ...environment, NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url },
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -26,9 +26,8 @@ function running(child) {
 const HOST_CHANNEL = 'development';
 
 export async function desktopDev(chained) {
-  const binary = await nsh();
-  const environment = { ...chained, OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
-  const built = await build({ nsh: binary, environment });
+  const environment = { ...(await nshReleaseEnvironment(chained)), OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
+  const built = await build({ environment });
   const children = new Set();
   const windows = new Set();
   let quitting = null;
@@ -51,7 +50,7 @@ export async function desktopDev(chained) {
     }
     await Promise.all([...windows].map(end));
   };
-  const server = startDevServer({ nsh: binary, environment });
+  const server = startDevServer({ environment });
   stand(server.child);
   children.add(server.child);
   const onSignal = (signal) => {
@@ -68,7 +67,7 @@ export async function desktopDev(chained) {
       process.stderr.write(`[desktop-dev] the window that stood on the binary left with ${code ?? signal}\n`);
     };
     const launch = ({ runner, app, stage }) => {
-      const standing = running(stand(startRunner({ nsh: binary, runner, app, url, environment, stage })));
+      const standing = running(stand(startRunner({ runner, app, url, environment, stage })));
       stands.add(standing.child);
       standing.end.then(() => stands.delete(standing.child));
       const replace = (next) => {
@@ -85,7 +84,6 @@ export async function desktopDev(chained) {
       throw new Error(`[desktop-dev] the dev server left with ${code ?? signal}, so the window it fed stands closed`);
     });
     const watch = watchBackend({
-      nsh: binary,
       environment,
       roots: [dirname(nativeCard()), targetDir()],
       watching: () => quitting === null,

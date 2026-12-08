@@ -52,9 +52,9 @@ function releaseUrl(asset) {
   return `${RELEASE_ROOT}/${nshVersion()}/${asset}`;
 }
 
-export function readNshVersion(binary) {
+export function readNshVersion(binary, environment) {
   if (!existsSync(binary)) return null;
-  const stated = standRun(binary, ['--version'], { encoding: 'utf8', windowsHide: true }).read;
+  const stated = standRun(binary, ['--version'], { environment, encoding: 'utf8', windowsHide: true }).read;
   const held = stated.match(/\bnsh v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i)?.[1];
   return held === undefined ? null : `v${held}`;
 }
@@ -74,20 +74,20 @@ export function nshVersion() {
   return `v${distinct[0]}`;
 }
 
-function download(asset, work) {
+function download(asset, work, environment) {
   const archive = join(work, asset);
-  standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, releaseUrl(asset)], { stdio: 'inherit', windowsHide: true });
+  standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, releaseUrl(asset)], { environment, stdio: 'inherit', windowsHide: true });
   return archive;
 }
 
-async function fetchRelease() {
+async function fetchRelease(environment) {
   const { asset, sha256 } = nshAsset();
   const work = bench('nsh');
   try {
-    const archive = download(asset, work);
+    const archive = download(asset, work, environment);
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     if (digest !== sha256) throw new Error(`[nsh-tool] ${asset} reads ${digest} and the pinned release reads ${sha256}`);
-    standRun('tar', ['-xf', archive, '-C', work], { stdio: 'inherit', windowsHide: true });
+    standRun('tar', ['-xf', archive, '-C', work], { environment, stdio: 'inherit', windowsHide: true });
     const unpacked = join(work, 'nsh');
     if (!existsSync(join(unpacked, 'bin', binaryName()))) throw new Error(`[nsh-tool] ${asset} holds no nsh/bin/${binaryName()}`);
     const root = nshRoot();
@@ -100,16 +100,16 @@ async function fetchRelease() {
   }
 }
 
-async function fetchComponent() {
+async function fetchComponent(environment) {
   const asset = `nsh-${COMPONENT}.tar.gz`;
   const work = bench('nsh-component');
   try {
-    const stated = readFileSync(download(`${asset}${RELEASE_DIGEST}`, work), 'utf8').trim().match(/^([a-f0-9]{64})/u)?.[1];
+    const stated = readFileSync(download(`${asset}${RELEASE_DIGEST}`, work, environment), 'utf8').trim().match(/^([a-f0-9]{64})/u)?.[1];
     if (stated === undefined) throw new Error(`[nsh-tool] ${asset}${RELEASE_DIGEST} names no digest of ${asset}`);
-    const archive = download(asset, work);
+    const archive = download(asset, work, environment);
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     if (digest !== stated) throw new Error(`[nsh-tool] ${asset} reads ${digest} and the release reads ${stated}`);
-    standRun('tar', ['-xf', archive, '-C', work], { stdio: 'inherit', windowsHide: true });
+    standRun('tar', ['-xf', archive, '-C', work], { environment, stdio: 'inherit', windowsHide: true });
     const unpacked = join(work, 'nsh');
     if (!existsSync(unpacked)) throw new Error(`[nsh-tool] ${asset} holds no nsh runtime directory`);
     const at = nshRuntime(COMPONENT);
@@ -121,14 +121,12 @@ async function fetchComponent() {
   }
 }
 
-export async function nsh() {
-  if (readNshVersion(nshBinary()) !== nshVersion()) await fetchRelease();
-  for (const component of patchedComponents()) await releaseComponent(component);
+export async function nsh(environment) {
+  if (readNshVersion(nshBinary(), environment) !== nshVersion()) await fetchRelease(environment);
+  for (const component of patchedComponents()) {
+    if (!existsSync(nshRuntime(component))) await fetchComponent(environment);
+  }
   return nshBinary();
-}
-
-async function releaseComponent(component) {
-  if (!existsSync(nshRuntime(component))) await fetchComponent(component);
 }
 
 function patchedComponents() {
@@ -139,7 +137,7 @@ function patchedComponents() {
 }
 
 export async function nshReleaseEnvironment(environment) {
-  await nsh();
+  await nsh(environment);
   const at = nshHome();
   const binary = join(at, 'bin');
   const current = environment.PATH ?? environment.Path ?? '';

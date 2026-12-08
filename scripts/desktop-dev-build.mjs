@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SERIES_HOME, installStepFileOf, mirrorRoot, nativeCard, seriesHome } from './absorbed-sources.mjs';
-import { nshEnvironment } from './nsh-tool.mjs';
+import { nshBinary } from './nsh-tool.mjs';
 import { spawnCommand, standRun, targetPath } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
@@ -103,12 +103,12 @@ export function bundleAnswers(out) {
   return null;
 }
 
-export async function stageApp(binary, environment, target = undefined) {
+export async function stageApp(environment, target = undefined) {
   const at = join(mirror(), ...APP.split('/'));
   const out = appDir(target);
   rmSync(out, { recursive: true, force: true });
-  vendor(binary, environment);
-  return bundle(binary, environment, at, out);
+  vendor(environment);
+  return bundle(environment, at, out);
 }
 
 function settled(child, cwd) {
@@ -124,11 +124,11 @@ function settled(child, cwd) {
   });
 }
 
-function vendor(binary, environment) {
+function vendor(environment) {
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
   standRun(process.execPath, [script], {
     cwd: dirname(script),
-    environment: nshEnvironment(binary, environment),
+    environment,
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -175,11 +175,11 @@ function backendLibrary() {
   return `${prefix}${name.replace(/-/g, '_')}_lib.${win ? 'dll' : process.platform === 'darwin' ? 'dylib' : 'so'}`;
 }
 
-async function bundle(binary, environment, at, out) {
+async function bundle(environment, at, out) {
   await settled(
-    spawnCommand(binary, ['build', at, '--out', out], {
+    spawnCommand(nshBinary(), ['build', at, '--out', out], {
       cwd: mirror(),
-      environment: nshEnvironment(binary, environment),
+      environment,
       stdio: 'inherit',
       windowsHide: true,
     }),
@@ -199,18 +199,13 @@ function builtBackend(target) {
   return targetPath(...(target === undefined ? [] : [target]), PROFILE, backendLibrary());
 }
 
-async function cargo(args, { cwd, env }) {
+async function cargo(args, { cwd, environment }) {
   process.stdout.write(`$ cargo ${args.join(' ')}\n`);
-  await settled(spawnCommand('cargo', args, { cwd, environment: env, stdio: 'inherit', windowsHide: true }), cwd);
+  await settled(spawnCommand('cargo', args, { cwd, environment, stdio: 'inherit', windowsHide: true }), cwd);
 }
 
-function buildEnvironment(binary, environment) {
-  return nshEnvironment(binary, environment);
-}
-
-export async function build({ nsh, environment, target = undefined, ui = true } = {}) {
-  const env = buildEnvironment(nsh, environment);
-  const staged = ui ? stageApp(nsh, environment, target) : Promise.resolve(null);
+export async function build({ environment, target = undefined, ui = true } = {}) {
+  const staged = ui ? stageApp(environment, target) : Promise.resolve(null);
   const triple = target === undefined ? [] : ['--target', target];
   const native = nativeCard();
 
@@ -227,12 +222,12 @@ export async function build({ nsh, environment, target = undefined, ui = true } 
   ];
   await Promise.all([
     (async () => {
-      await cargo(['build', '--manifest-path', relative(mirror(), native), ...features], { cwd: mirror(), env });
+      await cargo(['build', '--manifest-path', relative(mirror(), native), ...features], { cwd: mirror(), environment });
       copyFileSync(builtRunner(target), runnerBinary(target));
     })(),
     cargo(
       ['build', '--manifest-path', join(mirror(), 'Cargo.toml'), '-p', backendName(), '--lib', '--profile', PROFILE, ...triple],
-      { cwd: mirror(), env },
+      { cwd: mirror(), environment },
     ),
     staged,
   ]);
@@ -279,7 +274,7 @@ function stagedAt(runner) {
   };
 }
 
-export function watchBackend({ nsh, environment, target = undefined, roots, watching = () => true, launch }) {
+export function watchBackend({ environment, target = undefined, roots, watching = () => true, launch }) {
   let timer = null;
   let running = false;
   let again = false;
@@ -295,7 +290,7 @@ export function watchBackend({ nsh, environment, target = undefined, roots, watc
     }
     running = true;
     try {
-      await build({ nsh, environment, target, ui: false });
+      await build({ environment, target, ui: false });
       if (!watching()) return;
       launch({ runner: runnerBinary(target), stage: stagedAt(runnerBinary(target)) });
     } catch (error) {
@@ -322,8 +317,8 @@ export function watchBackend({ nsh, environment, target = undefined, roots, watc
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { nsh } = await import('./nsh-tool.mjs');
+  const { nshReleaseEnvironment } = await import('./nsh-tool.mjs');
   const { hostEnvironment } = await import('./sync-upstream.mjs');
-  const built = await build({ nsh: await nsh(), environment: hostEnvironment() });
+  const built = await build({ environment: await nshReleaseEnvironment(hostEnvironment()) });
   process.stdout.write(`[desktop-dev] ${built.runner} stands built, and ${built.app} carries the UI bundle\n`);
 }

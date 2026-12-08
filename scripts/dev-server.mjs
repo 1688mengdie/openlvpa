@@ -1,7 +1,7 @@
 import { relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { SERIES_HOME, nativeCard, treeFileOf } from './absorbed-sources.mjs';
-import { nshEnvironment } from './nsh-tool.mjs';
+import { nshBinary } from './nsh-tool.mjs';
 import { spawnCommand, targetDir } from './target-dir.mjs';
 
 export const ENTRY = 'src/apps/desktop-nsh/App.tsx';
@@ -12,10 +12,11 @@ export function devServerArguments(entry = ENTRY) {
   return ['dev', entry, '--server-only', '--host', '127.0.0.1', '--port', '0'];
 }
 
-export function startDevServer({ nsh, environment, entry = treeFileOf(SERIES_HOME, 'mirror', dirname(relative(dirname(nativeCard()), ENTRY))) }) {
+export function startDevServer({ environment, entry = treeFileOf(SERIES_HOME, 'mirror', dirname(relative(dirname(nativeCard()), ENTRY))) }) {
+  const nsh = nshBinary();
   const server = spawnCommand(nsh, devServerArguments(entry), {
     cwd: targetDir(),
-    environment: nshEnvironment(nsh, environment),
+    environment,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
