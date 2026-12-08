@@ -588,7 +588,7 @@ function cratesLock() {
 function frontend(projects) {
   for (const tree of compiledTrees(projects)) {
     const root = mirrorRoot(tree);
-    const installed = run('pnpm', ['install'], root, pnpmEnvironment());
+    const installed = run('pnpm', ['install', '--ignore-scripts'], root, pnpmEnvironment());
     if (installed.status !== 0) {
       throw new Error(`[sync-upstream] pnpm install leaves with ${installed.status ?? installed.error?.message} at ${root}, and ${APP} reads the closure that install lays`);
     }

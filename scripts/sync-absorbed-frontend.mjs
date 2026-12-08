@@ -33,8 +33,23 @@ const REGION_KEY = 'absorbed frontend packages';
 const SETTINGS_KEY = 'absorbed frontend settings';
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
+const LIFECYCLE_SCRIPTS = new Set(['preinstall', 'install', 'postinstall', 'prepare']);
+
 function hostWorkspace() {
   return join(mirrorWorkspaceRoot(), TREE_WORKSPACE_CARD);
+}
+
+function withoutLifecycle(text, where, keys) {
+  const card = readManifest(text, where);
+  const stated = card?.scripts;
+  const lifecycle = typeof stated === 'object' && stated !== null
+    ? Object.keys(stated).filter((name) => LIFECYCLE_SCRIPTS.has(name))
+    : [];
+  if (lifecycle.length !== 0) {
+    for (const name of lifecycle) delete stated[name];
+    if (Object.keys(stated).length === 0) delete card.scripts;
+  }
+  return seedRootCard(JSON.stringify(card, null, 2), keys);
 }
 
 function closureForProject(project) {
@@ -272,10 +287,10 @@ function belowRoot(path, project) {
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { carried } = frontendMembers();
   const seedKeys = seedCardKeys();
-  for (const { project } of treeCards(absorbedProjects()).values()) {
-    const at = join(mirrorRoot(project), TREE_PACKAGE_MANIFEST);
-    const stated = snapshotSections(project).get(TREE_PACKAGE_MANIFEST)?.text;
-    if (stated !== undefined) writeFileSync(at, seedRootCard(stated, seedKeys), 'utf8');
+  for (const { project, where } of treeCards(absorbedProjects()).values()) {
+    if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) continue;
+    const stated = snapshotSections(project).get(where)?.text;
+    if (stated !== undefined) writeFileSync(join(mirrorRoot(project), ...where.split('/')), withoutLifecycle(stated, `${project.id}/${where}`, seedKeys), 'utf8');
   }
   const { packages } = writeFrontendCard();
   if (!quiet) console.log(`[sync-absorbed-frontend] rewrote the cards the mirror reads: ${packages} package(s) from ${carried} absorbed tree(s)`);
