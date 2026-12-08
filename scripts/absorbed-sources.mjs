@@ -344,37 +344,6 @@ function closesAt(value) {
   return -1;
 }
 
-function cratePlaces(project, key) {
-  const places = [];
-  const root = mirrorRoot(project);
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (hiddenFromWalk(project, entry.name)) continue;
-      const named = where === '' ? entry.name : `${where}/${entry.name}`;
-      if (entry.isDirectory()) walk(join(dir, entry.name), named);
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name)) continue;
-      const text = readFileSync(join(dir, entry.name), 'utf8');
-      for (const table of dependencyTables(text)) {
-        for (const stated of tableEntries(text, table, `${project.id}/${named}`)) {
-          const found = stated.key === key ? stated.value.match(/\bpath\s*=\s*"([^"]*)"/u) : null;
-          if (found === null) continue;
-          const path = found[1].replace(/\\/gu, '/');
-          places.push({ table, at: resolve(root, directoryOf(named), path).replace(/\\/gu, '/') });
-        }
-      }
-    }
-  };
-  if (existsSync(root)) walk(root, '');
-  const stated = new Set(places.map((one) => one.at));
-  if (stated.size > 1) {
-    throw new Error(
-      `[absorbed-sources] ${project.id} states \`${key}\` at ${[...stated].join(' and ')}, and a crate patches/ requires stands at ` +
-        'one place',
-    );
-  }
-  return places;
-}
-
 function rootCardRow(project, key, place) {
   const under = relative(mirrorRoot(project), place).split(sep).join('/');
   if (under === '..' || under.startsWith('../') || isAbsolute(under)) {
@@ -386,22 +355,19 @@ function rootCardRow(project, key, place) {
   return cardPath(under, cardBase(mirrorRoot(project)));
 }
 
-export function cratePlacePath(project, key) {
-  const place = cratePlaces(project, key)[0];
-  if (place === undefined) {
+function rootEdgePath(project, crate) {
+  if (typeof crate.path !== 'string' || crate.path === '') {
     throw new Error(
-      `[absorbed-sources] patches/ requires \`${key}\` of ${project.id}, and no card of that tree states a place of it: a ` +
-        'requirement stands on the row the tree states, and no row of it stands anywhere',
+      `[absorbed-sources] patches/ requires \`${crate.key}\` of ${project.id} and states no \`path\` for it: the place that crate ` +
+        'stands at is declared once, and a row of the root card reads it from there',
     );
   }
-  return rootCardRow(project, key, place.at);
+  const place = join(mirrorRoot(project), ...crate.path.split('/').filter((part) => part !== '' && part !== '.'));
+  return rootCardRow(project, crate.key, place);
 }
 
 export function rootEdgeOf(project, crate) {
-  const path = crate.path === null || crate.path === undefined
-    ? cratePlacePath(project, crate.key)
-    : rootCardRow(project, crate.key, join(mirrorRoot(project), ...crate.path.split('/').filter((part) => part !== '' && part !== '.')));
-  return `${crate.key} = { ${[`path = ${JSON.stringify(path)}`, featureRow(crate.features)].join(', ')} }`;
+  return `${crate.key} = { ${[`path = ${JSON.stringify(rootEdgePath(project, crate))}`, featureRow(crate.features)].join(', ')} }`;
 }
 
 export function memberEdgeOf(crate) {
@@ -418,8 +384,8 @@ export function featureRow(features) {
   return features.length === 0 ? null : `features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`;
 }
 
-export function requiredTable(project, crate, text) {
-  const declared = cratePlaces(project, crate.key)[0]?.table;
+export function requiredTable(crate, text) {
+  const declared = crate.table;
   return declared !== undefined && dependencyTables(text).includes(declared) ? declared : MEMBER_DEPENDENCIES_TABLE;
 }
 
@@ -451,7 +417,7 @@ function tableEnd(lines, table) {
 export function carriedPatchEdges(project, where, text, crates, template) {
   if (crates.length === 0) return text;
   const root = where === TREE_MANIFEST && mechanism(project) === 'cargo-workspace';
-  const tableOf = (crate) => (root ? ROOT_DEPENDENCIES_TABLE : requiredTable(project, crate, text));
+  const tableOf = (crate) => (root ? ROOT_DEPENDENCIES_TABLE : requiredTable(crate, text));
   const rowOf = (crate) => (root ? rootEdgeOf(project, crate) : memberEdgeOf(crate));
   const fresh = crates.filter((crate) => !memberDependencyKeys(text).has(crate.key));
   if (fresh.length === 0) return text;
@@ -510,7 +476,7 @@ function relandRootRow(project, lines, crate) {
     const stated = named[2].match(/\bpath\s*=\s*"([^"]*)"/u);
     const climbs = stated === null ? null : stated[1].match(/^(?:\.\.\/)+(.+)$/u);
     if (climbs === null) return;
-    lines[line] = lines[line].replace(stated[0], `path = ${JSON.stringify(cratePlacePath(project, crate.key))}`);
+    lines[line] = lines[line].replace(stated[0], `path = ${JSON.stringify(rootEdgePath(project, crate))}`);
     return;
   }
 }
@@ -636,7 +602,7 @@ export function declaredPatchCrates() {
     const files = patchSourceFiles(name, face);
     if (files.length === 0) continue;
     const tree = files[0].file.split('/')[0];
-    for (const crate of patchCrateEdges(name, face)) held.push({ name, tree, landed: face.landed, ...crate });
+    for (const crate of patchCrateEdges(name, face)) held.push({ name, tree, ...crate });
   }
   return held;
 }
@@ -652,42 +618,18 @@ export function patchesAt(project, where) {
   return held;
 }
 
-function landingCard(project, landed) {
-  const stated = typeof landed === 'string' && landed.startsWith(MEMBER_LANDING) ? landed.slice(MEMBER_LANDING.length) : landed;
-  if (typeof stated !== 'string' || !stated.startsWith(`${project.id}/`)) {
-    throw new Error(
-      `[absorbed-sources] a patch of ${project.id} states its landing as ${JSON.stringify(landed)}, and a body lands in a file ` +
-        'of the tree it patches',
-    );
-  }
-  const held = stated.split('/').filter((part) => part !== '' && part !== '.');
-  for (let at = held.length - 1; at > 0; at -= 1) {
-    const where = `${held.slice(1, at + 1).join('/')}/${TREE_MANIFEST}`;
-    if (existsSync(join(mirrorRoot(project), ...where.split('/')))) return where;
-  }
-  throw new Error(
-    `[absorbed-sources] a patch of ${project.id} lands in ${stated}, and no card of that tree stands above the file: a crate the ` +
-      'table above it states a reach to is the crate no member card of that tree carries',
-  );
-}
-
-const MEMBER_LANDING = 'member:';
-
 export function patchedCrateEdges(project) {
-  const edges = new Map();
-  for (const { tree, key, landed, features, path } of declaredPatchCrates()) {
+  const edges = [];
+  for (const { tree, key, features, path } of declaredPatchCrates()) {
     if (tree !== project.id) continue;
-    const where = landingCard(project, landed);
-    const held = edges.get(where) ?? [];
-    const at = held.find((one) => one.key === key);
+    const at = edges.find((one) => one.key === key);
     if (at === undefined) {
-      held.push({ key, features: [...features], path });
-      edges.set(where, held);
+      edges.push({ key, features: [...features], path });
       continue;
     }
     for (const name of features) if (!at.features.includes(name)) at.features.push(name);
   }
-  return [...edges.entries()];
+  return edges;
 }
 
 function takeCrateLock(project, root) {

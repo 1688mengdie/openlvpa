@@ -3,7 +3,8 @@
   "crates": [
     {
       "key": "openbitfun-services-core",
-      "features": ["process-runtime"]
+      "features": ["process-runtime"],
+      "path": "src/crates/services/services-core"
     }
   ],
   "files": [

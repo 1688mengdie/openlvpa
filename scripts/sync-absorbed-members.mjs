@@ -1888,20 +1888,21 @@ function cardHead(text, at) {
   return held.slice(0, at).length === 0 ? '' : `${held.slice(0, at).join(run)}${run}`;
 }
 
-function writtenCard(project, where, text, reach = new Map()) {
+function writtenCard(project, where, text, crates) {
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
   if (where === TREE_MANIFEST && treeTableKeptOff(project)) {
-    return patchedReach(`${project.id}\u0000${where}`, rootTablesCard(project), reach);
+    return patchedReach(rootTablesCard(project), crates, project);
   }
   const statements = snapshotSections(project);
   const stated = treeCard(text, memberSeries(project, where, new Set(statements.keys())));
   const card = cardFieldsWithoutLicenceFile(stated);
-  return patchedReach(`${project.id}\u0000${where}`, oneSeriesCard(
+  const drawn = oneSeriesCard(
     where,
     at.split(/[\\/]/).join('/').endsWith(nativeOnlyCards()[0])
       ? cardEdgesOff(at, card, NATIVE_ONLY_EDGES.map((edge) => [treeEdgeName(edge), edge]))
       : card,
-  ), reach);
+  );
+  return crates.length === 0 || where.split('/').pop() !== TREE_MANIFEST ? drawn : patchedReach(drawn, crates, project);
 }
 
 function treeRootAt(project) {
@@ -1919,7 +1920,7 @@ function writeMemberCards() {
   const stated = treeCards(projects);
   let written = 0;
   const backend = backendDirectories(projects);
-  const reach = patchedMemberCards(projects);
+  const reach = patchedCrates(projects);
   const writtenWheres = new Set();
   for (const { project, where, text } of stated.values()) {
     const held = writtenCard(project, where, text, reach);
@@ -1962,19 +1963,12 @@ function writeTreeCards(project, writtenWheres) {
   return written;
 }
 
-function patchedMemberCards(projects) {
-  const held = new Map();
-  for (const project of projects) {
-    for (const [where, crates] of patchedCrateEdges(project)) held.set(`${project.id}\u0000${where}`, { project, crates });
-  }
-  return held;
+function patchedCrates(projects) {
+  return projects.flatMap((project) => patchedCrateEdges(project));
 }
 
-function patchedReach(card, text, reach) {
-  const held = reach.get(card);
-  if (held === undefined) return text;
-  const template = snapshotSections(held.project).get(crateCardOf(held.project))?.text ?? '';
-  return carriedPatchEdges(held.project, card.split('\u0000')[1], text, held.crates, template);
+function patchedReach(text, crates, project) {
+  return carriedPatchEdges(project, TREE_MANIFEST, text, crates, snapshotSections(project).get(crateCardOf(project))?.text ?? '');
 }
 
 function backendDirectories(projects) {
@@ -2092,7 +2086,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
 
 function patchedRootCard(text) {
   const tree = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
-  const crates = compiledProjects().flatMap((project) => patchedCrateEdges(project).flatMap(([, held]) => held));
+  const crates = patchedCrates(compiledProjects());
   const keyed = new Set();
   const fresh = crates.filter((crate) => (keyed.has(crate.key) ? false : keyed.add(crate.key)));
   return carriedRootRows(tree, text, fresh);
