@@ -129,7 +129,6 @@
   "projects": [
     {
       "id": "openbitfun",
-      "root": ".lvpa/mirror/openbitfun",
       "url": "https://github.com/GCWing/BitFun.git",
       "branch": "2.0.0-beta-prerelease",
       "takenCard": "package.json",
@@ -172,7 +171,6 @@
     },
     {
       "id": "openalgo",
-      "root": ".lvpa/mirror/openalgo",
       "url": "https://github.com/marketcalls/openalgo.git",
       "branch": "main",
       "sync": {

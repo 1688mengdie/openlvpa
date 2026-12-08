@@ -49,8 +49,16 @@ function isProject(project) {
 function rejectLegacyHeldNames(project) {
   if (project?.heldNames === undefined) return;
   throw new Error(
-    `[absorbed-sources] the project \`${project?.id}\` states \`heldNames\`, and a tree's place is its \`root\` alone: ` +
-      'write the root the tree stands at and drop the name list',
+    `[absorbed-sources] the project \`${project?.id}\` states \`heldNames\`, and a tree's place is its \`id\` alone: ` +
+      'write the id the take addresses the tree by and drop the name list',
+  );
+}
+
+function rejectLegacyRoot(project) {
+  if (project?.root === undefined) return;
+  throw new Error(
+    `[absorbed-sources] the project \`${project?.id}\` states \`root\` as ${JSON.stringify(project.root)}, and a tree's place is ` +
+      'read off `targetDir()` alone: drop the key and let `takeRoot()` and `mirrorRoot()` answer where the tree stands',
   );
 }
 
@@ -60,7 +68,10 @@ function registeredProject(project) {
     throw new Error(`[absorbed-sources] ${DECLARATION_PATH} declares no projects, so no entry is there to read`);
   }
   const held = projects.find((entry) => entry?.id === project?.id);
-  if (held !== undefined) rejectLegacyHeldNames(held);
+  if (held !== undefined) {
+    rejectLegacyHeldNames(held);
+    rejectLegacyRoot(held);
+  }
   return held;
 }
 
@@ -69,19 +80,15 @@ export function absorbedProjects() {
   if (!Array.isArray(projects) || projects.length === 0) {
     throw new Error(`[absorbed-sources] ${DECLARATION_PATH} declares no projects, so there is no tree to take`);
   }
-  const roots = new Set();
   const ids = new Set();
   for (const project of projects.filter((entry) => isProject(entry))) {
     rejectLegacyHeldNames(project);
-    for (const key of ['id', 'root', 'url', 'branch']) {
+    rejectLegacyRoot(project);
+    for (const key of ['id', 'url', 'branch']) {
       if (typeof project?.[key] !== 'string' || project[key].length === 0) {
         throw new Error(`[absorbed-sources] a project entry is missing \`${key}\`: ${JSON.stringify(project)}`);
       }
     }
-    if (roots.has(project.root)) {
-      throw new Error(`[absorbed-sources] two projects declare the root \`${project.root}\`, so a lookup by root cannot choose`);
-    }
-    roots.add(project.root);
     if (ids.has(project.id)) {
       throw new Error(`[absorbed-sources] two projects declare the id \`${project.id}\`, so a take cannot be addressed to one of them`);
     }
@@ -119,10 +126,6 @@ export function treeFileOf(id, relative) {
 /// release the CLI is taken at is the release that card states.
 export function nativeCard() {
   return treeFileOf(SERIES_HOME, NATIVE_CARD);
-}
-
-export function projectRoot(project) {
-  return join(REPO_ROOT, ...project.root.split('/'));
 }
 
 export function treeMember(entry) {
@@ -761,12 +764,12 @@ export function declaredPatchCrates() {
 }
 
 /// The patches `patches/` declares for one place of one tree: a tree reads only the declarations that name a file of
-/// its own.
+/// its own, and a declaration names that tree by its `id`.
 export function patchesAt(project, where) {
   const held = [];
   for (const { name, face, files } of declaredPatchFiles()) {
     for (const entry of files) {
-      if (entry.file !== `${project.id}/${where}` && entry.file !== `${project.root}/${where}`) continue;
+      if (entry.file !== `${project.id}/${where}`) continue;
       held.push({ name, face, file: entry.file, replacements: entry.replacements });
     }
   }
@@ -804,7 +807,7 @@ const MEMBER_LANDING = 'member:';
 export function patchedCrateEdges(project) {
   const edges = new Map();
   for (const { tree, key, landed, features, path } of declaredPatchCrates()) {
-    if (tree !== project.id && tree !== project.root) continue;
+    if (tree !== project.id) continue;
     const where = landingCard(project, landed);
     const held = edges.get(where) ?? [];
     const at = held.find((one) => one.key === key);
@@ -1352,11 +1355,9 @@ function withinBlock(lines, block) {
   return lines.slice(open + 1, end);
 }
 
-/// Every place a tree states for itself under `sync` is written as the part of it below `root`, and `root` is the one place
-/// the tree's stand is written: a key that carries the root's own segments states the tree's location a second time, and a
-/// place read down from a root already taken off would find the two statements disagreeing. A key of the package-manager
-/// face states a place below the tree root, and a tree landed as a payload reaches no package manager root: that tree answers
-/// the tree root and no directory of its own.
+/// Every place a tree states for itself under `sync` is written as the part of it below the tree root: a key of the
+/// package-manager face states a place below the tree root, and a tree landed as a payload reaches no package manager root:
+/// that tree answers the tree root and no directory of its own.
 function syncPath(project, key) {
   if (PACKAGE_MANAGER_KEYS.includes(key) && mechanism(project) === 'python-payload') return '';
   const declared = project?.sync?.[key];
@@ -1369,17 +1370,7 @@ function syncPath(project, key) {
         'inside its declared root',
     );
   }
-  const segments = declared.replace(/\/+$/, '').split('/').filter((part) => part !== '' && part !== '.');
-  const root = typeof project?.root === 'string' ? project.root : '';
-  const carried = root.replace(/\/+$/, '').split('/').filter((part) => part !== '');
-  if (carried.length > 0 && segments.length > carried.length && carried.every((segment, index) => segments[index] === segment)) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names \`sync.${key}\` as ${JSON.stringify(declared)}, which carries the ` +
-        `segments of its declared root \`${root}\`: that key is written as the place below the root, and the root is where the ` +
-        'tree stands',
-    );
-  }
-  return segments.join('/');
+  return declared.replace(/\/+$/, '').split('/').filter((part) => part !== '' && part !== '.').join('/');
 }
 
 function syncDirectory(project, key) {
@@ -1454,7 +1445,7 @@ export function memberCard(project) {
   return workspaceRow(project, crateCardOf(project));
 }
 
-export function strippedDirectoryPath(project, root = projectRoot(project)) {
+export function strippedDirectoryPath(project, root = mirrorRoot(project)) {
   return join(root, ...syncPath(project, 'shellDirectory').split('/').filter(Boolean));
 }
 
@@ -1592,7 +1583,7 @@ export function frontendDestinations(project) {
   const declared = frontend(project);
   if (declared === null) return [];
   return declared.roots.map((root) => ({
-    path: root.path === '.' ? project.root : `${project.root}/${root.path}`,
+    path: root.path === '.' ? project.id : `${project.id}/${root.path}`,
     membership: root.membership,
   }));
 }

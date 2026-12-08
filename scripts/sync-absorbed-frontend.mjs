@@ -17,7 +17,6 @@ import {
   mirrorRoot,
   mirrorWorkspaceRoot,
   payloadFrontendRoot,
-  projectRoot,
   rootCardSettings,
   seedCardKeys,
   seedRootCard,

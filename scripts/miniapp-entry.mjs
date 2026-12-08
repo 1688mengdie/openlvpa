@@ -263,7 +263,7 @@ export function declaredPatches(project) {
     for (const file of held.files) {
       const placed = patchedTreeFile(file.file);
       if (placed === null || placed.project !== project) continue;
-      const named = [project.root, ...placed.inside].join('/');
+      const named = [project.id, ...placed.inside].join('/');
       patches.push({ name: held.name, path: held.path, patch: held.patch, files: [{ file: named, replacements: file.replacements }] });
     }
   }
@@ -937,8 +937,8 @@ export function replayPatches(project, landing, patches) {
   const written = [];
   for (const { patch, files } of patches) {
     for (const entry of files) {
-      if (!entry.file.startsWith(`${project.root}/`)) continue;
-      const inside = entry.file.slice(project.root.length + 1);
+      if (!entry.file.startsWith(`${project.id}/`)) continue;
+      const inside = entry.file.slice(project.id.length + 1);
       const file = resolve(join(target, ...inside.split('/')));
       const landed = relative(target, file).split('\\').join('/');
       if (landed === '' || landed === '..' || landed.startsWith('../') || isAbsolute(landed)) continue;
@@ -957,8 +957,8 @@ export function replayPatches(project, landing, patches) {
     const carried = patch.creates;
     if (carried === undefined) continue;
     if (typeof carried.path !== 'string' || carried.path === '' || typeof carried.body !== 'string' || carried.body === '') continue;
-    if (!carried.path.startsWith(`${project.root}/`)) continue;
-    const at = carried.path.slice(project.root.length + 1);
+    if (!carried.path.startsWith(`${project.id}/`)) continue;
+    const at = carried.path.slice(project.id.length + 1);
     const destination = resolve(join(target, ...at.split('/')));
     const relativeTo = relative(resolve(target), destination).split('\\').join('/');
     if (relativeTo === '' || relativeTo === '..' || relativeTo.startsWith('../') || isAbsolute(relativeTo)) continue;

@@ -661,7 +661,7 @@ function underTrees(stated) {
 
 function treeNamedIn(line) {
   const normalized = line.replace(/\\/g, '/');
-  const named = compiledProjects().filter((project) => normalized.includes(project.root));
+  const named = compiledProjects().filter((project) => normalized.includes(project.id));
   if (named.length > 1) {
     throw new Error(
       `[sync-absorbed-members] ${JSON.stringify(line.trim())} names ${named.map((one) => one.id).join(' and ')}, and one ` +
@@ -672,12 +672,12 @@ function treeNamedIn(line) {
 }
 
 function entryReachesShell(project) {
-  const root = `${project.root}/${crateMemberEntry(project)}`.replace(/\/+$/, '');
+  const root = crateMemberEntry(project);
   return statedTargets(project, snapshotMemberText(project)).some((entry) => entry === root || entry.startsWith(`${root}/`));
 }
 
 function statedTargets(project, cardText) {
-  const root = `${project.root}/${crateMemberEntry(project)}`.replace(/\/+$/, '');
+  const root = crateMemberEntry(project);
   const entries = [];
   let holdsTargets = false;
   for (const line of contentLines(cardText)) {
@@ -702,7 +702,12 @@ function statedTargets(project, cardText) {
       else inside.push(part);
     }
     const at = inside.join('/');
-    if (at.startsWith(`${root}/`)) entries.push(at.slice(root.length + 1));
+    if (root === '') {
+      entries.push(at);
+      continue;
+    }
+    if (at === root) entries.push('');
+    else if (at.startsWith(`${root}/`)) entries.push(at.slice(root.length + 1));
   }
   return entries;
 }
@@ -1650,7 +1655,7 @@ function outsideShell(project, entries) {
   if (mechanism(project) !== 'single-crate') return entries;
   const directory = shellDirectory(project);
   if (directory === '') return entries;
-  return entries.filter((entry) => `${project.root}/${entry === '.' ? '' : entry}`.replace(/\/+$/, '') !== `${project.root}/${directory}`);
+  return entries.filter((entry) => (entry === '.' ? '' : entry).replace(/\/+$/, '') !== directory);
 }
 
 /// The rows the root card states under `[workspace.package]` for the absorbed trees: a key a tree states and no member of the root
@@ -1754,7 +1759,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     throw new Error(
       `[sync-absorbed-members] the crate ${project.id} hands in as ${JSON.stringify(crateName)} stands at ` +
         `${JSON.stringify(memberDirectory)}, and one of its own crate targets reads the frontend the host chain starts that tree ` +
-        `from at ${JSON.stringify(project.root)}, so the member the mirror carries would carry the tree's shell as well. ` +
+        `from at ${JSON.stringify(shellDirectory(project))}, so the member the mirror carries would carry the tree's shell as well. ` +
         crateRole +
         'that tree is the shell a tree gives up, and its frontend enters by the MiniApp landing',
     );
