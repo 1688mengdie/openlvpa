@@ -66,9 +66,6 @@ export function landTree(project) {
   return at;
 }
 
-/// A card of a workspace the tree states no member list of its own for is the member list the take states for that workspace:
-/// a tree that states no card of its crates writes the edges of the crates it carries in one table, and the take lays that
-/// table where the declaration states it here. A card the tree carries is the tree's own and is not written from here.
 function carryStatedCards(project, at) {
   if (mechanism(project) === 'python-payload') return;
   const held = takeCards(project);
@@ -81,9 +78,6 @@ function carryStatedCards(project, at) {
   }
 }
 
-/// The cards the declaration states below the cards the take carries: a declaration stands a segment for every card a tree
-/// carries, and a segment whose place the take holds no copy of is the declaration's own statement of that crate, written
-/// where it stands.
 function carriedLines(project) {
   const carried = new Set(carriedCardNames(project).map((key) => key.split('\u0000')[1]));
   return [...takeCards(project)].filter(([where]) => where.split('/').pop() === TREE_MANIFEST && !carried.has(where));
@@ -93,15 +87,10 @@ const SERIES_HOME = 'openbitfun';
 
 const LANDED_EDGES = join(dirname(fileURLToPath(import.meta.url)), 'extended-dependencies.json');
 
-/// The edges the root table takes from the tree's card are the series `extended-dependencies.json` states, read off the one
-/// table that names them: a second list here is a second statement of which edges the root settles.
 function seriesEdges() {
   return readJson(LANDED_EDGES).series.graph.map((row) => row.package);
 }
 
-/// The strip acts on the take, which is where the tree lands whole and unmodified: the rules run over that copy before the mirror
-/// is laid from it, so the mirror is laid already stripped and no step reads a tree the rules have not run over. The rules run
-/// over the take and the mirror is laid from that take, so the one copy every later step reads is the one the rules answered.
 function stripOne(project) {
   const take = takeRoot(project);
   if (!existsSync(take)) throw new Error(`[sync-upstream] ${take} stands nowhere, and the strip acts on the take alone`);
@@ -113,9 +102,6 @@ function stripOne(project) {
   }
 }
 
-/// The rows the declaration states for a tree's root table are the rows that table is written from, so the card that states them
-/// is the card the keys are read off: the take is the copy this step cuts, and the cut reads the one copy in place and holds that
-/// copy's answer, so the keys reach no second reading of the same card.
 function declaredWorkspaceKeys(project) {
   const declared = declaredWorkspaceRows(project);
   if (declared.size === 0) return [];
@@ -136,9 +122,6 @@ function declaredWorkspaceKeys(project) {
   return keys;
 }
 
-/// The mirror lays under the root table, so the rows that table is written from are the rows no member card states beside it: the
-/// member card the mirror carries is written without them, and a card that states an edge of the same crate states one the root
-/// table answers as well.
 function takeDeclaredWorkspaceTables(project, root, keys) {
   if (keys.length === 0) return;
   const at = join(root, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
@@ -156,8 +139,6 @@ function takeDeclaredWorkspaceTables(project, root, keys) {
   if (text !== lines.join('\n')) writeFileSync(at, text, 'utf8');
 }
 
-/// The packages the declaration states as the root table's rows for one tree: a tree that hands its crate in at the root of a
-/// workspace this repository forms states the series of those crates in the table the root writes.
 function declaredWorkspaceRows(project) {
   const held = project?.sync?.workspaceDependencies;
   if (held === undefined || held === null) return new Set();
@@ -170,9 +151,6 @@ function declaredWorkspaceRows(project) {
   return new Set(Object.keys(held).filter((name) => !name.startsWith('_')));
 }
 
-/// An edge on one series is read at one table for all the trees on it: a crate of the series takes the version the table whose
-/// root states that series carries, and a second tree's table states it again, so the mirror of that tree is written from the
-/// series rather than from the table its own card copied.
 function landSeriesEdges(project, root) {
   if (project.id === SERIES_HOME) return;
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
@@ -215,9 +193,6 @@ function seriesTable(text, home, wanted) {
   return changed ? rows.join('\n') : null;
 }
 
-/// The window card a tree's shell is written from is the one face the tree lands with, and a declaration that names no shell face
-/// draws no window: the step stands down at this door rather than at each reader of the path, because a path no face states is
-/// a path no caller can hold.
 function writeDerivedFace(project, tree) {
   const face = shellFace();
   if (face === null) return;
@@ -262,8 +237,6 @@ function resourceRoot(card, tree) {
   return join(targetDir(), BENCH, declared === undefined ? root : declared.id);
 }
 
-/// The mirror is the copy of the tree this step stands, laid where the whole chain reads it: the rules run on the mirror itself,
-/// and no later step reads a tree that stands anywhere else.
 function mirrorTake(project, from) {
   const to = mirrorRoot(project);
   rmSync(to, { recursive: true, force: true });
@@ -292,19 +265,12 @@ function landSeries(projects) {
   for (const project of compiledTrees(projects)) landSeriesEdges(project, mirrorRoot(project));
 }
 
-/// The first step below the tree root that holds the crate the tree hands in: a tree that hands in the crate its own root card
-/// states holds that crate at the root itself, so no step below that root carries one. A tree that states one crate hands that
-/// crate in without a step of its own: the strip tells that tree by its mechanism, and a step no tree states would hold the
-/// sources of a crate at a place the crate does not stand.
 function crateName(project) {
   if (mechanism(project) !== 'cargo-workspace') return null;
   const directory = crateDirectoryPath(project);
   return directory === '' ? null : directory.split('/')[0];
 }
 
-/// A tree whose window is given up while its shell's directory stays for the crate keeps that directory: the window card
-/// standing in it is what the tree gives up, and it is read off the mirror before the strip acts there, so the directory is
-/// held where the crate stands and the card and the files of that layer alone leave.
 function windowFace(project) {
   const shell = productFace(project);
   if (shell.face !== 'Window') return null;
@@ -339,10 +305,6 @@ function stripFace(project, root) {
   return removed;
 }
 
-/// Whether an entry is one of the crate a tree states for itself: a tree that hands in one crate states it on the card at its
-/// root, and every source of that crate stands below that root, so a rule that strips a build root by name does not reach the
-/// tree's own crate. A tree that states members of its own card is told by a step below its root alone, which is one name
-/// short of the step: the tree's own crate is a step one level below the crate's step.
 function crateEntry(project, entry, where, crate) {
   if (mechanism(project) === 'cargo-workspace') {
     return entry.name === crate;
@@ -350,15 +312,10 @@ function crateEntry(project, entry, where, crate) {
   return where === '' && (entry.name === 'src' || entry.name === 'build.rs' || entry.name === TREE_MANIFEST);
 }
 
-/// Whether an entry is the window card layer the shell is given up with: the frame stands at the tree root, and the strip holds
-/// it there rather than at each reader of the path, so the directory a frame names is walked as the tree states it.
 function givenUpFrame(entry, where, depth, frame) {
   return depth === 0 && frame.includes(entry.name);
 }
 
-/// The directories a card of the tree states as the home of the script cargo runs to build its crate: a card that names
-/// `build = "build/main.rs"` builds nothing once that directory leaves, and the script is a source the tree carries, so the
-/// directory is walked as the tree states it. The card is read off the mirror, which is the copy the strip acts on.
 function buildScriptHomes(root) {
   const homes = new Set();
   const walk = (dir, where) => {
@@ -379,8 +336,6 @@ function buildScriptHomes(root) {
   return homes;
 }
 
-/// The layer a tree's window stands in leaves the copy the strip acts on with the files the state names, and its crate card leaves
-/// the tables of the workspace root behind: what stays is the crate the root lists as a member.
 function cutWindowFace(project, root, window) {
   if (window === null) return [];
   const dir = join(root, ...window.directory);
@@ -395,21 +350,6 @@ function cutWindowFace(project, root, window) {
   return removed;
 }
 
-/// A profile or a patch table a tree states beside the crate it hands in is a statement of the workspace that root resolves, and
-/// the root carries every one of them itself: a table left on the card of a member is a table cargo reads on no card, so it
-/// leaves the card with the layer the window leaves. The member the root lists states neither, and the table the root writes is
-/// the one every crate of the graph is built with.
-/// A profile is a workspace-wide setting the root card states as it stands, so it leaves with its header. An edge the card
-/// patches is a promise the tree inherits, and the root writes it: the member list is read off the card that holds it, and that
-/// read re-roots the place it names, so the rows leave here as they stand.
-/// The card a tree states for its own workspace keeps every table it states: the tables of that card are the ones the root
-/// table is written from. A segment a card states for a second card is no part of the card it stands in, so the headers inside
-/// it name no table of this card and leave with the segment.
-/// A table is the header and the rows below it, so the two leave or stay together: a header that leaves and a body that stays is
-/// a card cargo reads as rows of the table above it.
-/// The tables a member card states are the ones the tree its workspace root resolves answers, so the rule reaches the cards of a
-/// tree that states its crates as members of its own card and no other: the card of a tree that hands in one crate and the card
-/// of a crate this repository keeps are cards the root of no workspace resolves.
 export function takeWorkspaceTables(dir, mechanismOfTree) {
   const card = join(dir, TREE_MANIFEST);
   if (!existsSync(card)) return;
@@ -475,17 +415,6 @@ function patches(projects) {
   return new Set(['patched']);
 }
 
-/// A patch whose landing is the mirror is applied here: the mirror is the copy every later step reads, so a
-/// statement a patch carries stands in the source the compiler is handed and nowhere else. A patch that lands on
-/// the copy the frontend chain builds is not read here, and neither is a patch that states no body.
-///
-/// The body a patch lands is the one the tree states with the patch on it: the merge writes the card a run already carries
-/// back from the take before this step reads it, and a copy the last run landed already carries the replacement.
-///
-/// Every source one declaration names is read here, and the spans of the source are read in one pass: a declaration that
-/// states the rewrites of one source in one list states what that source reads as once every rewrite of it has landed.
-/// Each anchor lands on its own, at the first place it stands; an anchor that stands nowhere lands nothing and an anchor
-/// that stands more than once lands at its first place, and each of those is reported.
 function applyPatch(name, face, entry, project) {
   const where = face.landed.split(':')[0].trim();
   if (where !== 'member') return `${name} lands as ${where} and is not read here`;
@@ -511,10 +440,6 @@ function mirrorFile(project, stated) {
   return existsSync(file) ? file : null;
 }
 
-/// A lock speaks on its own and stands nowhere in the take the mirror is laid from: the take lands the tree it cloned, the lock
-/// the tree carries leaves that copy, and the root resolves the one lock. A lock the crates are resolved on is answered here alone —
-/// no lock rule answers for one — so every lock of that kind the take carries leaves and no place that roots a card overrules it.
-/// The frontend's lock is the one a strip rule answers for, and that rule answers for it wherever it stands.
 function takeLocks(project) {
   const root = takeRoot(project);
   const locks = carriedLocks(root).filter((where) => CRATE_LOCK.test(where));
@@ -529,8 +454,6 @@ function takeLocks(project) {
 
 const CRATE_LOCK = /(?:^|\/)Cargo\.lock$/u;
 
-/// Every lock the take carries: `.git` is the version store the take stands on and `node_modules` a directory an install lays,
-/// so neither holds a lock of the tree.
 function carriedLocks(root) {
   const held = [];
   const walk = (dir, where) => {
@@ -549,15 +472,10 @@ function carriedLocks(root) {
 
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
-/// The tree is taken whole again below its own root: the take is emptied and cloned, so nothing a run before it left reaches a
-/// later step of this one.
 function take(projects) {
   for (const project of projects) landTree(project);
 }
 
-/// The root tables are written from the cards the take carries, and a card a tree states the edges of the series in carries that
-/// tree's line, not the line the root states: the root takes the series from the tree the series stands at once the member
-/// table is written, so the one place the version is decided stays the place the table states it.
 function landRootSeries() {
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   const line = snapshotSections(home).get('Cargo.toml');
@@ -567,9 +485,6 @@ function landRootSeries() {
   if (landed !== null) writeFileSync(at, landed, 'utf8');
 }
 
-/// An edge two trees state over ranges that meet in no version is the one the root settles, and the root settles it alone: the
-/// series the tree the table is read from states goes in as it stands, and an edge of that series a second tree states over a
-/// range that meets it nowhere is written over by the version both ranges answer.
 function landedRootSeries(text, home) {
   const rows = text.split('\n');
   const open = rows.findIndex((row) => row.trim() === '[workspace.dependencies]');
@@ -597,16 +512,10 @@ function landedRootSeries(text, home) {
   return changed ? written.join('\n') : null;
 }
 
-/// The trees this step acts on are the ones that compile: a tree outside the Rust workspace reaches no Cargo face, so the
-/// lock take and the series edges speak about it nowhere. The mechanism is read once here, at the door, and every step below
-/// is handed a compiling tree by construction.
 function compiledTrees(projects) {
   return projects.filter((project) => mechanism(project) !== 'python-payload');
 }
 
-/// The copy the tree stands at is outside the mirror, so the strip acts on it and the mirror is laid from it: the face the tree
-/// states for itself is written there, the lock it carries beside its crate leaves, and the rules answer that one copy. What is
-/// laid from it is the mirror every later reader of the tree reads.
 function landMirror(project) {
   const take = takeRoot(project);
   if (!existsSync(take)) return;
@@ -616,10 +525,6 @@ function landMirror(project) {
   mirrorTake(project, take);
 }
 
-/// The cards cargo resolves this workspace from are written on the mirror this run has just laid, and the lock beside them reads
-/// the tables the cards state: the member cards and the frontend closure are written first, the series the root table takes from
-/// the tree it stands at is landed over them, and the cards the wrapper and the adapter seams are read off come last, ahead of any
-/// lock. `patches/` lands its bodies on the sources the cards name once every card stands as the tree states it.
 function writeCards(projects) {
   landSeries(projects);
   syncAbsorbedMembers();
@@ -630,22 +535,16 @@ function writeCards(projects) {
   wrapperCardAt();
 }
 
-/// The one step between the two places: what the take laid is stripped and mirrored, the cards of that mirror are written, and
-/// `patches/` lands on the sources those cards name. The order inside this step is a step's own order and hides from no reader:
-/// the lock resolves the cards above it, and the sources the build reads carry the bodies below it.
 function compose(projects) {
   for (const project of projects) landMirror(project);
   writeCards(projects);
   patches(projects);
 }
 
-/// The take is the one place the trees are landed at and the mirror is the copy the build ships, so the take stands until the
-/// last step that reads it has run and leaves whole at this one: after it the working root carries the mirror alone.
 function dissolve() {
   rmSync(join(targetDir(), TAKE_DIRECTORY), { recursive: true, force: true });
 }
 
-/// 三步各自的本册实现，按 `crates/wiring/shape/chain.json` 的步名取：步的名集与次序由那张卡一处写出，本册不自带次序、不自立第二步名。
 export const STEPS = new Map([
   ['取料', (projects) => take(projects)],
   ['合成', (projects) => compose(projects)],
