@@ -16,6 +16,8 @@ const PINNED = "rust-toolchain.toml";
 
 const WASM_TARGET = "wasm32-unknown-unknown";
 
+const CLANG = "clang.exe";
+
 const WRAPPER = "lvpa-rustc-wrapper";
 
 const BINS = [WRAPPER];
@@ -179,6 +181,12 @@ export function cratesLock(environment) {
   const members = readStringArray(readFileSync(card, "utf8"), "members", card);
   standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: ownEnvironment(environment) });
   standRun("rustup", ["target", "add", WASM_TARGET], { environment: ownEnvironment(environment) });
+  if (clangWithWasm() === null) {
+    throw new Error(
+      `[install-rustc-wrapper] no ${CLANG} on this host compiles wasm32, and nsh builds its browser module against one: lay LLVM clang on ` +
+        `PATH or name it in CC_wasm32_unknown_unknown`,
+    );
+  }
   const cargo = lockPath();
   if (!existsSync(cargo)) throw new Error(`[install-rustc-wrapper] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
   const held = (readFileSync(cargo, "utf8").match(/^\[\[package\]\]/gmu) ?? []).length;
@@ -188,8 +196,15 @@ export function cratesLock(environment) {
   process.stdout.write(`[install-rustc-wrapper] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}\n`);
 }
 
-export function seamHostCards() {
-  const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
+function clangWithWasm() {
+  const held = process.env.CC_wasm32_unknown_unknown ?? process.env["CC_wasm32-unknown-unknown"];
+  if (held !== undefined && held !== "") return held;
+  const stated = (process.env.PATH ?? process.env.Path ?? "").split(";").filter((one) => one !== "");
+  stated.push(...["ProgramFiles", "ProgramFiles(x86)"].flatMap((name) => (process.env[name] === undefined ? [] : [join(process.env[name], "LLVM", "bin")])));
+  return stated.map((dir) => join(dir, CLANG)).find((at) => existsSync(at)) ?? null;
+}
+
+export function seamHostCards() {  const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
   addDependencyRows(workspaceRootCard(host));
   addMembers(join(host, HOST_CARD));
   addMembers(rootCardPath());

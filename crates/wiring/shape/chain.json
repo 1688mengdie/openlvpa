@@ -5,7 +5,7 @@
     { "name": "消融", "after": "合成", "writes": [] }
   ],
   "entrances": [
-    { "name": "build", "unfold": "消融", "terminus": "打包" },
-    { "name": "dev", "unfold": "消融", "terminus": "起" }
+    { "name": "build", "unfold": "合成", "terminus": "打包" },
+    { "name": "dev", "unfold": "合成", "terminus": "起" }
   ]
 }
