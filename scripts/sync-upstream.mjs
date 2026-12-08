@@ -260,10 +260,9 @@ function workspaceFields(cards, rootCard) {
 }
 
 function nestedWorkspaceFields(cards, where) {
-  const stated = new Map(cards).get(where) ?? '';
   const held = new Map();
   let head = '';
-  for (const line of splitLines(stated)) {
+  for (const line of splitLines(new Map(cards).get(where) ?? '')) {
     const named = line.trim().match(/^\[([^\]]+)\]$/u);
     if (named !== null) {
       head = named[1];
@@ -290,6 +289,11 @@ function tablesStated(held, fields, sealed) {
         for (const [field, value] of fields) {
           rows.push(`${field} = ${value}`);
           written.add(field);
+        }
+      }
+      if (sealed && head === 'package') {
+        for (const [field, value] of fields) {
+          if (!written.has(field)) rows.push(`${field} = ${value}`);
         }
       }
       continue;
