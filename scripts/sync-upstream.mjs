@@ -114,70 +114,10 @@ function stripOne(project, homes) {
   if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
   const kept = new Set();
   takeWorkspaceTables(mirror, mechanism(project), kept);
-  takeDeclaredWorkspaceTables(project, mirror, declaredWorkspaceTables(project, takeRoot(project)), kept);
   const removed = stripFace(project, mirror, homes, kept);
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
-}
-
-function declaredWorkspaceTables(project, from) {
-  const declared = declaredWorkspaceRows(project);
-  if (declared.size === 0) return [];
-  const card = declaredWorkspaceCard(project, from, [...declared].join(', '));
-  const keys = [];
-  let inTable = false;
-  for (const line of readFileSync(card, 'utf8').split('\n')) {
-    const header = /^\s*\[([^\]]+)\]\s*$/.exec(line);
-    if (header !== null) {
-      inTable = header[1].trim() === 'dependencies';
-      continue;
-    }
-    if (!inTable) continue;
-    const key = /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line);
-    if (key !== null && declared.has(key[1])) keys.push(key[1]);
-  }
-  return keys;
-}
-
-function declaredWorkspaceCard(project, from, rows) {
-  const card = join(from, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
-  if (!existsSync(card)) {
-    throw new Error(
-      `[sync-upstream] ${card} stands nowhere, and the rows ${rows} the declaration states as workspace dependencies are read ` +
-        'off that card alone',
-    );
-  }
-  return card;
-}
-
-function takeDeclaredWorkspaceTables(project, root, keys, cut) {
-  if (keys.length === 0) return;
-  const at = declaredWorkspaceCard(project, root, keys.join(', '));
-  const lines = readFileSync(at, 'utf8').split('\n');
-  let inTable = false;
-  const kept = [];
-  for (const line of lines) {
-    const header = /^\s*\[([^\]]+)\]\s*$/.exec(line);
-    if (header !== null) inTable = header[1].trim() === 'dependencies';
-    const key = inTable ? /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line) : null;
-    if (key !== null && keys.includes(key[1])) statedPath(line, cut);
-    if (key === null || !keys.includes(key[1])) kept.push(line);
-  }
-  const text = kept.join('\n');
-  if (text !== lines.join('\n')) writeFileSync(at, text, 'utf8');
-}
-
-function declaredWorkspaceRows(project) {
-  const held = project?.sync?.workspaceDependencies;
-  if (held === undefined || held === null) return new Set();
-  if (typeof held !== 'object' || Array.isArray(held)) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` declares \`sync.workspaceDependencies\` as ${JSON.stringify(held)}, ` +
-        'which is not an object keyed by the package whose row it states',
-    );
-  }
-  return new Set(Object.keys(held).filter((name) => !name.startsWith('_')));
 }
 
 function writeDerivedFace(project, tree) {
@@ -252,15 +192,15 @@ function strippedCards(project, root, homes) {
     }
   };
   walk(root, '');
-  const taken = cards.filter(([, text]) => statesTheWorkspace(text)).map(([where]) => where);
+  const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
   for (const [where, text] of cards) {
     const held = strippedCard(project, where, text, taken);
     if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
 }
 
-function statesTheWorkspace(text) {
-  return splitLines(text).some((line) => line.trim() === '[workspace]');
+function statesTheWorkspace(project, where) {
+  return where === crateCardOf(project);
 }
 
 function strippedCard(project, where, text, taken) {

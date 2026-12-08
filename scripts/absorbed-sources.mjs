@@ -156,10 +156,9 @@ export function workspaceRow(project, entry) {
 export function workspaceEntry(project, entry) {
   const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
-  if (rootedAt(inside, root)) return inside;
-  if (inside === '') return root;
   const crate = crateDirectoryPath(project);
-  return crate !== '' && inside === crate ? cardPath(crate, root) : `${root}/${inside}`;
+  if (!rootedAt(inside, root) && inside !== '' && crate !== '' && inside === crate) return cardPath(crate, root);
+  return workspaceRow(project, entry);
 }
 
 function rootedAt(entry, base) {
