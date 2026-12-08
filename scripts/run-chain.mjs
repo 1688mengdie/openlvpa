@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
-  absorbedProjects,
   lockPath,
   mirrorWorkspaceRoot,
   rootCardPath,
@@ -16,8 +15,7 @@ import { buildWrapper, wrapperBinary, wrapperEnvironment } from './install-rustc
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readStringArray } from './toml-lines.mjs';
 import { pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
-import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
-import { STEPS } from './sync-upstream.mjs';
+import { runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
@@ -35,17 +33,17 @@ function noStep(what) {
 }
 
 /// The one reading of the card this file and every entrance take: a step stands once by its name, its `after` names a step the
-/// card states or opens the chain, the steps close into no cycle, and an entrance ends on a step the card states. A recipe stands
-/// under every step the card states and under no other name, so the card and the recipes answer one question once here, before
-/// the run has started, rather than at the step the run reaches after the work above it is already done.
+/// card states or opens the chain, the steps close into no cycle, and an entrance stops at a step the card states and ends on a
+/// step it states. A recipe stands under every step the card states and under no other name, and the two entrances stand as the
+/// card names them, so the card and the recipes answer one question once here, before the run has started, rather than at the
+/// step the run reaches after the work above it is already done.
 ///
 /// A product stands written once: a name two steps write is a name no reader can tell the writer of, so the card states that
-/// disagreement rather than the run resolving one of the two. A product a step reads and no step above it writes stands at that
-/// step as absent, which is the one product a step sees without a writer.
+/// disagreement rather than the run resolving one of the two.
 ///
-/// The entrance the run asks for is the one the card states, and the step the card stands at a name is that name alone: what the
-/// run reaches is one path, read off the card rather than guessed at as the name asked for. Each step of that path is handed the
-/// products it reads, and a name outside them is a name that step never sees.
+/// The entrance the run asks for is the one the card states, and the path it reaches is the steps below the step it unfolds at,
+/// that step, and its own terminus: `build` and `dev` both stand on `取料` and both end on a step of their own, so neither path
+/// passes the other's terminus and neither command stands as a step of the other.
 function readShape() {
   const held = shape();
   const steps = held.steps ?? [];
@@ -65,28 +63,33 @@ function readShape() {
     }
   }
   const below = (terminus) => {
-    const seen = new Set();
-    for (let at = terminus; at !== null; at = steps.find((step) => step.name === at)?.after ?? null) {
-      if (seen.has(at)) throw noStep(`the card closes the steps below ${terminus} into a cycle at ${at}`);
-      seen.add(at);
+    const seen = [];
+    for (let at = steps.find((step) => step.name === terminus)?.after ?? null; at !== null; at = steps.find((step) => step.name === at)?.after ?? null) {
+      if (seen.includes(at)) throw noStep(`the card closes the steps below ${terminus} into a cycle at ${at}`);
+      seen.unshift(at);
     }
-    return [...seen].reverse();
+    return seen;
   };
   const unrecipe = [...names].filter((name) => stepAt(name) === undefined);
   if (unrecipe.length !== 0) throw noStep(`no recipe stands under the step named ${unrecipe.join(', ')}`);
-  const unfound = [...RECIPES.keys(), ...STEPS.keys()].filter((name) => !names.has(name));
+  const unfound = [...RECIPES.keys()].filter((name) => !names.has(name));
   if (unfound.length !== 0) throw noStep(`a recipe stands under no step of the card: ${unfound.join(', ')}`);
+  const entrances = held.entrances ?? [];
+  for (const { name, unfold, terminus } of entrances) {
+    if (!names.has(unfold) || !names.has(terminus)) throw noStep(`the card states the entrance ${name} at ${unfold} and ${terminus}, and it states neither step`);
+  }
+  const stated = entrances.filter(({ name }) => RECIPES.has(name));
+  if (stated.length !== entrances.length) throw noStep('a recipe stands under no entrance of the card');
   return (asked) => {
-    const stated = (held.entrances ?? []).find(({ name }) => name === asked);
-    const path = stated !== undefined
-      ? [...below(stated.terminus), stated.terminus]
-      : names.has(asked) ? [...below(asked), asked] : below(asked);
-    let above = new Set();
+    const entrance = entrances.find(({ name }) => name === asked);
+    if (entrance === undefined) throw noStep(`the card states no entrance named ${asked}`);
+    const path = [...below(entrance.terminus), entrance.terminus];
+    if (path[path.length - 1 - below(entrance.unfold).length] !== entrance.unfold) {
+      throw noStep(`the entrance ${asked} ends on ${entrance.terminus}, which the card does not stand below ${entrance.unfold}`);
+    }
     return path.map((name) => {
       const { reads = [], writes = [] } = steps.find((step) => step.name === name) ?? {};
-      const visible = new Set(reads.filter((product) => above.has(product)));
-      above = new Set([...above, ...writes]);
-      return { name, visible };
+      return { name, reads, writes };
     });
   };
 }
@@ -138,23 +141,22 @@ function wrapper() {
   say(`wrapper: ${wrapperBinary()} is in place`);
 }
 
-/// The development entrance stands below the wrapper step, which built the binary the rebuild the dev chain's watch sends
-/// compiles through: the card states that edge, so a run that reaches this step has the binary in place behind it.
-function dev() {
-  return desktopDev({ settle: true });
+/// The apparatus the two entries read off the mirror: the wrapper binary the rebuild compiles through. It stands inside `合成`,
+/// which writes the mirror it is read off, and it is laid ahead of the cards and the lock that read it.
+function apparatus() {
+  buildWrapper();
+  say(`wrapper: ${wrapperBinary()} is in place`);
 }
 
-/// The one lock this step resolves is the crates': `generate-lockfile` reads the dependency declarations the merge cut into the
-/// root card and the edges the patches landed beside them, so this step stands below both and above every build. It reads the
-/// index and asks no package to stand here, which is why no fetch stands above it. The pnpm lock is resolved by the merge, which
-/// writes the card of the closure it locks, and this step names that one nowhere a second time.
+/// The one lock this step resolves is the crates': `generate-lockfile` reads the dependency declarations the card writes and the
+/// edges `patches/` landed beside them, so it stands below both and above every build. It reads the index and asks no package to
+/// stand here, which is why no fetch stands above it.
 ///
-/// The card cargo resolves this workspace from is the one the merge writes, and that card stands one directory below the root it
-/// states every member and every `path` row from: the card is read as it stands, the lock stands beside it, and the members are
-/// the rows alone, since a row already counts from the directory the card stands in. The rows are counted off the card the merge
-/// wrote, which is the one card this step's lock resolves, so a member no card answers stops this step by name rather than as a
-/// lock resolved over half the workspace.
-function lock() {
+/// The card cargo resolves this workspace from is the one `合成` writes, and that card states every member and every `path` row
+/// from the directory it stands in: the card is read as it stands, the lock stands beside it, and the members are the rows alone,
+/// since a row already counts from the directory the card stands in. A member no card answers stops this step by name rather than
+/// as a lock resolved over half the workspace.
+function cratesLock() {
   const card = rootCardPath();
   const members = cardMembers(readFileSync(card, 'utf8'), card);
   run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
@@ -176,8 +178,7 @@ function cardMembers(text, sourceName) {
 }
 
 /// The MiniApp a clean clone ships is landed where the installer carries it, and the host releases that copy into the app
-/// directory it reads once the app is installed: what this step writes is the copy an installation carries, so it lands ahead
-/// of the lock and the build rather than beside them.
+/// directory it reads once the app is installed: what this writes is the copy an installation carries.
 function payload() {
   for (const held of syncOpenAlgoFrontend()) say(`payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
 }
@@ -187,9 +188,9 @@ function payload() {
 /// inside the mirror every other frontend of the same tree stands in. The install lays the packages the root card and the cards
 /// its members state, and it stands below the lock, which settled the root card before anything is built from it. It fetches as
 /// it lays: nothing the walk below it reads asks a package to stand here before the crates' lock is resolved, and a fetch of its
-/// own would be a second, earlier answer to the question this step settles.
+/// own would be a second, earlier answer to the question this settles.
 ///
-/// The install roots at the workspace the merge wrote the cards of, which is the mirror: the members the card lists are a closure
+/// The install roots at the workspace the cards were written in, which is the mirror: the members the card lists are a closure
 /// one store resolves, so a store laid anywhere else is that closure read against a card that names it from another directory. An
 /// app that states no card of its own is no package the store resolves, so it reads the closure from the one install the workspace
 /// root lays and no install of its own stands beside that one.
@@ -200,7 +201,7 @@ function payload() {
 function frontend() {
   run('pnpm', ['install'], mirrorWorkspaceRoot(), pnpmEnvironment());
   say(`frontend: ${APP} reads the closure the card at the mirror root lays`);
-  return vendor();
+  vendor();
 }
 
 const APP = 'src/apps/desktop-nsh';
@@ -271,7 +272,7 @@ function packageName() {
 /// from the mirror and writes them under the working root, and the profile is the script's own step, driven by the `--profile`
 /// this call hands it. The command is sent and the chain goes on from it; the step answers the file an installation comes out
 /// of, at the place the script roots it and under the name this host's name asks that script for.
-async function build() {
+async function pack() {
   const script = platformScript(packaging());
   await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), cargoEnvironment());
   const name = INSTALLER_NAME.exec(readFileSync(script, 'utf8'))?.[1] ?? '';
@@ -282,25 +283,36 @@ async function build() {
   return written;
 }
 
-/// 工序与 `crates/wiring/shape/chain.json` 的格同名，一格一份：`build` 是入口名，`start` 是它跑到的那一格。
+/// The development mode stands on what `合成` laid, and it stands to its own end: a run that reaches it has the mirror, the
+/// cards and the lock behind it, and no step of the build's own entry stands between them.
+function fromMirror() {
+  return desktopDev({ settle: true });
+}
+
+/// 实现册与 `crates/wiring/shape/chain.json` 的格同名，一格一份，不带次序：次序由那张卡一处写出，本表只答「这一格怎么走」。
 const RECIPES = new Map([
-  ['wrapper', wrapper],
-  ['payload', payload],
-  ['lock', lock],
-  ['frontend', frontend],
-  ['dev', dev],
-  ['start', build],
+  ['取料', () => runStep('取料')],
+  ['合成', () => composeStep()],
+  ['消融', () => runStep('消融')],
+  ['打包', pack],
+  ['起', fromMirror],
 ]);
 
+/// `合成` 的七件在本进程里排定，故本格读两册：先是 `sync-upstream` 那一格整份实现，再是本册自己的三件。
+function composeStep() {
+  runStep('合成');
+  apparatus();
+  cratesLock();
+  frontend();
+  payload();
+}
+
 function stepAt(name) {
-  return RECIPES.get(name) ?? STEPS.get(name);
+  return RECIPES.get(name);
 }
 
 export async function runChain(entranceName) {
-  let grounded = new Set();
-  for (const { name, visible } of readShape()(entranceName)) {
-    grounded = (await stepAt(name)(absorbedProjects(), grounded, visible)) ?? grounded;
-  }
+  for (const { name } of readShape()(entranceName)) await stepAt(name)();
   return 0;
 }
 
