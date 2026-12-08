@@ -209,8 +209,11 @@ function strippedCards(project, root, cards) {
   ]));
   for (const [where, text] of cards) {
     const hole = where === crateCardOf(project) ? treeRootStated(text) : text;
-    const held = tablesStated(strippedCard(project, where, hole, taken), fields.get(where), where === statesWorkspace);
-    if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
+    const stripped = strippedCard(project, where, hole, taken);
+    const kept = statesWorkspace !== null && where === statesWorkspace
+      ? tablesStated(stripped, declared, true)
+      : tablesStated(stripped, new Map(), false);
+    if (kept !== text) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
     if (where.split('/').pop() !== TREE_MANIFEST) continue;
@@ -357,9 +360,9 @@ function directoryOf(where) {
 
 function seedFields(seeded, project, cards) {
   const held = new Map(seeded);
-  for (const [field, value] of inheritedFields(cards.get(crateCardOf(project)) ?? '')) {
-    if (seeded.has(field)) continue;
-    held.set(field, value);
+  for (const field of inheritedFields(cards.get(crateCardOf(project)) ?? '').keys()) {
+    if (held.has(field)) continue;
+    held.set(field, null);
   }
   return held;
 }
