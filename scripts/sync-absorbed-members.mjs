@@ -355,7 +355,7 @@ function ownDependencyLines(taken) {
       if (taken.has(key)) continue;
       const held = gathered.get(key);
       if (held === undefined) {
-        gathered.set(key, { value: statedValue(value), crates: [crate] });
+        gathered.set(key, { value, crates: [crate] });
         continue;
       }
       held.crates.push(crate);
@@ -363,7 +363,7 @@ function ownDependencyLines(taken) {
   }
   const blocks = [...gathered].flatMap(([key, { value, crates }]) => [
     `# ${key} is read by ${crates.join(' and ')}`,
-    renderDependency(key, value)[0],
+    `${key} = ${renderDependencyValue(tomlValue(value))}`,
   ]);
   const foot = [
     '# The entries this repository\'s own crates read through `workspace = true`.',
@@ -553,13 +553,13 @@ function byteFidelityRows(project) {
 }
 
 function rewritePathValues(line, project) {
-  return line.replace(/("|')([^"']+)("|')/g, (match, open, target, close) => reRootPathValue(open, target, close, line, project));
+  return line.replace(/"(?:[^"\\]|\\.)*"/gu, (stated) => reanchored(JSON.parse(stated), line, project));
 }
 
-function reRootPathValue(open, target, close, line, project) {
+function reanchored(target, line, project) {
   const normalized = target.replace(/\\/g, '/');
   if (!isFilePath(line) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized) || normalized.startsWith('$')) {
-    return `${open}${normalized}${close}`;
+    return JSON.stringify(normalized);
   }
   const rooted = underTrees(normalized);
   const below = treeNamedIn(line);
@@ -569,9 +569,9 @@ function reRootPathValue(open, target, close, line, project) {
         'a path the mirror states stands under one tree',
     );
   }
-  if (rooted.length === 1) return `${open}${workspaceRow(rooted[0], relative(mirrorRoot(rooted[0]), resolve(mirrorRoot(rooted[0]), normalized)))}${close}`;
-  if (below.length !== 0) return `${open}${workspaceRow(below[0], normalized)}${close}`;
-  return `${open}${localPath(normalized, line, project)}${close}`;
+  if (rooted.length === 1) return JSON.stringify(workspaceRow(rooted[0], relative(mirrorRoot(rooted[0]), resolve(mirrorRoot(rooted[0]), normalized))));
+  if (below.length !== 0) return JSON.stringify(workspaceRow(below[0], normalized));
+  return JSON.stringify(localPath(normalized, line, project));
 }
 
 function localPath(normalized, line, project) {
@@ -1011,24 +1011,103 @@ function rowOf(fields) {
   throw new Error(`workspace data: an entry states \`${[...fields.keys()].join(' and ') || 'no field'}\`, and a row stands as a series, as a path, or inherited from the table above it, and no fourth row stands`);
 }
 
-const FIELD_FORMS = new Map([
-  ['version', (held) => JSON.stringify(held)],
-  ['path', (held) => JSON.stringify(held)],
-  ['package', (held) => JSON.stringify(held)],
-  ['features', (held) => `[${held.map((name) => JSON.stringify(name)).join(', ')}]`],
-]);
-
-const FIELD_FORM = (held) => held;
-
 const NOTED_FIRST = ['version', 'path', 'package', 'git', 'rev', 'tag', 'branch', 'registry', 'features', 'default-features', 'optional'];
 
-function fieldRow(fields) {
+const PRODUCED_SHAPES = new Map([
+  ['path', 'string'],
+  ['package', 'string'],
+  ['registry', 'string'],
+  ['git', 'string'],
+  ['rev', 'string'],
+  ['tag', 'string'],
+  ['branch', 'string'],
+  ['default-features', 'boolean'],
+  ['optional', 'boolean'],
+  ['features', 'array'],
+]);
+
+const NUMBER = /^[+-]?(?:inf|nan|\d(?:_?\d)*(?:\.\d(?:_?\d)*(?:[eE][+-]?\d(?:_?\d)*)?)?)$/u;
+
+const produceString = (text) => ({ at: 'string', text });
+const produceBoolean = (on) => ({ at: 'boolean', on });
+const produceNumber = (text) => ({ at: 'number', text });
+const produceArray = (items) => ({ at: 'array', items });
+const produceTable = (fields) => ({ at: 'table', fields: new Map(fields) });
+
+function producedText(text) {
+  if (NUMBER.test(text)) return produceNumber(text);
+  if (text === 'true' || text === 'false') return produceBoolean(text === 'true');
+  return produceString(unquoted(text));
+}
+
+function unquoted(stated) {
+  const literal = stated.match(/^"((?:[^"\\]|\\.)*)"$/u);
+  if (literal !== null) return JSON.parse(`"${literal[1]}"`);
+  const plain = stated.match(/^'([^']*)'$/u);
+  return plain === null ? stated : plain[1];
+}
+
+function tomlString(text) {
+  const escaped = [...text].map((character) => {
+    if (character === '\\') return '\\\\';
+    if (character === '"') return '\\"';
+    if (character === '\n') return '\\n';
+    if (character === '\t') return '\\t';
+    const point = character.codePointAt(0);
+    return point < 0x20 || point === 0x7f ? `\\u${point.toString(16).padStart(4, '0')}` : character;
+  });
+  return `"${escaped.join('')}"`;
+}
+
+function conformingShape(field, held) {
+  const shape = PRODUCED_SHAPES.get(field);
+  if (shape === undefined || held.at === shape) return held;
+  throw new Error(
+    `[sync-absorbed-members] \`${field}\` stands as ${renderDependencyValue(held)}, and a row states it as ${shape}: ` +
+      'the entry is carried with the shape the tree states it in and no other',
+  );
+}
+
+function renderDependencyValue(held) {
+  if (held.at === 'string') return tomlString(held.text);
+  if (held.at === 'boolean') return held.on ? 'true' : 'false';
+  if (held.at === 'number') return held.text;
+  if (held.at === 'array') return `[${held.items.map((item) => renderDependencyValue(withoutShellFeature(item))).join(', ')}]`;
+  return `{ ${rowFields(new Map([...held.fields].map(([field, value]) => [field, conformingShape(field, value)])))} }`;
+}
+
+function withoutShellFeature(held) {
+  return held.at === 'string' && held.text === '*' ? produceString('') : held;
+}
+
+function rowFields(fields) {
   const rank = (field) => (NOTED_FIRST.includes(field) ? NOTED_FIRST.indexOf(field) : NOTED_FIRST.length);
   return [...fields]
-    .filter(([field, held]) => field !== 'features' || held.length !== 0)
+    .filter(([field, held]) => field !== 'features' || held.items.length !== 0)
     .sort(([one], [other]) => rank(one) - rank(other))
-    .map(([field, held]) => `${field} = ${(FIELD_FORMS.get(field) ?? FIELD_FORM)(held)}`)
+    .map(([field, held]) => `${field} = ${renderDependencyValue(held)}`)
     .join(', ');
+}
+
+function tomlValue(text) {
+  const opening = text[0];
+  if (opening === '"' || opening === "'") return produceString(unquoted(text));
+  if (!CLOSED_BY.has(opening) || valueEnds(text, 0) !== text.length) return producedText(text);
+  const items = splitFields(text.slice(1, -1)).filter((part) => part.trim() !== '');
+  return opening === '['
+    ? produceArray(items.map((part) => tomlValue(part.trim())))
+    : produceTable(items.map((part) => asField(part.trim())));
+}
+
+function asField(text) {
+  const at = text.indexOf('=');
+  if (at === -1) throw new Error(`[sync-absorbed-members] ${JSON.stringify(text.trim())} states no key of an inline table`);
+  return [text.slice(0, at).trim(), tomlValue(uncommented(text.slice(at + 1)).trim())];
+}
+
+function valueEnds(text, from) {
+  const close = closingBrace(text.slice(from));
+  return close === -1 ? -1 : from + close + 1;
 }
 
 const CLOSED_BY = new Map([['{', '}'], ['[', ']'], ['(', ')']]);
@@ -1113,7 +1192,14 @@ export function splitFields(body) {
 const FEATURE_FIELDS = ['features'];
 
 function statedValue(stated) {
-  return fieldsOf(stated);
+  return fieldsOf(toTomlText(tomlValue(stated)));
+}
+
+function toTomlText(held) {
+  if (held.at === 'string') return JSON.stringify(held.text);
+  if (held.at === 'table') return `{ ${[...held.fields].map(([field, value]) => `${field} = ${toTomlText(value)}`).join(', ')} }`;
+  if (held.at === 'array') return `[${held.items.map(toTomlText).join(', ')}]`;
+  return held.at === 'boolean' ? (held.on ? 'true' : 'false') : held.text;
 }
 
 function dependencyValue(entry, edge) {
@@ -1142,18 +1228,20 @@ function landedGitEdge(key, read, edge) {
   const landed = landedGitEdges(edge.project).get(key);
   if (landed === undefined) {
     throw new Error(
-      `[sync-absorbed-members] ${edge.snapshotName} states \`${key}\` as { ${fieldRow(read.fields)} }, and no \`sync.gitEdges\` entry in ` +
-        'scripts/absorbed-sources.json states the series the tree means: an edge re-written off a commit names the series the ' +
-        'crate publishes, and a take names no other',
+      `[sync-absorbed-members] ${edge.snapshotName} states \`${key}\` as ${renderDependencyValue(produceTable([...read.fields]))}, and no ` +
+        '`sync.gitEdges` entry in scripts/absorbed-sources.json states the series the tree means: an edge re-written off a commit ' +
+        'names the series the crate publishes, and a take names no other',
     );
   }
   return rowOf(new Map([['version', landed.version], ['features', landed.features]]));
 }
 
-function renderDependency(key, value) {
-  const { fields } = value;
-  const row = fields.size === 1 && fields.has('version') ? fields.get('version') : `{ ${fieldRow(fields)} }`;
-  return [`${key} = ${row}${value.trail ?? ''}`];
+function landedGitRow(key, read, project) {
+  const landed = dependencyValue({ key, value: toTomlText(produceTable(read)) }, { project, snapshotName: project.id });
+  const series = landed.fields.get('version');
+  const features = (landed.fields.get('features') ?? []).map(produceString);
+  const fields = series === undefined ? [['features', produceArray(features)]] : [['version', produceString(series)], ['features', produceArray(features)]];
+  return `${key} = ${renderDependencyValue(produceTable(fields))}`;
 }
 
 function landedTable() {
@@ -1237,18 +1325,24 @@ function takeDependencyRows(project) {
   const card = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
   const rows = dependencyRows(card, DEPENDENCIES_TABLE, project.id)
     .filter(({ key }) => key !== null)
-    .map(({ key, value }) => gitEdgeRow(key, value, project) ?? rewritePathValues(key === 'workspace-hack' ? `${key} = ${withoutShellFeature(value)}` : `${key} = ${value}`, project));
+    .map(({ key, value, trail }) => carryDependencyRow(key, value, trail, project));
   return { rows, keys: statedDependencyKeys(card, project.id) };
 }
 
-function withoutShellFeature(value) {
-  const features = value.match(/features\s*=\s*\[([^\]]*)\]/u);
-  if (features === null) return value;
-  const kept = splitFields(features[1]).filter((name) => name.trim() !== '"*"');
-  if (kept.length === splitFields(features[1]).length) return value;
-  return kept.length === 0
-    ? `${value.slice(0, features.index)}${value.slice(features.index + features[0].length)}`.replace(/,\s*([}\]])/u, '$1')
-    : value.replace(features[0], `features = [${kept.join(', ')}]`);
+function carryDependencyRow(key, value, trail, project) {
+  const held = tomlValue(value);
+  if (held.at === 'array') throw new Error(`[sync-absorbed-members] \`${key}\` states ${renderDependencyValue(held)}, and a dependency row states a series or a table`);
+  const fields = held.at === 'table' ? [...held.fields].map(([field, value]) => [field, conformingShape(field, value)]) : [];
+  if (fields.some(([named]) => GIT_FIELDS.includes(named))) return landedGitRow(key, new Map(fields), project);
+  return `${key} = ${renderDependencyValue(held.at === 'table' ? anchored(produceTable(fields), project) : held)}${trail}`;
+}
+
+function anchored(held, project) {
+  if (held.at === 'string') return produceString(reanchored(held.text, 'path = ""', project));
+  if (held.at === 'array') return produceArray(held.items.map((item) => anchored(item, project)));
+  return held.at === 'table'
+    ? produceTable([...held.fields].map(([field, value]) => [field, anchored(value, project)]))
+    : held;
 }
 
 function dependencyRows(text, table, sourceName) {
@@ -1284,7 +1378,15 @@ function dependencyRows(text, table, sourceName) {
     rows.push(...open.splice(0), `${assigned[2]} = ${value}`);
     at += 1;
   }
-  return rows.map((row) => ({ key: patchKey(row), value: row.slice(row.indexOf('=') + 1).trim() }));
+  return rows.map((row) => {
+    const stated = row.slice(row.indexOf('=') + 1);
+    const value = uncommented(stated);
+    return {
+      key: patchKey(row),
+      value: value.trim(),
+      trail: value === stated ? '' : stated.slice(value.length).replace(/\s+/gu, ' '),
+    };
+  });
 }
 
 function depth(value) {
@@ -1296,7 +1398,9 @@ function depth(value) {
 function gitEdgeRow(key, stated, project) {
   const read = statedValue(stated);
   if (!GIT_FIELDS.some((field) => read.fields.has(field))) return null;
-  return renderDependency(key, dependencyValue({ key, value: stated }, { project, snapshotName: project.id }))[0];
+  const landed = landedEdgeRow(key, project);
+  if (landed === null) dependencyValue({ key, value: stated }, { project, snapshotName: project.id });
+  return `${key} = ${landed}`;
 }
 
 function buildDependencyLines(stated) {
@@ -1642,7 +1746,7 @@ function memberVersionCard(text, series) {
       const held = CARD_LINE(line);
       const stated = held.match(/^(\s*)version\.workspace\s*=\s*true(\s*)$/);
       if (stated === null) return line;
-      return `${stated[1]}${fieldRow(new Map([['version', series]]))}${stated[2]}${line.slice(held.length)}`;
+      return `${stated[1]}version = ${JSON.stringify(series)}${stated[2]}${line.slice(held.length)}`;
     })
     .join('');
 }
