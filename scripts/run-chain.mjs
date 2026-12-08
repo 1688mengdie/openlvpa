@@ -148,10 +148,15 @@ const RECIPES = new Map([
   ['起', fromMirror],
 ]);
 
-const UNDOING = new Map([['消融', () => runStep('取料')]]);
+const UNDOING = new Map([['取料', () => dissolved()]]);
 
-async function unwound(steps, at, error) {
-  for (const undo of steps.slice(0, at).reverse()) if (UNDOING.has(undo)) await UNDOING.get(undo)();
+async function dissolved() {
+  await RECIPES.get('消融')();
+  await RECIPES.get('取料')();
+}
+
+async function undone(steps, at, error) {
+  for (const undo of steps.slice(0, at + 1).reverse()) if (UNDOING.has(undo)) await UNDOING.get(undo)();
   throw error;
 }
 
@@ -161,7 +166,7 @@ export async function runChain(entranceName) {
     try {
       await RECIPES.get(steps[at])();
     } catch (error) {
-      await unwound(steps, at, error);
+      await undone(steps, at, error);
     }
   }
   return 0;

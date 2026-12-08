@@ -46,7 +46,6 @@ import {
 } from './absorbed-sources.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const HOST_ATTRIBUTES = join(REPO_ROOT, ATTRIBUTES_HOME);
 
 const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 
@@ -57,6 +56,8 @@ const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 const ATTRIBUTES_SENTINEL = '# [upstream-sync]';
 
 const ATTRIBUTES_HOME = '.gitattributes';
+
+const HOST_ATTRIBUTES = join(REPO_ROOT, ATTRIBUTES_HOME);
 
 const VENDOR_DIRECTORY = 'vendor';
 
@@ -964,7 +965,7 @@ function packageKeysOf(text) {
 }
 
 function rootCardKeys() {
-  return new Set(['version', ...packageKeysOf(readFileSync(ROOT_SEED, 'utf8'))]);
+  return new Set(['version', ...packageKeysOf(readFileSync(rootCardPath(), 'utf8'))]);
 }
 
 function packageKeysItLeaves(memberText) {
@@ -1943,10 +1944,6 @@ function patchSources(project) {
   return sources;
 }
 
-function rootCardText() {
-  return readFileSync(rootCardPath(), 'utf8');
-}
-
 function writeRootText(text) {
   writeFileSync(rootCardPath(), text, 'utf8');
 }
@@ -1968,14 +1965,20 @@ function ownCrateMembers() {
   return SEAM_CRATES.map((crate) => `"${crate}",`);
 }
 
+function seedCard(text) {
+  mkdirSync(dirname(rootCardPath()), { recursive: true });
+  writeFileSync(rootCardPath(), text, 'utf8');
+  return text;
+}
+
 export function rootCard() {
+  const hostText = seedCard(readFileSync(join(REPO_ROOT, TREE_MANIFEST), 'utf8'));
   const expected = expectedSegments();
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     project,
     blocks: segments.profiles ?? [],
   })));
   const data = buildDependencyLines(expected.map(({ project }) => takeDependencyRows(project)));
-  const hostText = rootCardText();
   const singleSeries = oneSeriesEdges(expected.map(({ project, segments }) => ({
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     rows: segments.patches,

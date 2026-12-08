@@ -2,9 +2,9 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
+import { REPO_ROOT, mirrorRoot, mirrorWorkspaceRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
-import { bench, chainEnvironment, standRun, targetDir } from "./target-dir.mjs";
+import { bench, chainEnvironment, standRun, targetDir, targetPath } from "./target-dir.mjs";
 
 export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
@@ -31,25 +31,11 @@ const DEPENDENCIES_HEAD = "[dependencies]";
 const PACKAGE_HEAD = "[workspace.package]";
 
 export function wrapperBinary() {
-  return join(targetDir(), "debug", `${WRAPPER}.exe`);
+  return targetPath("debug", `${WRAPPER}.exe`);
 }
 
 function runsThroughWrapper(args) {
   return args.some((arg) => arg === LAND || arg === PUT_BACK);
-}
-
-export function resolveGraph({ command, cwd = REPO_ROOT, environment = chainEnvironment(), offline = false, noDeps = false, quiet = false, features = [] }) {
-  const binary = wrapperBinary();
-  standRun(binary, [LAND], { cwd, environment, encoding: "utf8" });
-  if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
-  const args = ["metadata", "--format-version", "1", ...features];
-  if (offline) args.push("--offline");
-  if (noDeps) args.push("--no-deps");
-  try {
-    return standRun("cargo", args, { cwd, environment, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).read;
-  } finally {
-    standRun(binary, [PUT_BACK], { cwd, environment, encoding: "utf8" });
-  }
 }
 
 function runCargo(args, { cwd, environment }) {
@@ -67,7 +53,7 @@ export function wrapperEnvironment(added = {}) {
 function wrapperCard() {
   const card = join(mirrorWorkspaceRoot(), CARGO_DIRECTORY, CARGO_CARD);
   mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(WRAPPER)}\n`, "utf8");
+  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(relative(mirrorWorkspaceRoot(), wrapperBinary()).replace(/\\/g, "/"))}\n`, "utf8");
   return card;
 }
 
@@ -91,10 +77,11 @@ function memberEntries(text) {
   return held;
 }
 
-function seamRows(card) {
+function seamRows() {
+  const root = mirrorWorkspaceRoot();
   return SEAM_CRATES.map((crate) => {
     const name = `lvpa-${crate.split("/").pop()}`;
-    const path = relative(dirname(card), join(mirrorWorkspaceRoot(), ...crate.split("/"))).replace(/\\/g, "/");
+    const path = relative(root, join(root, ...crate.split("/"))).replace(/\\/g, "/");
     return { name, path, row: `${name} = { path = "${path}" }` };
   });
 }
@@ -105,7 +92,7 @@ function addMembers(card) {
   const opened = rows.findIndex((line) => MEMBERS_ROW.test(line));
   if (opened === -1) return;
   const held = memberEntries(text);
-  const missing = seamRows(card).map(({ path }) => path).filter((path) => !held.has(path));
+  const missing = seamRows().map(({ path }) => path).filter((path) => !held.has(path));
   if (missing.length === 0) return;
   const inRow = closingBracket(rows[opened], rows[opened].indexOf("["));
   if (inRow !== -1) {
@@ -142,7 +129,7 @@ function addDependencyRows(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
   const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
-  const missing = seamRows(card).filter(({ name }) => !stated.has(name)).map(({ row }) => row);
+  const missing = seamRows().filter(({ name }) => !stated.has(name)).map(({ row }) => row);
   if (missing.length === 0) return;
   const opened = rows.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
   const end = rows.findIndex((line, at) => opened !== -1 && at > opened && /^\s*\[/u.test(line));
@@ -164,7 +151,7 @@ function copyTree(from, into) {
   }
 }
 
-function seamWrite(bench) {
+function benchCard(bench) {
   const members = OWN_CRATES.map((crate) => {
     const at = join(bench, ...crate.split("/"));
     copyTree(join(REPO_ROOT, ...crate.split("/")), at);
@@ -188,13 +175,11 @@ function seamWrite(bench) {
 
 function seamBench() {
   const held = bench("seam");
-  return { bench: held, members: seamWrite(held) };
+  return { bench: held, members: benchCard(held) };
 }
 
 export function buildWrapper() {
-  const target = targetDir();
-  mkdirSync(target, { recursive: true });
-  const environment = { LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: target };
+  const environment = wrapperEnvironment({ LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() });
   const { bench: seam } = seamBench();
   try {
     runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment });
@@ -202,13 +187,14 @@ export function buildWrapper() {
     rmSync(seam, { recursive: true, force: true });
   }
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
-  process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);
+  process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} beside ${mirrorWorkspaceRoot()} as ${relative(mirrorWorkspaceRoot(), wrapperBinary())}\n`);
 }
 
 export function seamHostCards() {
-  const host = join(mirrorWorkspaceRoot(), ...SEAM_HOST.split("/"));
+  const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
   addMembers(join(host, HOST_CARD));
   addDependencyRows(join(host, ...SEAM_HOST_PACKAGE.split("/"), HOST_CARD));
+  addMembers(rootCardPath());
 }
 
 export function wrapperCardAt() {
