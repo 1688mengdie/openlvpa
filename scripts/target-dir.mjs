@@ -81,16 +81,23 @@ function runFile(command, environment) {
   return process.platform === 'win32' && ['.cmd', '.bat'].includes(extname(command).toLowerCase());
 }
 
-function runArguments(file, args) {
-  return file === null ? args : ['/d', '/s', '/c', `"${[file, ...args].map((word) => (word === '' ? '""' : word)).map((word) => (/\s/u.test(word) ? `"${word}"` : word)).join(' ')}"`];
+const UNQUOTED = /^[A-Za-z0-9_@+=:,./\\-]+$/u;
+
+function shimArguments(file, args) {
+  return ['/d', '/s', '/c', `""${[file, ...args].map((word) => (UNQUOTED.test(word) ? word : `"${word}"`)).join(' ')}""`];
+}
+
+function program(command, args, environment) {
+  const file = laidOnPath(command, environment);
+  return runFile(file) ? [environment.ComSpec ?? 'cmd.exe', shimArguments(file, args)] : [file, args];
 }
 
 export function spawnCommand(command, args, { environment = process.env, ...options } = {}) {
-  const file = laidOnPath(command, environment);
-  return runFile(file) ? spawn(environment.ComSpec ?? 'cmd.exe', runArguments(file, args), { ...options, env: environment }) : spawn(file, args, { ...options, env: environment });
+  const [file, argv] = program(command, args, environment);
+  return spawn(file, argv, { ...options, env: environment, windowsVerbatimArguments: true });
 }
 
 export function spawnSyncCommand(command, args, { environment = process.env, ...options } = {}) {
-  const file = laidOnPath(command, environment);
-  return runFile(file) ? spawnSync(environment.ComSpec ?? 'cmd.exe', runArguments(file, args), { ...options, env: environment }) : spawnSync(file, args, { ...options, env: environment });
+  const [file, argv] = program(command, args, environment);
+  return spawnSync(file, argv, { ...options, env: environment, windowsVerbatimArguments: true });
 }
