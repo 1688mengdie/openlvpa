@@ -17,7 +17,6 @@ import {
   memberLanding,
   mirrorCardOf,
   mirrorRoot,
-  mirrorWorkspaceRoot,
   payloadFrontendRoot,
   rootCardSettings,
   seedCardKeys,
@@ -26,6 +25,7 @@ import {
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
+import { targetDir } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -37,7 +37,7 @@ const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 const LIFECYCLE_SCRIPTS = new Set(['preinstall', 'install', 'postinstall', 'prepare']);
 
 export function hostWorkspace() {
-  return join(mirrorWorkspaceRoot(), TREE_WORKSPACE_CARD);
+  return join(targetDir(), TREE_WORKSPACE_CARD);
 }
 
 export function writeFrontendText(card, text) {

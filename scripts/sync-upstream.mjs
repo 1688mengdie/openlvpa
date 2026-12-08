@@ -17,7 +17,6 @@ import {
   lockPath,
   mechanism,
   mirrorRoot,
-  mirrorWorkspaceRoot,
   mirrorDirectory,
   patchSource,
   productFace,
@@ -35,7 +34,7 @@ import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './ins
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, readStringArray } from './toml-lines.mjs';
-import { standRun, cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
+import { standRun, cargoEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
 
@@ -320,7 +319,7 @@ export function takeWorkspaceTables(dir, mechanismOfTree) {
   if (!existsSync(card)) return;
   if (mechanismOfTree !== 'cargo-workspace') return;
   const lines = readFileSync(card, 'utf8').split('\n');
-  if (resolve(dir) === resolve(REPO_ROOT) || resolve(dir) === resolve(mirrorWorkspaceRoot())) return;
+  if (resolve(dir) === resolve(REPO_ROOT) || resolve(dir) === resolve(targetDir())) return;
   const kept = [];
   let inside = false;
   let cut = false;
@@ -396,7 +395,7 @@ function applyPatch(name, face, entry, project) {
 }
 
 function mirrorFile(stated) {
-  const root = mirrorWorkspaceRoot();
+  const root = targetDir();
   const file = resolve(join(root, ...stated.split('/').filter((part) => part !== '' && part !== '.')));
   const inside = relative(root, file).split('/').join('/');
   if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) return null;

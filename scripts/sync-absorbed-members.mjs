@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
 import { OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
+import { targetDir } from './target-dir.mjs';
 import {
   DECLARATION_PATH,
   EXCLUDED_CRATES,
@@ -30,7 +31,6 @@ import {
   memberLanding,
   mirrorRoot,
   mirrorTomlCards,
-  mirrorWorkspaceRoot,
   nativeOnlyCards,
   patchedCrateEdges,
   rootCardPath,
@@ -1949,7 +1949,7 @@ function writeRootText(text) {
 }
 
 function buildRoot() {
-  const at = mirrorWorkspaceRoot();
+  const at = targetDir();
   mkdirSync(at, { recursive: true });
   for (const name of HOST_ROOT_FILES) cpSync(join(REPO_ROOT, name), join(at, name));
   return at;
@@ -1957,7 +1957,7 @@ function buildRoot() {
 
 function landSeamSources() {
   for (const crate of SEAM_CRATES) {
-    cpSync(join(REPO_ROOT, ...crate.split('/')), join(mirrorWorkspaceRoot(), ...crate.split('/')), { recursive: true });
+    cpSync(join(REPO_ROOT, ...crate.split('/')), join(targetDir(), ...crate.split('/')), { recursive: true });
   }
 }
 

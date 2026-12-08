@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
-import { REPO_ROOT, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
+import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
 import { build, watchBackend } from './desktop-dev-build.mjs';
 import { startDevServer } from './dev-server.mjs';
 import { nsh, nshEnvironment } from './nsh-tool.mjs';
-import { chainEnvironment, spawnCommand } from './target-dir.mjs';
+import { chainEnvironment, spawnCommand, targetDir } from './target-dir.mjs';
 
 function startRunner({ nsh, runner, app, url, environment, stage = (from) => from }) {
   return spawnCommand(stage(runner), [], {
@@ -86,7 +86,7 @@ export async function desktopDev() {
     });
     const watch = watchBackend({
       nsh: binary,
-      roots: [dirname(nativeCard()), mirrorWorkspaceRoot()],
+      roots: [dirname(nativeCard()), targetDir()],
       watching: () => quitting === null,
       launch: ({ runner, stage }) => {
         if (quitting !== null) return;

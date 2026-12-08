@@ -1,10 +1,10 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SERIES_HOME, installStepFileOf, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
+import { SERIES_HOME, installStepFileOf, nativeCard } from './absorbed-sources.mjs';
 import { ownEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
-import { spawnCommand, standRun, targetPath } from './target-dir.mjs';
+import { spawnCommand, standRun, targetDir, targetPath } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 export const PROFILE = 'desktop-dev';
@@ -24,7 +24,7 @@ function windows(target) {
 }
 
 function mirror() {
-  return mirrorWorkspaceRoot();
+  return targetDir();
 }
 
 function staged(file, target) {

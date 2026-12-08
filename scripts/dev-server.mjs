@@ -1,8 +1,8 @@
 import { relative } from 'node:path';
 import { createInterface } from 'node:readline';
-import { mirrorWorkspaceRoot, SERIES_HOME, nativeCard, treeFileOf } from './absorbed-sources.mjs';
+import { SERIES_HOME, nativeCard, treeFileOf } from './absorbed-sources.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
-import { spawnCommand } from './target-dir.mjs';
+import { spawnCommand, targetDir } from './target-dir.mjs';
 
 export const ENTRY = 'src/apps/desktop-nsh/App.tsx';
 
@@ -14,7 +14,7 @@ export function devServerArguments(entry = ENTRY) {
 
 export function startDevServer({ nsh, entry = treeFileOf(SERIES_HOME, 'mirror', dirname(relative(dirname(nativeCard()), ENTRY))) }) {
   const server = spawnCommand(nsh, devServerArguments(entry), {
-    cwd: mirrorWorkspaceRoot(),
+    cwd: targetDir(),
     environment: nshEnvironment(nsh),
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
