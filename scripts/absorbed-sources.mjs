@@ -110,7 +110,12 @@ export function treeFile(project, relative) {
   const root = takeRoot(project);
   const at = join(root, ...relative.split('/').filter((part) => part !== '' && part !== '.'));
   if (existsSync(at)) return at;
-  throw new Error(`[absorbed-sources] ${root} carries no ${relative}, so no step reads it`);
+  const took = existsSync(root);
+  throw new Error(
+    took
+      ? `[absorbed-sources] ${root} carries no ${relative}, and the take lands that tree before any step reads it`
+      : `[absorbed-sources] ${root} stands nowhere, and no take has landed there yet: run the \`取料\` step before a step reads ${relative} of it`,
+  );
 }
 
 export function treeFileOf(id, relative) {
