@@ -9,7 +9,7 @@ import { targetDir, targetPath } from './target-dir.mjs';
 
 export const PROFILE = 'desktop-dev';
 
-export const NATIVE_DIR = '.lvpa/mirror/openbitfun/src/apps/desktop-nsh/native';
+export const NATIVE_DIR = relative(REPO_ROOT, dirname(nativeCard()));
 
 const APP = 'src/apps/desktop-nsh';
 
@@ -17,7 +17,7 @@ const APP = 'src/apps/desktop-nsh';
 /// `backend_protocol/ffi.rs`. The runner resolves it in its own directory, so the profile that writes both writes them together.
 const BACKEND = 'openbitfun-desktop';
 
-const MIRROR = '.lvpa/mirror/openbitfun';
+const MIRROR = relative(REPO_ROOT, mirrorWorkspaceRoot());
 
 const APP_SKIP = new Set(['.nsh', 'native', 'node_modules', 'test', 'vendor']);
 
