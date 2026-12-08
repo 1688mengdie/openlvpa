@@ -45,7 +45,7 @@ export function readNshVersion(binary) {
   return held === undefined ? null : `v${held}`;
 }
 
-export function runnerNshVersion(card = nativeCard()) {
+export function runnerNshVersion(card) {
   const stated = readFileSync(card, 'utf8')
     .split('\n')
     .map((line) => RUNNER_VERSION.exec(line)?.[1])
@@ -84,7 +84,7 @@ async function fetchRelease() {
 }
 
 export async function nsh() {
-  const runner = runnerNshVersion();
+  const runner = runnerNshVersion(nativeCard());
   if (runner !== NSH_VERSION) {
     throw new Error(`[nsh-tool] the runner card states ${runner} and this tool pins ${NSH_VERSION}, and one release of the CLI builds the runner it starts`);
   }
