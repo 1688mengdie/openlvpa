@@ -31,8 +31,11 @@ const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
 const SETTINGS_KEY = 'absorbed frontend settings';
 const WORKSPACE_CARD = 'pnpm-workspace.yaml';
-const HOST_WORKSPACE = join(mirrorWorkspaceRoot(), WORKSPACE_CARD);
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
+
+function hostWorkspace() {
+  return join(mirrorWorkspaceRoot(), WORKSPACE_CARD);
+}
 
 function closureForProject(project) {
   return workspaceMembers(takeRoot(project)) ?? [];
@@ -236,11 +239,12 @@ export function frontendMembers() {
 
 export function writeFrontendCard() {
   const { nextText, unique } = frontendMembers();
-  const written = !existsSync(HOST_WORKSPACE) || readFileSync(HOST_WORKSPACE, 'utf8') !== nextText;
-  writeFileSync(HOST_WORKSPACE, nextText, 'utf8');
+  const card = hostWorkspace();
+  const written = !existsSync(card) || readFileSync(card, 'utf8') !== nextText;
+  writeFileSync(card, nextText, 'utf8');
   if (unique.length === 0) {
     throw new Error(
-      `[sync-absorbed-frontend] no member of any workspace card at the take stands in ${HOST_WORKSPACE}, and a card stating no ` +
+      `[sync-absorbed-frontend] no member of any workspace card at the take stands in ${card}, and a card stating no ` +
         'member is no closure the install resolves',
     );
   }
