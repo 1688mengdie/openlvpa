@@ -64,9 +64,6 @@ export function wrapperEnvironment(environment = process.env) {
   return held;
 }
 
-/// The card every compile the mirror is built by reads the wrapper off: cargo takes the compiler it wraps out of the `[build]`
-/// table of the card standing at the root of the workspace it resolves, so the binary stands written there and no command of this
-/// chain hands it one through the environment.
 function wrapperCard() {
   const card = join(mirrorWorkspaceRoot(), CARGO_DIRECTORY, CARGO_CARD);
   mkdirSync(dirname(card), { recursive: true });
@@ -78,9 +75,6 @@ export function wrapperArguments() {
   return [];
 }
 
-/// The entries a members table holds, read from the bracket opening the value its key states to the bracket closing that value:
-/// the entries stand any number to a line, and no row past that bracket is an entry of that list. A card that opens and closes
-/// the array on the row its key stands on states its entries on that row, so the value is read from there and no row past it.
 function memberEntries(text) {
   const lines = text.split("\n");
   const opened = lines.findIndex((line) => MEMBERS_ROW.test(line));
@@ -97,8 +91,6 @@ function memberEntries(text) {
   return held;
 }
 
-/// The row a crate the workspace the seams stand in reads stands under: read from the card of that workspace to the place the
-/// crate holds below the mirror root, so no card of the mirror counts the levels here.
 function seamRows(card) {
   return SEAM_CRATES.map((crate) => {
     const name = `lvpa-${crate.split("/").pop()}`;
@@ -107,11 +99,6 @@ function seamRows(card) {
   });
 }
 
-/// A crate enters the workspace the mirror builds by the place it stands at from the card of that workspace: the entries of the
-/// members table are written inside the array its key opens, and a run that finds every entry there writes nothing, so a second
-/// run of this step reads the list this one wrote. The closing bracket is the one that closes the value the key opens: a card
-/// that holds it on the row the array opens and a card that holds it on a row of its own state one array, and an entry written
-/// past that bracket stands on no array at all.
 function addMembers(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
@@ -151,8 +138,6 @@ function closingBracket(line, from) {
   return -1;
 }
 
-/// A crate reads an adapter by the place that adapter holds in the mirror: the rows stand in the dependencies table of the crate
-/// the seams are injected into, and a key the table already states is a key no run states again.
 function addDependencyRows(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
@@ -179,10 +164,6 @@ function copyTree(from, into) {
   }
 }
 
-/// The bench card is written out of `own-crates.mjs` alone: the crates this repository keeps beside no absorbed tree, and the
-/// edges each of them reads. Those two lists are the one statement of the crates and edges the bench resolves, and the fields
-/// the crates inherit are the seed card's `[workspace.package]` table, which is where the seed states them. No card of the
-/// working root is read here, so the bench stands the same whether or not a merge has run.
 function seamWrite(bench) {
   const members = OWN_CRATES.map((crate) => {
     const at = join(bench, ...crate.split("/"));
@@ -232,9 +213,6 @@ export function buildWrapper() {
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);
 }
 
-/// The cards of the workspace the adapter seams are injected into, written once the mirror stands: the crate stands a member of
-/// the workspace it is built in, and the crate itself reads the two adapters by the places they hold in the mirror. No card of
-/// that workspace answers a run before the mirror is laid, so the write stands below the step that lays it.
 export function seamHostCards() {
   const host = join(mirrorWorkspaceRoot(), ...SEAM_HOST.split("/"));
   addMembers(join(host, HOST_CARD));

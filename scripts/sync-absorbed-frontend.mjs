@@ -34,8 +34,6 @@ const WORKSPACE_CARD = 'pnpm-workspace.yaml';
 const HOST_WORKSPACE = join(mirrorWorkspaceRoot(), WORKSPACE_CARD);
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 
-/// The cards the trees state are read at the one copy the chain reads, so this step reads a tree where every other reader of it
-/// reads rather than answering a copy for itself.
 function closureForProject(project) {
   return workspaceMembers(takeRoot(project)) ?? [];
 }
@@ -74,15 +72,10 @@ function snapshotManifests(project) {
   return byName;
 }
 
-/// The directory each frontend card of a tree stands at, keyed by the name that card gives the package: the names are what a
-/// `workspace:` specifier resolves against, and the directory is where the card that answers one stands.
 function frontendDirectories(project) {
   return new Map([...snapshotManifests(project)].map(([name, entry]) => [name, entry.directory]));
 }
 
-/// The root a MiniApp payload is landed from: the tree's own root, which is where the card, the sources and the page of
-/// that frontend stand. The declaration names that frontend beside the app it lands, so the frontend followed here is the one
-/// the declaration names rather than a root the tree's own cards list.
 function miniappRoot(payload) {
   const landing = resolveLanding(payload);
   if (!landing.endsWith(`${payload.appId}`)) {
@@ -98,9 +91,6 @@ function miniappRoot(payload) {
   return memberLanding(project, payloadFrontendRoot(project));
 }
 
-/// The cards the mirror is laid from are the ones the frontend members of a tree are read against: a directory that only
-/// carries a frontend root states no crate, and writing one into the mirror states a crate that tree never read a frontend
-/// from. A tree that carries no frontend root of its own answers one card at its root, which is the card the install reads.
 export function treeCards(projects) {
   const cards = new Map();
   for (const project of projects) {
@@ -114,9 +104,6 @@ export function treeCards(projects) {
   return cards;
 }
 
-/// The cards the mirror is laid from are the ones the frontend members of a tree are read against: a directory that only
-/// carries a frontend root states no crate, and writing one into the mirror states a crate that tree never read a frontend
-/// from.
 function facesFrontend(project, where) {
   const directory = where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
   return frontendRoots(project).some((root) => {
@@ -126,8 +113,6 @@ function facesFrontend(project, where) {
   });
 }
 
-/// The lines a card section states at the file it names: the markers that open and close a segment name the card the segment
-/// stands over and stand in no card, so a card written from a section opens on the section's first line of text.
 function cardBody(text) {
   const lines = text.replace(/\r\n/g, '\n').split('\n').map((line) => line.replace(/\r$/, ''));
   const opened = lines[0] !== undefined && /^\s*#\s*>>>\s*lvpa-snapshot\b/.test(lines[0]);
@@ -136,15 +121,6 @@ function cardBody(text) {
   return lines.slice(1, closed ? -1 : undefined).join('\n');
 }
 
-/// A card is written once, at the mirror, and the crate the mirror lists is handed to cargo as a member: cargo reads that
-/// crate by the place its entry names rather than by the places a card stands below it, so a card below a member's root is no
-/// reading cargo opens. Every card a tree states for a crate is written by the step that writes the mirror, and no later
-/// step writes a card again: a second writing of one file is two readings of one card, and the last writing is the one a build
-/// would read.
-///
-/// The closure one tree hands in is the members its own workspace card lists, read into the paths the host card states: a member
-/// the tree reaches below a directory the host card also states is a part of that entry, and a member it lists anywhere else is
-/// an entry of its own. A spec a card resolves through `workspace:` names a member of the same tree rather than a second one.
 function segment(key = REGION_KEY) {
   return {
     begin: `${SENTINEL} ${key} (generated; do not edit by hand)`,
@@ -181,10 +157,6 @@ function render(paths) {
   return lines.join('\n');
 }
 
-/// A setting the tree's card states beside its members is a setting the install reading those members applies, and the card the
-/// members stand in carries it: a table of the card that reads the members is written here once, and a card of this repository
-/// that states the same table again would answer one setting twice. A setting this repository states of its own stands on the
-/// declaration beside the trees, and the card the install reads it from is this one.
 function renderSettings(settings) {
   const { begin, end } = segment(SETTINGS_KEY);
   const stated = new Set(settings.map(([key]) => key));
@@ -196,9 +168,6 @@ function renderSettings(settings) {
   return [begin, ...rows, end].join('\n');
 }
 
-/// The packages the root of this repository hoists to its top level are the ones the tree's own root card names: that card is
-/// what the tree's scripts resolve those packages through, so the names answer for one card and are read off it rather than
-/// written down beside the trees. A card the tree stands nowhere names no package, and the row states none.
 function rootHoistPattern(project) {
   if (project === undefined) return ['publicHoistPattern', '[]', [], []];
   const at = join(mirrorRoot(project), TREE_PACKAGE_MANIFEST);
@@ -208,15 +177,6 @@ function rootHoistPattern(project) {
   return ['publicHoistPattern', JSON.stringify(names), [], []];
 }
 
-/// The settings a card states are the rows of that card its members table does not hold, read as they stand: a table keeps the
-/// body written below its name, and a scalar keeps its own row. A setting that orders the workspace the card is the card of
-/// answers for that workspace alone, and a card laid out from it lays its own members out: the setting is the tree's own and is
-/// carried nowhere, because a card of this repository that states it orders a workspace the tree's card never stated.
-///
-/// A row stating a value the tree carries answers from where that value stands, and the card laid out from the tree stands at
-/// that same root: a patch a row names lands beside the card that names it, so the row stands read by the install that reads the
-/// card. Dropping such a row leaves the package it patches resolved without the patch, which is a second answer to what that
-/// package is rather than a setting the tree keeps to itself.
 function workspaceSettings(text) {
   const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
   const settings = [];
@@ -242,9 +202,6 @@ function trimmed(rows) {
   return held;
 }
 
-/// The card this repository carries is the one this step lays out, so it is laid out from the trees' cards alone: a card on disk
-/// is read for nothing, because a row no tree states is no row of that card. A member stands on the card as pnpm names it, which
-/// is `"."` for the root of the tree the closure is read off and the place below that root for every other one.
 export function frontendMembers() {
   const carrier = payloadProject(payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
@@ -277,8 +234,6 @@ export function frontendMembers() {
   return { nextText, unique, carrier, carried };
 }
 
-/// The workspace card is the one this chain states, and it is written before anything reads the closure it lays out: the lock
-/// is resolved over the members the card lists, so the card is settled first and the install is the step that resolves one.
 export function writeFrontendCard() {
   const { nextText, unique } = frontendMembers();
   const written = !existsSync(HOST_WORKSPACE) || readFileSync(HOST_WORKSPACE, 'utf8') !== nextText;
@@ -292,10 +247,6 @@ export function writeFrontendCard() {
   return { packages: unique.length, written };
 }
 
-/// The card that holds the members of one absorbed tree is written against the tree it holds: its entries are the tree's
-/// paths below the root that tree is laid at, so the card of a tree in the mirror names nothing of where it came from. A
-/// member that stands outside that root belongs to another tree's card, and the answer is that it stands none of this
-/// card's entries.
 function belowRoot(path, project) {
   const under = memberLanding(project, '').split('/').filter((part) => part !== '' && part !== '.');
   const parts = path.split('/').filter((part) => part !== '' && part !== '.');
@@ -303,14 +254,6 @@ function belowRoot(path, project) {
   return parts.slice(under.length).join('/');
 }
 
-/// The closure the install resolves is written here, and the workspace card of this repository is the one `writeFrontendCard()`
-/// states: a second writing of that card is a second answer to which members the install resolves, and the cards this pass lays
-/// are what the install that resolves their lock reads. The lock is not resolved here: a card states the members and a lock
-/// states one resolution of them, so the two stand at the two steps that read them and no card is resolved before it is read.
-///
-/// The seed root card is the one card this pass states in a tree: it answers the packages a tree's own install resolves, and no
-/// other card of that tree names them. Every card a crate of the tree stands on is written by the step that writes the mirror,
-/// and this pass writes none of them, so one card stands written once.
 export function syncAbsorbedFrontend({ quiet = false } = {}) {
   const { carried } = frontendMembers();
   const seedKeys = seedCardKeys();

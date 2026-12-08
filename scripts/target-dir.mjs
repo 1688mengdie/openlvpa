@@ -13,18 +13,12 @@ export const PNPM_CACHE_DIR = 'lvpa-pnpm-cache';
 
 export const PNPM_STATE_DIR = 'lvpa-pnpm-state';
 
-/// The directories pnpm 11.9.0 reads out of the environment, stated as the keys `pnpm config` states them by: the reader
-/// builds `storeDir`, `cacheDir` and `stateDir` from the `pnpm_config_` names alone, so `store-dir` arrives as
-/// `pnpm_config_store_dir` and every one of them is written in both spellings that reader accepts. `--store-dir` is not used
-/// in their place: `install` does not declare that flag, and a flag nopt drops is a store no install reads.
 export const PNPM_CONFIGURATION = new Map([
   ['store-dir', PNPM_STORE_DIR],
   ['cache-dir', PNPM_CACHE_DIR],
   ['state-dir', PNPM_STATE_DIR],
 ]);
 
-/// The one statement of where pnpm keeps what it writes: every directory is below the working root, and every one of them is
-/// answered to pnpm by the variable it reads that directory from, over whatever the host stated in the same name.
 export function pnpmEnvironment(environment = process.env) {
   const held = { ...environment, PNPM_HOME: targetPath(PNPM_HOME_DIR) };
   for (const [key, directory] of PNPM_CONFIGURATION) {

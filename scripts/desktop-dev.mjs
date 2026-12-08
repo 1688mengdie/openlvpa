@@ -14,7 +14,6 @@ function startRunner({ nsh, runner, app, url, environment, stage = (from) => fro
   });
 }
 
-/// Both faces of one window's start: the process it stands on, and the exit it ends with.
 function running(child) {
   const ended = new Promise((resolve) => {
     child.on('error', () => resolve({ code: null, signal: null }));
@@ -23,8 +22,6 @@ function running(child) {
   return { child, end: ended };
 }
 
-/// The session the runner stands on is the one this process opens: the runner reads it from `OPENBITFUN_DESKTOP_HOST_CHANNEL`,
-/// and a host publishes its endpoint below that session in a folder it names for each start.
 const HOST_CHANNEL = 'development';
 
 export async function desktopDev() {

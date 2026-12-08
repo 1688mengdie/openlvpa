@@ -13,8 +13,6 @@ export const NATIVE_DIR = relative(REPO_ROOT, dirname(nativeCard()));
 
 const APP = 'src/apps/desktop-nsh';
 
-/// The backend the runner loads in-process: the crate `src/apps/desktop` builds as `cdylib`, read by the NSH process through
-/// `backend_protocol/ffi.rs`. The runner resolves it in its own directory, so the profile that writes both writes them together.
 const BACKEND = 'openbitfun-desktop';
 
 const MIRROR = relative(REPO_ROOT, mirrorWorkspaceRoot());
@@ -27,7 +25,6 @@ function windows(target) {
   return target === undefined ? process.platform === 'win32' : target.includes('windows');
 }
 
-/// The one statement of where the staged files stand: the call that copies one into that directory is the call that lays it.
 function staged(file, target) {
   const at = targetPath(PROFILE, ...(target === undefined ? [] : [target]), windows(target) ? `${file}.exe` : file);
   mkdirSync(dirname(at), { recursive: true });
@@ -113,8 +110,6 @@ export function stageApp(binary, target = undefined) {
   return { done };
 }
 
-/// The same reading for the two commands the app is staged by: the bundle is read for what it carries once the command that wrote
-/// it has left, and the vendor sync stands finished before the bundle reads the assets it lays.
 function settled(child) {
   return new Promise((resolve, reject) => {
     child.on('error', reject);
@@ -134,8 +129,6 @@ async function vendor(binary) {
   );
 }
 
-/// The name the bundle carries into the app it writes is the tree's own: the card at the mirror root is the one that states it, and
-/// the dev server reads that name back off the `app.json` it finds in the staged directory rather than off the bundle's card.
 const CARD = 'package.json';
 
 function appName() {
@@ -212,13 +205,10 @@ export async function build({ nsh, target = undefined, ui = true } = {}) {
   return { runner: runnerBinary(target), app };
 }
 
-/// How long a burst of writes on one crate settles into the single rebuild it is.
 const QUIET_MS = 200;
 
 const SKIP = new Set(['.git', '.nsh', 'node_modules', 'target']);
 
-/// Every directory the crates a rebuild reads stand in: the cards, and the trees below them. A walk that meets no card is a tree
-/// this rebuild reads nothing of, and it answers none of it rather than standing the rebuild on no crate at all.
 function crateDirs(roots) {
   const held = [];
   const walk = (dir) => {
@@ -242,8 +232,6 @@ function isRust(dir, name) {
   return name === 'Cargo.toml' || name === 'Cargo.lock' || name.endsWith('.rs');
 }
 
-/// What a reload starts: the binary standing where the process that left was read from, so the window that comes back runs the code
-/// the rebuild just wrote. An install the running process holds open is written beside it and takes that name on the reload.
 function stagedAt(runner) {
   return (from) => {
     const at = join(dirname(from), basename(runner));
@@ -253,9 +241,6 @@ function stagedAt(runner) {
   };
 }
 
-/// The development loop over the backend: a change under a crate the rebuild reads starts one build, and the window that stands on
-/// the binary a build copied comes back on the binary the next build copied. The launch is the one the dev chain holds, so a reload
-/// is that process leaving and the same log writing the next one; a build that fails leaves that log standing.
 export function watchBackend({ nsh, target = undefined, roots, watching = () => true, launch }) {
   let timer = null;
   let running = false;

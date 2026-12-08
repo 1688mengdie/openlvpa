@@ -32,8 +32,6 @@ const bareKey = (part) => {
   return quoted === null ? part : quoted[1];
 };
 
-/// The keys one line states, read off TOML's own key grammar: `a.b = v` states the key `b` inside the table `a`, the same
-/// table `[a]` opens one level down from the one being read, so a dotted key and a header name one entry the same way.
 export function tableEntries(text, table, sourceName) {
   const body = tableLines(text, table, sourceName);
   const entries = [];
@@ -60,8 +58,6 @@ export function tableEntries(text, table, sourceName) {
   return entries;
 }
 
-/// Every entry the tables whose name the caller names carry, read by the one key grammar this file states: a card states
-/// `a.b = v` and `[a] b = v` as one entry, so a reader that walks tables asks this rather than matching keys of its own.
 export function entriesOfTables(text, named, sourceName) {
   const entries = [];
   for (const line of splitLines(text).map(contentOf)) {
@@ -72,8 +68,6 @@ export function entriesOfTables(text, named, sourceName) {
   return entries;
 }
 
-/// The same entries with the keys a later line states taken once: a table states a key once and the last statement is the one
-/// the reader of the card sees, so a segment written over a key already standing above it leaves that key as this table reads it.
 export function liveTableEntries(text, table, sourceName) {
   const held = new Map();
   for (const entry of tableEntries(text, table, sourceName)) held.set(entry.key, entry);
