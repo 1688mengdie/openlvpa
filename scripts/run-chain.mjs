@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -14,8 +14,6 @@ import {
 import { desktopDev } from './desktop-dev.mjs';
 import { buildWrapper, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { seedFingerprint } from './seed-fingerprint.mjs';
-import { seedManifest } from './seed-manifest.mjs';
 import { readStringArray } from './toml-lines.mjs';
 import { pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
@@ -24,13 +22,6 @@ import { STEPS } from './sync-upstream.mjs';
 export { REPO_ROOT };
 
 const SHAPE = new URL('../crates/wiring/shape/chain.json', import.meta.url);
-
-/// The one record of the seed this working root was unfolded from, kept beside the take and the mirror it is read against.
-const SEED_RECORD = targetPath('seed-fingerprint');
-
-/// The step the development entrance stands at: a run that reaches it on a working root unfolded from this seed reads what that
-/// unfold laid and stops here, and a run unfolding the seed reaches every step above it and this one.
-const DEV_STEP = 'dev';
 
 /// 次序与入口的唯一正文是 `crates/wiring/shape/chain.json`：本文件读它，不写第二份。
 function shape() {
@@ -306,13 +297,10 @@ function stepAt(name) {
 }
 
 export async function runChain(entranceName) {
-  const unfolded = entranceName === 'dev' && (!existsSync(SEED_RECORD) || readFileSync(SEED_RECORD, 'utf8').trim() !== seedFingerprint() || !seedManifest());
   let grounded = new Set();
   for (const { name, visible } of readShape()(entranceName)) {
-    if (entranceName === 'dev' && !unfolded && name === DEV_STEP) break;
     grounded = (await stepAt(name)(absorbedProjects(), grounded, visible)) ?? grounded;
   }
-  if (entranceName === 'dev' && unfolded) writeFileSync(SEED_RECORD, `${seedFingerprint()}\n`);
   return 0;
 }
 
