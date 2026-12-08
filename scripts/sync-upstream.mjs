@@ -202,11 +202,11 @@ function strippedCards(project, root, homes) {
   }
   const fields = mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map();
   const nestedFields = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
+  const statesWorkspace = crateCardOf(project);
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
-    const root = where === crateCardOf(project);
-    const stated = root ? fields : nestedFields;
-    const kept = tablesStated(held, stated, root);
+    const atRoot = where === statesWorkspace;
+    const kept = tablesStated(held, atRoot ? fields : nestedFields, atRoot);
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
