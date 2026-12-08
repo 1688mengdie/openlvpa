@@ -21,7 +21,6 @@ import {
   seedCardKeys,
   seedRootCard,
   snapshotSections,
-  takeRoot,
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
@@ -38,7 +37,7 @@ function hostWorkspace() {
 }
 
 function closureForProject(project) {
-  return workspaceMembers(takeRoot(project)) ?? [];
+  return workspaceMembers(mirrorRoot(project)) ?? [];
 }
 
 function readManifest(text, where) {
@@ -213,7 +212,7 @@ export function frontendMembers() {
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
-    const card = join(takeRoot(project), WORKSPACE_CARD);
+    const card = join(mirrorRoot(project), WORKSPACE_CARD);
     if (existsSync(card)) {
       const text = readFileSync(card, 'utf8');
       settings.push(...workspaceSettings(text));

@@ -38,7 +38,6 @@ import {
   snapshotMemberText,
   snapshotSections,
   stripManifest,
-  takeRoot,
   workspaceEntry,
   workspaceRow,
 } from './absorbed-sources.mjs';
@@ -1676,7 +1675,7 @@ function liveCardText(project) {
   const held = snapshotSections(project).get(where)?.text ?? '';
   if (held === '') {
     throw new Error(
-      `[sync-absorbed-members] ${takeRoot(project)} carries no ${where}, so the crate the member stands on ` +
+      `[sync-absorbed-members] ${mirrorRoot(project)} carries no ${where}, so the crate the member stands on ` +
         'states neither its dependencies nor the edges it patches',
     );
   }

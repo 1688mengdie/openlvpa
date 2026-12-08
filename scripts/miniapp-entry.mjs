@@ -622,7 +622,7 @@ function carriedPlace(project, place) {
   const walk = (dir, here) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = here === '' ? entry.name : `${here}/${entry.name}`;
-      if (frontends.has(named) || !walksInto(project, face, entry, here)) continue;
+      if (frontends.has(named) || !walksInto(project, face, entry, here, root)) continue;
       if (entry.isDirectory()) walk(join(dir, entry.name), named);
       else kept.push(named);
     }
