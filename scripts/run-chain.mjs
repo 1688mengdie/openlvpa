@@ -97,22 +97,7 @@ const INSTALLER_CARD = 'app.json';
 
 const INSTALLER_NAME = 'installerName';
 
-const PLATFORM_SCRIPT = /^\s*(?:const|let|var)\s+\w+\s*=\s*\{([\s\S]*?)\n\};/gmu;
-
-const PLATFORM_ENTRY = /^\s*([A-Za-z0-9_]+)\s*:\s*['"]([^'"\n]+)['"]\s*,?\s*$/gmu;
-
 const TEMPLATE_SLOT = /\$\{([A-Za-z0-9_.]+)\}/gu;
-
-function platformScript(entry) {
-  const text = readFileSync(entry, 'utf8');
-  const held = [...text.matchAll(PLATFORM_SCRIPT)]
-    .map((found) => new Map([...found[1].matchAll(PLATFORM_ENTRY)].map((one) => [one[1], one[2]])))
-    .find((one) => one.has(process.platform));
-  if (held === undefined) {
-    throw noStep(`${entry} names no packaging script for ${process.platform}, so no installation lands here`);
-  }
-  return join(dirname(entry), held.get(process.platform));
-}
 
 function outputOf() {
   return asciiPath([PACKAGED, OUTPUTS]);
