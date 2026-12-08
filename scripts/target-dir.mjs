@@ -81,17 +81,22 @@ function runFile(command) {
   return process.platform === 'win32' && ['.cmd', '.bat'].includes(extname(command).toLowerCase());
 }
 
-const WORD = /^[A-Za-z0-9_@+=:,./\\-]+$/u;
+const WORD = /^[A-Za-z0-9\\/._:-]+$/u;
 
 function word(text) {
   return WORD.test(text) ? text : `"${text}"`;
 }
 
+function line(file, args) {
+  const at = word(file);
+  if (at === file) return [file, ...args.map(word)].join(' ');
+  return `"${[at, ...args.map(word)].join(' ')}"`;
+}
+
 function program(command, args, environment) {
   const file = laidOnPath(command, environment);
   if (!runFile(file)) return [file, args];
-  const line = [file, ...args].map(word).join(' ');
-  return [environment.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${line}"`]];
+  return [environment.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', line(file, args)], { windowsVerbatimArguments: true }];
 }
 
 export function spawnCommand(command, args, { environment = process.env, ...options } = {}) {
@@ -99,14 +104,14 @@ export function spawnCommand(command, args, { environment = process.env, ...opti
   return spawn(file, argv, { ...options, env: environment });
 }
 
-function failed(at, environment) {
-  const settled = spawnSync(at, ['--version'], { environment, encoding: 'utf8', windowsHide: true });
+function failed(at, argv, environment) {
+  const settled = spawnSync(at, ['--version', ...argv], { environment, encoding: 'utf8', windowsHide: true });
   return settled.error !== undefined || settled.status === null || settled.status !== 0;
 }
 
 export function standRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
   const [file, argv] = program(command, args, environment);
-  if (failed(file, environment)) {
+  if (failed(file, argv, environment)) {
     throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still`);
   }
   let settled;
@@ -130,7 +135,7 @@ export function standRun(command, args, { environment = process.env, cwd = REPOS
 
 export async function speakRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
   const [file, argv] = program(command, args, environment);
-  if (failed(file, environment)) {
+  if (failed(file, argv, environment)) {
     throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still`);
   }
   return new Promise((resolve, reject) => {
