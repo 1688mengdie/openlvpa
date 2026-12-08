@@ -202,7 +202,7 @@ function strippedCards(project, root, homes) {
   }
   const fields = mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map();
   const nestedFields = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
-  const statesWorkspace = crateCardOf(project);
+  const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
     const atRoot = where === statesWorkspace;
