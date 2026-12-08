@@ -28,6 +28,7 @@ import {
   memberCard,
   memberLanding,
   mirrorRoot,
+  mirrorTomlCards,
   mirrorWorkspaceRoot,
   nativeOnlyCards,
   patchedCrateEdges,
@@ -1864,7 +1865,7 @@ function cardFieldsWithoutLicenceFile(text) {
 }
 
 function rootTablesCard(project) {
-  const card = snapshotSections(project).get(crateCardOf(project))?.text ?? '';
+  const card = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
   const stated = rootDependencyKeys(card);
   const facets = treeCard(treeRowsResolved(project, treeTablesResolved(card)));
   const tables = splitLines(facets).map(contentOf);
@@ -1967,7 +1968,7 @@ function patchedCrates(projects) {
 }
 
 function patchedReach(text, crates, project) {
-  return carriedPatchEdges(project, TREE_MANIFEST, text, crates, snapshotSections(project).get(crateCardOf(project))?.text ?? '');
+  return carriedPatchEdges(project, TREE_MANIFEST, text, crates, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
 }
 
 function backendDirectories(projects) {
@@ -2000,11 +2001,12 @@ function pruneVendor(project) {
 }
 
 function patchSources(project) {
+  const cards = mirrorTomlCards(project);
   const sources = [];
   for (const where of [TREE_MANIFEST, crateCardOf(project)]) {
-    const at = join(mirrorRoot(project), ...where.split('/'));
-    if (!existsSync(at)) continue;
-    for (const row of patchTableRows(readFileSync(at, 'utf8'))) {
+    const held = cards.get(where)?.text;
+    if (held === undefined) continue;
+    for (const row of patchTableRows(held)) {
       const stated = row.match(/\bpath\s*=\s*"([^"]*)"/);
       if (stated !== null) sources.push(stated[1].replace(/\\/g, '/').replace(/\/+$/, ''));
     }
