@@ -19,6 +19,7 @@ import {
   mirrorDirectory,
   patchSource,
   productFace,
+  rootCardPath,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
@@ -193,11 +194,59 @@ function strippedCards(project, root, homes) {
   };
   walk(root, '');
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
+  const emptied = new Set(cards.filter(([, text]) => /^[ \t]*\[workspace[.\]]/m.test(text)).map(([where]) => where));
+  for (const [where, text] of cards) {
+    if (where === crateCardOf(project)) continue;
+    const kept = emptied.has(where) ? emptiedCard(project, where, text) : text;
+    if (kept !== text) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
+  }
   for (const [where, text] of cards) {
     const held = strippedCard(project, where, text, taken);
     if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
+  for (const [where] of cards) {
+    if (where.split('/').pop() !== TREE_MANIFEST) continue;
+    const held = readFileSync(join(root, ...where.split('/')), 'utf8');
+    for (const line of splitLines(held)) {
+      const stated = PATH_ROW.exec(line);
+      if (stated === null) continue;
+      const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated[1].split('/').filter((part) => part !== ''));
+      if (existsSync(at)) continue;
+      throw new Error(
+        `[sync-upstream] ${where} of ${project.id} states ${JSON.stringify(line.trim())}, which resolves to ${at}, and no take carries a tree ` +
+          'there: a card this run lays names only the directories the take lays',
+      );
+    }
+  }
 }
+
+function emptiedCard(project, where, text) {
+  const cut = tableRowsOf(text);
+  const empty = new Set(['workspace.dependencies', 'workspace.package']);
+  const rows = [];
+  let head = null;
+  for (const line of cut.text.split('\n')) {
+    const named = line.trim().match(/^\[([^\]]+)\]$/u);
+    if (named !== null) head = named[1];
+    if (head !== null && empty.has(head) && line.includes('=')) continue;
+    rows.push(line);
+  }
+  return rows.join('\n');
+}
+
+function tableRowsOf(text) {
+  const cut = new Set();
+  const kept = [];
+  let taken = false;
+  for (const line of text.split('\n')) {
+    if (/^[ \t]*\[/.test(line)) taken = TAKEN_TABLE.test(line);
+    if (!taken) kept.push(line);
+    else statedPath(line, cut);
+  }
+  return { text: kept.join('\n'), cut };
+}
+
+const TAKEN_TABLE = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
 
 function statesTheWorkspace(project, where) {
   return where === crateCardOf(project);
@@ -350,8 +399,6 @@ function statedPath(line, cut) {
   const stated = PATH_ROW.exec(line);
   if (stated !== null) cut.add(stated[1].split('/').filter((part) => part !== '' && part !== '.').join('/'));
 }
-
-const TAKEN_TABLE = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
 
 const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
 
