@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { chainEnvironment, targetDir } from "./target-dir.mjs";
 
@@ -35,7 +35,6 @@ export function homeCard() {
 }
 
 export function wrapperEnvironment(environment) {
-  if (!existsSync(join(targetDir(), WRAPPED_HOME, CARGO_DIRECTORY, CARD))) homeCard();
   return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary(), CARGO_TARGET_DIR: targetDir() }, productEnvironment(environment));
 }
 
