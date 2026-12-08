@@ -169,16 +169,13 @@ function mirrorTake(project, from, homes) {
   const to = mirrorRoot(project);
   mkdirSync(dirname(to), { recursive: true });
   copyTree(from, to);
+  const cards = takenCards(project, to, homes);
   mirrorPatchSources(project, to);
-  strippedCards(project, to, homes);
+  strippedCards(project, to, cards);
   console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}, carrying what the strip left`);
 }
 
-const STRIPPED_CARD = '# [upstream-sync]';
-
-const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
-
-function strippedCards(project, root, homes) {
+function takenCards(project, root, homes) {
   const cards = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -188,30 +185,32 @@ function strippedCards(project, root, homes) {
         walk(join(dir, entry.name), named);
         continue;
       }
-      if (entry.name !== TREE_MANIFEST || hiddenFromWalk(project, entry.name)) continue;
-      cards.push([named, readFileSync(join(dir, entry.name), 'utf8')]);
+      if (entry.name === TREE_MANIFEST && !hiddenFromWalk(project, entry.name)) cards.push([named, readFileSync(join(dir, entry.name), 'utf8')]);
     }
   };
-  walk(root, '');
+  if (existsSync(root)) walk(root, '');
+  return cards;
+}
+
+const STRIPPED_CARD = '# [upstream-sync]';
+
+const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
+
+function strippedCards(project, root, cards) {
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
-  const nested = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceRoots(project, cards) : new Set();
   for (const [where, text] of cards) {
     const stated = where === crateCardOf(project) ? treeRootStated(text) : text;
-    const held = nested.has(where) ? stated : strippedCard(project, where, stated, taken);
+    const held = strippedCard(project, where, stated, taken);
     if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
-  const fields = statesWorkspace === null ? new Map() : inheritedFields(new Map(cards).get(statesWorkspace) ?? '');
-  const nestedFields = statesWorkspace === null ? new Map() : nestedWorkspaceFields(cards, statesWorkspace);
+  const roots = statesWorkspace === null ? new Map() : workspaceRoots(project, cards);
+  const seeded = statesWorkspace === null ? new Map() : statedFields(new Map(cards).get(statesWorkspace) ?? '');
+  const declared = statesWorkspace === null ? new Map() : seedFields(seeded, project, cards);
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
-    if (where === statesWorkspace) {
-      const kept = tablesStated(held, fields, true);
-      if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
-      continue;
-    }
-    const stated = nested.has(where) ? nestedWorkspaceFields(cards, where) : nestedFields;
-    const kept = tablesStated(held, stated, false);
+    const fields = where === statesWorkspace ? declared : upstreamWorkspace(where, roots, cards, declared);
+    const kept = tablesStated(held, fields, where === statesWorkspace);
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
@@ -232,6 +231,21 @@ function strippedCards(project, root, homes) {
 
 const INHERITED_FIELD = /^\s*([A-Za-z0-9_-]+)\.workspace\s*=\s*true\s*(?:#.*)?$/u;
 
+function statedFields(text) {
+  const fields = new Map();
+  let head = '';
+  for (const line of splitLines(text)) {
+    const named = line.trim().match(/^\[([^\]]+)\]$/u);
+    if (named !== null) {
+      head = named[1];
+      continue;
+    }
+    const stated = head === 'workspace.package' ? line.trim().match(/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/u) : null;
+    if (stated !== null) fields.set(stated[1], stated[2].trim());
+  }
+  return fields;
+}
+
 function inheritedFields(text) {
   const fields = new Map();
   let head = '';
@@ -242,37 +256,9 @@ function inheritedFields(text) {
       continue;
     }
     const inherited = head === 'package' ? line.match(INHERITED_FIELD) : null;
-    if (inherited === null) continue;
-    const stated = line.slice(line.indexOf('=') + 1).replace(/^[^"]*"([^"]*)".*/u, '$1').trim();
-    fields.set(inherited[1], stated);
+    if (inherited !== null) fields.set(inherited[1], null);
   }
   return fields;
-}
-
-function workspaceFields(cards, rootCard) {
-  const stated = inheritedFields(new Map(cards).get(rootCard) ?? '');
-  for (const [where, text] of cards) {
-    if (where === rootCard) continue;
-    for (const [field, held] of inheritedFields(text)) {
-      if (!stated.has(field)) stated.set(field, held);
-    }
-  }
-  return stated;
-}
-
-function nestedWorkspaceFields(cards, where) {
-  const held = new Map();
-  let head = '';
-  for (const line of splitLines(new Map(cards).get(where) ?? '')) {
-    const named = line.trim().match(/^\[([^\]]+)\]$/u);
-    if (named !== null) {
-      head = named[1];
-      continue;
-    }
-    const field = head === 'workspace.package' ? line.trim().match(/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/u) : null;
-    if (field !== null && /^[A-Za-z0-9_.-]+$/u.test(field[2].trim())) held.set(field[1], field[2].trim());
-  }
-  return held;
 }
 
 function tablesStated(held, fields, sealed) {
@@ -346,40 +332,51 @@ function treeRootStated(text) {
   return kept.join('\n');
 }
 
-function nestedWorkspaceRoots(project, cards) {
-  const stated = new Map(cards);
-  const root = stated.get(crateCardOf(project)) ?? '';
-  const excluded = new Set(
-    readCardArray(root, 'exclude').map((entry) => entry.split('/').filter((part) => part !== '' && part !== '.').join('/')),
-  );
-  return new Set(
-    [...stated].filter(([where, text]) => {
-      if (where === crateCardOf(project)) return false;
-      if (where.split('/').pop() !== TREE_MANIFEST) return false;
-      if (!/^[ \t]*\[workspace\][ \t]*$/m.test(text)) return false;
-      const directory = where.split('/').slice(0, -1).join('/');
-      return excluded.has(directory) || !memberOfRoot(root, directory);
-    }).map(([where]) => where),
-  );
-}
-
-function memberOfRoot(root, directory) {
-  return readCardArray(root, 'members')
-    .some((entry) => entry === directory || directory.startsWith(`${entry}/`) || entry === (`${directory}`));
-}
-
-function readCardArray(text, key) {
-  const lines = splitLines(text);
-  const opened = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=\\s*\\[`, 'u').test(line));
-  if (opened === -1) return [];
-  const entries = [];
-  for (let at = opened + 1; at < lines.length; at += 1) {
-    const stated = lines[at].trim();
-    if (/^\]/u.test(stated)) break;
-    const named = stated.match(/^"([^"]+)"\s*,?\s*(?:#.*)?$/u);
-    if (named !== null) entries.push(named[1]);
+function workspaceRoots(project, cards) {
+  const held = new Map([[crateCardOf(project), '']]);
+  for (const [where, text] of cards) {
+    if (!statesAWorkspace(where, text)) continue;
+    const at = directoryOf(where);
+    for (const [card, carried] of cards) {
+      if (held.has(card) || !inheritsFrom(directoryOf(card), at, carried)) continue;
+      held.set(card, at);
+    }
   }
-  return entries;
+  return held;
+}
+
+function statesAWorkspace(where, text) {
+  return where.split('/').pop() === TREE_MANIFEST && /^[ \t]*\[workspace\][ \t]*$/mu.test(text);
+}
+
+function inheritsFrom(at, root, text) {
+  if (at === root) return true;
+  if (root !== '' && !at.startsWith(`${root}/`)) return false;
+  return !splitLines(text).some((line) => /^[ \t]*\[workspace\][ \t]*$/mu.test(line));
+}
+
+function directoryOf(where) {
+  const at = where.lastIndexOf('/');
+  return at === -1 ? '' : where.slice(0, at);
+}
+
+function seedFields(seeded, project, cards) {
+  const held = new Map(seeded);
+  for (const [field, value] of inheritedFields(new Map(cards).get(crateCardOf(project)) ?? '')) {
+    if (seeded.has(field)) continue;
+    held.set(field, value);
+  }
+  return held;
+}
+
+function upstreamWorkspace(where, roots, cards, seeded) {
+  const root = roots.get(where) ?? '';
+  const stated = where === root ? new Map() : statedFields(new Map(cards).get(root) ?? '');
+  const fields = new Map();
+  for (const [field, held] of inheritedFields(new Map(cards).get(where) ?? '')) {
+    fields.set(field, stated.get(field) ?? held ?? seeded.get(field) ?? null);
+  }
+  return fields;
 }
 
 function strippedCard(project, where, text, taken) {
