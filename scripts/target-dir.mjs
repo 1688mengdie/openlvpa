@@ -19,14 +19,22 @@ export const PNPM_CONFIGURATION = new Map([
   ['state-dir', PNPM_STATE_DIR],
 ]);
 
-export function pnpmEnvironment(environment = process.env) {
-  const held = { ...environment, PNPM_HOME: targetPath(PNPM_HOME_DIR) };
+export function chainEnvironment(added = {}, environment = process.env) {
+  return { ...environment, ...added };
+}
+
+export function cargoEnvironment() {
+  return chainEnvironment({ CARGO_TARGET_DIR: targetDir() });
+}
+
+export function pnpmEnvironment() {
+  const added = { PNPM_HOME: targetPath(PNPM_HOME_DIR) };
   for (const [key, directory] of PNPM_CONFIGURATION) {
     const name = key.replace(/-/gu, '_');
-    held[`pnpm_config_${name}`] = targetPath(directory);
-    held[`PNPM_CONFIG_${name.toUpperCase()}`] = targetPath(directory);
+    added[`pnpm_config_${name}`] = targetPath(directory);
+    added[`PNPM_CONFIG_${name.toUpperCase()}`] = targetPath(directory);
   }
-  return held;
+  return chainEnvironment(added);
 }
 
 function held(value) {

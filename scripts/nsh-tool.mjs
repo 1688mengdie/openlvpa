@@ -4,7 +4,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { nativeCard } from './absorbed-sources.mjs';
-import { targetPath } from './target-dir.mjs';
+import { chainEnvironment, targetPath } from './target-dir.mjs';
 
 export const NSH_VERSION = 'v0.8.1';
 
@@ -95,5 +95,5 @@ export async function nsh() {
 export function nshEnvironment(binary) {
   const current = process.env.PATH ?? process.env.Path ?? '';
   const path = [dirname(binary), current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
-  return { ...process.env, PATH: path, ...(process.env.Path === undefined ? {} : { Path: path }) };
+  return chainEnvironment({ PATH: path, ...(process.env.Path === undefined ? {} : { Path: path }) });
 }

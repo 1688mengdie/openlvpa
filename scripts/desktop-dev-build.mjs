@@ -168,7 +168,7 @@ async function cargo(args, { cwd, env }) {
 }
 
 function buildEnvironment(binary) {
-  return { ...wrapperEnvironment(nshEnvironment(binary)), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() };
+  return wrapperEnvironment({ ...nshEnvironment(binary), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() });
 }
 
 export async function build({ nsh, target = undefined, ui = true } = {}) {

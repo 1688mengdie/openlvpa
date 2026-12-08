@@ -5,8 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { targetDir } from './target-dir.mjs';
+import { cargoEnvironment } from './target-dir.mjs';
 import { STEPS, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
@@ -97,10 +96,6 @@ function spoken(command, args, cwd, environment) {
     });
     child.on('close', () => resolve());
   });
-}
-
-function cargoEnvironment() {
-  return { ...wrapperEnvironment(), CARGO_TARGET_DIR: targetDir() };
 }
 
 const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';

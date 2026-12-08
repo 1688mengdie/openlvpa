@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
-import { targetDir } from "./target-dir.mjs";
+import { chainEnvironment, targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");
@@ -39,7 +39,7 @@ export function wrapperBinary() {
   return join(targetDir(), "debug", `${WRAPPER}.exe`);
 }
 
-export function resolveGraph({ command, cwd = repository, environment = process.env, offline = false, noDeps = false, quiet = false, features = [] }) {
+export function resolveGraph({ command, cwd = repository, environment = chainEnvironment(), offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
   const read = spawnSync(binary, [LAND], { cwd, env: environment, encoding: "utf8" });
   if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
@@ -55,13 +55,12 @@ export function resolveGraph({ command, cwd = repository, environment = process.
   return settled.stdout ?? read.stdout ?? "";
 }
 
-export function wrapperEnvironment(environment = process.env) {
-  const held = { ...environment };
-  delete held.RUSTC_WRAPPER;
-  held[WRAPPER_ENV] = wrapperBinary();
+export function wrapperEnvironment(added = {}) {
+  const environment = chainEnvironment({ [WRAPPER_ENV]: wrapperBinary() }, chainEnvironment(added));
+  delete environment.RUSTC_WRAPPER;
   const inherited = environment[WRAPPER_ENV];
-  if (inherited !== undefined && inherited !== "" && existsSync(inherited)) held[WRAPPER_ENV] = inherited;
-  return held;
+  if (inherited !== undefined && inherited !== "" && existsSync(inherited)) environment[WRAPPER_ENV] = inherited;
+  return environment;
 }
 
 function wrapperCard() {
@@ -195,7 +194,7 @@ export function buildWrapper() {
   const target = targetDir();
   mkdirSync(target, { recursive: true });
 
-  const environment = wrapperEnvironment({ ...process.env, CARGO_TARGET_DIR: target });
+  const environment = wrapperEnvironment({ CARGO_TARGET_DIR: target });
 
   const { bench } = seamBench();
   try {

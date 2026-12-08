@@ -31,10 +31,10 @@ import {
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
-import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt, wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readStringArray } from './toml-lines.mjs';
-import { pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
+import { cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
 
@@ -270,7 +270,7 @@ function derivedWindow(face, project, tree) {
 function resourceRoot(card, tree) {
   const [root] = String(Object.keys(card.bundle.resources)[0] ?? '').split('/');
   const declared = absorbedProjects().find((entry) => entry.id === root);
-  return join(targetDir(), BENCH, declared === undefined ? root : declared.id);
+  return targetPath(BENCH, declared === undefined ? root : declared.id);
 }
 
 function mirrorTake(project, from) {
@@ -552,10 +552,6 @@ function writeCards(projects) {
 const APP = 'src/apps/desktop-nsh';
 
 const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';
-
-function cargoEnvironment() {
-  return { ...wrapperEnvironment(), CARGO_TARGET_DIR: targetDir() };
-}
 
 function installWrapper() {
   buildWrapper();
