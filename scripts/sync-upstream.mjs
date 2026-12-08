@@ -17,7 +17,6 @@ import {
   lockPath,
   mechanism,
   mirrorRoot,
-  mirrorWorkspaceRoot,
   patchSource,
   productFace,
   rootCardPath,
@@ -37,6 +36,14 @@ import { readStringArray } from './toml-lines.mjs';
 import { spawnSyncCommand, cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
+
+const CLOSURE_CARD = 'pnpm-workspace.yaml';
+
+const CLOSURE_FORMAT = 'packages:';
+
+function closureCard(paths) {
+  return [CLOSURE_CARD, CLOSURE_FORMAT, ...paths.map((path) => `  - ${JSON.stringify(path)}`)].join('\n');
+}
 
 function readJson(at) {
   try {
@@ -571,9 +578,25 @@ function cratesLock() {
   console.log(`[sync-upstream] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}`);
 }
 
-function frontend() {
-  run('pnpm', ['install'], mirrorWorkspaceRoot(), pnpmEnvironment());
-  console.log(`[sync-upstream] frontend: ${APP} reads the closure the card at the mirror root lays`);
+function closureRoot(tree) {
+  const root = mirrorRoot(tree);
+  const closure = readJson(join(root, TREE_MANIFEST)).workspaces;
+  if (!Array.isArray(closure) || closure.length === 0) {
+    throw new Error(`[sync-upstream] ${join(root, TREE_MANIFEST)} states no member of the closure its card lays, and the one install a frontend closure gets runs at the root of it`);
+  }
+  writeFileSync(join(root, CLOSURE_CARD), closureCard(closure), 'utf8');
+  return root;
+}
+
+function frontend(projects) {
+  for (const tree of compiledTrees(projects)) {
+    const root = closureRoot(tree);
+    const installed = run('pnpm', ['install'], root, pnpmEnvironment());
+    if (installed.status !== 0) {
+      throw new Error(`[sync-upstream] pnpm install leaves with ${installed.status ?? installed.error?.message} at ${root}, and ${APP} reads the closure that install lays`);
+    }
+    console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(root, CLOSURE_CARD)} lays`);
+  }
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
   run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
   console.log(`[sync-upstream] vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
@@ -591,7 +614,7 @@ function compose(projects) {
   installWrapper();
   patches(projects);
   cratesLock();
-  frontend();
+  frontend(projects);
   payload();
 }
 
