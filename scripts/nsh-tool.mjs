@@ -4,8 +4,6 @@ import { dirname, join } from 'node:path';
 import { nativeCard } from './absorbed-sources.mjs';
 import { bench, chainEnvironment, standRun, targetPath } from './target-dir.mjs';
 
-export const NSH_VERSION = 'v0.8.1';
-
 export const NSH_ASSETS = {
   'darwin-arm64': { asset: 'nsh-macos-arm64.tar.gz', sha256: '9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55' },
   'darwin-x64': { asset: 'nsh-macos-x86_64.tar.gz', sha256: 'a33ea6be3e9bfbdc15506d17cd7502d9b95a8c6df77be1808e84311c09f59b6d' },
@@ -23,7 +21,7 @@ function binaryName(platform = process.platform) {
 }
 
 export function nshRoot() {
-  return targetPath('nsh', NSH_VERSION);
+  return targetPath('nsh', nshVersion());
 }
 
 export function nshBinary() {
@@ -32,8 +30,8 @@ export function nshBinary() {
 
 export function nshAsset(platform = process.platform, arch = process.arch) {
   const held = NSH_ASSETS[`${platform}-${arch}`];
-  if (!held) throw new Error(`[nsh-tool] no pinned NSH ${NSH_VERSION} build stands for ${platform}-${arch}`);
-  return { ...held, url: `https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/${held.asset}` };
+  if (!held) throw new Error(`[nsh-tool] no pinned NSH ${nshVersion()} build stands for ${platform}-${arch}`);
+  return { ...held, url: `https://github.com/longbridge/nsh/releases/download/${nshVersion()}/${held.asset}` };
 }
 
 export function readNshVersion(binary) {
@@ -43,16 +41,16 @@ export function readNshVersion(binary) {
   return held === undefined ? null : `v${held}`;
 }
 
-export function runnerNshVersion(card) {
-  const stated = readFileSync(card, 'utf8')
+export function nshVersion() {
+  const stated = readFileSync(nativeCard(), 'utf8')
     .split('\n')
     .map((line) => RUNNER_VERSION.exec(line)?.[1])
     .filter((version) => version !== undefined);
   const distinct = [...new Set(stated)];
   if (distinct.length !== 1) {
     throw new Error(
-      `[nsh-tool] ${card} states nsh-* over ${distinct.length === 0 ? 'no version' : distinct.map((one) => `=${one}`).join(' and ')}, and ` +
-        'the runner that talks to the dev server is built against one release of the CLI that starts it',
+      `[nsh-tool] ${nativeCard()} states nsh-* over ${distinct.length === 0 ? 'no version' : distinct.map((one) => `=${one}`).join(' and ')}, and ` +
+        'the one release of the CLI this chain lays is the release the runner is built against',
     );
   }
   return `v${distinct[0]}`;
@@ -80,16 +78,17 @@ async function fetchRelease() {
 }
 
 export async function nsh() {
-  const runner = runnerNshVersion(nativeCard());
-  if (runner !== NSH_VERSION) {
-    throw new Error(`[nsh-tool] the runner card states ${runner} and this tool pins ${NSH_VERSION}, and one release of the CLI builds the runner it starts`);
-  }
-  if (readNshVersion(nshBinary()) !== runner) await fetchRelease();
+  if (readNshVersion(nshBinary()) !== nshVersion()) await fetchRelease();
   return nshBinary();
 }
 
-export function nshEnvironment(binary) {
-  const current = process.env.PATH ?? process.env.Path ?? '';
+export function nshEnvironment(binary, environment = process.env) {
+  const current = environment.PATH ?? environment.Path ?? '';
   const path = [dirname(binary), current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
-  return chainEnvironment({ PATH: path, ...(process.env.Path === undefined ? {} : { Path: path }) });
+  return chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment);
+}
+
+export async function nshReleaseEnvironment(environment) {
+  const home = dirname(dirname(await nsh()));
+  return { ...nshEnvironment(join(home, 'bin'), environment), NSH_HOME: home, OPENBITFUN_NSH_DIR: home };
 }
