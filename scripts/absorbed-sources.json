@@ -130,6 +130,10 @@
         "mechanism": "cargo-workspace",
         "packageManifest": "package.json",
         "gitEdges": {},
+        "workspacePackage": {
+          "edition": "2024",
+          "rust-version": "1.95"
+        },
         "workspaceDependencies": {
           "openbitfun-services-core": { "path": "src/crates/services/services-core" }
         },

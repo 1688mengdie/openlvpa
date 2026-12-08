@@ -194,15 +194,16 @@ function strippedCards(project, root, homes) {
   };
   walk(root, '');
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
-  const emptied = new Set(cards.filter(([, text]) => /^[ \t]*\[workspace[.\]]/m.test(text)).map(([where]) => where));
-  for (const [where, text] of cards) {
-    if (where === crateCardOf(project)) continue;
-    const kept = emptied.has(where) ? emptiedCard(project, where, text) : text;
-    if (kept !== text) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
-  }
   for (const [where, text] of cards) {
     const held = strippedCard(project, where, text, taken);
     if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
+  }
+  const fields = mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map();
+  const nested = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
+  for (const [where] of cards) {
+    const held = readFileSync(join(root, ...where.split('/')), 'utf8');
+    const kept = tablesStated(held, where.split('/').length === 1 ? fields : nested);
+    if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
     if (where.split('/').pop() !== TREE_MANIFEST) continue;
@@ -220,15 +221,80 @@ function strippedCards(project, root, homes) {
   }
 }
 
-function emptiedCard(project, where, text) {
-  const cut = tableRowsOf(text);
-  const empty = new Set(['workspace.dependencies', 'workspace.package']);
-  const rows = [];
-  let head = null;
-  for (const line of cut.text.split('\n')) {
+const INHERITED_FIELD = /^\s*([A-Za-z0-9_-]+)\.workspace\s*=\s*true\s*(?:#.*)?$/u;
+
+function inheritedFields(text) {
+  const fields = new Map();
+  let head = '';
+  for (const line of splitLines(text)) {
     const named = line.trim().match(/^\[([^\]]+)\]$/u);
-    if (named !== null) head = named[1];
-    if (head !== null && empty.has(head) && line.includes('=')) continue;
+    if (named !== null) {
+      head = named[1];
+      continue;
+    }
+    const inherited = head === 'workspace.package' ? line.match(INHERITED_FIELD) : null;
+    if (inherited === null) continue;
+    const stated = line.slice(line.indexOf('=') + 1).replace(/^[^"]*"([^"]*)".*/u, '$1').trim();
+    fields.set(inherited[1], stated);
+  }
+  return fields;
+}
+
+function workspaceFields(cards, rootCard) {
+  const root = new Map(cards).get(rootCard);
+  const stated = root === undefined ? new Map() : inheritedFields(root);
+  for (const [where, text] of cards) {
+    if (where === rootCard) continue;
+    for (const [field, held] of inheritedFields(text)) {
+      if (!stated.has(field)) stated.set(field, held);
+    }
+  }
+  return stated;
+}
+
+function nestedWorkspaceFields(project) {
+  const declared = project.sync?.workspacePackage;
+  if (declared === undefined) return new Map();
+  if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
+    throw new Error(
+      `[sync-upstream] \`sync.workspacePackage\` of ${project.id} is stated as ${JSON.stringify(declared)}, and the fields a nested ` +
+        'workspace inherits are an object of stated values',
+    );
+  }
+  const held = new Map();
+  for (const [field, value] of Object.entries(declared)) {
+    if (typeof value !== 'string' || value === '') {
+      throw new Error(`[sync-upstream] \`sync.workspacePackage.${field}\` of ${project.id} states ${JSON.stringify(value)}, and a field a nested workspace inherits states one value`);
+    }
+    held.set(field, JSON.stringify(value));
+  }
+  return held;
+}
+
+function tablesStated(text, fields) {
+  const rows = [];
+  let head = '';
+  let sealing = false;
+  const written = new Set();
+  for (const line of splitLines(text)) {
+    const named = line.trim().match(/^\[([^\]]+)\]$/u);
+    if (named !== null) {
+      head = named[1];
+      sealing = /^workspace(?:\.dependencies)?$/u.test(head);
+      rows.push(line);
+      if (head === 'workspace.package') {
+        for (const [field, held] of fields) {
+          rows.push(`${field} = ${held}`);
+          written.add(field);
+        }
+      }
+      continue;
+    }
+    if (head === 'workspace.package' && written.size !== 0) {
+      const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
+      if (field !== null && written.has(field[1])) continue;
+    }
+    if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
     rows.push(line);
   }
   return rows.join('\n');

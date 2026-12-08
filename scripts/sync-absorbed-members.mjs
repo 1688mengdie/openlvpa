@@ -1003,31 +1003,32 @@ function packageKeysItLeaves(memberText) {
   return packageKeysOf(memberText).filter((key) => !keys.has(key));
 }
 
-function reregistered(held, at) {
-  const base = at.split('/').filter((part) => part !== '');
-  const members = compiledProjects().filter((project) => {
-    const root = memberLanding(project, '').split(sep).join('/').split('/').filter((part) => part !== '');
-    return root.length !== 0 && root.every((segment, index) => base[index] === segment);
-  });
-  if (members.length > 1) {
+function reregistered(held, at, seam) {
+  if (isPathValue(held)) {
     throw new Error(
-      `[sync-absorbed-members] ${JSON.stringify(held)} stands among the members of ${members.map((one) => one.id).join(' and ')}, and ` +
-        'a member of the root card stands among those of one tree',
+      `[sync-absorbed-members] a row of the take states ${JSON.stringify(held)}, which stands outside every tree the mirror carries, ` +
+        'and a path row of a tree card stands inside the tree that states it',
     );
   }
-  if (members.length !== 0) return offTree(held, memberLanding(members[0], '').split(sep).join('/'));
-  const standing = at.split('/').slice(0, -1);
-  const trees = compiledProjects().filter((project) => {
-    const root = memberLanding(project, '').split(sep).join('/').split('/').filter((part) => part !== '');
-    return root.length !== 0 && root.every((segment, index) => standing[index] === segment);
-  });
+  if (at === '' || at === seam) return held;
+  const trees = compiledProjects().filter((project) => underRoot(at, memberLanding(project, '').split(sep).join('/')));
   if (trees.length === 0) {
     throw new Error(
-      `[sync-absorbed-members] a row of the root card states a crate at ${JSON.stringify(held)}, which stands under no tree the mirror ` +
-        'carries, and a member of that card stands under one',
+      `[sync-absorbed-members] a row of the root card states ${JSON.stringify(at)}, which stands under no tree the mirror carries, ` +
+        'and every path the take states stands under one',
     );
   }
-  return held;
+  if (trees.length > 1) {
+    throw new Error(
+      `[sync-absorbed-members] ${JSON.stringify(at)} stands under ${trees.map((one) => one.id).join(' and ')}, and a path those rows ` +
+        'state stands under one tree',
+    );
+  }
+  return offTree(held, memberLanding(trees[0], '').split(sep).join('/'));
+}
+
+function isPathValue(held) {
+  return /^[a-zA-Z]:\//u.test(held) || held.startsWith('/');
 }
 
 function landedGitEdges(project) {
@@ -1295,7 +1296,30 @@ function dependencyValue(entry, edge) {
 }
 
 function treeRowsResolved(project, text) {
-  return rowsResolved(project, text, cardBase(mirrorRoot(project)));
+  const seam = cardBase(mirrorRoot(project));
+  const root = memberLanding(project, '').split(sep).join('/');
+  const lines = contentLines(text);
+  let under = false;
+  const kept = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) under = CARD_HEADER.test(trimmed);
+    const found = under ? PATH_ROW.exec(line) : null;
+    if (found === null) {
+      kept.push(line);
+      continue;
+    }
+    const at = foldAside(seam, found[1]);
+    if (at === null) {
+      throw new Error(
+        `[sync-absorbed-members] a row of ${JSON.stringify(trimmed)} states ${JSON.stringify(found[1])}, which climbs above ${seam}, ` +
+          'and that row roots where the root card stands',
+      );
+    }
+    if (underRoot(at, root)) kept.push(line.replace(found[0], `path = ${JSON.stringify(offTree(at, root, project))}`));
+    else if (underRoot(at, seam)) kept.push(line.replace(found[0], `path = ${JSON.stringify(reregistered(at, seam, seam))}`));
+    else kept.push(line);  }
+  return kept.join(lineTerminator(text));
 }
 
 function rowsResolved(project, text, seam) {
@@ -1752,11 +1776,46 @@ function unquotedTree(text) {
 function treeCard(text, series = null) {
   const held = treeLines(unquotedTree(series === null ? text : memberVersionCard(text, series)))
     .filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
-  const reached = treeReached(held);
-  const idle = treeTableHeads(held)
-    .filter((table) => TREE_EDGE_TABLE.test(table.head) && treeNothingReached(table, reached))
-    .map((table) => table.at);
-  return treeWithout(held, idle).join('');
+  return firstStated(held).join('');
+}
+
+function firstStated(lines) {
+  const out = [];
+  let head = null;
+  const stated = new Set();
+  for (const line of lines) {
+    const named = line.trim().match(/^\[([^\]]+)\]$/u);
+    if (named !== null) {
+      head = named[1];
+      stated.clear();
+      out.push(line);
+      continue;
+    }
+    const row = line.match(/^\s*([A-Za-z0-9_-]+)\s*=/u);
+    if (row === null) continue;
+    const key = `${head ?? ''}\u0000${row[1]}`;
+    if (stated.has(key)) continue;
+    stated.add(key);
+    out.push(line);
+    if (head === null || /^[a-z-]+$/u.test(head)) out.push('');
+  }
+  return out;
+}
+
+function statedRoots(lines) {
+  const out = [];
+  let head = null;
+  for (const line of lines) {
+    const named = line.trim().match(/^\[([^\]]+)\]$/u);
+    if (named !== null) {
+      head = named[1];
+      out.push(line);
+      continue;
+    }
+    if (head !== null && /^[a-z.-]+$/u.test(head)) continue;
+    out.push(line);
+  }
+  return out;
 }
 
 function treeRows(lines, at) {
@@ -1961,8 +2020,35 @@ function writeMemberCards() {
     }
   }
   for (const project of projects) written += writeTreeCards(project, writtenWheres);
+  for (const project of projects) written += settleCards(project);
   for (const { project } of stated.values()) pruneVendor(project);
   return { cards: stated.size, written };
+}
+
+function settleCards(project) {
+  const root = mirrorRoot(project);
+  const walked = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = where === '' ? entry.name : `${where}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules') walk(join(dir, entry.name), named);
+        continue;
+      }
+      if (entry.name === TREE_MANIFEST) walked.push(named);
+    }
+  };
+  if (existsSync(root)) walk(root, '');
+  let written = 0;
+  for (const where of walked) {
+    const place = join(root, ...where.split('/'));
+    const text = readFileSync(place, 'utf8');
+    const held = rowsResolved(project, text, cardBase(dirname(place)));
+    if (held === text) continue;
+    writeFileSync(place, held, 'utf8');
+    written += 1;
+  }
+  return written;
 }
 
 function writeTreeCards(project, writtenWheres) {
