@@ -102,11 +102,10 @@ export function compiledProjects() {
 /// and NOTICE names it by: a declared root that stands anywhere else states a second copy of the same tree.
 export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
 
-/// A file a tree states, read at the one copy the tree stands at: the take is the copy the strip acts on and the mirror is the
-/// copy it lays, so a round that has taken no second copy reads the mirror and a round inside the formation reads the take. A
-/// place that copy holds nothing at stops the run by name rather than by a read that finds nothing.
+/// A file a tree states, read at the one copy the tree stands at: the take is the copy the chain lands the tree at and reads every
+/// card off, and a place that copy holds nothing at stops the run by name rather than by a read that finds nothing.
 export function treeFile(project, relative) {
-  const root = treeCopyRoot(project);
+  const root = takeRoot(project);
   const at = join(root, ...relative.split('/').filter((part) => part !== '' && part !== '.'));
   if (existsSync(at)) return at;
   throw new Error(`[absorbed-sources] ${root} carries no ${relative}, so no step reads it`);
@@ -218,29 +217,17 @@ export function cardPath(value, base) {
   return `${base}/${stated}`;
 }
 
-/// The take stands inside the working root under its own name, never at a place the mirror answers: the strip acts on the take
-/// and the later steps read the mirror, and two roots that resolve to one directory make the strip and its copy one tree, so no
-/// answer here is taken from the declaration's `root`.
+/// The take is the copy the tree is landed at and the one copy every read of its cards answers: it is taken whole again on every
+/// run, so a card read off it is the card this round states and no run reads a value a run before it left. It is dissolved with
+/// the strip, and no copy of the tree stands beside it for a reader to answer a second time.
 export function takeRoot(project) {
   return join(targetDir(), 'take', project.id);
 }
 
-/// The mirror is one copy of the tree below the working root and it stands apart from the take: the declaration's `root` is
-/// where the mirror stands, so a mirror read off that root is the take read back, and the strip that acts on the take lays its
-/// result where nothing else stands.
+/// The mirror is the copy of the tree this chain builds and ships, below the working root and apart from the take: the strip acts
+/// on the take and lays its result here, and every step that reads the sources the build compiles reads them at this root.
 export function mirrorRoot(project) {
   return join(targetDir(), 'mirror', project.id);
-}
-
-export function settleRoot(project) {
-  return join(targetDir(), 'settle', project.id);
-}
-
-/// The one copy of a tree a reader of its cards reads: the take is the copy the strip acts on, and that copy is dissolved with the
-/// strip, so a round that has laid the mirror and taken no second copy reads the mirror. A tree answered at two roots answers two
-/// sets of cards, so every reader of a card asks this and none of them answers the root for itself.
-export function treeCopyRoot(project) {
-  return existsSync(takeRoot(project)) ? takeRoot(project) : mirrorRoot(project);
 }
 
 /// A script of a tree as a step below the install reads it: the take is the copy the tree is laid at and the install lays the
@@ -382,7 +369,7 @@ function closesAt(value) {
   return -1;
 }
 
-export function walksInto(project, face, entry, where, root = treeCopyRoot(project)) {
+export function walksInto(project, face, entry, where, root = takeRoot(project)) {
   return heldByCrateEntry(project, entry, where) || face.strip(entry, where, root) !== true;
 }
 
@@ -399,12 +386,11 @@ function crateName(project) {
 
 /// The places a required crate stands at, read off the cards the tree taken this round states: a requirement lands on the card
 /// the declaration names, and the table it lands in is the one that card states the crate at. The row is counted once, from the
-/// directory the card stating it stands in, and that directory is the place the card holds inside the tree. The take is the copy
-/// the strip answers on and the mirror is the copy it lays, so a round that has laid the mirror and taken no second copy reads the
-/// place off the one copy the tree stands at.
+/// directory the card stating it stands in, and that directory is the place the card holds inside the tree. The take is the one
+/// copy the tree stands at, so the place is read off it and off no second copy.
 function cratePlaces(project, key) {
   const places = [];
-  const root = treeCopyRoot(project);
+  const root = takeRoot(project);
   const face = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -448,8 +434,8 @@ function rootCardRow(project, key, place) {
   return cardPath(under, cardBase(mirrorRoot(project)));
 }
 
-/// The place a required crate stands at, as the place a row of the root card names it: the copy the cards are read off answers
-/// only where that place stands, so the take and the mirror answer one row and the row stands below the root card either way.
+/// The place a required crate stands at, as the place a row of the root card names it: the take answers where that place stands,
+/// and the place is read down from the mirror the row is written below.
 export function cratePlacePath(project, key) {
   const place = cratePlaces(project, key)[0];
   if (place === undefined) {
@@ -458,7 +444,7 @@ export function cratePlacePath(project, key) {
         'requirement stands on the row the tree states, and no row of it stands anywhere',
     );
   }
-  return rootCardRow(project, key, join(mirrorRoot(project), ...relative(treeCopyRoot(project), place.at).split(sep)));
+  return rootCardRow(project, key, join(mirrorRoot(project), ...relative(takeRoot(project), place.at).split(sep)));
 }
 
 /// The row the root table states for one required crate: the place the crate stands at below the root card and the features the
@@ -832,35 +818,6 @@ export function patchedCrateEdges(project) {
   return [...edges.entries()];
 }
 
-/// The take carries a lock beside the crate it hands in and the root resolves the one lock, so that lock leaves the take before
-/// the snapshot reads it: the snapshot states the card's own rows, and a lock standing there states a resolution the root answers
-/// alone. The snapshot reads the take, so the lock leaves there.
-export function writeSnapshot(project) {
-  const root = treeCopyRoot(project);
-  if (!existsSync(root)) {
-    throw new Error(
-      `[absorbed-sources] ${root} stands nowhere, and it is where the cards of ${project.id} are read off: the snapshot of ` +
-        `${settleRoot(project)} is written from the one copy the tree stands at and from no other`,
-    );
-  }
-  takeCrateLock(project, root);
-  const held = patchedCards(project);
-  const missed = [];
-  mkdirSync(settleRoot(project), { recursive: true });
-  for (const [where, card] of held) {
-    missed.push(...card.missed);
-    const settled = join(settleRoot(project), ...where.split('/'));
-    mkdirSync(dirname(settled), { recursive: true });
-    writeFileSync(settled, card.text, 'utf8');
-  }
-  for (const lost of missed) {
-    process.stdout.write(
-      `[absorbed-sources] patches/${lost.name}: ${lost.find} stands ${lost.count} times in ${lost.file}, so that statement did not land\n`,
-    );
-  }
-  return held.size;
-}
-
 /// A lock a tree carries beside the crate it hands in speaks on its own, and the root resolves the one lock: the lock leaves the
 /// take. A card that states members at that place is another crate's card and states no lock of its own there.
 function takeCrateLock(project, root) {
@@ -896,7 +853,7 @@ const INSTALLED_DIRECTORIES = ['node_modules'];
 /// never two answers about one file. A card a directory carries below an installed one speaks for a package no tree states, so
 /// that walk skips the one directory name. A tree whose copy stands nowhere answers the cards the declaration states there.
 export function takeCards(project) {
-  const root = treeCopyRoot(project);
+  const root = takeRoot(project);
   const face = stripRules(project);
   const held = new Map();
   const walk = (dir, where) => {
@@ -965,7 +922,7 @@ export function carriedCardNames(project) {
 /// The cards one copy of one tree states, walked by the same predicate the strip acts with: a card the strip takes is a card
 /// this list never states, so the strip and the list are one answer about one file.
 export function carriedByTree(project, face) {
-  const root = treeCopyRoot(project);
+  const root = takeRoot(project);
   const cards = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -1162,7 +1119,9 @@ const SPEAKS_ALONE = Object.freeze({
   under: 'speaksAloneUnder',
 });
 
-const EXCLUDED_CRATES = 'excludedCrates';
+export const EXCLUDED_CRATES = 'excludedCrates';
+
+export const EXCLUDED_FROM_VENDOR = 'excludedFromVendor';
 
 /// The directories a tree carries and does not take: each stands below the tree root with the names it is rooted on, and the
 /// one card of each stands written below it.

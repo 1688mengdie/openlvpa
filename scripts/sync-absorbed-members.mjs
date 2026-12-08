@@ -6,6 +6,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries } from './toml-lines.mjs';
 import { OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
 import {
+  DECLARATION_PATH,
+  EXCLUDED_CRATES,
+  EXCLUDED_FROM_VENDOR,
   NATIVE_ONLY_EDGES,
   SERIES_HOME,
   TREE_MANIFEST,
@@ -53,10 +56,6 @@ const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
 
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
-
-const EXCLUDED_CRATES = 'excludedCrates';
-
-const EXCLUDED_FROM_VENDOR = 'excludedFromVendor';
 
 const VENDOR_DIRECTORY = 'vendor';
 
@@ -1614,7 +1613,7 @@ function statedMember(members, excludes) {
 function excludedCratesOf(project) {
   const face = stripManifest(project)[EXCLUDED_CRATES];
   if (face === undefined) return [];
-  if (!Array.isArray(face)) throw new Error(`[sync-absorbed-members] ${project.stripManifest} carries ${EXCLUDED_CRATES} as no array`);
+  if (!Array.isArray(face)) throw new Error(`[sync-absorbed-members] ${DECLARATION_PATH} carries ${EXCLUDED_CRATES} as no array`);
   return face;
 }
 
@@ -2155,7 +2154,7 @@ function pruneVendor(project) {
   const left = stripManifest(project)[EXCLUDED_FROM_VENDOR];
   if (!Array.isArray(left)) {
     throw new Error(
-      `[sync-absorbed-members] ${project.stripManifest} carries no \`${EXCLUDED_FROM_VENDOR}\`, so nothing says what a tree's ` +
+      `[sync-absorbed-members] ${DECLARATION_PATH} carries no \`${EXCLUDED_FROM_VENDOR}\`, so nothing says what a tree's ` +
         'vendor directory leaves by',
     );
   }
