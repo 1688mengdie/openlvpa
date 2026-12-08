@@ -94,8 +94,6 @@ function spoken(command, args, cwd, environment) {
   });
 }
 
-const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';
-
 const PACKAGED = 'desktop-nsh-package';
 
 const PROFILE = 'release';
