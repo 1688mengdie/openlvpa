@@ -35,7 +35,7 @@ import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './instal
 import { wrapperBinary } from './build-environment.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { readJsonText, splitLines } from './toml-lines.mjs';
+import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
@@ -198,21 +198,35 @@ const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
 
 function strippedCards(project, root, cards) {
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
-  const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
   const stated = new Map(cards);
-  const roots = statesWorkspace === null ? new Map() : workspaceRoots(project, stated);
-  const seeded = statesWorkspace === null ? new Map() : statedFields(stated.get(statesWorkspace) ?? '');
-  const declared = statesWorkspace === null ? new Map() : seedFields(seeded, project, stated);
-  const fields = new Map([...stated].map(([where, text]) => [
-    where,
-    where === statesWorkspace ? declared : upstreamWorkspace(where, roots, stated, declared, text),
-  ]));
-  for (const [where, text] of cards) {
+  const roots = mechanism(project) === 'cargo-workspace' ? workspaceRoots(project, stated) : new Map();
+  const stored = [];
+  for (const [where, text] of stated) {
+    if (!roots.has(where)) {
+      stored.push([where, { text, fields: new Map() }]);
+      continue;
+    }
+    const card = rootCardOf(roots.get(where));
+    const answers = statedFields(stated.get(card) ?? '', 'workspace.package');
+    const fields = new Map();
+    for (const field of inheritedFields(text).keys()) {
+      const held = answers.get(field);
+      if (held === undefined) {
+        throw new Error(
+          `[sync-upstream] ${where} of ${project.id} inherits \`${field}\` from the workspace card above it, and ${card} states no ` +
+            `\`${field}\` in \`[workspace.package]\`: a field a card inherits stands stated once, in the card that workspace root is`,
+        );
+      }
+      if (fields.has(field)) {
+        throw new Error(`[sync-upstream] ${where} of ${project.id} inherits \`${field}\` twice, and one key stands once in the table it stands in`);
+      }
+      fields.set(field, held);
+    }
+    stored.push([where, { text, fields }]);
+  }
+  for (const [where, { text, fields }] of stored) {
     const hole = where === crateCardOf(project) ? treeRootStated(text) : text;
-    const stripped = strippedCard(project, where, hole, taken);
-    const kept = statesWorkspace !== null && where === statesWorkspace
-      ? tablesStated(stripped, declared, true)
-      : tablesStated(stripped, new Map(), false);
+    const kept = tablesStated(strippedCard(project, where, hole, taken), fields, where === crateCardOf(project));
     if (kept !== text) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
@@ -231,74 +245,81 @@ function strippedCards(project, root, cards) {
   }
 }
 
-const INHERITED_FIELD = /^\s*([A-Za-z0-9_-]+)\.workspace\s*=\s*true\s*(?:#.*)?$/u;
-
-function statedFields(text) {
-  const fields = new Map();
-  let head = '';
-  for (const line of splitLines(text)) {
-    const named = line.trim().match(/^\[([^\]]+)\]$/u);
-    if (named !== null) {
-      head = named[1];
-      continue;
-    }
-    const stated = head === 'workspace.package' ? line.trim().match(/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/u) : null;
-    if (stated !== null) fields.set(stated[1], stated[2].trim());
-  }
-  return fields;
-}
+const INHERITED_FIELD = /^("?)([A-Za-z0-9_-]+)\1\.workspace\s*=\s*true\s*(?:#.*)?$/u;
 
 function inheritedFields(text) {
   const fields = new Map();
   let head = '';
-  for (const line of splitLines(text)) {
-    const named = line.trim().match(/^\[([^\]]+)\]$/u);
-    if (named !== null) {
-      head = named[1];
+  for (const line of textLines(text)) {
+    const stated = tableHead(line.trim());
+    if (stated !== null) {
+      head = stated;
       continue;
     }
-    const inherited = head === 'package' ? line.match(INHERITED_FIELD) : null;
-    if (inherited !== null) fields.set(inherited[1], null);
+    const field = head === 'package' ? line.trim().match(INHERITED_FIELD) : null;
+    if (field === null) continue;
+    if (fields.has(field[2])) {
+      throw new Error(`[sync-upstream] \`${field[2]}\` inherits twice in \`[package]\`, and one key stands once in the table it stands in`);
+    }
+    fields.set(field[2], true);
   }
   return fields;
+}
+
+const PACKAGE_FIELD = /^("?)([A-Za-z0-9_-]+)\1\s*=\s*(.+)$/u;
+
+function statedFields(text, table) {
+  const fields = new Map();
+  readTable(text, table, PACKAGE_FIELD, (key, value) => {
+    fields.set(key, value);
+  });
+  return fields;
+}
+
+function readTable(text, table, row, take) {
+  let head = '';
+  const seen = new Set();
+  for (const line of textLines(text)) {
+    const stated = tableHead(line.trim());
+    if (stated !== null) {
+      head = stated;
+      continue;
+    }
+    if (head !== table) continue;
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    const field = trimmed.match(row);
+    if (field === null) {
+      throw new Error(
+        `[sync-upstream] \`[${table}]\` states ${JSON.stringify(trimmed)}, which reads as no row of that table: a row of the table a card ` +
+          'inherits from stands as a key with a value',
+      );
+    }
+    if (seen.has(field[2])) {
+      throw new Error(`[sync-upstream] \`${field[2]}\` stands twice in \`[${table}]\`, and one key stands once in the table it stands in`);
+    }
+    seen.add(field[2]);
+    take(field[2], field[3].trim());
+  }
 }
 
 function tablesStated(held, fields, sealed) {
   const rows = [];
   let head = '';
   let sealing = false;
-  const written = new Set();
-  const opened = new Map();
   for (const line of splitLines(held)) {
-    const named = line.trim().match(/^\[([^\]]+)\]$/u);
+    const named = tableHead(line.trim());
     if (named !== null) {
-      head = named[1];
+      head = named;
       sealing = sealed && /^workspace(?:\.dependencies)?$/u.test(head);
       rows.push(line);
-      if (head === 'workspace.package') {
-        for (const [field, value] of fields) {
-          rows.push(`${field} = ${value}`);
-          written.add(field);
-        }
-      }
-      if (head === 'package') {
-        for (const [field, value] of fields) {
-          if (written.has(field)) continue;
-          rows.push(`${field} = ${value}`);
-          opened.set(field, rows.length - 1);
-        }
-      }
       continue;
     }
     if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
-    if (head === 'workspace.package' && written.size !== 0) {
-      const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
-      if (field !== null && written.has(field[1])) continue;
-    }
     if (head === 'package') {
       const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
-      if (field !== null && opened.has(field[1])) {
-        rows[opened.get(field[1])] = `${field[1]} = ${fields.get(field[1])}`;
+      if (field !== null && fields.has(field[1])) {
+        rows.push(`${field[1]} = ${fields.get(field[1])}`);
         continue;
       }
     }
@@ -334,47 +355,64 @@ function treeRootStated(text) {
   return kept.join('\n');
 }
 
-function workspaceRoots(project, cards) {
-  return new Map([...cards].map(([where, text]) => [where, workspaceAbove(directoryOf(where), cards, text)]));
+const LISTED_ROW = /^"([^"]*)"\s*,?\s*(?:#.*)?$/u;
+
+function listedRows(text, key) {
+  const lines = textLines(text);
+  const opened = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=\\s*\\[`, 'u').test(line));
+  if (opened === -1) return [];
+  const rows = [];
+  for (const line of lines.slice(opened + 1)) {
+    if (/^\s*\]/u.test(line)) return rows;
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    const named = trimmed.match(LISTED_ROW);
+    if (named === null) {
+      throw new Error(`[sync-upstream] \`${key}\` states ${JSON.stringify(trimmed)}, which reads as no entry of that list`);
+    }
+    rows.push(named[1]);
+  }
+  throw new Error(`[sync-upstream] \`${key}\` opens a list no line closes`);
 }
 
-function workspaceAbove(at, cards, text) {
-  if (statesAWorkspace(at, text)) return at;
-  for (let cursor = at; cursor !== ''; cursor = directoryOf(cursor)) {
-    const above = directoryOf(cursor);
-    const where = above === '' ? TREE_MANIFEST : `${above}/${TREE_MANIFEST}`;
-    const held = cards.get(where);
-    if (held !== undefined && statesAWorkspace(above, held)) return above;
+function rootCardOf(at) {
+  return at === '' ? TREE_MANIFEST : `${at}/${TREE_MANIFEST}`;
+}
+
+export function workspaceRoots(project, cards) {
+  const product = directoryOf(crateCardOf(project));
+  const held = new Map([...cards].map(([where]) => [where, product]));
+  for (const [where, text] of cards) {
+    if (where === crateCardOf(project)) continue;
+    const at = directoryOf(where);
+    if (!statesAWorkspace(at, text) || !excludedFromProduct(project, at, cards)) continue;
+    for (const [below, above] of held) {
+      if (above === product && inDirectory(directoryOf(below), at)) held.set(below, at);
+    }
   }
-  return '';
+  return held;
+}
+
+function inDirectory(at, root) {
+  return root !== '' && (at === root || at.startsWith(`${root}/`));
+}
+
+function excludedFromProduct(project, at, cards) {
+  const listed = listedRows(cards.get(crateCardOf(project)) ?? '', 'exclude');
+  const named = at.split('/').filter((part) => part !== '');
+  return listed.some((entry) => {
+    const stated = entry.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
+    return stated.length === named.length && stated.every((part, index) => named[index] === part);
+  });
 }
 
 function statesAWorkspace(at, text) {
-  return at !== null && /^[ \t]*\[workspace\][ \t]*$/mu.test(text);
+  return at !== null && splitLines(text).some((line) => tableHead(line.trim()) === 'workspace');
 }
 
 function directoryOf(where) {
   const at = where.lastIndexOf('/');
   return at === -1 ? '' : where.slice(0, at);
-}
-
-function seedFields(seeded, project, cards) {
-  const held = new Map(seeded);
-  for (const field of inheritedFields(cards.get(crateCardOf(project)) ?? '').keys()) {
-    if (held.has(field)) continue;
-    held.set(field, null);
-  }
-  return held;
-}
-
-function upstreamWorkspace(where, roots, cards, seeded, text) {
-  const root = roots.get(where) ?? '';
-  const above = where === root ? new Map() : statedFields(cards.get(root) ?? '');
-  const fields = new Map();
-  for (const field of inheritedFields(text).keys()) {
-    fields.set(field, above.get(field) ?? seeded.get(field) ?? null);
-  }
-  return fields;
 }
 
 function strippedCard(project, where, text, taken) {

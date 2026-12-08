@@ -26,16 +26,22 @@ export function lineText(lines, terminator = '\n') {
   return `${lines.join(terminator)}${terminator}`;
 }
 
+export function tableHead(stated) {
+  const single = /^\[([^[\]]*)\]$/u.exec(stated);
+  if (single !== null) return single[1].trim();
+  const array = /^\[\[([^[\]]*)\]\]$/u.exec(stated);
+  return array === null ? null : array[1].trim();
+}
+
 export function tableLines(text, table, sourceName) {
   const lines = splitLines(text).map(contentOf);
-  const header = `[${table}]`;
-  const start = lines.findIndex((line) => line.trim() === header);
+  const start = lines.findIndex((line) => tableHead(line.trim()) === table);
   if (start === -1) {
-    throw new Error(`${sourceName}: no ${header} table found`);
+    throw new Error(`${sourceName}: no [${table}] table found`);
   }
   const body = [];
   for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^\s*\[/.test(lines[i])) break;
+    if (tableHead(lines[i].trim()) !== null) break;
     body.push(lines[i]);
   }
   return body;
