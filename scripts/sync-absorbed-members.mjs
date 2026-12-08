@@ -1120,12 +1120,20 @@ function rowFields(fields) {
 
 function tomlValue(text) {
   const opening = text[0];
-  if (opening === '"' || opening === "'") return produceString(unquoted(text));
+  if (opening === '"' || opening === "'") return produceString(statedString(text));
   if (!CLOSED_BY.has(opening) || valueEnds(text, 0) !== text.length) return producedText(text);
   const items = splitFields(text.slice(1, -1)).filter((part) => part.trim() !== '');
   return opening === '['
     ? produceArray(items.map((part) => tomlValue(part.trim())))
     : produceTable(items.map((part) => asField(part.trim())));
+}
+
+function statedString(text) {
+  const literal = text.match(/^"((?:[^"\\]|\\.)*)"$/u);
+  if (literal !== null) return JSON.parse(`"${literal[1]}"`);
+  const plain = text.match(/^'([^']*)'$/u);
+  if (plain !== null) return plain[1];
+  throw new Error(`[sync-absorbed-members] ${JSON.stringify(text)} does not read as one stated string`);
 }
 
 function asField(text) {
