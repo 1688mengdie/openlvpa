@@ -459,13 +459,13 @@ function writeCards() {
   writeFrontendText(hostWorkspace(), card.nextText);
   console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
   seamHostCards();
-  wrapperCardAt();
 }
 
 const APP = 'src/apps/desktop-nsh';
 
 function installWrapper() {
   buildWrapper();
+  wrapperCardAt();
   console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is in place`);
 }
 
