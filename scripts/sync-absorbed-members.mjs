@@ -555,7 +555,7 @@ function takenSwap(hostText, blocks) {
 }
 
 function byteFidelityRegion(project) {
-  const at = relative(REPO_ROOT, mirrorRoot(project)).split('\\').join('/');
+  const at = cardBase(mirrorRoot(project));
   return {
     begin: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} (generated; do not edit by hand)`,
     end: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} end`,
