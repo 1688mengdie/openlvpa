@@ -20,8 +20,10 @@ const SOURCE_DEPENDENCIES = 'esm_dependencies.json';
 function frontendProductPath(project) {
   const built = frontend(project)?.build;
   if (typeof built !== 'string' || built === '') {
-    fail(`${project.id} states no \`sync.frontend.build\`, so the page the host runs is written by nothing this tree ships`);
-    return '';
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id} states no \`sync.frontend.build\`, so the page the host runs is written by nothing ` +
+        'that tree ships',
+    );
   }
   return join(mirrorRoot(project), ...payloadFrontendRoot(project).split('/'), ...built.split('/').filter((part) => part !== ''));
 }
@@ -118,10 +120,6 @@ const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
 const META_URL = /\bimport\s*\.\s*meta\s*\.\s*url\b/g;
 const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=\?|(?=[^\w$]))/g;
 
-export function fail(message) {
-  process.stderr.write(`[sync-openalgo-frontend] ${message}\n`);
-}
-
 function readJson(at) {
   try {
     return readJsonText(readFileSync(at, 'utf8'), at);
@@ -137,15 +135,23 @@ export function payloadDeclaration() {
   const payload = readJson(DECLARATION);
   for (const key of ['appId', 'source', 'entry', 'runtime']) {
     if (typeof payload[key] !== 'string' || payload[key] === '') {
-      fail(`${DECLARATION} names no \`${key}\`, so the landed MiniApp would carry an incomplete identity card`);
+      throw new Error(
+        `[sync-openalgo-frontend] ${DECLARATION} names no \`${key}\`, so the landed MiniApp would carry an incomplete identity card`,
+      );
     }
   }
   if (payload.runtime !== 'python') {
-    fail(`${DECLARATION} names \`runtime\` as ${JSON.stringify(payload.runtime)}, and the one runtime this payload states is python`);
+    throw new Error(
+      `[sync-openalgo-frontend] ${DECLARATION} names \`runtime\` as ${JSON.stringify(payload.runtime)}, and the one runtime this ` +
+        'payload states is python',
+    );
   }
   const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime', 'frontend'].includes(key));
   if (extra.length > 0) {
-    fail(`${DECLARATION} carries ${extra.join(', ')}, and a patch states itself in patches/ rather than a second time here`);
+    throw new Error(
+      `[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and a patch states itself in patches/ rather than a ` +
+        'second time here',
+    );
   }
   return payload;
 }
@@ -153,16 +159,17 @@ export function payloadDeclaration() {
 export function payloadProject(payload) {
   const project = absorbedProjects().find((entry) => entry.id === payload.source);
   if (project === undefined) {
-    fail(`${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no absorbed tree is declared under that id`);
-    return absorbedProjects()[0];
+    throw new Error(
+      `[sync-openalgo-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no absorbed tree is ` +
+        'declared under that id',
+    );
   }
   const root = payloadFrontendRoot(project);
   if (root === null) {
-    fail(
-      `${project.id} declares no \`sync.frontend\` root, and ${DECLARATION} lands one of its roots as the MiniApp: ` +
-        'the payload is landed from a place that tree does not carry',
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id} declares no \`sync.frontend\` root, and ${DECLARATION} lands one of its roots as the ` +
+        'MiniApp: the payload is landed from a place that tree does not carry',
     );
-    return absorbedProjects()[0];
   }
   return project;
 }
@@ -183,9 +190,14 @@ function readPatch(path) {
   const patch = readJson(path);
   const name = path.split(/[\\/]/).pop();
   const files = patchSourceFiles(name, patch);
-  if (files.length === 0) return null;
   const landing = landingHead(patch);
-  return landing === null ? null : { path, name, patch, files, landing };
+  if (files.length === 0 || landing === null) {
+    throw new Error(
+      `[sync-openalgo-frontend] patches/${name} states no file and no landing of ${LANDINGS.join(' and ')}, so no step of this ` +
+        'chain carries it anywhere',
+    );
+  }
+  return { path, name, patch, files, landing };
 }
 
 function patchName(file) {
@@ -211,9 +223,15 @@ export function declaredPatches(project) {
   for (const held of readPatchDeclarations()) {
     if (held.landing !== 'frontend') continue;
     for (const file of held.files) {
+      if (!file.file.startsWith(`${project.id}/`)) continue;
       const placed = patchedTreeFile(file.file);
-      if (placed === null || placed.project !== project) continue;
-      const named = [project.id, ...placed.inside].join('/');
+      if (placed === null) {
+        throw new Error(
+          `[sync-openalgo-frontend] patches/${held.name} names ${JSON.stringify(file.file)}, and the body it states lands outside ` +
+            'the tree it names',
+        );
+      }
+      const named = [placed.project.id, ...placed.inside].join('/');
       patches.push({ name: held.name, path: held.path, patch: held.patch, files: [{ file: named, replacements: file.replacements }] });
     }
   }
@@ -221,7 +239,7 @@ export function declaredPatches(project) {
 }
 
 export function readPatchDeclarations() {
-  return patchFiles().map((path) => readPatch(path)).filter((held) => held !== null);
+  return patchFiles().map((path) => readPatch(path));
 }
 
 export function resolveLanding(payload) {
@@ -231,11 +249,15 @@ export function resolveLanding(payload) {
   const userRoot = (() => {
     if (process.env.OPENBITFUN_USER_ROOT) return process.env.OPENBITFUN_USER_ROOT;
     if (process.platform === 'win32') {
-      if (!process.env.APPDATA) fail('APPDATA is not set, so the host names no user root to carry the payload in');
-      return join(process.env.APPDATA ?? '', 'openbitfun');
+      if (!process.env.APPDATA) {
+        throw new Error('[sync-openalgo-frontend] APPDATA is not set, so the host names no user root to carry the payload in');
+      }
+      return join(process.env.APPDATA, 'openbitfun');
     }
     const home = process.env.HOME ?? process.env.USERPROFILE ?? '';
-    if (home === '') fail('HOME is not set, so the host names no user root to carry the payload in');
+    if (home === '') {
+      throw new Error('[sync-openalgo-frontend] HOME is not set, so the host names no user root to carry the payload in');
+    }
     return process.platform === 'darwin'
       ? join(home, 'Library', 'Application Support', 'openbitfun')
       : join(home, '.config', 'openbitfun');
@@ -283,14 +305,24 @@ function isResourceReference(reference) {
 
 function readResource(root, from, reference) {
   const at = builtPath(root, from, reference);
-  if (at === null || !existsSync(at) || !statSync(at).isFile()) return null;
+  if (at === null) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${JSON.stringify(reference)} named in ${from} stands outside ${root}, and no resource a page names ` +
+        'is read there',
+    );
+  }
+  if (!existsSync(at) || !statSync(at).isFile()) {
+    throw new Error(`[sync-openalgo-frontend] ${at} stands nowhere, and ${from} names it as the resource of the page it lands`);
+  }
   const type = resourceType(at);
-  return type === undefined ? null : { type, body: readFileSync(at) };
+  if (type === undefined) {
+    throw new Error(`[sync-openalgo-frontend] ${at} carries no resource type the page stands with, and ${from} names it`);
+  }
+  return { type, body: readFileSync(at) };
 }
 
 function dataUri(root, from, reference) {
   const resource = readResource(root, from, reference);
-  if (resource === null) return null;
   return `data:${resource.type};base64,${resource.body.toString('base64')}`;
 }
 
@@ -309,7 +341,7 @@ function inlineStyleReferences(root, from, text) {
     const [target, ...rest] = reference.split('#');
     const fragment = rest.length === 0 ? '' : `#${rest.join('#')}`;
     const uri = dataUri(root, from, target);
-    return uri === null ? whole : `url("${uri}${fragment}")`;
+    return `url("${uri}${fragment}")`;
   });
 }
 
@@ -317,7 +349,7 @@ function inlineMarkupReferences(root, from, text) {
   return text.replace(MARKUP_REFERENCE, (whole, attribute, quoted) => {
     const reference = referenceOf(quoted);
     const uri = dataUri(root, from, reference);
-    return uri === null ? whole : ` ${attribute}=${quoteOf(quoted)}${uri}${quoteOf(quoted)}`;
+    return ` ${attribute}=${quoteOf(quoted)}${uri}${quoteOf(quoted)}`;
   });
 }
 
@@ -467,7 +499,11 @@ function selfContainedModule(root, page) {
     if (at === null) return null;
     const known = indexAt.get(at);
     if (known !== undefined) return known;
-    if (!existsSync(at) || !statSync(at).isFile()) return null;
+    if (!existsSync(at) || !statSync(at).isFile()) {
+      throw new Error(
+        `[sync-openalgo-frontend] ${at} stands nowhere, and ${from} names it as the module the frontend it was built into reads`,
+      );
+    }
     const index = held.length;
     indexAt.set(at, index);
     held.push({ at, name: at.split(/[\\/]/).pop(), body: readFileSync(at, 'utf8'), reaches: [], depth: 0 });
@@ -475,10 +511,12 @@ function selfContainedModule(root, page) {
   };
   const pageModule = pageEntry(text);
   if (pageModule === null) {
-    fail(`${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain lands would run nothing`);
-    return '';
+    throw new Error(
+      `[sync-openalgo-frontend] ${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain ` +
+        'would land runs nothing',
+    );
   }
-  const entry = moduleOf(join(resolve(root), page), pageModule);
+  moduleOf(join(resolve(root), page), pageModule);
   for (let index = 0; index < held.length; index += 1) {
     for (const pattern of [PROGRAM_IMPORT, DYNAMIC_IMPORT]) {
       for (const [specifier] of specifiersOf(held[index].body, pattern)) {
@@ -669,11 +707,10 @@ export function buildFrontend(project, payload) {
   const held = payloadFrontendRoot(project);
   const product = frontendProductPath(project);
   if (frontendMembership(project, held) !== 'mini-app-payload') {
-    fail(
-      `${project.id} declares its frontend root ${JSON.stringify(held)} as ${frontendMembership(project, held)}, ` +
-        'and a root this chain lands as the MiniApp is the one that is a payload',
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id} declares its frontend root ${JSON.stringify(held)} as ` +
+        `${frontendMembership(project, held)}, and a root this chain lands as the MiniApp is the one that is a payload`,
     );
-    return product;
   }
   if (!existsSync(join(product, SOURCE_INDEX))) {
     throw new Error(

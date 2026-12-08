@@ -854,7 +854,7 @@ export function workspaceDirectories(project) {
       if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) continue;
       const holds = directoryOf(where);
       if (holds !== '' && !found.has(holds)) continue;
-      for (const target of directoryCommands(section.text)) {
+      for (const target of directoryCommands(section.text, where)) {
         const at = resolvedPlace(holds, target);
         if (at === null || found.has(at)) continue;
         found.add(at);
@@ -885,14 +885,9 @@ export function resolvedPlace(from, target) {
   return parts.join('/');
 }
 
-export function directoryCommands(text) {
+export function directoryCommands(text, where) {
   const held = [];
-  let card;
-  try {
-    card = JSON.parse(text);
-  } catch {
-    return held;
-  }
+  const card = readJsonText(text, where);
   for (const command of Object.values(card.scripts ?? {})) {
     if (typeof command !== 'string') continue;
     for (const found of command.matchAll(/--dir\s+(\S+)/gu)) held.push(found[1].replace(/^['"]|['"]$/gu, ''));

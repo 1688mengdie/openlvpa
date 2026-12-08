@@ -6,6 +6,7 @@ import {
   REPO_ROOT,
   TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
+  TREE_WORKSPACE_CARD,
   absorbedProjects,
   frontendCards,
   frontendDestinations,
@@ -38,7 +39,15 @@ function hostWorkspace() {
 }
 
 function closureForProject(project) {
-  return workspaceMembers(mirrorRoot(project)) ?? [];
+  const root = mirrorRoot(project);
+  const members = workspaceMembers(root);
+  if (members === null) {
+    throw new Error(
+      `[sync-absorbed-frontend] ${root} states no ${TREE_WORKSPACE_CARD}, so the closure of ${project.id} is one no step reads and ` +
+        'none of its members is installed',
+    );
+  }
+  return members;
 }
 
 function readManifest(text, where) {
@@ -214,10 +223,13 @@ export function frontendMembers() {
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
     const card = join(mirrorRoot(project), WORKSPACE_CARD);
-    if (existsSync(card)) {
-      const text = readFileSync(card, 'utf8');
-      settings.push(...workspaceSettings(text));
+    if (!existsSync(card)) {
+      throw new Error(
+        `[sync-absorbed-frontend] ${card} stands nowhere, and the packages every frontend closure carries are read off that card ` +
+          'alone: the install below resolves a closure no card of that tree states',
+      );
     }
+    settings.push(...workspaceSettings(readFileSync(card, 'utf8')));
     const paths = closureForProject(project);
     if (paths.length === 0) continue;
     carried += 1;

@@ -1303,13 +1303,19 @@ function caretReaches(bound, low) {
 }
 
 function landedTable() {
-  if (!existsSync(LANDED_EDGES)) return {};
+  const at = LANDED_EDGES.split(/[\\/]/).pop();
+  if (!existsSync(LANDED_EDGES)) {
+    throw new Error(
+      `[sync-absorbed-members] ${at} stands nowhere, and every row the mirror settles is read off that table: the series nothing ` +
+        'there resolves stands landed nowhere',
+    );
+  }
   const table = readJson(LANDED_EDGES);
   for (const name of Object.keys(table)) {
     if (name.startsWith('_')) continue;
     if (!LANDED_FACES.includes(name)) {
       throw new Error(
-        `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${name}\`, and that table settles crates on ` +
+        `[sync-absorbed-members] ${at} carries \`${name}\`, and that table settles crates on ` +
           `\`${LANDED_FACES.join('` and `')}\` alone: \`series\` states the one series the mirror resolves and \`features\` the ` +
           'features the mirror adds to the series its cards state',
       );

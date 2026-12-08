@@ -139,8 +139,7 @@ function stripOne(project) {
 function declaredWorkspaceTables(project, from) {
   const declared = declaredWorkspaceRows(project);
   if (declared.size === 0) return [];
-  const card = join(from, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
-  if (!existsSync(card)) return [];
+  const card = declaredWorkspaceCard(project, from, [...declared].join(', '));
   const keys = [];
   let inTable = false;
   for (const line of readFileSync(card, 'utf8').split('\n')) {
@@ -156,10 +155,20 @@ function declaredWorkspaceTables(project, from) {
   return keys;
 }
 
+function declaredWorkspaceCard(project, from, rows) {
+  const card = join(from, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
+  if (!existsSync(card)) {
+    throw new Error(
+      `[sync-upstream] ${card} stands nowhere, and the rows ${rows} the declaration states as workspace dependencies are read ` +
+        'off that card alone',
+    );
+  }
+  return card;
+}
+
 function takeDeclaredWorkspaceTables(project, root, keys) {
   if (keys.length === 0) return;
-  const at = join(root, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.'));
-  if (!existsSync(at)) return;
+  const at = declaredWorkspaceCard(project, root, keys.join(', '));
   const lines = readFileSync(at, 'utf8').split('\n');
   let inTable = false;
   const kept = [];
@@ -365,7 +374,12 @@ function buildScriptHomes(root) {
 function cutWindowFace(project, root, window) {
   if (window === null) return [];
   const dir = join(root, ...window.directory);
-  if (!existsSync(dir)) return [];
+  if (!existsSync(dir)) {
+    throw new Error(
+      `[sync-upstream] ${dir} stands nowhere, and ${project.id} gives up the window standing there: the input files an installer ` +
+        'carries of that window are read at no place',
+    );
+  }
   const removed = [];
   for (const inside of window.files) {
     const at = join(dir, ...inside.split('/').filter((part) => part !== ''));
@@ -582,9 +596,19 @@ function cratesLock() {
 function closureRoot(tree) {
   const root = mirrorRoot(tree);
   const card = join(root, TREE_PACKAGE_MANIFEST);
-  const closure = readJsonText(snapshotSections(tree).get(TREE_PACKAGE_MANIFEST)?.text ?? '', card).workspaces;
+  const heldCard = snapshotSections(tree).get(TREE_PACKAGE_MANIFEST)?.text;
+  if (heldCard === undefined) {
+    throw new Error(
+      `[sync-upstream] ${card} stands written nowhere, and the one install a frontend closure gets reads the members that card ` +
+        'states',
+    );
+  }
+  const closure = readJsonText(heldCard, card).workspaces;
   if (!Array.isArray(closure) || closure.length === 0) {
-    throw new Error(`[sync-upstream] ${card} states no member of the closure its card lays, and the one install a frontend closure gets runs at the root of it`);
+    throw new Error(
+      `[sync-upstream] ${card} states no member of the closure its card lays, and the one install a frontend closure gets runs at ` +
+        'the root of it',
+    );
   }
   writeFileSync(join(root, CLOSURE_CARD), closureCard(closure), 'utf8');
   return root;
