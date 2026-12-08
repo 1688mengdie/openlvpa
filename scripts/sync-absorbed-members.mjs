@@ -582,7 +582,7 @@ function prunedSnapshot(snapshotText, stale, sourceName) {
 }
 
 function rewritePathValues(line, project) {
-  return line.replace(/"(?:[^"\\]|\\.)*"/gu, (stated) => reanchored(JSON.parse(stated), line, project));
+  return line.replace(/"(?:[^"\\]|\\.)*"/gu, (stated) => JSON.stringify(reanchored(JSON.parse(stated), line, project)));
 }
 
 function reanchored(target, line, project) {
@@ -1387,7 +1387,7 @@ function carryDependencyRow(key, value, trail, project) {
 }
 
 function anchored(held, project) {
-  if (held.at === 'string') return produceString(reanchored(held.text, 'path = ""', project));
+  if (held.at === 'string') return { ...held, text: reanchored(held.text, 'path = ""', project) };
   if (held.at === 'array') return produceArray(held.items.map((item) => anchored(item, project)));
   return held.at === 'table'
     ? produceTable([...held.fields].map(([field, value]) => [field, anchored(value, project)]))
