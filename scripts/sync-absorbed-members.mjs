@@ -1776,7 +1776,7 @@ function unquotedTree(text) {
 function treeCard(text, series = null) {
   const held = treeLines(unquotedTree(series === null ? text : memberVersionCard(text, series)))
     .filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
-  return firstStated(held).join('');
+  return firstStated(cardGroups(held)).join('');
 }
 
 function firstStated(lines) {
@@ -1797,23 +1797,23 @@ function firstStated(lines) {
     if (stated.has(key)) continue;
     stated.add(key);
     out.push(line);
-    if (head === null || /^[a-z-]+$/u.test(head)) out.push('');
+    if (head !== null && /^[a-z-]+$/u.test(head)) out.push('');
   }
   return out;
 }
 
-function statedRoots(lines) {
+function cardGroups(lines) {
   const out = [];
   let head = null;
   for (const line of lines) {
     const named = line.trim().match(/^\[([^\]]+)\]$/u);
     if (named !== null) {
       head = named[1];
-      out.push(line);
+      out.push(line, ...(/^[a-z-]+$/u.test(head) ? [''] : []));
       continue;
     }
-    if (head !== null && /^[a-z.-]+$/u.test(head)) continue;
-    out.push(line);
+    if (head !== null && /^[a-z-]+$/u.test(head)) continue;
+    if (/^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) out.push(line);
   }
   return out;
 }
