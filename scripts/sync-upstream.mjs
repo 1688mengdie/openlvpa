@@ -8,12 +8,13 @@ import {
   REPO_ROOT,
   TREE_MANIFEST,
   absorbedProjects,
-  buildConfigFiles,
   carriedCardNames,
   crateCardOf,
-  crateDirectoryPath,
+  crateEntryOf,
   declaredPatchFiles,
+  hiddenFromWalk,
   installStepFileOf,
+  isDirectoryEntry,
   lockPath,
   mechanism,
   mirrorRoot,
@@ -26,9 +27,7 @@ import {
   shellIsGivenUp,
   snapshotMemberText,
   snapshotSections,
-  stripRules,
   takeRoot,
-  walksInto,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
@@ -93,17 +92,16 @@ function carriedLines(project) {
 }
 
 function carriedTexts(project) {
-  const face = stripRules(project);
   const root = takeRoot(project);
   const carried = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && walksInto(project, face, entry, where, root)) walk(join(dir, entry.name), named);
+        if (!hiddenFromWalk(project, entry.name)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (entry.name !== TREE_MANIFEST || !walksInto(project, face, entry, where, root)) continue;
+      if (entry.name !== TREE_MANIFEST || hiddenFromWalk(project, entry.name)) continue;
       carried.push([named, { text: readFileSync(join(dir, entry.name), 'utf8') }]);
     }
   };
@@ -303,12 +301,6 @@ function landSeries(projects) {
   for (const project of compiledTrees(projects)) landSeriesEdges(project);
 }
 
-function crateName(project) {
-  if (mechanism(project) !== 'cargo-workspace') return null;
-  const directory = crateDirectoryPath(project);
-  return directory === '' ? null : directory.split('/')[0];
-}
-
 function windowFace(project) {
   const shell = productFace(project);
   if (shell.face !== 'Window') return null;
@@ -316,8 +308,6 @@ function windowFace(project) {
 }
 
 function stripFace(project, root) {
-  const face = stripRules(project);
-  const crate = crateName(project);
   const window = windowFace(project);
   const frame = shellIsGivenUp(project) ? shellFrameDirectories(project) : [];
   const homes = buildScriptHomes(root);
@@ -325,29 +315,19 @@ function stripFace(project, root) {
   removed.push(...cutWindowFace(project, root, window));
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      const named = `${where}${entry.name}`;
-      const depth = where.split('/').filter((part) => part !== '').length;
-      const held = crateEntry(project, entry, where, crate)
-        || givenUpFrame(entry, where, depth, frame)
-        || (entry.isDirectory() && homes.has(`${named}/`));
-      if (!held && face.strip(entry, where, root)) {
-        rmSync(full, { recursive: true, force: true });
-        removed.push(named);
+      if (hiddenFromWalk(project, entry.name)) {
+        rmSync(join(dir, entry.name), { recursive: true, force: true });
+        removed.push(`${where}${entry.name}`);
         continue;
       }
-      if (entry.isDirectory()) walk(full, `${named}/`);
+      if (isDirectoryEntry(entry) && crateEntryOf(project, entry.name, where)) continue;
+      if (givenUpFrame(entry, where, where.split('/').filter((part) => part !== '').length, frame)) continue;
+      if (entry.isDirectory() && homes.has(`${where}${entry.name}/`)) continue;
+      if (entry.isDirectory()) walk(join(dir, entry.name), `${where}${entry.name}/`);
     }
   };
   walk(root, '');
   return removed;
-}
-
-function crateEntry(project, entry, where, crate) {
-  if (mechanism(project) === 'cargo-workspace') {
-    return entry.name === crate;
-  }
-  return where === '' && (entry.name === 'src' || entry.name === 'build.rs' || entry.name === TREE_MANIFEST);
 }
 
 function givenUpFrame(entry, where, depth, frame) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, frontend, frontendMembership, frontendRoots, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot, stripRules, walksInto } from './absorbed-sources.mjs';
+import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, frontend, frontendMembership, frontendRoots, hiddenFromWalk, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const PATCH_DIR = join(REPO_ROOT, 'patches');
@@ -615,14 +615,13 @@ function carriedPlace(project, place) {
   if (listed === '..' || listed.startsWith('../') || isAbsolute(listed)) {
     throw new Error(`[sync-openalgo-frontend] ${project.id} states ${JSON.stringify(place)} beside its backend, which stands outside the tree`);
   }
-  const face = stripRules(project);
   const frontends = new Set(frontendRoots(project));
   if (!carriedHere(root, at)) return [];
   const kept = [];
   const walk = (dir, here) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = here === '' ? entry.name : `${here}/${entry.name}`;
-      if (frontends.has(named) || !walksInto(project, face, entry, here, root)) continue;
+      if (frontends.has(named) || hiddenFromWalk(project, entry.name)) continue;
       if (entry.isDirectory()) walk(join(dir, entry.name), named);
       else kept.push(named);
     }

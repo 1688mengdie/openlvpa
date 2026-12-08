@@ -1868,23 +1868,21 @@ function cardFieldsWithoutLicenceFile(text) {
 }
 
 function rootTablesCard(project) {
-  const stated = rootDependencyKeys(liveCardText(project));
-  const facets = treeCard(treeRowsResolved(project, treeTablesResolved(liveCardText(project))));
+  const card = liveCardText(project);
+  const stated = rootDependencyKeys(card);
+  const facets = treeCard(treeRowsResolved(project, treeTablesResolved(card)));
   const tables = splitLines(facets).map(contentOf);
   const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
-  if (open === -1) {
-    throw new Error(
-      `[sync-absorbed-members] ${project.id} hands its workspace root no [${DEPENDENCIES_TABLE}], and every crates row its ` +
-        'members state reaches the one table above them',
-    );
-  }
-  const close = nextHeader(tables, open + 1);
-  const edges = patchTableRows(memberEdgesText(project, true, snapshotMemberText(project), liveCardText(project)));
+  const close = open === -1 ? -1 : nextHeader(tables, open + 1);
+  const edges = patchTableRows(memberEdgesText(project, true, snapshotMemberText(project), card));
   const fresh = patchLines(edges, []).filter((line) => {
     const key = patchKey(line);
     return key !== null && !stated.has(key);
   });
-  return fresh.length === 0 ? facets : `${cardHead(facets, open)}${fresh.join('')}${cardHead(facets, close)}`;
+  if (fresh.length === 0) return facets;
+  return open === -1
+    ? `${facets}\n[${DEPENDENCIES_TABLE}]\n${fresh.join('')}`
+    : `${cardHead(facets, open)}${fresh.join('')}${cardHead(facets, close)}`;
 }
 
 function cardHead(text, at) {

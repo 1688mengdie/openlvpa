@@ -346,28 +346,12 @@ function closesAt(value) {
   return -1;
 }
 
-export function walksInto(project, face, entry, where, root) {
-  return heldByCrateEntry(project, entry, where) || face.strip(entry, where, root) !== true;
-}
-
-function heldByCrateEntry(project, entry, where) {
-  if (mechanism(project) === 'cargo-workspace') return entry.name === crateName(project);
-  return where === '' && (entry.name === 'src' || entry.name === 'build.rs' || entry.name === TREE_MANIFEST);
-}
-
-function crateName(project) {
-  if (mechanism(project) !== 'cargo-workspace') return null;
-  const directory = crateDirectoryPath(project);
-  return directory === '' ? null : directory.split('/')[0];
-}
-
 function cratePlaces(project, key) {
   const places = [];
   const root = mirrorRoot(project);
-  const face = stripRules(project);
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!walksInto(project, face, entry, where, root)) continue;
+      if (hiddenFromWalk(project, entry.name)) continue;
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) walk(join(dir, entry.name), named);
       if (!SNAPSHOT_CARD_NAMES.includes(entry.name)) continue;
@@ -738,16 +722,15 @@ const INSTALLED_DIRECTORIES = ['node_modules'];
 
 export function mirrorCards(project) {
   const root = mirrorRoot(project);
-  const face = stripRules(project);
   const held = new Map();
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!INSTALLED_DIRECTORIES.includes(entry.name) && walksInto(project, face, entry, where, root)) walk(join(dir, entry.name), named);
+        if (!hiddenFromWalk(project, entry.name)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where, root)) continue;
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || hiddenFromWalk(project, entry.name)) continue;
       if (!existsSync(join(dir, entry.name))) continue;
       held.set(named, { kind: entry.name === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: readFileSync(join(dir, entry.name), 'utf8') });
     }
@@ -756,55 +739,25 @@ export function mirrorCards(project) {
   for (const where of takenCardsOf(project)) {
     if (!held.has(where)) held.set(where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: '' });
   }
-  return cardsWithoutStrippedTargets(face, held, root);
+  return held;
 }
 
-function cardsWithoutStrippedTargets(face, held, root) {
-  const cards = new Map();
-  for (const [where, card] of held) {
-    const taken = card.kind === 'toml' && where !== TREE_MANIFEST ? strippedTargets(face, where, card.text, root) : new Set();
-    const text = taken.size === 0 ? card.text : card.text.replace(TARGET_ROW, (row, kind, body) => (taken.has(targetOf(kind, body)) ? '' : row));
-    cards.set(where, text === card.text ? card : { kind: card.kind, text });
-  }
-  return cards;
-}
-
-const TARGET_ROW = /^[ \t]*\[\[\s*(test|bench|example)\s*\]\][ \t]*\r?\n((?:(?![ \t]*\[)[^\r\n]*(?:\r?\n|$))*)/gmu;
-
-const TARGET_DIRECTORIES = Object.freeze({ test: 'tests', bench: 'benches', example: 'examples' });
-
-function strippedTargets(face, where, text, root) {
-  const directory = directoryOf(where);
-  const taken = new Set();
-  for (const [, kind, body] of text.matchAll(TARGET_ROW)) {
-    const stated = body.match(/^[ \t]*path[ \t]*=[ \t]*"([^"]*)"/mu)?.[1];
-    const at = stated === undefined ? `${directory}/${TARGET_DIRECTORIES[kind]}` : directoryOf(resolvedPlace(directory, stated));
-    const parts = at.split('/').filter((part) => part !== '');
-    const named = parts.pop();
-    if (named !== undefined && face.strip({ name: named, isDirectory: () => true }, parts.join('/'), root)) taken.add(targetOf(kind, body));
-  }
-  return taken;
-}
-
-function targetOf(kind, body) {
-  return `${kind} ${body.match(/^[ \t]*name[ \t]*=[ \t]*"([^"]*)"/mu)?.[1] ?? ''}`;
+export function mirrorTomlCards(project) {
+  return new Map([...mirrorCards(project)].filter(([, card]) => card.kind === 'toml'));
 }
 
 export function carriedCardNames(project) {
-  return carriedByTree(project, stripRules(project), takeRoot(project)).map((where) => `${project.id}\u0000${where}`);
-}
-
-export function carriedByTree(project, face, root) {
+  const root = takeRoot(project);
   const cards = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = where === '' ? entry.name : `${where}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (walksInto(project, face, entry, where, root)) walk(join(dir, entry.name), named);
+        if (!hiddenFromWalk(project, entry.name)) walk(join(dir, entry.name), named);
         continue;
       }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || !walksInto(project, face, entry, where, root)) continue;
-      cards.push(named);
+      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || hiddenFromWalk(project, entry.name)) continue;
+      cards.push(`${project.id}\u0000${named}`);
     }
   };
   if (existsSync(root)) walk(root, '');
@@ -1019,38 +972,22 @@ export function stripManifest(project) {
   return { project, ...face };
 }
 
-export function stripRules(project) {
-  const face = stripManifest(project);
-  return {
-    strip: (entry, where, root) => {
-      const named = nameOf(entry);
-      const at = where === '' ? packageManagerRoot(project) : where;
-      if (memberList(existsSync(join(root, TREE_WORKSPACE_CARD)), named, at)) return false;
-      if (rootCard(entry, at)) return false;
-      return leftByTake(face, at === '' ? named : `${at}/${named}`, at)
-        || speaksAlone(project, root, face, named, at.split('/').filter((part) => part !== ''), isDirectoryEntry(entry));
-    },
-  };
+export function hiddenFromWalk(project, name) {
+  if (CARRIED_DIRECTORIES.includes(name)) return true;
+  const head = stripManifest(project);
+  return leftByTake(head, name) || excludedCrates(head).includes(name);
 }
 
-function nameOf(entry) {
-  return typeof entry === 'string' ? entry : entry.name;
+export function crateEntryOf(project, name, where) {
+  if (mechanism(project) === 'cargo-workspace') {
+    const directory = crateDirectoryPath(project);
+    return directory !== '' && where === '' && name === directory.split('/')[0];
+  }
+  return where === '' && (name === 'src' || name === 'build.rs' || name === TREE_MANIFEST);
 }
 
-const ROOT_CARDS = Object.freeze([TREE_MANIFEST, TREE_PACKAGE_MANIFEST]);
-
-function rootCard(entry, at) {
-  if (isDirectoryEntry(entry) || !ROOT_CARDS.includes(nameOf(entry))) return false;
-  const inside = at.split('/').filter((part) => part !== '' && part !== '.');
-  return !inside.includes('..') && inside.length === 0;
-}
-
-function isDirectoryEntry(entry) {
+export function isDirectoryEntry(entry) {
   return typeof entry !== 'string' && entry.isDirectory();
-}
-
-function memberList(members, entryName, where) {
-  return entryName === TREE_WORKSPACE_CARD && members && where.split('/').every((part) => part === '');
 }
 
 function workspaceFiles(root) {
