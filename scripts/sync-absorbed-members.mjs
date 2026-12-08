@@ -29,6 +29,7 @@ import {
   mechanism,
   memberCard,
   memberLanding,
+  memberRow,
   mirrorRoot,
   mirrorTomlCards,
   nativeOnlyCards,
