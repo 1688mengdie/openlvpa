@@ -189,12 +189,12 @@ function landingHead(patch) {
 function readPatch(path) {
   const patch = readJson(path);
   const name = path.split(/[\\/]/).pop();
-  const files = patchSourceFiles(name, patch);
   const landing = landingHead(patch);
-  if (files.length === 0 || landing === null) {
+  if (landing !== 'frontend') return null;
+  const files = patchSourceFiles(name, patch);
+  if (files.length === 0) {
     throw new Error(
-      `[sync-openalgo-frontend] patches/${name} states no file and no landing of ${LANDINGS.join(' and ')}, so no step of this ` +
-        'chain carries it anywhere',
+      `[sync-openalgo-frontend] patches/${name} lands on frontend and states no file, so no step of this chain carries it anywhere`,
     );
   }
   return { path, name, patch, files, landing };
@@ -239,7 +239,7 @@ export function declaredPatches(project) {
 }
 
 export function readPatchDeclarations() {
-  return patchFiles().map((path) => readPatch(path));
+  return patchFiles().map((path) => readPatch(path)).filter((held) => held !== null);
 }
 
 export function resolveLanding(payload) {
@@ -334,10 +334,20 @@ function quoteOf(quoted) {
   return quoted.startsWith('"') || quoted.startsWith("'") ? quoted[0] : '"';
 }
 
+const UTILITY_SELECTOR = /\.(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_-])*\\\([^)]*\\\)(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_/-])*\{[^{}]*$/u;
+
+function statedInSelector(text, at) {
+  const open = text.lastIndexOf('{', at);
+  if (open === -1) return false;
+  const before = text.lastIndexOf('}', open);
+  return UTILITY_SELECTOR.test(text.slice(before + 1, open + 1));
+}
+
 function inlineStyleReferences(root, from, text) {
-  return text.replace(STYLE_REFERENCE, (whole, double, single, bare) => {
+  return text.replace(STYLE_REFERENCE, (whole, double, single, bare, at) => {
     const reference = (double ?? single ?? bare ?? '').trim();
     if (!isResourceReference(reference)) return whole;
+    if (statedInSelector(text, at)) return whole;
     const [target, ...rest] = reference.split('#');
     const fragment = rest.length === 0 ? '' : `#${rest.join('#')}`;
     const uri = dataUri(root, from, target);
@@ -348,6 +358,7 @@ function inlineStyleReferences(root, from, text) {
 function inlineMarkupReferences(root, from, text) {
   return text.replace(MARKUP_REFERENCE, (whole, attribute, quoted) => {
     const reference = referenceOf(quoted);
+    if (!isResourceReference(reference)) return whole;
     const uri = dataUri(root, from, reference);
     return ` ${attribute}=${quoteOf(quoted)}${uri}${quoteOf(quoted)}`;
   });
@@ -516,7 +527,7 @@ function selfContainedModule(root, page) {
         'would land runs nothing',
     );
   }
-  moduleOf(join(resolve(root), page), pageModule);
+  const entry = moduleOf(join(resolve(root), page), pageModule);
   for (let index = 0; index < held.length; index += 1) {
     for (const pattern of [PROGRAM_IMPORT, DYNAMIC_IMPORT]) {
       for (const [specifier] of specifiersOf(held[index].body, pattern)) {
@@ -611,14 +622,20 @@ function selfContainedFrontend(root, page) {
   let document = '';
   let last = 0;
   for (const tag of tags) {
-    document += text.slice(last, tag.index);
-    document = moduleSpecifier(tag[0]) === entry ? `${document}<script type="module">${body}</script>` : `${document}${blanked(tag[0])}`;
+    document += inlineMarkupReferences(root, root, text.slice(last, tag.index));
+    if (moduleSpecifier(tag[0]) === entry) {
+      document += `<script type="module">${INSTALLED_ENTRY}</script>`;
+    } else {
+      document += blanked(tag[0]);
+    }
     last = tag.index + tag[0].length;
   }
-  document += text.slice(last);
-  document = inlineMarkupReferences(root, root, document);
-  return { page: inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`), styles: sheets };
+  document += inlineMarkupReferences(root, root, text.slice(last));
+  const styled = inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`);
+  return { page: styled.split(INSTALLED_ENTRY).join(body), styles: sheets };
 }
+
+const INSTALLED_ENTRY = '/*lvpa-entry*/';
 
 function cardBackend(payload, project) {
   const declared = declaredBackend(project);
