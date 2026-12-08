@@ -204,8 +204,13 @@ function strippedCards(project, root, homes) {
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
-    const atRoot = where === statesWorkspace;
-    const kept = tablesStated(held, atRoot ? fields : nestedWorkspaceFields(cards, where), atRoot);
+    if (where === statesWorkspace) {
+      const kept = tablesStated(held, fields);
+      if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
+      continue;
+    }
+    if (!nested.has(where)) continue;
+    const kept = tablesStated(held, nestedWorkspaceFields(cards, where));
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
@@ -264,20 +269,16 @@ function nestedWorkspaceFields(cards, where) {
   return held;
 }
 
-function tablesStated(held, fields, root) {
+function tablesStated(held, fields) {
   const rows = [];
   let head = '';
   let sealing = false;
-  let state = 'before';
   const written = new Set();
-  const rustVersion = fields.get('rust-version');
   for (const line of splitLines(held)) {
     const named = line.trim().match(/^\[([^\]]+)\]$/u);
     if (named !== null) {
-      if (state === 'package') rows.push(`rust-version = ${rustVersion}`);
       head = named[1];
-      sealing = root && /^workspace(?:\.dependencies)?$/u.test(head);
-      state = rustVersion !== undefined && head === 'package' ? 'package' : 'other';
+      sealing = /^workspace(?:\.dependencies)?$/u.test(head);
       rows.push(line);
       if (head === 'workspace.package') {
         for (const [field, value] of fields) {
@@ -291,15 +292,9 @@ function tablesStated(held, fields, root) {
       const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
       if (field !== null && written.has(field[1])) continue;
     }
-    if (state === 'package' && root && /^\s*rust-version\s*=/u.test(line)) {
-      rows.push(`rust-version = ${rustVersion}`);
-      state = 'done';
-      continue;
-    }
     if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
     rows.push(line);
   }
-  if (state === 'package' && root) rows.push(`rust-version = ${rustVersion}`);
   return rows.join('\n');
 }
 
