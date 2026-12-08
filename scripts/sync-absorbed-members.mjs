@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
-import { OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
+import { OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
 import { targetDir } from './target-dir.mjs';
 import {
   DECLARATION_PATH,
