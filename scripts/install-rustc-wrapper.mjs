@@ -3,12 +3,10 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, wri
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { homeCard, ownEnvironment, productEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
+import { ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
 import { readStringArray } from "./toml-lines.mjs";
-
-export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
 export const LAND = "--land-card-edges";
 
@@ -171,7 +169,7 @@ export function buildWrapper() {
 export function cratesLock() {
   const card = rootCardPath();
   const members = readStringArray(readFileSync(card, "utf8"), "members", card);
-  standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: productEnvironment(process.env) });
+  standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: ownEnvironment(process.env) });
   const cargo = lockPath();
   if (!existsSync(cargo)) throw new Error(`[install-rustc-wrapper] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
   const held = (readFileSync(cargo, "utf8").match(/^\[\[package\]\]/gmu) ?? []).length;
@@ -189,7 +187,6 @@ export function seamHostCards() {
 }
 
 export function wrapperCardAt() {
-  homeCard();
   return wrapperCard();
 }
 

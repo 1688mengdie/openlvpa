@@ -32,10 +32,6 @@ export function chainEnvironment(added = {}, environment = process.env) {
   return { ...environment, ...added };
 }
 
-export function cargoEnvironment() {
-  return chainEnvironment({ CARGO_TARGET_DIR: targetDir() });
-}
-
 export function pnpmEnvironment() {
   const added = { PNPM_HOME: targetPath(PNPM_HOME_DIR), pnpm_config_pm_on_fail: 'ignore', PNPM_CONFIG_PM_ON_FAIL: 'ignore' };
   for (const [key, directory] of PNPM_CONFIGURATION) {
@@ -127,7 +123,7 @@ export function spawnCommand(command, args, { environment = process.env, ...opti
 }
 
 function statedAt(cwd, environment) {
-  const held = ['CARGO_HOME', 'RUSTUP_HOME', 'CARGO_TARGET_DIR', 'RUSTC_WRAPPER', 'LVPA_RUSTC_WRAPPER']
+  const held = ['CARGO_HOME', 'RUSTUP_HOME', 'CARGO_TARGET_DIR', 'RUSTC_WRAPPER']
     .map((name) => `${name}=${environment[name] ?? ''}`)
     .join(' ');
   return `${cwd} under ${held}`;

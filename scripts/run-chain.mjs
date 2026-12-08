@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf, mirrorRoot, seriesHome } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { standRun, speakRun, cargoEnvironment } from './target-dir.mjs';
-import { productEnvironment } from './build-environment.mjs';
+import { standRun, speakRun } from './target-dir.mjs';
+import { ownEnvironment } from './build-environment.mjs';
 import { readJsonText } from './toml-lines.mjs';
 import { STEPS, runStep } from './sync-upstream.mjs';
 
@@ -125,7 +125,7 @@ function installerTemplate() {
 }
 
 async function pack() {
-  await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), productEnvironment(cargoEnvironment()));
+  await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), ownEnvironment(process.env));
   const version = readFileSync(installStepFileOf(SERIES_HOME, 'package.json'), 'utf8').match(/"version"\s*:\s*"([^"]+)"/u)?.[1];
   const written = join(outputOf(), installerTemplate().replace(TEMPLATE_SLOT, (_, slot) => ({
     appName: packageName(),
