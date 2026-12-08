@@ -22,6 +22,8 @@ const CARGO_DIRECTORY = ".cargo";
 
 const CARGO_CARD = "config.toml";
 
+const WRAPPED_CARD = "config.lvpa.toml";
+
 const CARGO_HOME = "CARGO_HOME";
 
 const HOST_CARD = "Cargo.toml";
@@ -45,38 +47,36 @@ function runCargo(args, { cwd, environment }) {
 }
 
 export function wrapperEnvironment(environment = process.env) {
-  const held = chainEnvironment({ [WRAPPER_ENV]: wrapperBinary(), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() }, environment);
+  const held = ownEnvironment(environment);
+  delete held.CARGO_TARGET_DIR;
+  return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary(), LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: targetDir() }, held);
+}
+
+export function ownEnvironment(environment = process.env) {
+  const held = chainEnvironment({}, environment);
   delete held.RUSTC_WRAPPER;
-  delete held[CARGO_HOME];
+  delete held[WRAPPER_ENV];
+  const home = ownCargoHome();
+  if (home === undefined) delete held[CARGO_HOME];
+  else held[CARGO_HOME] = home;
   return held;
 }
 
-export function ownEnvironment(environment) {
-  const held = wrapperEnvironment(environment);
-  return chainEnvironment({ [CARGO_HOME]: ownCargoHome() }, held);
+function ownCargoHome() {
+  if (!existsSync(wrapperBinary())) return undefined;
+  const inherited = repositoryCargoHome();
+  return inherited === undefined || !readsTheWrapper(inherited) ? inherited : targetPath("cargo-home");
 }
 
-function ownCargoHome() {
-  const inherited = repositoryCargoHome();
-  const home = existsSync(wrapperBinary()) ? targetPath("cargo-home") : inherited;
-  if (home === undefined) {
-    throw new Error(
-      `[install-rustc-wrapper] no CARGO_HOME stands stated, and a run of this repository under a home of its own reads the ` +
-        `${CARGO_DIRECTORY}/${CARGO_CARD} of that home alone`,
-    );
-  }
-  return home;
+function readsTheWrapper(home) {
+  return existsSync(join(home, CARGO_DIRECTORY, CARGO_CARD)) || existsSync(join(home, CARGO_DIRECTORY, WRAPPED_CARD));
 }
 
 function repositoryCargoHome() {
   const stated = process.env[CARGO_HOME];
-  if (stated === undefined || stated === "") {
-    const home = process.env.USERPROFILE ?? process.env.HOME ?? "";
-    return home === "" ? undefined : join(home, ".cargo");
-  }
-  const held = resolve(stated);
-  const under = relative(targetDir(), held);
-  return under === "" || (!under.startsWith("..") && !isAbsolute(under)) ? undefined : held;
+  if (stated !== undefined && stated !== "") return resolve(stated);
+  const home = process.env.USERPROFILE ?? process.env.HOME ?? "";
+  return home === "" ? undefined : join(home, ".cargo");
 }
 
 function wrapperCard() {
