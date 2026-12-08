@@ -30,7 +30,8 @@ import {
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
-import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './install-rustc-wrapper.mjs';
+import { buildWrapper, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
+import { wrapperBinary } from './build-environment.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, readStringArray } from './toml-lines.mjs';
