@@ -636,8 +636,7 @@ function attributeText(attributesText, regionList) {
   const held = plain.length === 0 ? [''] : plain;
   const rows = held[held.length - 1] === '' ? held.slice(0, -1) : held;
   if (rows.every((line) => line === '')) rows.pop();
-  while (rows.length !== 0 && rows[rows.length - 1] === '') rows.pop();
-  return [...rows, ...regionList.flatMap((region) => [region.begin, ...region.rows, region.end])].join(lineTerminator(attributesText));
+  return lineText([...rows, ...regionList.flatMap((region) => [region.begin, ...region.rows, region.end])], lineTerminator(attributesText));
 }
 
 function writeRootCard(manifestText, attributesText, parts) {
