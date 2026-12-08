@@ -291,7 +291,7 @@ function tablesStated(held, fields, root) {
       const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
       if (field !== null && written.has(field[1])) continue;
     }
-    if (state === 'package' && /^\s*(?:"rust-version"|rust-version)\s*=/u.test(line)) {
+    if (state === 'package' && root && /^\s*rust-version\s*=/u.test(line)) {
       rows.push(`rust-version = ${rustVersion}`);
       state = 'done';
       continue;
@@ -299,7 +299,7 @@ function tablesStated(held, fields, root) {
     if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
     rows.push(line);
   }
-  if (state === 'package' && rustVersion !== undefined) rows.push(`rust-version = ${rustVersion}`);
+  if (state === 'package' && root) rows.push(`rust-version = ${rustVersion}`);
   return rows.join('\n');
 }
 
