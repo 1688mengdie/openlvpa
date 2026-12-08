@@ -100,17 +100,12 @@ export function absorbedProjects() {
   return projects.filter((entry) => isProject(entry));
 }
 
-/// The trees that reach a Cargo face: a tree the workspace compiles, which is every tree but the one landed as a payload.
 export function compiledProjects() {
   return absorbedProjects().filter((project) => mechanism(project) !== 'python-payload');
 }
 
-/// One root holds one tree, and this is the root the take lands it at, the mirror reads it at, the strip acts on it at
-/// and NOTICE names it by: a declared root that stands anywhere else states a second copy of the same tree.
 export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
 
-/// A file a tree states, read at the one copy the tree stands at: the take is the copy the chain lands the tree at and reads every
-/// card off, and a place that copy holds nothing at stops the run by name rather than by a read that finds nothing.
 export function treeFile(project, relative) {
   const root = takeRoot(project);
   const at = join(root, ...relative.split('/').filter((part) => part !== '' && part !== '.'));
@@ -122,8 +117,6 @@ export function treeFileOf(id, relative) {
   return treeFile(declaredProject(id, relative), relative);
 }
 
-/// The runner's own card is the workspace the CLI builds the runner from: it stands below the tree the chain reads, and the
-/// release the CLI is taken at is the release that card states.
 export function nativeCard() {
   return treeFileOf(SERIES_HOME, NATIVE_CARD);
 }
@@ -132,30 +125,21 @@ export function treeMember(entry) {
   return entry.split('/').filter((part) => part !== '' && part !== '.').join('/');
 }
 
-/// The place a member of a tree the workspace compiles stands at, as a row of a card states it: every such row is read from the
-/// directory the root card stands in, whatever card lists it.
 export function memberRow(project, entry) {
   const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
   return rootedAt(inside, root) ? inside : cardPath(inside, root);
 }
 
-/// The place a member of any tree stands at on disk, as the directory it is read at: a tree landed as a payload reaches no Cargo
-/// face and stands below no card, and no row names it, so the place it stands at is the mirror of that tree alone.
 export function memberLanding(project, entry) {
   const inside = treeMember(entry);
   return inside === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...inside.split('/'));
 }
 
-/// Whether a tree joins the workspace the root card heads: a payload tree states no crate, so no `members` row, no `exclude` row
-/// and no `path` row of that card names it.
 export function joinsWorkspace(project) {
   return mechanism(project) !== 'python-payload';
 }
 
-/// The place a member of the root workspace stands at, as a row of the root card states it: a tree that joins the workspace is
-/// read from the directory the root card stands in, and a tree that stands outside that workspace names no row — a row reading
-/// it stops the run by name.
 export function workspaceRow(project, entry) {
   if (!joinsWorkspace(project)) {
     throw new Error(
@@ -166,10 +150,6 @@ export function workspaceRow(project, entry) {
   return memberRow(project, entry);
 }
 
-/// The place one member of a workspace card stands at, as the place below the directory the root card stands in: the card hands
-/// each entry the root the workspace is resolved on, and the root hands it the directory the tree stands at together with the part
-/// of the entry below it. A tree that hands its crate in from a directory below its root states that entry twice — as the directory
-/// its card stands at, and as the crate whose sources that directory keeps — so the entry stands at the crate's directory.
 export function workspaceEntry(project, entry) {
   const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
@@ -179,23 +159,15 @@ export function workspaceEntry(project, entry) {
   return crate !== '' && inside === crate ? cardPath(crate, root) : `${root}/${inside}`;
 }
 
-/// Whether an entry already stands at the place it names below the root card: the tree's own card states its members from the root
-/// the workspace is resolved on, and a list this repository writes states the same place, so an entry carrying that root names
-/// itself rather than a place inside it. A tree the root card stands at states no prefix, and an entry of it names itself alone.
 function rootedAt(entry, base) {
   return base === '' || entry === base || entry.startsWith(`${base}/`);
 }
 
-/// The place one member of a frontend closure stands at, as the row the card the install reads states it: the closure is read
-/// off one tree and laid out below the directory that card stands in, so a member stands at the place the tree holds it and the
-/// root of that tree is the one place no part of it names, which the card states as `.`.
 export function frontendMember(project, entry) {
   const inside = treeMember(entry);
   return inside === '' ? '.' : inside;
 }
 
-/// The place a `path` row of the root card is read from: the card states every row from the directory it stands in, so the row
-/// names the place the tree stands at below that directory and no other.
 export function cardBase(root) {
   const from = dirname(rootCardPath());
   const under = relative(from, root);
@@ -206,8 +178,6 @@ export function cardBase(root) {
   return under.split(sep).join('/');
 }
 
-/// The tree one place the root card states stands in, and `null` where that place climbs above the card: a row is read from the
-/// directory the card stands in, so a row that climbs above it names no tree this workspace holds.
 export function treeAt(place) {
   const parts = place.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
   if (parts[0] === '..') return null;
@@ -224,22 +194,14 @@ export const TAKE_DIRECTORY = '取料处';
 
 export const MIRROR_DIRECTORY = '成品仓';
 
-/// The take is the copy the tree is landed at and the one copy every read of its cards answers: it is taken whole again on every
-/// run, so a card read off it is the card this round states and no run reads a value a run before it left. It is dissolved with
-/// the strip, and no copy of the tree stands beside it for a reader to answer a second time.
 export function takeRoot(project) {
   return join(targetDir(), TAKE_DIRECTORY, project.id);
 }
 
-/// The mirror is the copy of the tree this chain builds and ships, below the working root and apart from the take: the strip acts
-/// on the take and lays its result here, and every step that reads the sources the build compiles reads them at this root.
 export function mirrorRoot(project) {
   return join(targetDir(), MIRROR_DIRECTORY, project.id);
 }
 
-/// A script of a tree as a step below the install reads it: the take is the copy the tree is laid at and the install lays the
-/// closure at the mirror alone, so a step that resolves a package out of one reads the script at the mirror and the take carries no
-/// copy of what it resolves beside one.
 export function installStepFileOf(id, relative) {
   const at = join(mirrorRoot(declaredProject(id, relative)), ...relative.split('/').filter((part) => part !== '' && part !== '.'));
   if (existsSync(at)) return at;
@@ -254,9 +216,6 @@ function declaredProject(id, relative) {
   return project;
 }
 
-/// The one tree the workspace is read off, whose root card, frontend card and lock stand at its mirror root: every card the
-/// merge writes for the whole workspace stands there, so the directory they stand in is the one directory a package manager
-/// resolves the closure of that workspace from.
 function seriesHome() {
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   if (home === undefined) {
@@ -273,10 +232,6 @@ export function lockPath() {
   return join(dirname(rootCardPath()), 'Cargo.lock');
 }
 
-/// The directory the workspace of this chain stands in, which is the mirror root of the tree the root card is read off: the card
-/// the merge writes for the whole workspace stands there, so the packages a frontend of it reads resolve from a store laid there
-/// rather than from the repository that carries the generator. One reading, so the install, the lock and the card that lists the
-/// members are three answers about one directory.
 export function mirrorWorkspaceRoot() {
   return dirname(rootCardPath());
 }
@@ -289,11 +244,6 @@ export function declarationOf(project) {
   return registered;
 }
 
-/// A card the take writes under its own name is the one card that answers from the declaration: the upstream stores its
-/// frontends in more than one package manager, so a tree's own root card stands in the tree and every directory a frontend
-/// stands at writes one of its own, and two origins do not fetch either of them at the same commit. The tree carries the
-/// card and the take carries its content, so the declaration is where that one card is read. A project that names no such
-/// card answers from the tree alone.
 export function takenCardName(project) {
   const declared = declarationOf(project);
   const named = declared?.takenCard;
@@ -313,9 +263,6 @@ export function takenCardName(project) {
   return named;
 }
 
-/// The cards a take answers from the declaration: the card its crates stand under, stated as the place it stands at below the
-/// tree root, and the card its frontends stand under, stated as the file name the take writes at the tree's root. A tree landed
-/// as a payload reaches no Cargo face and answers no card at all.
 function takenCardsOf(project) {
   const declared = declarationOf(project);
   if (mechanism(declared) === 'python-payload') return new Set();
@@ -346,9 +293,6 @@ const CARD_HEAD = (stated) => {
   return (named === null ? stated : named[1]).trim();
 };
 
-/// The line the value a card states from its first open bracket stands at, and -1 where no line closes it and it runs over the
-/// lines below: every bracket any kind opens is counted under the one it opens, so the value closes where the brackets it opened
-/// all close, and a bracket a quoted string states opens nothing.
 function closesAt(value) {
   const opened = value.search(/[{[(]/u);
   if (opened === -1) return -1;
@@ -391,10 +335,6 @@ function crateName(project) {
   return directory === '' ? null : directory.split('/')[0];
 }
 
-/// The places a required crate stands at, read off the cards the tree taken this round states: a requirement lands on the card
-/// the declaration names, and the table it lands in is the one that card states the crate at. The row is counted once, from the
-/// directory the card stating it stands in, and that directory is the place the card holds inside the tree. The take is the one
-/// copy the tree stands at, so the place is read off it and off no second copy.
 function cratePlaces(project, key) {
   const places = [];
   const root = takeRoot(project);
@@ -427,9 +367,6 @@ function cratePlaces(project, key) {
   return places;
 }
 
-/// The place one member of the root card stands at, as a row of that card names it: the base is the directory the card stands in,
-/// never the tree root, and every place below that base is read off it. A row is read from the directory of the card that states
-/// it, so the place a row states is that directory's; this answer is that place and no second reading of it.
 function rootCardRow(project, key, place) {
   const under = relative(mirrorRoot(project), place).split(sep).join('/');
   if (under === '..' || under.startsWith('../') || isAbsolute(under)) {
@@ -441,8 +378,6 @@ function rootCardRow(project, key, place) {
   return cardPath(under, cardBase(mirrorRoot(project)));
 }
 
-/// The place a required crate stands at, as the place a row of the root card names it: the take answers where that place stands,
-/// and the place is read down from the mirror the row is written below.
 export function cratePlacePath(project, key) {
   const place = cratePlaces(project, key)[0];
   if (place === undefined) {
@@ -454,10 +389,6 @@ export function cratePlacePath(project, key) {
   return rootCardRow(project, key, join(mirrorRoot(project), ...relative(takeRoot(project), place.at).split(sep)));
 }
 
-/// The row the root table states for one required crate: the place the crate stands at below the root card and the features the
-/// member cards declare for it, which are the two fields a requirement stands for and the whole of it. A declaration that states
-/// the place itself states it from the tree root, and a declaration that names no place takes the place the tree's own cards state
-/// it at; both are answered by the one reading of a row of the root card.
 export function rootEdgeOf(project, crate) {
   const path = crate.path === null || crate.path === undefined
     ? cratePlacePath(project, crate.key)
@@ -465,34 +396,25 @@ export function rootEdgeOf(project, crate) {
   return `${crate.key} = { ${[`path = ${JSON.stringify(path)}`, featureRow(crate.features)].join(', ')} }`;
 }
 
-/// The one line a member card states for a required crate: the reach every member has of the root table, and the features the
-/// member cards declare for it, so the reach carries the feature face the root table inherits to it.
 export function memberEdgeOf(crate) {
   return `${crate.key} = { ${['workspace = true', featureRow(crate.features)].join(', ')} }`;
 }
 
-/// The one reader of a feature list as a card states it.
 export function featureNames(stated) {
   return stated.replace(/^\[/, '').replace(/\]$/, '').split(',')
     .map((name) => name.trim().match(/^"(.*)"$/u)?.[1] ?? name.trim().match(/^'(.*)'$/u)?.[1] ?? name.trim())
     .filter((name) => name !== '');
 }
 
-/// The one writer of a feature list as a field: a field is its value, and the empty list stands as no field at all.
 export function featureRow(features) {
   return features.length === 0 ? null : `features = [${features.map((name) => JSON.stringify(name)).join(', ')}]`;
 }
 
-/// The table a required crate lands in on a card: the table the tree states that crate at, and where the card no longer
-/// carries that table the card's own `[dependencies]`, since a card states one row of one key.
 export function requiredTable(project, crate, text) {
   const declared = cratePlaces(project, crate.key)[0]?.table;
   return declared !== undefined && dependencyTables(text).includes(declared) ? declared : MEMBER_DEPENDENCIES_TABLE;
 }
 
-/// The keys one card states in its dependency tables, which Cargo reads as the keys of the card: a key stated under any one of
-/// them and a key stated again under another are one key the card states twice, so this is the whole of the card a requirement is
-/// asked of.
 export function memberDependencyKeys(text) {
   return new Set(
     [...new Set(dependencyTables(text))].flatMap((table) => (
@@ -501,13 +423,11 @@ export function memberDependencyKeys(text) {
   );
 }
 
-/// The dependency tables one card states: the heads of it a crate stands in, each read as the table it is.
 function dependencyTables(text) {
   const heads = splitLines(text).map((line) => line.trim().match(/^\[([^\]]+)\]$/u)?.[1].trim() ?? '');
   return heads.filter((head) => CARRIED_EDGE_TABLES.test(head));
 }
 
-/// The line below the last statement of a table, up to the head that closes it.
 function tableEnd(lines, table) {
   const open = lines.findIndex((line) => line.trim() === `[${table}]`);
   if (open < 0) return -1;
@@ -520,18 +440,6 @@ function tableEnd(lines, table) {
   return last + 1;
 }
 
-/// The card of a tree with the crates its patches require standing in it: a requirement states the reach every member has of
-/// the root table, with the features the declaration names for it, a card a patch landed its body in is a member card, and a
-/// key the card does not state is the card's own to answer. The requirement lands in the table the card states the crate at,
-/// and in the table `target.'cfg(windows)'.dependencies` only where that card states one: a crate a patch reads is read by the
-/// module the patch writes, which no target a card states narrows.
-///
-/// Cargo reads a card's dependency keys as one set, so a key stated under one of those tables stands on the card: a card that
-/// states it there answers it, and the table a fresh key lands in is a place no key of the card stands at yet.
-///
-/// The card at a tree's root is the one table every member of that workspace reaches, so the requirement lands in
-/// `[workspace.dependencies]` there, entered the way the root table enters it and read off the one card an absorbed tree states:
-/// a row that card states is that row, and a row it lacks is fresh only by that reading.
 export function carriedPatchEdges(project, where, text, crates, template) {
   if (crates.length === 0) return text;
   const root = where === TREE_MANIFEST && mechanism(project) === 'cargo-workspace';
@@ -556,11 +464,6 @@ export function carriedPatchEdges(project, where, text, crates, template) {
   return lines.join(run);
 }
 
-/// The root card a tree states, with the row of every required crate standing in `[workspace.dependencies]`: the row is the
-/// place the crate stands at below the root card and the features the member cards declare for it, which are one crate's one row
-/// in the one table the members reach it through. The table the row lands in is the one card the row is written on, so a key that
-/// card already states is a row read from the directory that card stands in whatever card stated it first, and a row that climbs
-/// above that directory is rewritten where it stands rather than answered a second time beside itself.
 export function carriedRootRows(project, text, crates) {
   if (crates.length === 0) return text;
   const lines = splitLines(text).map(contentOf);
@@ -585,10 +488,6 @@ export function carriedRootRows(project, text, crates) {
   return lines.join(run);
 }
 
-/// The row one root table already states for a required crate, read from the directory the root card stands in: the card the row
-/// stands on is the one place every `path` row of it is counted from, and a card that carried the row in from another directory has
-/// it climbing above this one, so the place the row states is taken and the row written back as the place that stands. A row that
-/// states no place, or states one already below the card, is that row. A key a head opens on its own is no row of this table.
 function relandRootRow(project, lines, crate) {
   const at = rootTableAt(lines);
   if (at < 0) {
@@ -608,15 +507,10 @@ function relandRootRow(project, lines, crate) {
   }
 }
 
-/// The crate one row of a card names: the last segment of a dotted key, unquoted, which is the name TOML reads the row under.
 function memberKey(stated) {
   return stated.split('.').map((part) => part.replace(/^["']|["']$/gu, '')).pop();
 }
 
-/// Every row one card states in one table, as the key it states there: a head opens the table it names to the head after it, a
-/// comment opens nothing and states no row, and a row whose value runs over several lines is the one statement of its own key.
-/// A key a head opens on its own is a key of the table that head names, and the last name of a dotted key is the key of the
-/// table above it.
 function statementKeys(text, table) {
   const rows = [];
   let under = table;
@@ -638,16 +532,11 @@ function statementKeys(text, table) {
   return rows;
 }
 
-/// The keys one card states in the root table, which every member of the workspace reaches through `workspace = true`: a card
-/// that writes the keys there as `[workspace.dependencies]` rows and a card that names no head of it, which TOML reads the same
-/// way, state the one table.
 export function rootDependencyKeys(text) {
   const tables = text.match(ROOT_DEPENDENCIES_TABLE) === null ? [''] : [ROOT_DEPENDENCIES_TABLE];
   return new Set(tables.flatMap((table) => statementKeys(text, table).map((row) => row.key)));
 }
 
-/// The line below the last statement of the root table, up to the head that closes it: the table opens at its own head and at a
-/// row naming a key of it, so the rows below either opening are the rows of that one table.
 function rootTableEnd(lines) {
   const open = rootTableAt(lines);
   if (open < 0) return -1;
@@ -660,8 +549,6 @@ function rootTableEnd(lines) {
   return last + 1;
 }
 
-/// The line the `[workspace.dependencies]` head stands on: a card that opens the table and a card that opens it by its first
-/// row are the one table, and a row written under either is a row of that table.
 function rootTableAt(lines) {
   const open = lines.findIndex((line) => line.trim() === `[${ROOT_DEPENDENCIES_TABLE}]`);
   if (open >= 0) return open;
@@ -669,14 +556,6 @@ function rootTableAt(lines) {
   return lines.findIndex((line) => stated.test(line));
 }
 
-/// One patch's replacements landed on one source text, read by the one rule this repository states for an anchor: the
-/// declarations stand one after another in the order they are stated, and each `find` is located in the text the ones before
-/// it have already landed on, so a `find` stated over a place an earlier one rewrote is read where that rewrite left it and
-/// no two anchors are answered off one text. A `find` that stands nowhere in the text it is read on comes back in `lost` with
-/// a count of zero because the tree it names has moved out from under the anchor, a `find` that stands twice comes back as
-/// the fact that it stands more than once, and each is reported at the order it was stated in rather than at the end. The
-/// snapshot and the mirror are two copies of one tree, so both are written by this reading rather than each deciding for
-/// itself what a patch lands.
 export function patchSource(source, face) {
   const replacements = (face?.replacements ?? []).filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
@@ -699,10 +578,6 @@ function occurrences(text, find) {
   return text.split(find).length - 1;
 }
 
-/// What one declaration says it changes, read off the two shapes `patches/` states it in: a declaration names one source
-/// and its replacements, or names a `files` list of them where one patch reaches several sources. Both shapes name the
-/// same thing — a source and the spans of it a patch means — so every reader of `patches/` asks this and none of them
-/// expands the shapes for itself.
 export function patchSourceFiles(name, face) {
   if (Array.isArray(face?.files)) {
     return face.files
@@ -713,10 +588,6 @@ export function patchSourceFiles(name, face) {
   return [{ name, file: face.file.replace(/\\/g, '/'), replacements: face.replacements ?? [] }];
 }
 
-/// The crates one declaration requires beyond what a source of it names: a body is written against crates the tree's cards
-/// state for one target alone, so the declaration names them itself and this is the one reader of that list. A crate there is
-/// named by its key and the features its workspace resolves it under; the series it resolves at stays the root card's one
-/// statement of that series, which a crate standing at a path below the tree already has one of.
 export function patchCrateEdges(name, face) {
   if (face?.crates === undefined) return [];
   if (!Array.isArray(face.crates)) {
@@ -737,8 +608,6 @@ export function patchCrateEdges(name, face) {
   });
 }
 
-/// Every source `patches/` names, declaration by declaration, so a caller walks the whole set without reading the two
-/// shapes itself and without reading the directory a second time.
 export function declaredPatchFiles() {
   const dir = join(SCRIPT_DIR, '..', 'patches');
   if (!existsSync(dir)) return [];
@@ -750,9 +619,6 @@ export function declaredPatchFiles() {
   return held;
 }
 
-/// The crates `patches/` requires for one tree, declaration by declaration: a body is written against a crate the tree's
-/// cards state for one target alone, so the declaration names that crate itself and the requirement lands in the table the
-/// members reach it through.
 export function declaredPatchCrates() {
   const dir = join(SCRIPT_DIR, '..', 'patches');
   if (!existsSync(dir)) return [];
@@ -767,8 +633,6 @@ export function declaredPatchCrates() {
   return held;
 }
 
-/// The patches `patches/` declares for one place of one tree: a tree reads only the declarations that name a file of
-/// its own, and a declaration names that tree by its `id`.
 export function patchesAt(project, where) {
   const held = [];
   for (const { name, face, files } of declaredPatchFiles()) {
@@ -780,8 +644,6 @@ export function patchesAt(project, where) {
   return held;
 }
 
-/// The card one landing names, as the place it stands at below the tree root: a body lands in a file the tree states, and the
-/// crate that builds that file is the crate whose card stands above it.
 function landingCard(project, landed) {
   const stated = typeof landed === 'string' && landed.startsWith(MEMBER_LANDING) ? landed.slice(MEMBER_LANDING.length) : landed;
   if (typeof stated !== 'string' || !stated.startsWith(`${project.id}/`)) {
@@ -803,11 +665,6 @@ function landingCard(project, landed) {
 
 const MEMBER_LANDING = 'member:';
 
-/// The crates every declaration of one tree requires, keyed by the card the requirement lands in and the features each crate
-/// is required under: every crate the tree carries is already stated by the root card, so a requirement lands on the member
-/// card the declaration names and states the reach every member has of that root table, with those features on it. This is
-/// the whole of what `patches/` requires of a tree: the member card's row is written by `memberEdgeOf()` and the root card's
-/// row by `rootEdgeOf()`, both off that one feature face.
 export function patchedCrateEdges(project) {
   const edges = new Map();
   for (const { tree, key, landed, features, path } of declaredPatchCrates()) {
@@ -825,8 +682,6 @@ export function patchedCrateEdges(project) {
   return [...edges.entries()];
 }
 
-/// A lock a tree carries beside the crate it hands in speaks on its own, and the root resolves the one lock: the lock leaves the
-/// take. A card that states members at that place is another crate's card and states no lock of its own there.
 function takeCrateLock(project, root) {
   if (mechanism(project) === 'python-payload') return;
   const directory = dirname(join(root, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.')));
@@ -855,10 +710,6 @@ function patchedCards(project) {
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
 
-/// A card a tree carries and the strip leaves stands on the copy the tree stands at: that copy is the one copy of the tree at one
-/// commit, so a card that answers `strip` stands in no list — the list and the strip are one predicate read twice, over one root,
-/// never two answers about one file. A card a directory carries below an installed one speaks for a package no tree states, so
-/// that walk skips the one directory name. A tree whose copy stands nowhere answers the cards the declaration states there.
 export function takeCards(project) {
   const root = takeRoot(project);
   const face = stripRules(project);
@@ -882,10 +733,6 @@ export function takeCards(project) {
   return cardsWithoutStrippedTargets(face, held);
 }
 
-/// A card states the targets it carries as rows beside the code, and the strip takes a target's directory whole while the card
-/// stating it stays: a row naming a directory the strip took is a row pointing at nothing, and a card that states one is a card
-/// no reader of it parses. The rows and the directories are one answer about one statement, so the rows the strip took the
-/// directory of leave the card by the one predicate the strip acts with.
 function cardsWithoutStrippedTargets(face, held) {
   const cards = new Map();
   for (const [where, card] of held) {
@@ -900,9 +747,6 @@ const TARGET_ROW = /^[ \t]*\[\[\s*(test|bench|example)\s*\]\][ \t]*\r?\n((?:(?![
 
 const TARGET_DIRECTORIES = Object.freeze({ test: 'tests', bench: 'benches', example: 'examples' });
 
-/// The targets one card states whose directory the strip takes whole: a target stands at the place its `path` names from the card's
-/// own directory, or at the directory of its kind beside the card, and the row leaves where the strip takes that directory. A path
-/// that climbs above the tree names no directory of it, so no row leaves by it.
 function strippedTargets(face, where, text) {
   const directory = directoryOf(where);
   const taken = new Set();
@@ -920,14 +764,10 @@ function targetOf(kind, body) {
   return `${kind} ${body.match(/^[ \t]*name[ \t]*=[ \t]*"([^"]*)"/mu)?.[1] ?? ''}`;
 }
 
-/// Every card one copy of one tree carries, walked by the same predicate the strip acts with: a card the strip takes is a card
-/// this list never states, so the strip and the list are one answer about one file.
 export function carriedCardNames(project) {
   return carriedByTree(project, stripRules(project)).map((where) => `${project.id}\u0000${where}`);
 }
 
-/// The cards one copy of one tree states, walked by the same predicate the strip acts with: a card the strip takes is a card
-/// this list never states, so the strip and the list are one answer about one file.
 export function carriedByTree(project, face) {
   const root = takeRoot(project);
   const cards = [];
@@ -946,23 +786,15 @@ export function carriedByTree(project, face) {
   return cards;
 }
 
-/// Every place a tree states a card of its own, read off the one copy the tree stands at: a card the strip takes is a card this
-/// list never states. A card a directory carries below an installed one is skipped by that walk, so the list is read the same way
-/// here.
 function statedWheres(project) {
   return [...takeCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
 }
 
-/// The text one card the list states stands at: the card the take states at that place with the patches of this round landed on
-/// it, and where the take holds no copy of a card of that place, the card the declaration states there.
 function carriedText(patched, carried, where) {
   const landed = patched.get(where)?.text;
   return landed !== undefined && landed !== '' ? landed : carried.get(where)?.text ?? null;
 }
 
-/// The cards a tree states, read at the one place they are written: the take, which `取料` lands whole and reads again on every
-/// run. Every card a tree states stands on this list, whatever its name: a reader of the tree's member cards asks
-/// `snapshotMemberOf()` for the one card its crates stand on.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const taken = takenCardsOf(declared);
@@ -985,9 +817,6 @@ export function snapshotSections(project) {
   return new Map(kept);
 }
 
-/// One listed member stands as its card, and the root stands as the tree's own: every card below a member is a package that member
-/// carries rather than one the tree installs, so the member's own card is the card of the closure. A tree that lists no member
-/// stands its frontends at the roots in `sync.frontend` and nowhere else.
 export function frontendCards(project) {
   const listed = workspaceFiles(takeRoot(project));
   return new Map(
@@ -1000,8 +829,6 @@ export function frontendCards(project) {
   );
 }
 
-/// The one card a tree states its members in stands on the take, and no tree states it twice: a second card of that name
-/// where the tree's own crate card stands is which crate the tree's dependencies stand written in.
 function snapshotReadingProblem(declared) {
   const why = memberCardProblem(declared);
   if (why === null) return null;
@@ -1016,9 +843,6 @@ function memberCardProblem(project) {
     : `${TREE_MANIFEST} and ${own} both, and a tree states its dependencies in one crate`;
 }
 
-/// The card a tree states its members in stands where the crate that tree hands in stands, read off the same declaration the
-/// member is: a tree whose crate stands at its root states the card at that root, and a tree whose crate stands below the
-/// directory its shell was built in states the card at that directory, below the tree's own frontend card.
 export function snapshotMemberOf(project) {
   return mechanism(project) === 'python-payload' ? '' : crateCardOf(project);
 }
@@ -1038,10 +862,6 @@ export function snapshotMemberText(project) {
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
-/// The directories a tree reads as workspaces of their own: a directory that carries a card written in the workspace
-/// dialect, and the directory a frontend root of that tree stands under. A command a card states with `--dir` is resolved
-/// from the directory that card stands in, and each of those targets is a directory pnpm and vite read as a workspace of its
-/// own; a tree's set is therefore its own workspaces together with every directory a script of its stated cards reaches.
 export function workspaceDirectories(project) {
   const taken = takeCards(project);
   const found = new Set();
@@ -1069,15 +889,12 @@ export function workspaceDirectories(project) {
   return [...found];
 }
 
-/// The one card name a directory is written as a workspace of its own under.
 export const WORKSPACE_CARD_NAME = 'pnpm-workspace.yaml';
 
 function directoryOf(where) {
   return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
 }
 
-/// The place a stated directory command names, read from the directory the card stating it stands in: a target that climbs
-/// above the tree states no directory of that tree.
 export function resolvedPlace(from, target) {
   const parts = from === '' ? [] : from.split('/').filter((part) => part !== '' && part !== '.');
   for (const segment of target.replace(/\\/g, '/').split('/')) {
@@ -1092,8 +909,6 @@ export function resolvedPlace(from, target) {
   return parts.join('/');
 }
 
-/// Every directory one card of a tree states as a place its scripts run a command in: the `--dir` a package manager is
-/// handed, which is the one reading the cards of these trees write.
 export function directoryCommands(text) {
   const held = [];
   let card;
@@ -1121,8 +936,6 @@ export const EXCLUDED_CRATES = 'excludedCrates';
 
 export const EXCLUDED_FROM_VENDOR = 'excludedFromVendor';
 
-/// The directories a tree carries and does not take: each stands below the tree root with the names it is rooted on, and the
-/// one card of each stands written below it.
 function excludedCrates(manifest) {
   const face = manifest[EXCLUDED_CRATES];
   if (face === undefined) return [];
@@ -1140,10 +953,6 @@ function excludedCrates(manifest) {
   return face;
 }
 
-/// Whether a step of a tree's path is the directory a take leaves where it stands: it is a whole path below the tree root, and
-/// the entries the take leaves are the directory itself and the one card the mirror needs below it — the card of the crate that
-/// speaks from the repository root. Read against the tree root itself the answer is false, so the bench the tree stands on is
-/// never one the take left.
 function leftByTake(manifest, path, root = '') {
   if (root !== '' && path === root) return false;
   const parts = path.split('/').filter((part) => part !== '');
@@ -1177,8 +986,6 @@ function speaksAlone(project, root, manifest, name, above, directory) {
   });
 }
 
-/// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no
-/// card: the card is the promise a member stands on, so it leaves by no name rule and only `excludedCrates` takes one.
 export function stripManifest(project) {
   const face = declaration().strip;
   if (typeof face !== 'object' || face === null || Array.isArray(face)) {
@@ -1187,8 +994,6 @@ export function stripManifest(project) {
   return { project, ...face };
 }
 
-/// The rules act on the copy the caller walks, and the member list they read is the list that copy states: a tree stripped on the
-/// take answers its own root card and the copy the take is laid from states the same list, so one predicate answers one tree.
 export function stripRules(project) {
   const face = stripManifest(project);
   return {
@@ -1207,10 +1012,6 @@ function nameOf(entry) {
   return typeof entry === 'string' ? entry : entry.name;
 }
 
-/// A tree's root cards are the two files that tree is built from, and the tree root is the one place the take keeps a card of
-/// either name: a card of that name below any other directory is a card a member carries, and that member is no crate this tree
-/// hands in. A rule stated by bare name takes every card of the name, and the tree's own card is one of them, so the two are
-/// answered here and no rule of the table reaches them.
 const ROOT_CARDS = Object.freeze([TREE_MANIFEST, TREE_PACKAGE_MANIFEST]);
 
 function rootCard(entry, at) {
@@ -1223,16 +1024,10 @@ function isDirectoryEntry(entry) {
   return typeof entry !== 'string' && entry.isDirectory();
 }
 
-/// Whether a file is the member list a tree's frontends are read from: the workspace card a take carries at the tree root, where
-/// the tree states one. That card is the only one a tree's own root card installs beside, and every other card of the name stands
-/// at a root the tree states for itself, so it is a package the tree carries rather than the list of the members it installs.
 function memberList(members, entryName, where) {
   return entryName === TREE_WORKSPACE_CARD && members && where.split('/').every((part) => part === '');
 }
 
-/// The workspace files a tree states for itself, read off the copy the caller acts on: every reader asks this, so a pattern stands
-/// expanded against the tree the copy lays, and a pattern that names no directory stands in the card and names no member. A tree
-/// that states no card for itself names no member.
 function workspaceFiles(root) {
   return workspaceMembers(root) ?? [];
 }
@@ -1241,10 +1036,6 @@ export function workspaceMembers(root) {
   return existsSync(join(root, TREE_WORKSPACE_CARD)) ? listedMembers(root) : null;
 }
 
-/// The members one workspace card lists, as the places they stand at below the directory the card stands in: a pattern the card
-/// states is answered by the directories that hold a card below it, and every other row is the place it names with the root
-/// written as no place at all. A tree that states a card of its own holds the root as a package, and a list that names the root
-/// as a place below it names a package no directory there holds.
 function listedMembers(root) {
   const listed = [];
   let table = null;
@@ -1281,8 +1072,6 @@ function listedMembers(root) {
   return members;
 }
 
-/// The rows a `packages` table states on its own name: a table written as no sequence states none, and one written in the flow
-/// form states the rows between its brackets.
 function statedWorkspaceMembers(stated) {
   const held = stated.replace(/(^|\s)#.*$/, '').trim();
   if (held === '') return [];
@@ -1295,8 +1084,6 @@ function statedWorkspaceMembers(stated) {
   return held.slice(1, -1).split(',').map((one) => one.trim().replace(/^["']|["']$/gu, '')).filter((one) => one !== '');
 }
 
-/// Whether one file of a tree is the card its own member list holds: a member stands as the list states it, and the two cards that
-/// name a member's install are that member's own. A directory stands under a member by another answer, the pattern the list states.
 function workspaceMember(project, root, at) {
   const parts = at.split('/');
   const card = parts.pop();
@@ -1304,8 +1091,6 @@ function workspaceMember(project, root, at) {
   return (card === TREE_PACKAGE_MANIFEST || card === TREE_WORKSPACE_CARD) && workspaceFiles(root).includes(holds);
 }
 
-/// Every card of a tree its own list holds, written as the place each one stands at below the tree root: the card of each member,
-/// and the workspace card a member states for the members inside it.
 function workspaceCards(project, root) {
   return new Set(workspaceFiles(root).flatMap((member) => (
     member === '.' ? [TREE_PACKAGE_MANIFEST] : [`${member}/${TREE_PACKAGE_MANIFEST}`, `${member}/${TREE_WORKSPACE_CARD}`]
@@ -1317,9 +1102,6 @@ export const NATIVE_ONLY_EDGES = ['wry = { workspace = true }', 'webview2-com = 
 export const MEMBER = 'member';
 export const EXCLUDED = 'excluded';
 
-/// The card a tree states for the desktop shell, written without the two edges it states on macOS alone: the tree names
-/// `wry` and `webview2-com` over the Windows surface, where the shell it builds is the webview the crate itself reaches, and
-/// the two edges stand under `[target.'cfg(target_os = "macos")'.dependencies]` beside it.
 export function cutCard(card, text) {
   if (!card.split(/[\\/]/).join('/').endsWith(nativeOnlyCards()[0])) return text;
   const lines = text.split(/(?<=\n)/);
@@ -1359,9 +1141,6 @@ function withinBlock(lines, block) {
   return lines.slice(open + 1, end);
 }
 
-/// Every place a tree states for itself under `sync` is written as the part of it below the tree root: a key of the
-/// package-manager face states a place below the tree root, and a tree landed as a payload reaches no package manager root:
-/// that tree answers the tree root and no directory of its own.
 function syncPath(project, key) {
   if (PACKAGE_MANAGER_KEYS.includes(key) && mechanism(project) === 'python-payload') return '';
   const declared = project?.sync?.[key];
@@ -1388,30 +1167,21 @@ export function packageManifestPath(project) {
 
 export const PACKAGE_MANAGER_KEYS = Object.freeze(['packageManifest', 'shellDirectory']);
 
-/// The directory a tree's package manager roots at: the card the tree states, and the tree root where that tree states none.
 function packageManagerRoot(project) {
   const at = packageManifestPath(project);
   return at === '' ? '' : directoryOf(at);
 }
 
-/// The directory a tree keeps its shell in, stated as the place it stands at below the tree root: a tree whose shell the
-/// mirror does not take reads its frontend at the tree root and states no such directory.
 export function shellDirectory(project) {
   return syncDirectory(project, 'shellDirectory');
 }
 
-/// The directory a single-crate tree keeps the crate it hands in at, stated as the place it stands at below the tree root: the
-/// member the mirror carries, the card that member is read against and the crate that card names all stand there. A tree that
-/// states no such directory stands its crate at the root, where the tree's own frontend card stands beside it.
 export function crateDirectoryPath(project) {
   const declared = project?.sync?.backendDirectory;
   if (declared === undefined) return '';
   return syncPath(project, 'backendDirectory');
 }
 
-/// The card a single-crate tree stands a member on is the card the tree carries below the crate directory the mirror lays:
-/// the tree hands in its sources as they stand, so a card kept beside them and a member listed at the directory that carries
-/// it name one crate, and a card kept anywhere else names a crate the tree does not carry.
 export function crateCardOf(project) {
   if (mechanism(project) === 'python-payload') {
     throw new Error(
@@ -1430,8 +1200,6 @@ export function crateCardOf(project) {
   return directory === '' ? TREE_MANIFEST : `${directory}/${TREE_MANIFEST}`;
 }
 
-/// The directory a single-crate tree hands in stays where it stands while the crate below it becomes a member: a tree whose
-/// directory carries nothing but the window gives that directory up whole, and a tree that states no directory states none to give.
 export function shellIsGivenUp(project) {
   if (mechanism(project) === 'cargo-workspace') return shellDirectory(project) !== '';
   return shellDirectory(project) === '';
@@ -1453,10 +1221,6 @@ export function strippedDirectoryPath(project, root = mirrorRoot(project)) {
   return join(root, ...syncPath(project, 'shellDirectory').split('/').filter(Boolean));
 }
 
-/// The directory a tree's shell was built in, read off the one directory that tree states for it: where that directory is the
-/// shell's layer and no crate's the tree gives it up whole, and where the crate the tree hands in stands below it the directory
-/// stays and its window card is what leaves. A workspace tree states no window and so no directory of its own, and a tree landed
-/// as a payload reaches no Cargo face and states neither.
 export function productFace(project) {
   if (mechanism(project) === 'cargo-workspace') {
     if (shellDirectory(project) !== '') {
@@ -1516,9 +1280,6 @@ export function shellFace() {
   return { where, bench: held.build?.[SHELL_INTERNAL] ?? null, crate: held.crate, frame: held.frame, card };
 }
 
-/// The window card a tree's shell is drawn from, as the directories it stands below: read by the door that hands out the face
-/// and by no reader that takes the path itself, so a tree whose shell the declaration gives no window for answers `[]` here
-/// and never a path a caller splits. The face is read once and handed on, and a caller reaches it through this answer alone.
 export function shellFrameDirectories(project) {
   const face = shellFace();
   if (face === null) return [];
@@ -1565,9 +1326,6 @@ export function mechanism(project) {
   return declared;
 }
 
-/// The one crate a single-crate tree hands in stands where that tree states it, and a tree that states its crates as members
-/// of its own card hands in none: the crate a member stands for is a directory that card names, and a crate directory read off a
-/// workspace tree is a second statement of its members.
 export function assertMechanismPairing(project) {
   if (mechanism(project) === 'cargo-workspace') {
     if (crateCardOf(project) !== TREE_MANIFEST) {
@@ -1668,14 +1426,8 @@ export function frontendMembership(project, root) {
   return held.membership;
 }
 
-/// The card this repository states at its own root is the one answer to what the workspace it builds is, and a tree's root card
-/// is a card of that tree alone: a key the seed states is a key the mirror reads off the seed, so a tree that states the same key
-/// states a second answer to one question and the seed's answer is the one the chain runs on.
 const SEED_CARD = join(REPO_ROOT, TREE_PACKAGE_MANIFEST);
 
-/// The keys of the seed's root card that fix the workspace rather than describe a tree: the one place the chain reads whether the
-/// card it builds in is private, which package manager resolves its install, and which runtime runs it. A tree states its own
-/// answer to every one of them, and the mirror is the card the chain runs on, so it answers with the seed's.
 const SEED_CARD_KEYS = ['private', 'packageManager', 'engines'];
 
 export function seedCardKeys() {
@@ -1691,9 +1443,6 @@ export function seedCardKeys() {
   return new Map(SEED_CARD_KEYS.filter((key) => held[key] !== undefined).map((key) => [key, held[key]]));
 }
 
-/// A tree's root card as the card the chain runs on: the keys a tree states stand as it states them, and the keys the seed fixes
-/// are written over them from the seed. A card the seed states a key in and a tree states no card for is no card the mirror reads,
-/// so the answer is the seed's card with the tree's own keys beside it, and a key the seed states an answer for stands once.
 export function seedRootCard(text, keys = seedCardKeys()) {
   let card;
   try {
