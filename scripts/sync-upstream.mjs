@@ -300,19 +300,7 @@ function tablesStated(text, fields) {
   return rows.join('\n');
 }
 
-function tableRowsOf(text) {
-  const cut = new Set();
-  const kept = [];
-  let taken = false;
-  for (const line of text.split('\n')) {
-    if (/^[ \t]*\[/.test(line)) taken = TAKEN_TABLE.test(line);
-    if (!taken) kept.push(line);
-    else statedPath(line, cut);
-  }
-  return { text: kept.join('\n'), cut };
-}
-
-const TAKEN_TABLE = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
+const TAKEN_TABLE = /^[ \t]*\[(?:workspace|profile[.\]]|patch[.\]])/;
 
 function statesTheWorkspace(project, where) {
   return where === crateCardOf(project);
@@ -430,11 +418,11 @@ function cutWindowFace(project, root, window) {
     rmSync(at, { recursive: true, force: true });
     removed.push(`${window.directory.join('/')}/${inside}`);
   }
-  takeWorkspaceTables(dir, mechanism(project));
+  takeWorkspaceTables(dir, mechanism(project), new Set());
   return removed;
 }
 
-export function takeWorkspaceTables(dir, mechanismOfTree, cut) {
+export function takeWorkspaceTables(dir, mechanismOfTree, cut = new Set()) {
   const card = join(dir, TREE_MANIFEST);
   if (!existsSync(card)) return;
   if (mechanismOfTree !== 'cargo-workspace') return;

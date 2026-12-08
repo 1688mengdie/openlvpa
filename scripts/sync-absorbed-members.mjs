@@ -979,6 +979,23 @@ function statedDependencyKeys(absorbedText, snapshotName) {
 
 const INHERITED_PACKAGE_ROW = /^\s*([A-Za-z0-9_-]+)\.workspace\s*=\s*true\s*(?:#.*)?$/u;
 
+function declaredPackageRows(project) {
+  const declared = project.sync?.workspacePackage;
+  if (declared === undefined) return [];
+  if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
+    throw new Error(
+      `[sync-absorbed-members] \`sync.workspacePackage\` of ${project.id} is stated as ${JSON.stringify(declared)}, and the fields its ` +
+        'cards inherit from the root are an object of stated values',
+    );
+  }
+  return Object.entries(declared).map(([key, value]) => {
+    if (typeof value !== 'string' || value === '') {
+      throw new Error(`[sync-absorbed-members] \`sync.workspacePackage.${key}\` of ${project.id} states ${JSON.stringify(value)}, and a field a card inherits from the root states one value`);
+    }
+    return [key, JSON.stringify(value)];
+  });
+}
+
 function packageKeysOf(text) {
   const keys = [];
   let under = false;
@@ -1623,11 +1640,68 @@ function packageDataLines(expected) {
       if (!carried.has(key)) carried.set(key, { value, from: project.id });
     }
   }
+  for (const { project, segments } of expected) {
+    for (const [key, value] of segments.packageStated ?? []) {
+      const other = carried.get(key);
+      if (other !== undefined && other.value !== value && !sameValue(other.value, value)) {
+        throw new Error(
+          `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} for the fields a nested workspace inherits, and ` +
+            `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
+        );
+      }
+      carried.set(key, { value, from: project.id });
+    }
+  }
   for (const [key, { value, from: tree }] of carried) {
     rows.push(`# [upstream-sync] carried by ${tree}, whose cards read it from the root`);
     rows.push(`${key} = ${value}`);
   }
   return rows;
+}
+
+function lintsParts() {
+  const held = new Map();
+  for (const project of compiledProjects()) {
+    for (const [table, rows] of statedLints(readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'))) {
+      const seated = held.get(table);
+      if (seated === undefined) {
+        held.set(table, new Map(rows.map(([key, value]) => [key, { value, from: project.id }])));
+        continue;
+      }
+      for (const [key, value] of rows) {
+        const other = seated.get(key);
+        if (other !== undefined && other.value !== value) {
+          throw new Error(
+            `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} under \`[${table}]\`, and ${other.from} states it as ` +
+              `${other.value}: one key is one value every inheriting crate reads`,
+          );
+        }
+        if (other === undefined) seated.set(key, { value, from: project.id });
+      }
+    }
+  }
+  return [...held].map(([table, rows]) => ({
+    at: table,
+    rows: [...rows].flatMap(([key, { value, from: tree }]) => [`# [upstream-sync] carried by ${tree}, whose cards read it from the root`, `${key} = ${value}`]),
+  }));
+}
+
+function statedLints(text) {
+  const tables = [];
+  let current = null;
+  for (const line of textLines(text)) {
+    const head = cardHeadOf(line);
+    if (head !== null) {
+      current = /^workspace\.lints\.[^.]+$/u.test(head) ? { head, rows: [] } : null;
+      if (current !== null) tables.push(current);
+      continue;
+    }
+    if (current === null) continue;
+    const row = line.match(/^(\s*)([A-Za-z0-9_-]+|-?[A-Za-z0-9_-]+)\s*=\s*(.+)$/u);
+    if (row === null) continue;
+    current.rows.push([row[2], row[3].trim()]);
+  }
+  return tables.map((table) => [table.head, table.rows]);
 }
 
 function sameValue(one, other) {
@@ -1655,6 +1729,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))
       .map((entry) => [entry.key, entry.value.trim()])
     : [];
+  const packageStated = commands ? declaredPackageRows(project) : [];
   const packageKeys = packageKeysItLeaves(memberText);
   const depended = statedDependencyKeys(edgesText, snapshotName);
   const patchLines = buildPatchLines(edgesText);
@@ -1681,6 +1756,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       patches: patched,
       profiles: profileTables(memberText),
       package: packageRows,
+      packageStated,
     };
   }
 
@@ -1723,6 +1799,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     patches: patched,
     profiles: profileTables(memberText),
     package: packageRows,
+    packageStated,
     packageKeys,
   };
 }
@@ -1776,43 +1853,24 @@ function unquotedTree(text) {
 function treeCard(text, series = null) {
   const held = treeLines(unquotedTree(series === null ? text : memberVersionCard(text, series)))
     .filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
-  return firstStated(cardGroups(held)).join('');
+  return treeRowsOfHeads(held).join('');
 }
 
-function firstStated(lines) {
-  const out = [];
-  let head = null;
-  const stated = new Set();
-  for (const line of lines) {
-    const named = line.trim().match(/^\[([^\]]+)\]$/u);
-    if (named !== null) {
-      head = named[1];
-      stated.clear();
-      out.push(line);
-      continue;
-    }
-    const row = line.match(/^\s*([A-Za-z0-9_-]+)\s*=/u);
-    if (row === null) continue;
-    const key = `${head ?? ''}\u0000${row[1]}`;
-    if (stated.has(key)) continue;
-    stated.add(key);
-    out.push(line);
-    if (head !== null && /^[a-z-]+$/u.test(head)) out.push('');
-  }
-  return out;
+function cardHeadOf(line) {
+  const named = line.trim().match(CARD_TABLE);
+  return named === null ? null : named[1].trim();
 }
 
-function cardGroups(lines) {
+function treeRowsOfHeads(lines) {
   const out = [];
-  let head = null;
+  const heads = new Set();
   for (const line of lines) {
-    const named = line.trim().match(/^\[([^\]]+)\]$/u);
-    if (named !== null) {
-      head = named[1];
-      out.push(line, ...(/^[a-z-]+$/u.test(head) ? [''] : []));
+    const head = cardHeadOf(line);
+    if (head !== null) {
+      if (!heads.has(head)) out.push(line, ...(/^[a-z-]+$/u.test(head) ? [''] : []));
+      heads.add(head);
       continue;
     }
-    if (head !== null && /^[a-z-]+$/u.test(head)) continue;
     if (/^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) out.push(line);
   }
   return out;
@@ -2162,9 +2220,10 @@ export function rootCard() {
     expected.flatMap(({ segments }) => segments.members ?? []),
     ownCrateMembers(),
   );
-  const tree = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   const parts = [
-    { at: 'workspace.package', rows: packageDataLines(expected) },    { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
+    { at: 'workspace.package', rows: packageDataLines(expected) },
+    { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
+    ...lintsParts(),
     { at: DEPENDENCIES_TABLE, rows: dependencyLines(data) },
     { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ segments }) => segments.patches ?? []), [...singleSeries.values()].flatMap((held) => held.lines)) },
     ...profileParts(profiles),
