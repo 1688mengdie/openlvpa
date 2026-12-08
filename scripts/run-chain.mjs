@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { cargoEnvironment } from './target-dir.mjs';
+import { spawnSyncCommand, spawnCommand, cargoEnvironment } from './target-dir.mjs';
 import { STEPS, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
@@ -73,23 +72,20 @@ function say(what) {
 }
 
 function run(command, args, cwd, environment) {
-  const settled = spawnSync(quoted(command), args.map(quoted), {
+  const settled = spawnSyncCommand(command, args, {
     cwd,
-    env: environment,
+    environment,
     encoding: 'utf8',
     maxBuffer: 512 * 1024 * 1024,
-    shell: true,
   });
   const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim();
   if (said !== '') process.stderr.write(`${said}\n`);
   return settled;
 }
 
-const quoted = (word) => (/[\s"]/u.test(word) ? `"${word.replace(/"/gu, '\\"')}"` : word);
-
 function spoken(command, args, cwd, environment) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: environment, stdio: 'inherit', windowsHide: true });
+    const child = spawnCommand(command, args, { cwd, environment, stdio: 'inherit', windowsHide: true });
     child.on('error', (error) => {
       process.stderr.write(`[run-chain] ${command} does not come up in ${cwd} (${error.message})\n`);
       resolve();

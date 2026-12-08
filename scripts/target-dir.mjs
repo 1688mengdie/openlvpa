@@ -1,4 +1,6 @@
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPOSITORY_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -53,4 +55,42 @@ export function targetDir() {
 
 export function targetPath(...segments) {
   return join(targetDir(), ...segments);
+}
+
+const LAID = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
+
+function laidAt(directory, command) {
+  for (const extension of LAID) {
+    const at = join(directory, `${command}${extension}`);
+    if (existsSync(at)) return at;
+  }
+  return null;
+}
+
+function laidOnPath(command, environment) {
+  if (command.includes('/') || command.includes('\\')) return command;
+  const stated = environment.PATH ?? environment.Path ?? '';
+  for (const directory of stated.split(process.platform === 'win32' ? ';' : ':')) {
+    const at = directory === '' ? null : laidAt(directory, command);
+    if (at !== null) return at;
+  }
+  return command;
+}
+
+function runFile(command, environment) {
+  return process.platform === 'win32' && ['.cmd', '.bat'].includes(extname(command).toLowerCase());
+}
+
+function runArguments(file, args) {
+  return file === null ? args : ['/d', '/s', '/c', `"${[file, ...args].map((word) => (word === '' ? '""' : word)).map((word) => (/\s/u.test(word) ? `"${word}"` : word)).join(' ')}"`];
+}
+
+export function spawnCommand(command, args, { environment = process.env, ...options } = {}) {
+  const file = laidOnPath(command, environment);
+  return runFile(file) ? spawn(environment.ComSpec ?? 'cmd.exe', runArguments(file, args), { ...options, env: environment }) : spawn(file, args, { ...options, env: environment });
+}
+
+export function spawnSyncCommand(command, args, { environment = process.env, ...options } = {}) {
+  const file = laidOnPath(command, environment);
+  return runFile(file) ? spawnSync(environment.ComSpec ?? 'cmd.exe', runArguments(file, args), { ...options, env: environment }) : spawnSync(file, args, { ...options, env: environment });
 }

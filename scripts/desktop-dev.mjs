@@ -1,15 +1,15 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { dirname, join, relative } from 'node:path';
 import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
 import { build, watchBackend } from './desktop-dev-build.mjs';
 import { startDevServer } from './dev-server.mjs';
 import { nsh, nshEnvironment } from './nsh-tool.mjs';
-import { chainEnvironment } from './target-dir.mjs';
+import { chainEnvironment, spawnCommand } from './target-dir.mjs';
 
 function startRunner({ nsh, runner, app, url, environment, stage = (from) => from }) {
-  return spawn(stage(runner), [], {
+  return spawnCommand(stage(runner), [], {
     cwd: REPO_ROOT,
-    env: chainEnvironment({ ...nshEnvironment(nsh), ...environment, NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url }),
+    environment: chainEnvironment({ ...nshEnvironment(nsh), ...environment, NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url }),
     stdio: 'inherit',
     windowsHide: true,
   });

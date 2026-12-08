@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
-import { chainEnvironment, targetDir } from "./target-dir.mjs";
+import { chainEnvironment, spawnSyncCommand, targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");
@@ -41,16 +40,16 @@ export function wrapperBinary() {
 
 export function resolveGraph({ command, cwd = repository, environment = chainEnvironment(), offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
-  const read = spawnSync(binary, [LAND], { cwd, env: environment, encoding: "utf8" });
+  const read = spawnSyncCommand(binary, [LAND], { cwd, environment, encoding: "utf8" });
   if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
   const args = ["metadata", "--format-version", "1", ...features];
   if (offline) args.push("--offline");
   if (noDeps) args.push("--no-deps");
   let settled;
   try {
-    settled = spawnSync("cargo", args, { cwd, env: environment, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
+    settled = spawnSyncCommand("cargo", args, { cwd, environment, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
   } finally {
-    spawnSync(binary, [PUT_BACK], { cwd, env: environment, encoding: "utf8" });
+    spawnSyncCommand(binary, [PUT_BACK], { cwd, environment, encoding: "utf8" });
   }
   return settled.stdout ?? read.stdout ?? "";
 }
@@ -198,11 +197,10 @@ export function buildWrapper() {
 
   const { bench } = seamBench();
   try {
-    const built = spawnSync("cargo", ["build", "--package", WRAPPER, "--bins"], {
+    const built = spawnSyncCommand("cargo", ["build", "--package", WRAPPER, "--bins"], {
       cwd: bench,
-      env: environment,
+      environment,
       stdio: "inherit",
-      shell: true,
     });
     if (built.error !== undefined) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} neither comes up nor stands built (${built.error.message})`);
   } finally {

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +33,7 @@ import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readStringArray } from './toml-lines.mjs';
-import { cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
+import { spawnSyncCommand, cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
 
@@ -47,9 +46,9 @@ function readJson(at) {
 }
 
 function run(command, args, cwd, environment) {
-  const settled = spawnSync(command, args, {
+  const settled = spawnSyncCommand(command, args, {
     cwd,
-    env: environment,
+    environment,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });

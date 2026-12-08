@@ -1,11 +1,10 @@
-import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT, installStepFileOf, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
 import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
-import { targetDir, targetPath } from './target-dir.mjs';
+import { spawnCommand, targetDir, targetPath } from './target-dir.mjs';
 
 export const PROFILE = 'desktop-dev';
 
@@ -120,9 +119,9 @@ function settled(child) {
 async function vendor(binary) {
   const script = installStepFileOf('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
   await settled(
-    spawn(process.execPath, [script], {
+    spawnCommand(process.execPath, [script], {
       cwd: dirname(script),
-      env: nshEnvironment(binary),
+      environment: nshEnvironment(binary),
       stdio: 'inherit',
       windowsHide: true,
     }),
@@ -140,9 +139,9 @@ function appName() {
 
 async function bundle(binary, at, out) {
   await settled(
-    spawn(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
+    spawnCommand(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
       cwd: REPO_ROOT,
-      env: nshEnvironment(binary),
+      environment: nshEnvironment(binary),
       stdio: 'inherit',
       windowsHide: true,
     }),
@@ -164,7 +163,7 @@ function builtBackend(target) {
 
 async function cargo(args, { cwd, env }) {
   process.stdout.write(`$ cargo ${args.join(' ')}\n`);
-  await settled(spawn('cargo', args, { cwd, env, stdio: 'inherit', windowsHide: true }));
+  await settled(spawnCommand('cargo', args, { cwd, environment: env, stdio: 'inherit', windowsHide: true }));
 }
 
 function buildEnvironment(binary) {
