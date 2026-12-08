@@ -32,7 +32,7 @@ import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './instal
 import { wrapperBinary } from './build-environment.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { readJsonText } from './toml-lines.mjs';
+import { readJsonText, splitLines } from './toml-lines.mjs';
 import { standRun, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
@@ -223,7 +223,52 @@ function mirrorTake(project, from) {
   mkdirSync(dirname(to), { recursive: true });
   copyTree(from, to);
   mirrorPatchSources(project, to);
+  strippedCards(project, to);
   console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}, carrying what the strip left`);
+}
+
+const STRIPPED_CARD = '# [upstream-sync]';
+
+const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
+
+function strippedCards(project, root) {
+  const cards = [];
+  const walk = (dir, where) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const named = where === '' ? entry.name : `${where}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (hiddenFromWalk(project, entry.name)) continue;
+        walk(join(dir, entry.name), named);
+        continue;
+      }
+      if (entry.name !== TREE_MANIFEST || hiddenFromWalk(project, entry.name)) continue;
+      cards.push([named, readFileSync(join(dir, entry.name), 'utf8')]);
+    }
+  };
+  walk(root, '');
+  for (const [where, text] of cards) {
+    const held = strippedCard(text, project, where);
+    if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
+  }
+}
+
+function strippedCard(text, project, where) {
+  const rows = splitLines(text).map((line) => {
+    const stated = PATH_ROW.exec(line);
+    return stated === null || standsInTheMirror(project, where, stated[1]) ? line : strippedRow(line, stated[1], where);
+  });
+  return rows.join('\n');
+}
+
+function standsInTheMirror(project, where, stated) {
+  const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated.split('/').filter((part) => part !== ''));
+  const under = relative(mirrorRoot(project), at);
+  return under === '' || (!under.startsWith('..') && !isAbsolute(under)) ? existsSync(at) : false;
+}
+
+function strippedRow(line, stated, where) {
+  const named = line.slice(0, line.indexOf('=')).trim();
+  return `${STRIPPED_CARD} ${where} states ${named} = ${stated}, and the strip leaves no such directory`;
 }
 
 function mirrorPatchSources(project, to) {
