@@ -187,9 +187,17 @@ export function cratesLock() {
 
 export function seamHostCards() {
   const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
-  addDependencyRows(join(host, ...SEAM_HOST_PACKAGE.split("/"), HOST_CARD));
+  addDependencyRows(workspaceRootCard(host));
   addMembers(join(host, HOST_CARD));
   addMembers(rootCardPath());
+}
+
+function workspaceRootCard(host) {
+  for (let at = host; ; at = dirname(at)) {
+    const card = join(at, HOST_CARD);
+    if (existsSync(card) && /^[ \t]*\[workspace\][ \t]*$/mu.test(readFileSync(card, "utf8"))) return card;
+    if (dirname(at) === at) return join(host, HOST_CARD);
+  }
 }
 
 export function wrapperCardAt() {
