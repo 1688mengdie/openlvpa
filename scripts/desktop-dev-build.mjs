@@ -1,16 +1,18 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REPO_ROOT, installStepFileOf, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
+import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
 import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
-import { spawnCommand, targetDir, targetPath } from './target-dir.mjs';
+import { spawnCommand, spawnSyncCommand, targetDir, targetPath } from './target-dir.mjs';
 
 export const PROFILE = 'desktop-dev';
 
-const APP = 'src/apps/desktop-nsh';
+export const VENDOR_TREE = SERIES_HOME;
 
-const BACKEND = 'openbitfun-desktop';
+export const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';
+
+const APP = 'src/apps/desktop-nsh';
 
 const APP_SKIP = new Set(['.nsh', 'native', 'node_modules', 'test', 'vendor']);
 
@@ -101,12 +103,12 @@ export function bundleAnswers(out) {
   return null;
 }
 
-export function stageApp(binary, target = undefined) {
+export async function stageApp(binary, target = undefined) {
   const at = join(mirror(), ...APP.split('/'));
   const out = appDir(target);
   rmSync(out, { recursive: true, force: true });
-  const done = vendor(binary).then(() => bundle(binary, at, out));
-  return { done };
+  vendor(binary);
+  return bundle(binary, at, out);
 }
 
 function settled(child) {
@@ -116,16 +118,17 @@ function settled(child) {
   });
 }
 
-async function vendor(binary) {
-  const script = installStepFileOf('openbitfun', 'scripts/sync-nsh-vendor-assets.mjs');
-  await settled(
-    spawnCommand(process.execPath, [script], {
-      cwd: dirname(script),
-      environment: nshEnvironment(binary),
-      stdio: 'inherit',
-      windowsHide: true,
-    }),
-  );
+function vendor(binary) {
+  const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
+  const ran = spawnSyncCommand(process.execPath, [script], {
+    cwd: dirname(script),
+    environment: nshEnvironment(binary),
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  if (ran.status !== 0) {
+    throw new Error(`[desktop-dev] ${VENDOR_SCRIPT} leaves with ${ran.status ?? ran.error?.message}, and the app reads the assets it writes`);
+  }
 }
 
 const CARD = 'package.json';
@@ -135,6 +138,19 @@ function appName() {
   const named = JSON.parse(readFileSync(at, 'utf8')).name;
   if (typeof named !== 'string' || named === '') throw new Error(`[desktop-dev] ${at} names no app, and the staged card states the name the dev server runs it under`);
   return named;
+}
+
+function backendName() {
+  const at = join(mirror(), CARD);
+  const named = JSON.parse(readFileSync(at, 'utf8')).productName;
+  if (typeof named !== 'string' || named === '') throw new Error(`[desktop-dev] ${at} names no product, and the backend library stands at the package that product names`);
+  return named;
+}
+
+function backendLibrary() {
+  const name = backendName();
+  const prefix = windows() ? '' : 'lib';
+  return `${prefix}${name.replace(/-/g, '_')}_lib.${windows() ? 'dll' : process.platform === 'darwin' ? 'dylib' : 'so'}`;
 }
 
 async function bundle(binary, at, out) {
@@ -157,8 +173,7 @@ async function bundle(binary, at, out) {
 }
 
 function builtBackend(target) {
-  const name = windows(target) ? 'openbitfun_desktop_lib.dll' : `libopenbitfun_desktop_lib.${process.platform === 'darwin' ? 'dylib' : 'so'}`;
-  return targetPath(...(target === undefined ? [] : [target]), PROFILE, name);
+  return targetPath(...(target === undefined ? [] : [target]), PROFILE, backendLibrary());
 }
 
 async function cargo(args, { cwd, env }) {
@@ -172,7 +187,7 @@ function buildEnvironment(binary) {
 
 export async function build({ nsh, target = undefined, ui = true } = {}) {
   const env = buildEnvironment(nsh);
-  const staged = ui ? stageApp(nsh, target) : { done: null };
+  const staged = ui ? stageApp(nsh, target) : Promise.resolve(null);
   const triple = target === undefined ? [] : ['--target', target];
   const native = nativeCard();
   const features = [
@@ -192,10 +207,10 @@ export async function build({ nsh, target = undefined, ui = true } = {}) {
       copyFileSync(builtRunner(target), runnerBinary(target));
     })(),
     cargo(
-      ['build', '--manifest-path', join(mirror(), 'Cargo.toml'), '-p', BACKEND, '--lib', '--profile', PROFILE, ...triple],
+      ['build', '--manifest-path', join(mirror(), 'Cargo.toml'), '-p', backendName(), '--lib', '--profile', PROFILE, ...triple],
       { cwd: REPO_ROOT, env },
     ),
-    staged.done,
+    staged,
   ]);
   const app = appDir(target);
   for (const at of [runnerBinary(target), builtBackend(target), join(app, 'app.json')]) {

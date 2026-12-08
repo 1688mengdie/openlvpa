@@ -30,6 +30,7 @@ import {
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
+import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readStringArray } from './toml-lines.mjs';
@@ -550,8 +551,6 @@ function writeCards(projects) {
 
 const APP = 'src/apps/desktop-nsh';
 
-const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';
-
 function installWrapper() {
   buildWrapper();
   console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is in place`);
@@ -575,7 +574,7 @@ function cratesLock() {
 function frontend() {
   run('pnpm', ['install'], mirrorWorkspaceRoot(), pnpmEnvironment());
   console.log(`[sync-upstream] frontend: ${APP} reads the closure the card at the mirror root lays`);
-  const script = installStepFileOf('openbitfun', VENDOR_SCRIPT);
+  const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
   run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
   console.log(`[sync-upstream] vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
