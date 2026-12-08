@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPOSITORY_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
+  ? resolve(process.env.OPENLVPA_REPO_ROOT)
+  : dirname(dirname(fileURLToPath(import.meta.url)));
 
 export const TARGET_DIR = join(REPOSITORY_ROOT, '.lvpa');
 

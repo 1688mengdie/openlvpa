@@ -10,6 +10,7 @@ import {
   EXCLUDED_CRATES,
   EXCLUDED_FROM_VENDOR,
   NATIVE_ONLY_EDGES,
+  REPO_ROOT,
   SERIES_HOME,
   TREE_MANIFEST,
   absorbedProjects,
@@ -45,9 +46,7 @@ import {
 } from './absorbed-sources.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const HOST_ROOT = resolve(__dirname, '..');
-const ROOT_SEED = join(HOST_ROOT, 'Cargo.toml');
-const HOST_ATTRIBUTES = join(HOST_ROOT, ATTRIBUTES_HOME);
+const HOST_ATTRIBUTES = join(REPO_ROOT, ATTRIBUTES_HOME);
 
 const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 
@@ -1945,7 +1944,7 @@ function patchSources(project) {
 }
 
 function rootCardText() {
-  return readFileSync(ROOT_SEED, 'utf8');
+  return readFileSync(rootCardPath(), 'utf8');
 }
 
 function writeRootText(text) {
@@ -1955,13 +1954,13 @@ function writeRootText(text) {
 function buildRoot() {
   const at = mirrorWorkspaceRoot();
   mkdirSync(at, { recursive: true });
-  for (const name of HOST_ROOT_FILES) cpSync(join(HOST_ROOT, name), join(at, name));
+  for (const name of HOST_ROOT_FILES) cpSync(join(REPO_ROOT, name), join(at, name));
   return at;
 }
 
 function landSeamSources() {
   for (const crate of SEAM_CRATES) {
-    cpSync(join(HOST_ROOT, ...crate.split('/')), join(mirrorWorkspaceRoot(), ...crate.split('/')), { recursive: true });
+    cpSync(join(REPO_ROOT, ...crate.split('/')), join(mirrorWorkspaceRoot(), ...crate.split('/')), { recursive: true });
   }
 }
 

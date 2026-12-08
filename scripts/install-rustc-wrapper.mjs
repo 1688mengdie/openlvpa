@@ -2,12 +2,9 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
+import { REPO_ROOT, mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { bench, chainEnvironment, standRun, targetDir } from "./target-dir.mjs";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const repository = resolve(here, "..");
 
 export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
@@ -41,7 +38,7 @@ function runsThroughWrapper(args) {
   return args.some((arg) => arg === LAND || arg === PUT_BACK);
 }
 
-export function resolveGraph({ command, cwd = repository, environment = chainEnvironment(), offline = false, noDeps = false, quiet = false, features = [] }) {
+export function resolveGraph({ command, cwd = REPO_ROOT, environment = chainEnvironment(), offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
   standRun(binary, [LAND], { cwd, environment, encoding: "utf8" });
   if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
@@ -70,7 +67,7 @@ export function wrapperEnvironment(added = {}) {
 function wrapperCard() {
   const card = join(mirrorWorkspaceRoot(), CARGO_DIRECTORY, CARGO_CARD);
   mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperBinary().replace(/\\/g, "/"))}\n`, "utf8");
+  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(WRAPPER)}\n`, "utf8");
   return card;
 }
 
@@ -170,13 +167,13 @@ function copyTree(from, into) {
 function seamWrite(bench) {
   const members = OWN_CRATES.map((crate) => {
     const at = join(bench, ...crate.split("/"));
-    copyTree(join(repository, ...crate.split("/")), at);
+    copyTree(join(REPO_ROOT, ...crate.split("/")), at);
     return crate;
   });
   const rows = ["[workspace]", "members = ["];
   for (const crate of members) rows.push(`"${crate}",`);
   rows.push("]", "");
-  const card = readFileSync(join(repository, HOST_CARD), "utf8").split("\n");
+  const card = readFileSync(join(REPO_ROOT, HOST_CARD), "utf8").split("\n");
   const opened = card.findIndex((line) => line.trim() === PACKAGE_HEAD);
   const closed = card.findIndex((line, at) => at > opened && /^\s*\[/.test(line));
   rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)));
@@ -185,7 +182,7 @@ function seamWrite(bench) {
   for (const [key, value] of [...OWN_DEPENDENCIES.values()].flat()) declared.set(key, value);
   for (const [key, value] of declared) rows.push(`${key} = ${value}`);
   writeFileSync(join(bench, HOST_CARD), `${rows.join("\n")}\n`, "utf8");
-  writeFileSync(join(bench, PINNED), readFileSync(join(repository, PINNED)), "utf8");
+  writeFileSync(join(bench, PINNED), readFileSync(join(REPO_ROOT, PINNED)), "utf8");
   return members;
 }
 
@@ -197,7 +194,7 @@ function seamBench() {
 export function buildWrapper() {
   const target = targetDir();
   mkdirSync(target, { recursive: true });
-  const environment = { LVPA_REPO_ROOT: repository, CARGO_TARGET_DIR: target };
+  const environment = { LVPA_REPO_ROOT: REPO_ROOT, CARGO_TARGET_DIR: target };
   const { bench: seam } = seamBench();
   try {
     runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment });

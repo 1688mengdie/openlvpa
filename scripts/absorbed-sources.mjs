@@ -3,14 +3,12 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { targetDir, targetPath } from './target-dir.mjs';
+import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
-export const REPO_ROOT = process.env.OPENLVPA_REPO_ROOT
-  ? resolve(process.env.OPENLVPA_REPO_ROOT)
-  : resolve(SCRIPT_DIR, '..');
+export const REPO_ROOT = REPOSITORY_ROOT;
 
 export const DECLARATION_PATH = join(SCRIPT_DIR, 'absorbed-sources.json');
 
@@ -248,7 +246,7 @@ function declaredProject(id, relative) {
   return project;
 }
 
-function seriesHome() {
+export function seriesHome() {
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   if (home === undefined) {
     throw new Error(`[absorbed-sources] no project \`${SERIES_HOME}\` is declared, and the mirror of that tree is where the root card stands`);
@@ -257,15 +255,15 @@ function seriesHome() {
 }
 
 export function rootCardPath() {
-  return join(mirrorRoot(seriesHome()), TREE_MANIFEST);
+  return targetPath(TREE_MANIFEST);
 }
 
 export function lockPath() {
-  return join(dirname(rootCardPath()), 'Cargo.lock');
+  return join(mirrorWorkspaceRoot(), 'Cargo.lock');
 }
 
 export function mirrorWorkspaceRoot() {
-  return dirname(rootCardPath());
+  return targetDir();
 }
 
 export function declarationOf(project) {
@@ -1096,11 +1094,6 @@ export function packageManifestPath(project) {
 }
 
 export const PACKAGE_MANAGER_KEYS = Object.freeze(['packageManifest', 'shellDirectory']);
-
-function packageManagerRoot(project) {
-  const at = packageManifestPath(project);
-  return at === '' ? '' : directoryOf(at);
-}
 
 export function shellDirectory(project) {
   return syncDirectory(project, 'shellDirectory');

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { dirname, join, relative } from 'node:path';
-import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
+import { dirname } from 'node:path';
+import { REPO_ROOT, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
 import { build, watchBackend } from './desktop-dev-build.mjs';
 import { startDevServer } from './dev-server.mjs';
 import { nsh, nshEnvironment } from './nsh-tool.mjs';
@@ -86,7 +86,7 @@ export async function desktopDev() {
     });
     const watch = watchBackend({
       nsh: binary,
-      roots: [dirname(nativeCard()), dirname(join(REPO_ROOT, 'Cargo.toml'))],
+      roots: [dirname(nativeCard()), mirrorWorkspaceRoot()],
       watching: () => quitting === null,
       launch: ({ runner, stage }) => {
         if (quitting !== null) return;

@@ -178,13 +178,13 @@ function backendLibrary() {
 
 async function bundle(binary, at, out) {
   await settled(
-    spawnCommand(binary, ['build', at, '--out', relative(REPO_ROOT, out)], {
-      cwd: REPO_ROOT,
+    spawnCommand(binary, ['build', at, '--out', out], {
+      cwd: mirror(),
       environment: nshEnvironment(binary),
       stdio: 'inherit',
       windowsHide: true,
     }),
-    REPO_ROOT,
+    mirror(),
   );
   const card = join(out, 'app.json');
   if (existsSync(card)) {
@@ -214,6 +214,7 @@ export async function build({ nsh, target = undefined, ui = true } = {}) {
   const staged = ui ? stageApp(nsh, target) : Promise.resolve(null);
   const triple = target === undefined ? [] : ['--target', target];
   const native = nativeCard();
+
   const features = [
     '-p',
     'openbitfun-nsh-native',
@@ -227,12 +228,12 @@ export async function build({ nsh, target = undefined, ui = true } = {}) {
   ];
   await Promise.all([
     (async () => {
-      await cargo(['build', '--manifest-path', relative(REPO_ROOT, native), ...features], { cwd: REPO_ROOT, env });
+      await cargo(['build', '--manifest-path', relative(mirror(), native), ...features], { cwd: mirror(), env });
       copyFileSync(builtRunner(target), runnerBinary(target));
     })(),
     cargo(
       ['build', '--manifest-path', join(mirror(), 'Cargo.toml'), '-p', backendName(), '--lib', '--profile', PROFILE, ...triple],
-      { cwd: REPO_ROOT, env },
+      { cwd: mirror(), env },
     ),
     staged,
   ]);

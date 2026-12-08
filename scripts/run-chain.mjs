@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf, mirrorWorkspaceRoot } from './absorbed-sources.mjs';
+import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf, mirrorRoot, seriesHome } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { standRun, speakRun, cargoEnvironment } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
@@ -112,7 +112,7 @@ function packageName() {
 }
 
 function installerTemplate() {
-  const card = join(mirrorWorkspaceRoot(), PACKAGED, INSTALLER_CARD);
+  const card = join(mirrorRoot(seriesHome()), PACKAGED, INSTALLER_CARD);
   if (!existsSync(card)) {
     throw noStep(`${card} stands nowhere, and it is the card that states the name of the installation this step reads, so no installation lands here`);
   }
@@ -148,8 +148,22 @@ const RECIPES = new Map([
   ['起', fromMirror],
 ]);
 
+const UNDOING = new Map([['消融', () => runStep('取料')]]);
+
+async function unwound(steps, at, error) {
+  for (const undo of steps.slice(0, at).reverse()) if (UNDOING.has(undo)) await UNDOING.get(undo)();
+  throw error;
+}
+
 export async function runChain(entranceName) {
-  for (const name of readShape()(entranceName)) await RECIPES.get(name)();
+  const steps = readShape()(entranceName);
+  for (let at = 0; at < steps.length; at += 1) {
+    try {
+      await RECIPES.get(steps[at])();
+    } catch (error) {
+      await unwound(steps, at, error);
+    }
+  }
   return 0;
 }
 

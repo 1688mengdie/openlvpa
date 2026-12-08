@@ -1,6 +1,6 @@
-import { dirname, relative } from 'node:path';
+import { relative } from 'node:path';
 import { createInterface } from 'node:readline';
-import { REPO_ROOT, SERIES_HOME, nativeCard, treeFileOf } from './absorbed-sources.mjs';
+import { mirrorWorkspaceRoot, SERIES_HOME, nativeCard, treeFileOf } from './absorbed-sources.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
 import { spawnCommand } from './target-dir.mjs';
 
@@ -14,7 +14,7 @@ export function devServerArguments(entry = ENTRY) {
 
 export function startDevServer({ nsh, entry = treeFileOf(SERIES_HOME, 'mirror', dirname(relative(dirname(nativeCard()), ENTRY))) }) {
   const server = spawnCommand(nsh, devServerArguments(entry), {
-    cwd: REPO_ROOT,
+    cwd: mirrorWorkspaceRoot(),
     environment: nshEnvironment(nsh),
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,

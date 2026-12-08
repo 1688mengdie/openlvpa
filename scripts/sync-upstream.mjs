@@ -17,6 +17,7 @@ import {
   lockPath,
   mechanism,
   mirrorRoot,
+  mirrorWorkspaceRoot,
   mirrorDirectory,
   patchSource,
   productFace,
@@ -319,7 +320,7 @@ export function takeWorkspaceTables(dir, mechanismOfTree) {
   if (!existsSync(card)) return;
   if (mechanismOfTree !== 'cargo-workspace') return;
   const lines = readFileSync(card, 'utf8').split('\n');
-  if (resolve(dir) === resolve(REPO_ROOT)) return;
+  if (resolve(dir) === resolve(REPO_ROOT) || resolve(dir) === resolve(mirrorWorkspaceRoot())) return;
   const kept = [];
   let inside = false;
   let cut = false;
@@ -383,7 +384,7 @@ function applyPatch(name, face, entry, project) {
   const where = face.landed.split(':')[0].trim();
   if (where !== 'member') return `${name} lands as ${where} and is not read here`;
   if (entry.replacements.length === 0) return `${name} states no body in ${entry.file} and changes no source`;
-  const file = mirrorFile(project, entry.file);
+  const file = mirrorFile(entry.file);
   if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8');
   const landed = patchSource(source, { replacements: entry.replacements });
@@ -394,11 +395,9 @@ function applyPatch(name, face, entry, project) {
     : `${name} lands part of ${entry.file} and ${missed.join(', ')}`;
 }
 
-function mirrorFile(project, stated) {
-  const root = mirrorRoot(project);
-  const head = stated.split('/')[0];
-  if (!existsSync(root) || head !== project.id) return null;
-  const file = resolve(join(root, ...stated.split('/').slice(1)));
+function mirrorFile(stated) {
+  const root = mirrorWorkspaceRoot();
+  const file = resolve(join(root, ...stated.split('/').filter((part) => part !== '' && part !== '.')));
   const inside = relative(root, file).split('/').join('/');
   if (inside === '' || inside === '..' || inside.startsWith('../') || isAbsolute(inside)) return null;
   return existsSync(file) ? file : null;
