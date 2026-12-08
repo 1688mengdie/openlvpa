@@ -638,9 +638,8 @@ function compose(projects) {
   patches(projects);
 }
 
-/// The take carries the tree the chain lands and the mirror carries the copy every later step reads, so both stand until the
-/// last step that reads either has run: a formation that dissolves the mirror before a step reads it leaves that step reading a
-/// directory the run deleted.
+/// The take is the one place the trees are landed at and the mirror is the copy the build ships, so the take stands until the
+/// last step that reads it has run and leaves whole at this one: after it the working root carries the mirror alone.
 function dissolve() {
   rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
 }
