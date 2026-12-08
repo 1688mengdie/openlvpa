@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { nativeCard } from './absorbed-sources.mjs';
-import { chainEnvironment, standRun, targetPath } from './target-dir.mjs';
+import { bench, chainEnvironment, standRun, targetPath } from './target-dir.mjs';
 
 export const NSH_VERSION = 'v0.8.1';
 
@@ -61,7 +60,7 @@ export function runnerNshVersion(card) {
 
 async function fetchRelease() {
   const { asset, sha256, url } = nshAsset();
-  const work = mkdtempSync(join(tmpdir(), 'lvpa-nsh-'));
+  const work = bench('nsh');
   try {
     const archive = join(work, asset);
     standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, url], { stdio: 'inherit', windowsHide: true });

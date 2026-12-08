@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
-import { chainEnvironment, standRun, targetDir } from "./target-dir.mjs";
+import { bench, chainEnvironment, standRun, targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");
@@ -191,19 +190,19 @@ function seamWrite(bench) {
 }
 
 function seamBench() {
-  const bench = mkdtempSync(join(tmpdir(), "lvpa-seam-workspace-"));
-  return { bench, members: seamWrite(bench) };
+  const held = bench("seam");
+  return { bench: held, members: seamWrite(held) };
 }
 
 export function buildWrapper() {
   const target = targetDir();
   mkdirSync(target, { recursive: true });
   const environment = { LVPA_REPO_ROOT: repository, CARGO_TARGET_DIR: target };
-  const { bench } = seamBench();
+  const { bench: seam } = seamBench();
   try {
-    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: bench, environment });
+    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment });
   } finally {
-    rmSync(bench, { recursive: true, force: true });
+    rmSync(seam, { recursive: true, force: true });
   }
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} under ${join(target, "debug")}\n`);

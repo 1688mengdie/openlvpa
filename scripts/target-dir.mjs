@@ -1,11 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPOSITORY_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export const TARGET_DIR = join(REPOSITORY_ROOT, '.lvpa');
+
+export const BENCH_DIR = 'bench';
 
 export const PNPM_STORE_DIR = 'lvpa-pnpm-store';
 
@@ -39,22 +41,33 @@ export function pnpmEnvironment() {
   return chainEnvironment(added);
 }
 
-function held(value) {
+function inside(root, value) {
   const settled = resolve(value);
-  const under = relative(TARGET_DIR, settled);
-  if (under === '' || under.startsWith('..') || isAbsolute(under)) {
-    throw new Error(`CARGO_TARGET_DIR is ${value}, and the one working root is ${TARGET_DIR}: this chain gives that variable, it never takes its value from outside`);
-  }
-  return settled;
+  const under = relative(root, settled);
+  return under === '' || (!under.startsWith('..') && !isAbsolute(under));
+}
+
+function refused(name, value, root) {
+  throw new Error(
+    `[target-dir] ${name} is ${value}, and the one working root of this chain is ${root}: the chain gives ${name} to the steps it runs, ` +
+      'so a chain started under that value works outside the root it stands in, and it stops here rather than adopt it',
+  );
 }
 
 export function targetDir() {
   const stated = process.env.CARGO_TARGET_DIR;
-  return stated === undefined || stated === '' ? TARGET_DIR : held(stated);
+  if (stated !== undefined && stated !== '' && !inside(TARGET_DIR, stated)) refused('CARGO_TARGET_DIR', stated, TARGET_DIR);
+  return TARGET_DIR;
 }
 
 export function targetPath(...segments) {
   return join(targetDir(), ...segments);
+}
+
+export function bench(name) {
+  const root = targetPath(BENCH_DIR);
+  mkdirSync(root, { recursive: true });
+  return mkdtempSync(join(root, `${name}-`));
 }
 
 const LAID = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
