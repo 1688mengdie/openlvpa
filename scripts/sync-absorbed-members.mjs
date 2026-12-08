@@ -29,7 +29,6 @@ import {
   mechanism,
   memberCard,
   memberLanding,
-  memberRow,
   mirrorRoot,
   mirrorTomlCards,
   nativeOnlyCards,
@@ -556,7 +555,7 @@ function takenSwap(hostText, blocks) {
 }
 
 function byteFidelityRegion(project) {
-  const at = cardBase(mirrorRoot(project));
+  const at = relative(REPO_ROOT, mirrorRoot(project)).split('\\').join('/');
   return {
     begin: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} (generated; do not edit by hand)`,
     end: `${ATTRIBUTES_SENTINEL} absorbed byte fidelity: ${at} end`,
@@ -682,17 +681,16 @@ function prunedSnapshot(snapshotText, stale, sourceName) {
   return text;
 }
 
-function rewritePathValues(line, project) {
-  return line.replace(/"(?:[^"\\]|\\.)*"/gu, (stated) => JSON.stringify(reanchored(JSON.parse(stated), line, project)));
+function rewritePathValues(line, seam) {
+  return line.replace(/"(?:[^"\\]|\\.)*"/gu, (stated) => JSON.stringify(reanchored(JSON.parse(stated), line, seam)));
 }
 
-function reanchored(target, line, project) {
+function reanchored(target, line, seam) {
   const normalized = target.replace(/\\/g, '/');
   if (!isFilePath(line) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized) || normalized.startsWith('$')) {
     return normalized;
   }
   const rooted = underTrees(normalized);
-  const below = treeNamedIn(line);
   if (rooted.length > 1) {
     throw new Error(
       `[sync-absorbed-members] ${JSON.stringify(normalized)} stands under ${rooted.map((one) => one.id).join(' and ')}, and ` +
@@ -700,13 +698,12 @@ function reanchored(target, line, project) {
     );
   }
   if (rooted.length === 1) return workspaceRow(rooted[0], relative(mirrorRoot(rooted[0]), resolve(mirrorRoot(rooted[0]), normalized)));
-  if (below.length !== 0) return memberRow(below[0], normalized);
-  return localPath(normalized, line, project);
+  return localPath(normalized, line, seam);
 }
 
-function localPath(normalized, line, project) {
+function localPath(normalized, line, seam) {
   if (!isPathValue(line)) return normalized;
-  return normalized.startsWith('/') ? normalized : cardPath(normalized, cardBase(mirrorRoot(project)));
+  return normalized.startsWith('/') ? normalized : cardPath(normalized, seam);
 }
 
 function isFilePath(line) {
@@ -723,18 +720,6 @@ function underTrees(stated) {
     const root = memberLanding(project, '').split('/').filter((part) => part !== '');
     return root.every((segment, at) => base[at] === segment);
   });
-}
-
-function treeNamedIn(line) {
-  const normalized = line.replace(/\\/g, '/');
-  const named = compiledProjects().filter((project) => normalized.includes(project.id));
-  if (named.length > 1) {
-    throw new Error(
-      `[sync-absorbed-members] ${JSON.stringify(line.trim())} names ${named.map((one) => one.id).join(' and ')}, and one ` +
-        'line of a card stands on one tree',
-    );
-  }
-  return named;
 }
 
 function entryReachesShell(project) {
@@ -823,7 +808,7 @@ function buildPatchLines(edgesText, project) {
       rerooted.push(...open.splice(0), line);
       continue;
     }
-    rerooted.push(...open.splice(0), rewritePathValues(line, project));
+    rerooted.push(...open.splice(0), rewritePathValues(line, cardBase(mirrorRoot(project))));
   }
   return rerooted.length === 0 ? null : rerooted;
 }
@@ -985,7 +970,7 @@ function mergeProfileTables(collected) {
       if (!merged.has(header)) merged.set(header, { trees: [project.id], entries: new Map() });
       const table = merged.get(header);
       if (!table.trees.includes(project.id)) table.trees.push(project.id);
-      for (const line of block.slice(1).map((one) => rewritePathValues(one, project)).filter((one) => !/^\s*#/.test(one) && one.trim() !== '')) {
+      for (const line of block.slice(1).map((one) => rewritePathValues(one, cardBase(mirrorRoot(project)))).filter((one) => !/^\s*#/.test(one) && one.trim() !== '')) {
         const at = line.indexOf('=');
         const key = bare(line.slice(0, at).trim());
         const value = line.slice(at + 1).trim();
@@ -1074,15 +1059,15 @@ function packageKeysItLeaves(memberText) {
   return packageKeysOf(memberText).filter((key) => !keys.has(key));
 }
 
-function reRootedRow(row, where, project) {
+function reRootedRow(row, where, base) {
   const found = /\bpath\s*=\s*"([^"]*)"/u.exec(row);
   if (found === null) return row;
   const stated = found[1].replace(/\\/gu, '/');
   if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/')) return row;
   const at = where.split('/').filter((part) => part !== '' && part !== '.');
   at.pop();
-  const parts = [];
-  for (const part of [...cardBase(mirrorRoot(project)).split('/'), ...at, ...stated.split('/')].filter((part) => part !== '' && part !== '.')) {
+  const parts = [...base.split('/').filter((part) => part !== '' && part !== '.')];
+  for (const part of [...at, ...stated.split('/')].filter((part) => part !== '' && part !== '.')) {
     if (part !== '..') {
       parts.push(part);
       continue;
@@ -1358,6 +1343,7 @@ function dependencyValue(entry, edge) {
 }
 
 function treeRowsResolved(project, text) {
+  const seam = cardBase(mirrorRoot(project));
   const lines = contentLines(text);
   let under = false;
   const kept = [];
@@ -1368,7 +1354,7 @@ function treeRowsResolved(project, text) {
       kept.push(line);
       continue;
     }
-    const row = reRootedRow(line, cardBase(mirrorRoot(project)), project);
+    const row = reRootedRow(line, seam, seam);
     if (row !== null) kept.push(row);
   }
   return kept.join(lineTerminator(text));
