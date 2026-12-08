@@ -32,6 +32,7 @@ import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorb
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, readStringArray } from './toml-lines.mjs';
 import { standRun, cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
 
@@ -487,7 +488,8 @@ function cratesLock() {
 function frontend(projects) {
   for (const tree of compiledTrees(projects)) {
     const root = mirrorRoot(tree);
-    run('pnpm', ['install', '--ignore-scripts'], root, pnpmEnvironment());
+    const environment = pnpmEnvironment();
+    run(process.execPath, [pnpmEntry(environment), 'install', '--ignore-scripts'], root, environment);
     console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(root, TREE_WORKSPACE_CARD)} lays`);
   }
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
