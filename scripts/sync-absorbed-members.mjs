@@ -35,7 +35,6 @@ import {
   patchedCrateEdges,
   resolvedPlace,
   rootCardPath,
-  rootCardSettings,
   rootDependencyKeys,
   shellDirectory,
   snapshotMemberOf,
@@ -1178,44 +1177,6 @@ function statedDependencyKeys(absorbedText, snapshotName) {
   return entries.map((entry) => entry.key);
 }
 
-const INHERITED_PACKAGE_ROW = /^\s*([A-Za-z0-9_-]+)\.workspace\s*=\s*true\s*(?:#.*)?$/u;
-
-function declaredPackageRows(project) {
-  const declared = project.sync?.workspacePackage;
-  if (declared === undefined) return [];
-  if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
-    throw new Error(
-      `[sync-absorbed-members] \`sync.workspacePackage\` of ${project.id} is stated as ${JSON.stringify(declared)}, and the fields its ` +
-        'cards inherit from the root are an object of stated values',
-    );
-  }
-  return Object.entries(declared).map(([key, value]) => {
-    if (typeof value !== 'string' || value === '') {
-      throw new Error(`[sync-absorbed-members] \`sync.workspacePackage.${key}\` of ${project.id} states ${JSON.stringify(value)}, and a field a card inherits from the root states one value`);
-    }
-    return [key, JSON.stringify(value)];
-  });
-}
-
-function packageKeysOf(text) {
-  const keys = [];
-  let under = false;
-  for (const line of contentLines(text)) {
-    const header = line.trim().match(CARD_HEADER);
-    if (header !== null) {
-      under = header[1] === 'package';
-      continue;
-    }
-    const row = under ? line.match(INHERITED_PACKAGE_ROW) : null;
-    if (row !== null) keys.push(row[1]);
-  }
-  return keys;
-}
-
-function rootCardKeys() {
-  return new Set(rootCardSettings().map(([key]) => key));
-}
-
 function isPathValue(held) {
   return /^[a-zA-Z]:\//u.test(held) || held.startsWith('/');
 }
@@ -1793,27 +1754,14 @@ function packageDataLines(expected) {
   const carried = new Map();
   for (const { project, segments } of expected) {
     for (const [key, value] of segments.package ?? []) {
-      if (LICENCE_KEYS.has(key)) continue;
       const other = carried.get(key);
-      if (other !== undefined && other.value !== value && !sameValue(other.value, value)) {
+      if (other !== undefined && other.from !== project.id && !sameValue(other.value, value)) {
         throw new Error(
           `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
             `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
         );
       }
       if (!carried.has(key)) carried.set(key, { value, from: project.id });
-    }
-  }
-  for (const { project, segments } of expected) {
-    for (const [key, value] of segments.packageStated ?? []) {
-      const other = carried.get(key);
-      if (other !== undefined && other.from !== project.id && !sameValue(other.value, value)) {
-        throw new Error(
-          `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} for the fields its cards inherit from the root, and ` +
-            `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
-        );
-      }
-      carried.set(key, { value, from: project.id });
     }
   }
   for (const [key, { value, from: tree }] of carried) {
@@ -1934,7 +1882,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     ? entriesOfTables(memberText, /^workspace\.package$/, snapshotName)
       .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))      .map((entry) => [entry.key, entry.value.trim()])
     : [];
-  const packageStated = commands ? declaredPackageRows(project) : [];
   const depended = statedDependencyKeys(edgesText, snapshotName);
   const patchLines = buildPatchLines(edgesText);
   const patched = patchLines === null ? [] : patchGroupsOfTable(patchLines, snapshotName).flatMap((group) => group.lines);
@@ -1960,7 +1907,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
       patches: patched,
       profiles: profileTables(memberText),
       package: packageRows,
-      packageStated,
     };
   }
 
@@ -2003,7 +1949,6 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     patches: patched,
     profiles: profileTables(memberText),
     package: packageRows,
-    packageStated,
   };
 }
 function treeTablesResolved(project, where, text) {
