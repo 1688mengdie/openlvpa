@@ -46,7 +46,6 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST_ROOT = resolve(__dirname, '..');
 const ROOT_SEED = join(HOST_ROOT, 'Cargo.toml');
-const ROOT_MIRROR = rootCardPath();
 const HOST_ATTRIBUTES = join(HOST_ROOT, '.gitattributes');
 
 const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
@@ -959,10 +958,13 @@ function packageKeysOf(text) {
   return keys;
 }
 
-const ROOT_CARD_KEYS = new Set(['version', ...packageKeysOf(readFileSync(ROOT_SEED, 'utf8'))]);
+function rootCardKeys() {
+  return new Set(['version', ...packageKeysOf(readFileSync(ROOT_SEED, 'utf8'))]);
+}
 
 function packageKeysItLeaves(project, memberText) {
-  return packageKeysOf(memberText).filter((key) => !ROOT_CARD_KEYS.has(key));
+  const keys = rootCardKeys();
+  return packageKeysOf(memberText).filter((key) => !keys.has(key));
 }
 
 function spanned(lines, from, opened) {
@@ -2023,7 +2025,8 @@ function patchSources(project) {
 }
 
 function rootCardText() {
-  return ROOT_MIRROR !== '' && existsSync(ROOT_MIRROR) ? readFileSync(ROOT_MIRROR, 'utf8') : readFileSync(ROOT_SEED, 'utf8');
+  const at = rootCardPath();
+  return existsSync(at) ? readFileSync(at, 'utf8') : readFileSync(ROOT_SEED, 'utf8');
 }
 
 function buildRoot() {
@@ -2086,7 +2089,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   const rows = writeRootCard(hostText, hostAttributes, parts);
   const attributes = rows.attributes.join('\n');
   if (attributes !== hostAttributes) writeFileSync(HOST_ATTRIBUTES, attributes, 'utf8');
-  writeFileSync(ROOT_MIRROR, patchedRootCard(rows.manifest.join('\n')), 'utf8');
+  writeFileSync(rootCardPath(), patchedRootCard(rows.manifest.join('\n')), 'utf8');
   if (!quiet) {
     console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);
   }
