@@ -39,7 +39,7 @@ export function wrapperEnvironment(environment) {
 }
 
 export function productEnvironment(environment) {
-  return chainEnvironment({ [CARGO_HOME]: join(targetDir(), WRAPPED_HOME) }, ownEnvironment(environment));
+  return chainEnvironment({ [CARGO_HOME]: join(targetDir(), WRAPPED_HOME), CARGO_TARGET_DIR: targetDir() }, ownEnvironment(environment));
 }
 
 export function ownEnvironment(environment) {
