@@ -211,7 +211,7 @@ function strippedCards(project, root, homes) {
       continue;
     }
     const stated = nested.has(where) ? nestedWorkspaceFields(cards, where) : nestedFields;
-    const kept = tablesStated(held, stated, nested.has(where));
+    const kept = tablesStated(held, stated, false);
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
