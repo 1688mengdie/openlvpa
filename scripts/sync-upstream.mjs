@@ -204,7 +204,7 @@ function strippedCards(project, root, cards) {
     if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
-  const roots = statesWorkspace === null ? new Map() : workspaceRoots(project, cards);
+  const roots = statesWorkspace === null ? new Map() : workspaceRoots(project, new Map(cards));
   const seeded = statesWorkspace === null ? new Map() : statedFields(new Map(cards).get(statesWorkspace) ?? '');
   const declared = statesWorkspace === null ? new Map() : seedFields(seeded, project, cards);
   for (const [where] of cards) {
@@ -333,26 +333,22 @@ function treeRootStated(text) {
 }
 
 function workspaceRoots(project, cards) {
-  const held = new Map([[crateCardOf(project), '']]);
-  for (const [where, text] of cards) {
-    if (!statesAWorkspace(where, text)) continue;
-    const at = directoryOf(where);
-    for (const [card, carried] of cards) {
-      if (held.has(card) || !inheritsFrom(directoryOf(card), at, carried)) continue;
-      held.set(card, at);
-    }
+  return new Map([...cards].map(([where, text]) => [where, workspaceAbove(directoryOf(where), cards, text)]));
+}
+
+function workspaceAbove(at, cards, text) {
+  if (statesAWorkspace(at, text)) return at;
+  for (let cursor = at; cursor !== ''; cursor = directoryOf(cursor)) {
+    const above = directoryOf(cursor);
+    const where = above === '' ? TREE_MANIFEST : `${above}/${TREE_MANIFEST}`;
+    const held = cards.get(where);
+    if (held !== undefined && statesAWorkspace(above, held)) return above;
   }
-  return held;
+  return '';
 }
 
-function statesAWorkspace(where, text) {
-  return where.split('/').pop() === TREE_MANIFEST && /^[ \t]*\[workspace\][ \t]*$/mu.test(text);
-}
-
-function inheritsFrom(at, root, text) {
-  if (at === root) return true;
-  if (root !== '' && !at.startsWith(`${root}/`)) return false;
-  return !splitLines(text).some((line) => /^[ \t]*\[workspace\][ \t]*$/mu.test(line));
+function statesAWorkspace(at, text) {
+  return at !== null && /^[ \t]*\[workspace\][ \t]*$/mu.test(text);
 }
 
 function directoryOf(where) {
