@@ -2,6 +2,130 @@
   "rootCardSettings": {
     "confirmModulesPurge": false
   },
+  "strip": {
+    "workspaceTables": [
+      "[workspace]",
+      "[workspace.*]"
+    ],
+    "workspaceTablePattern": "^\\s*\\[workspace(\\]|\\.)",
+    "workspaceKeyPattern": "^\\s*\"workspaces\"\\s*:\\s*[\\[{]",
+    "speaksAloneNames": [
+      "package-lock.json",
+      "npm-shrinkwrap.json",
+      "pnpm-workspace.yaml",
+      "release-checks.conf.json",
+      "updater-artifacts.conf.json",
+      "Cargo.lock",
+      "yarn.lock",
+      "bun.lock",
+      "bun.lockb"
+    ],
+    "speaksAlonePrefixes": [
+      ".npmrc",
+      ".gitattributes",
+      ".gitconfig",
+      ".gitignore",
+      ".gitmodules",
+      ".yarnrc",
+      ".vite",
+      "vitest.config.",
+      "playwright.config.",
+      "playwright.flow.config.",
+      "wdio.conf",
+      "tsconfig.test.",
+      "jest.config.",
+      "cypress.config.",
+      "pytest.ini",
+      "nextest.toml",
+      ".mocharc",
+      "karma.conf.",
+      "fixtures",
+      "conftest.",
+      "benchmark_",
+      "test_"
+    ],
+    "speaksAloneSuffixes": [
+      "_test.rs",
+      "_tests.rs",
+      ".test.cjs",
+      ".test.js",
+      ".test.json",
+      ".test.mjs",
+      ".test.ps1",
+      ".test.py",
+      ".test.ts",
+      ".test.tsx",
+      ".spec.js",
+      ".spec.mjs",
+      ".spec.ts",
+      ".spec.tsx",
+      ".snap",
+      ".snap.new",
+      ".tsbuildinfo",
+      ".pyc"
+    ],
+    "speaksAloneDirectoryNames": [
+      ".git",
+      ".gitmodules",
+      ".gitattributes",
+      ".gitignore",
+      ".cargo",
+      ".tauri",
+      ".github",
+      "node_modules",
+      ".pnpm-store",
+      ".turbo",
+      "coverage",
+      "tests",
+      "test",
+      "benches",
+      "__tests__",
+      "__mocks__",
+      "snapshots",
+      "e2e",
+      "fixtures",
+      "proptest-regressions",
+      "build",
+      "target",
+      "__pycache__",
+      "docs"
+    ],
+    "speaksAloneUnder": [
+      {
+        "directory": "desktop-nsh",
+        "fileNames": [
+          "BundledFontsApp.tsx",
+          "bundledFonts.ts"
+        ]
+      },
+      {
+        "directory": "scripts",
+        "directories": [
+          "ci",
+          "certify",
+          "feed_corpus",
+          "flow_goldens",
+          "perf"
+        ],
+        "filePrefixes": [
+          "test-",
+          "check-",
+          "audit-",
+          "verify-",
+          "validate-",
+          "collect-tauri-",
+          "generate-tauri-",
+          "gen_"
+        ]
+      }
+    ],
+    "excludedFromVendor": [
+      "dev",
+      "docs",
+      "examples"
+    ],
+    "excludedCrates": []
+  },
   "projects": [
     {
       "id": "openbitfun",
@@ -9,7 +133,6 @@
       "url": "https://github.com/GCWing/BitFun.git",
       "branch": "2.0.0-beta-prerelease",
       "takenCard": "package.json",
-      "stripManifest": "scripts/strip-manifest.json",
       "sync": {
         "mechanism": "cargo-workspace",
         "packageManifest": "package.json",
@@ -52,7 +175,6 @@
       "root": ".lvpa/mirror/openalgo",
       "url": "https://github.com/marketcalls/openalgo.git",
       "branch": "main",
-      "stripManifest": "scripts/strip-manifest.json",
       "sync": {
         "mechanism": "python-payload",
         "backend": {

@@ -73,7 +73,7 @@ export function absorbedProjects() {
   const ids = new Set();
   for (const project of projects.filter((entry) => isProject(entry))) {
     rejectLegacyHeldNames(project);
-    for (const key of ['id', 'root', 'url', 'branch', 'stripManifest']) {
+    for (const key of ['id', 'root', 'url', 'branch']) {
       if (typeof project?.[key] !== 'string' || project[key].length === 0) {
         throw new Error(`[absorbed-sources] a project entry is missing \`${key}\`: ${JSON.stringify(project)}`);
       }
@@ -285,10 +285,6 @@ export function lockPath() {
 /// members are three answers about one directory.
 export function mirrorWorkspaceRoot() {
   return dirname(rootCardPath());
-}
-
-export function stripManifestPath(project) {
-  return join(REPO_ROOT, ...project.stripManifest.split('/'));
 }
 
 export function declarationOf(project) {
@@ -1227,7 +1223,11 @@ function speaksAlone(project, root, manifest, name, above, directory) {
 /// The card a crate is built from is the one file the workspace root reads a member at, and a member the root lists answers no
 /// card: the card is the promise a member stands on, so it leaves by no name rule and only `excludedCrates` takes one.
 export function stripManifest(project) {
-  return { project, ...JSON.parse(readFileSync(stripManifestPath(project), 'utf8').replace(/^\uFEFF/, '')) };
+  const face = declaration().strip;
+  if (typeof face !== 'object' || face === null || Array.isArray(face)) {
+    throw new Error(`[absorbed-sources] ${DECLARATION_PATH} states no \`strip\` table, so no name states what a take leaves`);
+  }
+  return { project, ...face };
 }
 
 /// The rules act on the copy the caller walks, and the member list they read is the list that copy states: a tree stripped on the
