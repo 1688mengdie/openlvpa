@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { chainEnvironment, targetDir } from "./target-dir.mjs";
 
@@ -35,13 +35,12 @@ export function homeCard() {
 }
 
 export function wrapperEnvironment(environment) {
-  const held = ownEnvironment(environment);
-  delete held[CARGO_HOME];
-  return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary(), CARGO_TARGET_DIR: targetDir() }, held);
+  if (!existsSync(join(targetDir(), WRAPPED_HOME, CARGO_DIRECTORY, CARD))) homeCard();
+  return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary(), CARGO_TARGET_DIR: targetDir() }, productEnvironment(environment));
 }
 
 export function productEnvironment(environment) {
-  return chainEnvironment({ CARGO_TARGET_DIR: targetDir() }, ownEnvironment(environment));
+  return chainEnvironment({ [CARGO_HOME]: join(targetDir(), WRAPPED_HOME) }, ownEnvironment(environment));
 }
 
 export function ownEnvironment(environment) {
@@ -49,5 +48,6 @@ export function ownEnvironment(environment) {
   delete held.RUSTC_WRAPPER;
   delete held[WRAPPER_ENV];
   delete held.CARGO_TARGET_DIR;
+  held[CARGO_HOME] = join(targetDir(), OWN_HOME);
   return held;
 }
