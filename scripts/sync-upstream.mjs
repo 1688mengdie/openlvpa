@@ -618,11 +618,15 @@ function applyPatch(name, face, entry, project) {
   if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8');
   const landed = patchSource(source, { replacements: entry.replacements });
-  if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
   const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
-  return missed.length === 0
-    ? `${name} lands ${landed.stated} statement(s) in ${entry.file}`
-    : `${name} lands part of ${entry.file} and ${missed.join(', ')}`;
+  if (missed.length !== 0) {
+    throw new Error(
+      `[sync-upstream] ${name} lands part of ${entry.file} and ${missed.join(', ')}, and a declaration lands whole or not at all: a file landed ` +
+        'in part carries the statements that read what the missed one was to state',
+    );
+  }
+  if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
+  return `${name} lands ${landed.stated} statement(s) in ${entry.file}`;
 }
 
 function mirrorFile(project, stated) {

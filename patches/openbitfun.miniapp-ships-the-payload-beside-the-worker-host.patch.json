@@ -9,8 +9,8 @@
           "replace": "    [join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],\n    [MINIAPPS_DIR, \"miniapps\"],"
         },
         {
-          "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {",
-          "replace": "const MINIAPPS_DIR = join(root, \"miniapps\");\n\nexport function backendResources({ webSite, flashgrep = null, dshProfile = null }) {"
+          "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop",
+          "replace": "const MINIAPPS_DIR = join(root, \"miniapps\");\n\nexport function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop"
         }
       ]
     }
