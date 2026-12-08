@@ -133,6 +133,10 @@ function vendor(binary) {
 
 const CARD = 'package.json';
 
+const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
+
+const CARD_ROW = /^\s*([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"\s*$/;
+
 function appName() {
   const at = join(mirror(), CARD);
   const named = JSON.parse(readFileSync(at, 'utf8')).name;
@@ -141,10 +145,24 @@ function appName() {
 }
 
 function backendName() {
-  const at = join(mirror(), CARD);
-  const named = JSON.parse(readFileSync(at, 'utf8')).productName;
-  if (typeof named !== 'string' || named === '') throw new Error(`[desktop-dev] ${at} names no product, and the backend library stands at the package that product names`);
+  const at = nativeCard();
+  const named = packageName(readFileSync(at, 'utf8'));
+  if (named === null) throw new Error(`[desktop-dev] ${at} states no [package] name, and the backend library stands at the crate that card names`);
   return named;
+}
+
+function packageName(text) {
+  let table = null;
+  let named = null;
+  for (const line of text.split(/\r?\n/).map((stated) => stated.trim())) {
+    const head = CARD_TABLE.exec(line);
+    if (head !== null) table = head[1];
+    else if (table === 'package') {
+      const row = CARD_ROW.exec(line);
+      if (row !== null && row[1] === 'name') named = row[2];
+    }
+  }
+  return named === null || named === '' ? null : named;
 }
 
 function backendLibrary() {
