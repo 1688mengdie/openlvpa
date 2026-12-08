@@ -113,9 +113,7 @@ function mirroredHomes(projects) {
 function stripOne(project, homes) {
   const mirror = mirrorRoot(project);
   if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
-  const kept = new Set();
-  takeWorkspaceTables(mirror, mechanism(project), kept);
-  const removed = stripFace(project, mirror, homes, kept);
+  const removed = stripFace(project, mirror, homes, new Set());
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
@@ -195,8 +193,9 @@ function strippedCards(project, root, homes) {
   walk(root, '');
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
   for (const [where, text] of cards) {
-    const held = strippedCard(project, where, text, taken);
-    if (held !== text) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
+    const stated = where === crateCardOf(project) ? treeRootStated(text) : text;
+    const held = strippedCard(project, where, stated, taken);
+    if (held !== stated) writeFileSync(join(root, ...where.split('/')), held, 'utf8');
   }
   const fields = mechanism(project) === 'cargo-workspace' ? workspaceFields(cards, crateCardOf(project)) : new Map();
   const nested = mechanism(project) === 'cargo-workspace' ? nestedWorkspaceFields(project) : new Map();
@@ -304,6 +303,27 @@ const TAKEN_TABLE = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
 
 function statesTheWorkspace(project, where) {
   return where === crateCardOf(project);
+}
+
+function treeRootStated(text) {
+  const lines = splitLines(text);
+  const kept = [];
+  let inside = false;
+  let taken = false;
+  for (const line of lines) {
+    if (line.startsWith(SNAPSHOT_SEGMENT)) {
+      inside = true;
+      continue;
+    }
+    if (line.startsWith(SNAPSHOT_SEGMENT_END)) {
+      inside = false;
+      continue;
+    }
+    if (inside) continue;
+    if (/^[ \t]*\[/.test(line)) taken = TAKEN_TABLE.test(line);
+    if (!taken) kept.push(line);
+  }
+  return kept.join('\n');
 }
 
 function strippedCard(project, where, text, taken) {
@@ -418,40 +438,7 @@ function cutWindowFace(project, root, window) {
     rmSync(at, { recursive: true, force: true });
     removed.push(`${window.directory.join('/')}/${inside}`);
   }
-  takeWorkspaceTables(dir, mechanism(project), new Set());
   return removed;
-}
-
-export function takeWorkspaceTables(dir, mechanismOfTree, cut = new Set()) {
-  const card = join(dir, TREE_MANIFEST);
-  if (!existsSync(card)) return;
-  if (mechanismOfTree !== 'cargo-workspace') return;
-  const lines = readFileSync(card, 'utf8').split('\n');
-  if (resolve(dir) === resolve(REPO_ROOT) || resolve(dir) === resolve(targetDir())) return;
-  const kept = [];
-  let inside = false;
-  let taken = false;
-  for (const line of lines) {
-    if (line.startsWith(SNAPSHOT_SEGMENT)) {
-      inside = true;
-      continue;
-    }
-    if (line.startsWith(SNAPSHOT_SEGMENT_END)) {
-      inside = false;
-      continue;
-    }
-    if (inside) continue;
-    if (/^[ \t]*\[/.test(line)) taken = TAKEN_TABLE.test(line);
-    if (!taken) kept.push(line);
-    else statedPath(line, cut);
-  }
-  const text = kept.join('\n');
-  if (text !== lines.join('\n')) writeFileSync(card, text, 'utf8');
-}
-
-function statedPath(line, cut) {
-  const stated = PATH_ROW.exec(line);
-  if (stated !== null) cut.add(stated[1].split('/').filter((part) => part !== '' && part !== '.').join('/'));
 }
 
 const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';

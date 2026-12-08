@@ -1843,21 +1843,23 @@ function treeTableKeptOff(project) {
   return mechanism(project) === 'cargo-workspace';
 }
 
-function treeTablesResolved(text) {
+function treeTablesResolved(project, where, text) {
+  if (where !== crateCardOf(project)) return text;
   const lines = treeLines(text).map(CARD_LINE);
   return treeWithout(lines, treeTableHeads(lines).filter((table) => TREE_EDGE_TABLE.test(table.head)).map((table) => table.at)).join(lineTerminator(text));
 }
 
 function memberEdgesText(project, commands, memberText, crateCard) {
-  if (commands) return treeRowsResolved(project, treeTablesResolved(memberText));
-  if (!/^[ \t]*\[patch\.crates-io\]/m.test(memberText)) return treeRowsResolved(project, treeTablesResolved(crateCard));
+  const where = crateCardOf(project);
+  if (commands) return treeRowsResolved(project, treeTablesResolved(project, where, memberText));
+  if (!/^[ \t]*\[patch\.crates-io\]/m.test(memberText)) return treeRowsResolved(project, treeTablesResolved(project, where, crateCard));
   if (!/^[ \t]*\[patch\.crates-io\]/m.test(crateCard)) {
     throw new Error(
       `[sync-absorbed-members] ${project.id} writes \`[patch.crates-io]\` on the card at its root and the crate its member stands ` +
         `on at ${JSON.stringify(crateCardOf(project))} writes none, so the edges stand on a card the root does not adopt`,
     );
   }
-  return treeRowsResolved(project, treeTablesResolved(memberText));
+  return treeRowsResolved(project, treeTablesResolved(project, where, memberText));
 }
 
 function treeCards(projects) {
@@ -2098,7 +2100,7 @@ function cardFieldsWithoutLicenceFile(text) {
 function rootTablesCard(project) {
   const card = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
   const stated = rootDependencyKeys(card);
-  const facets = treeCard(treeTablesResolved(card));
+  const facets = treeCard(treeTablesResolved(project, crateCardOf(project), card));
   const tables = splitLines(facets).map(contentOf);
   const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
   const close = open === -1 ? -1 : nextHeader(tables, open + 1);
@@ -2138,7 +2140,7 @@ function writtenCard(project, where, text, crates) {
 
 function treeRootText(project) {
   const card = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
-  return `${treeCard(treeTablesResolved(card))}\n`;
+  return `${treeCard(treeTablesResolved(project, crateCardOf(project), card))}\n`;
 }
 
 function writeMemberCards() {
