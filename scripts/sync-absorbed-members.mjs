@@ -245,7 +245,7 @@ function segmentRows(rows, card) {
       throw new Error(twice);
     }
   }
-  const listed = new Set([...stated].filter(([, held]) => held.form === 'list').map(([key]) => key));
+  const listed = new Set([...statedRows(rows)].filter(([, held]) => held.form === 'list').map(([key]) => key));
   return rows.filter((row) => {
     const key = row.match(CARD_ROW) === null ? null : dottedKey(row);
     return key === null || !carded.has(key) || listed.has(key);
@@ -386,8 +386,10 @@ function dependencyLines(absorbed, own) {
 function memberLines(absorbed, own) {
   return [
     '# The members below stand here as one list: the trees list their own and this repository lists the crates it keeps beside them.',
+    'members = [',
     ...[...new Set(absorbed)],
     ...own,
+    ']',
   ];
 }
 
@@ -2052,7 +2054,7 @@ export function rootCard() {
     rows: segments.patches,
   })), hostText);
   const members = memberLines(
-    expected.flatMap(({ project, segments }) => (segments.members ?? []).map((row) => `"${workspaceEntry(project, row.slice(1, -2))}",`)),
+    expected.flatMap(({ segments }) => segments.members ?? []),
     ownCrateMembers(),
   );
   const parts = [
@@ -2074,7 +2076,7 @@ function expectedSegments() {
   const expected = [];
   for (const project of compiledProjects()) {
     const sourceName = `${project.id}/${snapshotMemberOf(project)}`;
-    const written = snapshotMemberText(project);
+    const written = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
     const memberText = prunedSnapshot(written, staleSnapshotEntries(project, written, sourceName), sourceName);
     expected.push({ project, segments: buildExpectedSegments(project, memberText) });
   }
@@ -2084,7 +2086,7 @@ function expectedSegments() {
 export function syncAbsorbedMembers({ quiet = false } = {}) {
   const landed = writeMemberCards();
   const stale = compiledProjects().flatMap((project) => {
-    const written = snapshotMemberText(project);
+    const written = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
     return staleSnapshotEntries(project, written, `${project.id}/${snapshotMemberOf(project)}`);
   });
   buildRoot();
