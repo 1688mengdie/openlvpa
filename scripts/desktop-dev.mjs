@@ -4,12 +4,12 @@ import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
 import { build, watchBackend } from './desktop-dev-build.mjs';
 import { startDevServer } from './dev-server.mjs';
 import { nsh, nshEnvironment } from './nsh-tool.mjs';
-import { chainEnvironment, spawnCommand, targetDir } from './target-dir.mjs';
+import { spawnCommand, targetDir } from './target-dir.mjs';
 
 function startRunner({ nsh, runner, app, url, environment, stage = (from) => from }) {
   return spawnCommand(stage(runner), [], {
     cwd: REPO_ROOT,
-    environment: chainEnvironment({ ...nshEnvironment(nsh), ...environment, NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url }),
+    environment: { ...nshEnvironment(nsh), ...environment, NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url },
     stdio: 'inherit',
     windowsHide: true,
   });
