@@ -38,6 +38,10 @@ export function wrapperBinary() {
   return join(targetDir(), "debug", `${WRAPPER}.exe`);
 }
 
+function runsThroughWrapper(args) {
+  return args.some((arg) => arg === LAND || arg === PUT_BACK);
+}
+
 export function resolveGraph({ command, cwd = repository, environment = chainEnvironment(), offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
   const read = spawnSyncCommand(binary, [LAND], { cwd, environment, encoding: "utf8" });
@@ -52,6 +56,12 @@ export function resolveGraph({ command, cwd = repository, environment = chainEnv
     spawnSyncCommand(binary, [PUT_BACK], { cwd, environment, encoding: "utf8" });
   }
   return settled.stdout ?? read.stdout ?? "";
+}
+
+function runCargo(args, { cwd, environment }) {
+  const built = spawnSyncCommand("cargo", args, { cwd, environment: runsThroughWrapper(args) ? environment : wrapperEnvironment(environment) });
+  if (built.error !== undefined) throw new Error(`[install-rustc-wrapper] cargo ${args.join(" ")} neither comes up nor stands built (${built.error.message})`);
+  return built;
 }
 
 export function wrapperEnvironment(added = {}) {
@@ -192,17 +202,10 @@ function seamBench() {
 export function buildWrapper() {
   const target = targetDir();
   mkdirSync(target, { recursive: true });
-
-  const environment = wrapperEnvironment({ CARGO_TARGET_DIR: target });
-
+  const environment = { LVPA_REPO_ROOT: repository, CARGO_TARGET_DIR: target };
   const { bench } = seamBench();
   try {
-    const built = spawnSyncCommand("cargo", ["build", "--package", WRAPPER, "--bins"], {
-      cwd: bench,
-      environment,
-      stdio: "inherit",
-    });
-    if (built.error !== undefined) throw new Error(`[install-rustc-wrapper] ${BINS.join(", ")} neither comes up nor stands built (${built.error.message})`);
+    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: bench, environment });
   } finally {
     rmSync(bench, { recursive: true, force: true });
   }
