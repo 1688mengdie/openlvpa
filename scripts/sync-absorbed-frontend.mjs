@@ -22,7 +22,7 @@ import {
   seedCardKeys,
   seedRootCard,
   snapshotSections,
-  treeCopyRoot,
+  takeRoot,
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
@@ -38,7 +38,7 @@ const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
 /// The cards the trees state are read at the one copy the chain reads, so this step reads a tree where every other reader of it
 /// reads rather than answering a copy for itself.
 function closureForProject(project) {
-  return workspaceMembers(treeCopyRoot(project)) ?? [];
+  return workspaceMembers(takeRoot(project)) ?? [];
 }
 
 function readManifest(text, where) {
@@ -127,8 +127,8 @@ function facesFrontend(project, where) {
   });
 }
 
-/// The lines a snapshot section states at the file it names: the markers that open and close the section name the file the
-/// snapshot stands over and stand in no card, so a card written from a section opens on the section's first line of text.
+/// The lines a card section states at the file it names: the markers that open and close a segment name the card the segment
+/// stands over and stand in no card, so a card written from a section opens on the section's first line of text.
 function cardBody(text) {
   const lines = text.replace(/\r\n/g, '\n').split('\n').map((line) => line.replace(/\r$/, ''));
   const opened = lines[0] !== undefined && /^\s*#\s*>>>\s*lvpa-snapshot\b/.test(lines[0]);
@@ -139,7 +139,7 @@ function cardBody(text) {
 
 /// A card is written once, at the mirror, and the crate the mirror lists is handed to cargo as a member: cargo reads that
 /// crate by the place its entry names rather than by the places a card stands below it, so a card below a member's root is no
-/// reading cargo opens. Every card the snapshot states for a crate is written by the step that writes the mirror, and no later
+/// reading cargo opens. Every card a tree states for a crate is written by the step that writes the mirror, and no later
 /// step writes a card again: a second writing of one file is two readings of one card, and the last writing is the one a build
 /// would read.
 ///
@@ -254,7 +254,7 @@ export function frontendMembers() {
   let carried = 0;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
-    const card = join(treeCopyRoot(project), WORKSPACE_CARD);
+    const card = join(takeRoot(project), WORKSPACE_CARD);
     if (existsSync(card)) {
       const text = readFileSync(card, 'utf8');
       settings.push(...workspaceSettings(text));
