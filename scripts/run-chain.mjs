@@ -1,20 +1,12 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  REPO_ROOT,
-  lockPath,
-  mirrorWorkspaceRoot,
-  rootCardPath,
-  installStepFileOf,
-} from './absorbed-sources.mjs';
+import { REPO_ROOT } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { buildWrapper, wrapperBinary, wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { readStringArray } from './toml-lines.mjs';
-import { pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
+import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { targetDir, targetPath } from './target-dir.mjs';
 import { STEPS, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
@@ -116,44 +108,6 @@ function cargoEnvironment() {
   return { ...wrapperEnvironment(), CARGO_TARGET_DIR: targetDir() };
 }
 
-function installWrapper() {
-  buildWrapper();
-  say(`wrapper: ${wrapperBinary()} is in place`);
-}
-
-function cratesLock() {
-  const card = rootCardPath();
-  const members = readStringArray(readFileSync(card, 'utf8'), 'members', card);
-  run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
-  const cargo = lockPath();
-  if (!existsSync(cargo)) {
-    throw new Error(`[run-chain] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
-  }
-  const held = (readFileSync(cargo, 'utf8').match(/^\[\[package\]\]/gmu) ?? []).length;
-  if (held < members.length) {
-    throw new Error(`[run-chain] ${cargo} states ${held} package(s) and ${card} lists ${members.length} member(s): a lock under the workspace it resolves is no lock`);
-  }
-  say(`lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}`);
-}
-
-function payload() {
-  for (const held of syncOpenAlgoFrontend()) say(`payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
-}
-
-function frontend() {
-  run('pnpm', ['install'], mirrorWorkspaceRoot(), pnpmEnvironment());
-  say(`frontend: ${APP} reads the closure the card at the mirror root lays`);
-  vendor();
-}
-
-const APP = 'src/apps/desktop-nsh';
-
-function vendor() {
-  const script = installStepFileOf('openbitfun', VENDOR_SCRIPT);
-  run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
-  say(`vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
-}
-
 const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';
 
 const PACKAGED = 'desktop-nsh-package';
@@ -212,19 +166,11 @@ function fromMirror() {
 
 const RECIPES = new Map([
   ['取料', () => runStep('取料')],
-  ['合成', () => composeStep()],
+  ['合成', () => runStep('合成')],
   ['消融', () => runStep('消融')],
   ['打包', pack],
   ['起', fromMirror],
 ]);
-
-function composeStep() {
-  runStep('合成');
-  installWrapper();
-  cratesLock();
-  frontend();
-  payload();
-}
 
 export async function runChain(entranceName) {
   for (const name of readShape()(entranceName)) await RECIPES.get(name)();

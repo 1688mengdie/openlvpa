@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,8 +14,11 @@ import {
   crateCardOf,
   crateDirectoryPath,
   declaredPatchFiles,
+  installStepFileOf,
+  lockPath,
   mechanism,
   mirrorRoot,
+  mirrorWorkspaceRoot,
   patchSource,
   productFace,
   rootCardPath,
@@ -29,8 +32,10 @@ import {
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
-import { seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
-import { targetDir, targetPath } from './target-dir.mjs';
+import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt, wrapperEnvironment } from './install-rustc-wrapper.mjs';
+import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { readStringArray } from './toml-lines.mjs';
+import { pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
 
@@ -42,8 +47,13 @@ function readJson(at) {
   }
 }
 
-function run(command, args, cwd) {
-  const settled = spawnSync(command, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+function run(command, args, cwd, environment) {
+  const settled = spawnSync(command, args, {
+    cwd,
+    env: environment,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
   if (settled.error !== undefined) {
     throw new Error(`[sync-upstream] ${command} does not come up (${settled.error.message})`);
   }
@@ -535,10 +545,84 @@ function writeCards(projects) {
   wrapperCardAt();
 }
 
+const APP = 'src/apps/desktop-nsh';
+
+const VENDOR_SCRIPT = 'scripts/sync-nsh-vendor-assets.mjs';
+
+/// The packages a build of this workspace reads are the ones the root card and the mirror it lists resolve to: the frontend
+/// below lays them inside the working root, and the artifacts of a link read there as well.
+function cargoEnvironment() {
+  return { ...wrapperEnvironment(), CARGO_TARGET_DIR: targetDir() };
+}
+
+function installWrapper() {
+  buildWrapper();
+  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is in place`);
+}
+
+/// The one lock the crates resolve out of is `generate-lockfile`'s: it reads the dependency declarations the cards written above
+/// state and the edges `patches/` landed beside them, so it stands below both and above every build. It reads the index and asks
+/// no package to stand here, which is why no fetch stands above it. The card is read as it stands and the lock stands beside it,
+/// and the members are the rows alone, since a row already counts from the directory the card stands in. A member no card answers
+/// stops this step by name rather than as a lock resolved over half the workspace.
+function cratesLock() {
+  const card = rootCardPath();
+  const members = readStringArray(readFileSync(card, 'utf8'), 'members', card);
+  run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
+  const cargo = lockPath();
+  if (!existsSync(cargo)) {
+    throw new Error(`[sync-upstream] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
+  }
+  const held = (readFileSync(cargo, 'utf8').match(/^\[\[package\]\]/gmu) ?? []).length;
+  if (held < members.length) {
+    throw new Error(`[sync-upstream] ${cargo} states ${held} package(s) and ${card} lists ${members.length} member(s): a lock under the workspace it resolves is no lock`);
+  }
+  console.log(`[sync-upstream] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}`);
+}
+
+/// The frontend the native UI is built from is the app's own sources, which the tree keeps and the root card does not list: nsh
+/// resolves the entry out of that app and the packages the renderers are compiled with out of the workspace, and the app stands
+/// inside the mirror every other frontend of the same tree stands in. The install lays the packages the root card and the cards
+/// its members state, and it stands below the lock, which settled the root card before anything is built from it. It fetches as
+/// it lays: nothing the walk below it reads asks a package to stand here before the crates' lock is resolved, and a fetch of its
+/// own would be a second, earlier answer to the question this settles.
+///
+/// The install roots at the workspace the cards were written in, which is the mirror: the members the card lists are a closure
+/// one store resolves, so a store laid anywhere else is that closure read against a card that names it from another directory. An
+/// app that states no card of its own is no package the store resolves, so it reads the closure from the one install the workspace
+/// root lays and no install of its own stands beside that one.
+///
+/// The patches a member's card declares are applied by the install that resolves the member, and the card that declares them
+/// stands at the root this install roots at: a pack the workspace states stays unpatched wherever the install skips the step that
+/// applies it, so the install applies them and the pack the build reads is the one the card describes.
+function frontend() {
+  run('pnpm', ['install'], mirrorWorkspaceRoot(), pnpmEnvironment());
+  console.log(`[sync-upstream] frontend: ${APP} reads the closure the card at the mirror root lays`);
+  const script = installStepFileOf('openbitfun', VENDOR_SCRIPT);
+  run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
+  console.log(`[sync-upstream] vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
+}
+
+/// The MiniApp a clean clone ships is landed where the installer carries it, and the host releases that copy into the app
+/// directory it reads once the app is installed: what this writes is the copy an installation carries.
+function payload() {
+  for (const held of syncOpenAlgoFrontend()) {
+    console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
+  }
+}
+
+/// The one step between the two places: what the take laid is stripped and mirrored, the cards of that mirror are written, the
+/// wrapper stands built beside them, `patches/` lands on the sources those cards name, and the lock, the frontend closure and the
+/// payload close over what those wrote. The order inside this step is a step's own order and hides from no reader: the lock reads
+/// the cards and the patches above it and the frontend closure below it, and the payload lands on the sources the patches wrote.
 function compose(projects) {
   for (const project of projects) landMirror(project);
   writeCards(projects);
+  installWrapper();
   patches(projects);
+  cratesLock();
+  frontend();
+  payload();
 }
 
 function dissolve() {
