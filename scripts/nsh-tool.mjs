@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { nativeCard } from './absorbed-sources.mjs';
+import { mirrorRoot, nativeCard, seriesHome } from './absorbed-sources.mjs';
 import { bench, chainEnvironment, standRun, targetPath } from './target-dir.mjs';
 
 export const NSH_ASSETS = {
@@ -132,17 +132,25 @@ export function nshEnvironment(binary, environment = process.env) {
   return chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment);
 }
 
-async function releaseComponent() {
-  if (!existsSync(nshRuntime(COMPONENT))) await fetchComponent();
+async function releaseComponent(component) {
+  if (!existsSync(nshRuntime(component))) await fetchComponent(component);
+}
+
+function patchedComponents() {
+  const card = join(mirrorRoot(seriesHome()), 'scripts', 'nsh-motion-runtime.mjs');
+  const held = readFileSync(card, 'utf8').match(/path\.join\(patches,\s*([A-Za-z0-9]+)\s*\+\s*'\.patch'\)/u)?.[1];
+  if (held === undefined) throw new Error(`[nsh-tool] ${card} names no runtime patch, and the runtimes this chain lays are the ones its patches are applied to`);
+  return [held];
 }
 
 export async function nshReleaseEnvironment(environment) {
   await nsh();
+  for (const component of patchedComponents()) await releaseComponent(component);
   const at = nshHome();
   return {
     ...nshEnvironment(join(at, 'bin'), environment),
     NSH_HOME: at,
     OPENBITFUN_NSH_DIR: at,
-    ...(existsSync(nshRuntime(COMPONENT)) ? { NSH_RUNTIME: nshRuntime('') } : {}),
+    NSH_RUNTIME: nshRuntime(''),
   };
 }
