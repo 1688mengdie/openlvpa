@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
 import { OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
@@ -17,7 +17,6 @@ import {
   absorbedProjects,
   assertMechanismPairing,
   cardBase,
-  cardPath,
   carriedPatchEdges,
   carriedRootRows,
   crateCardOf,
@@ -37,7 +36,6 @@ import {
   rootDependencyKeys,
   shellDirectory,
   snapshotMemberOf,
-  snapshotMemberText,
   snapshotSections,
   stripManifest,
   treeFile,
@@ -681,50 +679,9 @@ function prunedSnapshot(snapshotText, stale, sourceName) {
   return text;
 }
 
-function rewritePathValues(line, seam) {
-  return line.replace(/"(?:[^"\\]|\\.)*"/gu, (stated) => JSON.stringify(reanchored(JSON.parse(stated), line, seam)));
-}
-
-function reanchored(target, line, seam) {
-  const normalized = target.replace(/\\/g, '/');
-  if (!isFilePath(line) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized) || normalized.startsWith('$')) {
-    return normalized;
-  }
-  const rooted = underTrees(normalized);
-  if (rooted.length > 1) {
-    throw new Error(
-      `[sync-absorbed-members] ${JSON.stringify(normalized)} stands under ${rooted.map((one) => one.id).join(' and ')}, and ` +
-        'a path the mirror states stands under one tree',
-    );
-  }
-  if (rooted.length === 1) return workspaceRow(rooted[0], relative(mirrorRoot(rooted[0]), resolve(mirrorRoot(rooted[0]), normalized)));
-  return localPath(normalized, line, seam);
-}
-
-function localPath(normalized, line, seam) {
-  if (!isPathValue(line)) return normalized;
-  return normalized.startsWith('/') ? normalized : cardPath(normalized, seam);
-}
-
-function isFilePath(line) {
-  return /^\s*(path|members|exclude|default-members)\s*=/.test(line) || /(?:^|[{,])\s*(path|members|exclude|default-members)\s*=/.test(line);
-}
-
-function isPathValue(line) {
-  return /path\s*=/.test(line.slice(line.indexOf('=') + 1));
-}
-
-function underTrees(stated) {
-  const base = stated.split('/').filter((part) => part !== '');
-  return compiledProjects().filter((project) => {
-    const root = memberLanding(project, '').split('/').filter((part) => part !== '');
-    return root.every((segment, at) => base[at] === segment);
-  });
-}
-
-function entryReachesShell(project) {
+function entryReachesShell(project, memberText) {
   const root = crateMemberEntry(project);
-  return statedTargets(project, snapshotMemberText(project)).some((entry) => entry === root || entry.startsWith(`${root}/`));
+  return statedTargets(project, memberText).some((entry) => entry === root || entry.startsWith(`${root}/`));
 }
 
 function statedTargets(project, cardText) {
@@ -795,22 +752,9 @@ function oneSeriesEdges(collected, hostText) {
   return held;
 }
 
-function buildPatchLines(edgesText, project) {
-  const rerooted = [];
-  const open = [];
-  for (const line of patchTableRows(edgesText)) {
-    if (line.trim() === '') continue;
-    if (line.trim().startsWith('#')) {
-      open.push(line);
-      continue;
-    }
-    if (patchKey(line) === null) {
-      rerooted.push(...open.splice(0), line);
-      continue;
-    }
-    rerooted.push(...open.splice(0), rewritePathValues(line, cardBase(mirrorRoot(project))));
-  }
-  return rerooted.length === 0 ? null : rerooted;
+function buildPatchLines(edgesText) {
+  const rows = patchTableRows(edgesText).filter((line) => line.trim() !== '');
+  return rows.length === 0 ? null : rows;
 }
 
 function profileTables(absorbedText) {
@@ -970,7 +914,7 @@ function mergeProfileTables(collected) {
       if (!merged.has(header)) merged.set(header, { trees: [project.id], entries: new Map() });
       const table = merged.get(header);
       if (!table.trees.includes(project.id)) table.trees.push(project.id);
-      for (const line of block.slice(1).map((one) => rewritePathValues(one, cardBase(mirrorRoot(project)))).filter((one) => !/^\s*#/.test(one) && one.trim() !== '')) {
+      for (const line of block.slice(1).filter((one) => !/^\s*#/.test(one) && one.trim() !== '')) {
         const at = line.indexOf('=');
         const key = bare(line.slice(0, at).trim());
         const value = line.slice(at + 1).trim();
@@ -1059,23 +1003,22 @@ function packageKeysItLeaves(memberText) {
   return packageKeysOf(memberText).filter((key) => !keys.has(key));
 }
 
-function reRootedRow(row, where, base) {
-  const found = /\bpath\s*=\s*"([^"]*)"/u.exec(row);
-  if (found === null) return row;
-  const stated = found[1].replace(/\\/gu, '/');
-  if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/')) return row;
-  const at = where.split('/').filter((part) => part !== '' && part !== '.');
-  at.pop();
-  const parts = [...base.split('/').filter((part) => part !== '' && part !== '.')];
-  for (const part of [...at, ...stated.split('/')].filter((part) => part !== '' && part !== '.')) {
-    if (part !== '..') {
-      parts.push(part);
-      continue;
-    }
-    if (parts.length === 0) return null;
-    parts.pop();
+function reregistered(held, at) {
+  const base = at.split('/').filter((part) => part !== '');
+  const trees = compiledProjects().filter((project) => {
+    const root = cardBase(mirrorRoot(project)).split('/').filter((part) => part !== '');
+    return root.length !== 0 && root.every((segment, index) => base[index] === segment);
+  });
+  if (trees.length > 1) {
+    throw new Error(
+      `[sync-absorbed-members] ${JSON.stringify(at)} stands under ${trees.map((one) => one.id).join(' and ')}, and a path those rows ` +
+        'state stands under one tree',
+    );
   }
-  return row.replace(found[0], `path = ${JSON.stringify(parts.join('/'))}`);
+  if (trees.length === 0) return at;
+  const [tree] = trees;
+  const root = memberLanding(tree, '').split(sep).join('/');
+  return base.slice(root.split('/').filter((part) => part !== '').length).join('/') || '.';
 }
 
 function landedGitEdges(project) {
@@ -1350,15 +1293,36 @@ function treeRowsResolved(project, text) {
   for (const line of lines) {
     const trimmed = line.trim();
     if (trimmed.startsWith('[')) under = CARD_HEADER.test(trimmed);
-    if (!under || !/\bpath\s*=\s*"/.test(line)) {
+    const found = under ? PATH_ROW.exec(line) : null;
+    if (found === null) {
       kept.push(line);
       continue;
     }
-    const row = reRootedRow(line, seam, seam);
-    if (row !== null) kept.push(row);
+    const parts = [];
+    let offSeam = false;
+    for (const part of [...seam.split('/'), ...found[1].replace(/\\/gu, '/').split('/')].filter((part) => part !== '' && part !== '.')) {
+      if (part !== '..') {
+        parts.push(part);
+        continue;
+      }
+      if (parts.length === 0) {
+        offSeam = true;
+        break;
+      }
+      parts.pop();
+    }
+    if (offSeam) {
+      throw new Error(
+        `[sync-absorbed-members] a row of ${JSON.stringify(trimmed)} states ${JSON.stringify(found[1])}, which stands outside ${seam}, ` +
+          'and that row roots where the root card stands',
+      );
+    }
+    kept.push(line.replace(found[0], `path = ${JSON.stringify(reregistered(parts.join('/'), seam))}`));
   }
   return kept.join(lineTerminator(text));
 }
+
+const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
 
 function landedGitEdge(key, read, edge) {
   const landed = landedGitEdges(edge.project).get(key);
@@ -1458,7 +1422,7 @@ function landedFace(name) {
 }
 
 function takeDependencyRows(project) {
-  const card = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
+  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
   const rows = dependencyRows(card, DEPENDENCIES_TABLE, project.id)
     .filter(({ key }) => key !== null)
     .map(({ key, value, trail }) => carryDependencyRow(key, value, trail, project));
@@ -1470,15 +1434,7 @@ function carryDependencyRow(key, value, trail, project) {
   if (held.at === 'array') throw new Error(`[sync-absorbed-members] \`${key}\` states ${renderDependencyValue(held)}, and a dependency row states a series or a table`);
   const fields = held.at === 'table' ? [...held.fields].map(([field, value]) => [field, conformingShape(field, value)]) : [];
   if (fields.some(([named]) => GIT_FIELDS.includes(named))) return landedGitRow(key, new Map(fields), project);
-  return `${key} = ${renderDependencyValue(held.at === 'table' ? anchored(produceTable(fields), project) : held)}${trail}`;
-}
-
-function anchored(held, project) {
-  if (held.at === 'string') return { ...held, text: reanchored(held.text, 'path = ""', project) };
-  if (held.at === 'array') return produceArray(held.items.map((item) => anchored(item, project)));
-  return held.at === 'table'
-    ? produceTable([...held.fields].map(([field, value]) => [field, anchored(value, project)]))
-    : held;
+  return `${key} = ${renderDependencyValue(held)}${trail}`;
 }
 
 function dependencyRows(text, table, sourceName) {
@@ -1646,7 +1602,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = `${project.id}/${crateCardOf(project)}`;
   const memberText = leftCratesOff(project, snapshotMemberTextValue);
   const commands = mechanism(project) === 'cargo-workspace';
-  const crateCard = snapshotSections(project).get(crateCardOf(project))?.text ?? '';
+  const crateCard = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
   const edgesText = memberEdgesText(project, commands, memberText, crateCard);
   const edge = { project, snapshotName };
   const packageName = commands ? nameInTable(memberText, 'workspace.package') : null;
@@ -1657,7 +1613,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
     : [];
   const packageKeys = packageKeysItLeaves(memberText);
   const depended = statedDependencyKeys(edgesText, snapshotName);
-  const patchLines = buildPatchLines(edgesText, project);
+  const patchLines = buildPatchLines(edgesText);
   const patched = patchLines === null ? [] : patchGroupsOfTable(patchLines, snapshotName).flatMap((group) => group.lines);
 
   if (commands) {
@@ -1686,7 +1642,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
 
   assertMechanismPairing(project);
   const memberDirectory = crateMemberEntry(project);
-  const crateName = nameOf(crateCard ?? snapshotMemberText(project));
+  const crateName = nameOf(crateCard);
   const crateRole = 'This entry is the backend crate the extension mechanism hands in, never the shell a tree gives up: ';
   if (crateName === null) {
     throw new Error(
@@ -1706,7 +1662,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
         'that tree is the shell a tree gives up, and its frontend enters by the MiniApp landing',
     );
   }
-  if (entryReachesShell(project)) {
+  if (entryReachesShell(project, memberText)) {
     throw new Error(
       `[sync-absorbed-members] the crate ${project.id} hands in as ${JSON.stringify(crateName)} stands at ` +
         `${JSON.stringify(memberDirectory)}, and one of its own crate targets reads the frontend the host chain starts that tree ` +
@@ -1913,13 +1869,13 @@ function cardFieldsWithoutLicenceFile(text) {
 }
 
 function rootTablesCard(project) {
-  const card = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
+  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
   const stated = rootDependencyKeys(card);
-  const facets = treeCard(treeRowsResolved(project, treeTablesResolved(card)));
+  const facets = treeCard(treeTablesResolved(card));
   const tables = splitLines(facets).map(contentOf);
   const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
   const close = open === -1 ? -1 : nextHeader(tables, open + 1);
-  const edges = patchTableRows(memberEdgesText(project, true, snapshotMemberText(project), card));
+  const edges = patchTableRows(memberEdgesText(project, true, '', card));
   const fresh = patchLines(edges, []).filter((line) => {
     const key = patchKey(line);
     return key !== null && !stated.has(key);
@@ -1954,8 +1910,8 @@ function writtenCard(project, where, text, crates) {
 }
 
 function treeRootText(project) {
-  const card = snapshotSections(project).get(crateCardOf(project))?.text ?? '';
-  return `${treeCard(treeRowsResolved(project, treeTablesResolved(card)))}\n`;
+  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
+  return `${treeCard(treeTablesResolved(card))}\n`;
 }
 
 function writeMemberCards() {
