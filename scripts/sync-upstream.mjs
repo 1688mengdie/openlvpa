@@ -202,6 +202,7 @@ function strippedCards(project, root, homes) {
   }
   const statesWorkspace = mechanism(project) === 'cargo-workspace' ? crateCardOf(project) : null;
   const fields = statesWorkspace === null ? new Map() : inheritedFields(new Map(cards).get(statesWorkspace) ?? '');
+  const nestedFields = statesWorkspace === null ? new Map() : nestedWorkspaceFields(cards, statesWorkspace);
   for (const [where] of cards) {
     const held = readFileSync(join(root, ...where.split('/')), 'utf8');
     if (where === statesWorkspace) {
@@ -209,8 +210,8 @@ function strippedCards(project, root, homes) {
       if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
       continue;
     }
-    if (!nested.has(where)) continue;
-    const kept = tablesStated(held, nestedWorkspaceFields(cards, where), false);
+    const stated = nested.has(where) ? nestedWorkspaceFields(cards, where) : nestedFields;
+    const kept = tablesStated(held, stated, nested.has(where));
     if (kept !== held) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
   }
   for (const [where] of cards) {
@@ -279,6 +280,7 @@ function tablesStated(held, fields, sealed) {
   let head = '';
   let sealing = false;
   const written = new Set();
+  const opened = new Map();
   for (const line of splitLines(held)) {
     const named = line.trim().match(/^\[([^\]]+)\]$/u);
     if (named !== null) {
@@ -291,18 +293,27 @@ function tablesStated(held, fields, sealed) {
           written.add(field);
         }
       }
-      if (sealed && head === 'package') {
+      if (head === 'package') {
         for (const [field, value] of fields) {
-          if (!written.has(field)) rows.push(`${field} = ${value}`);
+          if (written.has(field)) continue;
+          rows.push(`${field} = ${value}`);
+          opened.set(field, rows.length - 1);
         }
       }
       continue;
     }
+    if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
     if (head === 'workspace.package' && written.size !== 0) {
       const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
       if (field !== null && written.has(field[1])) continue;
     }
-    if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
+    if (head === 'package') {
+      const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
+      if (field !== null && opened.has(field[1])) {
+        rows[opened.get(field[1])] = `${field[1]} = ${fields.get(field[1])}`;
+        continue;
+      }
+    }
     rows.push(line);
   }
   return rows.join('\n');
