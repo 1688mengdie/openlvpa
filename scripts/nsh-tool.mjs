@@ -136,10 +136,6 @@ async function releaseComponent() {
   if (!existsSync(nshRuntime(COMPONENT))) await fetchComponent();
 }
 
-async function releaseComponent() {
-  if (!existsSync(nshRuntime(COMPONENT))) await fetchComponent();
-}
-
 export async function nshReleaseEnvironment(environment) {
   await nsh();
   const at = nshHome();
