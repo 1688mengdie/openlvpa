@@ -11,9 +11,8 @@ export function devServerArguments(entry = ENTRY) {
   return ['dev', entry, '--server-only', '--host', '127.0.0.1', '--port', '0'];
 }
 
-export function startDevServer({ nsh, entry }) {
-  const held = entry ?? treeFileOf('openbitfun', ENTRY);
-  const server = spawn(nsh, devServerArguments(held), {
+export function startDevServer({ nsh, entry = treeFileOf('openbitfun', ENTRY) }) {
+  const server = spawn(nsh, devServerArguments(entry), {
     cwd: REPO_ROOT,
     env: nshEnvironment(nsh),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -45,7 +44,7 @@ export function startDevServer({ nsh, entry }) {
     }
     server.on('error', (error) => settle(new Error(`[dev-server] ${nsh} does not come up (${error.message})`)));
     exited.then(({ code, signal }) =>
-      settle(new Error(`[dev-server] ${nsh} ${devServerArguments(held).join(' ')} left with ${code ?? signal} and named no address`)),
+      settle(new Error(`[dev-server] ${nsh} ${devServerArguments(entry).join(' ')} left with ${code ?? signal} and named no address`)),
     );
   });
   return {
