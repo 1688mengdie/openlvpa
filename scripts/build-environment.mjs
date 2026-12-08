@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { chainEnvironment, targetDir } from "./target-dir.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
@@ -30,18 +30,18 @@ export function wrapperCard() {
 export function homeCard() {
   const card = join(targetDir(), WRAPPED_HOME, CARGO_DIRECTORY, CARD);
   mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(relative(join(targetDir(), WRAPPED_HOME), wrapperBinary()).replace(/\\/g, "/"))}\n`, "utf8");
+  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperBinary().replace(/\\/g, "/"))}\n`, "utf8");
   return card;
 }
 
 export function wrapperEnvironment(environment) {
-  return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary() }, productEnvironment(environment));
+  const held = ownEnvironment(environment);
+  delete held[CARGO_HOME];
+  return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary(), CARGO_TARGET_DIR: targetDir() }, held);
 }
 
 export function productEnvironment(environment) {
-  const held = ownEnvironment(environment);
-  held[CARGO_HOME] = join(targetDir(), WRAPPED_HOME);
-  return chainEnvironment({ CARGO_TARGET_DIR: targetDir() }, held);
+  return chainEnvironment({ CARGO_TARGET_DIR: targetDir() }, ownEnvironment(environment));
 }
 
 export function ownEnvironment(environment) {
@@ -49,6 +49,5 @@ export function ownEnvironment(environment) {
   delete held.RUSTC_WRAPPER;
   delete held[WRAPPER_ENV];
   delete held.CARGO_TARGET_DIR;
-  held[CARGO_HOME] = join(targetDir(), OWN_HOME);
   return held;
 }
