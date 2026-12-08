@@ -21,12 +21,10 @@ import {
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
-  settleRoot,
   snapshotSections,
   stripRules,
   takeCards,
   takeRoot,
-  writeSnapshot,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers, patchGroupsOfTable } from './sync-absorbed-members.mjs';
 import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
@@ -289,8 +287,6 @@ function mirrorPatchSources(project, to) {
   }
 }
 
-/// The series edges are landed on the copy every later step reads, and the strip has run over the take the mirror is laid from
-/// before this step reaches it: the mirror is already stripped, and no step writes the tables of a tree twice.
 function landSeries(projects) {
   for (const project of compiledTrees(projects)) landSeriesEdges(project, mirrorRoot(project));
 }
@@ -556,14 +552,6 @@ const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-sh
 /// later step of this one.
 function take(projects) {
   for (const project of projects) landTree(project);
-  return null;
-}
-
-/// The cards this round's tree states, together with the bodies `patches/` lands in them, stand at the settle root under the
-/// places they hold inside the tree, and every later reader of a card reads that copy.
-function snapshot(projects) {
-  for (const project of projects) writeSnapshot(project);
-  return null;
 }
 
 /// The root tables are written from the cards the take carries, and a card a tree states the edges of the series in carries that
@@ -615,61 +603,52 @@ function compiledTrees(projects) {
   return projects.filter((project) => mechanism(project) !== 'python-payload');
 }
 
-/// The face the tree states for itself is written where the tree lands, and the rules act on that copy before the mirror is laid
-/// from it: the take is the one copy of the tree at one commit, so the mirror is laid already stripped and no later step reads a
-/// tree the rules have not run over. Both the mirror and the settle are dissolved once the chain has read every one of them, and
-/// the strip the merge asks for afterwards has no ground left to take.
-function absorb(projects) {
-  for (const project of projects) {
-    const take = takeRoot(project);
-    if (!existsSync(take)) continue;
-    writeDerivedFace(project, take);
-    takeLocks(project);
-    stripOne(project);
-  }
-  for (const project of projects) {
-    const take = takeRoot(project);
-    if (!existsSync(take)) continue;
-    mirrorTake(project, take);
-  }
-  landSeries(projects);
-  return new Set(['mirror']);
+/// The copy the tree stands at is outside the mirror, so the strip acts on it and the mirror is laid from it: the face the tree
+/// states for itself is written there, the lock it carries beside its crate leaves, and the rules answer that one copy. What is
+/// laid from it is the mirror every later reader of the tree reads.
+function landMirror(project) {
+  const take = takeRoot(project);
+  if (!existsSync(take)) return;
+  writeDerivedFace(project, take);
+  takeLocks(project);
+  stripOne(project);
+  mirrorTake(project, take);
 }
 
-/// The member tables of the root card, its dependency rows and its patch tables are written by `syncAbsorbedMembers`, and the
-/// closure of frontend members with the cards that closure is read off by `syncAbsorbedFrontend`: one writer per card, and this
-/// step is the first reader of the root card, so it stands first among the steps that write it.
-///
-/// The card cargo reads the wrapper off and the cards of the workspace the adapter seams are injected into stand on the mirror
-/// this step finds laid, so the three are written here once, below the step that lays the mirror and ahead of the lock.
-function merge(projects) {
+/// The cards cargo resolves this workspace from are written on the mirror this run has just laid, and the lock beside them reads
+/// the tables the cards state: the member cards and the frontend closure are written first, the series the root table takes from
+/// the tree it stands at is landed over them, and the cards the wrapper and the adapter seams are read off come last, ahead of any
+/// lock. `patches/` lands its bodies on the sources the cards name once every card stands as the tree states it.
+function writeCards(projects) {
+  landSeries(projects);
   syncAbsorbedMembers();
   const card = syncAbsorbedFrontend({ quiet: true });
-  console.log(
-    `[sync-upstream] merge: ${card.packages} frontend member(s) stand in the workspace card this run laid`,
-  );
+  console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
   landRootSeries();
   seamHostCards();
   wrapperCardAt();
-  return new Set(['mirror', 'rootCard', 'attributes', 'pnpmWorkspace', 'pnpmLock']);
+}
+
+/// The one step between the two places: what the take laid is stripped and mirrored, the cards of that mirror are written, and
+/// `patches/` lands on the sources those cards name. The order inside this step is a step's own order and hides from no reader:
+/// the lock resolves the cards above it, and the sources the build reads carry the bodies below it.
+function compose(projects) {
+  for (const project of projects) landMirror(project);
+  writeCards(projects);
+  patches(projects);
 }
 
 /// The take carries the tree the chain lands and the mirror carries the copy every later step reads, so both stand until the
 /// last step that reads either has run: a formation that dissolves the mirror before a step reads it leaves that step reading a
 /// directory the run deleted.
 function dissolve() {
-  for (const kept of ['take', 'settle']) rmSync(join(targetDir(), kept), { recursive: true, force: true });
+  rmSync(join(targetDir(), 'take'), { recursive: true, force: true });
 }
 
-/// The rules act on the take before the mirror is laid from it, so they run inside the step that lays the mirror and not in a step
-/// of their own: nothing below that step reads a tree the rules have not run over.
 export const STEPS = new Map([
-  ['take', (projects) => take(projects)],
-  ['snapshot', (projects) => snapshot(projects)],
-  ['absorb', (projects) => absorb(projects)],
-  ['merge', (projects) => merge(projects)],
-  ['patches', (projects) => patches(projects)],
-  ['dissolve', () => dissolve()],
+  ['取料', (projects) => take(projects)],
+  ['合成', (projects) => compose(projects)],
+  ['消融', () => dissolve()],
 ]);
 
 function runSteps(names) {
