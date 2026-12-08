@@ -12,7 +12,13 @@ export const NSH_ASSETS = {
   'win32-x64': { asset: 'nsh-windows-x86_64.zip', sha256: '8f9f818b5fa36c576adc910689842fe241c919b59fe4fff51d45caacda79d274' },
 };
 
+const RELEASE_DIGEST = '.sha256';
+
+const RELEASE_ROOT = 'https://github.com/longbridge/nsh/releases/download';
+
 export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
+
+const COMPONENT = 'web';
 
 const RUNNER_VERSION = /^\s*nsh-[A-Za-z0-9-]+\s*=\s*\{[^}]*\bversion\s*=\s*"=([^"]+)"/;
 
@@ -24,6 +30,10 @@ export function nshRoot() {
   return targetPath('nsh', nshVersion());
 }
 
+export function nshHome() {
+  return nshRoot();
+}
+
 export function nshBinary() {
   return join(nshRoot(), 'bin', binaryName());
 }
@@ -31,7 +41,15 @@ export function nshBinary() {
 export function nshAsset(platform = process.platform, arch = process.arch) {
   const held = NSH_ASSETS[`${platform}-${arch}`];
   if (!held) throw new Error(`[nsh-tool] no pinned NSH ${nshVersion()} build stands for ${platform}-${arch}`);
-  return { ...held, url: `https://github.com/longbridge/nsh/releases/download/${nshVersion()}/${held.asset}` };
+  return { ...held, url: releaseUrl(held.asset) };
+}
+
+export function nshRuntime(component) {
+  return join(nshHome(), 'runtime', component);
+}
+
+function releaseUrl(asset) {
+  return `${RELEASE_ROOT}/${nshVersion()}/${asset}`;
 }
 
 export function readNshVersion(binary) {
@@ -56,12 +74,17 @@ export function nshVersion() {
   return `v${distinct[0]}`;
 }
 
+function download(asset, work) {
+  const archive = join(work, asset);
+  standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, releaseUrl(asset)], { stdio: 'inherit', windowsHide: true });
+  return archive;
+}
+
 async function fetchRelease() {
-  const { asset, sha256, url } = nshAsset();
+  const { asset, sha256 } = nshAsset();
   const work = bench('nsh');
   try {
-    const archive = join(work, asset);
-    standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, url], { stdio: 'inherit', windowsHide: true });
+    const archive = download(asset, work);
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     if (digest !== sha256) throw new Error(`[nsh-tool] ${asset} reads ${digest} and the pinned release reads ${sha256}`);
     standRun('tar', ['-xf', archive, '-C', work], { stdio: 'inherit', windowsHide: true });
@@ -72,6 +95,27 @@ async function fetchRelease() {
     mkdirSync(dirname(root), { recursive: true });
     cpSync(unpacked, root, { recursive: true });
     if (process.platform !== 'win32') chmodSync(nshBinary(), 0o755);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+async function fetchComponent() {
+  const asset = `${COMPONENT}.tar.gz`;
+  const work = bench('nsh-component');
+  try {
+    const stated = readFileSync(download(`${asset}${RELEASE_DIGEST}`, work), 'utf8').trim().match(/^([a-f0-9]{64})/u)?.[1];
+    if (stated === undefined) throw new Error(`[nsh-tool] ${asset}${RELEASE_DIGEST} names no digest of ${asset}`);
+    const archive = download(asset, work);
+    const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
+    if (digest !== stated) throw new Error(`[nsh-tool] ${asset} reads ${digest} and the release reads ${stated}`);
+    standRun('tar', ['-xf', archive, '-C', work], { stdio: 'inherit', windowsHide: true });
+    const unpacked = join(work, 'nsh');
+    if (!existsSync(unpacked)) throw new Error(`[nsh-tool] ${asset} holds no nsh runtime directory`);
+    const at = nshRuntime(COMPONENT);
+    rmSync(at, { recursive: true, force: true });
+    mkdirSync(dirname(at), { recursive: true });
+    cpSync(unpacked, at, { recursive: true });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -88,7 +132,12 @@ export function nshEnvironment(binary, environment = process.env) {
   return chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment);
 }
 
+async function releaseComponent() {
+  if (!existsSync(nshRuntime(COMPONENT))) await fetchComponent();
+}
+
 export async function nshReleaseEnvironment(environment) {
-  const home = dirname(dirname(await nsh()));
-  return { ...nshEnvironment(join(home, 'bin'), environment), NSH_HOME: home, OPENBITFUN_NSH_DIR: home };
+  await nsh();
+  await releaseComponent();
+  return { ...nshEnvironment(join(nshHome(), 'bin'), environment), NSH_HOME: nshHome(), NSH_RUNTIME: nshRuntime('') };
 }
