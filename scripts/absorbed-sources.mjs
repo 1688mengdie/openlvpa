@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { targetDir, targetPath } from './target-dir.mjs';
-import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines } from './toml-lines.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -26,7 +26,7 @@ function declaration() {
   if (!existsSync(DECLARATION_PATH)) {
     throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
   }
-  return JSON.parse(readFileSync(DECLARATION_PATH, 'utf8'));
+  return readJsonText(readFileSync(DECLARATION_PATH, 'utf8'), DECLARATION_PATH);
 }
 
 function readDeclaration() {
@@ -621,7 +621,7 @@ export function declaredPatchFiles() {
   if (!existsSync(dir)) return [];
   const held = [];
   for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.patch.json'))) {
-    const face = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+    const face = readJsonText(readFileSync(join(dir, name), 'utf8'), `[absorbed-sources] patches/${name}`);
     held.push({ name, face, files: patchSourceFiles(name, face) });
   }
   return held;
@@ -632,7 +632,7 @@ export function declaredPatchCrates() {
   if (!existsSync(dir)) return [];
   const held = [];
   for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.patch.json'))) {
-    const face = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+    const face = readJsonText(readFileSync(join(dir, name), 'utf8'), `[absorbed-sources] patches/${name}`);
     const files = patchSourceFiles(name, face);
     if (files.length === 0) continue;
     const tree = files[0].file.split('/')[0];
@@ -1230,7 +1230,7 @@ export function shellFace() {
   }
   let held;
   try {
-    held = JSON.parse(readFileSync(where, 'utf8'));
+    held = readJsonText(readFileSync(where, 'utf8'), where);
   } catch (error) {
     throw new Error(`[absorbed-sources] ${where} does not read as JSON (${error.message}), so the shell face stands nowhere`);
   }
@@ -1394,7 +1394,7 @@ export function seedCardKeys() {
   if (!existsSync(SEED_CARD)) return new Map();
   let held;
   try {
-    held = JSON.parse(readFileSync(SEED_CARD, 'utf8'));
+    held = readJsonText(readFileSync(SEED_CARD, 'utf8'), SEED_CARD);
   } catch (error) {
     throw new Error(
       `[absorbed-sources] ${SEED_CARD} does not read as JSON (${error.message}), so the keys the mirror is answered with stand read nowhere`,
@@ -1406,7 +1406,7 @@ export function seedCardKeys() {
 export function seedRootCard(text, keys = seedCardKeys()) {
   let card;
   try {
-    card = JSON.parse(text);
+    card = readJsonText(text, 'package.json');
   } catch (error) {
     throw new Error(
       `[sync-absorbed-frontend] the root card a tree states does not read as JSON (${error.message}), so the keys the seed fixes stand written nowhere`,

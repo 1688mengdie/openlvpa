@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, frontend, frontendMembership, frontendRoots, hiddenFromWalk, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const PATCH_DIR = join(REPO_ROOT, 'patches');
@@ -123,7 +124,7 @@ export function fail(message) {
 
 function readJson(at) {
   try {
-    return JSON.parse(readFileSync(at, 'utf8'));
+    return readJsonText(readFileSync(at, 'utf8'), at);
   } catch (error) {
     throw new Error(`[sync-openalgo-frontend] ${at} does not read as JSON (${error.message})`);
   }

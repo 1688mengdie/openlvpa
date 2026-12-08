@@ -3,7 +3,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { entriesOfTables, contentOf, lineTerminator, splitLines, tableEntries } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries } from './toml-lines.mjs';
 import { OWN_DEPENDENCIES, SEAM_CRATES } from './own-crates.mjs';
 import {
   DECLARATION_PATH,
@@ -102,7 +102,7 @@ function contentLines(text) {
 
 function readJson(at) {
   try {
-    return JSON.parse(readFileSync(at, 'utf8'));
+    return readJsonText(readFileSync(at, 'utf8'), at);
   } catch (error) {
     throw new Error(`[sync-absorbed-members] ${at} does not read as JSON (${error.message})`);
   }

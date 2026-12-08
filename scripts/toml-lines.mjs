@@ -1,3 +1,11 @@
+export function readJsonText(text, sourceName) {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${sourceName} is not readable as JSON (${error.message})`);
+  }
+}
+
 export function contentOf(line) {
   return line.endsWith('\r') ? line.slice(0, -1) : line;
 }

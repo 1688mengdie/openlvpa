@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
   TREE_MANIFEST,
+  TREE_PACKAGE_MANIFEST,
   absorbedProjects,
   carriedCardNames,
   crateCardOf,
@@ -32,7 +33,7 @@ import { syncAbsorbedFrontend } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { readStringArray } from './toml-lines.mjs';
+import { readJsonText, readStringArray } from './toml-lines.mjs';
 import { spawnSyncCommand, cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
@@ -47,7 +48,7 @@ function closureCard(paths) {
 
 function readJson(at) {
   try {
-    return JSON.parse(readFileSync(at, 'utf8'));
+    return readJsonText(readFileSync(at, 'utf8'), at);
   } catch (error) {
     throw new Error(`[sync-upstream] ${at} does not read as JSON (${error.message})`);
   }
@@ -580,9 +581,10 @@ function cratesLock() {
 
 function closureRoot(tree) {
   const root = mirrorRoot(tree);
-  const closure = readJson(join(root, TREE_MANIFEST)).workspaces;
+  const card = join(root, TREE_PACKAGE_MANIFEST);
+  const closure = readJsonText(snapshotSections(tree).get(TREE_PACKAGE_MANIFEST)?.text ?? '', card).workspaces;
   if (!Array.isArray(closure) || closure.length === 0) {
-    throw new Error(`[sync-upstream] ${join(root, TREE_MANIFEST)} states no member of the closure its card lays, and the one install a frontend closure gets runs at the root of it`);
+    throw new Error(`[sync-upstream] ${card} states no member of the closure its card lays, and the one install a frontend closure gets runs at the root of it`);
   }
   writeFileSync(join(root, CLOSURE_CARD), closureCard(closure), 'utf8');
   return root;

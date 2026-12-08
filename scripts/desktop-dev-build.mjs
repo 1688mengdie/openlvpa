@@ -5,6 +5,7 @@ import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorWorkspaceRoot, nativeC
 import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
 import { spawnCommand, spawnSyncCommand, targetDir, targetPath } from './target-dir.mjs';
+import { readJsonText } from './toml-lines.mjs';
 
 export const PROFILE = 'desktop-dev';
 
@@ -139,7 +140,7 @@ const CARD_ROW = /^\s*([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"\s*$/;
 
 function appName() {
   const at = join(mirror(), CARD);
-  const named = JSON.parse(readFileSync(at, 'utf8')).name;
+  const named = readJsonText(readFileSync(at, 'utf8'), at).name;
   if (typeof named !== 'string' || named === '') throw new Error(`[desktop-dev] ${at} names no app, and the staged card states the name the dev server runs it under`);
   return named;
 }

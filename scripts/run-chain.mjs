@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { spawnSyncCommand, spawnCommand, cargoEnvironment } from './target-dir.mjs';
+import { readJsonText } from './toml-lines.mjs';
 import { STEPS, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
@@ -12,7 +13,7 @@ export { REPO_ROOT };
 const SHAPE = new URL('../crates/wiring/shape/chain.json', import.meta.url);
 
 function shape() {
-  return JSON.parse(readFileSync(SHAPE, 'utf8'));
+  return readJsonText(readFileSync(SHAPE, 'utf8'), fileURLToPath(SHAPE));
 }
 
 const STANDSTILL = 'this run stands still';

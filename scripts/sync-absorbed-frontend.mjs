@@ -24,6 +24,7 @@ import {
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
+import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
@@ -42,7 +43,7 @@ function closureForProject(project) {
 
 function readManifest(text, where) {
   try {
-    return JSON.parse(text);
+    return readJsonText(text, where);
   } catch (error) {
     throw new Error(
       `[sync-absorbed-frontend] ${where} is not readable as JSON (${error.message}), so the closure cannot tell which ` +
@@ -174,7 +175,7 @@ function rootHoistPattern(project) {
   if (project === undefined) return ['publicHoistPattern', '[]', [], []];
   const at = join(mirrorRoot(project), TREE_PACKAGE_MANIFEST);
   if (!existsSync(at)) return ['publicHoistPattern', '[]', [], []];
-  const card = JSON.parse(readFileSync(at, 'utf8'));
+  const card = readManifest(readFileSync(at, 'utf8'), at);
   const names = [...new Set(['dependencies', 'devDependencies'].flatMap((field) => Object.keys(card[field] ?? {})))].sort();
   return ['publicHoistPattern', JSON.stringify(names), [], []];
 }
