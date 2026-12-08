@@ -39,8 +39,8 @@ export function nshAsset(platform = process.platform, arch = process.arch) {
 
 export function readNshVersion(binary) {
   if (!existsSync(binary)) return null;
-  const ran = standRun(binary, ['--version'], { encoding: 'utf8', windowsHide: true });
-  const held = ran.read.match(/\bnsh v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i)?.[1];
+  const stated = standRun(binary, ['--version'], { encoding: 'utf8', windowsHide: true }).read;
+  const held = stated.match(/\bnsh v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i)?.[1];
   return held === undefined ? null : `v${held}`;
 }
 

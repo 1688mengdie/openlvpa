@@ -77,24 +77,26 @@ function laidOnPath(command, environment) {
   return command;
 }
 
-function runFile(command, environment) {
+function runFile(command) {
   return process.platform === 'win32' && ['.cmd', '.bat'].includes(extname(command).toLowerCase());
 }
 
-const UNQUOTED = /^[A-Za-z0-9_@+=:,./\\-]+$/u;
+const WORD = /^[A-Za-z0-9_@+=:,./\\-]+$/u;
 
-function shimArguments(file, args) {
-  return ['/d', '/s', '/c', `""${[file, ...args].map((word) => (UNQUOTED.test(word) ? word : `"${word}"`)).join(' ')}""`];
+function word(text) {
+  return WORD.test(text) ? text : `"${text}"`;
 }
 
 function program(command, args, environment) {
   const file = laidOnPath(command, environment);
-  return runFile(file) ? [environment.ComSpec ?? 'cmd.exe', shimArguments(file, args)] : [file, args];
+  if (!runFile(file)) return [file, args, {}];
+  const line = [file, ...args].map(word).join(' ');
+  return [environment.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `""${line}""`], { windowsVerbatimArguments: true }];
 }
 
 export function spawnCommand(command, args, { environment = process.env, ...options } = {}) {
-  const [file, argv] = program(command, args, environment);
-  return spawn(file, argv, { ...options, env: environment, windowsVerbatimArguments: true });
+  const [file, argv, quoting] = program(command, args, environment);
+  return spawn(file, argv, { ...options, env: environment, ...quoting });
 }
 
 function failed(at, environment) {
@@ -103,13 +105,13 @@ function failed(at, environment) {
 }
 
 export function standRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
-  const [file, argv] = program(command, args, environment);
+  const [file, argv, quoting] = program(command, args, environment);
   if (failed(file, environment)) {
     throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still`);
   }
   let settled;
   try {
-    settled = spawnSync(file, argv, { ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment, windowsVerbatimArguments: true });
+    settled = spawnSync(file, argv, { ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment, ...quoting });
   } catch (error) {
     throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and reads back nothing (${error.message})`);
   }
@@ -127,12 +129,12 @@ export function standRun(command, args, { environment = process.env, cwd = REPOS
 }
 
 export async function speakRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
-  const [file, argv] = program(command, args, environment);
+  const [file, argv, quoting] = program(command, args, environment);
   if (failed(file, environment)) {
     throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still`);
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(file, argv, { ...options, cwd, env: environment, windowsVerbatimArguments: true });
+    const child = spawn(file, argv, { ...options, cwd, env: environment, ...quoting });
     child.on('error', (error) => reject(new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and reads back nothing (${error.message})`)));
     child.on('close', (code, signal) => {
       if (code === 0) {
