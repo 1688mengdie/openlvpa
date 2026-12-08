@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { REPO_ROOT, TREE_PACKAGE_MANIFEST, absorbedProjects, frontend, frontendMembership, frontendRoots, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot, stripRules, walksInto } from './absorbed-sources.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -617,6 +617,7 @@ function carriedPlace(project, place) {
   }
   const face = stripRules(project);
   const frontends = new Set(frontendRoots(project));
+  if (!carriedHere(root, at)) return [];
   const kept = [];
   const walk = (dir, here) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -628,6 +629,14 @@ function carriedPlace(project, place) {
   };
   walk(at, '');
   return kept;
+}
+
+function carriedHere(root, at) {
+  const inside = relative(root, at);
+  if (inside === '' || inside.startsWith('..')) return true;
+  const [head] = inside.split(sep);
+  const name = readdirSync(root).find((one) => one.normalize('NFC') === head.normalize('NFC'));
+  return name !== undefined;
 }
 
 function identityCard(payload, project) {

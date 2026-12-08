@@ -195,9 +195,20 @@ export function cardPath(value, base) {
   return `${base}/${stated}`;
 }
 
-export const TAKE_DIRECTORY = '取料处';
+export const TAKE_DIRECTORY = 'take';
 
-export const MIRROR_DIRECTORY = '成品仓';
+export const MIRROR_DIRECTORY = 'mirror';
+
+const ASCII_SEGMENT = /^[A-Za-z0-9._-]*$/u;
+
+export function asciiPath(segments) {
+  const stated = segments.map((segment) => segment.trim().replace(/^['"]|['"]$/gu, ''));
+  const stray = stated.filter((segment) => !ASCII_SEGMENT.test(segment));
+  if (stray.length !== 0) {
+    throw new Error(`[absorbed-sources] ${segments.join(', ')} names ${stray.join(', ')} below the working root, and every segment there is ASCII`);
+  }
+  return targetPath(...stated);
+}
 
 export function takeRoot(project) {
   return join(targetDir(), TAKE_DIRECTORY, project.id);

@@ -6,7 +6,6 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
-  TAKE_DIRECTORY,
   TREE_MANIFEST,
   absorbedProjects,
   buildConfigFiles,
@@ -598,7 +597,7 @@ function compose(projects) {
 }
 
 function dissolve() {
-  rmSync(join(targetDir(), TAKE_DIRECTORY), { recursive: true, force: true });
+  rmSync(takeRoot({ id: '' }), { recursive: true, force: true });
 }
 
 export const STEPS = new Map([

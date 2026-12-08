@@ -3,10 +3,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_ROOT } from './absorbed-sources.mjs';
+import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
-import { targetDir, targetPath } from './target-dir.mjs';
+import { targetDir } from './target-dir.mjs';
 import { STEPS, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
@@ -133,15 +133,15 @@ function platformScript(entry) {
 
 function outputOf(script) {
   const [joined] = [...readFileSync(script, 'utf8').matchAll(OUTPUT_DIRECTORY)].map((found) => found[1].split(',').slice(1));
-  return join(targetPath(PACKAGED), ...(joined ?? []).map((segment) => segment.trim().replace(/^['"]|['"]$/gu, '')));
+  return asciiPath([PACKAGED, ...(joined ?? [])]);
 }
 
 function packaging() {
-  return installStepFileOf('openbitfun', `scripts/${PACKAGED}.mjs`);
+  return installStepFileOf(SERIES_HOME, `scripts/${PACKAGED}.mjs`);
 }
 
 function packageName() {
-  return JSON.parse(readFileSync(installStepFileOf('openbitfun', 'package.json'), 'utf8')).name;
+  return JSON.parse(readFileSync(installStepFileOf(SERIES_HOME, 'package.json'), 'utf8')).name;
 }
 
 async function pack() {
