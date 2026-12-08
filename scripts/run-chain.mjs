@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { spawnSyncCommand, spawnCommand, cargoEnvironment } from './target-dir.mjs';
+import { standRun, speakRun, cargoEnvironment } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 import { STEPS, runStep } from './sync-upstream.mjs';
 
@@ -73,26 +73,18 @@ function say(what) {
 }
 
 function run(command, args, cwd, environment) {
-  const settled = spawnSyncCommand(command, args, {
+  const settled = standRun(command, args, {
     cwd,
     environment,
     encoding: 'utf8',
     maxBuffer: 512 * 1024 * 1024,
   });
-  const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim();
-  if (said !== '') process.stderr.write(`${said}\n`);
+  if (settled.said !== '') process.stderr.write(`${settled.said}\n`);
   return settled;
 }
 
 function spoken(command, args, cwd, environment) {
-  return new Promise((resolve) => {
-    const child = spawnCommand(command, args, { cwd, environment, stdio: 'inherit', windowsHide: true });
-    child.on('error', (error) => {
-      process.stderr.write(`[run-chain] ${command} does not come up in ${cwd} (${error.message})\n`);
-      resolve();
-    });
-    child.on('close', () => resolve());
-  });
+  return speakRun(command, args, { cwd, environment, stdio: 'inherit', windowsHide: true });
 }
 
 const PACKAGED = 'desktop-nsh-package';

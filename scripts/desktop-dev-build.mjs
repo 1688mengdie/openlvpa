@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorWorkspaceRoot, nativeCard } from './absorbed-sources.mjs';
 import { wrapperEnvironment } from './install-rustc-wrapper.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
-import { spawnCommand, spawnSyncCommand, targetDir, targetPath } from './target-dir.mjs';
+import { spawnCommand, standRun, targetDir, targetPath } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 export const PROFILE = 'desktop-dev';
@@ -112,24 +112,27 @@ export async function stageApp(binary, target = undefined) {
   return bundle(binary, at, out);
 }
 
-function settled(child) {
+function settled(child, cwd) {
   return new Promise((resolve, reject) => {
     child.on('error', reject);
-    child.on('close', () => resolve());
+    child.on('close', (code, signal) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      reject(new Error(`[desktop-dev] ${child.spawnfile} ${child.spawnargs.slice(1).join(' ')} leaves with ${code ?? signal} in ${cwd}, and what it builds stands read by the next step`));
+    });
   });
 }
 
 function vendor(binary) {
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
-  const ran = spawnSyncCommand(process.execPath, [script], {
+  standRun(process.execPath, [script], {
     cwd: dirname(script),
     environment: nshEnvironment(binary),
     stdio: 'inherit',
     windowsHide: true,
   });
-  if (ran.status !== 0) {
-    throw new Error(`[desktop-dev] ${VENDOR_SCRIPT} leaves with ${ran.status ?? ran.error?.message}, and the app reads the assets it writes`);
-  }
 }
 
 const CARD = 'package.json';
@@ -180,6 +183,7 @@ async function bundle(binary, at, out) {
       stdio: 'inherit',
       windowsHide: true,
     }),
+    REPO_ROOT,
   );
   const card = join(out, 'app.json');
   if (existsSync(card)) {
@@ -197,7 +201,7 @@ function builtBackend(target) {
 
 async function cargo(args, { cwd, env }) {
   process.stdout.write(`$ cargo ${args.join(' ')}\n`);
-  await settled(spawnCommand('cargo', args, { cwd, environment: env, stdio: 'inherit', windowsHide: true }));
+  await settled(spawnCommand('cargo', args, { cwd, environment: env, stdio: 'inherit', windowsHide: true }), cwd);
 }
 
 function buildEnvironment(binary) {

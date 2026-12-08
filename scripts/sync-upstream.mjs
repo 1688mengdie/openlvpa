@@ -34,7 +34,7 @@ import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, seamHostCards, wrapperBinary, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { readJsonText, readStringArray } from './toml-lines.mjs';
-import { spawnSyncCommand, cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
+import { standRun, cargoEnvironment, pnpmEnvironment, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
 
@@ -47,15 +47,8 @@ function readJson(at) {
 }
 
 function run(command, args, cwd, environment) {
-  const settled = spawnSyncCommand(command, args, {
-    cwd,
-    environment,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (settled.error !== undefined) {
-    throw new Error(`[sync-upstream] ${command} does not come up (${settled.error.message})`);
-  }
+  const settled = standRun(command, args, { cwd, environment, encoding: 'utf8' });
+  if (settled.said !== '') process.stderr.write(`${settled.said}\n`);
   return settled;
 }
 
@@ -70,7 +63,7 @@ export function landTree(project) {
   }
   rmSync(at, { recursive: true, force: true });
   mkdirSync(dirname(at), { recursive: true });
-  const cloned = run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT);
+  run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT);
   carryStatedCards(project, at);
   return at;
 }
@@ -588,10 +581,7 @@ function cratesLock() {
 function frontend(projects) {
   for (const tree of compiledTrees(projects)) {
     const root = mirrorRoot(tree);
-    const installed = run('pnpm', ['install', '--ignore-scripts'], root, pnpmEnvironment());
-    if (installed.status !== 0) {
-      throw new Error(`[sync-upstream] pnpm install leaves with ${installed.status ?? installed.error?.message} at ${root}, and ${APP} reads the closure that install lays`);
-    }
+    run('pnpm', ['install', '--ignore-scripts'], root, pnpmEnvironment());
     console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(root, TREE_WORKSPACE_CARD)} lays`);
   }
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);

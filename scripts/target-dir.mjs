@@ -97,7 +97,49 @@ export function spawnCommand(command, args, { environment = process.env, ...opti
   return spawn(file, argv, { ...options, env: environment, windowsVerbatimArguments: true });
 }
 
-export function spawnSyncCommand(command, args, { environment = process.env, ...options } = {}) {
+function failed(at, environment) {
+  const settled = spawnSync(at, ['--version'], { environment, encoding: 'utf8', windowsHide: true });
+  return settled.error !== undefined || settled.status === null || settled.status !== 0;
+}
+
+export function standRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
   const [file, argv] = program(command, args, environment);
-  return spawnSync(file, argv, { ...options, env: environment, windowsVerbatimArguments: true });
+  if (failed(file, environment)) {
+    throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still`);
+  }
+  let settled;
+  try {
+    settled = spawnSync(file, argv, { ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment, windowsVerbatimArguments: true });
+  } catch (error) {
+    throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and reads back nothing (${error.message})`);
+  }
+  if (settled.error !== undefined) {
+    throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and reads back nothing (${settled.error.message})`);
+  }
+  const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim();
+  if (settled.status !== 0) {
+    throw new Error(
+      `[target-dir] ${command} ${args.join(' ')} leaves with ${settled.status ?? settled.signal} in ${cwd}, and the step it serves reads ` +
+        `the product it was to lay: ${said}`,
+    );
+  }
+  return { said, read: String(settled.stdout ?? '') };
+}
+
+export async function speakRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
+  const [file, argv] = program(command, args, environment);
+  if (failed(file, environment)) {
+    throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and comes up as no program, so the step it serves stands still`);
+  }
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, argv, { ...options, cwd, env: environment, windowsVerbatimArguments: true });
+    child.on('error', (error) => reject(new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${cwd} and reads back nothing (${error.message})`)));
+    child.on('close', (code, signal) => {
+      if (code === 0) {
+        resolve({ command, args, cwd, status: 0 });
+        return;
+      }
+      reject(new Error(`[target-dir] ${command} ${args.join(' ')} leaves with ${code ?? signal} in ${cwd}, and the step it serves reads the product it was to lay`));
+    });
+  });
 }

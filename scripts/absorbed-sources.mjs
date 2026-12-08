@@ -771,8 +771,8 @@ export function snapshotMemberText(project) {
   const held = snapshotSections(declared).get(where);
   if (held === undefined || held.text === '') {
     throw new Error(
-      `[absorbed-sources] neither the mirror of ${declared.id} nor the line the take runs on carries ${where}, so the member manifest ` +
-      `the mirror derives from ${declared.id} stands written nowhere`,
+      `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where} to derive the member manifest of ${declared.id} from, and an empty ` +
+      'member manifest stands written nowhere',
     );
   }
   return held.text;

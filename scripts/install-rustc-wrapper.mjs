@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mirrorWorkspaceRoot } from "./absorbed-sources.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
-import { chainEnvironment, spawnSyncCommand, targetDir } from "./target-dir.mjs";
+import { chainEnvironment, standRun, targetDir } from "./target-dir.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");
@@ -44,24 +44,20 @@ function runsThroughWrapper(args) {
 
 export function resolveGraph({ command, cwd = repository, environment = chainEnvironment(), offline = false, noDeps = false, quiet = false, features = [] }) {
   const binary = wrapperBinary();
-  const read = spawnSyncCommand(binary, [LAND], { cwd, environment, encoding: "utf8" });
+  standRun(binary, [LAND], { cwd, environment, encoding: "utf8" });
   if (!quiet) process.stdout.write(`[${command}] the edges the cards state are landed in\n`);
   const args = ["metadata", "--format-version", "1", ...features];
   if (offline) args.push("--offline");
   if (noDeps) args.push("--no-deps");
-  let settled;
   try {
-    settled = spawnSyncCommand("cargo", args, { cwd, environment, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
+    return standRun("cargo", args, { cwd, environment, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).read;
   } finally {
-    spawnSyncCommand(binary, [PUT_BACK], { cwd, environment, encoding: "utf8" });
+    standRun(binary, [PUT_BACK], { cwd, environment, encoding: "utf8" });
   }
-  return settled.stdout ?? read.stdout ?? "";
 }
 
 function runCargo(args, { cwd, environment }) {
-  const built = spawnSyncCommand("cargo", args, { cwd, environment: runsThroughWrapper(args) ? environment : wrapperEnvironment(environment) });
-  if (built.error !== undefined) throw new Error(`[install-rustc-wrapper] cargo ${args.join(" ")} neither comes up nor stands built (${built.error.message})`);
-  return built;
+  return standRun("cargo", args, { cwd, environment: runsThroughWrapper(args) ? environment : wrapperEnvironment(environment) });
 }
 
 export function wrapperEnvironment(added = {}) {

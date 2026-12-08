@@ -3,7 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { nativeCard } from './absorbed-sources.mjs';
-import { chainEnvironment, spawnSyncCommand, targetPath } from './target-dir.mjs';
+import { chainEnvironment, standRun, targetPath } from './target-dir.mjs';
 
 export const NSH_VERSION = 'v0.8.1';
 
@@ -39,8 +39,8 @@ export function nshAsset(platform = process.platform, arch = process.arch) {
 
 export function readNshVersion(binary) {
   if (!existsSync(binary)) return null;
-  const ran = spawnSyncCommand(binary, ['--version'], { encoding: 'utf8', windowsHide: true });
-  const held = String(ran.stdout ?? '').match(/\bnsh v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i)?.[1];
+  const ran = standRun(binary, ['--version'], { encoding: 'utf8', windowsHide: true });
+  const held = ran.read.match(/\bnsh v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i)?.[1];
   return held === undefined ? null : `v${held}`;
 }
 
@@ -64,12 +64,10 @@ async function fetchRelease() {
   const work = mkdtempSync(join(tmpdir(), 'lvpa-nsh-'));
   try {
     const archive = join(work, asset);
-    const curl = spawnSyncCommand('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, url], { stdio: 'inherit', windowsHide: true });
-    if (curl.status !== 0) throw new Error(`[nsh-tool] ${url} does not come down (status ${curl.status ?? curl.error?.message})`);
+    standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, url], { stdio: 'inherit', windowsHide: true });
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     if (digest !== sha256) throw new Error(`[nsh-tool] ${asset} reads ${digest} and the pinned release reads ${sha256}`);
-    const tar = spawnSyncCommand('tar', ['-xf', archive, '-C', work], { stdio: 'inherit', windowsHide: true });
-    if (tar.status !== 0) throw new Error(`[nsh-tool] ${asset} does not unpack (status ${tar.status ?? tar.signal})`);
+    standRun('tar', ['-xf', archive, '-C', work], { stdio: 'inherit', windowsHide: true });
     const unpacked = join(work, 'nsh');
     if (!existsSync(join(unpacked, 'bin', binaryName()))) throw new Error(`[nsh-tool] ${asset} holds no nsh/bin/${binaryName()}`);
     const root = nshRoot();
