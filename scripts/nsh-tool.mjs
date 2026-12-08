@@ -101,7 +101,7 @@ async function fetchRelease() {
 }
 
 async function fetchComponent() {
-  const asset = `${COMPONENT}.tar.gz`;
+  const asset = `nsh-${COMPONENT}.tar.gz`;
   const work = bench('nsh-component');
   try {
     const stated = readFileSync(download(`${asset}${RELEASE_DIGEST}`, work), 'utf8').trim().match(/^([a-f0-9]{64})/u)?.[1];
