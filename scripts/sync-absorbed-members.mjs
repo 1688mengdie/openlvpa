@@ -1015,15 +1015,19 @@ function reregistered(held, at) {
         'a member of the root card stands among those of one tree',
     );
   }
-  if (members.length === 0) {
+  if (members.length !== 0) return offTree(held, memberLanding(members[0], '').split(sep).join('/'));
+  const standing = at.split('/').slice(0, -1);
+  const trees = compiledProjects().filter((project) => {
+    const root = memberLanding(project, '').split(sep).join('/').split('/').filter((part) => part !== '');
+    return root.length !== 0 && root.every((segment, index) => standing[index] === segment);
+  });
+  if (trees.length === 0) {
     throw new Error(
-      `[sync-absorbed-members] a row of the root card states a member at ${JSON.stringify(held)}, which stands as no member of the ` +
-        'trees the mirror carries, and a workspace that names it names a directory that stands nowhere',
+      `[sync-absorbed-members] a row of the root card states a crate at ${JSON.stringify(held)}, which stands under no tree the mirror ` +
+        'carries, and a member of that card stands under one',
     );
   }
-  const [tree] = members;
-  const root = memberLanding(tree, '').split(sep).join('/');
-  return offTree(held, root);
+  return held;
 }
 
 function landedGitEdges(project) {
@@ -1291,7 +1295,10 @@ function dependencyValue(entry, edge) {
 }
 
 function treeRowsResolved(project, text) {
-  const seam = cardBase(mirrorRoot(project));
+  return rowsResolved(project, text, cardBase(mirrorRoot(project)));
+}
+
+function rowsResolved(project, text, seam) {
   const root = memberLanding(project, '').split(sep).join('/');
   const lines = contentLines(text);
   let under = false;
@@ -1304,27 +1311,27 @@ function treeRowsResolved(project, text) {
       kept.push(line);
       continue;
     }
-    const parts = [];
-    let offSeam = false;
-    for (const part of [...seam.split('/'), ...found[1].replace(/\\/gu, '/').split('/')].filter((part) => part !== '' && part !== '.')) {
-      if (part !== '..') {
-        parts.push(part);
-        continue;
-      }
-      if (parts.length === 0) {
-        offSeam = true;
-        break;
-      }
-      parts.pop();
-    }
-    const at = parts.join('/');
-    if (offSeam || !underRoot(at, root)) {
+    const at = foldAside(seam, found[1]);
+    if (at === null || !underRoot(at, root)) {
       kept.push(line);
       continue;
     }
     kept.push(line.replace(found[0], `path = ${JSON.stringify(offTree(at, root, project))}`));
   }
   return kept.join(lineTerminator(text));
+}
+
+function foldAside(seam, stated) {
+  const parts = [];
+  for (const part of [...seam.split('/'), ...stated.replace(/\\/gu, '/').split('/')].filter((part) => part !== '' && part !== '.')) {
+    if (part !== '..') {
+      parts.push(part);
+      continue;
+    }
+    if (parts.length === 0) return null;
+    parts.pop();
+  }
+  return parts.join('/');
 }
 
 function underRoot(at, root) {
@@ -1919,7 +1926,7 @@ function writtenCard(project, where, text, crates) {
       ? cardEdgesOff(card, NATIVE_ONLY_EDGES.map((edge) => [treeEdgeName(edge), edge]))
       : card,
   );
-  return where.split('/').pop() === TREE_MANIFEST ? treeRowsResolved(project, drawn) : drawn;
+  return where.split('/').pop() === TREE_MANIFEST ? rowsResolved(project, drawn, cardBase(dirname(at))) : drawn;
 }
 
 function treeRootText(project) {
@@ -1967,7 +1974,7 @@ function writeTreeCards(project, writtenWheres) {
     if (writtenWheres.has(`${project.id}\u0000${where}`)) continue;
     const place = join(mirrorRoot(project), ...where.split('/'));
     if (existsSync(place)) continue;
-    const held = memberVersionCard(section.text, memberSeries(project, where, series));
+    const held = rowsResolved(project, memberVersionCard(section.text, memberSeries(project, where, series)), cardBase(dirname(place)));
     mkdirSync(dirname(place), { recursive: true });
     writeFileSync(place, held, 'utf8');
     written += 1;
