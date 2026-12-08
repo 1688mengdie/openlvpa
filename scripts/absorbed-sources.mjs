@@ -946,48 +946,43 @@ function statedWheres(project) {
   return [...takeCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
 }
 
-/// The text one card the list states stands at: the card the snapshot wrote this round, and where the copy the tree stands at has
-/// left since that write, the card the take states at that place, which the snapshot carried as the text it wrote there.
-function settledText(snapshot, settled, carried, where) {
-  const at = join(settled, ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  const written = snapshot.get(where)?.text;
-  if (existsSync(at)) return readFileSync(at, 'utf8');
-  return written !== undefined && written !== '' ? written : carried.get(where)?.text ?? null;
+/// The text one card the list states stands at: the card the take states at that place with the patches of this round landed on
+/// it, and where the take holds no copy of a card of that place, the card the declaration states there.
+function carriedText(patched, carried, where) {
+  const landed = patched.get(where)?.text;
+  return landed !== undefined && landed !== '' ? landed : carried.get(where)?.text ?? null;
 }
 
-/// The cards a tree states, read at the one place they are written: `.lvpa/settle/` of this round, which `writeSnapshot()` lays
-/// before any reader of a card runs. A place that copy holds nothing at is a card the declaration states and the take carries no
-/// copy of, and its text is the one the take states there. No reader of a card reaches the mirror, which the strip lays from that
-/// same take. Every card a tree states stands on this list, whatever its name: a reader of the tree's member cards asks
+/// The cards a tree states, read at the one place they are written: the take, which `取料` lands whole and reads again on every
+/// run. Every card a tree states stands on this list, whatever its name: a reader of the tree's member cards asks
 /// `snapshotMemberOf()` for the one card its crates stand on.
 export function snapshotSections(project) {
   const declared = declarationOf(project);
   const taken = takenCardsOf(declared);
-  const settled = settleRoot(declared);
   const wheres = statedWheres(declared);
   const problem = snapshotReadingProblem(declared);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
   const carried = takeCards(declared);
-  const snapshot = patchedCards(declared);
+  const patched = patchedCards(declared);
   const kept = [];
   for (const where of wheres.sort()) {
-    const held = settledText(snapshot, settled, carried, where);
+    const held = carriedText(patched, carried, where);
     if (held === null && !taken.has(where)) {
       throw new Error(
-        `[absorbed-sources] ${settled} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
+        `[absorbed-sources] ${takeRoot(declared)} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
           'the take lands the tree and the declaration states its cards, so a card neither states stands written nowhere',
       );
     }
     kept.push([where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: held ?? '' }]);
   }
-  return new Map(kept.map(([where, held]) => [snapshotCardKey(where), held]));
+  return new Map(kept);
 }
 
 /// One listed member stands as its card, and the root stands as the tree's own: every card below a member is a package that member
 /// carries rather than one the tree installs, so the member's own card is the card of the closure. A tree that lists no member
 /// stands its frontends at the roots in `sync.frontend` and nowhere else.
 export function frontendCards(project) {
-  const listed = workspaceFiles(project, treeCopyRoot(project));
+  const listed = workspaceFiles(takeRoot(project));
   return new Map(
     [...snapshotSections(project)].filter(([where]) => {
       if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) return false;
@@ -1003,7 +998,7 @@ export function frontendCards(project) {
 function snapshotReadingProblem(declared) {
   const why = memberCardProblem(declared);
   if (why === null) return null;
-  return `${treeCopyRoot(declared)} carries ${why}`;
+  return `${takeRoot(declared)} carries ${why}`;
 }
 
 function memberCardProblem(project) {
@@ -1032,10 +1027,6 @@ export function snapshotMemberText(project) {
     );
   }
   return held.text;
-}
-
-function snapshotCardKey(where) {
-  return where;
 }
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
@@ -1194,7 +1185,7 @@ export function stripManifest(project) {
 export function stripRules(project) {
   const face = stripManifest(project);
   return {
-    strip: (entry, where = '', root = treeCopyRoot(project)) => {
+    strip: (entry, where = '', root = takeRoot(project)) => {
       const named = nameOf(entry);
       const at = where === '' ? packageManagerRoot(project) : where;
       if (memberList(existsSync(join(root, TREE_WORKSPACE_CARD)), named, at)) return false;
@@ -1233,13 +1224,10 @@ function memberList(members, entryName, where) {
 }
 
 /// The workspace files a tree states for itself, read off the copy the caller acts on: every reader asks this, so a pattern stands
-/// expanded against the tree the copy lays, and a pattern that names no directory stands in the card and names no member. The
-/// take is the copy in place only while it carries no workspace card, and it carries no card of its own when the tree states none.
-function workspaceFiles(project, root) {
-  const held = workspaceMembers(root);
-  if (held !== null) return held;
-  const taken = takeRoot(project);
-  return resolve(taken) === resolve(root) || !existsSync(join(taken, TREE_WORKSPACE_CARD)) ? [] : workspaceMembers(taken);
+/// expanded against the tree the copy lays, and a pattern that names no directory stands in the card and names no member. A tree
+/// that states no card for itself names no member.
+function workspaceFiles(root) {
+  return workspaceMembers(root) ?? [];
 }
 
 export function workspaceMembers(root) {
@@ -1306,13 +1294,13 @@ function workspaceMember(project, root, at) {
   const parts = at.split('/');
   const card = parts.pop();
   const holds = parts.join('/');
-  return (card === TREE_PACKAGE_MANIFEST || card === TREE_WORKSPACE_CARD) && workspaceFiles(project, root).includes(holds);
+  return (card === TREE_PACKAGE_MANIFEST || card === TREE_WORKSPACE_CARD) && workspaceFiles(root).includes(holds);
 }
 
 /// Every card of a tree its own list holds, written as the place each one stands at below the tree root: the card of each member,
 /// and the workspace card a member states for the members inside it.
 function workspaceCards(project, root) {
-  return new Set(workspaceFiles(project, root).flatMap((member) => (
+  return new Set(workspaceFiles(root).flatMap((member) => (
     member === '.' ? [TREE_PACKAGE_MANIFEST] : [`${member}/${TREE_PACKAGE_MANIFEST}`, `${member}/${TREE_WORKSPACE_CARD}`]
   )));
 }
