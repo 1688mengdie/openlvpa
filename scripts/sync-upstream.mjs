@@ -112,9 +112,10 @@ function mirroredHomes(projects) {
 function stripOne(project, homes) {
   const mirror = mirrorRoot(project);
   if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
-  takeWorkspaceTables(mirror, mechanism(project));
-  takeDeclaredWorkspaceTables(project, mirror, declaredWorkspaceTables(project, takeRoot(project)));
-  const removed = stripFace(project, mirror, homes);
+  const kept = new Set();
+  takeWorkspaceTables(mirror, mechanism(project), kept);
+  takeDeclaredWorkspaceTables(project, mirror, declaredWorkspaceTables(project, takeRoot(project)), kept);
+  const removed = stripFace(project, mirror, homes, kept);
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
@@ -150,7 +151,7 @@ function declaredWorkspaceCard(project, from, rows) {
   return card;
 }
 
-function takeDeclaredWorkspaceTables(project, root, keys) {
+function takeDeclaredWorkspaceTables(project, root, keys, cut) {
   if (keys.length === 0) return;
   const at = declaredWorkspaceCard(project, root, keys.join(', '));
   const lines = readFileSync(at, 'utf8').split('\n');
@@ -160,6 +161,7 @@ function takeDeclaredWorkspaceTables(project, root, keys) {
     const header = /^\s*\[([^\]]+)\]\s*$/.exec(line);
     if (header !== null) inTable = header[1].trim() === 'dependencies';
     const key = inTable ? /^\s*([A-Za-z0-9_-]+)\s*=/.exec(line) : null;
+    if (key !== null && keys.includes(key[1])) statedPath(line, cut);
     if (key === null || !keys.includes(key[1])) kept.push(line);
   }
   const text = kept.join('\n');
@@ -310,7 +312,7 @@ function windowFace(project) {
   return { directory: shell.directory.split('/').filter((part) => part !== ''), files: [] };
 }
 
-function stripFace(project, root, homes) {
+function stripFace(project, root, homes, taken) {
   const window = windowFace(project);
   const frame = shellIsGivenUp(project) ? shellFrameDirectories(project) : [];
   const scripts = buildScriptHomes(root);
@@ -319,7 +321,7 @@ function stripFace(project, root, homes) {
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (homes.has(resolve(dir, entry.name))) continue;
-      if (hiddenFromWalk(project, entry.name)) {
+      if (hiddenFromWalk(project, entry.name) && !taken.has(join(mirrorRoot(project), where, entry.name).split(sep).join('/'))) {
         rmSync(join(dir, entry.name), { recursive: true, force: true });
         removed.push(`${where}${entry.name}`);
         continue;
@@ -377,7 +379,7 @@ function cutWindowFace(project, root, window) {
   return removed;
 }
 
-export function takeWorkspaceTables(dir, mechanismOfTree) {
+export function takeWorkspaceTables(dir, mechanismOfTree, cut) {
   const card = join(dir, TREE_MANIFEST);
   if (!existsSync(card)) return;
   if (mechanismOfTree !== 'cargo-workspace') return;
@@ -385,7 +387,7 @@ export function takeWorkspaceTables(dir, mechanismOfTree) {
   if (resolve(dir) === resolve(REPO_ROOT) || resolve(dir) === resolve(targetDir())) return;
   const kept = [];
   let inside = false;
-  let cut = false;
+  let taken = false;
   for (const line of lines) {
     if (line.startsWith(SNAPSHOT_SEGMENT)) {
       inside = true;
@@ -396,11 +398,17 @@ export function takeWorkspaceTables(dir, mechanismOfTree) {
       continue;
     }
     if (inside) continue;
-    if (/^[ \t]*\[/.test(line)) cut = TAKEN_TABLE.test(line);
-    if (!cut) kept.push(line);
+    if (/^[ \t]*\[/.test(line)) taken = TAKEN_TABLE.test(line);
+    if (!taken) kept.push(line);
+    else statedPath(line, cut);
   }
   const text = kept.join('\n');
   if (text !== lines.join('\n')) writeFileSync(card, text, 'utf8');
+}
+
+function statedPath(line, cut) {
+  const stated = PATH_ROW.exec(line);
+  if (stated !== null) cut.add(stated[1].split('/').filter((part) => part !== '' && part !== '.').join('/'));
 }
 
 const TAKEN_TABLE = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
