@@ -103,12 +103,12 @@ export function bundleAnswers(out) {
   return null;
 }
 
-export async function stageApp(binary, target = undefined) {
+export async function stageApp(binary, environment, target = undefined) {
   const at = join(mirror(), ...APP.split('/'));
   const out = appDir(target);
   rmSync(out, { recursive: true, force: true });
-  vendor(binary);
-  return bundle(binary, at, out);
+  vendor(binary, environment);
+  return bundle(binary, environment, at, out);
 }
 
 function settled(child, cwd) {
@@ -124,11 +124,11 @@ function settled(child, cwd) {
   });
 }
 
-function vendor(binary) {
+function vendor(binary, environment) {
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
   standRun(process.execPath, [script], {
     cwd: dirname(script),
-    environment: nshEnvironment(binary),
+    environment: nshEnvironment(binary, environment),
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -175,11 +175,11 @@ function backendLibrary() {
   return `${prefix}${name.replace(/-/g, '_')}_lib.${win ? 'dll' : process.platform === 'darwin' ? 'dylib' : 'so'}`;
 }
 
-async function bundle(binary, at, out) {
+async function bundle(binary, environment, at, out) {
   await settled(
     spawnCommand(binary, ['build', at, '--out', out], {
       cwd: mirror(),
-      environment: nshEnvironment(binary),
+      environment: nshEnvironment(binary, environment),
       stdio: 'inherit',
       windowsHide: true,
     }),
@@ -204,13 +204,13 @@ async function cargo(args, { cwd, env }) {
   await settled(spawnCommand('cargo', args, { cwd, environment: env, stdio: 'inherit', windowsHide: true }), cwd);
 }
 
-function buildEnvironment(binary) {
-  return nshEnvironment(binary);
+function buildEnvironment(binary, environment) {
+  return nshEnvironment(binary, environment);
 }
 
-export async function build({ nsh, target = undefined, ui = true } = {}) {
-  const env = buildEnvironment(nsh);
-  const staged = ui ? stageApp(nsh, target) : Promise.resolve(null);
+export async function build({ nsh, environment, target = undefined, ui = true } = {}) {
+  const env = buildEnvironment(nsh, environment);
+  const staged = ui ? stageApp(nsh, environment, target) : Promise.resolve(null);
   const triple = target === undefined ? [] : ['--target', target];
   const native = nativeCard();
 
@@ -279,7 +279,7 @@ function stagedAt(runner) {
   };
 }
 
-export function watchBackend({ nsh, target = undefined, roots, watching = () => true, launch }) {
+export function watchBackend({ nsh, environment, target = undefined, roots, watching = () => true, launch }) {
   let timer = null;
   let running = false;
   let again = false;
@@ -295,7 +295,7 @@ export function watchBackend({ nsh, target = undefined, roots, watching = () => 
     }
     running = true;
     try {
-      await build({ nsh, target, ui: false });
+      await build({ nsh, environment, target, ui: false });
       if (!watching()) return;
       launch({ runner: runnerBinary(target), stage: stagedAt(runnerBinary(target)) });
     } catch (error) {
@@ -323,6 +323,7 @@ export function watchBackend({ nsh, target = undefined, roots, watching = () => 
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { nsh } = await import('./nsh-tool.mjs');
-  const built = await build({ nsh: await nsh() });
+  const { hostEnvironment } = await import('./sync-upstream.mjs');
+  const built = await build({ nsh: await nsh(), environment: hostEnvironment() });
   process.stdout.write(`[desktop-dev] ${built.runner} stands built, and ${built.app} carries the UI bundle\n`);
 }

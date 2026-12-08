@@ -9,7 +9,7 @@ import { spawnCommand, targetDir } from './target-dir.mjs';
 function startRunner({ nsh, runner, app, url, environment, stage = (from) => from }) {
   return spawnCommand(stage(runner), [], {
     cwd: REPO_ROOT,
-    environment: { ...nshEnvironment(nsh), ...environment, NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url },
+    environment: { ...nshEnvironment(nsh, environment), NSH_APP_DIR: app, OPENBITFUN_NSH_DEV_SERVER: url },
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -25,10 +25,10 @@ function running(child) {
 
 const HOST_CHANNEL = 'development';
 
-export async function desktopDev() {
+export async function desktopDev(chained) {
   const binary = await nsh();
-  const built = await build({ nsh: binary });
-  const environment = { OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
+  const environment = { ...chained, OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
+  const built = await build({ nsh: binary, environment });
   const children = new Set();
   const windows = new Set();
   let quitting = null;
@@ -51,7 +51,7 @@ export async function desktopDev() {
     }
     await Promise.all([...windows].map(end));
   };
-  const server = startDevServer({ nsh: binary });
+  const server = startDevServer({ nsh: binary, environment });
   stand(server.child);
   children.add(server.child);
   const onSignal = (signal) => {
@@ -86,6 +86,7 @@ export async function desktopDev() {
     });
     const watch = watchBackend({
       nsh: binary,
+      environment,
       roots: [dirname(nativeCard()), targetDir()],
       watching: () => quitting === null,
       launch: ({ runner, stage }) => {

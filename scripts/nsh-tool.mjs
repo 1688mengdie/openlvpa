@@ -127,12 +127,6 @@ export async function nsh() {
   return nshBinary();
 }
 
-export function nshEnvironment(binary, environment = process.env) {
-  const current = environment.PATH ?? environment.Path ?? '';
-  const path = [dirname(binary), current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
-  return chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment);
-}
-
 async function releaseComponent(component) {
   if (!existsSync(nshRuntime(component))) await fetchComponent(component);
 }
@@ -147,8 +141,11 @@ function patchedComponents() {
 export async function nshReleaseEnvironment(environment) {
   await nsh();
   const at = nshHome();
+  const binary = join(at, 'bin');
+  const current = environment.PATH ?? environment.Path ?? '';
+  const path = [binary, current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
   return {
-    ...nshEnvironment(join(at, 'bin'), environment),
+    ...chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment),
     NSH_HOME: at,
     OPENBITFUN_NSH_DIR: at,
     NSH_RUNTIME: nshRuntime(''),

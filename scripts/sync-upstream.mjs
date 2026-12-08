@@ -36,7 +36,7 @@ import { wrapperBinary } from './build-environment.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
-import { standRun, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
+import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
 
@@ -54,14 +54,36 @@ function run(command, args, cwd, environment) {
   return settled;
 }
 
+const HOST_VARIABLES = [
+  ['PATH', 'Path'],
+  ['PATHEXT', 'Pathext'],
+  ['COMSPEC', 'ComSpec'],
+  ['SYSTEMROOT', 'SystemRoot'],
+  ['SYSTEMDRIVE', 'SystemDrive'],
+  ['WINDIR', 'windir'],
+  ['TEMP', 'Temp'],
+  ['TMP', 'Tmp'],
+];
+
+export function hostEnvironment() {
+  const held = {};
+  for (const [stated, cased] of HOST_VARIABLES) {
+    const value = process.env[stated] ?? process.env[cased];
+    if (value === undefined) continue;
+    held[stated] = value;
+    held[cased] = value;
+  }
+  return chainEnvironment(held);
+}
+
 function copyTree(from, to) {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 }
 
-export function landTree(project) {
+export function landTree(project, environment) {
   const at = takeRoot(project);
   mkdirSync(dirname(at), { recursive: true });
-  run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT, process.env);
+  run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT, environment);
   carryStatedCards(project, at);
   return at;
 }
@@ -621,9 +643,9 @@ function carriedLocks(root) {
 
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
-function take(projects) {
+function take(projects, environment) {
   takeCleared();
-  for (const project of projects) landTree(project);
+  for (const project of projects) landTree(project, environment);
 }
 
 function compiledTrees(projects) {
@@ -649,22 +671,22 @@ function writeCards() {
 
 const APP = 'src/apps/desktop-nsh';
 
-function installWrapper() {
-  buildWrapper();
+function installWrapper(environment) {
+  buildWrapper(environment);
   wrapperCardAt();
-  cratesLock();
+  cratesLock(environment);
   console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is in place`);
 }
 
-function frontend(projects) {
+function frontend(projects, environment) {
   const closures = [...new Set(compiledTrees(projects).map((tree) => mirrorRoot(tree)))];
   for (const closure of closures) {
-    const environment = pnpmEnvironment();
-    run(process.execPath, [pnpmEntry(environment), 'install', '--ignore-scripts', `--dir=${closure}`], closure, environment);
+    const held = pnpmEnvironment(environment);
+    run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', `--dir=${closure}`], closure, held);
     console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(closure, TREE_WORKSPACE_CARD)} lays`);
   }
   const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
-  run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment());
+  run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment(environment));
   console.log(`[sync-upstream] vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
 
@@ -674,14 +696,14 @@ function payload() {
   }
 }
 
-function compose(projects) {
+function compose(projects, environment) {
   mirrorCleared();
   const homes = mirroredHomes(projects);
   for (const project of projects) landMirror(project, homes);
   writeCards();
-  installWrapper();
+  installWrapper(environment);
   patches(projects);
-  frontend(projects);
+  frontend(projects, environment);
   payload();
 }
 
@@ -690,14 +712,14 @@ function dissolve() {
 }
 
 export const STEPS = new Map([
-  ['取料', (projects) => take(projects)],
-  ['合成', (projects) => compose(projects)],
+  ['取料', (projects, environment) => take(projects, environment)],
+  ['合成', (projects, environment) => compose(projects, environment)],
   ['消融', () => dissolve()],
 ]);
 
-export function runStep(name) {
+export function runStep(name, environment) {
   const held = STEPS.get(name);
   if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
-  held(absorbedProjects());
+  held(absorbedProjects(), environment);
   process.stdout.write(`[sync-upstream] ${name}: done\n`);
 }

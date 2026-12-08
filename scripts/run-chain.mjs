@@ -8,7 +8,7 @@ import { standRun, speakRun } from './target-dir.mjs';
 import { ownEnvironment } from './build-environment.mjs';
 import { nshReleaseEnvironment } from './nsh-tool.mjs';
 import { readJsonText } from './toml-lines.mjs';
-import { STEPS, runStep } from './sync-upstream.mjs';
+import { STEPS, hostEnvironment, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
@@ -125,8 +125,8 @@ function installerTemplate() {
   return named;
 }
 
-async function pack() {
-  await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), await nshReleaseEnvironment(ownEnvironment(process.env)));
+async function pack(environment) {
+  await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), await nshReleaseEnvironment(environment));
   const version = readFileSync(installStepFileOf(SERIES_HOME, 'package.json'), 'utf8').match(/"version"\s*:\s*"([^"]+)"/u)?.[1];
   const written = join(outputOf(), installerTemplate().replace(TEMPLATE_SLOT, (_, slot) => ({
     appName: packageName(),
@@ -138,37 +138,38 @@ async function pack() {
   return written;
 }
 
-function fromMirror() {
-  return desktopDev();
+function fromMirror(environment) {
+  return desktopDev(environment);
 }
 
 const RECIPES = new Map([
-  ['取料', () => runStep('取料')],
-  ['合成', () => runStep('合成')],
-  ['消融', () => runStep('消融')],
+  ['取料', (environment) => runStep('取料', environment)],
+  ['合成', (environment) => runStep('合成', environment)],
+  ['消融', (environment) => runStep('消融', environment)],
   ['打包', pack],
   ['起', fromMirror],
 ]);
 
-const UNDOING = new Map([['取料', () => dissolved()]]);
+const UNDOING = new Map([['取料', (environment) => dissolved(environment)]]);
 
-async function dissolved() {
-  await RECIPES.get('消融')();
-  await RECIPES.get('取料')();
+async function dissolved(environment) {
+  await RECIPES.get('消融')(environment);
+  await RECIPES.get('取料')(environment);
 }
 
-async function undone(steps, at, error) {
-  for (const undo of steps.slice(0, at + 1).reverse()) if (UNDOING.has(undo)) await UNDOING.get(undo)();
+async function undone(steps, at, environment, error) {
+  for (const undo of steps.slice(0, at + 1).reverse()) if (UNDOING.has(undo)) await UNDOING.get(undo)(environment);
   throw error;
 }
 
 export async function runChain(entranceName) {
   const steps = readShape()(entranceName);
+  const environment = await nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
   for (let at = 0; at < steps.length; at += 1) {
     try {
-      await RECIPES.get(steps[at])();
+      await RECIPES.get(steps[at])(environment);
     } catch (error) {
-      await undone(steps, at, error);
+      await undone(steps, at, environment, error);
     }
   }
   return 0;

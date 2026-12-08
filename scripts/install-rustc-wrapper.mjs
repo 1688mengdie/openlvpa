@@ -161,10 +161,10 @@ function seamBench() {
   return { bench: held, members: benchCard(held) };
 }
 
-export function buildWrapper() {
+export function buildWrapper(environment) {
   const { bench: seam } = seamBench();
   try {
-    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment: ownEnvironment(process.env) });
+    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment: ownEnvironment(environment) });
   } finally {
     rmSync(seam, { recursive: true, force: true });
   }
@@ -172,10 +172,10 @@ export function buildWrapper() {
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
 }
 
-export function cratesLock() {
+export function cratesLock(environment) {
   const card = rootCardPath();
   const members = readStringArray(readFileSync(card, "utf8"), "members", card);
-  standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: ownEnvironment(process.env) });
+  standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: ownEnvironment(environment) });
   const cargo = lockPath();
   if (!existsSync(cargo)) throw new Error(`[install-rustc-wrapper] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
   const held = (readFileSync(cargo, "utf8").match(/^\[\[package\]\]/gmu) ?? []).length;
@@ -206,7 +206,7 @@ export function wrapperCardAt() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    buildWrapper();
+    buildWrapper(process.env);
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;

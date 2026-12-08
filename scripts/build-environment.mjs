@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { chainEnvironment, targetDir } from "./target-dir.mjs";
 
@@ -13,7 +13,8 @@ const CONTROLLED = Object.freeze(["CARGO_TARGET_DIR", "RUSTC_WRAPPER"]);
 export function ownEnvironment(environment) {
   const held = { ...environment };
   for (const name of CONTROLLED) delete held[name];
-  return chainEnvironment({ CARGO_TARGET_DIR: targetDir() }, held);
+  const wrapper = wrapperBinary();
+  return chainEnvironment({ CARGO_TARGET_DIR: targetDir(), ...(existsSync(wrapper) ? { RUSTC_WRAPPER: wrapper } : {}) }, held);
 }
 
 export function wrapperBinary() {

@@ -28,18 +28,18 @@ export const PNPM_CONFIGURATION = new Map([
   ['modules-dir', PNPM_MODULES_DIR],
 ]);
 
-export function chainEnvironment(added = {}, environment = process.env) {
+export function chainEnvironment(added = {}, environment) {
   return { ...environment, ...added };
 }
 
-export function pnpmEnvironment() {
+export function pnpmEnvironment(environment) {
   const added = { PNPM_HOME: targetPath(PNPM_HOME_DIR), pnpm_config_pm_on_fail: 'ignore', PNPM_CONFIG_PM_ON_FAIL: 'ignore' };
   for (const [key, directory] of PNPM_CONFIGURATION) {
     const name = key.replace(/-/gu, '_');
     added[`pnpm_config_${name}`] = targetPath(directory);
     added[`PNPM_CONFIG_${name.toUpperCase()}`] = targetPath(directory);
   }
-  return chainEnvironment(added);
+  return chainEnvironment(added, environment);
 }
 
 function inside(root, value) {
@@ -117,7 +117,7 @@ function program(command, args, environment) {
   };
 }
 
-export function spawnCommand(command, args, { environment = process.env, ...options } = {}) {
+export function spawnCommand(command, args, { environment, ...options } = {}) {
   const { file, argv, opts } = program(command, args, environment);
   return spawn(file, argv, { ...opts, ...options, env: environment });
 }
@@ -133,7 +133,7 @@ function standsNoProgram(command, args, at, error) {
   return new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${at} and comes up as no program, so the step it serves stands still (${error.message})`);
 }
 
-export function standRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
+export function standRun(command, args, { environment, cwd = REPOSITORY_ROOT, ...options } = {}) {
   const held = program(command, args, environment);
   const { file, argv } = held;
   let settled;
@@ -153,7 +153,7 @@ export function standRun(command, args, { environment = process.env, cwd = REPOS
   return { said, read: String(settled.stdout ?? '') };
 }
 
-export async function speakRun(command, args, { environment = process.env, cwd = REPOSITORY_ROOT, ...options } = {}) {
+export async function speakRun(command, args, { environment, cwd = REPOSITORY_ROOT, ...options } = {}) {
   const held = program(command, args, environment);
   const { file, argv } = held;
   return new Promise((resolve, reject) => {
