@@ -699,7 +699,7 @@ function reanchored(target, line, project) {
     );
   }
   if (rooted.length === 1) return workspaceRow(rooted[0], relative(mirrorRoot(rooted[0]), resolve(mirrorRoot(rooted[0]), normalized)));
-  if (below.length !== 0) return workspaceRow(below[0], normalized);
+  if (below.length !== 0) return memberRow(below[0], normalized);
   return localPath(normalized, line, project);
 }
 
@@ -1078,10 +1078,10 @@ function reRootedRow(row, where, project) {
   if (found === null) return row;
   const stated = found[1].replace(/\\/gu, '/');
   if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/')) return row;
-  const parts = cardBase(mirrorRoot(project)).split('/').filter((part) => part !== '' && part !== '.');
-  const at = where.split('/').filter((part) => part !== '' && part !== '.').slice(0, -1);
-  parts.push(...at);
-  for (const part of stated.split('/').filter((part) => part !== '' && part !== '.')) {
+  const at = where.split('/').filter((part) => part !== '' && part !== '.');
+  at.pop();
+  const parts = [];
+  for (const part of [...cardBase(mirrorRoot(project)).split('/'), ...at, ...stated.split('/')].filter((part) => part !== '' && part !== '.')) {
     if (part !== '..') {
       parts.push(part);
       continue;
@@ -1367,7 +1367,7 @@ function treeRowsResolved(project, text) {
       kept.push(line);
       continue;
     }
-    const row = reRootedRow(line, TREE_MANIFEST, project);
+    const row = reRootedRow(line, cardBase(mirrorRoot(project)), project);
     if (row !== null) kept.push(row);
   }
   return kept.join(lineTerminator(text));
