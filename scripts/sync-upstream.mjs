@@ -14,13 +14,11 @@ import {
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
-  lockPath,
   mechanism,
   mirrorRoot,
   mirrorDirectory,
   patchSource,
   productFace,
-  rootCardPath,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
@@ -30,12 +28,12 @@ import {
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
-import { buildWrapper, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
+import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { wrapperBinary } from './build-environment.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { readJsonText, readStringArray } from './toml-lines.mjs';
-import { standRun, cargoEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
+import { readJsonText } from './toml-lines.mjs';
+import { standRun, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
 
@@ -466,22 +464,8 @@ const APP = 'src/apps/desktop-nsh';
 function installWrapper() {
   buildWrapper();
   wrapperCardAt();
+  cratesLock();
   console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is in place`);
-}
-
-function cratesLock() {
-  const card = rootCardPath();
-  const members = readStringArray(readFileSync(card, 'utf8'), 'members', card);
-  run('cargo', ['generate-lockfile'], dirname(card), cargoEnvironment());
-  const cargo = lockPath();
-  if (!existsSync(cargo)) {
-    throw new Error(`[sync-upstream] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
-  }
-  const held = (readFileSync(cargo, 'utf8').match(/^\[\[package\]\]/gmu) ?? []).length;
-  if (held < members.length) {
-    throw new Error(`[sync-upstream] ${cargo} states ${held} package(s) and ${card} lists ${members.length} member(s): a lock under the workspace it resolves is no lock`);
-  }
-  console.log(`[sync-upstream] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}`);
 }
 
 function frontend(projects) {
@@ -508,7 +492,6 @@ function compose(projects) {
   writeCards();
   installWrapper();
   patches(projects);
-  cratesLock();
   frontend(projects);
   payload();
 }

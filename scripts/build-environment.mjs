@@ -35,9 +35,13 @@ export function homeCard() {
 }
 
 export function wrapperEnvironment(environment) {
+  return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary() }, productEnvironment(environment));
+}
+
+export function productEnvironment(environment) {
   const held = ownEnvironment(environment);
   held[CARGO_HOME] = join(targetDir(), WRAPPED_HOME);
-  return chainEnvironment({ [WRAPPER_ENV]: wrapperBinary(), CARGO_TARGET_DIR: targetDir() }, held);
+  return chainEnvironment({ CARGO_TARGET_DIR: targetDir() }, held);
 }
 
 export function ownEnvironment(environment) {

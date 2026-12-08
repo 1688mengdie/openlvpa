@@ -2,10 +2,11 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { homeCard, ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
+import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
+import { homeCard, ownEnvironment, productEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
 import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
+import { readStringArray } from "./toml-lines.mjs";
 
 export const WRAPPER_ENV = "LVPA_RUSTC_WRAPPER";
 
@@ -165,6 +166,19 @@ export function buildWrapper() {
   }
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
+}
+
+export function cratesLock() {
+  const card = rootCardPath();
+  const members = readStringArray(readFileSync(card, "utf8"), "members", card);
+  standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: productEnvironment(process.env) });
+  const cargo = lockPath();
+  if (!existsSync(cargo)) throw new Error(`[install-rustc-wrapper] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
+  const held = (readFileSync(cargo, "utf8").match(/^\[\[package\]\]/gmu) ?? []).length;
+  if (held < members.length) {
+    throw new Error(`[install-rustc-wrapper] ${cargo} states ${held} package(s) and ${card} lists ${members.length} member(s): a lock under the workspace it resolves is no lock`);
+  }
+  process.stdout.write(`[install-rustc-wrapper] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}\n`);
 }
 
 export function seamHostCards() {
