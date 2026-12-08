@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
+import { dirname, relative } from 'node:path';
 import { createInterface } from 'node:readline';
-import { REPO_ROOT, takeRoot, treeFileOf } from './absorbed-sources.mjs';
+import { REPO_ROOT, SERIES_HOME, nativeCard, treeFileOf } from './absorbed-sources.mjs';
 import { nshEnvironment } from './nsh-tool.mjs';
 
 export const ENTRY = 'src/apps/desktop-nsh/App.tsx';
@@ -11,7 +12,7 @@ export function devServerArguments(entry = ENTRY) {
   return ['dev', entry, '--server-only', '--host', '127.0.0.1', '--port', '0'];
 }
 
-export function startDevServer({ nsh, entry = treeFileOf('openbitfun', takeRoot, ENTRY) }) {
+export function startDevServer({ nsh, entry = treeFileOf(SERIES_HOME, 'mirror', dirname(relative(dirname(nativeCard()), ENTRY))) }) {
   const server = spawn(nsh, devServerArguments(entry), {
     cwd: REPO_ROOT,
     env: nshEnvironment(nsh),

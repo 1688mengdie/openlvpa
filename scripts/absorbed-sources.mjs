@@ -123,7 +123,7 @@ export function treeFileOf(id, source, relative) {
 }
 
 export function nativeCard() {
-  return treeFileOf(SERIES_HOME, takeRoot, NATIVE_CARD);
+  return treeFileOf(SERIES_HOME, 'mirror', NATIVE_CARD);
 }
 
 export function treeMember(entry) {
@@ -221,11 +221,10 @@ export function mirrorRoot(project) {
 const SOURCES = Object.freeze({ take: takeRoot, mirror: mirrorRoot });
 
 export function sourceTree(source, id) {
-  const held = SOURCES[source];
-  if (held === undefined) {
-    throw new Error(`[absorbed-sources] \`${source}\` states no tree a card is read at, and the two this repository lays are ${Object.keys(SOURCES).join(' and ')}`);
+  if (!Object.hasOwn(SOURCES, source)) {
+    throw new Error(`[absorbed-sources] \`${String(source)}\` states no tree a card is read at, and the two this repository lays are ${Object.keys(SOURCES).join(' and ')}`);
   }
-  return held(declaredProject(id, source));
+  return SOURCES[source](declaredProject(id, source));
 }
 
 export function installStepFileOf(id, relative) {

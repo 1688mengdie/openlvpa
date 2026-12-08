@@ -38,7 +38,6 @@ import {
   snapshotMemberText,
   snapshotSections,
   stripManifest,
-  takeRoot,
   treeFile,
   workspaceEntry,
   workspaceRow,
@@ -1454,7 +1453,7 @@ function mergeDependency(key, base, incoming) {
 }
 
 function hostStatedKeys(project) {
-  const at = treeFile(project, takeRoot, crateCardOf(project));
+  const at = treeFile(project, 'take', crateCardOf(project));
   const lines = splitLines(readFileSync(at, 'utf8'));
   const head = lines.findIndex((line) => contentOf(line).trim() === `[${DEPENDENCIES_TABLE}]`);
   if (head === -1) {
