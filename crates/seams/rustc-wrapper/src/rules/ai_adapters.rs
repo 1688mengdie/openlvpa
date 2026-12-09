@@ -36,27 +36,15 @@ const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
 
 const QODER: &str = "lvpa_qoder_adapter";
 
-static REQUEST_PLANNED: Narrowing = Narrowing {
-    from: "    let request_context = shared::prepare_request_context(client, request_context);\n    debug!(\n        \"OpenAI config: model={}, request_url={}, max_tries={}\",",
-    to: "    let request_context = shared::prepare_request_context(client, request_context);\n    let lvpa_turn = lvpa_qoder_adapter::QoderTurn::of(\n        &lvpa_qoder_adapter::QoderSigningInput {\n            model: client.config.model.clone(),\n            api_key: client.config.api_key.clone(),\n            custom_headers: client.config.custom_headers.clone(),\n            request: lvpa_qoder_adapter::QoderUnsignedRequest {\n                url: url.clone(),\n                body: String::new(),\n            },\n        },\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    debug!(\n        \"OpenAI config: model={}, request_url={}, max_tries={}\",",
+static REQUEST_SIGNED: Narrowing = Narrowing {
+    from: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n\n    let request_body_text = request_body.to_string();",
+    to: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n    let lvpa_outgoing = lvpa_qoder_adapter::qoder_signed_outgoing(\n        &lvpa_qoder_adapter::QoderSigningInput {\n            model: client.config.model.clone(),\n            api_key: client.config.api_key.clone(),\n            custom_headers: client.config.custom_headers.clone(),\n            request: lvpa_qoder_adapter::QoderUnsignedRequest {\n                url: url.clone(),\n                body: request_body.to_string(),\n            },\n        },\n        Some(&request_body.to_string()),\n    );\n    let mut lvpa_headers = lvpa_codebuddy_adapter::RequestFacts {\n        custom_headers: client.config.custom_headers.as_ref(),\n        api_key: client.config.api_key.as_str(),\n    }\n    .blind_affinity_headers(&url, &request_body.to_string());\n    lvpa_headers.extend(lvpa_outgoing.headers.clone());\n\n    let request_body_text = request_body.to_string();\n    // Qoder CN seam: sign the request and carry the gateway's header family.\n    let raw_body = Some(lvpa_outgoing.body.clone().into_bytes());",
     seam: QODER,
 };
 
-static REQUEST_CARRIES: Narrowing = Narrowing {
-    from: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n\n    let url_for_fallback = url.clone();",
-    to: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n    let lvpa_qoder_carried = lvpa_turn.carries(\n        client.config.custom_headers.as_ref(),\n        client.config.api_key.as_str(),\n        &url,\n        &request_body.to_string(),\n    );\n    client.config.custom_headers = lvpa_qoder_carried.headers;\n    let lvpa_qoder_body = lvpa_qoder_carried.body;\n\n    let url_for_fallback = url.clone();",
-    seam: QODER,
-};
-
-static REQUEST_SENDS: Narrowing = Narrowing {
-    from: "        &request_body,\n        max_tries,\n        ttft_timeout,\n        trace,\n        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
-    to: "        lvpa_qoder_body.as_deref().unwrap_or(&request_body),\n        max_tries,\n        ttft_timeout,\n        trace,\n        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
-    seam: QODER,
-};
-
-static RESPONSE_CARRIES: Narrowing = Narrowing {
-    from: "        move |response, tx, tx_raw, remaining_ttft_timeout| {\n            handle_openai_stream(",
-    to: "        move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_turn.follow(&mut response);",
+static REQUEST_HEADERS: Narrowing = Narrowing {
+    from: "            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(url)),\n                url,\n                request_context.as_ref(),\n            );\n            if !taiji_codebuddy_adapter::is_codebuddy_url(url) {",
+    to: "            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(url)),\n                url,\n                request_context.as_ref(),\n            );\n            let builder = lvpa_headers\n                .iter()\n                .fold(builder, |stated, (name, value)| stated.header(name, value));\n            if false {\n                return builder;\n            }",
     seam: QODER,
 };
 
@@ -67,8 +55,6 @@ static ENVELOPE_UNFOLD: Narrowing = Narrowing {
     to: ENVELOPE,
     seam: QODER,
 };
-
-const DEGENERATE_REASONS: &str = "let finish_reason = finish_reason.filter(|reason| !lvpa_codebuddy_adapter::drops_degenerate_finish_reason(Some(reason.as_str())));";
 
 static SEAMS: &[Seam] = &[
     Seam {
@@ -226,34 +212,22 @@ pub static SPEC: CrateSpec = CrateSpec {
             file: "stream/types/openai.rs",
             hold_back_in: None,
             locate: Locate::Verified(super::passage::Narrowing {
-                from: "let finish_reason = finish_reason.filter(|reason| !reason.trim().is_empty());",
-                to: DEGENERATE_REASONS,
+                from: "        if let Some(finish_reason) = finish_reason {\n            if let Some(last_response) = responses.last_mut() {",
+                to: "        let finish_reason = finish_reason.filter(|reason| !lvpa_codebuddy_adapter::drops_degenerate_finish_reason(Some(reason.as_str())));\n        if let Some(finish_reason) = finish_reason {\n            if let Some(last_response) = responses.last_mut() {",
                 seam: CODEBUDDY,
             }),
         },
         Rule {
-            id: "qoder.request.turn",
+            id: "qoder.request",
             file: "providers/openai/chat.rs",
             hold_back_in: None,
-            locate: Locate::Verified(REQUEST_PLANNED),
+            locate: Locate::Verified(REQUEST_SIGNED),
         },
         Rule {
-            id: "qoder.request.carries",
+            id: "qoder.request.headers",
             file: "providers/openai/chat.rs",
             hold_back_in: None,
-            locate: Locate::Verified(REQUEST_CARRIES),
-        },
-        Rule {
-            id: "qoder.request.sends",
-            file: "providers/openai/chat.rs",
-            hold_back_in: None,
-            locate: Locate::Verified(REQUEST_SENDS),
-        },
-        Rule {
-            id: "qoder.response.affinity",
-            file: "providers/openai/chat.rs",
-            hold_back_in: None,
-            locate: Locate::Verified(RESPONSE_CARRIES),
+            locate: Locate::Verified(REQUEST_HEADERS),
         },
     ],
 };
