@@ -33,7 +33,7 @@ pub enum UnfoldedFrame {
 ///
 /// A Qoder envelope always carries `"statusCode"` alongside a string `body`;
 /// plain OpenAI frames carry `"choices"` at the top level.
-pub fn is_qoder_envelope(line: &str) -> bool {
+fn is_qoder_envelope(line: &str) -> bool {
     let Some(payload) = line.strip_prefix("data:") else {
         return false;
     };
@@ -48,7 +48,7 @@ pub fn is_qoder_envelope(line: &str) -> bool {
 ///
 /// Returns `None` when the input is not a Qoder envelope at all, letting a
 /// caller pass the original line through unchanged.
-pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
+fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
     let payload = line.strip_prefix("data:")?.trim();
     if !is_qoder_envelope(line) {
         return None;
@@ -74,7 +74,7 @@ pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
 
 /// The frame the host hands on in place of the envelope it received: the
 /// gateway's own `event` name, with `data` carrying the OpenAI payload.
-pub fn unfolded_frame(data: String) -> eventsource_stream::Event {
+fn unfolded_frame(data: String) -> eventsource_stream::Event {
     let mut event = eventsource_stream::Event::default();
     event.data = data;
     event
@@ -97,7 +97,7 @@ pub fn unfolded_frame(data: String) -> eventsource_stream::Event {
 /// signal lives inside the SSE body, not in an HTTP `Retry-After` header, so a
 /// transport that only inspects headers never sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QueueRetryHint {
+struct QueueRetryHint {
     /// Seconds the gateway asked the client to wait before replaying.
     pub retry_after_seconds: u64,
     /// Gateway queue class (`degrade`, `p3`, ...) when the frame carries one.
@@ -110,7 +110,7 @@ pub struct QueueRetryHint {
 /// keeps its ordinary error path for all other failures. Handles the gateway's
 /// nested-JSON encoding (the queue payload is a JSON document embedded as a
 /// string inside a JSON document).
-pub fn queue_retry_hint(line: &str) -> Option<QueueRetryHint> {
+fn queue_retry_hint(line: &str) -> Option<QueueRetryHint> {
     let payload = line.strip_prefix("data:")?.trim();
     if !payload.starts_with('{') {
         return None;
@@ -152,7 +152,7 @@ pub fn queue_retry_hint(line: &str) -> Option<QueueRetryHint> {
 /// Warns when a frame carries a Qoder envelope this module cannot unfold, so a
 /// gateway protocol change surfaces in the log instead of silently yielding a
 /// stream that never produces content.
-pub fn envelope_is_unfamiliar(line: &str) -> bool {
+fn envelope_is_unfamiliar(line: &str) -> bool {
     line.strip_prefix("data:")
         .map(str::trim)
         .filter(|payload| payload.starts_with('{'))

@@ -14,9 +14,7 @@
 use std::collections::HashMap;
 
 use crate::wasm::QoderWasm;
-
-/// Qoder CN gateway origin used as the model base URL.
-pub(crate) const MODEL_BASE_URL: &str = "https://gateway.qoder.com.cn";
+use crate::{QODER_GATEWAY_HOST, X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
 
 /// Inference request URL the gateway signs and serves.
 pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
@@ -26,17 +24,11 @@ pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v
 pub(crate) const MODEL_LIST_URL: &str = "https://gateway.qoder.com.cn/api/v2/model/list?Encode=1";
 
 /// Default model routing key.
-pub(crate) const DEFAULT_MODEL: &str = "auto";
+const DEFAULT_MODEL: &str = "auto";
 
 /// Wire format of the resolved credential. The Qoder CN gateway speaks the
 /// ordinary OpenAI wire format, so the host rides its existing openai flow.
 pub(crate) const MODEL_FORMAT: &str = "openai";
-
-/// Reserved channel keys the request path reads the materials from. Owned by
-/// `request.rs`; named here too so both sides agree by construction.
-pub(crate) const HEADER_UID: &str = "x-taiji-qoder-uid";
-pub(crate) const HEADER_USER_INFO: &str = "x-taiji-qoder-user-info";
-pub(crate) const HEADER_KEY: &str = "x-taiji-qoder-key";
 
 /// The three signing materials the signature path consumes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,9 +43,9 @@ impl QoderSignature {
     /// the credential and writes onto `AIConfig::custom_headers`.
     pub fn to_materials(&self) -> HashMap<String, String> {
         let mut headers = HashMap::new();
-        headers.insert(HEADER_UID.to_string(), self.uid.clone());
-        headers.insert(HEADER_USER_INFO.to_string(), self.encrypt_user_info.clone());
-        headers.insert(HEADER_KEY.to_string(), self.key.clone());
+        headers.insert(X_TAIJI_QODER_UID.to_string(), self.uid.clone());
+        headers.insert(X_TAIJI_QODER_USER_INFO.to_string(), self.encrypt_user_info.clone());
+        headers.insert(X_TAIJI_QODER_KEY.to_string(), self.key.clone());
         headers
     }
 }
@@ -158,7 +150,7 @@ pub struct QoderRequestProfile {
 pub fn request_profile(credential: &QoderCredential) -> QoderRequestProfile {
     QoderRequestProfile {
         api_key: credential.job_token.clone(),
-        base_url: MODEL_BASE_URL.to_string(),
+        base_url: QODER_GATEWAY_HOST.to_string(),
         request_url: MODEL_REQUEST_URL.to_string(),
         format: MODEL_FORMAT.to_string(),
         extra_headers: credential.materials.clone(),
@@ -167,8 +159,8 @@ pub fn request_profile(credential: &QoderCredential) -> QoderRequestProfile {
 }
 
 /// Provider metadata used to seed a new model entry.
-pub fn suggested() -> (&'static str, &'static str, &'static str) {
-    (MODEL_BASE_URL, DEFAULT_MODEL, MODEL_FORMAT)
+fn suggested() -> (&'static str, &'static str, &'static str) {
+    (QODER_GATEWAY_HOST, DEFAULT_MODEL, MODEL_FORMAT)
 }
 
 /// Qoder CN OpenAPI origin (PAT -> job-token exchange, userinfo).

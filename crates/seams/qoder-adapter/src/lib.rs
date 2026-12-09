@@ -1,10 +1,9 @@
 //! User-side Qoder adapter seam (OUTSIDE the upstream git tree).
 //!
-//! Purpose: sign Qoder CN gateway inference requests (COSY signature), unfold the
-//! gateway's per-chunk envelope, and follow the affinity cookie it pins a turn
-//! with, using the embedded Qoder CLI wasm. The seam holds no credential store,
-//! and performs no network IO during signing — the host supplies already-resolved
-//! signing materials and does the transport.
+//! Purpose: sign Qoder CN gateway inference requests (COSY signature) and unfold
+//! the gateway's per-chunk envelope, using the embedded Qoder CLI wasm. The seam
+//! holds no credential store, and performs no network IO during signing — the
+//! host supplies already-resolved signing materials and does the transport.
 //!
 //! The inference path never returns `Result`: every failure collapses to the
 //! unsigned path, so a caller reads the outcome off one value.
@@ -15,13 +14,12 @@
 //! from a wasm call and to render the host's endpoint profile.
 
 mod affinity;
-mod catalog;
-pub mod glue_spec;
+mod glue_spec;
 mod login;
 mod machine;
 mod request;
 mod response;
-pub mod wasm;
+mod wasm;
 
 /// The host facts the signing path reads, in the seam's own types.
 ///
@@ -74,7 +72,7 @@ impl QoderSigningInput {
     ///
     /// `signed_request` only reads `custom_headers`, `api_key` and `model`, so a
     /// config carrying exactly those is indistinguishable to it. The local
-    /// [`AIConfig`] below mirrors that minimal read surface rather than the
+    /// `AIConfig` below mirrors that minimal read surface rather than the
     /// host's full type, which keeps this crate free of any dependency on the
     /// host tree.
     fn as_config(&self) -> AIConfig {
@@ -82,23 +80,6 @@ impl QoderSigningInput {
             api_key: self.api_key.clone(),
             model: self.model.clone(),
             custom_headers: self.custom_headers.clone(),
-        }
-    }
-
-    /// The three facts the signing path reads, as plain values the host can
-    /// hand back in without naming a type of this crate.
-    pub fn public_values(&self) -> (String, String, Option<std::collections::HashMap<String, String>>) {
-        (self.model.clone(), self.api_key.clone(), self.custom_headers.clone())
-    }
-
-    /// This request as the host's [`QoderSigningInput`] states it.
-    pub fn of_request(&self, request: QoderUnsignedRequest) -> Self {
-        let (model, api_key, custom_headers) = self.public_values();
-        Self {
-            model,
-            api_key,
-            custom_headers,
-            request,
         }
     }
 }
@@ -110,7 +91,7 @@ impl QoderSigningInput {
 /// dependency graph, so this crate's build would resolve its own instance of
 /// that crate and the two builds would disagree on a type of the same name.
 /// Only the fields the signing path consults are carried.
-pub struct AIConfig {
+struct AIConfig {
     /// The user's credential; a `pt-` value is exchanged for job-token materials.
     api_key: String,
     /// The model key handed to the wasm signer.
@@ -119,17 +100,7 @@ pub struct AIConfig {
     custom_headers: Option<std::collections::HashMap<String, String>>,
 }
 
-pub use affinity::{AFFINITY_COOKIE, AffinityCue, AffinitySession};
-pub use machine::machine_id_path;
-pub use login::{
-    QoderCredential, QoderRequestProfile, QoderSignature, derive_login_materials,
-    materials_for_pat, pat_login, refresh_credential, request_profile, suggested,
-};
-pub use request::{QODER_COSY_VERSION, gateway_model_key};
-pub use response::{
-    QueueRetryHint, UnfoldedFrame, envelope_is_unfamiliar, is_qoder_envelope, queue_retry_hint,
-    unfold_frame, unfolded_frame,
-};
+pub use response::{UnfoldedFrame, unfold_frame, unfolded_frame};
 
 /// The request the host sends for a gateway inference call, carrying the COSY
 /// signing of a Qoder CN request.
@@ -156,32 +127,23 @@ pub fn qoder_signed_outgoing(input: &QoderSigningInput, signed_body: Option<&str
     }
 }
 
-/// Reads the Qoder machine id from the Qoder CN CLI's own auth file
-/// (`~/.qoder-cn/.auth/machine_id`), creating a fresh UUID v4 there on first use.
-///
-/// The gateway validates the signature against the id the CLI used, so this
-/// deliberately shares the CLI's location rather than minting an independent id.
-pub fn qoder_machine_id() -> String {
-    machine::qoder_machine_id()
-}
-
-/// Qoder CN gateway host. Requests whose URL starts with this origin are signed.
-pub const QODER_GATEWAY_HOST: &str = "https://gateway.qoder.com.cn";
+/// Qoder CN gateway origin, used as the signing endpoint and as the model base.
+const QODER_GATEWAY_HOST: &str = "https://gateway.qoder.com.cn";
 
 /// Reserved `custom_headers` key carrying the Qoder `uid`. The host writes this
 /// when it resolves a credential; the signature path reads it back.
-pub const X_TAIJI_QODER_UID: &str = "x-taiji-qoder-uid";
+const X_TAIJI_QODER_UID: &str = "x-taiji-qoder-uid";
 /// Reserved `custom_headers` key carrying the wasm `encrypt_user_info`.
-pub const X_TAIJI_QODER_USER_INFO: &str = "x-taiji-qoder-user-info";
+const X_TAIJI_QODER_USER_INFO: &str = "x-taiji-qoder-user-info";
 /// Reserved `custom_headers` key carrying the wasm signing `key`.
-pub const X_TAIJI_QODER_KEY: &str = "x-taiji-qoder-key";
+const X_TAIJI_QODER_KEY: &str = "x-taiji-qoder-key";
 
 /// True when `url` targets the Qoder CN gateway.
 ///
 /// Mirrors the CodeBuddy seam's authority-level match: the gateway is identified
 /// by its host component, never by a substring, so a look-alike URL such as
 /// `https://evil.example/?u=gateway.qoder.com.cn` is not signed.
-pub fn is_qoder_url(url: &str) -> bool {
+fn is_qoder_url(url: &str) -> bool {
     let Some(rest) = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
@@ -200,10 +162,7 @@ pub fn is_qoder_url(url: &str) -> bool {
 }
 
 /// The COSY header family for a signed request, as name/value pairs.
-///
-/// This is the host-facing entry point: the host owns its `RequestBuilder`, so
-/// the seam only decides which headers to attach. Nothing host-typed crosses.
-pub fn qoder_header_pairs(
+fn qoder_header_pairs(
     input: &QoderSigningInput,
     url: &str,
     body: &str,
@@ -262,18 +221,16 @@ fn qoder_header_map(
     headers
 }
 
-/// The signing core behind [`qoder_body_override_input`]: the signed URL plus the
-/// encrypted body when the request targets the Qoder gateway, or `None` so the
-/// caller keeps its own URL and JSON body unchanged.
+/// The signing core: the signed URL plus the encrypted body when the request
+/// targets the Qoder gateway, or `None` so the caller keeps its own URL and JSON
+/// body unchanged.
 ///
 /// Qoder CN signs its requests with an embedded wasm and ships an encrypted
 /// body, so the seam returns the signed URL plus that payload in one value (or
 /// `None`, leaving both URL and body untouched for every other provider).
 ///
-/// Crate-private: the boundary type [`AIConfig`] is local to this crate, so a
-/// caller outside it must go through [`qoder_body_override_input`], which takes
-/// the seam's own [`QoderSigningInput`] instead.
-pub(crate) fn qoder_body_override(
+/// Crate-private: the boundary type `AIConfig` is local to this crate.
+fn qoder_body_override(
     config: &AIConfig,
     url: &str,
     body: &str,
@@ -281,27 +238,6 @@ pub(crate) fn qoder_body_override(
     let signed = request::signed_request(config, url, body, &config.model)?;
     let encrypted = String::from_utf8(signed.body).ok()?;
     Some((signed.url, encrypted))
-}
-
-/// Body-seam entry point taking the host facts in the seam's own types.
-///
-/// The host cannot hand over its own config type: it comes from a different
-/// build, so naming it across the boundary would both drag the host tree into
-/// this crate's dependency graph and be rejected as a type mismatch at the call
-/// site. Passing [`QoderSigningInput`] keeps the boundary type-free.
-pub fn qoder_body_override_input(
-    input: &QoderSigningInput,
-    url: &str,
-    body: &str,
-) -> Option<(String, String)> {
-    qoder_body_override(&input.as_config(), url, body)
-}
-
-/// Live Qoder model catalog decoded from the gateway response. Decryption
-/// failure falls back to plaintext (mirrors the source adapter's fallback).
-/// Returns `None` when the payload has no recognizable model list.
-pub fn qoder_model_catalog(raw_body: &str) -> Option<Vec<String>> {
-    catalog::model_catalog(raw_body)
 }
 
 /// Signed request produced by the crate's own signing path

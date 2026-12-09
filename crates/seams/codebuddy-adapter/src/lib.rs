@@ -18,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Host suffix every CodeBuddy request targets; kept in sync with the single
 /// value-level seam in the upstream openai chat builder.
-pub const CODEBUDDY_HOST: &str = "copilot.tencent.com";
+const CODEBUDDY_HOST: &str = "copilot.tencent.com";
 
 /// The subset of the host's config the header path reads.
 ///
@@ -27,7 +27,7 @@ pub const CODEBUDDY_HOST: &str = "copilot.tencent.com";
 /// dependency graph, so this crate's build would resolve its own instance of
 /// that crate and the two builds would disagree on a type of the same name. Only
 /// the fields the header path consults are carried.
-pub struct AIConfig {
+struct AIConfig {
     custom_headers: Option<HashMap<String, String>>,
     api_key: String,
 }
@@ -73,7 +73,7 @@ const IDENTITY_HEADER_NAMES: [&str; 6] = [
 ];
 
 /// The header the disguise set states its own request on.
-pub const CODEBUDDY_REQUEST_HEADER: &str = "X-CodeBuddy-Request";
+const CODEBUDDY_REQUEST_HEADER: &str = "X-CodeBuddy-Request";
 
 /// The value [`CODEBUDDY_REQUEST_HEADER`] carries, stated once so the header
 /// and its value are never written apart.
@@ -93,7 +93,7 @@ const CODEBUDDY_REQUEST_HEADER_VALUE: &str = "1";
 /// `Bearer <api-key>` for this host. Emitting both would leave two
 /// `Authorization` values on one request (`RequestBuilder::header` appends),
 /// which the gateway answers with 400.
-pub fn is_codebuddy_url(url: &str) -> bool {
+fn is_codebuddy_url(url: &str) -> bool {
     let trimmed = url.trim();
     // Strip the scheme; without one there is no URL to anchor.
     let Some((_, after_scheme)) = trimmed.split_once("://") else {
@@ -337,7 +337,7 @@ fn first_user_message_fingerprint(request_body: &str) -> Option<String> {
 /// new turn. A UUIDv7 is minted per turn; when the body cannot be parsed the
 /// process-pinned anonymous conversation request id is returned so the caller
 /// always receives a usable value.
-pub fn codebuddy_turn_request_id(request_body: &str) -> String {
+fn codebuddy_turn_request_id(request_body: &str) -> String {
     turn_state_for(request_body).conversation_request_id
 }
 

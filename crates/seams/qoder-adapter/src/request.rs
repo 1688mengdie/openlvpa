@@ -13,30 +13,12 @@ use crate::AIConfig;
 use crate::QoderSignedRequest;
 use crate::machine::qoder_machine_id;
 use crate::wasm::QoderWasm;
-
-pub use crate::{
-    X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO, is_qoder_url,
-    qoder_body_override_input, qoder_header_pairs, qoder_signed_outgoing, QoderOutgoing,
-    QoderSigningInput, QoderUnsignedRequest,
-};
-
-/// Gateway host used as the wasm signing endpoint (Qoder CN production).
-pub(crate) const MODEL_BASE_URL: &str = "https://gateway.qoder.com.cn";
-
-/// Full inference URL the caller POSTs the encrypted body to. Kept as part of
-/// the documented endpoint table even though the signed URL is returned by the
-/// wasm; referenced by the host's endpoint wiring.
-#[allow(dead_code)]
-pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
-
-/// Public OAuth client id of the Qoder CN CLI; not a secret.
-#[allow(dead_code)]
-pub(crate) const CLIENT_ID: &str = "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb";
+use crate::{X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
 
 /// The wasm context version string the CLI pins.
-pub const QODER_COSY_VERSION: &str = "1.1.23";
+const QODER_COSY_VERSION: &str = "1.1.23";
 
-/// Returns the value to sign for `model`, which is the host's own model id.
+/// The model key the wasm signs, which is the host's own model id.
 ///
 /// The gateway's inference endpoint routes on the **display name** the model
 /// picker carries (`Qwen3.8-Flash`). Its catalog also publishes an internal
@@ -45,14 +27,9 @@ pub const QODER_COSY_VERSION: &str = "1.1.23";
 /// `{"code":"400","message":"[FAIL]node:oa_qwen-plus-main msg:Execution failed: null"}`
 /// while the display name returns a normal `choices` stream.
 ///
-/// This is the reference implementation's behaviour too — it passes
-/// `client.config.model` straight through to `prepareInferRequest`. An earlier
-/// revision of this seam rewrote the display name to the catalog alias; that
-/// rewrite is what broke `Qwen3.8-Flash`.
-///
 /// The value is trimmed, and an empty result is returned unchanged so the caller
 /// can treat it as "no model".
-pub fn gateway_model_key(display_name: &str) -> &str {
+fn gateway_model_key(display_name: &str) -> &str {
     display_name.trim()
 }
 
@@ -129,14 +106,10 @@ pub(crate) fn signed_request(
         &user_info,
         r#"{"client_type":5}"#,
     )?;
-    // CLI `vVi`: prepareInferRequest(endpoint, body, model_key, source) maps to
-    // wasm `(endpoint, path_or_body = body, body = model_key, headers = source)`.
-    // The model id travels verbatim: the inference endpoint routes on the name
-    // the picker carries, not on the catalog alias.
     let gateway_key = gateway_model_key(model_key);
     let prepared = runtime.prepare_infer_request(
         ctx,
-        MODEL_BASE_URL,
+        crate::QODER_GATEWAY_HOST,
         body,
         Some(gateway_key),
         Some("system"),
