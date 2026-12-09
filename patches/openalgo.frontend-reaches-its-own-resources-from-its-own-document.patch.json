@@ -31,8 +31,8 @@
       "file": "frontend:openalgo/frontend/src/components/agent/viz/CandleViz.tsx",
       "replacements": [
         {
-          "find": "from 'react'\nimport { formatPrice } from '@/lib/format'",
-          "replace": "from 'react'\nimport { formatPrice } from '@/lib/format'\nimport { resourceFor } from '@/i18n'"
+          "find": "from 'react'\nimport { useCardSnapshots } from '@/lib/agent/cardImage'",
+          "replace": "from 'react'\nimport { useCardSnapshots } from '@/lib/agent/cardImage'\nimport { resourceFor } from '@/i18n'"
         },
         {
           "find": "          src: '/images/openalgo-glyph.svg',",
@@ -73,10 +73,6 @@
         {
           "find": "from 'react'\nimport { Link, useNavigate, useParams } from 'react-router'",
           "replace": "from 'react'\nimport { Link, useNavigate, useParams } from 'react-router'\nimport { resourceFor, wordFor } from '@/i18n'"
-        },
-        {
-          "find": "{/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\"",
-          "replace": "{/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src={resourceFor('res.mark')}"
         }
       ]
     },
@@ -88,8 +84,8 @@
           "replace": "import { useCallback, useEffect, useState } from 'react'\nimport { Link, useNavigate } from 'react-router'\nimport { resourceFor, wordFor } from '@/i18n'"
         },
         {
-          "find": "<div className=\"flex items-center gap-2 px-2\">\n            <img src=\"/images/android-chrome-192x192.png\"",
-          "replace": "<div className=\"flex items-center gap-2 px-2\">\n            <img src={resourceFor('res.mark')}"
+          "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />",
+          "replace": "<img src={resourceFor('res.mark')} alt={wordFor('brand.mark')} className=\"w-6 h-6\" />"
         }
       ]
     },
