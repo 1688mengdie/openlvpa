@@ -1383,17 +1383,6 @@ export function frontendProduct(project) {
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
-export function frontendFiles(project, root) {
-  const base = frontendRootOf(project);
-  const under = treeMember(root);
-  const at = under === '' ? base : join(base, ...under.split('/'));
-  if (existsSync(at)) return at;
-  throw new Error(
-    `[absorbed-sources] ${at} stands nowhere, and a frontend declaration lands inside a root its tree carries: the frontend of ` +
-      `${project.id} stands landed at ${base}`,
-  );
-}
-
 export function landedPlace(declarationName, stated, projects) {
   const name = declarationName.endsWith(PATCH_SUFFIX) ? `patches/${declarationName}` : declarationName;
   if (typeof stated !== 'string' || stated.trim() === '') {
@@ -1427,7 +1416,7 @@ export function landedPlace(declarationName, stated, projects) {
         `${frontendRoots(tree).map((root) => JSON.stringify(root)).join(', ')}: a frontend declaration lands inside a root its tree states`,
     );
   }
-  return { name, landed: held, tree: named[0], root: named[1], files: frontendFiles(tree, named[1]) };
+  return { name, landed: held, tree: named[0], root: named[1], files: frontendRootPath(tree) };
 }
 
 export function frontendTrees(project) {
@@ -1444,9 +1433,13 @@ const WORKSPACE_CARD = [
 ].join('\n');
 
 export function layFrontendClosureCards(project) {
-  const root = frontendRootOf(project);
+  const root = frontendRootPath(project);
   writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
+}
+
+export function frontendRootPath(project) {
+  return frontendRootOf(project);
 }
 
 export function frontendRootOf(project) {
@@ -1473,10 +1466,6 @@ function clientCard(text) {
   const card = readJsonText(text, TREE_PACKAGE_MANIFEST);
   if (card.dependencies !== undefined) delete card.dependencies.openalgo;
   return `${JSON.stringify(card, null, 2)}\n`;
-}
-
-export function frontendRootPath(project) {
-  return frontendFiles(project, payloadFrontendRoot(project));
 }
 
 export function frontendProductRoot(project) {
