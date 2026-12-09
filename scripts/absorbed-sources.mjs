@@ -599,14 +599,25 @@ function occurrences(text, find) {
   return text.split(find).length - 1;
 }
 
-export function patchSourceFiles(name, face) {
+export function patchSourceFiles(name, face, place) {
+  const inside = (stated) => {
+    if (place?.tree === null) return stated.replace(/\\/g, '/');
+    const at = stated.replace(/\\/g, '/').indexOf(`${LANDING}${place.tree}/${place.root}/`);
+    if (at === -1) {
+      throw new Error(
+        `[absorbed-sources] patches/${name} names ${JSON.stringify(stated)}, and a file of it stands below the root the declaration ` +
+          `lands as ${JSON.stringify(place.landed)}`,
+      );
+    }
+    return stated.replace(/\\/g, '/').slice(at + `${LANDING}${place.tree}/${place.root}/`.length);
+  };
   if (Array.isArray(face?.files)) {
     return face.files
       .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
-      .map((entry) => ({ name, file: entry.file.replace(/\\/g, '/'), replacements: entry.replacements ?? [] }));
+      .map((entry) => ({ name, file: inside(entry.file), replacements: entry.replacements ?? [] }));
   }
   if (typeof face?.file !== 'string' || face.file === '') return [];
-  return [{ name, file: face.file.replace(/\\/g, '/'), replacements: face.replacements ?? [] }];
+  return [{ name, file: inside(face.file), replacements: face.replacements ?? [] }];
 }
 
 export function patchCrateEdges(name, face) {
@@ -639,7 +650,7 @@ export function declaredPatchFiles() {
   for (const name of readdirSync(PATCH_DIRECTORY).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
     const face = readJsonText(readFileSync(join(PATCH_DIRECTORY, name), 'utf8'), `[absorbed-sources] patches/${name}`);
     const place = landedPlace(name, face?.landed, projects);
-    const files = patchSourceFiles(name, face);
+    const files = patchSourceFiles(name, face, place);
     held.push({ name, face, place, files });
   }
   return held;
@@ -657,8 +668,8 @@ export function declaredPatchCrates() {
 
 export function patchesAt(project, where) {
   return declaredPatchFiles()
-    .filter(({ place }) => place.tree === project.id)
-    .map(({ name, face }) => ({ name, face }));
+    .filter(({ place, files }) => place.tree === project.id && files.some((entry) => entry.file === where))
+    .map(({ name, face, place }) => ({ name, face, place }));
 }
 
 export function patchedCrateEdges(project) {
@@ -692,7 +703,7 @@ function patchedCards(project) {
     let text = card.text;
     const missed = [];
     for (const patch of patchesAt(project, where)) {
-      for (const entry of patchSourceFiles(patch.name, patch.face)) {
+      for (const entry of patchSourceFiles(patch.name, patch.face, patch.place).filter((one) => one.file === where)) {
         const landed = patchSource(text, { ...entry, landed: patch.face.landed }, patch.name);
         text = landed.text;
         for (const one of landed.lost) missed.push({ name: patch.name, file: entry.file, ...one });
@@ -1373,14 +1384,19 @@ export function landedPlace(declarationName, stated, projects) {
         `frontend declaration lands inside a tree this repository declares and at no other place`,
     );
   }
-  const files = frontendFiles(tree, named[1]);
-  if (!existsSync(files)) {
+  if (frontend(tree) === null) {
     throw new Error(
-      `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and ${files} stands nowhere: a frontend declaration lands inside a ` +
-        'root its tree carries',
+      `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and the tree \`${tree.id}\` declares no \`sync.frontend\`: a frontend ` +
+        'declaration lands inside a root a tree states',
     );
   }
-  return { name, landed: held, tree: named[0], root: named[1], files };
+  if (!frontendRoots(tree).includes(named[1])) {
+    throw new Error(
+      `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and the tree \`${tree.id}\` states the roots ` +
+        `${frontendRoots(tree).map((root) => JSON.stringify(root)).join(', ')}: a frontend declaration lands inside a root its tree states`,
+    );
+  }
+  return { name, landed: held, tree: named[0], root: named[1], files: frontendFiles(tree, named[1]) };
 }
 
 export function frontendRootPath(project) {

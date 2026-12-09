@@ -2330,7 +2330,7 @@ function patchedCrates(projects) {
 }
 
 function declarePatchLandings() {
-  for (const { name, face, files } of declaredPatchFiles()) {
+  for (const { name, face, place, files } of declaredPatchFiles()) {
     patchSource('', { landed: face?.landed, replacements: files.flatMap((entry) => entry.replacements) }, name);
   }
 }

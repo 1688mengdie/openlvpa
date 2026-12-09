@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { REPO_ROOT, absorbedProjects, frontendProductRoot, frontendRoots, hiddenFromWalk, mirrorRoot, patchSource, payloadFrontendRoot } from './absorbed-sources.mjs';
-import { frontendDeclarations } from './frontend-product.mjs';
+import { landedDeclarations } from './frontend-product.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -732,14 +732,21 @@ export function landBundle(payload, project, target, held) {
 }
 
 function replayPatches(project, places) {
-  for (const carried of frontendDeclarations()) {
-    if (carried.tree !== project.id) continue;
-    const stated = carried.root === '.' ? project.id : `${project.id}/${carried.root}`;
+  for (const carried of landedDeclarations(project)) {
     for (const entry of carried.files) {
-      const place = `${stated}/${entry.file}`;
-      const source = (places.get(place) ?? '').replace(/\r\n/g, '\n');
+      const source = (places.get(entry.place) ?? readFileSync(entry.at, 'utf8')).replace(/\r\n/g, '\n');
       const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
-      if (landed.text !== source) places.set(place, landed.text);
+      if (landed.lost.length !== 0) {
+        const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
+        throw new Error(
+          `[sync-openalgo-frontend] patches/${carried.name} lands part of ${entry.place} and ${missed.join(', ')}, and a declaration lands ` +
+            'whole or not at all',
+        );
+      }
+      places.set(entry.place, landed.text);
+    }
+    for (const entry of carried.creates) {
+      if (!places.has(entry.place)) places.set(entry.place, entry.body);
     }
   }
 }
