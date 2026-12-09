@@ -10,7 +10,7 @@
         },
         {
           "find": "    audioRef.current = new Audio('/sounds/alert.mp3')",
-          "replace": "    audioRef.current = new Audio('sounds/alert.mp3')"
+          "replace": "    audioRef.current = new Audio(wordFor('res.alert'))"
         }
       ]
     },
@@ -22,8 +22,8 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
         },
         {
-          "find": "                  <a href=\"/docs/gocharting_webhook_setup.md\" download>",
-          "replace": "                  <a href=\"docs/gocharting_webhook_setup.md\" download>"
+          "find": "                  <a href=\"/docs/gocharting_webhook_setup.md\" download>\n                    Download Guide\n                  </a>",
+          "replace": "                  <a href={wordFor('res.guide')} download>\n                    Download Guide\n                  </a>"
         }
       ]
     },
@@ -44,8 +44,8 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "            src=\"/images/yoga.png\"",
-          "replace": "            src=\"images/yoga.png\""
+          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
+          "replace": "          <img\n            src={wordFor('res.yoga')}\n            alt={wordFor('res.yoga')}"
         }
       ]
     },
@@ -57,8 +57,8 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "            src=\"/images/yoga.png\"",
-          "replace": "            src=\"images/yoga.png\""
+          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
+          "replace": "          <img\n            src={wordFor('res.yoga')}\n            alt={wordFor('res.yoga')}"
         }
       ]
     },
@@ -70,8 +70,8 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "            src=\"/images/yoga.png\"",
-          "replace": "            src=\"images/yoga.png\""
+          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
+          "replace": "          <img\n            src={wordFor('res.yoga')}\n            alt={wordFor('res.yoga')}"
         }
       ]
     },
