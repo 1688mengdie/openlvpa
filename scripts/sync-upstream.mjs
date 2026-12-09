@@ -11,7 +11,9 @@ import {
   crateCardOf,
   crateEntryOf,
   declaredPatchFiles,
+  declaredProject,
   frontendRootPath,
+  frontendTrees,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
@@ -503,15 +505,19 @@ const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
 
 const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
+const PAYLOAD_MECHANISM = 'python-payload';
+
+function payloadTree(place) {
+  if (place.tree === null) return false;
+  return mechanism(declaredProject(place.tree)) === PAYLOAD_MECHANISM;
+}
+
 function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
   for (const { name, face, place, files } of declared) {
-    if (place.tree === null) {
-      landed.push(`${name}: lands as ${place.landed} and is not read here`);
-      continue;
-    }
+    if (payloadTree(place)) continue;
     if (files.length === 0) {
       landed.push(`${name}: names no source, so it is read by no step`);
       continue;
@@ -635,7 +641,7 @@ function payloadFrontends(projects, environment) {
   for (const project of projects.filter((entry) => statesTree(entry))) {
     carried = landFrontend(project, declared);
     const product = buildFrontend(project, environment);
-    console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}, built in ${carried.root}`);
+    console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
   }
   if (declared.length > 0 && (carried === null || carried.names.length === 0)) {
     throw new Error(
@@ -653,13 +659,14 @@ function payload() {
 
 function compose(projects, environment) {
   mirrorCleared();
-  const homes = mirroredHomes(projects);
-  for (const project of projects) landMirror(project, homes);
+  const laid = projects.map((project) => frontendTrees(project));
+  const homes = mirroredHomes(laid);
+  for (const project of laid) landMirror(project, homes);
   writeCards();
   installWrapper(environment);
-  patches(projects);
-  payloadFrontends(projects, environment);
-  frontend(projects, environment);
+  patches(laid);
+  payloadFrontends(laid, environment);
+  frontend(laid, environment);
   payload();
 }
 

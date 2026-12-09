@@ -97,11 +97,7 @@
         },
         {
           "find": "            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>",
-          "replace": "            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />"
-        },
-        {
-          "find": "            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />",
-          "replace": "            <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />"
+          "replace": "            <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">{wordFor('surface.playground')}</span>"
         }
       ]
     }

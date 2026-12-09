@@ -5,8 +5,8 @@
       "file": "frontend:openalgo/frontend/index.html",
       "replacements": [
         {
-          "find": "<html",
-          "replace": "<html lang=\"zh-CN\">\n"
+          "find": "<html lang=\"en\">",
+          "replace": "<html lang=\"zh-CN\">"
         }
       ]
     }

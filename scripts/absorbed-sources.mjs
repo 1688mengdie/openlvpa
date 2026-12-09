@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
-import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
+import { REPOSITORY_ROOT, bench, chainEnvironment, standRun, targetDir, targetPath } from './target-dir.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -248,7 +248,7 @@ export function installStepFileOf(id, relative) {
   throw new Error(`[absorbed-sources] ${at} stands nowhere, and a step below the install reads ${relative} there`);
 }
 
-function declaredProject(id, relative) {
+export function declaredProject(id, relative) {
   const project = absorbedProjects().find((entry) => entry.id === id);
   if (project === undefined) {
     throw new Error(`[absorbed-sources] no project \`${id}\` is declared, so ${relative} is read below none`);
@@ -582,12 +582,24 @@ export function checkAnchors(name, replacements, landed) {
   }
 }
 
+export function checkReplaceShape(name, replacements) {
+  const where = name === undefined ? 'a declaration' : `patches/${name}`;
+  for (const { find, replace } of replacements) {
+    if (replace.startsWith(find) || replace.endsWith(find)) continue;
+    throw new Error(
+      `[absorbed-sources] ${where} lands ${JSON.stringify(find)} as ${JSON.stringify(replace)}, and a replacement opens or closes on the ` +
+        'text it stands in place of: a find its replacement carries anywhere else leaves the text of the anchor in the file it lands in',
+    );
+  }
+}
+
 export function patchSource(source, face, name) {
   const landed = face?.landed ?? null;
   const replacements = (face?.replacements ?? []).filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
   );
   checkAnchors(name, replacements, landed);
+  checkReplaceShape(name, replacements);
   let text = source;
   const lost = [];
   for (const [stated, { find, replace }] of replacements.entries()) {
@@ -1368,8 +1380,22 @@ export function frontendProduct(project) {
   return stated;
 }
 
+const PAYLOAD_MECHANISM = 'python-payload';
+
+export function frontendRootOf(project) {
+  if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
+  return payloadFrontendPath(project);
+}
+
 export function frontendFiles(project, root) {
-  return join(mirrorRoot(project), ...treeMember(root).split('/'));
+  const held = treeMember(root);
+  const base = frontendRootOf(project);
+  const at = held === '' ? base : join(base, ...held.split('/'));
+  if (existsSync(at)) return at;
+  throw new Error(
+    `[absorbed-sources] ${at} stands nowhere, and a frontend declaration lands inside a root its tree carries: the frontend of ` +
+      `${project.id} stands landed at ${base}`,
+  );
 }
 
 export function landedPlace(declarationName, stated, projects) {
@@ -1408,19 +1434,92 @@ export function landedPlace(declarationName, stated, projects) {
   return { name, landed: held, tree: named[0], root: named[1], files: frontendFiles(tree, named[1]) };
 }
 
+export function frontendTrees(project) {
+  if (mechanism(project) !== PAYLOAD_MECHANISM) return project;
+  const declared = project.sync.frontend;
+  return {
+    ...project,
+    url: payloadFrontendPath(project),
+    sync: { ...project.sync, frontend: { ...declared, roots: declared.roots.map((root) => ({ ...root, path: '.' })) } },
+  };
+}
+
+const payloadSources = new Map();
+
+function payloadFrontendPath(project) {
+  if (payloadSources.has(project.id)) return payloadSources.get(project.id);
+  const carried = repoPath(TAKE_DIRECTORY, `${PAYLOAD_TREE}/${project.id}`);
+  const at = existsSync(carried) ? carried : join(bench(PAYLOAD_BENCH), TAKE_DIRECTORY);
+  if (!existsSync(carried)) landTree(carried, at, project.branch);
+  payloadSources.set(project.id, at);
+  return at;
+}
+
+function repoPath(directory, tree) {
+  return join(REPO_ROOT, ...directory.split('/').filter((part) => part !== ''), ...tree.split('/'));
+}
+
+const PAYLOAD_BENCH = 'payload';
+
+const PAYLOAD_TREE = 'frontend';
+
+function landTree(from, at, branch) {
+  mkdirSync(dirname(at), { recursive: true });
+  const environment = chainEnvironment(hostNames());
+  const settled = standRun('git', ['clone', '--depth', '1', '--single-branch', '--branch', branch, from, at], { environment, encoding: 'utf8' });
+  if (settled.said !== '') process.stderr.write(`${settled.said}\n`);
+  return at;
+}
+
+const HOST_NAMES = [
+  ['PATH', 'Path'],
+  ['PATHEXT', 'Pathext'],
+  ['COMSPEC', 'ComSpec'],
+  ['SYSTEMROOT', 'SystemRoot'],
+  ['SYSTEMDRIVE', 'SystemDrive'],
+  ['WINDIR', 'windir'],
+  ['TEMP', 'Temp'],
+  ['TMP', 'Tmp'],
+  ['APPDATA', 'Appdata'],
+  ['LOCALAPPDATA', 'Localappdata'],
+  ['USERPROFILE', 'UserProfile'],
+  ['HOME', 'Home'],
+  ['HOMEDRIVE', 'Homedrive'],
+  ['HOMEPATH', 'Homepath'],
+  ['PROGRAMFILES', 'ProgramFiles'],
+  ['PROGRAMFILES(X86)', 'ProgramFiles(x86)'],
+  ['PROGRAMDATA', 'ProgramData'],
+  ['ALLUSERSPROFILE', 'AllUsersProfile'],
+  ['USERNAME', 'UserName'],
+  ['USERDOMAIN', 'UserDomain'],
+  ['OS', 'Os'],
+  ['PROCESSOR_ARCHITECTURE', 'ProcessorArchitecture'],
+  ['NUMBER_OF_PROCESSORS', 'NumberOfProcessors'],
+  ['COMPUTERNAME', 'ComputerName'],
+];
+
+function hostNames() {
+  const held = {};
+  for (const [stated, cased] of HOST_NAMES) {
+    const value = process.env[stated] ?? process.env[cased];
+    if (value === undefined) continue;
+    held[stated] = value;
+    held[cased] = value;
+  }
+  return held;
+}
+
 export function frontendRootPath(project) {
-  const held = treeMember(payloadFrontendRoot(project));
-  return join(mirrorRoot(project), ...held.split('/'));
+  return frontendFiles(project, payloadFrontendRoot(project));
 }
 
 export function frontendSourceRoot(project) {
-  const source = treeMember(frontendProduct(project).source);
-  return join(frontendRootPath(project), ...source.split('/'));
+  return frontendRootPath(project);
 }
 
 export function frontendProductRoot(project) {
   const artifact = treeMember(frontendProduct(project).artifact);
-  return join(frontendRootPath(project), ...artifact.split('/'));
+  return join(frontendRootPath(project), ...artifact.split('/').filter((part) => part !== ''));
 }
 
 export function frontend(project) {

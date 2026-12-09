@@ -6,7 +6,7 @@ import {
   absorbedProjects,
   frontendProduct,
   frontendProductRoot,
-  frontendSourceRoot,
+  frontendRootPath,
   landedPlace,
   patchSource,
   treeMember,
@@ -34,7 +34,7 @@ export function statesTree(project) {
 }
 
 function insideRoot(place, stated) {
-  const prefix = `${LANDING}${place}/`;
+  const prefix = `${place}/`;
   const at = stated.indexOf(prefix);
   if (at === -1) {
     throw new Error(
@@ -55,12 +55,13 @@ function patchFaceFiles(place, face) {
 export function frontendDeclarations() {
   if (!existsSync(PATCH_DIR)) return [];
   const held = [];
+  const payloads = new Set(absorbedProjects().filter((project) => statesTree(project)).map((project) => project.id));
   for (const name of readdirSync(PATCH_DIR).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
     const face = readJsonText(readFileSync(join(PATCH_DIR, name), 'utf8'), `[frontend-product] patches/${name}`);
     const place = landedPlace(name, face?.landed, absorbedProjects());
-    if (place.tree === null) continue;
-    const root = `${place.tree}/${place.root}`;
-    const files = patchFaceFiles(root, face);
+    if (!payloads.has(place.tree)) continue;
+    const landed = `${LANDING}${place.tree}/${place.root}`;
+    const files = patchFaceFiles(landed, face);
     const creates = [];
     for (const stated of face.creates ?? []) {
       if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
@@ -69,7 +70,7 @@ export function frontendDeclarations() {
             'lays and the body it lays there',
         );
       }
-      creates.push({ file: insideRoot(root, stated.file), body: stated.body });
+      creates.push({ file: insideRoot(landed, stated.file), body: stated.body });
     }
     if (files.length === 0 && creates.length === 0) {
       throw new Error(
@@ -87,22 +88,20 @@ function inside(root, stated) {
   if (kept.length === 0 || kept.includes('..')) {
     throw new Error(`[frontend-product] ${stated} names a place outside ${root}, and a patch lands inside the tree it names`);
   }
-  return join(root, ...kept);
+  return kept.join('/');
+}
+
+function declaredFile(root, stated) {
+  return join(root, ...inside(root, stated).split('/'));
 }
 
 export function landFrontend(project, declarations) {
-  const root = frontendSourceRoot(project);
+  const root = frontendRootPath(project);
   const kept = [];
   for (const declared of declarations) {
     if (declared.tree !== project.id) continue;
-    if (!existsSync(declared.place.files)) {
-      throw new Error(
-        `[frontend-product] patches/${declared.name} lands ${JSON.stringify(declared.landed)}, and ${declared.place.files} stands ` +
-          'nowhere: a frontend declaration lands inside a root its tree carries',
-      );
-    }
     const carried = declared.files.map((entry) => {
-      const at = inside(root, entry.file);
+      const at = declaredFile(root, entry.file);
       if (!existsSync(at)) {
         throw new Error(`[frontend-product] patches/${declared.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
@@ -128,7 +127,7 @@ export function landFrontend(project, declarations) {
     kept.push(declared.name);
     for (const [at, text] of landed) writeFileSync(at, text, 'utf8');
     for (const one of declared.creates) {
-      const at = inside(root, one.file);
+      const at = declaredFile(root, one.file);
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, one.body, 'utf8');
     }
@@ -140,22 +139,19 @@ export function landFrontend(project, declarations) {
 }
 
 export function landedDeclarations(project) {
+  const root = frontendRootPath(project);
   return frontendDeclarations()
     .filter((declared) => declared.tree === project.id)
-    .map((declared) => {
-      const at = (inside) => join(frontendSourceRoot(project), ...inside.split('/'));
-      const stated = declared.root === '.' ? project.id : `${project.id}/${declared.root}`;
-      return {
-        name: declared.name,
-        landed: declared.landed,
-        files: declared.files.map((entry) => ({ place: `${stated}/${entry.file}`, at: at(entry.file), replacements: entry.replacements })),
-        creates: declared.creates.map((entry) => ({ place: `${stated}/${entry.file}`, at: at(entry.file), body: entry.body })),
-      };
-    });
+    .map((declared) => ({
+      name: declared.name,
+      landed: declared.landed,
+      files: declared.files.map((entry) => ({ place: entry.file, at: declaredFile(root, entry.file), replacements: entry.replacements })),
+      creates: declared.creates.map((entry) => ({ place: entry.file, at: declaredFile(root, entry.file), body: entry.body })),
+    }));
 }
 
 export function buildFrontend(project, environment) {
-  const root = frontendSourceRoot(project);
+  const root = frontendRootPath(project);
   const { command } = frontendProduct(project);
   const product = frontendProductRoot(project);
   const card = readJsonText(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8'), join(root, TREE_PACKAGE_MANIFEST));
