@@ -1385,7 +1385,8 @@ const PAYLOAD_MECHANISM = 'python-payload';
 
 export function frontendFiles(project, root) {
   const base = frontendRootOf(project);
-  const at = join(base, ...treeMember(root).split('/').filter((part) => part !== ''));
+  const under = treeMember(root);
+  const at = under === '' ? base : join(base, ...under.split('/'));
   if (existsSync(at)) return at;
   throw new Error(
     `[absorbed-sources] ${at} stands nowhere, and a frontend declaration lands inside a root its tree carries: the frontend of ` +
