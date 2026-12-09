@@ -18,12 +18,12 @@
       "file": "frontend:openalgo/frontend/src/pages/GoCharting.tsx",
       "replacements": [
         {
-          "find": "import { useCallback, useEffect, useRef, useState } from 'react'",
-          "replace": "import { resourceFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
+          "find": "from 'react'\nimport { Alert, AlertDescription } from '@/components/ui/alert'",
+          "replace": "from 'react'\nimport { resourceFor } from '@/i18n'\nimport { Alert, AlertDescription } from '@/components/ui/alert'"
         },
         {
-          "find": "                  <a href=\"/docs/gocharting_webhook_setup.md\" download>\n                    Download Guide\n                  </a>",
-          "replace": "                  <a href={resourceFor('res.guide')} download>\n                    Download Guide\n                  </a>"
+          "find": "<a href=\"/docs/gocharting_webhook_setup.md\" download>",
+          "replace": "<a href={resourceFor('res.guide')} download>"
         }
       ]
     },
@@ -31,8 +31,8 @@
       "file": "frontend:openalgo/frontend/src/components/agent/viz/CandleViz.tsx",
       "replacements": [
         {
-          "find": "import { useEffect, useMemo, useRef, useState } from 'react'",
-          "replace": "import { useEffect, useMemo, useRef, useState } from 'react'\nimport { resourceFor } from '@/i18n'"
+          "find": "from 'react'\nimport { formatPrice } from '@/lib/format'",
+          "replace": "from 'react'\nimport { formatPrice } from '@/lib/format'\nimport { resourceFor } from '@/i18n'"
         },
         {
           "find": "          src: '/images/openalgo-glyph.svg',",
@@ -44,8 +44,8 @@
       "file": "frontend:openalgo/frontend/src/pages/NotFound.tsx",
       "replacements": [
         {
-          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src={resourceFor('res.yoga')}\n            alt={wordFor('page.error')}"
+          "find": "src=\"/images/yoga.png\" alt=\"Meditation illustration\"",
+          "replace": "src={resourceFor('res.yoga')} alt={wordFor('page.error')}"
         }
       ]
     },
@@ -53,8 +53,8 @@
       "file": "frontend:openalgo/frontend/src/pages/RateLimited.tsx",
       "replacements": [
         {
-          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src={resourceFor('res.yoga')}\n            alt={wordFor('page.rateLimited')}"
+          "find": "src=\"/images/yoga.png\" alt=\"Meditation illustration\"",
+          "replace": "src={resourceFor('res.yoga')} alt={wordFor('page.rateLimited')}"
         }
       ]
     },
@@ -62,8 +62,8 @@
       "file": "frontend:openalgo/frontend/src/pages/ServerError.tsx",
       "replacements": [
         {
-          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src={resourceFor('res.yoga')}\n            alt={wordFor('page.serverError')}"
+          "find": "src=\"/images/yoga.png\" alt=\"Meditation illustration\"",
+          "replace": "src={resourceFor('res.yoga')} alt={wordFor('page.serverError')}"
         }
       ]
     },
@@ -71,12 +71,12 @@
       "file": "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
       "replacements": [
         {
-          "find": "import { useCallback, useEffect, useRef, useState } from 'react'",
-          "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
+          "find": "from 'react'\nimport { Link, useNavigate, useParams } from 'react-router'",
+          "replace": "from 'react'\nimport { Link, useNavigate, useParams } from 'react-router'\nimport { resourceFor, wordFor } from '@/i18n'"
         },
         {
-          "find": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>",
-          "replace": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src={resourceFor('res.mark')} alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>"
+          "find": "{/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\"",
+          "replace": "{/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src={resourceFor('res.mark')}"
         }
       ]
     },
@@ -84,12 +84,12 @@
       "file": "frontend:openalgo/frontend/src/pages/Playground.tsx",
       "replacements": [
         {
-          "find": "import { Link, useNavigate } from 'react-router'",
-          "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { Link, useNavigate } from 'react-router'"
+          "find": "import { useCallback, useEffect, useState } from 'react'\nimport { Link, useNavigate } from 'react-router'",
+          "replace": "import { useCallback, useEffect, useState } from 'react'\nimport { Link, useNavigate } from 'react-router'\nimport { resourceFor, wordFor } from '@/i18n'"
         },
         {
-          "find": "          <div className=\"flex items-center gap-2 px-2\">\n            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>",
-          "replace": "          <div className=\"flex items-center gap-2 px-2\">\n            <img src={resourceFor('res.mark')} alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">{wordFor('surface.playground')}</span>"
+          "find": "<div className=\"flex items-center gap-2 px-2\">\n            <img src=\"/images/android-chrome-192x192.png\"",
+          "replace": "<div className=\"flex items-center gap-2 px-2\">\n            <img src={resourceFor('res.mark')}"
         }
       ]
     },
@@ -97,16 +97,16 @@
       "file": "frontend:openalgo/frontend/src/pages/Historify.tsx",
       "replacements": [
         {
-          "find": "import { readJsonReply } from '@/lib/jsonReply'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { readJsonReply } from '@/lib/jsonReply'"
+          "find": "import { useThemeStore } from '@/stores/themeStore'",
+          "replace": "import { useThemeStore } from '@/stores/themeStore'\nimport { wordFor } from '@/i18n'"
         },
         {
-          "find": "                    <BookOpen className=\"h-4 w-4\" />\n                    Docs",
-          "replace": "                    <BookOpen className=\"h-4 w-4\" />\n                    {wordFor('menu.docs')}"
+          "find": "<BookOpen className=\"h-4 w-4\" />",
+          "replace": "<BookOpen className=\"h-4 w-4\" />\n{wordFor('menu.docs')}"
         },
         {
-          "find": "                  <LogOut className=\"h-4 w-4 mr-2\" />\n                  Logout",
-          "replace": "                  <LogOut className=\"h-4 w-4 mr-2\" />\n                  {wordFor('menu.logout')}"
+          "find": "<LogOut className=\"h-4 w-4 mr-2\" />",
+          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n{wordFor('menu.logout')}"
         }
       ]
     }
@@ -123,30 +123,6 @@
         {
           "find": "import { Link } from 'react-router'",
           "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
-        }
-      ]
-    },
-    {
-      "applies": [
-        "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
-        "frontend:openalgo/frontend/src/pages/Playground.tsx"
-      ],
-      "replacements": [
-        {
-          "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs",
-          "replace": "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
-        }
-      ]
-    },
-    {
-      "applies": [
-        "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
-        "frontend:openalgo/frontend/src/pages/Playground.tsx"
-      ],
-      "replacements": [
-        {
-          "find": "                <LogOut className=\"h-4 w-4 mr-2\" />\n                Logout",
-          "replace": "                <LogOut className=\"h-4 w-4 mr-2\" />\n                {wordFor('menu.logout')}"
         }
       ]
     }
