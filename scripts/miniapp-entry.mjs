@@ -432,11 +432,19 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
   });
   for (const [index, local] of defaults.entries()) names.push([index === 0 ? 'default' : `default${index}`, local]);
   const returns = [];
+  text = text.replace(DECLARING_SHAPE, (whole, declaring, declared) => {
+    for (const one of declared.split(',')) {
+      const hit = /^([\w$]+)/.exec(one.trim());
+      if (hit !== null) names.push([hit[1], hit[1]]);
+    }
+    return '';
+  });
   text = text.replace(TAKING_SHAPE, (whole, namespace, quote, specifier) => (sourceOf(specifier) === null ? `__openalgo_exports__[${JSON.stringify(namespace ?? 'default')}] = await ${CELL}[${JSON.stringify(specifier)}];` : ''));
   text = text.replace(SPLIT, (whole, ...splits) => {
-    const { named, takeSpecifier, bareSpecifier, list, handed } = splits.at(-1).groups ?? {};
+    const { named, takeSpecifier, bareSpecifier, starSpecifier, list, handed } = splits.at(-1).groups ?? {};
     if (named !== undefined) return taking(named, takeSpecifier);
     if (bareSpecifier !== undefined) return `await ${CELL}[${JSON.stringify(bareSpecifier)}];`;
+    if (starSpecifier !== undefined) return '';
     if (handed !== undefined) {
       returns.push(handing(list, handed));
       return '';
@@ -447,7 +455,6 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
     }
     return '';
   });
-  text = text.replace(DECLARING_SHAPE, () => '');
   text = text.replace(LEADING_SEMICOLONS, () => '');
   const rest = [
     ...names.map(([stated, local]) => `__openalgo_exports__[${JSON.stringify(stated)}] = ${local};`),
