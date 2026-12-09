@@ -65,21 +65,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     let subject = subject_of(&crate_src);
     let spec = match rules::cover(&subject) {
         rules::Coverage::Claimed(spec) => spec,
-        rules::Coverage::Seamless(spec) => {
-            the_trees_stand();
-            inject_the_seams(&mut report, &crate_src, spec);
-            return report;
-        }
-        rules::Coverage::Absorbed => return report,
-        rules::Coverage::Outside => return report,
-        rules::Coverage::Orphan => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {subject} sits in a tree this pass declares, and no crate declaration names \
-                 it. A crate the declaration does not name would be built without the seam it owes, so the pass \
-                 stops here."
-            );
-            exit(93);
-        }
+        rules::Coverage::Uncovered => return report,
     };
     the_trees_stand();
 
@@ -144,28 +130,8 @@ fn the_trees_stand() {
     }
 }
 
-fn inject_the_seams(report: &mut Report, crate_src: &Path, spec: &'static rules::CrateSpec) {
-    let injected = match inject(crate_src, spec) {
-        Ok(injected) => injected,
-        Err(error) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: could not inject the seam for {}: {error}",
-                crate_src.display()
-            );
-            restore_then_exit(report, 93);
-        }
-    };
-    for entry in injected.footprint.files {
-        if report.footprint.files.iter().any(|saved| saved.path == entry.path) {
-            continue;
-        }
-        report.footprint.files.push(entry);
-    }
-    report.footprint.dirs.extend(injected.footprint.dirs);
-    LIVE_LOCKS.with(|cell| cell.borrow_mut().push(injected.lock));
-}
-
-fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {    match spec.rules.iter().find(|rule| rule.id == id) {
+fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {
+    match spec.rules.iter().find(|rule| rule.id == id) {
         Some(rule) => rule.reported_id(spec.source_tree),
         None => format!("{}.{}", spec.source_tree, id),
     }

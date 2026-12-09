@@ -312,16 +312,6 @@ pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     out
 }
 
-fn within_a_tree_as(subject: &str) -> Option<String> {
-    let (repository, trees) = crate::sources::trees().ok()?;
-    let nested = crate::sources::normalize(Path::new(subject));
-    trees.iter().find_map(|tree| {
-        let root = crate::sources::normalize(&crate::sources::resolve_root(tree, &repository));
-        let below = nested.strip_prefix(&root)?.strip_prefix('/')?;
-        (!below.is_empty()).then(|| format!("{}/{}", tree.id, below))
-    })
-}
-
 fn declares(subject: &str, spec: &CrateSpec) -> bool {
     let claimed = declared_within_tree(spec);
     crate::sources::normalize(Path::new(subject))
@@ -345,35 +335,14 @@ fn declared_within_tree(spec: &CrateSpec) -> String {
     spec.crate_root.trim_matches('/').to_string()
 }
 
-fn within_a_tree(subject: &str) -> bool {
-    match crate::sources::trees() {
-        Ok(_) => within_a_tree_as(subject).is_some(),
-        Err(error) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: the rule table's declaration `{}` did not resolve ({error}), so whether {subject} \
-                 is a crate this pass covers cannot be told, and every seam would read as one that need not land. \
-                 Nothing is rewritten against an unresolved table.",
-                crate::sources::DECLARATION_RELATIVE
-            );
-            exit(97);
-        }
-    }
-}
-
-/// What this pass says about one crate it was handed: a crate root of a spec, which carries that spec's seams and rules, or
-/// a crate no spec's rule reaches, which lands nothing. A crate the spec names stands at that spec's crate root, so those
-/// two names are the whole answer and neither stands for the other.
+/// What this pass says about one crate it was handed, in the one term the pass acts on: the spec whose crate root this is,
+/// which lands something, or nothing, which lands nothing. A spec's rules decide which of its two seam sets lands, so that
+/// distinction stands in the spec rather than beside the answer.
 pub enum Coverage {
-    /// The crate root of this spec, which carries its seams and its rules.
+    /// The crate root of this spec, which carries its seams and the rules that spec declares.
     Claimed(&'static CrateSpec),
-    /// The crate root of this spec, which carries the spec's seams and none of its rules.
-    Seamless(&'static CrateSpec),
-    /// A crate of a tree this pass names none of whose files any spec's rule reaches: it owes no seam, and nothing lands.
-    Absorbed,
-    /// A crate no spec names and no tree carries, so no seam of this pass may land in it.
-    Outside,
-    /// The crate root of a spec, holding none of the rules that spec declares.
-    Orphan,
+    /// No spec names this crate root: it owes nothing, and nothing lands.
+    Uncovered,
 }
 
 pub fn cover(crate_src: &str) -> Coverage {
@@ -387,10 +356,16 @@ pub fn cover(crate_src: &str) -> Coverage {
         }
     }
     match matches.len() {
-        1 if inside.is_empty() && matches[0].rules.is_empty() => Coverage::Seamless(matches[0]),
         1 if inside.is_empty() => Coverage::Claimed(matches[0]),
-        0 if inside.is_empty() => within_a_tree(crate_src).then_some(Coverage::Absorbed).unwrap_or(Coverage::Outside),
-        1 if matches[0].source_dir.ends_with("/src") => Coverage::Orphan,
+        0 if inside.is_empty() => Coverage::Uncovered,
+        1 if matches[0].source_dir.ends_with("/src") => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {crate_src} sits in a tree this pass declares, and no crate declaration names \
+                 it. A crate the declaration does not name would be built without the seam it owes, so the pass \
+                 stops here."
+            );
+            exit(93);
+        }
         _ => {
             let paths: Vec<String> = matches
                 .iter()
