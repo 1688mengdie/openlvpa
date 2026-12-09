@@ -120,6 +120,7 @@ pub struct AIConfig {
 }
 
 pub use affinity::{AFFINITY_COOKIE, AffinityCue, AffinitySession};
+pub use machine::machine_id_path;
 pub use login::{
     QoderCredential, QoderRequestProfile, QoderSignature, derive_login_materials,
     materials_for_pat, pat_login, refresh_credential, request_profile, suggested,
