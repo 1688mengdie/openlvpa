@@ -771,6 +771,8 @@ export function buildFrontend(project, payload) {
 
 const SOURCE_CARD = `${JSON.stringify({ name: 'miniapp', private: true, workspaces: ['source', INSTALLED_MODULES] }, null, 2)}\n`;
 
+const MODULE_CARD = '{ "type": "module" }\n';
+
 const META = 'meta.json';
 
 function readEntry(project, stated) {
@@ -824,7 +826,7 @@ export function landBundle(payload, project, target, built) {
     places.set(`${INSTALLED_MODULES}/${addressOf(specifier)}.js`, readFileSync(at, 'utf8'));
   }
   places.set(`${INSTALLED_MODULES}/${SOURCE_UI}`, frontend.module);
-  places.set(`${INSTALLED_MODULES}/${SOURCE_PACKAGE}`, `${JSON.stringify({ name: payload.appId, private: true, dependencies: {} }, null, 2)}\n`);
+  places.set(`${INSTALLED_MODULES}/${SOURCE_PACKAGE}`, MODULE_CARD);
   places.set(`${INSTALLED_MODULES}/${SOURCE_INDEX}`, frontend.reach);
   places.set(`source/${SOURCE_INDEX}`, frontend.page);
   places.set(`source/${SOURCE_STYLE}`, frontend.styles.join('\n'));
