@@ -143,11 +143,8 @@
         },
         "buildConfigFiles": [
           "package.json",
-          "src/nsh-ui/index.html",
-          "src/nsh-ui/vite.config.ts",
           "src/nsh-ui/tsconfig.json",
-          "src/nsh-ui/tsconfig.node.json",
-          "src/apps/desktop-nsh/package.json"
+          "src/apps/desktop-nsh/tsconfig.json"
         ],
         "frontend": {
           "roots": [
