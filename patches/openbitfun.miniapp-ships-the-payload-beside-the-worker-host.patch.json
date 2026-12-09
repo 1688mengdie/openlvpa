@@ -3,24 +3,77 @@
   "files": [
     {
       "file": "openbitfun/scripts/desktop-nsh-package-common.mjs",
+      "create": true,
       "replacements": [
         {
-          "find": "const NATIVE_UI_STAMP_SCHEMA = 1;\n",
-          "replace": "const NATIVE_UI_STAMP_SCHEMA = 1;\nconst RUNTIMES_DIR = join(root, \"runtimes\");\n"
+          "find": "import { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n",
+          "replace": "import { ensureManagedPython } from \"./prepare-managed-python.mjs\";\nimport { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n"
         },
         {
-          "find": "  return [\n    [webSite, \"nsh-web\"],\n",
-          "replace": "  return [\n    [webSite, \"nsh-web\"],\n    [RUNTIMES_DIR, \"resources/runtimes\"],\n"
+          "find": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n",
+          "replace": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/**\n * The managed runtimes this package carries, stated once and read by both sides: the packaging step copies\n * each source here into the resource root under the directory named here, and the backend releases that same\n * directory beside the executable into the runtime root it reads (`MANAGED_RUNTIME_ROOT`, `MANAGED_PYTHON_DIR`\n * and `MANAGED_PYTHON_VERSION` of `src/crates/assembly/core/src/infrastructure/app_paths/path_manager.rs`).\n */\nexport const MANAGED_RUNTIME_ROOT = \"resources/runtimes\";\nexport const MANAGED_PYTHON_DIR = \"python\";\nexport const MANAGED_PYTHON_VERSION = \"3.12.4\";\n"
         },
         {
-          "find": "/** Copies what exists; a missing optional resource is reported, not fatal. */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest] of pairs) {\n    if (!src || !existsSync(src)) {\n",
-          "replace": "/**\n * Copies what exists; a missing optional resource is reported, not fatal. A pair whose source a\n * build states as carried is the exception: the package answers by it at run time, so it is\n * copied or the package is not written at all.\n */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest, carried] of pairs) {\n    if (carried) {\n      copyCarriedResource(src, dest, destRoot);\n      continue;\n    }\n    if (!src || !existsSync(src)) {\n"
+          "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n",
+          "replace": "export function backendResources({ webSite, flashgrep = null, dshProfile = null, managedPython }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n    [managedPython ?? \"\", `${MANAGED_RUNTIME_ROOT}/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`, true],\n"
         },
         {
-          "find": "/**\n * Copies the UI bundle without its source map and plain-JS copy, and writes\n",
-          "replace": "function copyCarriedResource(src, dest, destRoot) {\n  if (!existsSync(src)) {\n    throw new Error(`a resource this package answers by stands nowhere: ${src}`);\n  }\n  mkdirSync(dirname(join(destRoot, dest)), { recursive: true });\n  cpSync(src, join(destRoot, dest), { recursive: true, dereference: true });\n}\n\n/**\n * Copies the UI bundle without its source map and plain-JS copy, and writes\n"
+          "find": "/** Copies what exists; a missing optional resource is reported, not fatal. */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest] of pairs) {\n    if (!src || !existsSync(src)) {\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n    mkdirSync(dirname(join(destRoot, dest)), { recursive: true });\n",
+          "replace": "/**\n * Copies what exists; a missing optional resource is reported, not fatal. A pair whose third element is `true`\n * is the exception: the package answers by it at run time, so the package is not written when it cannot copy it.\n */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest, carried] of pairs) {\n    if (!src || !existsSync(src)) {\n      if (carried) {\n        throw new Error(`a resource this package answers by stands nowhere: ${dest} <- ${src}`);\n      }\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n    mkdirSync(dirname(join(destRoot, dest)), { recursive: true });\n"
         }
       ]
+    },
+    {
+      "file": "openbitfun/scripts/package-desktop-nsh-macos.mjs",
+      "create": true,
+      "replacements": [
+        {
+          "find": "  dshProfileResource,\n",
+          "replace": "  dshProfileResource,\n  ensureManagedPython,\n"
+        },
+        {
+          "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource() }),\n",
+          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\nconst managedPython = await ensureManagedPython();\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource(), managedPython }),\n"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/scripts/package-desktop-nsh-windows.mjs",
+      "create": true,
+      "replacements": [
+        {
+          "find": "  dshProfileResource,\n",
+          "replace": "  dshProfileResource,\n  ensureManagedPython,\n"
+        },
+        {
+          "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n  }),\n",
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst managedPython = await ensureManagedPython();\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython,\n  }),\n"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/scripts/package-desktop-nsh-linux.mjs",
+      "create": true,
+      "replacements": [
+        {
+          "find": "  dshProfileResource,\n",
+          "replace": "  dshProfileResource,\n  ensureManagedPython,\n"
+        },
+        {
+          "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n  }),\n",
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\nconst managedPython = await ensureManagedPython();\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython,\n  }),\n"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/scripts/prepare-managed-python.mjs",
+      "create": true,
+      "add": "// The managed python runtime a package carries: the interpreter a MiniApp backend runs and installs its\n// closure on, unpacked from the build `sources/managed-python.json` states into the version tree\n// `MANAGED_PYTHON_VERSION` names. `backendResources` (`desktop-nsh-package-common.mjs`) copies that tree\n// into the resource root, the backend releases it into `managed_runtimes_dir`, and `PythonRuntime::executable`\n// reads it back, so a package answers by the python it carries and never by one on the machine.\nimport { createHash } from \"node:crypto\";\nimport { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\nimport {\n  MANAGED_PYTHON_DIR,\n  MANAGED_PYTHON_VERSION,\n  root,\n  run,\n} from \"./desktop-nsh-package-common.mjs\";\n\nconst MANIFEST = join(root, \"sources/managed-python.json\");\nconst BUILD_ROOT = join(root, \"target/managed-runtimes\");\n\nfunction triple() {\n  const arch = process.arch === \"arm64\" ? \"aarch64\" : process.arch === \"x64\" ? \"x86_64\" : process.arch;\n  return process.platform === \"win32\" ? `${arch}-pc-windows-msvc` : `${arch}-unknown-linux-gnu`;\n}\n\nfunction sha256(file) {\n  return createHash(\"sha256\").update(readFileSync(file)).digest(\"hex\");\n}\n\nexport async function ensureManagedPython() {\n  const manifest = JSON.parse(readFileSync(MANIFEST, \"utf8\"));\n  if (manifest.version !== MANAGED_PYTHON_VERSION) {\n    throw new Error(`sources/managed-python.json states python ${manifest.version}, this package carries ${MANAGED_PYTHON_VERSION}`);\n  }\n  const build = manifest.builds?.[triple()];\n  if (!build) {\n    throw new Error(`sources/managed-python.json states no build for ${triple()}`);\n  }\n  const tree = join(BUILD_ROOT, MANAGED_PYTHON_DIR, MANAGED_PYTHON_VERSION);\n  const interpreter = join(tree, manifest.rootDir, \"bin\", process.platform === \"win32\" ? \"python.exe\" : manifest.executable);\n  if (!existsSync(interpreter)) {\n    const archive = join(BUILD_ROOT, `${MANAGED_PYTHON_VERSION}.archive`);\n    rmSync(tree, { recursive: true, force: true });\n    mkdirSync(tree, { recursive: true });\n    run(\"curl\", [\"--fail\", \"--location\", \"--output\", archive, build.url]);\n    if (sha256(archive) !== build.sha256) {\n      throw new Error(`${build.url} does not answer the sha256 sources/managed-python.json states`);\n    }\n    run(\"tar\", [\"-xf\", archive, \"-C\", tree]);\n    rmSync(archive, { force: true });\n    chmodSync(interpreter, 0o755);\n  }\n  return tree;\n}\n"
+    },
+    {
+      "file": "openbitfun/sources/managed-python.json",
+      "create": true,
+      "add": "{\n  \"version\": \"3.12.4\",\n  \"rootDir\": \"python\",\n  \"executable\": \"python3\",\n  \"builds\": {}\n}\n"
     }
   ]
 }
