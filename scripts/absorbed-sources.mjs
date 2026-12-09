@@ -1384,9 +1384,8 @@ export function frontendProduct(project) {
 const PAYLOAD_MECHANISM = 'python-payload';
 
 export function frontendFiles(project, root) {
-  const held = treeMember(root);
   const base = frontendRootOf(project);
-  const at = held === '' ? base : join(base, ...held.split('/'));
+  const at = join(base, ...treeMember(root).split('/').filter((part) => part !== ''));
   if (existsSync(at)) return at;
   throw new Error(
     `[absorbed-sources] ${at} stands nowhere, and a frontend declaration lands inside a root its tree carries: the frontend of ` +
@@ -1462,7 +1461,7 @@ export function frontendRootOf(project) {
   }
   writeFileSync(card, clientCard(readFileSync(card, 'utf8')), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
-  return taken;
+  return root;
 }
 
 function clientCard(text) {
