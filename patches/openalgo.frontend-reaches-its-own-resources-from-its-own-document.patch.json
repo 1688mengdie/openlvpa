@@ -31,6 +31,10 @@
       "file": "frontend:openalgo/frontend/src/components/agent/viz/CandleViz.tsx",
       "replacements": [
         {
+          "find": "import { useEffect, useMemo, useRef, useState } from 'react'",
+          "replace": "import { useEffect, useMemo, useRef, useState } from 'react'\nimport { resourceFor } from '@/i18n'"
+        },
+        {
           "find": "          src: '/images/openalgo-glyph.svg',",
           "replace": "          src: resourceFor('res.glyph'),"
         }
