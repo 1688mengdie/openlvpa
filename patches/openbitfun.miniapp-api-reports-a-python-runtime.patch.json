@@ -3,8 +3,8 @@
   "file": "openbitfun/src/apps/desktop/src/api/miniapp_api.rs",
   "replacements": [
     {
-      "find": "            openbitfun_core::miniapp::RuntimeKind::Bun => \"bun\".to_string(),\n            openbitfun_core::miniapp::RuntimeKind::Node => \"node\".to_string(),",
-      "replace": "            openbitfun_core::miniapp::RuntimeKind::Bun => \"bun\".to_string(),\n            openbitfun_core::miniapp::RuntimeKind::Node => \"node\".to_string(),\n            openbitfun_core::miniapp::RuntimeKind::Python => \"python\".to_string(),"
+      "find": "        kind: Some(match info.kind {\n            openbitfun_core::miniapp::RuntimeKind::Bun => \"bun\".to_string(),\n            openbitfun_core::miniapp::RuntimeKind::Node => \"node\".to_string(),\n        }),",
+      "replace": "        kind: Some(info.kind.label().to_string()),"
     }
   ]
 }

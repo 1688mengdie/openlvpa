@@ -3,7 +3,9 @@
   "crates": [
     {
       "key": "openbitfun-services-core",
-      "features": ["process-runtime"]
+      "features": [
+        "process-runtime"
+      ]
     }
   ],
   "files": [
@@ -16,28 +18,23 @@
         },
         {
           "find": "    fn runtime_version(&self, path: &Path) -> Option<String> {\n        get_version(path).ok()\n    }\n}\n",
-          "replace": "    fn runtime_version(&self, path: &Path) -> Option<String> {\n        get_version(path).ok()\n    }\n\n    fn managed_runtimes_dir(&self) -> Option<PathBuf> {\n        None\n    }\n\n    fn runtime_version_with_env(&self, path: &Path, env_path: &Option<String>) -> Option<String> {\n        get_version_with_env(path, env_path).ok()\n    }\n}\n"
+          "replace": "    fn runtime_version(&self, path: &Path) -> Option<String> {\n        get_version(path).ok()\n    }\n\n    fn runtime_version_with_env(&self, path: &Path, env_path: &Option<String>) -> Option<String> {\n        get_version_with_env(path, env_path).ok()\n    }\n}\n"
         },
         {
-          "find": "pub fn detect_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(\n    probe: &P,\n) -> Option<DetectedRuntime> {\n    for name in runtime_lookup_order() {\n",
-          "replace": "pub fn detect_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(\n    probe: &P,\n) -> Option<DetectedRuntime> {\n    if let Some(managed) = detect_managed_runtime_with_probe(probe) {\n        return Some(managed);\n    }\n    detect_system_runtime_with_probe(probe)\n}\n\npub fn detect_managed_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(\n    probe: &P,\n) -> Option<DetectedRuntime> {\n    let resolver = ManagedRuntimeResolver::new(probe.managed_runtimes_dir()?);\n    let env_path = resolver.merged_path_env(None);\n    let path = resolver.resolve_command(\"python\")?.resolved_path?;\n    let version = probe.runtime_version_with_env(&PathBuf::from(&path), &env_path)?;\n    Some(DetectedRuntime {\n        kind: RuntimeKind::Python,\n        path: PathBuf::from(path),\n        version,\n    })\n}\n\npub fn detect_system_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(\n    probe: &P,\n) -> Option<DetectedRuntime> {\n    for name in runtime_lookup_order() {\n"
+          "find": "pub fn detect_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(\n    probe: &P,\n) -> Option<DetectedRuntime> {\n    for name in runtime_lookup_order() {\n        let Some(kind) = runtime_kind_for_executable(name) else {\n            continue;\n        };\n        let Some(path) = find_executable_with_probe(probe, name) else {\n            continue;\n        };\n        if let Some(version) = probe.runtime_version(&path) {\n            return Some(DetectedRuntime {\n                kind,\n                path,\n                version,\n            });\n        }\n    }\n    None\n}\n",
+          "replace": "pub fn detect_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(\n    probe: &P,\n) -> Option<DetectedRuntime> {\n    if let Some(managed) = detect_managed_runtime_with_probe(probe) {\n        return Some(managed);\n    }\n    detect_system_runtime_with_probe(probe)\n}\n\npub fn detect_managed_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(\n    probe: &P,\n) -> Option<DetectedRuntime> {\n    let resolver = ManagedRuntimeResolver::new(probe.managed_runtimes_dir()?);\n    let env_path = resolver.merged_path_env(None);\n    for kind in RUNTIME_ORDER {\n        for name in kind.executable_names() {\n            let Some(path) = find_on_merged_path(&resolver, name) else {\n                continue;\n            };\n            let Some(version) = probe.runtime_version_with_env(&path, &env_path) else {\n                continue;\n            };\n            return Some(DetectedRuntime {\n                kind,\n                path,\n                version,\n            });\n        }\n    }\n    None\n}\n\n/// The runtime a MiniApp runs on, in the order the managed root is asked. This is the one order: the system search\n/// below reads it too, so a runtime added to `RuntimeKind` stands in both without a second list stating it.\npub const RUNTIME_ORDER: &[RuntimeKind] = &[RuntimeKind::Bun, RuntimeKind::Node, RuntimeKind::Python];\n\nfn find_on_merged_path(resolver: &ManagedRuntimeResolver, name: &str) -> Option<PathBuf> {\n    std::env::split_paths(&resolver.merged_path_env(None)?)\n        .map(|dir| candidate_executable_path(dir, name))\n        .find(|path| path.is_file())\n}\n\npub fn detect_system_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(\n    probe: &P,\n) -> Option<DetectedRuntime> {\n    for kind in RUNTIME_ORDER {\n        for name in kind.executable_names() {\n            let Some(path) = find_executable_with_probe(probe, name) else {\n                continue;\n            };\n            if let Some(version) = probe.runtime_version(&path) {\n                return Some(DetectedRuntime {\n                    kind,\n                    path,\n                    version,\n                });\n            }\n        }\n    }\n    None\n}\n"
+        },
+        {
+          "find": "        fn runtime_version(&self, path: &Path) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n",
+          "replace": "        fn runtime_version(&self, path: &Path) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n\n        fn managed_runtimes_dir(&self) -> Option<PathBuf> {\n            self.managed_runtimes_dir.clone()\n        }\n\n        fn runtime_version_with_env(&self, path: &Path, _env_path: &Option<String>) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n"
         },
         {
           "find": "fn get_version(executable: &Path) -> Result<String, std::io::Error> {\n    let output = create_version_command(executable)\n        .arg(\"--version\")\n        .output()?;",
           "replace": "fn get_version(executable: &Path) -> Result<String, std::io::Error> {\n    get_version_with_env(executable, &None)\n}\n\nfn get_version_with_env(executable: &Path, env_path: &Option<String>) -> Result<String, std::io::Error> {\n    let mut command = create_version_command(executable);\n    if let Some(env_path) = env_path {\n        command.env(\"PATH\", env_path);\n    }\n    let output = command.arg(\"--version\").output()?;"
         },
         {
-          "find": "        fn runtime_version(&self, path: &Path) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n    }\n",
-          "replace": "        fn runtime_version(&self, path: &Path) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n\n        fn managed_runtimes_dir(&self) -> Option<PathBuf> {\n            None\n        }\n\n        fn runtime_version_with_env(&self, path: &Path, _env_path: &Option<String>) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n    }\n"
-        }
-      ]
-    },
-    {
-      "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/worker.rs",
-      "replacements": [
-        {
-          "find": "        RuntimeKind::Node => InstallCommand {\n            program: \"npm\",\n            args: &[\"install\", \"--production\"],\n        },\n    }\n}",
-          "replace": "        RuntimeKind::Node => InstallCommand {\n            program: \"npm\",\n            args: &[\"install\", \"--production\"],\n        },\n        RuntimeKind::Python => InstallCommand {\n            program: \"python\",\n            args: &[\"-m\", \"pip\", \"install\", \"--requirement\", \"requirements.txt\"],\n        },\n    }\n}"
+          "find": "pub fn runtime_lookup_order() -> &'static [&'static str] {\n    &[\"bun\", \"node\"]\n}\n\npub fn runtime_kind_for_executable(name: &str) -> Option<RuntimeKind> {\n    match name {\n        \"bun\" => Some(RuntimeKind::Bun),\n        \"node\" => Some(RuntimeKind::Node),\n        _ => None,\n    }\n}\n",
+          "replace": "/// The names a runtime answers to as an executable, the one place the search order stands.\npub fn runtime_lookup_order() -> impl Iterator<Item = &'static str> {\n    RUNTIME_ORDER.iter().flat_map(|kind| kind.executable_names().iter().copied())\n}\n"
         }
       ]
     }

@@ -4,7 +4,7 @@
   "replacements": [
     {
       "find": "pub fn export_runtime_label(kind: &RuntimeKind) -> &'static str {\n    match kind {\n        RuntimeKind::Bun => \"bun\",\n        RuntimeKind::Node => \"node\",\n    }\n}",
-      "replace": "pub fn export_runtime_label(kind: &RuntimeKind) -> &'static str {\n    match kind {\n        RuntimeKind::Bun => \"bun\",\n        RuntimeKind::Node => \"node\",\n        RuntimeKind::Python => \"python\",\n    }\n}"
+      "replace": "pub fn export_runtime_label(kind: &RuntimeKind) -> &'static str {\n    kind.label()\n}"
     }
   ]
 }

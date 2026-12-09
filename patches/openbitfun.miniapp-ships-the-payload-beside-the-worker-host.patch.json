@@ -5,12 +5,20 @@
       "file": "openbitfun/scripts/desktop-nsh-package-common.mjs",
       "replacements": [
         {
-          "find": "    [join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
-          "replace": "    [join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],\n    [MINIAPPS_DIR, \"miniapps\"],"
+          "find": "const NATIVE_UI_STAMP_SCHEMA = 1;\n",
+          "replace": "const NATIVE_UI_STAMP_SCHEMA = 1;\nconst RUNTIMES_DIR = join(root, \"runtimes\");\n"
         },
         {
-          "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop",
-          "replace": "const MINIAPPS_DIR = join(root, \"miniapps\");\n\nexport function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop"
+          "find": "  return [\n    [webSite, \"nsh-web\"],\n",
+          "replace": "  return [\n    [webSite, \"nsh-web\"],\n    [RUNTIMES_DIR, \"resources/runtimes\"],\n"
+        },
+        {
+          "find": "/** Copies what exists; a missing optional resource is reported, not fatal. */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest] of pairs) {\n    if (!src || !existsSync(src)) {\n",
+          "replace": "/**\n * Copies what exists; a missing optional resource is reported, not fatal. A pair whose source a\n * build states as carried is the exception: the package answers by it at run time, so it is\n * copied or the package is not written at all.\n */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest, carried] of pairs) {\n    if (carried) {\n      copyCarriedResource(src, dest, destRoot);\n      continue;\n    }\n    if (!src || !existsSync(src)) {\n"
+        },
+        {
+          "find": "/**\n * Copies the UI bundle without its source map and plain-JS copy, and writes\n",
+          "replace": "function copyCarriedResource(src, dest, destRoot) {\n  if (!existsSync(src)) {\n    throw new Error(`a resource this package answers by stands nowhere: ${src}`);\n  }\n  mkdirSync(dirname(join(destRoot, dest)), { recursive: true });\n  cpSync(src, join(destRoot, dest), { recursive: true, dereference: true });\n}\n\n/**\n * Copies the UI bundle without its source map and plain-JS copy, and writes\n"
         }
       ]
     }

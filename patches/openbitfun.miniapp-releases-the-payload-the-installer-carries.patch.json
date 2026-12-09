@@ -1,13 +1,24 @@
 {
   "landed": "member:openbitfun/src/crates/assembly/core",
-  "crates": [{ "key": "openbitfun-services-core", "features": ["process-runtime"] }],
+  "crates": [
+    {
+      "key": "openbitfun-services-core",
+      "features": [
+        "process-runtime"
+      ]
+    }
+  ],
   "files": [
     {
       "file": "openbitfun/src/crates/assembly/core/src/infrastructure/app_paths/path_manager.rs",
       "replacements": [
         {
+          "find": "    /// Get managed runtimes root directory: ~/.config/openbitfun/runtimes/\n    ///\n    /// OpenBitFun-managed runtime components (e.g. node/python/office) are stored here.\n    pub fn managed_runtimes_dir(&self) -> PathBuf {\n        self.user_root.join(\"runtimes\")\n    }\n",
+          "replace": "    /// Get managed runtimes root directory: ~/.config/openbitfun/runtimes/\n    ///\n    /// OpenBitFun-managed runtime components (e.g. node/python/office) are stored here.\n    pub fn managed_runtimes_dir(&self) -> PathBuf {\n        self.user_root.join(INSTALLED_RUNTIMES)\n    }\n\n    /// The runtime components an installation carries: the package ships them where it ships `worker_host.js`, under\n    /// the one resource root the backend resolves relatives to its own executable by, and the startup step releases\n    /// them into `managed_runtimes_dir`, so a MiniApp that runs on a managed runtime reaches the runtime this\n    /// installation brought. A build that stands outside an installation carries none of them.\n    pub fn installed_runtimes_dir(&self) -> PathBuf {\n        resource_root().join(INSTALLED_RUNTIMES)\n    }\n\n    /// The runtime components an installation carries, once they stand beside the executable: each is a component the\n    /// installation ships, and it replaces what a previous installation released, so a host installed twice answers\n    /// by the runtime the second installation ships. The step is idempotent, and a component the installation does not\n    /// carry leaves `managed_runtimes_dir` as it stands.\n    pub fn release_installed_runtimes(&self) -> OpenBitFunResult<()> {\n        let bundled = self.installed_runtimes_dir();\n        if !bundled.is_dir() {\n            return Ok(());\n        }\n        copy_tree(&bundled, &self.managed_runtimes_dir())\n    }\n"
+        },
+        {
           "find": "const LEGACY_REMOTE_RUNTIME_DIRECTORIES: &[&str] = &[",
-          "replace": "const INSTALLED_MINIAPPS: &str = \"miniapps\";\n\n/// The names a landing states beside what it wrote: the record it keeps, and the directory its files stand below.\nconst INSTALLED_RECORD: &str = \".lvpa-landing.json\";\nconst INSTALLED_SOURCE: &str = \"source\";\n\nconst LEGACY_REMOTE_RUNTIME_DIRECTORIES: &[&str] = &["
+          "replace": "const INSTALLED_MINIAPPS: &str = \"miniapps\";\nconst INSTALLED_RUNTIMES: &str = \"runtimes\";\n\n/// The names a landing states beside what it wrote: the record it keeps, and the directory its files stand below.\nconst INSTALLED_RECORD: &str = \".lvpa-landing.json\";\nconst INSTALLED_SOURCE: &str = \"source\";\n\nconst LEGACY_REMOTE_RUNTIME_DIRECTORIES: &[&str] = &["
         },
         {
           "find": "    /// Get directory for a specific miniapp: ~/.config/openbitfun/data/miniapps/{app_id}/\n    pub fn miniapp_dir(&self, app_id: &str) -> PathBuf {\n        self.miniapps_dir().join(app_id)\n    }\n",
