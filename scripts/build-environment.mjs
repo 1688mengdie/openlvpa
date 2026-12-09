@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { REPOSITORY_ROOT, chainEnvironment, targetDir } from "./target-dir.mjs";
+import { mirrorDirectory } from "./absorbed-sources.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
@@ -19,6 +20,7 @@ export function ownEnvironment(environment) {
   const carried = {
     CARGO_TARGET_DIR: targetDir(),
     LVPA_REPO_ROOT: REPOSITORY_ROOT,
+    LVPA_MIRROR_ROOT: mirrorDirectory(),
     LVPA_ABSORBED_SOURCES: DECLARATION,
     ...(existsSync(wrapper) ? { RUSTC_WRAPPER: wrapper } : {}),
   };

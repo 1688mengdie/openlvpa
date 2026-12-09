@@ -5,8 +5,6 @@ pub const DECLARATION_ENV: &str = "LVPA_ABSORBED_SOURCES";
 
 pub const REPOSITORY_ENV: &str = "LVPA_REPO_ROOT";
 
-pub const RESOLVED_ENV: &str = "LVPA_ROOT_RESOLVED";
-
 pub const DECLARATION_RELATIVE: &str = "scripts/absorbed-sources.json";
 
 pub const HOST_MANIFEST: &str = "Cargo.toml";
@@ -15,7 +13,7 @@ pub const REPOSITORY_MARKER: &str = ".git";
 
 pub const ROOT_BESIDE: &str = "lvpa-root.txt";
 
-pub const MIRROR_DIRECTORY: &str = ".lvpa/mirror";
+pub const MIRROR_ENV: &str = "LVPA_MIRROR_ROOT";
 
 pub struct SourceTree {
     pub id: String,
@@ -177,27 +175,28 @@ pub fn trees() -> Result<(PathBuf, Vec<SourceTree>), SourcesError> {
     };
     let text = std::fs::read_to_string(&path).map_err(|error| unreadable(&path, &error))?;
     let repository = repository_of(&path);
-    Ok((repository.clone(), parse_projects(&text, &repository)))
+    let mirror = mirror_root(&repository).ok_or_else(|| SourcesError::Missing(PathBuf::from(MIRROR_ENV)))?;
+    Ok((repository, parse_projects(&text, &mirror)))
 }
 
-fn parse_projects(text: &str, repository: &Path) -> Vec<SourceTree> {
+fn parse_projects(text: &str, mirror: &Path) -> Vec<SourceTree> {
     projects_array(text)
         .iter()
         .filter_map(|entry| {
             let id = string_value(entry, "id")?;
-            let root = match string_value(entry, "root") {
-                Some(root) => root,
-                None => mirror_root(&id, repository).to_string_lossy().into_owned(),
-            };
+            let root = mirror.join(&id).to_string_lossy().into_owned();
             Some(SourceTree { id, root })
         })
         .collect()
 }
 
-/// The place a tree is mirrored at when its entry states no root of its own: the one place a mirror is laid, which is the
-/// root the take addresses it by, and no entry states it a second time.
-fn mirror_root(id: &str, repository: &Path) -> PathBuf {
-    [repository, Path::new(MIRROR_DIRECTORY), Path::new(id)].iter().collect()
+fn mirror_root(repository: &Path) -> Option<PathBuf> {
+    let named = std::env::var_os(MIRROR_ENV)?;
+    if named.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(named);
+    Some(if path.is_absolute() { path } else { repository.join(path) })
 }
 
 fn projects_array(text: &str) -> Vec<String> {
@@ -304,83 +303,12 @@ fn matching_chars(bytes: &[char], open: usize, start: char, end: char) -> Option
     None
 }
 
-pub fn members_of(text: &str) -> Vec<String> {
-    let mut members = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if members_opened(trimmed) {
-            inside = true;
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        if trimmed.starts_with(']') {
-            inside = false;
-            continue;
-        }
-        if let Some(name) = trimmed.split('"').nth(1) {
-            members.push(name.to_string());
-        }
-    }
-    members
-}
-
-fn members_opened(trimmed: &str) -> bool {
-    let Some(rest) = trimmed.strip_prefix("members") else {
-        return false;
-    };
-    let Some(rest) = rest.trim_start().strip_prefix('=') else {
-        return false;
-    };
-    rest.trim_start().starts_with('[')
-}
-
 pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     let root = Path::new(&tree.root);
     if root.is_absolute() {
         return root.to_path_buf();
     }
     repository.join(root)
-}
-
-pub fn taken_members(repository: &Path, tree: &SourceTree) -> Result<Vec<String>, SourcesError> {
-    let root = resolve_root(tree, repository);
-    let mirror = root.join(HOST_MANIFEST);
-    let card = match mirror.is_file() {
-        true => mirror,
-        false => match laid_card(&root) {
-            Some(place) => place.join(HOST_MANIFEST),
-            None => return Err(SourcesError::Missing(mirror)),
-        },
-    };
-    let place = card.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone());
-    let text = std::fs::read_to_string(&card).map_err(|error| unreadable(&card, &error))?;
-    let below = place
-        .strip_prefix(&root)
-        .map(|held| held.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
-    Ok(members_of(&text)
-        .into_iter()
-        .map(|member| rejoin(&below, member))
-        .collect())
-}
-
-fn rejoin(below: &str, member: String) -> String {
-    match below.trim_matches('/').is_empty() {
-        true => member,
-        false => format!("{}/{}", below.trim_matches('/'), member.trim_start_matches("./")),
-    }
-}
-
-/// The card a tree lays its crates on when its root carries none: a tree whose members stand below one directory of its own
-/// states them there, and a tree that states none of them below a directory of its root hands in the members its root card
-/// lists.
-fn laid_card(root: &Path) -> Option<PathBuf> {
-    let read = std::fs::read_dir(root).ok()?;
-    read.filter_map(|entry| entry.ok().map(|one| one.path()))
-        .find(|path| path.is_dir() && path.join(HOST_MANIFEST).is_file())
 }
 
 const VERBATIM_PREFIX: &str = r"\\?\";

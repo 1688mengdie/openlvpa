@@ -17,15 +17,16 @@ fn main() {
 
     let real = args.first().cloned();
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let mirror = env::var_os(sources::MIRROR_ENV);
     let report = rewrite::apply(&mut args);
-    let status = forward(real.as_deref(), rest.into_iter());
+    let status = forward(real.as_deref(), rest.into_iter(), mirror);
     rewrite::restore(&report);
     if let Some(code) = status {
         exit(code);
     }
 }
 
-fn forward(program: Option<&str>, rest: impl Iterator<Item = String>) -> Option<i32> {
+fn forward(program: Option<&str>, rest: impl Iterator<Item = String>, mirror: Option<std::ffi::OsString>) -> Option<i32> {
     let Some(program) = program else {
         return None;
     };
@@ -37,7 +38,9 @@ fn forward(program: Option<&str>, rest: impl Iterator<Item = String>) -> Option<
             command.env(sources::DECLARATION_ENV, declaration);
         }
         command.env(sources::REPOSITORY_ENV, root);
-        command.env(sources::RESOLVED_ENV, "");
+    }
+    if let Some(mirror) = mirror {
+        command.env(sources::MIRROR_ENV, mirror);
     }
     command.status().ok().and_then(|status| status.code())
 }
