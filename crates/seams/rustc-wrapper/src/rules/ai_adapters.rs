@@ -36,35 +36,35 @@ const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
 
 const QODER: &str = "lvpa_qoder_adapter";
 
-const ENVELOPE: &str = "        let sse = match next_stream_item(&mut stream, &timeout_controller).await {\n            TimedStreamItem::Item(Ok(sse)) => {\n                let mut sse = sse;\n                if lvpa_qoder_adapter::is_qoder_envelope(&sse.data) {\n                    match lvpa_qoder_adapter::unfold_frame(&sse.data) {\n                        Some(lvpa_qoder_adapter::UnfoldedFrame::Data(payload)) => sse = lvpa_qoder_adapter::unfolded_frame(payload),\n                        Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => sse.data = \"[DONE]\".to_string(),\n                        Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => continue,\n                        None => {}\n                    }\n                }\n                sse\n            }";
-
-static ENVELOPE_UNFOLD: Narrowing = Narrowing {
-    from: "        let sse = match next_stream_item(&mut stream, &timeout_controller).await {\n            TimedStreamItem::Item(Ok(sse)) => sse,",
-    to: ENVELOPE,
+static REQUEST_PLANNED: Narrowing = Narrowing {
+    from: "    let request_context = shared::prepare_request_context(client, request_context);\n    debug!(\n        \"OpenAI config: model={}, request_url={}, max_tries={}\",",
+    to: "    let request_context = shared::prepare_request_context(client, request_context);\n    let lvpa_turn = lvpa_qoder_adapter::QoderTurn::of(\n        &lvpa_qoder_adapter::QoderSigningInput {\n            model: client.config.model.clone(),\n            api_key: client.config.api_key.clone(),\n            custom_headers: client.config.custom_headers.clone(),\n            request: lvpa_qoder_adapter::QoderUnsignedRequest {\n                url: url.clone(),\n                body: String::new(),\n            },\n        },\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    debug!(\n        \"OpenAI config: model={}, request_url={}, max_tries={}\",",
     seam: QODER,
 };
 
-static SEAMS_REQUEST: Narrowing = Narrowing {
-    from: "    let request_context = shared::prepare_request_context(client, request_context);\n    debug!(",
-    to: "    let request_context = shared::prepare_request_context(client, request_context);\n    let lvpa_qoder_session = lvpa_qoder_adapter::AffinitySession::of_turn(\n        request_context.as_ref().and_then(|context| context.conversation_scope.as_ref()),\n    );\n    debug!(",
+static REQUEST_CARRIES: Narrowing = Narrowing {
+    from: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n\n    let url_for_fallback = url.clone();",
+    to: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n    let lvpa_qoder_carried = lvpa_turn.carries(\n        client.config.custom_headers.as_ref(),\n        client.config.api_key.as_str(),\n        &url,\n        &request_body.to_string(),\n    );\n    client.config.custom_headers = lvpa_qoder_carried.headers;\n    let lvpa_qoder_body = lvpa_qoder_carried.body;\n\n    let url_for_fallback = url.clone();",
     seam: QODER,
 };
 
-static REQUEST_POLICY: Narrowing = Narrowing {
-    from: "        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
-    to: "        || {\n            let lvpa_qoder_send = lvpa_qoder_next_send\n                .lock()\n                .expect(\"the turn's sends are not held across a panic\")\n                .next()\n                .expect(\"every attempt of a turn is one of its sends\");\n            let identity = lvpa_codebuddy_adapter::RequestFacts {\n                custom_headers: client.config.custom_headers.as_ref(),\n                api_key: &client.config.api_key,\n            }\n            .blind_affinity_headers(&lvpa_qoder_send.url, &lvpa_qoder_send.body);\n            let mut builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            for (lvpa_codebuddy_name, lvpa_codebuddy_value) in identity.headers {\n                builder = builder.header(lvpa_codebuddy_name, lvpa_codebuddy_value);\n            }\n            for (lvpa_qoder_name, lvpa_qoder_value) in lvpa_qoder_send.headers.iter() {\n                builder = builder.header(lvpa_qoder_name, lvpa_qoder_value);\n            }\n            match lvpa_qoder_session.header() {\n                Some(lvpa_qoder_cookie) => builder.header(reqwest::header::COOKIE, lvpa_qoder_cookie),\n                None => builder,\n            }\n        },",
+static REQUEST_SENDS: Narrowing = Narrowing {
+    from: "        &request_body,\n        max_tries,\n        ttft_timeout,\n        trace,\n        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
+    to: "        lvpa_qoder_body.as_deref().unwrap_or(&request_body),\n        max_tries,\n        ttft_timeout,\n        trace,\n        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },",
     seam: QODER,
 };
 
 static RESPONSE_CARRIES: Narrowing = Narrowing {
     from: "        move |response, tx, tx_raw, remaining_ttft_timeout| {\n            handle_openai_stream(",
-    to: "        move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_qoder_session.follow(&mut response);\n            handle_openai_stream(",
+    to: "        move |mut response, tx, tx_raw, remaining_ttft_timeout| {\n            lvpa_turn.follow(&mut response);",
     seam: QODER,
 };
 
-static REQUEST_ESTABLISH: Narrowing = Narrowing {
-    from: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n\n    let url_for_fallback = url.clone();",
-    to: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n    let lvpa_qoder_planned = lvpa_qoder_adapter::qoder_signed_outgoing(\n        &lvpa_qoder_adapter::QoderSigningInput {\n            model: client.config.model.clone(),\n            api_key: client.config.api_key.clone(),\n            custom_headers: client.config.custom_headers.clone(),\n            request: lvpa_qoder_adapter::QoderUnsignedRequest {\n                url: url.clone(),\n                body: request_body.to_string(),\n            },\n        },\n        None,\n    );\n    let request_body = serde_json::Value::String(lvpa_qoder_planned.body.clone());\n    let lvpa_qoder_sends = std::sync::Arc::new(std::sync::Mutex::new(vec![lvpa_qoder_planned.clone()].into_iter()));\n    let lvpa_qoder_next_send = std::sync::Arc::clone(&lvpa_qoder_sends);\n\n    let url_for_fallback = url.clone();",
+const ENVELOPE: &str = "        let sse = match next_stream_item(&mut stream, &timeout_controller).await {\n            TimedStreamItem::Item(Ok(sse)) => {\n                let mut sse = sse;\n                if lvpa_qoder_adapter::is_qoder_envelope(&sse.data) {\n                    match lvpa_qoder_adapter::unfold_frame(&sse.data) {\n                        Some(lvpa_qoder_adapter::UnfoldedFrame::Data(payload)) => sse = lvpa_qoder_adapter::unfolded_frame(payload),\n                        Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => sse.data = \"data: [DONE]\".to_string(),\n                        Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => continue,\n                        None => {}\n                    }\n                }\n                sse\n            }";
+
+static ENVELOPE_UNFOLD: Narrowing = Narrowing {
+    from: "        let sse = match next_stream_item(&mut stream, &timeout_controller).await {\n            TimedStreamItem::Item(Ok(sse)) => sse,\n            TimedStreamItem::End => {\n                if received_finish_reason {\n                    for normalized_response in normalizer.flush() {",
+    to: ENVELOPE,
     seam: QODER,
 };
 
@@ -232,22 +232,22 @@ pub static SPEC: CrateSpec = CrateSpec {
             }),
         },
         Rule {
-            id: "qoder.request.session",
+            id: "qoder.request.turn",
             file: "providers/openai/chat.rs",
             hold_back_in: None,
-            locate: Locate::Verified(SEAMS_REQUEST),
+            locate: Locate::Verified(REQUEST_PLANNED),
         },
         Rule {
-            id: "qoder.request.establish",
+            id: "qoder.request.carries",
             file: "providers/openai/chat.rs",
             hold_back_in: None,
-            locate: Locate::Verified(REQUEST_ESTABLISH),
+            locate: Locate::Verified(REQUEST_CARRIES),
         },
         Rule {
-            id: "adapters.request.policy",
+            id: "qoder.request.sends",
             file: "providers/openai/chat.rs",
             hold_back_in: None,
-            locate: Locate::Verified(REQUEST_POLICY),
+            locate: Locate::Verified(REQUEST_SENDS),
         },
         Rule {
             id: "qoder.response.affinity",
