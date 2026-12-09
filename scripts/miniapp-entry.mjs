@@ -14,6 +14,7 @@ const INSTALLED_MINIAPPS = 'miniapps';
 const SOURCE_INDEX = 'index.html';
 const BACKEND_ROOT = 'source';
 const SCRIPT_MODULE = 'ui.js';
+const DEFAULT_LOCALE = 'zh-CN';
 const WORKER_MODULE = 'worker.js';
 const STYLE_CSS = 'style.css';
 const ESM_DEPS_JSON = 'esm_dependencies.json';
@@ -603,17 +604,11 @@ function stylesheetsOf(root, text) {
 }
 
 function pageFor(root, text) {
-  const entry = pageEntry(text);
   let document = '';
   let last = 0;
   for (const tag of text.matchAll(MODULE_TAG)) {
     document += inlineMarkupReferences(root, root, text.slice(last, tag.index));
-    const reference = moduleSpecifier(tag[0]);
-    if (reference === entry && !isStylesheet(tag[0])) {
-      document += `<script type="module" src="${SCRIPT_MODULE}"></script>`;
-    } else {
-      document += blanked(tag[0]);
-    }
+    document += blanked(tag[0]);
     last = tag.index + tag[0].length;
   }
   document += inlineMarkupReferences(root, root, text.slice(last));
@@ -636,18 +631,6 @@ function frontendProduct(project) {
     );
   }
   return product;
-}
-
-export function buildFrontend(project) {
-  const root = frontendProduct(project);
-  const text = readFileSync(join(root, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n');
-  return {
-    root,
-    page: pageFor(root, text),
-    sheet: stylesheetsOf(root, text),
-    module: selfContainedModule(root, SOURCE_INDEX),
-    worker: workerModule(root, SOURCE_INDEX),
-  };
 }
 
 function cardBackend(payload, project) {
@@ -726,6 +709,7 @@ function identityCard(payload, project) {
         node: { enabled: false, max_memory_mb: 128, timeout_ms: 5000 },
       },
       ai_context: null,
+      i18n: { locales: { [DEFAULT_LOCALE]: { name: payload.appId, description: `${payload.appId}, a MiniApp landed from the tree it names.` } } },
       backend: cardBackend(payload, project),
     },
     null,
