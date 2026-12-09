@@ -656,15 +656,9 @@ export function declaredPatchCrates() {
 }
 
 export function patchesAt(project, where) {
-  const held = [];
-  for (const { name, place, files } of declaredPatchFiles()) {
-    if (place.tree !== project.id) continue;
-    for (const entry of files) {
-      if (entry.file !== `${project.id}/${where}`) continue;
-      held.push({ name, face: { ...entry, landed: place.landed } });
-    }
-  }
-  return held;
+  return declaredPatchFiles()
+    .filter(({ place }) => place.tree === project.id)
+    .map(({ name, face }) => ({ name, face }));
 }
 
 export function patchedCrateEdges(project) {
@@ -698,9 +692,11 @@ function patchedCards(project) {
     let text = card.text;
     const missed = [];
     for (const patch of patchesAt(project, where)) {
-      const landed = patchSource(text, patch.face, patch.name);
-      text = landed.text;
-      for (const one of landed.lost) missed.push({ name: patch.name, file: `${project.id}/${where}`, ...one });
+      for (const entry of patchSourceFiles(patch.name, patch.face)) {
+        const landed = patchSource(text, { ...entry, landed: patch.face.landed }, patch.name);
+        text = landed.text;
+        for (const one of landed.lost) missed.push({ name: patch.name, file: entry.file, ...one });
+      }
     }
     held.set(where, { text, missed });
   }

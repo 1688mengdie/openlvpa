@@ -54,13 +54,13 @@ function faceSourceFiles(place, face) {
 
 export function frontendDeclarations() {
   if (!existsSync(PATCH_DIR)) return [];
-  const projects = absorbedProjects();
   const held = [];
   for (const name of readdirSync(PATCH_DIR).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
     const face = readJsonText(readFileSync(join(PATCH_DIR, name), 'utf8'), `[frontend-product] patches/${name}`);
-    const place = landedPlace(name, face?.landed, projects);
+    const place = landedPlace(name, face?.landed, absorbedProjects());
     if (place.tree === null) continue;
-    const files = faceSourceFiles(`${place.tree}/${place.root}`, face);
+    const root = `${place.tree}/${place.root}`;
+    const files = faceSourceFiles(root, face);
     const creates = [];
     for (const stated of face.creates ?? []) {
       if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
@@ -69,7 +69,7 @@ export function frontendDeclarations() {
             'lays and the body it lays there',
         );
       }
-      creates.push({ file: insideRoot(`${place.tree}/${place.root}`, stated.file), body: stated.body });
+      creates.push({ file: insideRoot(root, stated.file), body: stated.body });
     }
     if (files.length === 0 && creates.length === 0) {
       throw new Error(
@@ -77,7 +77,7 @@ export function frontendDeclarations() {
           'carries it anywhere',
       );
     }
-    held.push({ ...place, face, files, creates });
+    held.push({ name, landed: place.landed, tree: place.tree, root: place.root, face, files, creates });
   }
   return held;
 }
@@ -90,26 +90,16 @@ function inside(root, stated) {
   return join(root, ...kept);
 }
 
-function anchorsOf(entries) {
-  return entries.flatMap((entry) => entry.replacements);
-}
-
 export function landFrontend(project, declarations) {
   const root = frontendSourceRoot(project);
   const kept = [];
   for (const declared of declarations) {
     if (declared.tree !== project.id) continue;
-    kept.push(declared.name);
-    const anchor = { landed: declared.landed, replacements: anchorsOf(declared.files) };
-    if (anchor.replacements.length !== 0) {
-      const at = join(root, ...declared.files[0].file.split('/'));
-      if (!existsSync(at)) {
-        throw new Error(`[frontend-product] patches/${declared.name} lands a document and ${at} stands nowhere in ${root}`);
-      }
-      patchSource(readFileSync(at, 'utf8').replace(/\r\n/g, '\n'), anchor, declared.name);
-    }
-    for (const entry of declared.files) {
+    const landed = declared.files.map((entry) => {
       const at = inside(root, entry.file);
+      if (!existsSync(at)) {
+        throw new Error(`[frontend-product] patches/${declared.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
+      }
       const carried = patchSource(
         readFileSync(at, 'utf8').replace(/\r\n/g, '\n'),
         { landed: declared.landed, replacements: entry.replacements },
@@ -122,18 +112,27 @@ export function landFrontend(project, declarations) {
             'whole or not at all',
         );
       }
-      writeFileSync(at, carried.text, 'utf8');
+      return { at, text: carried.text };
+    });
+    if (landed.length === 0) {
+      patchSource('', { landed: declared.landed, replacements: anchorsOf(declared) }, declared.name);
     }
+    kept.push(declared.name);
+    for (const carried of landed) writeFileSync(carried.at, carried.text, 'utf8');
     for (const carried of declared.creates) {
       const at = inside(root, carried.file);
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, carried.body, 'utf8');
     }
     console.log(
-      `[frontend-product] patches/${declared.name}: ${declared.files.length} file(s) rewritten and ${declared.creates.length} created in ${root}`,
+      `[frontend-product] patches/${declared.name}: ${landed.length} file(s) rewritten and ${declared.creates.length} created in ${root}`,
     );
   }
   return { root, names: kept };
+}
+
+function anchorsOf(declared) {
+  return declared.files.flatMap((entry) => entry.replacements);
 }
 
 export function buildFrontend(project, environment) {
