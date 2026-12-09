@@ -642,10 +642,17 @@ function frontend(projects, environment) {
 
 function payloadFrontends(projects, environment) {
   const declared = frontendDeclarations();
+  let carried = null;
   for (const project of projects.filter((entry) => statesTree(entry))) {
-    landFrontend(project, declared);
+    carried = landFrontend(project, declared);
     const product = buildFrontend(project, environment);
     console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
+  }
+  if (declared.length > 0 && (carried === null || carried.names.length === 0)) {
+    throw new Error(
+      `[sync-upstream] ${declared.length} frontend declaration(s) stand under patches/ and no step of this run reads one: the tree a ` +
+        'frontend declaration lands in is the tree this run builds a payload from',
+    );
   }
 }
 

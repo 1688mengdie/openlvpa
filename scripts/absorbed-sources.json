@@ -182,7 +182,7 @@
             }
           ],
           "source": "frontend",
-          "artifact": "frontend/dist",
+          "artifact": "dist",
           "command": "build"
         }
       }

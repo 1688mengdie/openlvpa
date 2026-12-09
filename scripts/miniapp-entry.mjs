@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { REPO_ROOT, absorbedProjects, frontend, frontendMembership, frontendProduct, frontendRoots, hiddenFromWalk, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { REPO_ROOT, absorbedProjects, frontend, frontendMembership, frontendProduct, frontendRoots, frontendSourceRoot, hiddenFromWalk, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -85,7 +85,7 @@ const UTILITY_SELECTOR = /\.(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_-])*\\\([^)]*\\\
 
 function frontendProductPath(project) {
   const { artifact } = frontendProduct(project);
-  return join(mirrorRoot(project), ...artifact.split('/'));
+  return join(frontendSourceRoot(project), ...artifact.split('/'));
 }
 
 function specifiersOf(body, pattern) {

@@ -1281,24 +1281,39 @@ const FRONTEND_PRODUCT_KEYS = ['source', 'artifact', 'command'];
 
 export function frontendProduct(project) {
   const declared = project?.sync?.frontend;
-  frontend(project);
-  if (declared === null || declared === undefined) {
+  const root = payloadFrontendRoot(project);
+  if (root === null) {
     throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` declares no \`sync.frontend\`, so no product of it is built or read`,
+      `[absorbed-sources] the project \`${project?.id}\` names no \`sync.frontend\` root as \`mini-app-payload\`, so no product of it is ` +
+        'built or read',
     );
   }
   const stated = {};
   for (const key of FRONTEND_PRODUCT_KEYS) {
-    const value = declared[key];
+    const value = declared?.[key];
     if (typeof value !== 'string' || value === '' || value === '.') {
       throw new Error(
         `[absorbed-sources] the project \`${project?.id}\` names \`sync.frontend.${key}\` as ${JSON.stringify(value)}, and the product ` +
-          'of that frontend is read at a name below its root',
+          `of its root ${JSON.stringify(root)} is built and read below that root`,
       );
     }
-    stated[key] = treeMember(value);
+    const kept = value.split('/').filter((part) => part !== '' && part !== '.');
+    if (kept.includes('..')) {
+      throw new Error(
+        `[absorbed-sources] the project \`${project?.id}\` names \`sync.frontend.${key}\` as ${JSON.stringify(value)}, which stands ` +
+          `outside its root ${JSON.stringify(root)}`,
+      );
+    }
+    stated[key] = kept.join('/');
   }
   return stated;
+}
+
+export function frontendSourceRoot(project) {
+  const root = mirrorRoot(project);
+  const held = payloadFrontendRoot(project);
+  const base = held === '.' ? root : join(root, ...held.split('/'));
+  return join(base, ...frontendProduct(project).source.split('/'));
 }
 
 export function frontend(project) {

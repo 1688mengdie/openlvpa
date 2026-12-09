@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { REPO_ROOT, frontendProduct, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { REPO_ROOT, frontendSourceRoot, frontendProduct, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { pnpmEnvironment, standRun } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
@@ -24,7 +24,9 @@ export function statesTree(project) {
 export function productRoot(project) {
   const root = mirrorRoot(project);
   const held = payloadFrontendRoot(project);
-  return held === '.' ? root : join(root, ...held.split('/'));
+  const { artifact } = frontendProduct(project);
+  const base = held === '.' ? root : join(root, ...held.split('/'));
+  return join(base, ...artifact.split('/'));
 }
 
 export function frontendDeclarations() {
@@ -35,7 +37,13 @@ export function frontendDeclarations() {
     const path = join(dir, name);
     const face = readJsonText(readFileSync(path, 'utf8'), `[absorbed-sources] patches/${name}`);
     const landed = typeof face.landed === 'string' ? face.landed.trim() : '';
-    if (landed.split(':')[0] !== 'frontend') continue;
+    const root = landed.startsWith('frontend:') ? landed.slice('frontend:'.length) : '';
+    if (root === '' || !root.includes('/')) {
+      throw new Error(
+        `[frontend-product] patches/${name} lands ${JSON.stringify(landed)}, and a frontend declaration names the tree root it lands ` +
+          'in as `frontend:<tree>/<root>`: no step reads a declaration that names no root',
+      );
+    }
     const creates = [];
     if (face.creates !== undefined) {
       if (!Array.isArray(face.creates)) {
@@ -44,14 +52,14 @@ export function frontendDeclarations() {
       for (const stated of face.creates) {
         if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
           throw new Error(
-            `[frontend-product] patches/${name} states a file to create as ${JSON.stringify(stated)}, and a create names a file below ` +
-              'the root it lands in and the body it lays there',
+            `[frontend-product] patches/${name} states a file to create as ${JSON.stringify(stated)}, and a create names the file it ` +
+              'lays and the body it lays there',
           );
         }
         creates.push({ file: stated.file.replace(/\\/g, '/'), body: stated.body });
       }
     }
-    held.push({ name, path, landed, files: patchSourceFiles(name, face), creates });
+    held.push({ name, path, landed, root, files: patchSourceFiles(name, face), creates });
   }
   return held;
 }
@@ -65,17 +73,14 @@ function inside(root, stated) {
 }
 
 export function landFrontend(project, declarations) {
-  const root = productRoot(project);
+  const root = frontendSourceRoot(project);
   const landing = `frontend:${project.id}/${payloadFrontendRoot(project)}`;
+  const kept = [];
   for (const declared of declarations) {
-    if (declared.landed !== landing) {
-      throw new Error(
-        `[frontend-product] patches/${declared.name} lands ${declared.landed} and is read by no step: ${root} is the one place a ` +
-          `declaration of that shape lands, and it lands ${landing}`,
-      );
-    }
+    if (declared.landed !== landing) continue;
+    kept.push(declared.name);
     for (const entry of declared.files) {
-      const at = inside(root, entry.file.slice(`${landing}/`.length));
+      const at = inside(root, entry.file);
       const carried = patchSource(readFileSync(at, 'utf8'), { replacements: entry.replacements });
       if (carried.lost.length !== 0) {
         const missed = carried.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
@@ -87,12 +92,7 @@ export function landFrontend(project, declarations) {
       writeFileSync(at, carried.text, 'utf8');
     }
     for (const carried of declared.creates) {
-      if (!carried.file.startsWith(`${landing}/`)) {
-        throw new Error(
-          `[frontend-product] patches/${declared.name} creates ${carried.file}, which stands outside the frontend root it lands on`,
-        );
-      }
-      const at = inside(root, carried.file.slice(`${landing}/`.length));
+      const at = inside(root, carried.file);
       if (existsSync(at)) {
         throw new Error(`[frontend-product] patches/${declared.name} creates ${carried.file}, and the tree carries that file already`);
       }
@@ -103,12 +103,20 @@ export function landFrontend(project, declarations) {
       `[frontend-product] patches/${declared.name}: ${declared.files.length} file(s) rewritten and ${declared.creates.length} created in ${root}`,
     );
   }
-  return root;
+  for (const declared of declarations) {
+    if (declared.landed === landing || kept.includes(declared.name)) continue;
+    throw new Error(
+      `[frontend-product] patches/${declared.name} lands ${declared.landed} and is read by no step: ${root} is the one place a ` +
+        `declaration of that shape lands, and it lands ${landing}`,
+    );
+  }
+  return { root, names: kept };
 }
 
 export function buildFrontend(project, environment) {
-  const root = productRoot(project);
-  const { artifact, command } = frontendProduct(project);
+  const root = frontendSourceRoot(project);
+  const { command } = frontendProduct(project);
+  const product = productRoot(project);
   const card = readJsonText(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8'), join(root, TREE_PACKAGE_MANIFEST));
   if (typeof card.scripts?.[command] !== 'string' || card.scripts[command].trim() === '') {
     throw new Error(
@@ -116,7 +124,6 @@ export function buildFrontend(project, environment) {
         'host runs is the one the declaration names',
     );
   }
-  const product = inside(root, artifact);
   const held = pnpmEnvironment(environment);
   run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', '--config.node-linker=hoisted'], root, held);
   rmSync(product, { recursive: true, force: true });
