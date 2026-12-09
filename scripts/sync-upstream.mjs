@@ -647,13 +647,9 @@ function writeCards() {
   const card = frontendEntries();
   syncAbsorbedMembers();
   writeFrontendText(hostWorkspace(), card.nextText);
+  writeFileSync(rootCardPath(), seedRootCard(readJson(rootCardPath())), 'utf8');
   console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
   seamHostCards();
-}
-
-function rootCardSeed() {
-  const file = rootCardPath();
-  writeFileSync(file, seedRootCard(readJson(file)), 'utf8');
 }
 
 const APP = 'src/apps/desktop-nsh';
@@ -713,7 +709,7 @@ function compose(projects, environment) {
   const landings = payloadFrontends(projects, environment);
   frontend(projects, environment);
   payload(landings);
-  rootCardSeed();
+  writeFileSync(rootCardPath(), seedRootCard(readJson(rootCardPath())), 'utf8');
 }
 
 function dissolve() {

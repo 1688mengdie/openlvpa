@@ -18,7 +18,6 @@ import {
   mirrorCardOf,
   mirrorRoot,
   payloadFrontendRoot,
-  rootCardMerges,
   rootCardSettings,
   seedRootCard,
   snapshotSections,
@@ -56,7 +55,7 @@ function withoutLifecycle(text, where) {
     for (const name of lifecycle) delete stated[name];
     if (Object.keys(stated).length === 0) delete card.scripts;
   }
-  return `${JSON.stringify(card, null, 2)}\n`;
+  return seedRootCard(card);
 }
 
 function readManifest(text, where) {

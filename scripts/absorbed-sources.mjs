@@ -1480,14 +1480,14 @@ export function frontendRootOf(project) {
   const at = join(bench(PAYLOAD_BENCH), PAYLOAD_TREE);
   copyTree(taken, at);
   const root = join(at, treeMember(payloadFrontendRoot(project)));
-  writeFileSync(join(root, 'package.json'), clientCard(readFileSync(join(root, 'package.json'), 'utf8'), payloadFrontendRoot(project)), 'utf8');
+  writeFileSync(join(root, 'package.json'), clientCard(readFileSync(join(root, 'package.json'), 'utf8')), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
   payloadTrees.set(project.id, at);
   return at;
 }
 
-function clientCard(text, root) {
-  const card = seedRootCard(readJsonText(text, TREE_PACKAGE_MANIFEST), rootCardMerged());
+function clientCard(text) {
+  const card = readJsonText(text, TREE_PACKAGE_MANIFEST);
   if (card.dependencies !== undefined) delete card.dependencies.openalgo;
   return `${JSON.stringify(card, null, 2)}\n`;
 }
@@ -1580,23 +1580,7 @@ export function frontendMembership(project, root) {
   return held.membership;
 }
 
-export function rootCardMerged() {
-  const merged = new Map(rootCardMerges().map((key) => [key, {}]));
-  for (const project of absorbedProjects()) {
-    const section = snapshotSections(project).get(TREE_PACKAGE_MANIFEST);
-    if (section === undefined) continue;
-    const card = readJsonText(section.text, `${project.id}/${TREE_PACKAGE_MANIFEST}`);
-    for (const [key, stated] of merged) {
-      for (const [name, range] of Object.entries(card?.[key] ?? {})) if (stated[name] === undefined) stated[name] = range;
-    }
-  }
-  return merged;
-}
-
-export function seedRootCard(card, merged = rootCardMerged()) {
+export function seedRootCard(card) {
   for (const [key, value] of rootCardSettings()) card[key] = JSON.parse(value);
-  for (const key of rootCardMerges()) {
-    card[key] = { ...(merged.get(key) ?? {}), ...card[key] };
-  }
   return `${JSON.stringify(card, null, 2)}\n`;
 }
