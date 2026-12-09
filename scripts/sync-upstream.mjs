@@ -14,7 +14,6 @@ import {
   declaredPatchFiles,
   declaredProject,
   frontendRootPath,
-  frontendSourceRoot,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
@@ -569,7 +568,7 @@ function applyPatch(name, face, entry, project) {
 function replayPatchedFrontend(declared) {
   for (const carried of declared) {
     for (const entry of carried.files) {
-      const at = join(frontendSourceRoot(payloadProject(payloadDeclaration())), ...treeMember(entry.place).split('/'));
+      const at = join(frontendRootPath(payloadProject(payloadDeclaration())), ...treeMember(entry.place).split('/'));
       const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
       const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
       const stays = existsSync(at) ? readFileSync(at, 'utf8').replace(/\r\n/g, '\n') : null;

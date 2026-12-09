@@ -7,7 +7,6 @@ import {
   frontendProduct,
   frontendProductRoot,
   frontendRootPath,
-  frontendSourceRoot,
   landedPlace,
   patchSource,
   treeMember,
@@ -110,7 +109,7 @@ function declaredFile(root, stated) {
 }
 
 export function landFrontend(project, declarations) {
-  const root = frontendSourceRoot(project);
+  const root = frontendRootPath(project);
   const kept = [];
   for (const face of declarations) {
     if (face.tree !== project.id) continue;
@@ -162,7 +161,7 @@ export function landedDeclarations(project) {
 }
 
 export function buildFrontend(project, environment) {
-  const root = frontendSourceRoot(project);
+  const root = frontendRootPath(project);
   const { command } = frontendProduct(project);
   const product = frontendProductRoot(project);
   const card = readJsonText(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8'), join(root, TREE_PACKAGE_MANIFEST));

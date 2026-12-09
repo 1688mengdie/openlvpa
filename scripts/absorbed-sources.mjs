@@ -1440,12 +1440,6 @@ export function frontendTrees(project) {
   return project;
 }
 
-const payloadTrees = new Map();
-
-const PAYLOAD_BENCH = 'payload';
-
-const PAYLOAD_TREE = 'tree';
-
 const WORKSPACE_CARD = [
   'packages:',
   '  - "."',
@@ -1457,7 +1451,6 @@ const WORKSPACE_CARD = [
 
 export function frontendRootOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
-  if (payloadTrees.has(project.id)) return payloadTrees.get(project.id);
   const taken = takeRoot(project);
   if (!existsSync(taken)) {
     throw new Error(
@@ -1465,13 +1458,17 @@ export function frontendRootOf(project) {
         'product this run builds reads the tree that step laid',
     );
   }
-  const at = join(bench(PAYLOAD_BENCH), PAYLOAD_TREE);
-  copyTree(taken, at);
-  const root = join(at, treeMember(payloadFrontendRoot(project)));
-  writeFileSync(join(root, 'package.json'), clientCard(readFileSync(join(root, 'package.json'), 'utf8')), 'utf8');
+  const root = join(taken, treeMember(payloadFrontendRoot(project)));
+  const card = join(root, TREE_PACKAGE_MANIFEST);
+  if (!existsSync(card)) {
+    throw new Error(
+      `[absorbed-sources] ${card} stands nowhere, and the frontend root of ${project.id} is the one its \`取料\` step laid there: ` +
+        'the closure this run installs reads the card that root states',
+    );
+  }
+  writeFileSync(card, clientCard(readFileSync(card, 'utf8')), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
-  payloadTrees.set(project.id, at);
-  return at;
+  return taken;
 }
 
 function clientCard(text) {
@@ -1480,17 +1477,8 @@ function clientCard(text) {
   return `${JSON.stringify(card, null, 2)}\n`;
 }
 
-function copyTree(from, to) {
-  mkdirSync(dirname(to), { recursive: true });
-  cpSync(from, to, { recursive: true, verbatimSymlinks: true, filter: (at) => !at.split(/[\\/]/u).includes('.git') });
-}
-
 export function frontendRootPath(project) {
   return frontendFiles(project, payloadFrontendRoot(project));
-}
-
-export function frontendSourceRoot(project) {
-  return frontendRootPath(project);
 }
 
 export function frontendProductRoot(project) {
