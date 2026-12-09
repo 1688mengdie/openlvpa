@@ -375,15 +375,7 @@ pub struct RequestFacts<'a> {
     pub api_key: &'a str,
 }
 
-/// The identity headers of one outgoing request, and the request id they carry.
-#[derive(Debug, Clone)]
-pub struct CodeBuddyRequest {
-    pub headers: Vec<(String, String)>,
-    pub request_id: String,
-}
-
-/// The disguise header set for one outgoing request, and the request id it was
-/// built with.
+/// The disguise header set for one outgoing request.
 ///
 /// The turn-stable request-group id and the trace group are judged from the
 /// serialized request body, so the caller hands over the body it is about to
@@ -392,38 +384,31 @@ pub struct CodeBuddyRequest {
 /// its own builder and this returns the pairs to state on it: nothing host-typed
 /// crosses either way.
 impl RequestFacts<'_> {
-    pub fn blind_affinity_headers(&self, url: &str, request_body: &str) -> CodeBuddyRequest {
+    /// The disguise header set, stated only for the host this adapter serves:
+    /// every other host is answered with no header at all, so a caller hands the
+    /// pairs it receives straight to one builder and needs no gate of its own.
+    pub fn blind_affinity_headers(&self, url: &str, request_body: &str) -> Vec<(String, String)> {
+        if !is_codebuddy_url(url) {
+            return Vec::new();
+        }
         let turn_id = codebuddy_turn_request_id(request_body);
         let config = AIConfig {
             custom_headers: self.custom_headers.cloned(),
             api_key: self.api_key.to_string(),
         };
-        let mut request_id = None;
-        let headers: Vec<(String, String)> =
-            codebuddy_request_headers(&config, url, Some(&turn_id), request_body)
-                .into_iter()
-                .map(|(name, value)| {
-                    if name == "X-Request-ID" {
-                        request_id = Some(value.clone());
-                    }
-                    (name.to_string(), value)
-                })
-                .collect();
-        CodeBuddyRequest {
-            headers,
-            request_id: request_id.unwrap_or(turn_id),
-        }
+        codebuddy_request_headers(&config, Some(&turn_id), request_body)
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value))
+            .collect()
     }
 }
 
 /// The header-construction core behind [`RequestFacts::blind_affinity_headers`].
 fn codebuddy_request_headers(
     config: &AIConfig,
-    url: &str,
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
-    let _ = url;
     let custom = config.custom_headers.as_ref();
     let mut headers: Vec<(&'static str, String)> = Vec::with_capacity(40);
 
