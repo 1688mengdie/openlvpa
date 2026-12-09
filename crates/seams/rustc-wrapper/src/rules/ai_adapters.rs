@@ -9,9 +9,9 @@ const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
 
 const QODER: &str = "lvpa_qoder_adapter";
 
-const CODEBUDDY_LANDED: &str = "codebuddy_adapter";
+const CODEBUDDY_LANDED: &str = "lvpa_codebuddy_adapter";
 
-const QODER_LANDED: &str = "qoder_adapter";
+const QODER_LANDED: &str = "lvpa_qoder_adapter";
 
 const CODEBUDDY_PATH: &str = "crates/seams/codebuddy-adapter";
 

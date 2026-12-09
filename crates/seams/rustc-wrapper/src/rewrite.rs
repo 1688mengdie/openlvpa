@@ -367,31 +367,17 @@ fn write_seam_module(
     seam: &Seam,
     footprint: &mut Footprint,
 ) -> std::io::Result<(PathBuf, &'static str)> {
-    let drawn = seam.owned.landed;
+    let landed: &'static str = seam.owned.landed;
     let held = seam.owned.source();
-    let body = land_seam_source(&fs::read_to_string(&held)?, &held, drawn)?;
-    let layout = crate::semantic::seam_layout(&body, drawn, &held);
+    let body = land_seam_source(&fs::read_to_string(&held)?, &held, seam.owned.module)?;
+    let layout = crate::semantic::seam_layout(&body, landed, &held);
     let root_source = crate_src.of_the_crate();
-    declare_module(&root_source, drawn, footprint)?;
+    declare_module(&root_source, landed, footprint)?;
     let beside = root_source.parent().map(Path::to_path_buf).unwrap_or_else(|| crate_src.to_path_buf());
     for (where_, text) in layout {
-        let at = beside.join(where_);
-        let carried = match at.file_name().and_then(|name| name.to_str()) {
-            Some("mod.rs") => text,
-            _ => land_seam_source(&land_whole_paths(&text, drawn), &held, drawn)?,
-        };
-        write_in_place(&at, carried.into_bytes(), footprint)?;
+        write_in_place(&beside.join(where_), text.into_bytes(), footprint)?;
     }
-    let card = seam.owned.card();
-    let member = fs::read_to_string(&card)?;
-    if !member.lines().any(|line| line.trim() == format!("name = \"{drawn}\"")) {
-        return Err(landing_miss(
-            &card,
-            drawn,
-            "the card the root lists the seam under states no such package, so the name it lands by stands nowhere",
-        ));
-    }
-    Ok((beside, drawn))
+    Ok((beside, landed))
 }
 fn state_the_edge(
     text: &str,
@@ -787,33 +773,6 @@ fn drop_own_module_declaration(text: &str) -> String {
     out
 }
 
-fn land_whole_paths(text: &str, module: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 64);
-    let mut at = 0usize;
-    let needle = format!("{module}::");
-    let mut depth = 0i64;
-    let mut scanned = 0usize;
-    while let Some(found) = text[at..].find(&needle) {
-        let start = at + found;
-        for ch in text[scanned..start].chars() {
-            match ch {
-                '{' => depth += 1,
-                '}' => depth -= 1,
-                _ => {}
-            }
-        }
-        scanned = start;
-        out.push_str(&text[at..start]);
-        if depth > 0 {
-            out.push_str("crate::");
-        }
-        out.push_str(&needle);
-        at = start + needle.len();
-    }
-    out.push_str(&text[at..]);
-    out
-}
-
 fn reanchor_seam_crate_paths(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 64);
     for line in text.split_inclusive('\n') {
@@ -995,7 +954,7 @@ pub fn apply_rule(path: &Path, rule: &Rule) -> std::io::Result<Option<String>> {
             }
         }
         Locate::Verified(carried) => match rules::seams_named(carried.seam).first() {
-            Some(seam) => crate::rules::passage::narrowing(&current, carried, carried.seam, seam.owned.landed),
+            Some(_) => crate::rules::passage::narrowing(&current, carried),
             None => unreachable_landing(
                 crate_src_of(path),
                 Some(rule),
