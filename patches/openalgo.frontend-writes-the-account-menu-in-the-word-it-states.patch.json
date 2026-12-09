@@ -5,44 +5,44 @@
       "file": "frontend:openalgo/frontend/src/components/layout/AccountControls.tsx",
       "replacements": [
         {
-          "find": "import { useProfileMenuItems } from '@/hooks/useProfileMenuItems'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { wordingOf } from '@/config/navigation'\nimport { useProfileMenuItems } from '@/hooks/useProfileMenuItems'"
+          "find": "import { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'",
+          "replace": "import { wordFor } from '@/i18n'\nimport { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'"
         },
         {
           "find": "  const modeLabel = appMode === 'live' ? 'Live' : 'Analyze'",
           "replace": "  const modeLabel = wordFor(appMode === 'live' ? 'menu.live' : 'menu.analyze')"
         },
         {
-          "find": "          {modeLabel} Mode\n",
-          "replace": "          {`${modeLabel} ${wordFor('menu.modeSuffix')}`}\n"
+          "find": "          {modeLabel} Mode",
+          "replace": "          {`${modeLabel} ${wordFor('menu.modeSuffix')}`}"
         },
         {
           "find": "        title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}\n        aria-label={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}",
-          "replace": "        title={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}\n        aria-label={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}"
+          "replace": ""
         },
         {
           "find": "        title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}\n        aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}",
-          "replace": "        title={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}\n        aria-label={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}"
+          "replace": ""
         },
         {
           "find": "            aria-label=\"Open user menu\"",
           "replace": "            aria-label={wordFor('menu.userMenu')}"
         },
         {
-          "find": "                  {item.label}\n                </a>",
-          "replace": "                  {wordingOf(item)}\n                </a>"
+          "find": "                  {item.label}",
+          "replace": "                  {wordingOf(item)}"
         },
         {
-          "find": "                {item.label}\n              </DropdownMenuItem>",
-          "replace": "                {wordingOf(item)}\n              </DropdownMenuItem>"
+          "find": "                  {item.label}",
+          "replace": "                {wordingOf(item)}"
         },
         {
-          "find": "              <BookOpen className=\"h-4 w-4\" />\n              Docs\n",
-          "replace": "              <BookOpen className=\"h-4 w-4\" />\n              {wordFor('menu.docs')}\n"
+          "find": "              Docs",
+          "replace": "              {wordFor('menu.docs')}"
         },
         {
-          "find": "            <LogOut className=\"h-4 w-4 mr-2\" />\n            Logout\n",
-          "replace": "            <LogOut className=\"h-4 w-4 mr-2\" />\n            {wordFor('menu.logout')}\n"
+          "find": "            Logout",
+          "replace": "            {wordFor('menu.logout')}"
         }
       ]
     }
