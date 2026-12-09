@@ -86,11 +86,7 @@ function frontendDirectories(project) {
   return new Map([...snapshotManifests(project)].map(([name, entry]) => [name, entry.directory]));
 }
 
-function miniappRoot(payload) {
-  const project = absorbedProjects().find((entry) => entry.id === payload.source);
-  if (project === undefined) {
-    throw new Error(`[sync-absorbed-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no baseline tree is declared under that id`);
-  }
+function miniappRoot(project) {
   return memberLanding(project, payloadFrontendRoot(project));
 }
 
@@ -206,19 +202,21 @@ function trimmed(rows) {
 
 export function frontendMembers() {
   const carrier = payloadProject(payloadDeclaration());
-  const landing = { id: carrier.id, root: miniappRoot(payloadDeclaration()) };
+  const landing = { id: carrier.id, root: miniappRoot(carrier) };
   const collected = [];
   const settings = [];
   let carried = 0;
+  let carrying = null;
   for (const project of absorbedProjects()) {
     if (mechanism(project) !== 'cargo-workspace') continue;
+    carrying ??= project;
     settings.push(...workspaceSettings(mirrorCardOf(project, TREE_WORKSPACE_CARD)));
     const paths = workspaceMembers(mirrorRoot(project)) ?? [];
     if (paths.length === 0) continue;
     carried += 1;
     collected.push(...paths.map(frontendMember));
   }
-  settings.push(rootHoistPattern(absorbedProjects().find((project) => mechanism(project) === 'cargo-workspace')));
+  settings.push(rootHoistPattern(carrying));
   const unique = [...new Set(collected)].sort();
   const adopted = [...new Set([landing.root, ...frontendRoots(carrier).map((root) => memberLanding(carrier, root))])];
   const outside = adopted.filter((path) => unique.includes(path));

@@ -1,8 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  LANDING,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
   clientCard,
@@ -12,6 +11,8 @@ import {
   frontendWorkspaceCard,
   landedPlace,
   patchSource,
+  payloadFrontendRoot,
+  payloadFrontendRootOf,
   payloadRootOf,
   treeMember,
 } from './absorbed-sources.mjs';
@@ -38,18 +39,6 @@ export function statesTree(project) {
   return declared.roots.some((root) => root.membership === 'mini-app-payload');
 }
 
-function insideRoot(place, stated) {
-  const prefix = `${place}/`;
-  const at = stated.indexOf(prefix);
-  if (at === -1) {
-    throw new Error(
-      `[frontend-product] ${JSON.stringify(stated)} names no file below ${JSON.stringify(prefix)}, and a file a declaration touches is ` +
-        'one it names inside the root it lands in',
-    );
-  }
-  return treeMember(stated.slice(at + prefix.length));
-}
-
 function declaresWhileBuilding(face) {
   const declared = face?.[LAYS_ON_LANDING];
   if (declared !== undefined && !Array.isArray(declared)) {
@@ -71,8 +60,8 @@ function declaresWhileBuilding(face) {
   return held;
 }
 
-function patchFaceFiles(place, face) {
-  return faceFiles(face).map((one) => ({ file: insideRoot(place, one.file), replacements: one.replacements }));
+function patchFaceFiles(face) {
+  return faceFiles(face).map((one) => ({ file: one.file, replacements: one.replacements }));
 }
 
 export function frontendDeclarations() {
@@ -83,9 +72,8 @@ export function frontendDeclarations() {
     const face = readJsonText(readFileSync(join(PATCH_DIR, name), 'utf8'), `[frontend-product] patches/${name}`);
     const place = landedPlace(name, face?.landed, absorbedProjects());
     if (!payloads.has(place.tree)) continue;
-    const landed = `${LANDING}${place.tree}/${place.root}`;
-    const files = patchFaceFiles(landed, face);
-    const writes = declaresWhileBuilding(face).map((stated) => ({ file: insideRoot(landed, stated.file), body: stated.body }));
+    const files = patchFaceFiles(face);
+    const writes = declaresWhileBuilding(face).map((stated) => ({ file: inside(stated.file), body: stated.body }));
     if (files.length === 0 && writes.length === 0) {
       throw new Error(
         `[frontend-product] patches/${name} lands on frontend and states no file it rewrites and none it lays, so no step of this chain ` +
@@ -97,21 +85,20 @@ export function frontendDeclarations() {
   return held;
 }
 
-function inside(root, stated) {
+function inside(stated) {
   const kept = stated.split('/').filter((part) => part !== '' && part !== '.');
   if (kept.length === 0 || kept.includes('..')) {
-    throw new Error(`[frontend-product] ${stated} names a place outside ${root}, and a patch lands inside the tree it names`);
+    throw new Error(`[frontend-product] ${stated} names no place below the root the declaration lands in, and a patch lands inside it`);
   }
   return kept.join('/');
 }
 
 function declaredFile(root, stated) {
-  return join(root, ...inside(root, stated).split('/'));
+  return join(root, ...inside(stated).split('/'));
 }
 
 export function landFrontend(project, declarations) {
   const root = payloadRootOf(project);
-  const kept = [];
   for (const face of declarations) {
     if (face.tree !== project.id) continue;
     for (const entry of face.files) {
@@ -137,7 +124,6 @@ export function landFrontend(project, declarations) {
       }
       landed.set(at, held.text);
     }
-    kept.push(face.name);
     for (const [at, text] of landed) writeFileSync(at, text, 'utf8');
     for (const entry of face.writes) {
       const at = declaredFile(root, entry.file);
@@ -153,10 +139,10 @@ export function landFrontend(project, declarations) {
 
 export function buildFrontend(project, environment) {
   const root = payloadRootOf(project);
+  const built = frontendProductRoot(project);
+  const { artifact, command } = frontendProduct(project);
   writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), frontendWorkspaceCard(project), 'utf8');
-  const { command } = frontendProduct(project);
-  const product = frontendProductRoot(project);
   const card = readJsonText(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8'), join(root, TREE_PACKAGE_MANIFEST));
   if (typeof card.scripts?.[command] !== 'string' || card.scripts[command].trim() === '') {
     throw new Error(
@@ -166,13 +152,17 @@ export function buildFrontend(project, environment) {
   }
   const held = pnpmEnvironment(environment);
   run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted'], root, held);
-  rmSync(product, { recursive: true, force: true });
+  rmSync(built, { recursive: true, force: true });
   run(process.execPath, [pnpmEntry(held), 'run', command], root, held);
-  if (!existsSync(join(product, INDEX_HTML)) || readdirSync(join(product, ASSETS)).length === 0) {
+  if (!existsSync(join(built, INDEX_HTML)) || readdirSync(join(built, ASSETS)).length === 0) {
     throw new Error(
-      `[frontend-product] ${product} carries no page or no asset once \`${command}\` ran in ${root}, and the page the host runs is one ` +
+      `[frontend-product] ${built} carries no page or no asset once \`${command}\` ran in ${root}, and the page the host runs is one ` +
         'that step lays',
     );
   }
+  const product = join(payloadFrontendRootOf(project), ...treeMember(artifact).split('/'));
+  rmSync(product, { recursive: true, force: true });
+  mkdirSync(dirname(product), { recursive: true });
+  cpSync(built, product, { recursive: true, verbatimSymlinks: true });
   return product;
 }

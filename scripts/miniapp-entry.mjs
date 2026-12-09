@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { REPO_ROOT, absorbedProjects, frontendProductRoot, frontendRoots, hiddenFromWalk, mirrorRoot, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { MIRROR_MINIAPPS, REPO_ROOT, absorbedProjects, frontendProductRoot, frontendRoots, hiddenFromWalk, mirrorRoot, payloadFrontendRoot } from './absorbed-sources.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -14,8 +14,6 @@ const STYLE_CSS = 'style.css';
 const ESM_DEPS_JSON = 'esm_dependencies.json';
 const COMPILED_HTML = 'compiled.html';
 const META = 'meta.json';
-
-const MIRROR_MINIAPPS = 'miniapps';
 
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],

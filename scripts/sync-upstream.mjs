@@ -41,6 +41,7 @@ import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './instal
 import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
 import { nsh } from './nsh-tool.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { buildFrontend, frontendDeclarations, landFrontend } from './frontend-product.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
@@ -514,9 +515,8 @@ const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
-function payloadTree(place) {
-  if (place.tree === null) return false;
-  return mechanism(declaredProject(place.tree)) === PAYLOAD_MECHANISM;
+function payloadTree(project) {
+  return mechanism(project) === PAYLOAD_MECHANISM;
 }
 
 function patches(projects) {
@@ -524,7 +524,7 @@ function patches(projects) {
   const claimed = new Set();
   const landed = [];
   for (const { name, face, place, files } of declared) {
-    if (payloadTree(place)) continue;
+    if (place.tree !== null && payloadTree(declaredProject(place.tree))) continue;
     if (place.tree === null) {
       landed.push(`${name}: lands as ${place.landed}, and no tree of this run is read for it`);
       continue;
@@ -657,7 +657,13 @@ function frontend(projects, environment) {
   console.log(`[sync-upstream] vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
 
-function payload() {
+function payload(projects, environment) {
+  const declared = frontendDeclarations();
+  for (const project of projects.filter((entry) => payloadTree(entry))) {
+    landFrontend(project, declared);
+    const product = buildFrontend(project, environment);
+    console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
+  }
   for (const held of syncOpenAlgoFrontend()) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
   }
@@ -673,7 +679,7 @@ async function compose(projects, environment) {
   patches(projects);
   await webComponent(own);
   frontend(projects, own);
-  payload();
+  payload(projects, own);
   const card = rootCardPath();
   const seeded = seedRootCard(readJson(card));
   if (readFileSync(card, 'utf8') !== seeded) {

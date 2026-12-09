@@ -26,6 +26,8 @@ export const TREE_PACKAGE_MANIFEST = 'package.json';
 
 export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
 
+export const MIRROR_MINIAPPS = 'miniapps';
+
 function declaration() {
   if (!existsSync(DECLARATION_PATH)) {
     throw new Error(`[absorbed-sources] the declaration is missing: ${DECLARATION_PATH}`);
@@ -1434,6 +1436,22 @@ export function frontendTrees(project) {
   return project;
 }
 
+const payloadFrontendRoots = new Map();
+
+export function payloadFrontendRootOf(project) {
+  const held = payloadFrontendRoots.get(project.id);
+  if (held !== undefined) return held;
+  const root = join(payloadRootOf(project), treeMember(payloadFrontendRoot(project)));
+  if (!existsSync(join(root, TREE_PACKAGE_MANIFEST))) {
+    throw new Error(
+      `[absorbed-sources] ${join(root, TREE_PACKAGE_MANIFEST)} stands nowhere, and the frontend root of ${project.id} is the one its ` +
+        '`取料` step laid there: the closure this run installs reads the card that root states',
+    );
+  }
+  payloadFrontendRoots.set(project.id, root);
+  return root;
+}
+
 export function frontendWorkspaceCard(project) {
   const stated = project?.sync?.frontend?.workspaceSettings;
   if (!Array.isArray(stated) || stated.some((row) => typeof row !== 'string' || row === '')) {
@@ -1469,15 +1487,7 @@ export function payloadRootOf(project) {
         'product this run builds reads the tree that step laid',
     );
   }
-  const root = join(taken, treeMember(payloadFrontendRoot(project)));
-  const card = join(root, TREE_PACKAGE_MANIFEST);
-  if (!existsSync(card)) {
-    throw new Error(
-      `[absorbed-sources] ${card} stands nowhere, and the frontend root of ${project.id} is the one its \`取料\` step laid there: ` +
-        'the closure this run installs reads the card that root states',
-    );
-  }
-  return root;
+  return taken;
 }
 
 export function clientCard(text) {
@@ -1488,7 +1498,7 @@ export function clientCard(text) {
 
 export function frontendProductRoot(project) {
   const artifact = treeMember(frontendProduct(project).artifact);
-  return join(payloadRootOf(project), ...artifact.split('/').filter((part) => part !== ''));
+  return join(payloadFrontendRootOf(project), ...artifact.split('/').filter((part) => part !== ''));
 }
 
 export function frontend(project) {
