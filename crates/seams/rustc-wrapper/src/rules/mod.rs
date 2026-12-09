@@ -333,14 +333,7 @@ fn declared_subdirectory(spec: &CrateSpec, subject: &str) -> bool {
     if declares(subject, spec) {
         return false;
     }
-    if !nested.contains(&claimed) {
-        return false;
-    }
-    let within = match nested.rsplit_once('/') {
-        Some((above, _)) => above,
-        None => "",
-    };
-    nested.find(&claimed).is_some_and(|at| at == 0 || within.as_bytes().get(at - 1) == Some(&b'/'))
+    nested.find(&claimed).is_some_and(|at| at == 0 || nested.as_bytes().get(at - 1) == Some(&b'/'))
 }
 
 fn declared_within_tree(spec: &CrateSpec) -> String {
