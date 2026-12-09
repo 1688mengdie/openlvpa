@@ -12,7 +12,6 @@ fn main() {
             env::set_var(sources::DECLARATION_ENV, &declaration);
         }
         env::set_var(sources::REPOSITORY_ENV, &root);
-        sources::state_the_root_beside_the_binary(&root);
     }
 
     let real = args.first().cloned();

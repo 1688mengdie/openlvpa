@@ -11,8 +11,6 @@ pub const DECLARATION_RELATIVE: &str = "scripts/absorbed-sources.json";
 
 pub const HOST_MANIFEST: &str = "Cargo.toml";
 
-pub const ROOT_BESIDE: &str = "lvpa-root.txt";
-
 pub const REPOSITORY_MARKER: &str = ".git";
 
 pub const MIRROR_DIRECTORY: &str = ".lvpa/mirror";
@@ -23,10 +21,7 @@ pub struct SourceTree {
 }
 
 pub fn declared_repository_root() -> Option<PathBuf> {
-    if let Some(named) = named_repository_root() {
-        return Some(named);
-    }
-    root_beside_the_binary()
+    named_repository_root()
 }
 
 fn named_repository_root() -> Option<PathBuf> {
@@ -75,25 +70,6 @@ pub fn workspace_root() -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn root_beside_the_binary() -> Option<PathBuf> {
-    let beside = std::env::current_exe().ok()?.parent()?.join(ROOT_BESIDE);
-    let text = std::fs::read_to_string(&beside).ok()?;
-    let path = PathBuf::from(text.trim());
-    path.is_dir().then_some(path)
-}
-
-pub fn state_the_root_beside_the_binary(root: &Path) {
-    let Ok(executable) = std::env::current_exe() else {
-        return;
-    };
-    let Some(directory) = executable.parent() else {
-        return;
-    };
-    let beside = directory.join(ROOT_BESIDE);
-    let _ = std::fs::remove_file(&beside);
-    let _ = std::fs::write(&beside, root.to_string_lossy().as_ref());
 }
 
 pub fn locate() -> Option<PathBuf> {
