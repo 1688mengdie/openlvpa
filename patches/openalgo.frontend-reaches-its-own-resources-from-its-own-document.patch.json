@@ -44,8 +44,8 @@
       "file": "frontend:openalgo/frontend/src/pages/NotFound.tsx",
       "replacements": [
         {
-          "find": "src=\"/images/yoga.png\" alt=\"Meditation illustration\"",
-          "replace": "src={resourceFor('res.yoga')} alt={wordFor('page.error')}"
+          "find": "src=\"/images/yoga.png\"",
+          "replace": "src={resourceFor('res.yoga')}"
         }
       ]
     },
@@ -53,8 +53,8 @@
       "file": "frontend:openalgo/frontend/src/pages/RateLimited.tsx",
       "replacements": [
         {
-          "find": "src=\"/images/yoga.png\" alt=\"Meditation illustration\"",
-          "replace": "src={resourceFor('res.yoga')} alt={wordFor('page.rateLimited')}"
+          "find": "src=\"/images/yoga.png\"",
+          "replace": "src={resourceFor('res.yoga')}"
         }
       ]
     },
@@ -62,8 +62,8 @@
       "file": "frontend:openalgo/frontend/src/pages/ServerError.tsx",
       "replacements": [
         {
-          "find": "src=\"/images/yoga.png\" alt=\"Meditation illustration\"",
-          "replace": "src={resourceFor('res.yoga')} alt={wordFor('page.serverError')}"
+          "find": "src=\"/images/yoga.png\"",
+          "replace": "src={resourceFor('res.yoga')}"
         }
       ]
     },
