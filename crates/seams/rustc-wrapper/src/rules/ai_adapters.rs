@@ -5,36 +5,13 @@ const CODEBUDDY_PACKAGE: &str = "lvpa-codebuddy-adapter";
 
 const QODER_PACKAGE: &str = "lvpa-qoder-adapter";
 
-static ADAPTER_DEPENDENCIES: &[SeamDependency] = &[
-    SeamDependency {
-        name: CODEBUDDY_PACKAGE,
-        package: CODEBUDDY_PACKAGE,
-        version: None,
-        path: "crates/seams/codebuddy-adapter",
-        declared: "",
-        features: &[],
-        stands_down: false,
-        read_by: None,
-        landing: Landing::HostManifest,
-        managed: Managed::Consolidated,
-    },
-    SeamDependency {
-        name: QODER_PACKAGE,
-        package: QODER_PACKAGE,
-        version: None,
-        path: "crates/seams/qoder-adapter",
-        declared: "",
-        features: &[],
-        stands_down: false,
-        read_by: None,
-        landing: Landing::HostManifest,
-        managed: Managed::Consolidated,
-    },
-];
-
 const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
 
 const QODER: &str = "lvpa_qoder_adapter";
+
+const CODEBUDDY_MEMBER: SeamMember = SeamMember::of("crates/seams/codebuddy-adapter", CODEBUDDY_PACKAGE);
+
+const QODER_MEMBER: SeamMember = SeamMember::of("crates/seams/qoder-adapter", QODER_PACKAGE);
 
 static REQUEST_SIGNED: Narrowing = Narrowing {
     from: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n\n    let url_for_fallback = url.clone();\n    execute_sse_request_with_http_fallback(\n        Some(client),\n        \"OpenAI Streaming API\",\n        &url,\n        &request_body,\n        max_tries,\n        ttft_timeout,\n        trace,",
@@ -61,7 +38,7 @@ static SEAMS: &[Seam] = &[
         module: CODEBUDDY,
         seeds: &["lib.rs"],
         dependencies: &[
-            SeamMember::of("crates/seams/codebuddy-adapter", CODEBUDDY_PACKAGE).into_dependency(),
+            CODEBUDDY_MEMBER.into_dependency(),
             SeamDependency {
                 name: "serde_json",
                 package: "serde_json",
@@ -92,7 +69,7 @@ static SEAMS: &[Seam] = &[
         module: QODER,
         seeds: &["lib.rs"],
         dependencies: &[
-            SeamMember::of("crates/seams/qoder-adapter", QODER_PACKAGE).into_dependency(),
+            QODER_MEMBER.into_dependency(),
             SeamDependency {
                 name: "anyhow",
                 package: "anyhow",
@@ -198,7 +175,7 @@ pub static SPEC: CrateSpec = CrateSpec {
     source_dir: "third_party/agent-sdk/src/crates/providers/src",
     source_tree: "openbitfun",
     package: "obf-agent-providers",
-    dependencies: ADAPTER_DEPENDENCIES,
+    dependencies: &[CODEBUDDY_MEMBER.hosted(), QODER_MEMBER.hosted()],
     seams: SEAMS,
     rules: &[
         Rule {
