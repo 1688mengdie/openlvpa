@@ -136,7 +136,7 @@ export function landFrontend(project, declarations) {
       `[frontend-product] patches/${declared.name}: ${carried.length} file(s) rewritten and ${declared.creates.length} created in ${root}`,
     );
   }
-  return { root, names: kept, declared: landedDeclarations(project) };
+  return { root, names: kept };
 }
 
 export function landedDeclarations(project) {
