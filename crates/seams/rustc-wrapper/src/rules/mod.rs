@@ -31,11 +31,13 @@ pub struct CrateSpec {
     pub rules: &'static [Rule],
 }
 
-/// The crate a seam is: the place it stands at below the repository root, the package its card states, the name its body
-/// carries once it lands in the crate this pass writes, and the source its body is read from at that place.
+/// The crate a seam is: the place it stands at below the repository root, the package its card states, the module this
+/// repository's crate is read by, the name its body carries once it lands in the crate this pass writes, and the source
+/// its body is read from at that place.
 pub struct OwnedCrate {
     pub path: &'static str,
     pub package: &'static str,
+    pub module: &'static str,
     pub landed: &'static str,
     pub source: &'static str,
 }
@@ -347,13 +349,13 @@ pub fn registered() -> Vec<&'static CrateSpec> {
     decl::declared().registered.clone()
 }
 
-/// The seam a rule is written for, read by the name it lands under in the crate this pass writes: a rule names the seam
-/// it acts on by that name alone, and `Narrowing.to` reads the same name.
+/// The seam a rule is written for, read by the module its source spells rather than by the name it lands under: a rule
+/// names the seam it acts on by the module name its `to` states, and so does the crate the seam lands in.
 pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     let mut out: Vec<&'static Seam> = Vec::new();
     for spec in registered() {
         for seam in spec.seams.iter() {
-            if seam.owned.landed == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
+            if seam.owned.module == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
                 out.push(seam);
             }
         }

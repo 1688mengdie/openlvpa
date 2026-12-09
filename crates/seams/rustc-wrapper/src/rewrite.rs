@@ -378,7 +378,7 @@ fn write_seam_module(
         let at = beside.join(where_);
         let carried = match at.file_name().and_then(|name| name.to_str()) {
             Some("mod.rs") => text,
-            _ => land_seam_source(&text, &held, drawn)?,
+            _ => land_seam_source(&land_whole_paths(&text, drawn), &held, drawn)?,
         };
         write_in_place(&at, carried.into_bytes(), footprint)?;
     }
@@ -784,6 +784,33 @@ fn drop_own_module_declaration(text: &str) -> String {
         }
         out.push_str(line);
     }
+    out
+}
+
+fn land_whole_paths(text: &str, module: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut at = 0usize;
+    let needle = format!("{module}::");
+    let mut depth = 0i64;
+    let mut scanned = 0usize;
+    while let Some(found) = text[at..].find(&needle) {
+        let start = at + found;
+        for ch in text[scanned..start].chars() {
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        scanned = start;
+        out.push_str(&text[at..start]);
+        if depth > 0 {
+            out.push_str("crate::");
+        }
+        out.push_str(&needle);
+        at = start + needle.len();
+    }
+    out.push_str(&text[at..]);
     out
 }
 
