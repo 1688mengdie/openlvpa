@@ -28,6 +28,7 @@
 "menu.docs": "文档",
 "menu.logout": "退出登录",
 "menu.toggle": "切换菜单",
+"menu.more": "更多",
 "menu.navigation": "导航",
 "menu.quickAccess": "快捷访问",
 "menu.navigationHint": "主导航与快捷访问链接",
@@ -123,5 +124,14 @@
 "page.flowEditor": "流程编辑器",
 "page.notFound": "页面未找到",
 "page.serverError": "服务器错误",
-"page.rateLimited": "请求过于频繁"
+"page.rateLimited": "请求过于频繁",
+"res.alert": "OpenAlgo 提醒音",
+"res.guide": "GoCharting Webhook 设置指南",
+"res.glyph": "OpenAlgo 图标",
+"brand.heading": "OpenAlgo",
+"brand.homeLink": "OpenAlgo 首页",
+"brand.logo": "OpenAlgo 标识",
+"res.yoga": "打坐插画",
+"res.mark": "OpenAlgo 图标",
+"brand.mark": "OpenAlgo 图标"
 }
