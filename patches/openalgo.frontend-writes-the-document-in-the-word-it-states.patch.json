@@ -1,12 +1,12 @@
 {
-  "landed": "frontend:openalgo/frontend/zh-CN",
+  "landed": "frontend:openalgo/frontend",
   "files": [
     {
-      "file": "frontend:openalgo/frontend/zh-CN/index.html",
+      "file": "frontend:openalgo/frontend/index.html",
       "replacements": [
         {
-          "find": "<html lang=\"en\">",
-          "replace": "<html lang=\"zh-CN\">"
+          "find": "<html lang=",
+          "replace": "<html lang=\"zh-CN\""
         }
       ]
     }

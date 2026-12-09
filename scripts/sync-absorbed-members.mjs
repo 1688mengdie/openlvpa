@@ -23,6 +23,7 @@ import {
   crateDirectoryPath,
   crateMemberEntry,
   compiledProjects,
+  declaredPatchFiles,
   directoryOf,
   featureNames,
   frontendRoots,
@@ -33,6 +34,7 @@ import {
   mirrorTomlCards,
   nativeOnlyCards,
   patchedCrateEdges,
+  patchSource,
   resolvedPlace,
   rootCardPath,
   rootDependencyKeys,
@@ -2327,6 +2329,12 @@ function patchedCrates(projects) {
   return projects.flatMap((project) => patchedCrateEdges(project));
 }
 
+function declarePatchLandings() {
+  for (const { name, face, files } of declaredPatchFiles()) {
+    patchSource('', { landed: face?.landed, replacements: files.flatMap((entry) => entry.replacements) }, name);
+  }
+}
+
 function patchedReach(text, crates, project) {
   return carriedPatchEdges(project, TREE_MANIFEST, text, crates);
 }
@@ -2492,6 +2500,7 @@ export function inheritedPackageFields(project, where) {
 }
 
 export function syncAbsorbedMembers({ quiet = false } = {}) {
+  declarePatchLandings();
   const landed = writeMemberCards();
   const stale = compiledProjects().flatMap((project) => {
     const written = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');

@@ -1,8 +1,8 @@
 {
-  "landed": "frontend:openalgo/frontend/zh-CN",
+  "landed": "frontend:openalgo/frontend",
   "files": [
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/pages/ActionCenter.tsx",
+      "file": "frontend:openalgo/frontend/src/pages/ActionCenter.tsx",
       "replacements": [
         {
           "find": "import { Link } from 'react-router'",
@@ -15,7 +15,7 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/pages/GoCharting.tsx",
+      "file": "frontend:openalgo/frontend/src/pages/GoCharting.tsx",
       "replacements": [
         {
           "find": "import { useCallback, useEffect, useRef, useState } from 'react'\n",
@@ -28,7 +28,7 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/components/agent/viz/CandleViz.tsx",
+      "file": "frontend:openalgo/frontend/src/components/agent/viz/CandleViz.tsx",
       "replacements": [
         {
           "find": "        src: '/images/openalgo-glyph.svg',",
@@ -37,7 +37,7 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/pages/NotFound.tsx",
+      "file": "frontend:openalgo/frontend/src/pages/NotFound.tsx",
       "replacements": [
         {
           "find": "import { Link } from 'react-router'\n",
@@ -50,7 +50,7 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/pages/RateLimited.tsx",
+      "file": "frontend:openalgo/frontend/src/pages/RateLimited.tsx",
       "replacements": [
         {
           "find": "import { Link } from 'react-router'\n",
@@ -63,7 +63,7 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/pages/ServerError.tsx",
+      "file": "frontend:openalgo/frontend/src/pages/ServerError.tsx",
       "replacements": [
         {
           "find": "import { Link } from 'react-router'\n",
@@ -76,7 +76,7 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/pages/flow/FlowEditor.tsx",
+      "file": "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
       "replacements": [
         {
           "find": "import { useCallback, useEffect, useRef, useState } from 'react'\n",
@@ -101,7 +101,7 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/pages/Playground.tsx",
+      "file": "frontend:openalgo/frontend/src/pages/Playground.tsx",
       "replacements": [
         {
           "find": "import { Link, useNavigate } from 'react-router'\n",

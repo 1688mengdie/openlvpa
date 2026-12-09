@@ -1,8 +1,8 @@
 {
-  "landed": "frontend:openalgo/frontend/zh-CN",
+  "landed": "frontend:openalgo/frontend",
   "files": [
     {
-      "file": "frontend:openalgo/frontend/zh-CN/src/components/layout/Footer.tsx",
+      "file": "frontend:openalgo/frontend/src/components/layout/Footer.tsx",
       "replacements": [
         {
           "find": "import { cn } from '@/lib/utils'",

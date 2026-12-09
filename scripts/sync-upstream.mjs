@@ -506,26 +506,18 @@ function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
-  for (const { name, face, files } of declared) {
-    const stated = face?.landed;
-    if (typeof stated !== 'string' || !stated.includes(':')) {
-      landed.push(`${name}: states no \`landed\`, so it names no place and is read by no step`);
+  for (const { name, face, place, files } of declared) {
+    if (place.tree === null) {
+      landed.push(`${name}: lands as ${place.landed} and is not read here`);
       continue;
     }
     if (files.length === 0) {
       landed.push(`${name}: names no source, so it is read by no step`);
       continue;
     }
-    for (const entry of files) {
-      const anchored = entry.file.split('/')[0];
-      const project = projects.find((one) => one.id === anchored);
-      if (project === undefined) {
-        landed.push(`${name}: names ${entry.file}, and no declared tree stands at ${anchored}`);
-        continue;
-      }
-      claimed.add(project.id);
-      landed.push(applyPatch(name, face, entry, project));
-    }
+    const project = projects.find((one) => one.id === place.tree);
+    claimed.add(project.id);
+    for (const entry of files) landed.push(applyPatch(name, face, entry, project));
   }
   console.log(
     `[sync-upstream] patches: ${declared.length} declaration(s) stand under patches/, `
@@ -536,13 +528,11 @@ function patches(projects) {
 }
 
 function applyPatch(name, face, entry, project) {
-  const where = face.landed.split(':')[0].trim();
-  if (where !== 'member') return `${name} lands as ${where} and is not read here`;
   if (entry.replacements.length === 0) return `${name} states no body in ${entry.file} and changes no source`;
   const file = mirrorFile(project, entry.file);
   if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8');
-  const landed = patchSource(source, { replacements: entry.replacements });
+  const landed = patchSource(source, { landed: face.landed, replacements: entry.replacements }, name);
   const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
   if (missed.length !== 0) {
     throw new Error(
@@ -646,7 +636,7 @@ function payloadFrontends(projects, environment) {
   for (const project of projects.filter((entry) => statesTree(entry))) {
     carried = landFrontend(project, declared);
     const product = buildFrontend(project, environment);
-    console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
+    console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}, built in ${carried.root}`);
   }
   if (declared.length > 0 && (carried === null || carried.names.length === 0)) {
     throw new Error(

@@ -732,12 +732,13 @@ export function landBundle(payload, project, target, held) {
 }
 
 function replayPatches(project, places) {
-  for (const { tree, files } of frontendDeclarations()) {
-    if (tree !== project.id) continue;
-    for (const entry of files) {
-      const place = entry.file;
+  for (const carried of frontendDeclarations()) {
+    if (carried.tree !== project.id) continue;
+    const stated = carried.root === '.' ? project.id : `${project.id}/${carried.root}`;
+    for (const entry of carried.files) {
+      const place = `${stated}/${entry.file}`;
       const source = (places.get(place) ?? '').replace(/\r\n/g, '\n');
-      const landed = patchSource(source, { replacements: entry.replacements });
+      const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
       if (landed.text !== source) places.set(place, landed.text);
     }
   }

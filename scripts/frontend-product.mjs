@@ -1,6 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { REPO_ROOT, frontendProduct, frontendProductRoot, frontendSourceRoot, patchSource, treeMember } from './absorbed-sources.mjs';
+import { fileURLToPath } from 'node:url';
+import {
+  LANDING,
+  absorbedProjects,
+  frontendProduct,
+  frontendProductRoot,
+  frontendSourceRoot,
+  landedPlace,
+  patchSource,
+  treeMember,
+} from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { pnpmEnvironment, standRun } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
@@ -8,9 +18,8 @@ import { readJsonText } from './toml-lines.mjs';
 const TREE_PACKAGE_MANIFEST = 'package.json';
 const INDEX_HTML = 'index.html';
 const ASSETS = 'assets';
-const PATCH_DIR = join(REPO_ROOT, 'patches');
+const PATCH_DIR = join(fileURLToPath(new URL('..', import.meta.url)), 'patches');
 const PATCH_SUFFIX = '.patch.json';
-const LANDING = 'frontend:';
 
 function run(command, args, cwd, environment) {
   const settled = standRun(command, args, { cwd, environment, encoding: 'utf8' });
@@ -24,44 +33,8 @@ export function statesTree(project) {
   return declared.roots.some((root) => root.membership === 'mini-app-payload');
 }
 
-export function frontendDeclarations() {
-  if (!existsSync(PATCH_DIR)) return [];
-  const held = [];
-  for (const name of readdirSync(PATCH_DIR).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
-    const face = readJsonText(readFileSync(join(PATCH_DIR, name), 'utf8'), `[frontend-product] patches/${name}`);
-    const landed = typeof face?.landed === 'string' ? face.landed.trim() : '';
-    if (!landed.startsWith(LANDING)) continue;
-    const root = treeMember(landed.slice(LANDING.length));
-    if (!root.includes('/')) {
-      throw new Error(
-        `[frontend-product] patches/${name} lands ${JSON.stringify(landed)}, and a frontend declaration names the tree root it lands ` +
-          'in as `frontend:<tree>/<root>`: no step reads a declaration that names no root',
-      );
-    }
-    const files = faceSourceFiles(root, face);
-    const creates = [];
-    for (const stated of face.creates ?? []) {
-      if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
-        throw new Error(
-          `[frontend-product] patches/${name} states a file to create as ${JSON.stringify(stated)}, and a create names the file it ` +
-            'lays and the body it lays there',
-        );
-      }
-      creates.push({ file: insideRoot(root, stated.file), body: stated.body });
-    }
-    if (files.length === 0 && creates.length === 0) {
-      throw new Error(
-        `[frontend-product] patches/${name} lands on frontend and states no file it rewrites and none it lays, so no step of this chain ` +
-          'carries it anywhere',
-      );
-    }
-    held.push({ name, landed, tree: root.split('/')[0], files, creates });
-  }
-  return held;
-}
-
-function insideRoot(root, stated) {
-  const prefix = `${LANDING}${root}/`;
+function insideRoot(place, stated) {
+  const prefix = `${LANDING}${place}/`;
   const at = stated.indexOf(prefix);
   if (at === -1) {
     throw new Error(
@@ -72,11 +45,41 @@ function insideRoot(root, stated) {
   return treeMember(stated.slice(at + prefix.length));
 }
 
-function faceSourceFiles(root, face) {
+function faceSourceFiles(place, face) {
   const stated = Array.isArray(face?.files) ? face.files : [face];
   return stated
     .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
-    .map((entry) => ({ file: insideRoot(root, entry.file), replacements: entry.replacements ?? [] }));
+    .map((entry) => ({ file: insideRoot(place, entry.file), replacements: entry.replacements ?? [] }));
+}
+
+export function frontendDeclarations() {
+  if (!existsSync(PATCH_DIR)) return [];
+  const projects = absorbedProjects();
+  const held = [];
+  for (const name of readdirSync(PATCH_DIR).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
+    const face = readJsonText(readFileSync(join(PATCH_DIR, name), 'utf8'), `[frontend-product] patches/${name}`);
+    const place = landedPlace(name, face?.landed, projects);
+    if (place.tree === null) continue;
+    const files = faceSourceFiles(`${place.tree}/${place.root}`, face);
+    const creates = [];
+    for (const stated of face.creates ?? []) {
+      if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
+        throw new Error(
+          `[frontend-product] patches/${name} states a file to create as ${JSON.stringify(stated)}, and a create names the file it ` +
+            'lays and the body it lays there',
+        );
+      }
+      creates.push({ file: insideRoot(`${place.tree}/${place.root}`, stated.file), body: stated.body });
+    }
+    if (files.length === 0 && creates.length === 0) {
+      throw new Error(
+        `[frontend-product] patches/${name} lands on frontend and states no file it rewrites and none it lays, so no step of this chain ` +
+          'carries it anywhere',
+      );
+    }
+    held.push({ ...place, face, files, creates });
+  }
+  return held;
 }
 
 function inside(root, stated) {
@@ -87,15 +90,31 @@ function inside(root, stated) {
   return join(root, ...kept);
 }
 
+function anchorsOf(entries) {
+  return entries.flatMap((entry) => entry.replacements);
+}
+
 export function landFrontend(project, declarations) {
   const root = frontendSourceRoot(project);
   const kept = [];
   for (const declared of declarations) {
     if (declared.tree !== project.id) continue;
     kept.push(declared.name);
+    const anchor = { landed: declared.landed, replacements: anchorsOf(declared.files) };
+    if (anchor.replacements.length !== 0) {
+      const at = join(root, ...declared.files[0].file.split('/'));
+      if (!existsSync(at)) {
+        throw new Error(`[frontend-product] patches/${declared.name} lands a document and ${at} stands nowhere in ${root}`);
+      }
+      patchSource(readFileSync(at, 'utf8').replace(/\r\n/g, '\n'), anchor, declared.name);
+    }
     for (const entry of declared.files) {
       const at = inside(root, entry.file);
-      const carried = patchSource(readFileSync(at, 'utf8').replace(/\r\n/g, '\n'), { replacements: entry.replacements });
+      const carried = patchSource(
+        readFileSync(at, 'utf8').replace(/\r\n/g, '\n'),
+        { landed: declared.landed, replacements: entry.replacements },
+        declared.name,
+      );
       if (carried.lost.length !== 0) {
         const missed = carried.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
         throw new Error(
@@ -107,9 +126,6 @@ export function landFrontend(project, declarations) {
     }
     for (const carried of declared.creates) {
       const at = inside(root, carried.file);
-      if (existsSync(at)) {
-        throw new Error(`[frontend-product] patches/${declared.name} creates ${carried.file}, and the tree carries that file already`);
-      }
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, carried.body, 'utf8');
     }

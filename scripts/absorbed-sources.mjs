@@ -12,6 +12,12 @@ export const REPO_ROOT = REPOSITORY_ROOT;
 
 export const DECLARATION_PATH = join(SCRIPT_DIR, 'absorbed-sources.json');
 
+export const PATCH_DIRECTORY = join(SCRIPT_DIR, '..', 'patches');
+
+export const PATCH_SUFFIX = '.patch.json';
+
+export const LANDING = 'frontend:';
+
 export const TREE_MANIFEST = 'Cargo.toml';
 
 export const SERIES_HOME = 'openbitfun';
@@ -536,10 +542,45 @@ function rootTableAt(lines) {
   return lines.findIndex((line) => stated.test(line));
 }
 
-export function patchSource(source, face) {
+const ANCHOR_LEAD = /^\s*<[A-Za-z][^\s/>]*/u;
+
+const LANDING_TAG = /\blang\s*=\s*"(?<locale>[A-Za-z0-9-]+)"/u;
+
+function checkAnchors(name, replacements, landed) {
+  const where = name === undefined ? 'a declaration' : `patches/${name}`;
+  const landing = typeof landed === 'string' && landed.startsWith(LANDING) ? landed.slice(LANDING.length) : '';
+  const written = new Set();
+  for (const { find, replace } of replacements) {
+    if (!find.trimStart().startsWith('<')) continue;
+    if (!ANCHOR_LEAD.test(find)) {
+      throw new Error(
+        `[absorbed-sources] ${where} opens its anchor ${JSON.stringify(find)} on no tag head, and an anchor on a document opens on the ` +
+          'name of the element it lands in rather than inside one',
+      );
+    }
+    if (new RegExp(LANDING_TAG.source, 'u').test(find)) {
+      throw new Error(
+        `[absorbed-sources] ${where} opens an anchor on the value of \`lang\` in ${JSON.stringify(find)}, and that value is the one the ` +
+          'declaration writes: an anchor that stands where its own replacement lands names the attribute rather than the value it carries',
+      );
+    }
+    for (const one of replace.matchAll(new RegExp(LANDING_TAG.source, 'gu'))) written.add(one.groups.locale);
+  }
+  const stray = [...written].filter((locale) => landing === '' || landing.split('/').includes(locale));
+  if (stray.length !== 0) {
+    throw new Error(
+      `[absorbed-sources] ${where} writes \`lang="${stray[0]}"\` into a root it lands as ${JSON.stringify(landing)}, and the word a ` +
+        'document is written in is the locale the payload states rather than a name of the place it lands in',
+    );
+  }
+}
+
+export function patchSource(source, face, name) {
+  const landed = face?.landed ?? null;
   const replacements = (face?.replacements ?? []).filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
   );
+  checkAnchors(name, replacements, landed);
   let text = source;
   const lost = [];
   replacements.forEach(({ find, replace }, stated) => {
@@ -592,23 +633,21 @@ export function patchCrateEdges(name, face) {
 }
 
 export function declaredPatchFiles() {
-  const dir = join(SCRIPT_DIR, '..', 'patches');
-  if (!existsSync(dir)) return [];
+  if (!existsSync(PATCH_DIRECTORY)) return [];
+  const projects = absorbedProjects();
   const held = [];
-  for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.patch.json'))) {
-    const face = readJsonText(readFileSync(join(dir, name), 'utf8'), `[absorbed-sources] patches/${name}`);
-    held.push({ name, face, files: patchSourceFiles(name, face) });
+  for (const name of readdirSync(PATCH_DIRECTORY).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
+    const face = readJsonText(readFileSync(join(PATCH_DIRECTORY, name), 'utf8'), `[absorbed-sources] patches/${name}`);
+    const place = landedPlace(name, face?.landed, projects);
+    const files = patchSourceFiles(name, face);
+    held.push({ name, face, place, files });
   }
   return held;
 }
 
 export function declaredPatchCrates() {
-  const dir = join(SCRIPT_DIR, '..', 'patches');
-  if (!existsSync(dir)) return [];
   const held = [];
-  for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.patch.json'))) {
-    const face = readJsonText(readFileSync(join(dir, name), 'utf8'), `[absorbed-sources] patches/${name}`);
-    const files = patchSourceFiles(name, face);
+  for (const { name, face, files } of declaredPatchFiles()) {
     if (files.length === 0) continue;
     const tree = files[0].file.split('/')[0];
     for (const crate of patchCrateEdges(name, face)) held.push({ name, tree, ...crate });
@@ -618,10 +657,11 @@ export function declaredPatchCrates() {
 
 export function patchesAt(project, where) {
   const held = [];
-  for (const { name, face, files } of declaredPatchFiles()) {
+  for (const { name, place, files } of declaredPatchFiles()) {
+    if (place.tree !== project.id) continue;
     for (const entry of files) {
       if (entry.file !== `${project.id}/${where}`) continue;
-      held.push({ name, face, file: entry.file, replacements: entry.replacements });
+      held.push({ name, face: { ...entry, landed: place.landed } });
     }
   }
   return held;
@@ -658,9 +698,9 @@ function patchedCards(project) {
     let text = card.text;
     const missed = [];
     for (const patch of patchesAt(project, where)) {
-      const landed = patchSource(text, patch);
+      const landed = patchSource(text, patch.face, patch.name);
       text = landed.text;
-      for (const one of landed.lost) missed.push({ name: patch.name, file: patch.file, ...one });
+      for (const one of landed.lost) missed.push({ name: patch.name, file: `${project.id}/${where}`, ...one });
     }
     held.set(where, { text, missed });
   }
@@ -1310,6 +1350,41 @@ export function frontendProduct(project) {
     stated[key] = kept.join('/');
   }
   return stated;
+}
+
+export function frontendFiles(project, root) {
+  return join(mirrorRoot(project), ...treeMember(root).split('/'));
+}
+
+export function landedPlace(declarationName, stated, projects) {
+  const name = declarationName.endsWith(PATCH_SUFFIX) ? `patches/${declarationName}` : declarationName;
+  if (typeof stated !== 'string' || stated.trim() === '') {
+    throw new Error(`[absorbed-sources] ${name} states no \`landed\`, and a declaration names the frontend root it lands in as \`${LANDING}<tree>/<root>\``);
+  }
+  const held = stated.trim();
+  if (!held.startsWith(LANDING)) return { name, landed: held, tree: null, root: null, files: null };
+  const named = held.slice(LANDING.length).split('/');
+  if (named.length !== 2 || named.some((part) => part === '')) {
+    throw new Error(
+      `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and a frontend declaration names the tree it lands in and the root ` +
+        `inside that tree as \`${LANDING}<tree>/<root>\`: two segments and no third`,
+    );
+  }
+  const tree = projects.find((entry) => entry.id === named[0]);
+  if (tree === undefined) {
+    throw new Error(
+      `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and no declared tree stands at ${JSON.stringify(named[0])}: a ` +
+        `frontend declaration lands inside a tree this repository declares and at no other place`,
+    );
+  }
+  const files = frontendFiles(tree, named[1]);
+  if (!existsSync(files)) {
+    throw new Error(
+      `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and ${files} stands nowhere: a frontend declaration lands inside a ` +
+        'root its tree carries',
+    );
+  }
+  return { name, landed: held, tree: named[0], root: named[1], files };
 }
 
 export function frontendRootPath(project) {
