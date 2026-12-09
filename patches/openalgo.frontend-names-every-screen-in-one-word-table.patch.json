@@ -23,10 +23,6 @@
       "file": "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx",
       "replacements": [
         {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
-        {
           "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
           "replace": "    const annotations: PlotAnnotations[] = []"
         }
@@ -35,10 +31,6 @@
     {
       "file": "frontend:openalgo/frontend/src/pages/GEXDashboard.tsx",
       "replacements": [
-        {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
         {
           "find": "  const oiWallsPlot = useMemo(() => {\n    if (!gexData?.chain) return { data: [], layout: {} }\n\n    const lotSize = gexData.lot_size || 1\n    const atmStrike = gexData.atm_strike\n    const chain = gexData.chain\n\n    const xIndices = chain.map((_, i) => i)\n    const tickLabels = chain.map((item) => formatStrike(item.strike))\n    const ceOILots = chain.map((item) => Math.round(item.ce_oi / lotSize))\n    const peOILots = chain.map((item) => Math.round(item.pe_oi / lotSize))\n\n    const tickStep = Math.max(1, Math.floor(chain.length / 15))\n    const tickVals = xIndices.filter((_, i) => i % tickStep === 0)\n    const tickText = tickLabels.filter((_, i) => i % tickStep === 0)\n\n    const data: PlotlyTypes.Data[] = [\n      {\n        x: xIndices,\n        y: ceOILots,\n        type: 'bar' as const,\n        name: 'Call OI (lots)',\n        marker: { color: themeColors.ceBar },\n        hovertemplate: 'Strike %{text}<br>CE OI: %{y:,}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n      },\n      {\n        x: xIndices,\n        y: peOILots,\n        type: 'bar' as const,\n        name: 'Put OI (lots)',\n        marker: { color: themeColors.peBar },\n        hovertemplate: 'Strike %{text}<br>PE OI: %{y:,}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
           "replace": "  const oiWallsPlot = useMemo(() => {\n    if (!gexData?.chain) return { data: [], layout: {} }\n\n    const lotSize = gexData.lot_size || 1\n    const atmStrike = gexData.atm_strike\n    const chain = gexData.chain\n\n    const xIndices = chain.map((_, i) => i)\n    const tickLabels = chain.map((item) => formatStrike(item.strike))\n    const ceOILots = chain.map((item) => Math.round(item.ce_oi / lotSize))\n    const peOILots = chain.map((item) => Math.round(item.pe_oi / lotSize))\n\n    const tickStep = Math.max(1, Math.floor(chain.length / 15))\n    const tickVals = xIndices.filter((_, i) => i % tickStep === 0)\n    const tickText = tickLabels.filter((_, i) => i % tickStep === 0)\n\n    const data: PlotlyTypes.Data[] = [\n      {\n        x: xIndices,\n        y: ceOILots,\n        type: 'bar' as const,\n        name: 'Call OI (lots)',\n        marker: { color: themeColors.ceBar },\n        hovertemplate: 'Strike %{text}<br>CE OI: %{y:,}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n      },\n      {\n        x: xIndices,\n        y: peOILots,\n        type: 'bar' as const,\n        name: 'Put OI (lots)',\n        marker: { color: themeColors.peBar },\n        hovertemplate: 'Strike %{text}<br>PE OI: %{y:,}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
@@ -53,10 +45,6 @@
       "file": "frontend:openalgo/frontend/src/pages/GammaDensity.tsx",
       "replacements": [
         {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
-        {
           "find": "      const annotations: Partial<PlotlyTypes.Annotations>[] = []",
           "replace": "      const annotations: PlotAnnotations[] = []"
         }
@@ -65,10 +53,6 @@
     {
       "file": "frontend:openalgo/frontend/src/pages/IVSmile.tsx",
       "replacements": [
-        {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
         {
           "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
           "replace": "    const annotations: PlotAnnotations[] = []"
@@ -79,10 +63,6 @@
       "file": "frontend:openalgo/frontend/src/pages/MaxPain.tsx",
       "replacements": [
         {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
-        {
           "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      maxPainIndex >= 0\n        ? [",
           "replace": "    const annotations: PlotAnnotations[] =\n      maxPainIndex >= 0\n        ? ["
         }
@@ -91,10 +71,6 @@
     {
       "file": "frontend:openalgo/frontend/src/pages/OIProfile.tsx",
       "replacements": [
-        {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
         {
           "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = atmStrike\n      ? [",
           "replace": "    const annotations: PlotAnnotations[] = atmStrike\n      ? ["
@@ -105,10 +81,6 @@
       "file": "frontend:openalgo/frontend/src/pages/OIRange.tsx",
       "replacements": [
         {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
-        {
           "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
           "replace": "    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
         }
@@ -117,10 +89,6 @@
     {
       "file": "frontend:openalgo/frontend/src/pages/OITracker.tsx",
       "replacements": [
-        {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
         {
           "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
           "replace": "    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
@@ -131,15 +99,32 @@
       "file": "frontend:openalgo/frontend/src/pages/StrikeProfile.tsx",
       "replacements": [
         {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        },
-        {
           "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = [",
           "replace": "    const annotations: PlotAnnotations[] = ["
         }
       ]
     }
   ],
-  "laysOnLanding": []
+  "laysOnLanding": [],
+  "shared": [
+    {
+      "applies": [
+        "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx",
+        "frontend:openalgo/frontend/src/pages/GEXDashboard.tsx",
+        "frontend:openalgo/frontend/src/pages/GammaDensity.tsx",
+        "frontend:openalgo/frontend/src/pages/IVSmile.tsx",
+        "frontend:openalgo/frontend/src/pages/MaxPain.tsx",
+        "frontend:openalgo/frontend/src/pages/OIProfile.tsx",
+        "frontend:openalgo/frontend/src/pages/OIRange.tsx",
+        "frontend:openalgo/frontend/src/pages/OITracker.tsx",
+        "frontend:openalgo/frontend/src/pages/StrikeProfile.tsx"
+      ],
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        }
+      ]
+    }
+  ]
 }

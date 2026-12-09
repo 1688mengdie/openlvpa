@@ -631,13 +631,20 @@ export function patchSourceFiles(name, face, place) {
       find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
       replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
     }));
+  const stated = Array.isArray(face?.shared)
+    ? face.shared.flatMap((entry) =>
+        (entry?.applies ?? []).map((file) => ({ name, file: inside(file), replacements: replacementsOf(entry.replacements) })),
+      )
+    : [];
   if (Array.isArray(face?.files)) {
-    return face.files
-      .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
-      .map((entry) => ({ name, file: inside(entry.file), replacements: replacementsOf(entry.replacements) }));
+    return stated.concat(
+      face.files
+        .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
+        .map((entry) => ({ name, file: inside(entry.file), replacements: replacementsOf(entry.replacements) })),
+    );
   }
-  if (typeof face?.file !== 'string' || face.file === '') return [];
-  return [{ name, file: inside(face.file), replacements: replacementsOf(face.replacements) }];
+  if (typeof face?.file !== 'string' || face.file === '') return stated;
+  return stated.concat([{ name, file: inside(face.file), replacements: replacementsOf(face.replacements) }]);
 }
 
 export function patchCrateEdges(name, face) {
