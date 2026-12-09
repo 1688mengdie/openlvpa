@@ -1313,9 +1313,10 @@ export function frontendProduct(project) {
 }
 
 export function frontendSourceRoot(project) {
-  const home = treeMember(payloadFrontendRoot(project));
+  const held = treeMember(payloadFrontendRoot(project));
   const source = treeMember(frontendProduct(project).source);
-  return join(mirrorRoot(project), ...`${home}/${source}`.split('/').filter((part) => part !== ''));
+  const home = held === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...held.split('/'));
+  return join(home, ...source.split('/'));
 }
 
 export function frontend(project) {
