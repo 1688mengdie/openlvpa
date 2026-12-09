@@ -19,13 +19,10 @@ export const PNPM_CACHE_DIR = 'lvpa-pnpm-cache';
 
 export const PNPM_STATE_DIR = 'lvpa-pnpm-state';
 
-export const PNPM_MODULES_DIR = 'node_modules';
-
 export const PNPM_CONFIGURATION = new Map([
   ['store-dir', PNPM_STORE_DIR],
   ['cache-dir', PNPM_CACHE_DIR],
   ['state-dir', PNPM_STATE_DIR],
-  ['modules-dir', PNPM_MODULES_DIR],
 ]);
 
 export const CONTROLLED = Object.freeze(['CARGO_TARGET_DIR', 'RUSTC_WRAPPER']);

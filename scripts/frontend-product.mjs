@@ -7,6 +7,7 @@ import {
   frontendProduct,
   frontendProductRoot,
   frontendRootPath,
+  frontendSourceRoot,
   landedPlace,
   patchSource,
   treeMember,

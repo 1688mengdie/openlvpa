@@ -1429,8 +1429,6 @@ const payloadTrees = new Map();
 
 const PAYLOAD_BENCH = 'payload';
 
-const PAYLOAD_TREE = 'frontend';
-
 export function frontendRootOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
   if (payloadTrees.has(project.id)) return payloadTrees.get(project.id);
@@ -1441,7 +1439,7 @@ export function frontendRootOf(project) {
         'product this run builds reads the tree that step laid',
     );
   }
-  const at = join(bench(PAYLOAD_BENCH), PAYLOAD_TREE);
+  const at = bench(PAYLOAD_BENCH);
   landTree(taken, at, project.branch);
   payloadTrees.set(project.id, at);
   return at;
