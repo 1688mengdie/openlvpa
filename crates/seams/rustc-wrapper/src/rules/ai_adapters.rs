@@ -51,7 +51,6 @@ static SEAMS: &[Seam] = &[
             SeamDependency::member("anyhow"),
             SeamDependency::member("serde_json"),
             SeamDependency::member("reqwest"),
-            SeamDependency::member("eventsource-stream"),
             SeamDependency::member("rustls"),
             SeamDependency::member("tokio"),
             SeamDependency::member("wasmi"),
@@ -61,8 +60,8 @@ static SEAMS: &[Seam] = &[
 ];
 
 pub static SPEC: CrateSpec = CrateSpec {
-    crate_root: "src/crates/providers",
-    source_dir: "src/crates/providers/src",
+    crate_root: "third_party/agent-sdk/src/crates/providers",
+    source_dir: "third_party/agent-sdk/src/crates/providers/src",
     source_tree: "openbitfun",
     package: "obf-agent-providers",
     dependencies: &[CODEBUDDY_MEMBER.hosted(), QODER_MEMBER.hosted()],
