@@ -702,15 +702,17 @@ function patchedCards(project) {
   const cards = mirrorCards(project);
   const held = new Map();
   for (const [where, card] of cards) {
-    let text = card.text;
     const missed = [];
-    for (const patch of patchesAt(project, where)) {
-      for (const entry of patch.files.filter((one) => one.file === where)) {
-        const landed = patchSource(text, { ...entry, landed: patch.face.landed }, patch.name);
-        text = landed.text;
-        for (const one of landed.lost) missed.push({ name: patch.name, file: entry.file, ...one });
-      }
-    }
+    const text = [
+      ...patchesAt(project, where).flatMap((patch) => patch.files
+        .filter((one) => one.file === where)
+        .map((entry) => ({ ...entry, landed: patch.face.landed, name: patch.name }))),
+      { landed: null, name: null, replacements: [] },
+    ].reduce((held, entry) => {
+      const landed = patchSource(held, entry, entry.name);
+      for (const one of landed.lost) missed.push({ name: entry.name, file: where, ...one });
+      return landed.text;
+    }, card.text);
     held.set(where, { text, missed });
   }
   return held;

@@ -9,10 +9,6 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { isActiveRoute, mobileSheetItems, navItems, wordingOf } from '@/config/navigation'"
         },
         {
-          "find": "<span className=\"sr-only\">Toggle menu</span>",
-          "replace": "<span className=\"sr-only\">{wordFor('menu.toggle')}</span>"
-        },
-        {
           "find": "<SheetTitle>Navigation Menu</SheetTitle>",
           "replace": "<SheetTitle>{wordFor('menu.navigation')}</SheetTitle>"
         },
@@ -21,24 +17,40 @@
           "replace": "<SheetDescription>{wordFor('menu.navigationHint')}</SheetDescription>"
         },
         {
-          "find": "                  Navigation\n                </div>",
-          "replace": "                  {wordFor('menu.navigation')}\n                </div>"
+          "find": "<span className=\"sr-only\">Toggle menu</span>",
+          "replace": "<span className=\"sr-only\">{wordFor('menu.toggle')}</span>"
         },
         {
-          "find": "                      {item.label}\n                    </>",
-          "replace": "                      {wordingOf(item)}\n                    </>"
+          "find": "                  Navigation\n                </div>",
+          "replace": "                  {wordFor('menu.navigation')}\n                </div>"
         },
         {
           "find": "                  Quick Access\n                </div>",
           "replace": "                  {wordFor('menu.quickAccess')}\n                </div>"
         },
         {
-          "find": "                      {item.label}\n                    </Link>",
-          "replace": "                      {wordingOf(item)}\n                    </Link>"
-        },
-        {
           "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs\n                </a>",
           "replace": "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}\n                </a>"
+        },
+        {
+          "find": "              More\n",
+          "replace": "              {wordFor('menu.more')}\n"
+        },
+        {
+          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">OpenAlgo</span>",
+          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">{wordFor('brand.name')}</span>"
+        },
+        {
+          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
+          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"
+        },
+        {
+          "find": "                      {item.label}\n                    </>",
+          "replace": "                      {wordingOf(item)}\n                    </>"
+        },
+        {
+          "find": "                      {item.label}\n                    </Link>",
+          "replace": "                      {wordingOf(item)}\n                    </Link>"
         },
         {
           "find": "                {item.label}\n              </a>",
@@ -49,24 +61,12 @@
           "replace": "                {wordingOf(item)}\n              </Link>"
         },
         {
-          "find": "              More\n",
-          "replace": "              {wordFor('menu.more')}\n"
-        },
-        {
-          "find": "                        {item.label}\n                      </Link>",
-          "replace": "                        {wordingOf(item)}\n                      </Link>"
-        },
-        {
           "find": "                        {item.label}\n                      </a>",
           "replace": "                        {wordingOf(item)}\n                      </a>"
         },
         {
-          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">OpenAlgo</span>",
-          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">{wordFor('brand.name')}</span>"
-        },
-        {
-          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
-          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"
+          "find": "                        {item.label}\n                      </Link>",
+          "replace": "                        {wordingOf(item)}\n                      </Link>"
         }
       ]
     }
