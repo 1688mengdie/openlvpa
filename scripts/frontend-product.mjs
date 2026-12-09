@@ -38,7 +38,8 @@ export function frontendDeclarations() {
     const face = readJsonText(readFileSync(path, 'utf8'), `[absorbed-sources] patches/${name}`);
     const landed = typeof face.landed === 'string' ? face.landed.trim() : '';
     const root = landed.startsWith('frontend:') ? landed.slice('frontend:'.length) : '';
-    if (root === '' || !root.includes('/')) {
+    if (root === '') continue;
+    if (!root.includes('/')) {
       throw new Error(
         `[frontend-product] patches/${name} lands ${JSON.stringify(landed)}, and a frontend declaration names the tree root it lands ` +
           'in as `frontend:<tree>/<root>`: no step reads a declaration that names no root',
