@@ -93,7 +93,11 @@ const CODEBUDDY_REQUEST_HEADER_VALUE: &str = "1";
 /// `Bearer <api-key>` for this host. Emitting both would leave two
 /// `Authorization` values on one request (`RequestBuilder::header` appends),
 /// which the gateway answers with 400.
-fn is_codebuddy_url(url: &str) -> bool {
+///
+/// This is the one place the provider an outgoing request belongs to is judged;
+/// the host asks [`RequestFacts::blind_affinity_headers`] with the answer, so the
+/// identity set is stated for this host and withheld for every other.
+pub fn is_codebuddy_url(url: &str) -> bool {
     let trimmed = url.trim();
     // Strip the scheme; without one there is no URL to anchor.
     let Some((_, after_scheme)) = trimmed.split_once("://") else {
@@ -384,11 +388,19 @@ pub struct RequestFacts<'a> {
 /// its own builder and this returns the pairs to state on it: nothing host-typed
 /// crosses either way.
 impl RequestFacts<'_> {
-    /// The disguise header set, stated only for the host this adapter serves:
-    /// every other host is answered with no header at all, so a caller hands the
-    /// pairs it receives straight to one builder and needs no gate of its own.
-    pub fn blind_affinity_headers(&self, url: &str, request_body: &str) -> Vec<(String, String)> {
-        if !is_codebuddy_url(url) {
+    /// The disguise header set for one outgoing request, stated when `is_codebuddy`
+    /// says the request is this adapter's and withheld otherwise.
+    ///
+    /// The supplier of the request judges which provider it belongs to and hands
+    /// that answer in, so this path states no gate of its own: a request the host
+    /// builds for another provider is answered with no header at all, and one it
+    /// builds for Qoder still receives that provider's own family from its seam.
+    pub fn blind_affinity_headers(
+        &self,
+        is_codebuddy: bool,
+        request_body: &str,
+    ) -> Vec<(String, String)> {
+        if !is_codebuddy {
             return Vec::new();
         }
         let turn_id = codebuddy_turn_request_id(request_body);
