@@ -9,12 +9,16 @@
           "replace": "import { Link } from 'react-router'\nimport { resourceFor, wordFor } from '@/i18n'"
         },
         {
-          "find": "                <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
-          "replace": "                <img src={resourceFor('res.logo')} alt={wordFor('brand.logo')} className=\"h-8 w-8\" />"
+          "find": "                  <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
+          "replace": "                  <img src={resourceFor('res.logo')} alt={wordFor('brand.logo')} className=\"h-8 w-8\" />"
         },
         {
           "find": "<span className=\"text-xl font-semibold\">OpenAlgo</span>",
           "replace": "<span className=\"text-xl font-semibold\">{wordFor('brand.name')}</span>"
+        },
+        {
+          "find": "                <img src=\"/logo.png\"",
+          "replace": "                <img src={resourceFor('res.logo')}"
         },
         {
           "find": "<span className=\"text-xl font-bold hidden sm:inline\">OpenAlgo</span>",
