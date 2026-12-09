@@ -605,10 +605,7 @@ const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-sh
 
 function take(projects, environment) {
   takeCleared();
-  for (const project of projects) {
-    landTree(project, environment);
-    if (statesTree(project)) layFrontendClosureCards(project);
-  }
+  for (const project of projects) landTree(project, environment);
 }
 
 function compiledTrees(projects) {
@@ -683,6 +680,7 @@ function compose(projects, environment) {
   mirrorCleared();
   const homes = mirroredHomes(projects);
   for (const project of projects) landMirror(project, homes);
+  for (const project of projects.filter((entry) => statesTree(entry))) layFrontendClosureCards(project);
   writeCards();
   installWrapper(environment);
   patches(projects);
