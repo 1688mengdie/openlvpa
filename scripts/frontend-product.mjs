@@ -140,7 +140,7 @@ export function landedDeclarations(project) {
       name: declared.name,
       landed: declared.landed,
       files: declared.files.map((entry) => ({ place: entry.file, replacements: entry.replacements })),
-      creates: declared.creates.map((entry) => entry.file),
+      creates: declared.creates,
     }));
 }
 
