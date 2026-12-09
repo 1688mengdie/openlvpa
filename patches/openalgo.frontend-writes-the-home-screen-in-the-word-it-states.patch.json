@@ -17,8 +17,8 @@
           "replace": "<span className=\"text-xl font-semibold\">{wordFor('brand.name')}</span>"
         },
         {
-          "find": "                <img src=\"/logo.png\"",
-          "replace": "                <img src={resourceFor('res.logo')}"
+          "find": "                <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
+          "replace": "                <img src={resourceFor('res.logo')} alt=\"OpenAlgo\" className=\"h-8 w-8\" />"
         },
         {
           "find": "<span className=\"text-xl font-bold hidden sm:inline\">OpenAlgo</span>",
