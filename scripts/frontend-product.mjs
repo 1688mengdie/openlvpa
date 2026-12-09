@@ -10,6 +10,7 @@ import {
   frontendSourceRoot,
   landedPlace,
   patchSource,
+  payloadFrontendRoot,
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -99,32 +100,30 @@ function declaredFile(root, stated) {
 export function landFrontend(project, declarations) {
   const root = frontendSourceRoot(project);
   const kept = [];
-  const declared = new Map();
+  const carried = [];
   for (const face of declarations) {
     if (face.tree !== project.id) continue;
-    const carried = face.files.map((entry) => {
+    for (const entry of face.files) {
       const at = declaredFile(root, entry.file);
       if (!existsSync(at)) {
         throw new Error(`[frontend-product] patches/${face.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
-      return { at, entry, text: readFileSync(at, 'utf8').replace(/\r\n/g, '\n') };
-    });
-    const stated = new Map();
-    for (const one of carried) stated.set(one.at, stated.get(one.at) ?? one.text);
+    }
     const landed = new Map();
-    for (const one of carried) {
+    for (const entry of face.files) {
+      const at = declaredFile(root, entry.file);
       const held = patchSource(
-        landed.get(one.at) ?? stated.get(one.at),
-        { landed: face.landed, replacements: one.entry.replacements.map((replacement) => ({ ...replacement, find: replacement.find.replace(/\r\n/g, '\n') })) },
+        landed.get(at) ?? readFileSync(at, 'utf8').replace(/\r\n/g, '\n'),
+        { landed: face.landed, replacements: entry.replacements.map((replacement) => ({ ...replacement, find: replacement.find.replace(/\r\n/g, '\n') })) },
         face.name,
       );
       for (const missed of held.lost) {
         throw new Error(
-          `[frontend-product] patches/${face.name} lands part of ${one.entry.file} and ${JSON.stringify(missed.find)} stands ` +
+          `[frontend-product] patches/${face.name} lands part of ${entry.file} and ${JSON.stringify(missed.find)} stands ` +
             `${missed.count} times, and a declaration lands whole or not at all`,
         );
       }
-      landed.set(one.at, held.text);
+      landed.set(at, held.text);
     }
     kept.push(face.name);
     for (const [at, text] of landed) writeFileSync(at, text, 'utf8');
@@ -133,21 +132,21 @@ export function landFrontend(project, declarations) {
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, one.body, 'utf8');
     }
-    declared.set(face.name, {
+    carried.push({
       name: face.name,
-      landed: face.landed,
+      landed: `${LANDING}${project.id}/${payloadFrontendRoot(project)}`,
       files: face.files.map((entry) => ({ place: entry.file, at: declaredFile(root, entry.file), replacements: entry.replacements })),
       creates: face.creates.map((entry) => ({
         place: entry.file,
         at: declaredFile(root, entry.file),
-        body: existsSync(declaredFile(root, entry.file)) ? readFileSync(declaredFile(root, entry.file), 'utf8').replace(/\r\n/g, '\n') : entry.body,
+        body: readFileSync(declaredFile(root, entry.file), 'utf8').replace(/\r\n/g, '\n'),
       })),
     });
     console.log(
-      `[frontend-product] patches/${face.name}: ${carried.length} file(s) rewritten and ${face.creates.length} created in ${root}`,
+      `[frontend-product] patches/${face.name}: ${face.files.length} file(s) rewritten and ${face.creates.length} created in ${root}`,
     );
   }
-  return { root, names: kept, declared: [...declared.values()] };
+  return { root, names: kept, declared: carried };
 }
 
 export function landedDeclarations(project) {

@@ -85,13 +85,21 @@ function laidAt(directory, command) {
 }
 
 function laidOnPath(command, environment) {
-  if (command.includes('/') || command.includes('\\')) return command;
+  const listed = whereOnPath(command, environment);
+  return listed === null ? command : listed;
+}
+
+const BUILTIN = ['git', 'curl', 'tar'];
+
+function whereOnPath(command, environment) {
+  if (process.platform !== 'win32' || !BUILTIN.includes(command)) return null;
+  if (command.includes('/') || command.includes('\\')) return null;
   const stated = environment.PATH ?? environment.Path ?? '';
-  for (const directory of stated.split(process.platform === 'win32' ? ';' : ':')) {
+  for (const directory of stated.split(';')) {
     const at = directory === '' ? null : laidAt(directory, command);
     if (at !== null) return at;
   }
-  return command;
+  return null;
 }
 
 function runFile(command) {

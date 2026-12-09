@@ -111,6 +111,7 @@ export function landTree(project, environment) {
   mkdirSync(dirname(at), { recursive: true });
   rmSync(at, { recursive: true, force: true });
   run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT, environment);
+  run('git', ['-C', at, 'sparse-checkout', 'disable'], REPO_ROOT, environment);
   carryStatedCards(project, at);
   return at;
 }
@@ -561,8 +562,7 @@ function applyPatch(name, face, entry, project) {
 function replayPatchedFrontend(declared) {
   for (const carried of declared) {
     for (const entry of carried.files) {
-      const source = readFileSync(entry.at, 'utf8').replace(/\r\n/g, '\n');
-      const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
+      const landed = patchSource(readFileSync(entry.at, 'utf8').replace(/\r\n/g, '\n'), { landed: carried.landed, replacements: entry.replacements }, carried.name);
       if (landed.lost.length !== 0) {
         throw new Error(
           `[sync-upstream] patches/${carried.name} lands part of ${entry.place} and ${landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`).join(', ')}, and a ` +
@@ -668,10 +668,12 @@ function frontend(projects, environment) {
 
 function payloadFrontends(projects, environment) {
   const declared = frontendDeclarations();
+  const landings = [];
   let carried = null;
   for (const project of projects.filter((entry) => statesTree(entry))) {
     carried = landFrontend(project, declared);
     replayPatchedFrontend(carried.declared);
+    landings.push(carried.declared);
     const product = buildFrontend(project, environment);
     console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
   }
@@ -681,10 +683,11 @@ function payloadFrontends(projects, environment) {
         'frontend declaration lands in is the tree this run builds a payload from',
     );
   }
+  return landings;
 }
 
-function payload() {
-  for (const held of syncOpenAlgoFrontend()) {
+function payload(landings) {
+  for (const held of syncOpenAlgoFrontend(landings)) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
   }
 }
@@ -696,9 +699,9 @@ function compose(projects, environment) {
   writeCards();
   installWrapper(environment);
   patches(projects);
-  payloadFrontends(projects, environment);
+  const landings = payloadFrontends(projects, environment);
   frontend(projects, environment);
-  payload();
+  payload(landings);
 }
 
 function dissolve() {
