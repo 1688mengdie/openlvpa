@@ -189,7 +189,13 @@ export function cardBase(root) {
 export function treeAt(place) {
   const parts = place.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
   if (parts[0] === '..') return null;
-  return mirrorRoot(absorbedProjects().find((entry) => entry.id === parts[0]));
+  const project = absorbedProjects().find((entry) => entry.id === parts[0]);
+  if (project === undefined) {
+    throw new Error(
+      `[absorbed-sources] ${place} names no tree this repository lays, and a place below the take or the mirror opens on the id of one: ${absorbedProjects().map((entry) => entry.id).join(', ')}`,
+    );
+  }
+  return mirrorRoot(project);
 }
 
 export function cardPath(value, base) {
@@ -229,7 +235,6 @@ export function mirrorDirectory() {
 }
 
 const SOURCES = Object.freeze({ take: takeRoot, mirror: mirrorRoot });
-
 export function sourceTree(source, id) {
   if (!Object.hasOwn(SOURCES, source)) {
     throw new Error(`[absorbed-sources] \`${String(source)}\` states no tree a card is read at, and the two this repository lays are ${Object.keys(SOURCES).join(' and ')}`);
