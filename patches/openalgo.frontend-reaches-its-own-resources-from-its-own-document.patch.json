@@ -9,7 +9,7 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "    audioRef.current = new Audio('sounds/alert.mp3')",
+          "find": "    audioRef.current = new Audio('/sounds/alert.mp3')",
           "replace": "    audioRef.current = new Audio('sounds/alert.mp3')"
         }
       ]
@@ -22,7 +22,7 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
         },
         {
-          "find": "                  <a href=\"docs/gocharting_webhook_setup.md\" download>",
+          "find": "                  <a href=\"/docs/gocharting_webhook_setup.md\" download>",
           "replace": "                  <a href=\"docs/gocharting_webhook_setup.md\" download>"
         }
       ]
@@ -31,7 +31,7 @@
       "file": "frontend:openalgo/frontend/src/components/agent/viz/CandleViz.tsx",
       "replacements": [
         {
-          "find": "          src: 'images/openalgo-glyph.svg',",
+          "find": "          src: '/images/openalgo-glyph.svg',",
           "replace": "          src: 'images/openalgo-glyph.svg',"
         }
       ]
