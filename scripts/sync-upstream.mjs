@@ -11,6 +11,7 @@ import {
   crateCardOf,
   crateEntryOf,
   declaredPatchFiles,
+  frontendRootPath,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
@@ -26,7 +27,6 @@ import {
   shellIsGivenUp,
   takeRoot,
   takeDirectory,
-  treeAt,
   treeMember,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
@@ -546,9 +546,7 @@ function applyPatch(name, face, entry, project) {
 }
 
 function mirrorFile(project, stated) {
-  const inside = treeAt(stated);
-  if (inside === null || resolve(inside) !== resolve(mirrorRoot(project))) return null;
-  const file = join(mirrorRoot(project), ...treeMember(stated.split('/').slice(1).join('/')).split('/'));
+  const file = join(frontendRootPath(project), ...treeMember(stated).split('/'));
   return existsSync(file) ? file : null;
 }
 
