@@ -6,7 +6,7 @@
       "replacements": [
         {
           "find": "import { cn } from '@/lib/utils'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { cn } from '@/lib/utils'"
+          "replace": "import { cn } from '@/lib/utils'\nimport { wordFor } from '@/i18n'"
         },
         {
           "find": "<span>Copyright 2026</span>",
