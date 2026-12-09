@@ -33,7 +33,7 @@
           "replace": "                  {wordingOf(item)}"
         },
         {
-          "find": "                  {item.label}",
+          "find": "                {item.label}",
           "replace": "                {wordingOf(item)}"
         },
         {
