@@ -546,7 +546,7 @@ const ANCHOR_LEAD = /^\s*<[A-Za-z][^\s/>]*/u;
 
 const LANDING_TAG = /\blang\s*=\s*"(?<locale>[A-Za-z0-9-]+)"/u;
 
-function checkAnchors(name, replacements, landed) {
+export function checkAnchors(name, replacements, landed) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
   const landing = typeof landed === 'string' && landed.startsWith(LANDING) ? landed.slice(LANDING.length) : '';
   const written = new Set();

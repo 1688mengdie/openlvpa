@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   LANDING,
   absorbedProjects,
+  checkAnchors,
   frontendProduct,
   frontendProductRoot,
   frontendSourceRoot,
@@ -95,59 +96,38 @@ export function landFrontend(project, declarations) {
   const kept = [];
   for (const declared of declarations) {
     if (declared.tree !== project.id) continue;
-    const landed = declared.files.map((entry) => {
+    const carried = declared.files.map((entry) => {
       const at = inside(root, entry.file);
       if (!existsSync(at)) {
         throw new Error(`[frontend-product] patches/${declared.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
-      const carried = patchSource(
+      const landed = patchSource(
         readFileSync(at, 'utf8').replace(/\r\n/g, '\n'),
         { landed: declared.landed, replacements: entry.replacements },
         declared.name,
       );
-      if (carried.lost.length !== 0) {
-        const missed = carried.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
+      if (landed.lost.length !== 0) {
+        const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
         throw new Error(
           `[frontend-product] patches/${declared.name} lands part of ${entry.file} and ${missed.join(', ')}, and a declaration lands ` +
             'whole or not at all',
         );
       }
-      return { at, text: carried.text };
+      return { at, text: landed.text };
     });
-    checkAnchors(declared);
+    checkAnchors(declared.name, declared.files.flatMap((entry) => entry.replacements), declared.landed);
     kept.push(declared.name);
-    for (const carried of landed) writeFileSync(carried.at, carried.text, 'utf8');
-    for (const carried of declared.creates) {
-      const at = inside(root, carried.file);
+    for (const one of carried) writeFileSync(one.at, one.text, 'utf8');
+    for (const one of declared.creates) {
+      const at = inside(root, one.file);
       mkdirSync(dirname(at), { recursive: true });
-      writeFileSync(at, carried.body, 'utf8');
+      writeFileSync(at, one.body, 'utf8');
     }
     console.log(
-      `[frontend-product] patches/${declared.name}: ${landed.length} file(s) rewritten and ${declared.creates.length} created in ${root}`,
+      `[frontend-product] patches/${declared.name}: ${carried.length} file(s) rewritten and ${declared.creates.length} created in ${root}`,
     );
   }
   return { root, names: kept };
-}
-
-function anchorsOf(declared) {
-  return declared.files.flatMap((entry) => entry.replacements);
-}
-
-function checkAnchors(declared) {
-  const held = declared.files.flatMap((entry) => entry.replacements);
-  if (held.length !== 0) return patchSource('', { landed: declared.landed, replacements: held }, declared.name);
-  const written = new Set();
-  for (const carried of declared.creates) {
-    for (const one of carried.body.matchAll(/\blang\s*=\s*"(?<locale>[A-Za-z0-9-]+)"/gu)) written.add(one.groups.locale);
-  }
-  const stray = [...written].filter((locale) => locale === declared.root);
-  if (stray.length !== 0) {
-    throw new Error(
-      `[frontend-product] patches/${declared.name} writes \`lang="${stray[0]}"\` into a root it lands as ${JSON.stringify(declared.root)}, ` +
-        'and the word a document is written in is the locale the payload states rather than a name of the place it lands in',
-    );
-  }
-  return { text: '', stated: 0, lost: [] };
 }
 
 export function buildFrontend(project, environment) {
