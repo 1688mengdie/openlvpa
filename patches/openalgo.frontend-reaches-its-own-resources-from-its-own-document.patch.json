@@ -83,18 +83,6 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
         },
         {
-          "find": "        <div className=\"flex-1 flex flex-col items-center justify-center gap-4\">",
-          "replace": "        <div className=\"flex-1 flex flex-col items-center justify-center gap-4\">"
-        },
-        {
-          "find": "          <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />",
-          "replace": "          <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />"
-        },
-        {
-          "find": "          <div className=\"max-w-md text-center space-y-4 px-6\">",
-          "replace": "          <div className=\"max-w-md text-center space-y-4 px-6\">"
-        },
-        {
           "find": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>\n        </div>",
           "replace": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>\n        </div>"
         }
