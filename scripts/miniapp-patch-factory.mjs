@@ -5,9 +5,9 @@ import { readJsonText } from './toml-lines.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PATCH_DIR = join(here, '..', 'patches');
+const MIRROR = join(here, '..', '.lvpa', 'mirror', 'openalgo', 'frontend');
 
 const ROOT = 'frontend:openalgo/frontend/zh-CN';
-const ZH = 'zh-CN';
 
 const WORDS = readJsonText(readFileSync(join(here, 'miniapp-i18n-words.json'), 'utf8'), 'miniapp-i18n-words.json');
 
@@ -134,8 +134,8 @@ const dynamicTitles = [
 const chrome = [
   'menu.docs',
   'menu.logout',
-  'menu.more',
   'menu.toggle',
+  'menu.more',
   'menu.navigation',
   'menu.quickAccess',
   'menu.navigationHint',
@@ -145,37 +145,48 @@ const chrome = [
   'menu.lightMode',
   'menu.userMenu',
   'brand.name',
-  'brand.home',
-  'mode.live',
-  'mode.analyze',
+  'brand.logo',
+  'brand.mark',
   'footer.copyright',
   'footer.tagline',
+  'res.alert',
+  'res.guide',
+  'res.yoga',
   'page.notFound',
   'page.serverError',
   'page.rateLimited',
 ];
 
 function word(key) {
-  if (typeof WORDS[key] !== 'string') throw new Error(`[miniapp-patch-factory] ${key} stands in no word of miniapp-i18n-words.json`);
-  return WORDS[key];
+  const stated = WORDS[key];
+  if (typeof stated !== 'string' || stated === '') throw new Error(`[miniapp-patch-factory] ${key} stands in no word of miniapp-i18n-words.json`);
+  return stated;
 }
 
-const claimed = new Set();
-for (const [at, key] of [...navigation, ...profile]) {
-  if (claimed.has(at)) throw new Error(`[miniapp-patch-factory] ${at} stands twice, and one place carries one word`);
-  claimed.add(at);
-  claimed.add(key);
-}
-for (const [at, key] of [...pageTitles, ...dynamicTitles]) {
-  claimed.add(key);
-}
-const unused = [...new Set([...navigation.map(([, key]) => key), ...profile.map(([, key]) => key)])].filter((at) => typeof WORDS[at] !== 'string');
+const keys = [...new Set([...navigation.map(([, key]) => key), ...profile.map(([, key]) => key), ...pageTitles.map(([, key]) => key), ...dynamicTitles.map(([, key]) => key), ...chrome])];
+const unused = keys.filter((key) => typeof WORDS[key] !== 'string');
 if (unused.length !== 0) throw new Error(`[miniapp-patch-factory] ${unused.join(', ')} name no word this table states`);
 
-const routeRows = [...navigation, ...profile].map(([href, key]) => `  '${key}': '${href}',`);
-const navRows = (rows) => rows.map(([href, key, icon, rest = '']) => `  { href: '${href}', label: '${key}', icon: ${icon}${rest} },`);
-const titleRows = (pairs) => pairs.map(([at, key]) => `  '${at}': '${key}',`);
-const dynamicRows = (pairs) => pairs.map(([pattern, key]) => `  { pattern: ${pattern}, title: '${key}' },`);
+const posed = (name) => readFileSync(join(MIRROR, ...name.split('/')), 'utf8').replace(/\r\n/g, '\n');
+
+function once(name, find) {
+  const count = posed(name).split(find).length - 1;
+  if (count !== 1) throw new Error(`[miniapp-patch-factory] ${name} states ${JSON.stringify(find.slice(0, 60))} ${count} times, and an anchor states a place once`);
+  return find;
+}
+
+function entry(name, pairs) {
+  return { file: `${ROOT}/${name}`, replacements: pairs.map(([find, replace]) => ({ find: once(name, find), replace })) };
+}
+
+function declare(name, files, creates = []) {
+  const face = { landed: ROOT, files, creates };
+  writeFileSync(join(PATCH_DIR, name), `${JSON.stringify(face, null, 2)}\n`, 'utf8');
+  console.log(`[miniapp-patch-factory] patches/${name}: ${files.length} file(s), ${creates.length} created`);
+}
+
+const routeRows = [...navigation, ...profile].map(([href, key]) => `  '${key}': '${href}',`).join('\n');
+const navRows = (rows) => rows.map(([href, key, icon, rest = '']) => `  { href: '${href}', label: '${key}', icon: ${icon}${rest} },`).join('\n');
 
 const navigationModule = `import { wordFor, type Word } from '@/i18n'
 import {
@@ -209,7 +220,7 @@ import {
 } from 'lucide-react'
 
 const ROUTES: Record<Word, string> = {
-${routeRows.join('\n')}
+${routeRows}
 }
 
 export interface NavItem {
@@ -225,11 +236,11 @@ export function wordingOf(item: NavItem): string {
 }
 
 export const navItems: NavItem[] = [
-${navRows(navigation).join('\n')}
+${navRows(navigation)}
 ]
 
 export const bottomNavItems: NavItem[] = [
-${navRows(navigation.slice(0, 4)).join('\n')}
+${navRows(navigation.slice(0, 4))}
 ]
 
 const bottomNavPaths = bottomNavItems.map((item) => item.href)
@@ -237,7 +248,7 @@ const bottomNavPaths = bottomNavItems.map((item) => item.href)
 export const mobileSheetItems = navItems.filter((item) => !bottomNavPaths.includes(item.href))
 
 export const profileMenuItems: NavItem[] = [
-${navRows(profile).join('\n')}
+${navRows(profile)}
 ]
 
 export const externalLinks = {
@@ -249,16 +260,19 @@ export function isActiveRoute(pathname: string, href: string): boolean {
 }
 `;
 
+const titleRows = pageTitles.map(([at, key]) => `  '${at}': '${key}',`).join('\n');
+const dynamicRows = dynamicTitles.map(([pattern, key]) => `  { pattern: ${pattern}, title: '${key}' },`).join('\n');
+
 const hookModule = `import { useEffect } from 'react'
 import { useLocation } from 'react-router'
 import { wordFor, type Word } from '@/i18n'
 
 const PAGE_TITLES: Record<string, Word> = {
-${titleRows(pageTitles).join('\n')}
+${titleRows}
 }
 
 const DYNAMIC_TITLES: Array<{ pattern: RegExp; title: Word }> = [
-${dynamicRows(dynamicTitles).join('\n')}
+${dynamicRows}
 ]
 
 function getPageTitle(pathname: string): string {
@@ -286,24 +300,15 @@ export function usePageTitle() {
 }
 `;
 
-const fileOf = (name) => `${ROOT}/${name}`;
-
-const navigationKeys = navigation.map(([, key]) => key);
-const profileKeys = profile.map(([, key]) => key);
-
-const wordsOf = (keys) => keys.map((key) => `  '${key}': '${word(key)}',`).join('\n');
-
-const wordModule = `export const LOCALES = ['${ZH}'] as const
+const wordModule = `export const LOCALES = ['zh-CN'] as const
 
 export type Locale = (typeof LOCALES)[number]
 
 export type Word =
-${[...new Set([...navigationKeys, ...profileKeys, ...pageTitles.map(([, key]) => key), ...dynamicTitles.map(([, key]) => key), ...chrome])]
-  .map((key) => `  | '${key}'`)
-  .join('\n')}
+${keys.map((key) => `  | '${key}'`).join('\n')}
 
 const WORDS: Record<Word, string> = {
-${wordsOf([...new Set([...navigationKeys, ...profileKeys, ...pageTitles.map(([, key]) => key), ...dynamicTitles.map(([, key]) => key), ...chrome])])}
+${keys.map((key) => `  '${key}': '${word(key)}',`).join('\n')}
 }
 
 const current = (): Locale => LOCALES[0]
@@ -317,128 +322,95 @@ export function useWord(): (key: Word) => string {
 }
 `;
 
-const replacementsOf = (pairs) => pairs.map(([find, replace]) => ({ find, replace }));
+declare('openalgo.frontend-carries-every-word-in-one-table.patch.json', [], [{ file: `${ROOT}/src/i18n/index.ts`, body: wordModule }]);
 
-const mirror = join(here, '..', '.lvpa', 'mirror', 'openalgo', 'frontend');
+declare('openalgo.frontend-names-every-screen-in-one-word-table.patch.json', [
+  entry('src/config/navigation.ts', [['import {\n  BarChart3,', navigationModule]]),
+  entry('src/hooks/usePageTitle.ts', [["import { useEffect } from 'react'\nimport { useLocation } from 'react-router'\n", hookModule]]),
+]);
 
-const stated = (name) => readFileSync(join(mirror, ...name.split('/')), 'utf8').replace(/\r\n/g, '\n');
+declare('openalgo.frontend-writes-the-navbar-in-the-word-it-states.patch.json', [
+  entry('src/components/layout/Navbar.tsx', [
+    ["import { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'", "import { wordFor } from '@/i18n'\nimport { isActiveRoute, mobileSheetItems, navItems, wordingOf } from '@/config/navigation'"],
+    ['<span className="sr-only">Toggle menu</span>', "<span className=\"sr-only\">{wordFor('menu.toggle')}</span>"],
+    ['<SheetTitle>Navigation Menu</SheetTitle>', "<SheetTitle>{wordFor('menu.navigation')}</SheetTitle>"],
+    ['<SheetDescription>Main navigation and quick access links</SheetDescription>', "<SheetDescription>{wordFor('menu.navigationHint')}</SheetDescription>"],
+    ['                  Navigation\n                </div>', "                  {wordFor('menu.navigation')}\n                </div>"],
+    ['                      {item.label}\n                    </>', '                      {wordingOf(item)}\n                    </>'],
+    ['                  Quick Access\n                </div>', "                  {wordFor('menu.quickAccess')}\n                </div>"],
+    ['                      {item.label}\n                    </Link>', '                      {wordingOf(item)}\n                    </Link>'],
+    ['                  <BookOpen className="h-4 w-4" />\n                  Docs\n                </a>', "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}\n                </a>"],
+    ['                {item.label}\n              </a>', '                {wordingOf(item)}\n              </a>'],
+    ['                {item.label}\n              </Link>', '                {wordingOf(item)}\n              </Link>'],
+    ['              More\n', "              {wordFor('menu.more')}\n"],
+    ['                        {item.label}\n                      </Link>', '                        {wordingOf(item)}\n                      </Link>'],
+    ['                        {item.label}\n                      </a>', '                        {wordingOf(item)}\n                      </a>'],
+    ['<img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />\n                <span className="font-semibold">OpenAlgo</span>', '<img src="logo.png" alt={wordFor(\'brand.logo\')} className="h-8 w-8" />\n                <span className="font-semibold">{wordFor(\'brand.name\')}</span>'],
+    ['<img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />\n          <span className="hidden font-semibold sm:inline-block">OpenAlgo</span>', '<img src="logo.png" alt={wordFor(\'brand.logo\')} className="h-8 w-8" />\n          <span className="hidden font-semibold sm:inline-block">{wordFor(\'brand.name\')}</span>'],
+  ]),
+]);
 
-const named = [
-  { file: fileOf('src/config/navigation.ts'), replacements: replacementsOf([[stated('src/config/navigation.ts'), navigationModule]]) },
-  { file: fileOf('src/hooks/usePageTitle.ts'), replacements: replacementsOf([[stated('src/hooks/usePageTitle.ts'), hookModule]]) },
-];
+declare('openalgo.frontend-writes-the-footer-in-the-word-it-states.patch.json', [
+  entry('src/components/layout/Footer.tsx', [
+    ["import { cn } from '@/lib/utils'", "import { wordFor } from '@/i18n'\nimport { cn } from '@/lib/utils'"],
+    ['<span>Copyright 2026</span>', "<span>{wordFor('footer.copyright')}</span>"],
+    ['<span className="text-center">Open Source Algo Platform for Everyone</span>', "<span className=\"text-center\">{wordFor('footer.tagline')}</span>"],
+  ]),
+]);
 
-const carried = [{ file: fileOf('src/i18n/index.ts'), body: wordModule }];
+declare('openalgo.frontend-writes-the-account-menu-in-the-word-it-states.patch.json', [
+  entry('src/components/layout/AccountControls.tsx', [
+    ["import { useProfileMenuItems } from '@/hooks/useProfileMenuItems'", "import { wordFor } from '@/i18n'\nimport { wordingOf } from '@/config/navigation'\nimport { useProfileMenuItems } from '@/hooks/useProfileMenuItems'"],
+    ["        title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}\n        aria-label={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}", "        title={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}\n        aria-label={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}"],
+    ["        title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}\n        aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}", "        title={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}\n        aria-label={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}"],
+    ['            aria-label="Open user menu"', "            aria-label={wordFor('menu.userMenu')}"],
+    ['                  {item.label}\n                </a>', '                  {wordingOf(item)}\n                </a>'],
+    ['                {item.label}\n              </DropdownMenuItem>', '                {wordingOf(item)}\n              </DropdownMenuItem>'],
+    ['              <BookOpen className="h-4 w-4" />\n              Docs\n', "              <BookOpen className=\"h-4 w-4\" />\n              {wordFor('menu.docs')}\n"],
+    ['            <LogOut className="h-4 w-4 mr-2" />\n            Logout\n', "            <LogOut className=\"h-4 w-4 mr-2\" />\n            {wordFor('menu.logout')}\n"],
+  ]),
+]);
 
+declare('openalgo.frontend-writes-the-home-screen-in-the-word-it-states.patch.json', [
+  entry('src/pages/Home.tsx', [
+    ["import { Link } from 'react-router'\n", "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"],
+    ['<img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />\n                  <span className="text-xl font-semibold">OpenAlgo</span>', '<img src="logo.png" alt={wordFor(\'brand.logo\')} className="h-8 w-8" />\n                  <span className="text-xl font-semibold">{wordFor(\'brand.name\')}</span>'],
+    ['<img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />\n              <span className="text-xl font-bold hidden sm:inline">OpenAlgo</span>', '<img src="logo.png" alt={wordFor(\'brand.logo\')} className="h-8 w-8" />\n              <span className="text-xl font-bold hidden sm:inline">{wordFor(\'brand.name\')}</span>'],
+  ]),
+]);
 
-
-const inside = (name) => stated(name);
-
-function declaration(name, landed, pairs, creates = []) {
-  const at = join(PATCH_DIR, name);
-  const face = {
-    landed,
-    files: pairs.map(([file, replacements]) => ({ file: `${ROOT}/${file}`, replacements: replacements.map(([find, replace]) => ({ find, replace })) })),
-    creates: creates.map(([file, body]) => ({ file: `${ROOT}/${file}`, body })),
-  };
-  writeFileSync(at, `${JSON.stringify(face, null, 2)}\n`, 'utf8');
-  console.log(`[miniapp-patch-factory] patches/${name}: ${face.files.length} file(s), ${face.creates.length} created`);
-}
-
-const navFile = 'src/components/layout/Navbar.tsx';
-
-declaration(
-  'openalgo.frontend-names-every-screen-in-one-word-table.patch.json',
-  ROOT,
-  [
-    ['src/config/navigation.ts', [[inside('src/config/navigation.ts'), navigationModule]]],
-    ['src/hooks/usePageTitle.ts', [[inside('src/hooks/usePageTitle.ts'), hookModule]]],
-  ],
-  [['src/i18n/index.ts', wordModule]],
-);
-
-declaration(
-  'openalgo.frontend-writes-the-navbar-in-the-word-it-states.patch.json',
-  ROOT,
-  [
-    [
-      navFile,
-      [
-        ["import { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'", "import { wordFor } from '@/i18n'\nimport { isActiveRoute, mobileSheetItems, navItems, wordingOf } from '@/config/navigation'"],
-        ['<span className="sr-only">Toggle menu</span>', "<span className=\"sr-only\">{wordFor('menu.toggle')}</span>"],
-        ['<SheetTitle>Navigation Menu</SheetTitle>', "<SheetTitle>{wordFor('menu.navigation')}</SheetTitle>"],
-        ['<SheetDescription>Main navigation and quick access links</SheetDescription>', "<SheetDescription>{wordFor('menu.navigationHint')}</SheetDescription>"],
-        ['<span className="font-semibold">OpenAlgo</span>', "<span className=\"font-semibold\">{wordFor('brand.name')}</span>"],
-        ['                  Navigation\n                </div>', "                  {wordFor('menu.navigation')}\n                </div>"],
-        ['                      <item.icon className="h-4 w-4" />\n                      {item.label}\n                    </>', '                      <item.icon className="h-4 w-4" />\n                      {wordingOf(item)}\n                    </>'],
-        ['                  Quick Access\n                </div>', "                  {wordFor('menu.quickAccess')}\n                </div>"],
-        ['                      <item.icon className="h-4 w-4" />\n                      {item.label}\n                    </Link>', '                      <item.icon className="h-4 w-4" />\n                      {wordingOf(item)}\n                    </Link>'],
-        ['                  <BookOpen className="h-4 w-4" />\n                  Docs\n                </a>', "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}\n                </a>"],
-        ['          <span className="hidden font-semibold sm:inline-block">OpenAlgo</span>', "          <span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"],
-        ['                {item.label}\n              </a>', '                {wordingOf(item)}\n              </a>'],
-        ['                {item.label}\n              </Link>\n            )\n          })}\n\n          {/* Hidden by CSS from xl', '                {wordingOf(item)}\n              </Link>\n            )\n          })}\n\n          {/* Hidden by CSS from xl'],
-        ['                        {item.label}\n                      </Link>', '                        {wordingOf(item)}\n                      </Link>'],
-        ['                      <a href={item.href} aria-current={active ? \'page\' : undefined}>\n                        {item.label}\n                      </a>', '                      <a href={item.href} aria-current={active ? \'page\' : undefined}>\n                        {wordingOf(item)}\n                      </a>'],
-        ['              More\n', "              {wordFor('menu.more')}\n"],
-      ],
-    ],
-  ],
-);
-
-declaration(
-  'openalgo.frontend-writes-the-footer-in-the-word-it-states.patch.json',
-  ROOT,
-  [
-    [
-      'src/components/layout/Footer.tsx',
-      [
-        ["import { cn } from '@/lib/utils'", "import { wordFor } from '@/i18n'\nimport { cn } from '@/lib/utils'"],
-        ['<span>Copyright 2026</span>', "<span>{wordFor('footer.copyright')}</span>"],
-        ['<span className="text-center">Open Source Algo Platform for Everyone</span>', "<span className=\"text-center\">{wordFor('footer.tagline')}</span>"],
-      ],
-    ],
-  ],
-);
-
-declaration(
-  'openalgo.frontend-writes-the-account-menu-in-the-word-it-states.patch.json',
-  ROOT,
-  [
-    [
-      'src/components/layout/AccountControls.tsx',
-      [
-        ["import { useProfileMenuItems } from '@/hooks/useProfileMenuItems'", "import { wordFor } from '@/i18n'\nimport { wordingOf } from '@/config/navigation'\nimport { useProfileMenuItems } from '@/hooks/useProfileMenuItems'"],
-        ["        title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}\n        aria-label={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}", "        title={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}\n        aria-label={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}"],
-        ["        title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}\n        aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}", "        title={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}\n        aria-label={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}"],
-        ['            aria-label="Open user menu"', "            aria-label={wordFor('menu.userMenu')}"],
-        ['                  <item.icon className="h-4 w-4 mr-2" />\n                  {item.label}\n                </a>', '                  <item.icon className="h-4 w-4 mr-2" />\n                  {wordingOf(item)}\n                </a>'],
-        ['                <item.icon className="h-4 w-4 mr-2" />\n                {item.label}\n              </DropdownMenuItem>', '                <item.icon className="h-4 w-4 mr-2" />\n                {wordingOf(item)}\n              </DropdownMenuItem>'],
-        ['              <BookOpen className="h-4 w-4" />\n              Docs\n', "              <BookOpen className=\"h-4 w-4\" />\n              {wordFor('menu.docs')}\n"],
-        ['            <LogOut className="h-4 w-4 mr-2" />\n            Logout\n', "            <LogOut className=\"h-4 w-4 mr-2\" />\n            {wordFor('menu.logout')}\n"],
-      ],
-    ],
-  ],
-);
-
-declaration(
-  'openalgo.frontend-writes-the-home-screen-in-the-word-it-states.patch.json',
-  ROOT,
-  [
-    [
-      'src/components/layout/Navbar.tsx',
-      [
-        ['<img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />\n                <span className="font-semibold">', '<img src="logo.png" alt={wordFor(\'brand.logo\')} className="h-8 w-8" />\n                <span className="font-semibold">'],
-        ['<img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />\n          <span className="hidden font-semibold', '<img src="logo.png" alt={wordFor(\'brand.logo\')} className="h-8 w-8" />\n          <span className="hidden font-semibold'],
-      ],
-    ],
-    [
-      'src/pages/Home.tsx',
-      [
-        ['<img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />\n                  <span className="text-xl font-semibold">', '<img src="logo.png" alt={wordFor(\'brand.logo\')} className="h-8 w-8" />\n                  <span className="text-xl font-semibold">'],
-        ['<img src="/logo.png" alt="OpenAlgo" className="h-8 w-8" />\n              <span className="text-xl font-bold hidden sm:inline">', '<img src="logo.png" alt={wordFor(\'brand.logo\')} className="h-8 w-8" />\n              <span className="text-xl font-bold hidden sm:inline">'],
-        ['<span className="text-xl font-semibold">OpenAlgo</span>', "<span className=\"text-xl font-semibold\">{wordFor('brand.name')}</span>"],
-        ['<span className="text-xl font-bold hidden sm:inline">OpenAlgo</span>', "<span className=\"text-xl font-bold hidden sm:inline\">{wordFor('brand.name')}</span>"],
-      ],
-    ],
-  ],
-);
+declare('openalgo.frontend-reaches-its-own-resources-from-its-own-document.patch.json', [
+  entry('src/pages/ActionCenter.tsx', [
+    ["import { Link } from 'react-router'", "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'"],
+    ["    audioRef.current = new Audio('/sounds/alert.mp3')", "    audioRef.current = new Audio('sounds/alert.mp3')\n    audioRef.current.title = wordFor('res.alert')"],
+  ]),
+  entry('src/pages/GoCharting.tsx', [
+    ["import { useCallback, useEffect, useRef, useState } from 'react'\n", "import { useCallback, useEffect, useRef, useState } from 'react'\nimport { wordFor } from '@/i18n'\n"],
+    ['<a href="/docs/gocharting_webhook_setup.md" download>', "<a href=\"docs/gocharting_webhook_setup.md\" download title={wordFor('res.guide')}>"],
+  ]),
+  entry('src/components/agent/viz/CandleViz.tsx', [["        src: '/images/openalgo-glyph.svg',", "        src: 'images/openalgo-glyph.svg',"]]),
+  entry('src/pages/NotFound.tsx', [
+    ["import { Link } from 'react-router'\n", "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"],
+    ['          <img\n            src="/images/yoga.png"\n            alt="Meditation illustration"', '          <img\n            src="images/yoga.png"\n            alt={wordFor(\'res.yoga\')}'],
+  ]),
+  entry('src/pages/RateLimited.tsx', [
+    ["import { Link } from 'react-router'\n", "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"],
+    ['          <img\n            src="/images/yoga.png"\n            alt="Meditation illustration"', '          <img\n            src="images/yoga.png"\n            alt={wordFor(\'res.yoga\')}'],
+  ]),
+  entry('src/pages/ServerError.tsx', [
+    ["import { Link } from 'react-router'\n", "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"],
+    ['          <img\n            src="/images/yoga.png"\n            alt="Meditation illustration"', '          <img\n            src="images/yoga.png"\n            alt={wordFor(\'res.yoga\')}'],
+  ]),
+  entry('src/pages/flow/FlowEditor.tsx', [
+    ["import { useCallback, useEffect, useRef, useState } from 'react'\n", "import { useCallback, useEffect, useRef, useState } from 'react'\nimport { wordFor } from '@/i18n'\n"],
+    ['            <img src="/images/android-chrome-192x192.png" alt="OpenAlgo" className="w-6 h-6" />\n            <span className="font-semibold text-sm">openalgo</span>\n          </div>\n          <div className="flex-1" />\n        </div>\n        <div className="flex-1 flex flex-col items-center justify-center gap-4">', '            <img src="images/android-chrome-192x192.png" alt={wordFor(\'brand.mark\')} className="w-6 h-6" />\n            <span className="font-semibold text-sm">openalgo</span>\n          </div>\n          <div className="flex-1" />\n        </div>\n        <div className="flex-1 flex flex-col items-center justify-center gap-4">'],
+    ['            <img src="/images/android-chrome-192x192.png" alt="OpenAlgo" className="w-6 h-6" />\n            <span className="font-semibold text-sm">openalgo</span>\n          </div>\n          <div className="flex-1" />\n        </div>\n        <div className="flex-1 flex items-center justify-center">\n          <div className="max-w-md text-center space-y-4 px-6">', '            <img src="images/android-chrome-192x192.png" alt={wordFor(\'brand.mark\')} className="w-6 h-6" />\n            <span className="font-semibold text-sm">openalgo</span>\n          </div>\n          <div className="flex-1" />\n        </div>\n        <div className="flex-1 flex items-center justify-center">\n          <div className="max-w-md text-center space-y-4 px-6">'],
+    ['            <img src="/images/android-chrome-192x192.png" alt="OpenAlgo" className="w-6 h-6" />\n            <span className="font-semibold text-sm">openalgo</span>\n          </div>\n          <div className="flex-1" />\n        </div>\n        <div className="flex-1 flex items-center justify-center">\n          <Loader2 className="h-8 w-8 animate-spin text-primary" />', '            <img src="images/android-chrome-192x192.png" alt={wordFor(\'brand.mark\')} className="w-6 h-6" />\n            <span className="font-semibold text-sm">openalgo</span>\n          </div>\n          <div className="flex-1" />\n        </div>\n        <div className="flex-1 flex items-center justify-center">\n          <Loader2 className="h-8 w-8 animate-spin text-primary" />'],
+    ['          <img src="/images/android-chrome-192x192.png" alt="OpenAlgo" className="w-6 h-6" />\n          <span className="font-semibold text-sm">openalgo</span>', '          <img src="images/android-chrome-192x192.png" alt={wordFor(\'brand.mark\')} className="w-6 h-6" />\n          <span className="font-semibold text-sm">openalgo</span>'],
+  ]),
+  entry('src/pages/Playground.tsx', [
+    ["import { Link, useNavigate } from 'react-router'\n", "import { Link, useNavigate } from 'react-router'\nimport { wordFor } from '@/i18n'\n"],
+    ['<img src="/images/android-chrome-192x192.png" alt="OpenAlgo" className="w-6 h-6" />', '<img src="images/android-chrome-192x192.png" alt={wordFor(\'brand.mark\')} className="w-6 h-6" />'],
+    ['                    src="/images/android-chrome-192x192.png"\n                    alt="OpenAlgo"', '                    src="images/android-chrome-192x192.png"\n                    alt={wordFor(\'brand.mark\')}'],
+  ]),
+]);

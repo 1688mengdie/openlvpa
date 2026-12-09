@@ -21,12 +21,12 @@
           "replace": "            aria-label={wordFor('menu.userMenu')}"
         },
         {
-          "find": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </a>",
-          "replace": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {wordingOf(item)}\n                </a>"
+          "find": "                  {item.label}\n                </a>",
+          "replace": "                  {wordingOf(item)}\n                </a>"
         },
         {
-          "find": "                <item.icon className=\"h-4 w-4 mr-2\" />\n                {item.label}\n              </DropdownMenuItem>",
-          "replace": "                <item.icon className=\"h-4 w-4 mr-2\" />\n                {wordingOf(item)}\n              </DropdownMenuItem>"
+          "find": "                {item.label}\n              </DropdownMenuItem>",
+          "replace": "                {wordingOf(item)}\n              </DropdownMenuItem>"
         },
         {
           "find": "              <BookOpen className=\"h-4 w-4\" />\n              Docs\n",

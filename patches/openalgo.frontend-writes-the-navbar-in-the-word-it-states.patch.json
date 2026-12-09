@@ -21,52 +21,52 @@
           "replace": "<SheetDescription>{wordFor('menu.navigationHint')}</SheetDescription>"
         },
         {
-          "find": "<span className=\"font-semibold\">OpenAlgo</span>",
-          "replace": "<span className=\"font-semibold\">{wordFor('brand.name')}</span>"
-        },
-        {
           "find": "                  Navigation\n                </div>",
           "replace": "                  {wordFor('menu.navigation')}\n                </div>"
         },
         {
-          "find": "                      <item.icon className=\"h-4 w-4\" />\n                      {item.label}\n                    </>",
-          "replace": "                      <item.icon className=\"h-4 w-4\" />\n                      {wordingOf(item)}\n                    </>"
+          "find": "                      {item.label}\n                    </>",
+          "replace": "                      {wordingOf(item)}\n                    </>"
         },
         {
           "find": "                  Quick Access\n                </div>",
           "replace": "                  {wordFor('menu.quickAccess')}\n                </div>"
         },
         {
-          "find": "                      <item.icon className=\"h-4 w-4\" />\n                      {item.label}\n                    </Link>",
-          "replace": "                      <item.icon className=\"h-4 w-4\" />\n                      {wordingOf(item)}\n                    </Link>"
+          "find": "                      {item.label}\n                    </Link>",
+          "replace": "                      {wordingOf(item)}\n                    </Link>"
         },
         {
           "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs\n                </a>",
           "replace": "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}\n                </a>"
         },
         {
-          "find": "          <span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
-          "replace": "          <span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"
-        },
-        {
           "find": "                {item.label}\n              </a>",
           "replace": "                {wordingOf(item)}\n              </a>"
         },
         {
-          "find": "                {item.label}\n              </Link>\n            )\n          })}\n\n          {/* Hidden by CSS from xl",
-          "replace": "                {wordingOf(item)}\n              </Link>\n            )\n          })}\n\n          {/* Hidden by CSS from xl"
+          "find": "                {item.label}\n              </Link>",
+          "replace": "                {wordingOf(item)}\n              </Link>"
+        },
+        {
+          "find": "              More\n",
+          "replace": "              {wordFor('menu.more')}\n"
         },
         {
           "find": "                        {item.label}\n                      </Link>",
           "replace": "                        {wordingOf(item)}\n                      </Link>"
         },
         {
-          "find": "                      <a href={item.href} aria-current={active ? 'page' : undefined}>\n                        {item.label}\n                      </a>",
-          "replace": "                      <a href={item.href} aria-current={active ? 'page' : undefined}>\n                        {wordingOf(item)}\n                      </a>"
+          "find": "                        {item.label}\n                      </a>",
+          "replace": "                        {wordingOf(item)}\n                      </a>"
         },
         {
-          "find": "              More\n",
-          "replace": "              {wordFor('menu.more')}\n"
+          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">OpenAlgo</span>",
+          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">{wordFor('brand.name')}</span>"
+        },
+        {
+          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
+          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"
         }
       ]
     }
