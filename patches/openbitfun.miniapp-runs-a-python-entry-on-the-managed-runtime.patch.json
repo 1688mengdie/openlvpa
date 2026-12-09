@@ -1,0 +1,31 @@
+{
+  "landed": "member:openbitfun/src/crates/contracts/product-domains",
+  "files": [
+    {
+      "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/runtime.rs",
+      "replacements": [
+        {
+          "find": "    fn runtime_version(&self, path: &Path) -> Option<String> {\n        get_version(path).ok()\n    }\n}\n",
+          "replace": "    fn runtime_version(&self, path: &Path) -> Option<String> {\n        get_version(path).ok()\n    }\n\n    fn managed_runtimes_dir(&self) -> Option<PathBuf> {\n        None\n    }\n\n    fn runtime_version_with_env(&self, path: &Path, env_path: &Option<String>) -> Option<String> {\n        get_version_with_env(path, env_path).ok()\n    }\n}\n"
+        },
+        {
+          "find": "fn get_version(executable: &Path) -> Result<String, std::io::Error> {\n    let output = create_version_command(executable)\n        .arg(\"--version\")\n        .output()?;",
+          "replace": "fn get_version(executable: &Path) -> Result<String, std::io::Error> {\n    get_version_with_env(executable, &None)\n}\n\nfn get_version_with_env(executable: &Path, env_path: &Option<String>) -> Result<String, std::io::Error> {\n    let mut command = create_version_command(executable);\n    if let Some(env_path) = env_path {\n        command.env(\"PATH\", env_path);\n    }\n    let output = command.arg(\"--version\").output()?;"
+        },
+        {
+          "find": "        fn runtime_version(&self, path: &Path) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n    }\n",
+          "replace": "        fn runtime_version(&self, path: &Path) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n\n        fn managed_runtimes_dir(&self) -> Option<PathBuf> {\n            None\n        }\n\n        fn runtime_version_with_env(&self, path: &Path, _env_path: &Option<String>) -> Option<String> {\n            self.versions.get(path).cloned()\n        }\n    }\n"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/worker.rs",
+      "replacements": [
+        {
+          "find": "        RuntimeKind::Node => InstallCommand {\n            program: \"npm\",\n            args: &[\"install\", \"--production\"],\n        },\n    }\n}",
+          "replace": "        RuntimeKind::Node => InstallCommand {\n            program: \"npm\",\n            args: &[\"install\", \"--production\"],\n        },\n        RuntimeKind::Python => InstallCommand {\n            program: \"python\",\n            args: &[\"-m\", \"pip\", \"install\", \"--requirement\", \"requirements.txt\"],\n        },\n    }\n}"
+        }
+      ]
+    }
+  ]
+}
