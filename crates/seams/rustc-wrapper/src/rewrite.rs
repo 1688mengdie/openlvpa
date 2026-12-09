@@ -69,8 +69,8 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         rules::Coverage::Uncovered => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: {subject} stands below no crate root of any spec this pass declares and inside no \
-                 tree any of them declares, so this pass was handed it and `scripts/` and the declarations state different \
-                 sources"
+                 tree any of them declares; this pass was called on it, so `scripts/` and the declarations state \
+                 different sources, and the pass stops here."
             );
             exit(93);
         }
@@ -80,7 +80,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     for seam in spec.seams {
         let source = seam.owned.source();
         if !source.is_file() {
-            missing_seams.push((seam.module, format!("{} is not a readable file", source.display())));
+            missing_seams.push((seam.owned.module, format!("{} is not a readable file", source.display())));
         }
     }
     if !missing_seams.is_empty() {
@@ -158,7 +158,6 @@ fn inject(
         ),
     };
 
-    let mut declared_modules: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut seam_modules: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
     let held: Vec<&'static SeamDependency> = seams.iter().flat_map(|seam| seam.edges.iter()).collect();
@@ -185,16 +184,11 @@ fn inject(
     for seam in seams {
         match write_seam_module(crate_src, seam, footprint) {
             Ok((dir, module)) => {
-                declared_modules.push((dir, module));
+                seam_modules.push((dir, module));
                 seam_dependencies.push(seam.edges);
             }
             Err(error) => return Err(error),
         }
-    }
-    for (dir, module) in &declared_modules {
-        let statement_root = crate_src.of_the_crate();
-        declare_module(&statement_root, module, &mut footprint)?;
-        seam_modules.push((dir.to_path_buf(), *module));
     }
 
     for dependency in spec.dependencies.iter().filter(|dependency| {
@@ -383,10 +377,10 @@ fn write_seam_module(
     seam: &Seam,
     footprint: &mut Footprint,
 ) -> std::io::Result<(PathBuf, &'static str)> {
-    let declared = seam.owned.module;
+    let declared = seam.owned.landed;
     let held = seam.owned.source();
-    let authored = named_for_source(&fs::read_to_string(&held)?, seam.module, declared);
-    let body = land_seam_source(&authored, &held, seam.module)?;
+    let authored = named_for_source(&fs::read_to_string(&held)?, seam.owned.module, declared);
+    let body = land_seam_source(&authored, &held, seam.owned.module)?;
     let layout = crate::semantic::seam_layout(&body, declared, &held);
     let root_source = crate_src.of_the_crate();
     declare_module(&root_source, declared, footprint)?;
@@ -394,7 +388,7 @@ fn write_seam_module(
     if !landing_lists_a_seed(&stated, declared) {
         return Err(landing_miss(
             &root_source,
-            seam.module,
+            seam.owned.module,
             "the crate root names no module the seam body continues from",
         ));
     }
@@ -403,7 +397,7 @@ fn write_seam_module(
         let at = beside.join(where_);
         let carried = match at.file_name().and_then(|name| name.to_str()) {
             Some("mod.rs") => text,
-            _ => land_seam_source(&land_whole_paths(&text, declared), &held, seam.module)?,
+            _ => land_seam_source(&land_whole_paths(&text, declared), &held, seam.owned.module)?,
         };
         write_in_place(&at, carried.into_bytes(), footprint)?;
     }
@@ -412,7 +406,7 @@ fn write_seam_module(
     if !member.lines().any(|line| line.trim() == format!("name = \"{declared}\"")) {
         return Err(landing_miss(
             &card,
-            seam.module,
+            seam.owned.module,
             "the card the root lists the seam under states no such package, so the name it lands by stands nowhere",
         ));
     }
@@ -1009,7 +1003,7 @@ pub fn apply_rule(path: &Path, rule: &Rule) -> std::io::Result<Option<String>> {
                 unreachable_landing(
                     crate_src_of(path),
                     Some(rule),
-                    "the seam it is written for is not in the rule table",
+                    &format!("the seam `{named}` it is written for is not in the rule table"),
                 )
             };
             let carried = seam.owned.source().to_string_lossy().into_owned();

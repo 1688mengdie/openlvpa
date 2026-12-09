@@ -31,12 +31,14 @@ pub struct CrateSpec {
     pub rules: &'static [Rule],
 }
 
-/// The crate a seam is: the place it stands at below the repository root, the package its card states, the module its body
-/// stands as in the crate this pass writes, and the source its body is read from at that place.
+/// The crate a seam is: the place it stands at below the repository root, the package its card states, the module name the
+/// crates reading it spell, the module its body stands as in the crate this pass writes, and the source its body is read
+/// from at that place.
 pub struct OwnedCrate {
     pub path: &'static str,
     pub package: &'static str,
     pub module: &'static str,
+    pub landed: &'static str,
     pub source: &'static str,
 }
 
@@ -51,8 +53,6 @@ impl OwnedCrate {
 }
 
 pub struct Seam {
-    pub module: &'static str,
-    pub seeds: &'static [&'static str],
     /// The crate this seam is, written at the place the seam is declared rather than read back off `edges`.
     pub owned: OwnedCrate,
     pub edges: &'static [SeamDependency],
@@ -149,11 +149,6 @@ impl SeamDependency {
         self.landing.kind()
     }
 
-    /// The name a package is read by as a crate: the one statement of it, which every name below is taken from.
-    pub fn alias(&self) -> Option<String> {
-        Some(self.package.replace('-', "_"))
-    }
-
     /// The key the edge stands under, read by the landing it carries: a seam crate this repository writes into a card of its own
     /// states its name as package and as crate, so the key is the package's name; an edge landed in a card the mirror writes is
     /// read by the crate name the package is, since that is the name the code the card serves spells.
@@ -162,7 +157,7 @@ impl SeamDependency {
             Landing::SeamModule { .. } => self.package.to_string(),
             Landing::HostManifest | Landing::MemberManifest { .. } => match self.declared.is_empty() {
                 false => self.declared.to_string(),
-                true => self.alias().unwrap_or_else(|| self.name.to_string()),
+                true => self.name.replace('-', "_"),
             },
         }
     }
@@ -358,7 +353,7 @@ pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     let mut out: Vec<&'static Seam> = Vec::new();
     for spec in registered() {
         for seam in spec.seams.iter() {
-            if seam.module == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
+            if seam.owned.module == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
                 out.push(seam);
             }
         }
@@ -398,8 +393,8 @@ fn declared_subdirectory(subject: &str, claimed: &str) -> bool {
 pub enum Coverage {
     /// The crate root of this spec, which carries its seams and the rules that spec declares.
     Claimed(&'static CrateSpec),
-    /// The crate stands below no spec's crate root and inside no tree a spec declares: a pass handed it means `scripts/`
-    /// and the declarations state different sources, so the pass stops.
+    /// The crate stands below no spec's crate root and inside no tree a spec declares: no spec of this pass declares the
+    /// crate it was handed, so `scripts/` and the declarations state different sources and the pass stops.
     Uncovered,
 }
 
@@ -434,19 +429,15 @@ pub fn cover(crate_src: &str) -> Covered {
     let coverage = match (matches.len(), inside.len()) {
         (1, 0) => Coverage::Claimed(matches[0]),
         (0, 0) => Coverage::Uncovered,
-        (0, trees) => {
+        (0, _) => {
+            let trees: Vec<String> = inside
+                .iter()
+                .map(|spec| format!("{} in tree `{}`", spec.crate_root, spec.source_tree))
+                .collect();
             eprintln!(
-                "[lvpa-wrapper] FATAL: {crate_src} sits inside the tree(s) this pass declares and no crate declaration \
-                 names it, and {trees} trees hold this crate. A crate the declaration does not name would be built \
-                 without the seam it owes, so the pass stops here."
-            );
-            exit(93);
-        }
-        (1, trees) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {crate_src} sits inside the tree(s) this pass declares and no crate declaration \
-                 names it, and {trees} trees hold this crate. A crate the declaration does not name would be built \
-                 without the seam it owes, so the pass stops here."
+                "[lvpa-wrapper] FATAL: {crate_src} sits inside tree(s) {trees:?} this pass declares and no crate \
+                 declaration names it. A crate the declaration does not name would be built without the seam it owes, \
+                 so the pass stops here."
             );
             exit(93);
         }

@@ -41,12 +41,11 @@ static ENVELOPE_UNFOLD: Narrowing = Narrowing {
 
 static SEAMS: &[Seam] = &[
     Seam {
-        module: CODEBUDDY,
-        seeds: &["lib.rs"],
         owned: OwnedCrate {
             path: CODEBUDDY_PATH,
             package: CODEBUDDY_PACKAGE,
-            module: "lvpa_codebuddy_adapter",
+            module: CODEBUDDY,
+            landed: "codebuddy_adapter",
             source: SEAM_SOURCE,
         },
         edges: &[
@@ -56,12 +55,11 @@ static SEAMS: &[Seam] = &[
         ],
     },
     Seam {
-        module: QODER,
-        seeds: &["lib.rs"],
         owned: OwnedCrate {
             path: QODER_PATH,
             package: QODER_PACKAGE,
-            module: "lvpa_qoder_adapter",
+            module: QODER,
+            landed: "qoder_adapter",
             source: SEAM_SOURCE,
         },
         edges: &[
