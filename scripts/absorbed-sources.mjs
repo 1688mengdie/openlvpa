@@ -613,6 +613,29 @@ function occurrences(text, find) {
   return text.split(find).length - 1;
 }
 
+export function faceFiles(face) {
+  const replacementsOf = (stated) =>
+    (stated ?? []).map((replacement) => ({
+      ...replacement,
+      find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
+      replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
+    }));
+  const shared = Array.isArray(face?.shared)
+    ? face.shared.flatMap((entry) =>
+        (entry?.applies ?? []).map((file) => ({ file, replacements: replacementsOf(entry.replacements) })),
+      )
+    : [];
+  if (Array.isArray(face?.files)) {
+    return shared.concat(
+      face.files
+        .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
+        .map((entry) => ({ file: entry.file, replacements: replacementsOf(entry.replacements) })),
+    );
+  }
+  if (typeof face?.file !== 'string' || face.file === '') return shared;
+  return shared.concat([{ file: face.file, replacements: replacementsOf(face.replacements) }]);
+}
+
 export function patchSourceFiles(name, face, place) {
   const inside = (stated) => {
     if (place?.tree === null) return stated.replace(/\\/g, '/');
@@ -625,26 +648,7 @@ export function patchSourceFiles(name, face, place) {
     }
     return stated.replace(/\\/g, '/').slice(at + `${LANDING}${place.tree}/${place.root}/`.length);
   };
-  const replacementsOf = (stated) =>
-    (stated ?? []).map((replacement) => ({
-      ...replacement,
-      find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
-      replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
-    }));
-  const stated = Array.isArray(face?.shared)
-    ? face.shared.flatMap((entry) =>
-        (entry?.applies ?? []).map((file) => ({ name, file: inside(file), replacements: replacementsOf(entry.replacements) })),
-      )
-    : [];
-  if (Array.isArray(face?.files)) {
-    return stated.concat(
-      face.files
-        .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
-        .map((entry) => ({ name, file: inside(entry.file), replacements: replacementsOf(entry.replacements) })),
-    );
-  }
-  if (typeof face?.file !== 'string' || face.file === '') return stated;
-  return stated.concat([{ name, file: inside(face.file), replacements: replacementsOf(face.replacements) }]);
+  return faceFiles(face).map((entry) => ({ name, file: inside(entry.file), replacements: entry.replacements }));
 }
 
 export function patchCrateEdges(name, face) {

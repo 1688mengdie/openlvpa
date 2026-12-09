@@ -6,6 +6,7 @@ import {
   TREE_WORKSPACE_CARD,
   absorbedProjects,
   clientCard,
+  faceFiles,
   frontendProduct,
   frontendProductRoot,
   frontendRootOf,
@@ -71,10 +72,7 @@ function declaresWhileBuilding(face) {
 }
 
 function patchFaceFiles(place, face) {
-  const stated = Array.isArray(face?.files) ? face.files : [face];
-  return stated
-    .filter((one) => typeof one?.file === 'string' && one.file !== '')
-    .map((one) => ({ file: insideRoot(place, one.file), replacements: one.replacements ?? [] }));
+  return faceFiles(face).map((one) => ({ file: insideRoot(place, one.file), replacements: one.replacements }));
 }
 
 export function frontendDeclarations() {
