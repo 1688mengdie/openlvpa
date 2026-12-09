@@ -114,9 +114,7 @@ export function landFrontend(project, declarations) {
       }
       return { at, text: carried.text };
     });
-    if (landed.length === 0) {
-      patchSource('', { landed: declared.landed, replacements: anchorsOf(declared) }, declared.name);
-    }
+    checkAnchors(declared);
     kept.push(declared.name);
     for (const carried of landed) writeFileSync(carried.at, carried.text, 'utf8');
     for (const carried of declared.creates) {
@@ -133,6 +131,23 @@ export function landFrontend(project, declarations) {
 
 function anchorsOf(declared) {
   return declared.files.flatMap((entry) => entry.replacements);
+}
+
+function checkAnchors(declared) {
+  const held = declared.files.flatMap((entry) => entry.replacements);
+  if (held.length !== 0) return patchSource('', { landed: declared.landed, replacements: held }, declared.name);
+  const written = new Set();
+  for (const carried of declared.creates) {
+    for (const one of carried.body.matchAll(/\blang\s*=\s*"(?<locale>[A-Za-z0-9-]+)"/gu)) written.add(one.groups.locale);
+  }
+  const stray = [...written].filter((locale) => locale === declared.root);
+  if (stray.length !== 0) {
+    throw new Error(
+      `[frontend-product] patches/${declared.name} writes \`lang="${stray[0]}"\` into a root it lands as ${JSON.stringify(declared.root)}, ` +
+        'and the word a document is written in is the locale the payload states rather than a name of the place it lands in',
+    );
+  }
+  return { text: '', stated: 0, lost: [] };
 }
 
 export function buildFrontend(project, environment) {
