@@ -1429,7 +1429,9 @@ const payloadTrees = new Map();
 
 const PAYLOAD_BENCH = 'payload';
 
-const PAYLOAD_TREE = 'copy';
+const PAYLOAD_TREE = 'tree';
+
+const WORKSPACE_CARD = 'packages:\n  - "."\n\n';
 
 export function frontendRootOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
@@ -1443,8 +1445,17 @@ export function frontendRootOf(project) {
   }
   const at = join(bench(PAYLOAD_BENCH), PAYLOAD_TREE);
   copyTree(taken, at);
+  const root = join(at, treeMember(payloadFrontendRoot(project)));
+  writeFileSync(join(root, 'package.json'), clientCard(readFileSync(join(root, 'package.json'), 'utf8')), 'utf8');
+  writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
   payloadTrees.set(project.id, at);
   return at;
+}
+
+function clientCard(text) {
+  const card = readJsonText(text, TREE_PACKAGE_MANIFEST);
+  if (card.dependencies !== undefined) delete card.dependencies.openalgo;
+  return `${JSON.stringify(card, null, 2)}\n`;
 }
 
 function copyTree(from, to) {

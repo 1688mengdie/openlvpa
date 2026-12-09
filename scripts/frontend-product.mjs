@@ -163,7 +163,7 @@ export function buildFrontend(project, environment) {
     );
   }
   const held = pnpmEnvironment(environment);
-  run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', '--config.node-linker=hoisted'], root, held);
+  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted'], root, held);
   rmSync(product, { recursive: true, force: true });
   run(process.execPath, [pnpmEntry(held), 'run', command], root, held);
   if (!existsSync(join(product, INDEX_HTML)) || readdirSync(join(product, ASSETS)).length === 0) {
