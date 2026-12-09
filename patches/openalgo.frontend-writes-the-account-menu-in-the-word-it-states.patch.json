@@ -37,14 +37,6 @@
           "replace": "            aria-label={wordFor('menu.userMenu')}"
         },
         {
-          "find": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </a>",
-          "replace": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </a>"
-        },
-        {
-          "find": "                <item.icon className=\"h-4 w-4 mr-2\" />\n                {item.label}\n              </DropdownMenuItem>",
-          "replace": "                <item.icon className=\"h-4 w-4 mr-2\" />\n                {item.label}\n              </DropdownMenuItem>"
-        },
-        {
           "find": "              <BookOpen className=\"h-4 w-4\" />\n              Docs",
           "replace": "              <BookOpen className=\"h-4 w-4\" />\n              {wordFor('menu.docs')}"
         },

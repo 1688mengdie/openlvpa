@@ -87,10 +87,6 @@
           "replace": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>"
         },
         {
-          "find": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </DropdownMenuItem>",
-          "replace": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </DropdownMenuItem>"
-        },
-        {
           "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs",
           "replace": "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
         },
@@ -112,10 +108,6 @@
           "replace": "          <div className=\"flex items-center gap-2 px-2\">\n            <img src=\"/images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">{wordFor('surface.playground')}</span>"
         },
         {
-          "find": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </DropdownMenuItem>",
-          "replace": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </DropdownMenuItem>"
-        },
-        {
           "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs",
           "replace": "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
         },
@@ -131,10 +123,6 @@
         {
           "find": "import { readJsonReply } from '@/lib/jsonReply'",
           "replace": "import { wordFor } from '@/i18n'\nimport { readJsonReply } from '@/lib/jsonReply'"
-        },
-        {
-          "find": "                    <item.icon className=\"h-4 w-4 mr-2\" />\n                    {item.label}\n                  </DropdownMenuItem>",
-          "replace": "                    <item.icon className=\"h-4 w-4 mr-2\" />\n                    {item.label}\n                  </DropdownMenuItem>"
         },
         {
           "find": "                    <BookOpen className=\"h-4 w-4\" />\n                    Docs",
