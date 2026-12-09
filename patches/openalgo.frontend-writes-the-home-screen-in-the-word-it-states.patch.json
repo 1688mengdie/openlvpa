@@ -1,0 +1,40 @@
+{
+  "landed": "frontend:openalgo/frontend/zh-CN",
+  "files": [
+    {
+      "file": "frontend:openalgo/frontend/zh-CN/src/components/layout/Navbar.tsx",
+      "replacements": [
+        {
+          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">",
+          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">"
+        },
+        {
+          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold",
+          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold"
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/zh-CN/src/pages/Home.tsx",
+      "replacements": [
+        {
+          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n                  <span className=\"text-xl font-semibold\">",
+          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                  <span className=\"text-xl font-semibold\">"
+        },
+        {
+          "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n              <span className=\"text-xl font-bold hidden sm:inline\">",
+          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n              <span className=\"text-xl font-bold hidden sm:inline\">"
+        },
+        {
+          "find": "<span className=\"text-xl font-semibold\">OpenAlgo</span>",
+          "replace": "<span className=\"text-xl font-semibold\">{wordFor('brand.name')}</span>"
+        },
+        {
+          "find": "<span className=\"text-xl font-bold hidden sm:inline\">OpenAlgo</span>",
+          "replace": "<span className=\"text-xl font-bold hidden sm:inline\">{wordFor('brand.name')}</span>"
+        }
+      ]
+    }
+  ],
+  "creates": []
+}
