@@ -5,12 +5,12 @@
       "file": "frontend:openalgo/frontend/src/pages/ActionCenter.tsx",
       "replacements": [
         {
-          "find": "import { Link } from 'react-router'\n",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'\n"
+          "find": "import { Link } from 'react-router'",
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "    audioRef.current = new Audio('/sounds/alert.mp3')\n",
-          "replace": "    audioRef.current = new Audio('sounds/alert.mp3')\n    audioRef.current.title = wordFor('res.alert')\n"
+          "find": "    audioRef.current = new Audio('/sounds/alert.mp3')",
+          "replace": "    audioRef.current = new Audio('sounds/alert.mp3')"
         }
       ]
     },
@@ -18,12 +18,12 @@
       "file": "frontend:openalgo/frontend/src/pages/GoCharting.tsx",
       "replacements": [
         {
-          "find": "import { useCallback, useEffect, useRef, useState } from 'react'\n",
-          "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'\n"
+          "find": "import { useCallback, useEffect, useRef, useState } from 'react'",
+          "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
         },
         {
-          "find": "<a href=\"/docs/gocharting_webhook_setup.md\" download>",
-          "replace": "<a href=\"docs/gocharting_webhook_setup.md\" download title={wordFor('res.guide')}>"
+          "find": "                  <a href=\"/docs/gocharting_webhook_setup.md\" download>",
+          "replace": "                  <a href=\"docs/gocharting_webhook_setup.md\" download>"
         }
       ]
     },
@@ -31,8 +31,8 @@
       "file": "frontend:openalgo/frontend/src/components/agent/viz/CandleViz.tsx",
       "replacements": [
         {
-          "find": "        src: '/images/openalgo-glyph.svg',",
-          "replace": "        src: 'images/openalgo-glyph.svg',"
+          "find": "          src: '/images/openalgo-glyph.svg',",
+          "replace": "          src: 'images/openalgo-glyph.svg',"
         }
       ]
     },
@@ -40,12 +40,12 @@
       "file": "frontend:openalgo/frontend/src/pages/NotFound.tsx",
       "replacements": [
         {
-          "find": "import { Link } from 'react-router'\n",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'\n"
+          "find": "import { Link } from 'react-router'",
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "",
-          "replace": ""
+          "find": "            src=\"images/yoga.png\"",
+          "replace": "            src=\"images/yoga.png\""
         }
       ]
     },
@@ -53,12 +53,12 @@
       "file": "frontend:openalgo/frontend/src/pages/RateLimited.tsx",
       "replacements": [
         {
-          "find": "import { Link } from 'react-router'\n",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'\n"
+          "find": "import { Link } from 'react-router'",
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "",
-          "replace": ""
+          "find": "            src=\"images/yoga.png\"",
+          "replace": "            src=\"images/yoga.png\""
         }
       ]
     },
@@ -66,12 +66,12 @@
       "file": "frontend:openalgo/frontend/src/pages/ServerError.tsx",
       "replacements": [
         {
-          "find": "import { Link } from 'react-router'\n",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'\n"
+          "find": "import { Link } from 'react-router'",
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "",
-          "replace": ""
+          "find": "            src=\"images/yoga.png\"",
+          "replace": "            src=\"images/yoga.png\""
         }
       ]
     },
@@ -79,20 +79,20 @@
       "file": "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
       "replacements": [
         {
-          "find": "import { useCallback, useEffect, useRef, useState } from 'react'\n",
-          "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'\n"
+          "find": "import { useCallback, useEffect, useRef, useState } from 'react'",
+          "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
         },
         {
-          "find": "            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex flex-col items-center justify-center gap-4\">",
-          "replace": "            <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex flex-col items-center justify-center gap-4\">"
+          "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex flex-col items-center justify-center gap-4\">",
+          "replace": "<img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex flex-col items-center justify-center gap-4\">"
         },
         {
-          "find": "            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <div className=\"max-w-md text-center space-y-4 px-6\">",
-          "replace": "            <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <div className=\"max-w-md text-center space-y-4 px-6\">"
+          "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />",
+          "replace": "<img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />"
         },
         {
-          "find": "            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />",
-          "replace": "            <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />"
+          "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <div className=\"max-w-md text-center space-y-4 px-6\">",
+          "replace": "<img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <div className=\"max-w-md text-center space-y-4 px-6\">"
         },
         {
           "find": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>\n        </div>",
@@ -104,16 +104,16 @@
       "file": "frontend:openalgo/frontend/src/pages/Playground.tsx",
       "replacements": [
         {
-          "find": "import { Link, useNavigate } from 'react-router'\n",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link, useNavigate } from 'react-router'\n"
+          "find": "import { Link, useNavigate } from 'react-router'",
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link, useNavigate } from 'react-router'"
+        },
+        {
+          "find": "                    src=\"/images/android-chrome-192x192.png\"",
+          "replace": "                    src=\"images/android-chrome-192x192.png\""
         },
         {
           "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />",
           "replace": "<img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />"
-        },
-        {
-          "find": "                    src=\"/images/android-chrome-192x192.png\"\n                    alt=\"OpenAlgo\"\n",
-          "replace": "                    src=\"images/android-chrome-192x192.png\"\n                    alt={wordFor('brand.mark')}\n"
         }
       ]
     }
