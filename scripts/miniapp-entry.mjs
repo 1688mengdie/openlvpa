@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { REPO_ROOT, absorbedProjects, frontend, frontendMembership, frontendProduct, frontendRoots, frontendSourceRoot, hiddenFromWalk, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { REPO_ROOT, absorbedProjects, frontend, frontendMembership, frontendProduct, frontendRoots, frontendSourceRoot, hiddenFromWalk, treeMember, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -84,8 +84,7 @@ const REPLY_SHAPE = /\)\)\n(?=[?:,)\]};\s])/g;
 const UTILITY_SELECTOR = /\.(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_-])*\\\([^)]*\\\)(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_/-])*\{[^{}]*$/u;
 
 function frontendProductPath(project) {
-  const { artifact } = frontendProduct(project);
-  return join(frontendSourceRoot(project), ...artifact.split('/'));
+  return join(mirrorRoot(project), ...payloadFrontendRoot(project), ...frontendProduct(project).artifact.split('/'));
 }
 
 function specifiersOf(body, pattern) {
@@ -265,10 +264,8 @@ export function resolveLanding(payload) {
   return join(userRoot, INSTALLED_MINIAPPS, payload.appId);
 }
 
-function frontendRootPath(project, payload) {
-  const root = mirrorRoot(project);
-  const held = payloadFrontendRoot(project);
-  return held === '.' ? root : join(root, ...held.split('/'));
+function frontendRootPath(project) {
+  return join(mirrorRoot(project), treeMember(payloadFrontendRoot(project)));
 }
 
 function builtPath(root, from, reference) {
@@ -774,7 +771,7 @@ export function landBundle(payload, project, target, patches) {
   const product = landingProduct(project);
   const page = splitPage(product);
   const written = pageFor(product, page);
-  const module = selfContainedModule(product, frontendSourceRoot(project), page, written);
+  const module = selfContainedModule(product, frontendRootPath(project), page, written);
   const places = backendPlaces(project);
   places.set(COMPILED_HTML, written);
   for (const [name, body] of [

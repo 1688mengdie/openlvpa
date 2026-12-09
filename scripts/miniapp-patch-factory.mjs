@@ -185,10 +185,9 @@ function declare(name, files, creates = []) {
   console.log(`[miniapp-patch-factory] patches/${name}: ${files.length} file(s), ${creates.length} created`);
 }
 
-const routeRows = [...navigation, ...profile].map(([href, key]) => `  '${key}': '${href}',`).join('\n');
 const navRows = (rows) => rows.map(([href, key, icon, rest = '']) => `  { href: '${href}', label: '${key}', icon: ${icon}${rest} },`).join('\n');
 
-const navigationModule = `import { wordFor, type Word } from '@/i18n'
+const navModule = `import { wordFor, type Word } from '@/i18n'
 import {
   BarChart3,
   Bell,
@@ -218,10 +217,6 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react'
-
-const ROUTES: Record<Word, string> = {
-${routeRows}
-}
 
 export interface NavItem {
   href: string
@@ -325,8 +320,12 @@ export function useWord(): (key: Word) => string {
 declare('openalgo.frontend-carries-every-word-in-one-table.patch.json', [], [{ file: `${ROOT}/src/i18n/index.ts`, body: wordModule }]);
 
 declare('openalgo.frontend-names-every-screen-in-one-word-table.patch.json', [
-  entry('src/config/navigation.ts', [['import {\n  BarChart3,', navigationModule]]),
+  entry('src/config/navigation.ts', [['import {\n  BarChart3,', navModule]]),
   entry('src/hooks/usePageTitle.ts', [["import { useEffect } from 'react'\nimport { useLocation } from 'react-router'\n", hookModule]]),
+]);
+
+declare('openalgo.frontend-writes-the-document-in-the-word-it-states.patch.json', [
+  entry('index.html', [['<html lang="en">', '<html lang="zh-CN">']]),
 ]);
 
 declare('openalgo.frontend-writes-the-navbar-in-the-word-it-states.patch.json', [
