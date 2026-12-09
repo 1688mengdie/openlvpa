@@ -40,7 +40,7 @@ import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
 import { nsh } from './nsh-tool.mjs';
-import { buildFrontend, frontendDeclarations, landFrontend, statesTree } from './frontend-product.mjs';
+import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
@@ -657,20 +657,9 @@ function frontend(projects, environment) {
   console.log(`[sync-upstream] vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
 
-function payloadFrontends(projects, environment) {
-  const declared = frontendDeclarations();
-  let landed = 0;
-  for (const project of projects.filter((entry) => statesTree(entry))) {
-    landFrontend(project, declared);
-    landed += declared.filter((face) => face.tree === project.id).length;
-    const product = buildFrontend(project, environment);
-    console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
-  }
-  if (declared.length > 0 && landed === 0) {
-    throw new Error(
-      `[sync-upstream] ${declared.length} frontend declaration(s) stand under patches/ and no step of this run reads one: the tree a ` +
-        'frontend declaration lands in is the tree this run builds a payload from',
-    );
+function payload() {
+  for (const held of syncOpenAlgoFrontend()) {
+    console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
   }
 }
 
@@ -682,9 +671,9 @@ async function compose(projects, environment) {
   writeCards();
   installWrapper(own);
   patches(projects);
-  payloadFrontends(projects, own);
   await webComponent(own);
   frontend(projects, own);
+  payload();
   const card = rootCardPath();
   const seeded = seedRootCard(readJson(card));
   if (readFileSync(card, 'utf8') !== seeded) {
