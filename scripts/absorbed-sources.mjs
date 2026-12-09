@@ -3,7 +3,6 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rootCardMerged } from './sync-absorbed-frontend.mjs';
 import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, bench, targetDir, targetPath } from './target-dir.mjs';
 
@@ -1488,7 +1487,7 @@ export function frontendRootOf(project) {
 }
 
 function clientCard(text, root) {
-  const card = seedRootCard(readJsonText(text, TREE_PACKAGE_MANIFEST), rootCardMerged(treeMember(root)));
+  const card = seedRootCard(readJsonText(text, TREE_PACKAGE_MANIFEST), rootCardMerged());
   if (card.dependencies !== undefined) delete card.dependencies.openalgo;
   return `${JSON.stringify(card, null, 2)}\n`;
 }
@@ -1581,7 +1580,20 @@ export function frontendMembership(project, root) {
   return held.membership;
 }
 
-export function seedRootCard(card, merged = new Map()) {
+export function rootCardMerged() {
+  const merged = new Map(rootCardMerges().map((key) => [key, {}]));
+  for (const project of absorbedProjects()) {
+    const section = snapshotSections(project).get(TREE_PACKAGE_MANIFEST);
+    if (section === undefined) continue;
+    const card = readJsonText(section.text, `${project.id}/${TREE_PACKAGE_MANIFEST}`);
+    for (const [key, stated] of merged) {
+      for (const [name, range] of Object.entries(card?.[key] ?? {})) if (stated[name] === undefined) stated[name] = range;
+    }
+  }
+  return merged;
+}
+
+export function seedRootCard(card, merged = rootCardMerged()) {
   for (const [key, value] of rootCardSettings()) card[key] = JSON.parse(value);
   for (const key of rootCardMerges()) {
     card[key] = { ...(merged.get(key) ?? {}), ...card[key] };

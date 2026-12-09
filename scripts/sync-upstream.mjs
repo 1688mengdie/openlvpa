@@ -33,7 +33,7 @@ import {
   treeMember,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { frontendEntries, hostWorkspace, rootCardMerged, writeFrontendText } from './sync-absorbed-frontend.mjs';
+import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { wrapperBinary } from './build-environment.mjs';
@@ -653,7 +653,7 @@ function writeCards() {
 
 function rootCardSeed() {
   const file = rootCardPath();
-  writeFileSync(file, seedRootCard(readJson(file), rootCardMerged('')), 'utf8');
+  writeFileSync(file, seedRootCard(readJson(file)), 'utf8');
 }
 
 const APP = 'src/apps/desktop-nsh';

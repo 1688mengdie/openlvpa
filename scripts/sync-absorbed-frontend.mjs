@@ -251,19 +251,6 @@ export function frontendEntries() {
   return { nextText, packages: unique.length };
 }
 
-export function rootCardMerged(directory) {
-  const merged = new Map(rootCardMerges().map((key) => [key, {}]));
-  for (const project of absorbedProjects()) {
-    const section = snapshotSections(project).get(`${directory}/${TREE_PACKAGE_MANIFEST}`);
-    if (section === undefined) continue;
-    const card = readManifest(section.text, `${project.id}/${directory}/${TREE_PACKAGE_MANIFEST}`);
-    for (const [key, stated] of merged) {
-      for (const [name, range] of Object.entries(card?.[key] ?? {})) if (stated[name] === undefined) stated[name] = range;
-    }
-  }
-  return merged;
-}
-
 export function writeFrontendCard() {
   const { nextText } = frontendEntries();
   writeFrontendText(hostWorkspace(), nextText);
