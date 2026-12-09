@@ -2,9 +2,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_ROOT, SERIES_HOME, asciiPath, installStepFileOf, mirrorRoot, seriesHome } from './absorbed-sources.mjs';
+import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorRoot, seriesHome } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { standRun, speakRun } from './target-dir.mjs';
+import { speakRun } from './target-dir.mjs';
 import { ownEnvironment } from './build-environment.mjs';
 import { nshReleaseEnvironment } from './nsh-tool.mjs';
 import { readJsonText } from './toml-lines.mjs';
@@ -74,68 +74,32 @@ function say(what) {
   process.stdout.write(`[run-chain] ${what}\n`);
 }
 
-function run(command, args, cwd, environment) {
-  const settled = standRun(command, args, {
-    cwd,
-    environment,
-    encoding: 'utf8',
-    maxBuffer: 512 * 1024 * 1024,
-  });
-  if (settled.said !== '') process.stderr.write(`${settled.said}\n`);
-  return settled;
-}
-
 function spoken(command, args, cwd, environment) {
   return speakRun(command, args, { cwd, environment, stdio: 'inherit', windowsHide: true });
 }
 
-const PACKAGED = 'desktop-nsh-package';
-
 const PROFILE = 'release';
 
-const OUTPUTS = 'outputs';
+const PACKAGING = 'desktop-nsh-package.mjs';
 
-const INSTALLER_CARD = 'app.json';
+const OUTPUT_DIRECTORY = ['target', 'desktop-nsh'];
 
-const INSTALLER_NAME = 'installerName';
-
-const TEMPLATE_SLOT = /\$\{([A-Za-z0-9_.]+)\}/gu;
-
-function outputOf() {
-  return asciiPath([PACKAGED, OUTPUTS]);
-}
+const INSTALLER_LINE = /^installer (.+)$/u;
 
 function packaging() {
-  return installStepFileOf(SERIES_HOME, `scripts/${PACKAGED}.mjs`);
-}
-
-function packageName() {
-  return JSON.parse(readFileSync(installStepFileOf(SERIES_HOME, 'package.json'), 'utf8')).name;
-}
-
-function installerTemplate() {
-  const card = join(mirrorRoot(seriesHome()), PACKAGED, INSTALLER_CARD);
-  if (!existsSync(card)) {
-    throw noStep(`${card} stands nowhere, and it is the card that states the name of the installation this step reads, so no installation lands here`);
-  }
-  const named = JSON.parse(readFileSync(card, 'utf8'))[INSTALLER_NAME];
-  if (typeof named !== 'string' || named === '') {
-    throw noStep(`${card} states no \`${INSTALLER_NAME}\`, and that field is the name of the installation this step reads, so no installation lands here`);
-  }
-  return named;
+  return installStepFileOf(SERIES_HOME, `scripts/${PACKAGING}`);
 }
 
 async function pack(environment) {
-  await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), await nshReleaseEnvironment(environment));
-  const version = readFileSync(installStepFileOf(SERIES_HOME, 'package.json'), 'utf8').match(/"version"\s*:\s*"([^"]+)"/u)?.[1];
-  const written = join(outputOf(), installerTemplate().replace(TEMPLATE_SLOT, (_, slot) => ({
-    appName: packageName(),
-    version,
-    arch: /aarch64|arm64/u.test(process.arch) ? 'arm64' : 'x64',
-  })[slot.split('.').pop()]));
-  if (!existsSync(written)) throw noStep(`${written} stands nowhere once the packaging step stands done, so no installation lands here`);
-  say(`build: ${written} is the installation the packaging step roots here`);
-  return written;
+  const settled = await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), environment);
+  const written = settled.read.split(/\r?\n/u).map((line) => INSTALLER_LINE.exec(line.trim())?.[1]).filter((at) => at !== undefined);
+  if (written.length !== 1) {
+    throw noStep(`the packaging step states ${written.length} installation(s) and a run reads one, so no installation lands here`);
+  }
+  const at = join(mirrorRoot(seriesHome()), ...OUTPUT_DIRECTORY, ...written[0].split(/[\\/]/u).filter((part) => part !== ''));
+  if (!existsSync(at)) throw noStep(`${at} stands nowhere once the packaging step stands done, so no installation lands here`);
+  say(`build: ${at} is the installation the packaging step lays here`);
+  return at;
 }
 
 function fromMirror(environment) {
@@ -164,10 +128,9 @@ async function undone(steps, at, environment, error) {
 
 export async function runChain(entranceName) {
   const steps = readShape()(entranceName);
-  let environment = ownEnvironment(hostEnvironment());
+  const environment = await nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
   for (let at = 0; at < steps.length; at += 1) {
     try {
-      if (steps[at] === PACKAGED) environment = await nshReleaseEnvironment(environment);
       await RECIPES.get(steps[at])(environment);
     } catch (error) {
       await undone(steps, at, environment, error);
