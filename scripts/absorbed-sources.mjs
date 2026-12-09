@@ -578,12 +578,8 @@ export function checkAnchors(name, replacements, landed) {
 
 const DEPLOYED_ORIGIN = /((?<quote>["'`]))\/(?=[A-Za-z0-9._-]+\/)/gu;
 
-export function landPath(replace, find) {
-  const at = replace.indexOf(find);
-  if (at === -1) return replace;
-  const head = replace.slice(0, at);
-  const tail = replace.slice(at + find.length);
-  return `${head}${find.replace(new RegExp(DEPLOYED_ORIGIN.source, 'gu'), '$1')}${tail}`;
+export function landPath(replace) {
+  return replace.replace(new RegExp(DEPLOYED_ORIGIN.source, 'gu'), '$1');
 }
 
 export function patchSource(source, face, name) {
@@ -592,6 +588,7 @@ export function patchSource(source, face, name) {
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
   );
   checkAnchors(name, replacements, landed);
+  const where = name === undefined ? 'a declaration' : `patches/${name}`;
   let text = source;
   const lost = [];
   for (const [stated, { find, replace }] of replacements.entries()) {
@@ -600,8 +597,14 @@ export function patchSource(source, face, name) {
       lost.push({ find, count, order: stated + 1 });
       return { text, stated: replacements.length, lost };
     }
+    if (!replace.startsWith(find) && !replace.endsWith(find)) {
+      throw new Error(
+        `[absorbed-sources] ${where} covers \`find\` as ${JSON.stringify(find.slice(0, 60))} and rewrites ${replace.length} bytes that ` +
+          'begin and end elsewhere, so what it does not rewrite stays in the source beside what it does',
+      );
+    }
     const at = text.indexOf(find);
-    text = `${text.slice(0, at)}${landPath(replace, find)}${text.slice(at + find.length)}`;
+    text = `${text.slice(0, at)}${landPath(replace)}${text.slice(at + find.length)}`;
   }
   return { text, stated: replacements.length, lost };
 }
@@ -1434,11 +1437,10 @@ const PAYLOAD_TREE = 'tree';
 const WORKSPACE_CARD = [
   'packages:',
   '  - "."',
-  'ignoredBuiltDependencies:',
-  '  - "@openuidev/lang-core"',
-  '  - es5-ext',
+  'allowBuilds:',
+  '  "@openuidev/lang-core": false',
+  '  es5-ext: false',
   'confirmModulesPurge: false',
-  '',
 ].join('\n');
 
 export function frontendRootOf(project) {
