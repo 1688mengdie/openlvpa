@@ -15,6 +15,8 @@ pub const ROOT_BESIDE: &str = "lvpa-root.txt";
 
 pub const REPOSITORY_MARKER: &str = ".git";
 
+pub const MIRROR_DIRECTORY: &str = ".lvpa/mirror";
+
 pub struct SourceTree {
     pub id: String,
     pub root: String,
@@ -174,19 +176,28 @@ pub fn trees() -> Result<(PathBuf, Vec<SourceTree>), SourcesError> {
         return Err(SourcesError::Missing(PathBuf::from(DECLARATION_RELATIVE)));
     };
     let text = std::fs::read_to_string(&path).map_err(|error| unreadable(&path, &error))?;
-    Ok((repository_of(&path), parse_projects(&text)))
+    let repository = repository_of(&path);
+    Ok((repository.clone(), parse_projects(&text, &repository)))
 }
 
-fn parse_projects(text: &str) -> Vec<SourceTree> {
+fn parse_projects(text: &str, repository: &Path) -> Vec<SourceTree> {
     projects_array(text)
         .iter()
         .filter_map(|entry| {
-            Some(SourceTree {
-                id: string_value(entry, "id")?,
-                root: string_value(entry, "root")?,
-            })
+            let id = string_value(entry, "id")?;
+            let root = match string_value(entry, "root") {
+                Some(root) => root,
+                None => mirror_root(&id, repository).to_string_lossy().into_owned(),
+            };
+            Some(SourceTree { id, root })
         })
         .collect()
+}
+
+/// The place a tree is mirrored at when its entry states no root of its own: the one place a mirror is laid, which is the
+/// root the take addresses it by, and no entry states it a second time.
+fn mirror_root(id: &str, repository: &Path) -> PathBuf {
+    [repository, Path::new(MIRROR_DIRECTORY), Path::new(id)].iter().collect()
 }
 
 fn projects_array(text: &str) -> Vec<String> {
