@@ -46,7 +46,7 @@ export function writeFrontendText(card, text) {
   return written;
 }
 
-function withoutLifecycle(text, where, merged) {
+function withoutLifecycle(text, where) {
   const card = readManifest(text, where);
   const stated = card?.scripts;
   const lifecycle = typeof stated === 'object' && stated !== null
@@ -56,7 +56,7 @@ function withoutLifecycle(text, where, merged) {
     for (const name of lifecycle) delete stated[name];
     if (Object.keys(stated).length === 0) delete card.scripts;
   }
-  return seedRootCard(card, merged);
+  return `${JSON.stringify(card, null, 2)}\n`;
 }
 
 function readManifest(text, where) {
