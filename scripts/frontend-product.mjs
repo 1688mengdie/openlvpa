@@ -106,20 +106,23 @@ export function landFrontend(project, declarations) {
       if (!existsSync(at)) {
         throw new Error(`[frontend-product] patches/${declared.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
-      const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-      return { at, entry, landed: patchSource(source, { landed: declared.landed, replacements: entry.replacements }, declared.name) };
+      return { at, entry, text: readFileSync(at, 'utf8').replace(/\r\n/g, '\n') };
     });
+    const stated = new Map();
+    for (const one of carried) stated.set(one.at, stated.get(one.at) ?? one.text);
+    const landed = new Map();
     for (const one of carried) {
-      if (one.landed.lost.length !== 0) {
-        const missed = one.landed.lost.map((held) => `${JSON.stringify(held.find)} stands ${held.count} times`);
+      const held = patchSource(landed.get(one.at) ?? stated.get(one.at), { landed: declared.landed, replacements: one.entry.replacements }, declared.name);
+      for (const missed of held.lost) {
         throw new Error(
-          `[frontend-product] patches/${declared.name} lands part of ${one.entry.file} and ${missed.join(', ')}, and a declaration lands ` +
-            'whole or not at all',
+          `[frontend-product] patches/${declared.name} lands part of ${one.entry.file} and ${JSON.stringify(missed.find)} stands ` +
+            `${missed.count} times, and a declaration lands whole or not at all`,
         );
       }
+      landed.set(one.at, held.text);
     }
     kept.push(declared.name);
-    for (const one of carried) writeFileSync(one.at, one.landed.text, 'utf8');
+    for (const [at, text] of landed) writeFileSync(at, text, 'utf8');
     for (const one of declared.creates) {
       const at = inside(root, one.file);
       mkdirSync(dirname(at), { recursive: true });
