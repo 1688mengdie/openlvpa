@@ -9,13 +9,9 @@ const CARGO_DIRECTORY = ".cargo";
 
 const CARD = "config.toml";
 
-const CONTROLLED = Object.freeze(["CARGO_TARGET_DIR", "RUSTC_WRAPPER"]);
-
 const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
 
 export function ownEnvironment(environment) {
-  const held = { ...environment };
-  for (const name of CONTROLLED) delete held[name];
   const wrapper = wrapperBinary();
   const carried = {
     CARGO_TARGET_DIR: targetDir(),
@@ -24,7 +20,7 @@ export function ownEnvironment(environment) {
     LVPA_ABSORBED_SOURCES: DECLARATION,
     ...(existsSync(wrapper) ? { RUSTC_WRAPPER: wrapper } : {}),
   };
-  return chainEnvironment(carried, held);
+  return chainEnvironment(carried, environment);
 }
 
 export function wrapperBinary() {

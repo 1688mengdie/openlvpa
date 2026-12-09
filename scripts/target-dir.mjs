@@ -28,8 +28,12 @@ export const PNPM_CONFIGURATION = new Map([
   ['modules-dir', PNPM_MODULES_DIR],
 ]);
 
+export const CONTROLLED = Object.freeze(['CARGO_TARGET_DIR', 'RUSTC_WRAPPER']);
+
 export function chainEnvironment(added = {}, environment) {
-  return { ...environment, ...added };
+  const held = { ...environment };
+  for (const name of CONTROLLED) delete held[name];
+  return { ...held, ...added };
 }
 
 export function pnpmEnvironment(environment) {
