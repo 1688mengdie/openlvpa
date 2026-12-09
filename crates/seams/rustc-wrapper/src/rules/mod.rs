@@ -32,96 +32,48 @@ pub struct CrateSpec {
     pub rules: &'static [Rule],
 }
 
-/// A seam crate placed in the mirror workspace as a member: the place it stands at from the repository root, and the crate
-/// the card at that place states itself as.
-pub struct SeamMember(&'static str, &'static str);
+/// A seam's own crate: the crate the seam's source is written into, and the card it stands as.
+pub struct OwnedCrate {
+    pub path: &'static str,
+    pub package: &'static str,
+    pub edges: &'static [SeamDependency],
+}
 
-const NO_FEATURES: &[String] = &[];
-
-impl SeamMember {
-    pub const fn of(path: &'static str, package: &'static str) -> Self {
-        Self(path, package)
+impl OwnedCrate {
+    /// The name the covered crate reads this crate by as a module: the one statement of it, which every reader of that name
+    /// takes it from.
+    pub fn module(&self) -> String {
+        self.package.replace('-', "_")
     }
 
-    pub const fn into_dependency(self) -> SeamDependency {
-        SeamDependency {
-            name: self.1,
-            package: self.1,
-            version: None,
-            declared: "",
-            features: NO_FEATURES,
-            stands_down: false,
-            landing: Landing::SeamModule(self.0),
-            managed: Managed::Host,
+    pub fn card(&self) -> PathBuf {
+        crate::sources::repository_root()
+            .join(self.path.trim_end_matches('/'))
+            .join(crate::sources::HOST_MANIFEST)
+    }
+
+    /// The source of the module this crate stands as, read below the root its card stands in: a card carrying no module
+    /// source is no crate this pass can land a seam body from, so it stops the pass at the place it was read.
+    pub fn source(&self, card: &Path) -> std::io::Result<PathBuf> {
+        let source = card.parent().unwrap_or(card).join(MODULE_SOURCE);
+        match source.is_file() {
+            true => Ok(source),
+            false => Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("{} states no module source at {}", card.display(), source.display()),
+            )),
         }
     }
-
-    pub const fn hosted(self) -> SeamDependency {
-        let mut hosted = self.into_dependency();
-        hosted.landing = Landing::HostManifest;
-        hosted.managed = Managed::Consolidated;
-        hosted
-    }
 }
 
-/// The place the source of the module a seam stands as is read from, inside the crate that module is.
-pub fn seam_source(member: &Path) -> PathBuf {
-    member.join(SEAM_SOURCE)
-}
+const MODULE_SOURCE: &str = "src/lib.rs";
 
-const SEAM_SOURCE: &str = "src/lib.rs";
+const NO_FEATURES: &[String] = &[];
 
 pub struct Seam {
     pub module: &'static str,
     pub seeds: &'static [&'static str],
-    /// The crate this seam stands as: stated here, so no pass reads it out of `edges`.
-    pub module_edge: &'static SeamDependency,
-    pub edges: &'static [SeamDependency],
-}
-
-/// The card an edge lands in, carried by the edge itself: the place a card stands is the landing's own field, so the pass
-/// never spells a card a second time, and no edge lands in a card standing nowhere.
-pub enum Landing {
-    /// The card of the crate the pass was handed, which states the edges that crate reads its host through.
-    HostManifest,
-    /// The card of this repository's own crate: the place the repository root lists it under, and the card there.
-    SeamModule(&'static str),
-    /// The card of a crate of an absorbed tree, read at the tree the tree table states.
-    MemberManifest { tree: &'static str, path: &'static str },
-}
-
-impl Landing {
-    /// The place this landing's crate stands at, below the root its own field is anchored to.
-    pub fn crate_root(&self, trees: &Trees) -> Option<PathBuf> {
-        match self {
-            Landing::HostManifest => None,
-            Landing::SeamModule(path) => Some(crate::sources::repository_root().join(path.trim_end_matches('/'))),
-            Landing::MemberManifest { tree, path } => Some(trees.root(tree)?.join(path)),
-        }
-    }
-
-    /// The card this landing states: the one crate's card, or the place a covered edge lands, which the pass reads off the
-    /// crate it was handed.
-    pub fn card(&self, host_manifest: &Path, trees: &Trees) -> PathBuf {
-        match self {
-            Landing::HostManifest => host_manifest.to_path_buf(),
-            Landing::SeamModule(_) | Landing::MemberManifest { .. } => self
-                .crate_root(trees)
-                .unwrap_or_default()
-                .join(crate::sources::HOST_MANIFEST),
-        }
-    }
-}
-
-impl PartialEq for Landing {
-    fn eq(&self, other: &Self) -> bool {
-        matches!(
-            (self, other),
-            (Landing::HostManifest, Landing::HostManifest)
-                | (Landing::SeamModule(_), Landing::SeamModule(_))
-                | (Landing::MemberManifest { .. }, Landing::MemberManifest { .. })
-        )
-    }
+    pub owned: &'static OwnedCrate,
 }
 
 pub struct SeamDependency {
@@ -134,10 +86,11 @@ pub struct SeamDependency {
     pub landing: Landing,
     pub managed: Managed,
 }
+
 impl SeamDependency {
-    /// An edge a seam's own card already states: the card the seam stands at is the one declaration of the version and the
-    /// features, so the seam names the package and reads neither a second time.
-    pub const fn member(package: &'static str, tree: &'static str) -> Self {
+    /// An edge a crate already states on its own card: the card the landing names is the one declaration of the version and
+    /// the features, so the edge names the package and the place and reads neither a second time.
+    const fn stated(package: &'static str, landing: Landing, managed: Managed) -> Self {
         Self {
             name: package,
             package,
@@ -145,9 +98,30 @@ impl SeamDependency {
             declared: "",
             features: NO_FEATURES,
             stands_down: false,
-            landing: Landing::MemberManifest { tree, path: "" },
+            landing,
+            managed,
+        }
+    }
+
+    /// An edge a seam's own crate states in its own card: the card that crate stands as is the one declaration of the
+    /// version and the features, so the edge names the package and reads neither a second time.
+    pub const fn member(package: &'static str) -> Self {
+        Self {
+            name: package,
+            package,
+            version: None,
+            declared: "",
+            features: NO_FEATURES,
+            stands_down: false,
+            landing: Landing::MemberManifest { tree: "", path: "" },
             managed: Managed::Replaced,
         }
+    }
+
+    /// The edge the covered crate reads this seam's own crate through: it lands in the card of that crate, and every crate
+    /// of this repository states it under the package's name at the place `path` names.
+    pub const fn hosted(package: &'static str, path: &'static str) -> Self {
+        Self::stated(package, Landing::HostManifest { path }, Managed::Consolidated)
     }
 
     pub fn origin(&self, relative: &str) -> String {
@@ -171,43 +145,84 @@ impl SeamDependency {
     pub fn extern_crate(&self) -> Option<String> {
         match self.landing {
             Landing::MemberManifest { .. } => None,
-            Landing::SeamModule(_) | Landing::HostManifest => Some(self.declared_name()),
+            Landing::HostManifest { .. } => Some(self.declared_name()),
         }
     }
 
     /// The name a package is read by as a crate: the one statement of it, which every name below is taken from.
-    pub fn alias(&self) -> String {
-        self.package.replace('-', "_")
+    pub fn alias(&self) -> Option<String> {
+        Some(self.package.replace('-', "_"))
     }
 
-    /// The key the edge stands under, read by the landing it carries: a seam crate this repository writes into a card of its own
-    /// states its name as package and as crate, so the key is the package's name; an edge landed in a card the mirror writes is
-    /// read by the crate name the package is, since that is the name the code the card serves spells.
+    /// The key the edge stands under, read by the landing it carries: a crate of this repository states its edge under the
+    /// package's name, and an edge landed in a card the pass writes is read by the crate name the package is, since that is
+    /// the name the code the card serves spells.
     pub fn declared_name(&self) -> String {
-        match self.landing {
-            Landing::SeamModule(_) => self.package.to_string(),
-            Landing::HostManifest | Landing::MemberManifest { .. } => match self.declared.is_empty() {
-                false => self.declared.to_string(),
-                true => self.alias(),
-            },
+        match self.declared.is_empty() {
+            false => self.declared.to_string(),
+            true => self.alias().unwrap_or_else(|| self.name.to_string()),
+        }
+    }
+
+    /// The place this edge's own crate stands at, read below the tree its landing states: an edge landing in the card of the
+    /// crate the pass was handed stands at no place of its own.
+    pub fn declared_crate_root(&self, trees: &Trees) -> Option<PathBuf> {
+        match &self.landing {
+            Landing::HostManifest { .. } => None,
+            Landing::MemberManifest { tree, path } => Some(trees.root(tree)?.join(path.trim_end_matches('/'))),
+        }
+    }
+
+    /// The one place this edge's card stands, read by the landing it carries: the card the pass was handed, or the card at
+    /// the place the landing states. An edge whose landing states no place stands on the card the crate it is owed by states,
+    /// which is the card the pass was handed.
+    pub fn card(&self, host_manifest: &Path, trees: &Trees) -> PathBuf {
+        match &self.landing {
+            Landing::HostManifest { .. } => host_manifest.to_path_buf(),
+            Landing::MemberManifest { .. } => {
+                let root = match self.declared_crate_root(trees) {
+                    Some(root) => root,
+                    None => return host_manifest.to_path_buf(),
+                };
+                root.join(crate::sources::HOST_MANIFEST)
+            }
         }
     }
 }
 
-/// Every tree root the pass acts on, resolved once: the tree a spec is written for and the tree an edge is read by are read
-/// off the one table this pass was handed, and no crate stands anywhere but below a root standing here.
+/// Every tree root the pass acts on, resolved once: the tree a spec is written for and the tree a landing is read by are
+/// read off the one table this pass was handed, and every tree a landing names stands resolved here before the pass reads a
+/// card below it.
 pub struct Trees {
     roots: BTreeMap<String, PathBuf>,
 }
 
 impl Trees {
-    /// The trees this pass stands over, each read at the root the one declaration names for it, or the declaration read as no
-    /// table at all. Whether a root stands on the disk is the question of the step that takes the tree, not of this one.
     pub fn resolve() -> Result<Self, Unresolved> {
         let (repository, trees) = crate::sources::trees().map_err(|error| Unresolved::NoTable(error.to_string()))?;
         let mut roots = BTreeMap::new();
         for held in &trees {
             roots.insert(held.id.clone(), crate::sources::resolve_root(held, &repository));
+        }
+        let mut named: Vec<&'static str> = registered().iter().map(|spec| spec.source_tree).collect();
+        for spec in registered() {
+            for dependency in spec.dependencies.iter() {
+                if let Some((tree, _)) = dependency.landing.standing() {
+                    named.push(tree);
+                }
+            }
+            for seam in spec.seams {
+                for dependency in seam.owned.edges.iter() {
+                    if let Some((tree, _)) = dependency.landing.standing() {
+                        named.push(tree);
+                    }
+                }
+            }
+        }
+        for tree in named {
+            if !roots.contains_key(tree) {
+                return Err(Unresolved::NoTree(tree));
+            }
         }
         Ok(Self { roots })
     }
@@ -218,7 +233,7 @@ impl Trees {
 }
 
 /// Why a tree of this pass stands unresolved: the declaration the roots are read off reads as no table at all, or it marks no
-/// root for one tree.
+/// root for one tree a spec or a landing names.
 pub enum Unresolved {
     NoTable(String),
     NoTree(&'static str),
@@ -242,12 +257,54 @@ impl std::fmt::Display for Unresolved {
 pub enum Managed {
     Consolidated,
     Replaced,
-    Host,
 }
 
 impl Managed {
     pub fn adds_an_edge(&self) -> bool {
         matches!(self, Self::Consolidated | Self::Replaced)
+    }
+}
+
+/// The card an edge lands in, carried by the edge itself: the place a card stands is the landing's own field, so the pass
+/// never spells a card a second time, and no edge lands in a card standing nowhere.
+pub enum Landing {
+    /// The card of the crate the pass was handed, which states the edges that crate reads its host through, at the place
+    /// the edge stands at from this repository's root.
+    HostManifest { path: &'static str },
+    /// The card of a crate of an absorbed tree, read at the tree the tree table states. A landing stating no tree stands on
+    /// the card of the crate it is owed by, which is the card the pass was handed.
+    MemberManifest { tree: &'static str, path: &'static str },
+}
+
+impl Landing {
+    /// The tree this landing's card is read below, and the place it holds there: a card read below no tree states none, so
+    /// every tree a card is read below is resolved before any card is read.
+    pub fn standing(&self) -> Option<(&'static str, &'static str)> {
+        let (tree, path) = match self {
+            Landing::HostManifest { .. } => return None,
+            Landing::MemberManifest { tree, path } => (*tree, *path),
+        };
+        match tree.is_empty() {
+            true => None,
+            false => Some((tree, path)),
+        }
+    }
+
+    /// The place this landing states the edge stands at, which every reader of that place takes it from.
+    pub fn path(&self) -> &'static str {
+        match self {
+            Landing::HostManifest { path } | Landing::MemberManifest { path, .. } => path,
+        }
+    }
+}
+
+impl PartialEq for Landing {
+    fn eq(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (Landing::HostManifest { .. }, Landing::HostManifest { .. })
+                | (Landing::MemberManifest { .. }, Landing::MemberManifest { .. })
+        )
     }
 }
 
@@ -311,7 +368,7 @@ pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     let mut out: Vec<&'static Seam> = Vec::new();
     for spec in registered() {
         for seam in spec.seams.iter() {
-            if seam.module == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
+            if seam.module == module {
                 out.push(seam);
             }
         }
@@ -364,7 +421,7 @@ pub struct Covered {
 
 pub fn cover(crate_src: &str) -> Covered {
     let trees = Trees::resolve().unwrap_or_else(|unresolved| {
-        eprintln!("[lvpa-wrapper] FATAL: {unresolved}. No crate of this pass has a root to be read at, so the pass stops here.");
+        eprintln!("[lvpa-wrapper] FATAL: {unresolved}. No crate of this pass stands stated against a tree, so the pass stops here.");
         exit(93);
     });
     let claimed = claimed_roots(&trees).unwrap_or_else(|unresolved| {
@@ -376,33 +433,47 @@ pub fn cover(crate_src: &str) -> Covered {
     });
     let mut matches: Vec<&'static CrateSpec> = Vec::new();
     let mut inside: Vec<&'static CrateSpec> = Vec::new();
-    for (spec, root) in &claimed {
-        if declares(crate_src, root) {
+    for (spec, root) in claimed {
+        if declares(crate_src, &root) {
             matches.push(spec);
-        } else if declared_subdirectory(crate_src, root) {
+        } else if declared_subdirectory(crate_src, &root) {
             inside.push(spec);
         }
     }
-    let coverage = match matches.len() {
-        1 if inside.is_empty() => Coverage::Claimed(matches[0]),
-        0 if inside.is_empty() => Coverage::Uncovered,
-        1 if matches[0].source_dir != matches[0].crate_root => {
+    let coverage = match inside.len() {
+        0 => match matches.len() {
+            1 => Coverage::Claimed(matches[0]),
+            0 => Coverage::Uncovered,
+            _ => {
+                let paths: Vec<String> = matches
+                    .iter()
+                    .map(|spec| format!("{} in tree `{}`", spec.crate_root, spec.source_tree))
+                    .collect();
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: {} specs claim the same crate root {crate_src}: {paths:?}. \
+                     A crate must be covered by exactly one spec; resolve the overlap before building.",
+                    matches.len()
+                );
+                exit(94);
+            }
+        },
+        1 => {
             eprintln!(
-                "[lvpa-wrapper] FATAL: {crate_src} sits in a tree this pass declares, and no crate declaration names \
-                 it. A crate the declaration does not name would be built without the seam it owes, so the pass \
-                 stops here."
+                "[lvpa-wrapper] FATAL: {crate_src} sits in the tree of `{}` and no crate declaration names it. A crate \
+                 the declaration does not name would be built without the seam it owes, so the pass stops here.",
+                inside[0].crate_root
             );
             exit(93);
         }
         _ => {
-            let paths: Vec<String> = matches
+            let paths: Vec<String> = inside
                 .iter()
                 .map(|spec| format!("{} in tree `{}`", spec.crate_root, spec.source_tree))
                 .collect();
             eprintln!(
-                "[lvpa-wrapper] FATAL: {} specs claim the same crate root {crate_src}: {paths:?}. \
-                 A crate must be covered by exactly one spec; resolve the overlap before building.",
-                matches.len()
+                "[lvpa-wrapper] FATAL: {} crate roots this pass declares stand above {crate_src}: {paths:?}. \
+                 A crate must stand in exactly one tree of this pass; resolve the overlap before building.",
+                inside.len()
             );
             exit(94);
         }

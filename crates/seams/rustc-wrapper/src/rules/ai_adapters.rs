@@ -1,5 +1,5 @@
 use super::passage::Narrowing;
-use super::{CrateSpec, Locate, Rule, Seam, SeamDependency, SeamMember};
+use super::{CrateSpec, Locate, OwnedCrate, Rule, Seam, SeamDependency};
 
 const CODEBUDDY_PACKAGE: &str = "lvpa-codebuddy-adapter";
 
@@ -8,10 +8,6 @@ const QODER_PACKAGE: &str = "lvpa-qoder-adapter";
 const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
 
 const QODER: &str = "lvpa_qoder_adapter";
-
-const CODEBUDDY_MEMBER: SeamMember = SeamMember::of("crates/seams/codebuddy-adapter", CODEBUDDY_PACKAGE);
-
-const QODER_MEMBER: SeamMember = SeamMember::of("crates/seams/qoder-adapter", QODER_PACKAGE);
 
 static REQUEST_SIGNED: Narrowing = Narrowing {
     from: "    let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\n\n    let url_for_fallback = url.clone();\n    execute_sse_request_with_http_fallback(\n        Some(client),\n        \"OpenAI Streaming API\",\n        &url,\n        &request_body,\n        max_tries,\n        ttft_timeout,\n        trace,",
@@ -37,31 +33,44 @@ static SEAMS: &[Seam] = &[
     Seam {
         module: CODEBUDDY,
         seeds: &["lib.rs"],
-        module_edge: &CODEBUDDY_MEMBER.into_dependency(),
-        edges: &[SeamDependency::member("serde_json", "openbitfun"), SeamDependency::member("reqwest", "openbitfun")],
+        owned: &CODEBUDDY_OWNED,
     },
     Seam {
         module: QODER,
         seeds: &["lib.rs"],
-        module_edge: &QODER_MEMBER.into_dependency(),
-        edges: &[
-            SeamDependency::member("anyhow", "openbitfun"),
-            SeamDependency::member("serde_json", "openbitfun"),
-            SeamDependency::member("reqwest", "openbitfun"),
-            SeamDependency::member("rustls", "openbitfun"),
-            SeamDependency::member("tokio", "openbitfun"),
-            SeamDependency::member("wasmi", "openbitfun"),
-            SeamDependency::member("getrandom", "openbitfun"),
-        ],
+        owned: &QODER_OWNED,
     },
 ];
+
+static CODEBUDDY_OWNED: OwnedCrate = OwnedCrate {
+    path: "crates/seams/codebuddy-adapter",
+    package: CODEBUDDY_PACKAGE,
+    edges: &[SeamDependency::member("serde_json"), SeamDependency::member("reqwest")],
+};
+
+static QODER_OWNED: OwnedCrate = OwnedCrate {
+    path: "crates/seams/qoder-adapter",
+    package: QODER_PACKAGE,
+    edges: &[
+        SeamDependency::member("anyhow"),
+        SeamDependency::member("serde_json"),
+        SeamDependency::member("reqwest"),
+        SeamDependency::member("rustls"),
+        SeamDependency::member("tokio"),
+        SeamDependency::member("wasmi"),
+        SeamDependency::member("getrandom"),
+    ],
+};
 
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: "third_party/agent-sdk/src/crates/providers",
     source_dir: "third_party/agent-sdk/src/crates/providers/src",
     source_tree: "openbitfun",
     package: "obf-agent-providers",
-    dependencies: &[CODEBUDDY_MEMBER.hosted(), QODER_MEMBER.hosted()],
+    dependencies: &[
+        SeamDependency::hosted(CODEBUDDY_PACKAGE, "crates/seams/codebuddy-adapter"),
+        SeamDependency::hosted(QODER_PACKAGE, "crates/seams/qoder-adapter"),
+    ],
     seams: SEAMS,
     rules: &[
         Rule {

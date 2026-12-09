@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::exit;
 
 use crate::edges::{Stated, Version};
-use crate::rules::{self, Locate, Rule, Seam, SeamDependency};
+use crate::rules::{self, Locate, Rule, SeamDependency};
 
 pub struct Restored {
     pub path: PathBuf,
@@ -66,15 +66,20 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     let rules::Covered { trees, coverage } = rules::cover(&subject);
     let spec = match coverage {
         rules::Coverage::Claimed(spec) => spec,
-        rules::Coverage::Uncovered => return report,
+        rules::Coverage::Uncovered => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {subject} stands under the crate root of no spec this pass declares, so it owes no \
+                 seam and no rule of this pass stands written for it. The pass was called for it, so the crate roots the \
+                 pass is called at and the specs it declares stand unsaid by one another. The pass stops here."
+            );
+            exit(93);
+        }
     };
 
     let mut missing_seams: Vec<(&str, String)> = Vec::new();
     for seam in spec.seams {
-        let card = seam.module_edge.landing.card(&host_manifest_of(&crate_src), &trees);
-        let source = rules::seam_source(&card);
-        if !source.is_file() {
-            missing_seams.push((seam.module, format!("{} is not a readable file", source.display())));
+        if let Err(error) = seam.owned.source(&seam.owned.card()) {
+            missing_seams.push((seam.module, error.to_string()));
         }
     }
     if !missing_seams.is_empty() {
@@ -136,13 +141,12 @@ fn inject(
     trees: &rules::Trees,
 ) -> std::io::Result<InjectResult> {
     let injection_lock = take_injection_lock(crate_src)?;
-    let seams = spec.seams;
     let mut applied = Vec::new();
     let mut footprint = Footprint::default();
     let host_manifest = match crate_src
         .ancestors()
-        .find(|dir| dir.join(crate::sources::HOST_MANIFEST).is_file())
         .map(|dir| dir.join(crate::sources::HOST_MANIFEST))
+        .find(|manifest| manifest.is_file())
     {
         Some(manifest) => manifest,
         None => unreachable_landing(
@@ -152,50 +156,64 @@ fn inject(
         ),
     };
 
-    let mut declared_modules: Vec<(&'static str, &'static [&'static str])> = Vec::new();
-    let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
-    let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
-    for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
-        cards.entry(host_manifest.clone()).or_default().push(dependency);
-    }
-    let mut placed: Vec<&'static SeamDependency> = Vec::new();
-    for seam in seams {
-        if !lands_beside(crate_src, seam) {
-            match write_seam_module(crate_src, seam, &host_manifest, trees, &mut footprint) {
-                Ok((module, seeds)) => declared_modules.push((module, seeds)),
-                Err(error) => return Err(error),
-            }
-        }
-        placed.push(seam.module_edge);
-        seam_dependencies.push(seam.edges);
-    }
-    for (module, _seeds) in &declared_modules {
-        declare_module(&crate_src.of_the_crate(), module, &mut footprint)?;
-    }
-    for dependency in spec.dependencies.iter().filter(|dependency| {
-        !dependency.stands_down
-            && dependency.managed.adds_an_edge()
-            && !placed.iter().any(|one| std::ptr::eq(*one, *dependency))
-    }) {
-        cards.entry(host_manifest.clone()).or_default().push(dependency);
-    }
-    for dependency in seam_dependencies
+    let mut cards: BTreeMap<PathBuf, Vec<&'static SeamDependency>> = BTreeMap::new();
+    let mut dependencies: Vec<&'static SeamDependency> = Vec::new();
+    for dependency in spec
+        .dependencies
         .iter()
         .copied()
-        .flatten()
-        .chain(placed.iter().copied())
+        .filter(|dependency| !dependency.stands_down)
     {
-        let card = dependency.landing.card(&host_manifest, trees);
-        cards.entry(card).or_default().push(dependency);
+        dependencies.push(dependency);
+        if dependency.managed.adds_an_edge() {
+            let card = dependency.card(&host_manifest, trees);
+            cards.entry(card).or_default().push(dependency);
+        }
     }
-    let mut cards: Vec<(PathBuf, Vec<&'static rules::SeamDependency>)> = cards.into_iter().collect();
-    for (_, dependencies) in &mut cards {
-        dependencies.sort_by(|one, other| one.package.cmp(other.package));
-        dependencies.dedup_by(|one, other| one.package == other.package);
+    let beside = crate_src
+        .of_the_crate()
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| crate_src.to_path_buf());
+    let mut seam_body: Vec<(PathBuf, String)> = Vec::new();
+    let mut declared_modules: Vec<String> = Vec::new();
+    for seam in spec.seams {
+        let declared = seam.owned.module();
+        if !declared_modules.contains(&declared) {
+            declare_module(&crate_src.of_the_crate(), &declared, &mut footprint)?;
+            declared_modules.push(declared.clone());
+        }
+        let member_card = seam.owned.card();
+        let held = seam.owned.source(&member_card)?;
+        let card_text = normalize(&fs::read_to_string(&member_card)?);
+        if !card_text.lines().any(|line| line.trim() == format!("name = \"{declared}\"")) {
+            return Err(landing_miss(
+                &member_card,
+                seam.module,
+                "the card the seam's own crate is stated on names no such package, so the name it lands by stands nowhere",
+            ));
+        }
+        let authored = named_for_source(&fs::read_to_string(&held)?, seam.module, &declared);
+        let body = land_seam_source(&authored, &held, seam.module)?;
+        let layout = crate::semantic::seam_layout(&body, &declared, &held);
+        for (where_, text) in &layout {
+            let carried = match where_.strip_prefix(&format!("{declared}/")) {
+                Some("mod.rs") => text.clone(),
+                _ => land_seam_source(&land_whole_paths(text, &declared), &held, seam.module)?,
+            };
+            let at = beside.join(where_);
+            write_in_place(&at, carried.clone().into_bytes(), &mut footprint)?;
+            seam_body.push((at, carried));
+        }
     }
-    for (card, dependencies) in cards {
+    let mut held_cards: Vec<(PathBuf, Vec<&'static SeamDependency>)> = cards.into_iter().collect();
+    for (_, edges) in &mut held_cards {
+        edges.sort_by(|one, other| one.package.cmp(other.package));
+        edges.dedup_by(|one, other| one.package == other.package);
+    }
+    for (card, edges) in held_cards {
         let mut text = normalize(&fs::read_to_string(&card)?);
-        for dependency in dependencies {
+        for dependency in edges {
             text = match state_the_edge(&text, dependency, &card) {
                 Ok(text) => text,
                 Err(error) => unreachable_landing(
@@ -210,7 +228,7 @@ fn inject(
     }
     let mut extern_crates: Vec<String> = Vec::new();
     let mut named: Vec<String> = Vec::new();
-    for dependency in seam_dependencies.iter().copied().flatten() {
+    for dependency in dependencies.iter().copied() {
         if let Some(name) = dependency.extern_crate() {
             if !named.contains(&name) {
                 named.push(name.clone());
@@ -227,21 +245,20 @@ fn inject(
     } else {
         format!("use {{{}}};\n", named.join(", "))
     };
-    for path in seam_module_paths(crate_src, &declared_modules) {
-        if !path.is_file() {
-            continue;
-        }
-        let mut module_text = normalize(&fs::read_to_string(&path)?);
+    for (path, written) in seam_body {
+        let mut module_text = written;
         if !extern_crates.is_empty() {
             module_text = module_text
                 .lines()
                 .filter(|line| {
-                    !extern_crates.iter().any(|name| line.trim() == format!("extern crate {name};"))
+                    !extern_crates
+                        .iter()
+                        .any(|name| line.trim() == format!("extern crate {name};"))
                 })
                 .map(|line| format!("{line}\n"))
                 .collect();
         }
-        for source in seam_dependencies.iter().copied().flatten() {
+        for source in dependencies.iter().copied() {
             let declared = source.declared_name();
             if source.name != declared {
                 module_text = module_text.replace(
@@ -259,26 +276,20 @@ fn inject(
     }
     if !names.is_empty() {
         let root = crate_src.of_the_crate();
-        if root.is_file() {
-            let text = normalize(&fs::read_to_string(&root)?);
-            let landed = place_names(&text, &names);
-            if landed != text {
-                write_in_place(&root, landed.into_bytes(), &mut footprint)?;
-            }
+        let text = normalize(&fs::read_to_string(&root)?);
+        let landed = place_names(&text, &names);
+        if landed != text {
+            write_in_place(&root, landed.into_bytes(), &mut footprint)?;
         }
     }
     let mut rules_by_file: BTreeMap<PathBuf, Vec<&'static Rule>> = BTreeMap::new();
     for rule in spec.rules {
-        let file = crate_src.join(rule.file);
-        if !file.is_file() {
-            continue;
-        }
-        rules_by_file.entry(file).or_default().push(rule);
+        rules_by_file.entry(crate_src.join(rule.file)).or_default().push(rule);
     }
     for (file, rules) in rules_by_file {
         let mut current = normalize(&fs::read_to_string(&file)?);
         for rule in rules {
-            let landed = apply_rule(&file, rule, trees, Some(&current))?;
+            let landed = apply_rule(&file, rule, Some(&current))?;
             let text = match landed {
                 Some(text) => text,
                 None => unreachable_landing(crate_src, Some(rule), "the passage it names stands nowhere in it"),
@@ -293,26 +304,6 @@ fn inject(
         footprint,
         lock: injection_lock,
     })
-}
-
-/// The card above the crate the pass was handed, which is the one card that crate reads its own edges off.
-fn host_manifest_of(crate_src: &Path) -> PathBuf {
-    crate_src
-        .ancestors()
-        .find(|dir| dir.join(crate::sources::HOST_MANIFEST).is_file())
-        .map(|dir| dir.join(crate::sources::HOST_MANIFEST))
-        .unwrap_or_default()
-}
-
-/// Whether this seam already stands as a flat file beside the crate root, stated there: the state this pass leaves behind
-/// inside its own run, not a reading of what an earlier run left on the disk.
-fn lands_beside(crate_src: &Path, seam: &Seam) -> bool {
-    let seed = seam.seeds.first().copied().unwrap_or("lib.rs");
-    seed.ends_with(".rs")
-        && fs::read_to_string(crate_src.of_the_crate())
-            .map(|text| module_line_in(&normalize(&text), seam.module))
-            .unwrap_or(false)
-        && crate_src.join(seed).is_file()
 }
 
 fn unreachable_landing(crate_src: &Path, rule: Option<&Rule>, why: &str) -> ! {
@@ -362,10 +353,6 @@ fn relative_manifest_path(crate_dir: &Path, manifest: &Path) -> String {
     out
 }
 
-fn declared_module_name(seam: &Seam) -> String {
-    seam.module_edge.alias()
-}
-
 fn named_for_source(text: &str, module: &str, declared: &str) -> String {
     let body = text.replacen(&format!("mod {module};"), &format!("mod {declared};"), 1);
     body.split_inclusive('\n')
@@ -376,67 +363,6 @@ fn named_for_source(text: &str, module: &str, declared: &str) -> String {
         .collect()
 }
 
-fn write_seam_module(
-    crate_src: &Path,
-    seam: &Seam,
-    host_manifest: &Path,
-    trees: &rules::Trees,
-    footprint: &mut Footprint,
-) -> std::io::Result<(&'static str, &'static [&'static str])> {
-    let declared = declared_module_name(seam);
-    let card = seam.module_edge.landing.card(host_manifest, trees);
-    let held = rules::seam_source(&card);
-    let authored = named_for_source(&fs::read_to_string(&held)?, seam.module, &declared);
-    let body = land_seam_source(&authored, &held, seam.module)?;
-    let layout = crate::semantic::seam_layout(&body, &declared, &held);
-    let root_source = crate_src.of_the_crate();
-    declare_module(&root_source, &declared, footprint)?;
-    let stated = fs::read_to_string(&root_source)?;
-    if !landing_lists_a_seed(&stated, &declared) {
-        return Err(landing_miss(
-            &root_source,
-            seam.module,
-            "the crate root names no module the seam body continues from",
-        ));
-    }
-    let beside = root_source.parent().map(Path::to_path_buf).unwrap_or_else(|| crate_src.to_path_buf());
-    for (where_, text) in layout {
-        let at = beside.join(where_);
-        let carried = match at.file_name().and_then(|name| name.to_str()) {
-            Some("mod.rs") => text,
-            _ => land_seam_source(&land_whole_paths(&text, &declared), &held, seam.module)?,
-        };
-        write_in_place(&at, carried.into_bytes(), footprint)?;
-    }
-    let member = fs::read_to_string(&card)?;
-    if !member.lines().any(|line| line.trim() == format!("name = \"{declared}\"")) {
-        return Err(landing_miss(
-            &card,
-            seam.module,
-            "the card the root lists the seam under states no such package, so the name it lands by stands nowhere",
-        ));
-    }
-    Ok((&*Box::leak(declared.into_boxed_str()), seam.seeds))
-}
-
-fn seam_module_paths(
-    crate_src: &Path,
-    declared: &[(&'static str, &'static [&'static str])],
-) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
-    for (module, seeds) in declared {
-        for seed_at in *seeds {
-            let anchor = crate_src.join(seed_at);
-            if let Some(dir) = anchor.parent() {
-                let landed = dir.join(module).join("mod.rs");
-                if !roots.contains(&landed) {
-                    roots.push(landed);
-                }
-            }
-        }
-    }
-    roots
-}
 fn state_the_edge(
     text: &str,
     dependency: &rules::SeamDependency,
@@ -846,13 +772,6 @@ fn land_whole_paths(text: &str, module: &str) -> String {
     out
 }
 
-fn landing_lists_a_seed(text: &str, module: &str) -> bool {
-    text.lines().any(|line| {
-        let body = line.trim();
-        body == format!("pub mod {module};") || body == format!("mod {module};")
-    })
-}
-
 fn drop_own_module_declaration(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
@@ -1014,12 +933,9 @@ fn strip_unc(path: PathBuf) -> PathBuf {
 pub fn apply_rule(
     path: &Path,
     rule: &Rule,
-    trees: &rules::Trees,
     previous: Option<&str>,
 ) -> std::io::Result<Option<String>> {
-    let source = read_source(path, previous)?;
-    let crlf = source.contains("\r\n");
-    let current = normalize(&source);
+    let current = read_source(path, previous)?;
 
     let landed = match &rule.locate {
         Locate::Composition(composition) => {
@@ -1036,9 +952,20 @@ pub fn apply_rule(
                     "the seam it is written for is not in the rule table",
                 )
             };
-            let carried = rules::seam_source(&seam.module_edge.landing.card(&host_manifest_of(crate_src_of(path)), trees))
-                .to_string_lossy()
-                .into_owned();
+            let named_module = seam
+                .owned
+                .source(&seam.owned.card())
+                .unwrap_or_else(|error| {
+                    unreachable_landing(
+                        crate_src_of(path),
+                        Some(rule),
+                        &format!(
+                            "the crate the seam stands as states no body this pass can wrap, so its body stands nowhere \
+                             ({error})"
+                        ),
+                    )
+                });
+            let carried = named_module.to_string_lossy().into_owned();
             if !states_the_targets(&current, &carried) {
                 unreachable_landing(
                     crate_src_of(path),
@@ -1056,19 +983,15 @@ pub fn apply_rule(
     };
 
     Ok(match landed {
-        crate::rules::Landed::Rewritten(rewritten) => Some(if crlf {
-            rewritten.replace('\n', "\r\n")
-        } else {
-            rewritten
-        }),
+        crate::rules::Landed::Rewritten(rewritten) => Some(rewritten),
         crate::rules::Landed::Unlanded => None,
     })
 }
 
 fn read_source(path: &Path, previous: Option<&str>) -> std::io::Result<String> {
     match previous {
-        Some(text) => Ok(text.to_string()),
-        None => fs::read_to_string(path),
+        Some(text) => Ok(normalize(text)),
+        None => fs::read_to_string(path).map(|text| normalize(&text)),
     }
 }
 
@@ -1171,11 +1094,7 @@ fn declares_edge(text: &str, dependency: &rules::SeamDependency) -> bool {
     })
 }
 fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path, workspace: bool) -> String {
-    let stated = match &dependency.landing {
-        rules::Landing::SeamModule(path) => (*path).to_string(),
-        rules::Landing::MemberManifest { path, .. } => (*path).to_string(),
-        rules::Landing::HostManifest => String::new(),
-    };
+    let stated = dependency.landing.path().to_string();
     if workspace {
         return stated;
     }
