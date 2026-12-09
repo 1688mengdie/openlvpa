@@ -9,8 +9,8 @@
           "replace": "import { resourceFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
-          "find": "    audioRef.current = new Audio('/sounds/alert.mp3')",
-          "replace": "    audioRef.current = new Audio(resourceFor('res.alert'))"
+          "find": "new Audio('/sounds/alert.mp3')",
+          "replace": "new Audio(resourceFor('res.alert'))"
         }
       ]
     },
@@ -18,8 +18,8 @@
       "file": "frontend:openalgo/frontend/src/pages/GoCharting.tsx",
       "replacements": [
         {
-          "find": "from 'react'\nimport { Alert, AlertDescription } from '@/components/ui/alert'",
-          "replace": "from 'react'\nimport { resourceFor } from '@/i18n'\nimport { Alert, AlertDescription } from '@/components/ui/alert'"
+          "find": "import { Alert, AlertDescription } from '@/components/ui/alert'",
+          "replace": "import { resourceFor } from '@/i18n'\nimport { Alert, AlertDescription } from '@/components/ui/alert'"
         },
         {
           "find": "<a href=\"/docs/gocharting_webhook_setup.md\" download>",
@@ -31,39 +31,8 @@
       "file": "frontend:openalgo/frontend/src/components/agent/viz/CandleViz.tsx",
       "replacements": [
         {
-          "find": "from 'react'\nimport { useCardSnapshots } from '@/lib/agent/cardImage'",
-          "replace": "from 'react'\nimport { useCardSnapshots } from '@/lib/agent/cardImage'\nimport { resourceFor } from '@/i18n'"
-        },
-        {
-          "find": "          src: '/images/openalgo-glyph.svg',",
-          "replace": "          src: resourceFor('res.glyph'),"
-        }
-      ]
-    },
-    {
-      "file": "frontend:openalgo/frontend/src/pages/NotFound.tsx",
-      "replacements": [
-        {
-          "find": "src=\"/images/yoga.png\"",
-          "replace": "src={resourceFor('res.yoga')}"
-        }
-      ]
-    },
-    {
-      "file": "frontend:openalgo/frontend/src/pages/RateLimited.tsx",
-      "replacements": [
-        {
-          "find": "src=\"/images/yoga.png\"",
-          "replace": "src={resourceFor('res.yoga')}"
-        }
-      ]
-    },
-    {
-      "file": "frontend:openalgo/frontend/src/pages/ServerError.tsx",
-      "replacements": [
-        {
-          "find": "src=\"/images/yoga.png\"",
-          "replace": "src={resourceFor('res.yoga')}"
+          "find": "src: '/images/openalgo-glyph.svg',",
+          "replace": "src: resourceFor('res.glyph'),"
         }
       ]
     },
@@ -71,8 +40,8 @@
       "file": "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
       "replacements": [
         {
-          "find": "from 'react'\nimport { Link, useNavigate, useParams } from 'react-router'",
-          "replace": "from 'react'\nimport { Link, useNavigate, useParams } from 'react-router'\nimport { wordFor } from '@/i18n'"
+          "find": "import { Link, useNavigate, useParams } from 'react-router'",
+          "replace": "import { Link, useNavigate, useParams } from 'react-router'\nimport { wordFor } from '@/i18n'"
         },
         {
           "find": "<BookOpen className=\"h-4 w-4\" />\n                  Docs",
@@ -87,10 +56,6 @@
     {
       "file": "frontend:openalgo/frontend/src/pages/Playground.tsx",
       "replacements": [
-        {
-          "find": "import { fetchCSRFToken } from '@/api/client'",
-          "replace": "import { fetchCSRFToken } from '@/api/client'\nimport { resourceFor, wordFor } from '@/i18n'"
-        },
         {
           "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />",
           "replace": "<img src={resourceFor('res.mark')} alt=\"OpenAlgo\" className=\"w-6 h-6\" />"
@@ -132,6 +97,10 @@
         "frontend:openalgo/frontend/src/pages/ServerError.tsx"
       ],
       "replacements": [
+        {
+          "find": "src=\"/images/yoga.png\"",
+          "replace": "src={resourceFor('res.yoga')}"
+        },
         {
           "find": "import { Link } from 'react-router'",
           "replace": "import { resourceFor } from '@/i18n'\nimport { Link } from 'react-router'"
