@@ -68,8 +68,9 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         rules::Coverage::Claimed(spec) => spec,
         rules::Coverage::Uncovered => {
             eprintln!(
-                "[lvpa-wrapper] FATAL: {subject} stands in no crate root of any spec this pass declares, so it owes no \
-                 seam and this pass covers none of it. The pass stops here."
+                "[lvpa-wrapper] FATAL: {subject} stands below no crate root of any spec this pass declares and inside no \
+                 tree any of them declares, so this pass was handed it and `scripts/` and the declarations state different \
+                 sources"
             );
             exit(93);
         }
@@ -157,7 +158,7 @@ fn inject(
         ),
     };
 
-    let mut declared_modules: Vec<(&'static str, &'static [&'static str])> = Vec::new();
+    let mut declared_modules: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut seam_modules: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
     let held: Vec<&'static SeamDependency> = seams.iter().flat_map(|seam| seam.edges.iter()).collect();
@@ -182,22 +183,18 @@ fn inject(
         cards.entry(card).or_default().push(dependency);
     }
     for seam in seams {
-        if lands_no_module(crate_src, seam) && declared_modules.iter().any(|(module, _)| *module == seam.module) {
-            seam_dependencies.push(seam.edges);
-            continue;
-        }
         match write_seam_module(crate_src, seam, footprint) {
-            Ok((module, seeds)) => {
-                declared_modules.push((module, seeds));
+            Ok((dir, module)) => {
+                declared_modules.push((dir, module));
                 seam_dependencies.push(seam.edges);
             }
             Err(error) => return Err(error),
         }
     }
-    for (module, _seeds) in &declared_modules {
+    for (dir, module) in &declared_modules {
         let statement_root = crate_src.of_the_crate();
         declare_module(&statement_root, module, &mut footprint)?;
-        seam_modules.push((statement_root, *module));
+        seam_modules.push((dir.to_path_buf(), *module));
     }
 
     for dependency in spec.dependencies.iter().filter(|dependency| {
@@ -251,8 +248,7 @@ fn inject(
     } else {
         format!("use {{{}}};\n", named.join(", "))
     };
-    for (statement_root, module) in seam_modules {
-        let beside = statement_root.parent().map(Path::to_path_buf).unwrap_or_else(|| crate_src.to_path_buf());
+    for (beside, module) in seam_modules {
         let body = beside.join(module).join("mod.rs");
         let mut module_text = normalize(&fs::read_to_string(&body)?);
         if !extern_crates.is_empty() {
@@ -302,13 +298,6 @@ fn inject(
         footprint,
         lock: injection_lock,
     })
-}
-
-/// Whether a seam lands no module of its own: its seed stands as a file the crate this pass writes already reads as that same
-/// file, so the module line and the body stand in one place and there is nothing left to land.
-fn lands_no_module(crate_src: &Path, seam: &Seam) -> bool {
-    let seed = seam.seeds.first().copied().unwrap_or("lib.rs");
-    !seed.ends_with(".rs") || crate_src.join(seed).of_the_crate() != crate_src.join(seed)
 }
 
 /// The card an edge lands in, or the pass stopped: a tree an edge is read by stands in the one resolution this pass took,
@@ -379,23 +368,30 @@ fn relative_manifest_path(crate_dir: &Path, manifest: &Path) -> String {
     out
 }
 
-fn seam_module_name(seam: &Seam) -> &'static str {
-    Box::leak(seam.owned.package.replace('-', "_").into_boxed_str())
+fn named_for_source(text: &str, module: &str, declared: &str) -> String {
+    let body = text.replacen(&format!("mod {module};"), &format!("mod {declared};"), 1);
+    body.split_inclusive('\n')
+        .map(|line| match line.trim_start().starts_with("//") {
+            true => line.to_string(),
+            false => line.replace(&format!("{module}::"), &format!("{declared}::")),
+        })
+        .collect()
 }
 
 fn write_seam_module(
     crate_src: &Path,
     seam: &Seam,
     footprint: &mut Footprint,
-) -> std::io::Result<(&'static str, &'static [&'static str])> {
-    let declared = seam_module_name(seam);
+) -> std::io::Result<(PathBuf, &'static str)> {
+    let declared = seam.owned.module;
     let held = seam.owned.source();
-    let body = land_seam_source(&fs::read_to_string(&held)?, &held, seam.module)?;
-    let layout = crate::semantic::seam_layout(&body, &declared, &held);
+    let authored = named_for_source(&fs::read_to_string(&held)?, seam.module, declared);
+    let body = land_seam_source(&authored, &held, seam.module)?;
+    let layout = crate::semantic::seam_layout(&body, declared, &held);
     let root_source = crate_src.of_the_crate();
-    declare_module(&root_source, &declared, footprint)?;
+    declare_module(&root_source, declared, footprint)?;
     let stated = fs::read_to_string(&root_source)?;
-    if !landing_lists_a_seed(&stated, &declared) {
+    if !landing_lists_a_seed(&stated, declared) {
         return Err(landing_miss(
             &root_source,
             seam.module,
@@ -407,7 +403,7 @@ fn write_seam_module(
         let at = beside.join(where_);
         let carried = match at.file_name().and_then(|name| name.to_str()) {
             Some("mod.rs") => text,
-            _ => land_seam_source(&land_whole_paths(&text, &declared), &held, seam.module)?,
+            _ => land_seam_source(&land_whole_paths(&text, declared), &held, seam.module)?,
         };
         write_in_place(&at, carried.into_bytes(), footprint)?;
     }
@@ -420,7 +416,7 @@ fn write_seam_module(
             "the card the root lists the seam under states no such package, so the name it lands by stands nowhere",
         ));
     }
-    Ok((declared, seam.seeds))
+    Ok((beside, declared))
 }
 fn state_the_edge(
     text: &str,

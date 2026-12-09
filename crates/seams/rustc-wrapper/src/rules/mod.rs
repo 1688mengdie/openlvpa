@@ -31,11 +31,12 @@ pub struct CrateSpec {
     pub rules: &'static [Rule],
 }
 
-/// The crate a seam is: the place it stands at below the repository root, the package its card states, and the source its
-/// body is read from at that place.
+/// The crate a seam is: the place it stands at below the repository root, the package its card states, the module its body
+/// stands as in the crate this pass writes, and the source its body is read from at that place.
 pub struct OwnedCrate {
     pub path: &'static str,
     pub package: &'static str,
+    pub module: &'static str,
     pub source: &'static str,
 }
 
@@ -397,7 +398,8 @@ fn declared_subdirectory(subject: &str, claimed: &str) -> bool {
 pub enum Coverage {
     /// The crate root of this spec, which carries its seams and the rules that spec declares.
     Claimed(&'static CrateSpec),
-    /// Every spec's tree root stands resolved and no spec names this crate root: it owes nothing, and nothing lands.
+    /// The crate stands below no spec's crate root and inside no tree a spec declares: a pass handed it means `scripts/`
+    /// and the declarations state different sources, so the pass stops.
     Uncovered,
 }
 
@@ -432,23 +434,30 @@ pub fn cover(crate_src: &str) -> Covered {
     let coverage = match (matches.len(), inside.len()) {
         (1, 0) => Coverage::Claimed(matches[0]),
         (0, 0) => Coverage::Uncovered,
-        (0, _) => {
+        (0, trees) => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: {crate_src} sits inside the tree(s) this pass declares and no crate declaration \
-                 names it. A crate the declaration does not name would be built without the seam it owes, so the pass \
-                 stops here."
+                 names it, and {trees} trees hold this crate. A crate the declaration does not name would be built \
+                 without the seam it owes, so the pass stops here."
             );
             exit(93);
         }
-        (claimed, held) => {
+        (1, trees) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: {crate_src} sits inside the tree(s) this pass declares and no crate declaration \
+                 names it, and {trees} trees hold this crate. A crate the declaration does not name would be built \
+                 without the seam it owes, so the pass stops here."
+            );
+            exit(93);
+        }
+        (claimed, _trees) => {
             let paths: Vec<String> = matches
                 .iter()
                 .map(|spec| format!("{} in tree `{}`", spec.crate_root, spec.source_tree))
                 .collect();
             eprintln!(
-                "[lvpa-wrapper] FATAL: {claimed} specs claim the same crate root {crate_src}: {paths:?}, and {held} \
-                 trees hold this crate. A crate must be covered by exactly one spec; resolve the overlap before \
-                 building."
+                "[lvpa-wrapper] FATAL: {claimed} specs claim the same crate root {crate_src}: {paths:?}. A crate must be \
+                 covered by exactly one spec; resolve the overlap before building."
             );
             exit(94);
         }

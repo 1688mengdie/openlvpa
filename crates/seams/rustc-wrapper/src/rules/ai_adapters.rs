@@ -46,6 +46,7 @@ static SEAMS: &[Seam] = &[
         owned: OwnedCrate {
             path: CODEBUDDY_PATH,
             package: CODEBUDDY_PACKAGE,
+            module: "lvpa_codebuddy_adapter",
             source: SEAM_SOURCE,
         },
         edges: &[
@@ -60,6 +61,7 @@ static SEAMS: &[Seam] = &[
         owned: OwnedCrate {
             path: QODER_PATH,
             package: QODER_PACKAGE,
+            module: "lvpa_qoder_adapter",
             source: SEAM_SOURCE,
         },
         edges: &[
