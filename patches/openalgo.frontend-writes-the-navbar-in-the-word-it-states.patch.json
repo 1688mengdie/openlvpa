@@ -6,7 +6,7 @@
       "replacements": [
         {
           "find": "import { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'",
-          "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'"
+          "replace": "import { wordFor } from '@/i18n'\nimport { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'"
         },
         {
           "find": "<SheetTitle>Navigation Menu</SheetTitle>",
