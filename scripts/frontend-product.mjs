@@ -21,7 +21,7 @@ const INDEX_HTML = 'index.html';
 const ASSETS = 'assets';
 const PATCH_DIR = join(fileURLToPath(new URL('..', import.meta.url)), 'patches');
 const PATCH_SUFFIX = '.patch.json';
-const CREATES_WHILE_BUILDING = 'creates';
+const LAYS_ON_LANDING = 'laysOnLanding';
 
 function run(command, args, cwd, environment) {
   const settled = standRun(command, args, { cwd, environment, encoding: 'utf8' });
@@ -48,14 +48,15 @@ function insideRoot(place, stated) {
 }
 
 function declaresWhileBuilding(face) {
-  if (face?.creates !== undefined && !Array.isArray(face.creates)) {
+  const declared = face?.[LAYS_ON_LANDING];
+  if (declared !== undefined && !Array.isArray(declared)) {
     throw new Error(
-      `[frontend-product] a declaration states \`${CREATES_WHILE_BUILDING}\` as no list of the files its landing lays before the tree is ` +
+      `[frontend-product] a declaration states \`${LAYS_ON_LANDING}\` as no list of the files its landing lays before the tree is ` +
         'built, and a file is named where it stands in the root the declaration lands in',
     );
   }
   const held = [];
-  for (const stated of face[CREATES_WHILE_BUILDING] ?? []) {
+  for (const stated of declared ?? []) {
     if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
       throw new Error(
         `[frontend-product] a declaration states a file to create as ${JSON.stringify(stated)}, and a create names the file it lays and ` +
