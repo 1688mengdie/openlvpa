@@ -193,13 +193,14 @@
           "source": ".",
           "artifact": "dist",
           "command": "build",
-          "workspaceSettings": {
-            "allowBuilds": {
-              "@openuidev/lang-core": false,
-              "es5-ext": false
-            },
-            "confirmModulesPurge": false
-          }
+          "workspaceSettings": [
+            "packages:",
+            "  - \".\"",
+            "allowBuilds:",
+            "  \"@openuidev/lang-core\": false",
+            "  es5-ext: false",
+            "confirmModulesPurge: false"
+          ]
         }
       }
     }

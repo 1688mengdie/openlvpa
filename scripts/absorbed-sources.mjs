@@ -1432,21 +1432,13 @@ export function frontendTrees(project) {
 
 export function frontendWorkspaceCard(project) {
   const stated = project?.sync?.frontend?.workspaceSettings;
-  if (typeof stated !== 'object' || stated === null || Array.isArray(stated)) {
+  if (!Array.isArray(stated) || stated.some((row) => typeof row !== 'string' || row === '')) {
     throw new Error(
       `[absorbed-sources] the project \`${project?.id}\` states \`sync.frontend.workspaceSettings\` as ${JSON.stringify(stated)}, and the card ` +
-        'the closure install reads below its frontend root is one the tree declares',
+        'the closure install reads below its frontend root is written as the rows the tree declares',
     );
   }
-  const rows = [['packages:', '  - "."']];
-  for (const [key, value] of Object.entries(stated)) {
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      rows.push([`${key}:`, ...Object.entries(value).map(([name, held]) => `  ${JSON.stringify(name)}: ${held}`)]);
-    } else {
-      rows.push([`${key}: ${value}`]);
-    }
-  }
-  return `${rows.flat().join('\n')}\n`;
+  return stated.join('\n');
 }
 
 export function frontendRootOf(project) {
