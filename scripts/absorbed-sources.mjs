@@ -589,7 +589,7 @@ export function patchSource(source, face, name) {
   );
   checkAnchors(name, replacements, landed);
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
-  let text = source.replace(/\r\n/g, '\n');
+  let text = flatten(source);
   const lost = [];
   for (const [stated, { find, replace }] of replacements.entries()) {
     const count = occurrences(text, find);
@@ -607,6 +607,10 @@ export function patchSource(source, face, name) {
     text = `${text.slice(0, at)}${landPath(replace)}${text.slice(at + find.length)}`;
   }
   return { text, stated: replacements.length, lost };
+}
+
+export function flatten(text) {
+  return text.split('\r\n').join('\n');
 }
 
 function occurrences(text, find) {
@@ -628,10 +632,28 @@ export function patchSourceFiles(name, face, place) {
   if (Array.isArray(face?.files)) {
     return face.files
       .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
-      .map((entry) => ({ name, file: inside(entry.file), replacements: entry.replacements ?? [] }));
+      .map((entry) => ({
+        name,
+        file: inside(entry.file),
+        replacements: (entry.replacements ?? []).map((replacement) => ({
+          ...replacement,
+          find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
+          replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
+        })),
+      }));
   }
   if (typeof face?.file !== 'string' || face.file === '') return [];
-  return [{ name, file: inside(face.file), replacements: face.replacements ?? [] }];
+  return [
+    {
+      name,
+      file: inside(face.file),
+      replacements: (face.replacements ?? []).map((replacement) => ({
+        ...replacement,
+        find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
+        replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
+      })),
+    },
+  ];
 }
 
 export function patchCrateEdges(name, face) {
