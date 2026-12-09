@@ -150,16 +150,6 @@ export function landFrontend(project, declarations) {
   return root;
 }
 
-export function landedDeclarations(project) {
-  return frontendDeclarations()
-    .filter((declared) => declared.tree === project.id)
-    .map((declared) => ({
-      name: declared.name,
-      landed: declared.landed,
-      files: declared.files.map((entry) => ({ place: entry.file, replacements: entry.replacements })),
-    }));
-}
-
 export function buildFrontend(project, environment) {
   const root = frontendRootPath(project);
   const { command } = frontendProduct(project);

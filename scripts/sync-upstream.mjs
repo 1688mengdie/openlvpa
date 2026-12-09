@@ -39,8 +39,8 @@ import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorb
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { wrapperBinary } from './build-environment.mjs';
-import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { buildFrontend, frontendDeclarations, landFrontend, landedDeclarations, statesTree } from './frontend-product.mjs';
+import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { buildFrontend, frontendDeclarations, landFrontend, statesTree } from './frontend-product.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
@@ -565,23 +565,6 @@ function applyPatch(name, face, entry, project) {
   return `${name} lands ${landed.stated} statement(s) in ${entry.file}`;
 }
 
-function replayPatchedFrontend(declared) {
-  for (const carried of declared) {
-    for (const entry of carried.files) {
-      const at = join(frontendRootPath(payloadProject(payloadDeclaration())), ...treeMember(entry.place).split('/'));
-      const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-      const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
-      const stays = existsSync(at) ? readFileSync(at, 'utf8').replace(/\r\n/g, '\n') : null;
-      if (landed.lost.length !== 0 || landed.text !== stays) {
-        throw new Error(
-          `[sync-upstream] patches/${carried.name} lands part of ${entry.place} and ${landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`).join(', ') || 'the tree carries another text'}, and a ` +
-            'declaration lands whole or not at all',
-        );
-      }
-    }
-  }
-}
-
 function mirrorFile(project, stated) {
   const file = join(frontendRootPath(project), ...treeMember(stated).split('/'));
   return existsSync(file) ? file : null;
@@ -671,14 +654,10 @@ function frontend(projects, environment) {
 
 function payloadFrontends(projects, environment) {
   const declared = frontendDeclarations();
-  const landings = [];
   let landed = 0;
   for (const project of projects.filter((entry) => statesTree(entry))) {
     landFrontend(project, declared);
-    const carried = landedDeclarations(project);
-    replayPatchedFrontend(carried);
-    landings.push(carried);
-    landed += carried.length;
+    landed += declared.filter((face) => face.tree === project.id).length;
     const product = buildFrontend(project, environment);
     console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
   }
@@ -688,11 +667,10 @@ function payloadFrontends(projects, environment) {
         'frontend declaration lands in is the tree this run builds a payload from',
     );
   }
-  return landings;
 }
 
-function payload(landings) {
-  for (const held of syncOpenAlgoFrontend(landings)) {
+function payload() {
+  for (const held of syncOpenAlgoFrontend()) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
   }
 }
@@ -704,9 +682,9 @@ function compose(projects, environment) {
   writeCards();
   installWrapper(environment);
   patches(projects);
-  const landings = payloadFrontends(projects, environment);
+  payloadFrontends(projects, environment);
   frontend(projects, environment);
-  payload(landings);
+  payload();
   const card = rootCardPath();
   const seeded = seedRootCard(readJson(card));
   if (readFileSync(card, 'utf8') !== seeded) {
