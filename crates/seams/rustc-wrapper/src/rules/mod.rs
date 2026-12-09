@@ -1,4 +1,5 @@
-﻿use std::path::{Path, PathBuf};
+﻿use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::process::exit;
 
 pub mod ai_adapters;
@@ -70,14 +71,12 @@ pub fn inlines_a_seam(seam: &Seam) -> bool {
         .any(|dependency| matches!(dependency.landing, Landing::SeamModule))
 }
 
-/// One seam's own source, read at the place that seam is placed: the body is a crate of this repository, so the place it is read
-/// from is the place the member card states, resolved below the repository root every card of this repository is read from.
-pub fn seam_source(seam: &Seam) -> Option<PathBuf> {
-    let placed = seam
-        .dependencies
-        .iter()
-        .find(|dependency| matches!(dependency.landing, Landing::SeamModule))?;
-    Some(crate::sources::workspace_root()?.join(placed.path.trim_end_matches('/')).join(SEAM_SOURCE))
+/// The place a seam's own source stands at, below the repository root every card of this repository is read from.
+pub fn seam_source(member: &Path) -> PathBuf {
+    member
+        .ancestors()
+        .find(|at| at.join(SEAM_SOURCE).is_file())
+        .map_or_else(|| member.join(SEAM_SOURCE), |at| at.join(SEAM_SOURCE))
 }
 
 const SEAM_SOURCE: &str = "src/lib.rs";
@@ -86,20 +85,6 @@ pub struct Seam {
     pub module: &'static str,
     pub seeds: &'static [&'static str],
     pub dependencies: &'static [SeamDependency],
-}
-
-impl Seam {
-    /// The card the root lists this seam under: a seam is a member of the mirror workspace by the place it states, so the
-    /// card that places it is the one the root writes it under and not one a tree carries.
-    pub fn member(&self) -> Option<PathBuf> {
-        let placed = self
-            .dependencies
-            .iter()
-            .find(|dependency| matches!(dependency.landing, Landing::MemberManifest))?;
-        let root = crate::sources::workspace_root()?;
-        let card = root.join(placed.path.trim_end_matches('/')).join(crate::sources::HOST_MANIFEST);
-        card.is_file().then_some(card)
-    }
 }
 
 pub struct SeamDependency {
@@ -183,27 +168,67 @@ impl SeamDependency {
 
     /// The place the edge stands at, read below the root the edge's own `path` is anchored to: this repository's own seam
     /// crate states `crates/seams/<name>` from the repository root, and a crate of an absorbed tree states the place it holds
-    /// below that tree. The anchoring follows the landing the edge carries, which is the one declaration a seam already makes.
-    ///
-    /// The repository root of a seam crate is the one `LVPA_REPO_ROOT` states: the wrapper runs with the mirror as its working
-    /// directory, so the root a place of this repository is read from is named rather than walked to from where the compiler stands.
-    pub fn declared_crate_root(&self) -> Option<PathBuf> {
+    /// below that tree. Which root that is stands in the trees this pass resolved, which is the one resolution of every tree
+    /// root the pass acts on.
+    pub fn declared_crate_root(&self, trees: &Trees) -> Option<PathBuf> {
         let anchor = match self.landing {
             Landing::HostManifest | Landing::SeamModule => crate::sources::repository_root(),
-            Landing::MemberManifest => self.card_of_the_reader()?,
+            Landing::MemberManifest => trees.root(self.read_by?)?,
         };
         Some(anchor.join(self.path.trim_end_matches('/')))
     }
+}
 
-    fn tree_root_named(tree: &str) -> Option<PathBuf> {
-        let (repository, trees) = crate::sources::trees().ok()?;
-        let held = trees.iter().find(|held| held.id == tree)?;
-        Some(crate::sources::resolve_root(held, &repository))
+/// Every tree root the pass acts on, resolved once: the tree a spec is written for and the tree an edge is read by are read
+/// off the one table this pass was handed, and no crate stands anywhere but below a root standing here.
+pub struct Trees {
+    roots: BTreeMap<String, PathBuf>,
+}
+
+impl Trees {
+    /// The trees this pass stands over, each read at the root the one declaration names for it, or the tree standing at no
+    /// such root and why. A tree the table states no root for stands nowhere this pass can read.
+    pub fn resolve() -> Result<Self, Unresolved> {
+        let (repository, trees) = crate::sources::trees().map_err(|error| Unresolved::NoTable(error.to_string()))?;
+        let mut roots = BTreeMap::new();
+        for held in &trees {
+            let root = crate::sources::resolve_root(held, &repository);
+            if !root.is_dir() {
+                return Err(Unresolved::NoRoot { tree: held.id.clone(), at: root });
+            }
+            roots.insert(held.id.clone(), root);
+        }
+        Ok(Self { roots })
     }
 
-    fn card_of_the_reader(&self) -> Option<PathBuf> {
-        let tree = self.read_by?;
-        Some(Self::tree_root_named(tree)?.join(self.path.trim_end_matches('/')))
+    pub fn root(&self, tree: &str) -> Option<PathBuf> {
+        self.roots.get(tree).cloned()
+    }
+}
+
+/// Why a tree root of this pass stands unresolved: the declaration the roots are read off reads as no table at all, or it
+/// marks no root for one tree, or the root it marks stands at no directory.
+pub enum Unresolved {
+    NoTable(String),
+    NoRoot { tree: String, at: PathBuf },
+    NoTree(&'static str),
+}
+
+impl std::fmt::Display for Unresolved {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unresolved::NoTable(reason) => write!(
+                formatter,
+                "the declaration of the trees this pass reads stands unread at this pass ({reason}), so no tree stands \
+                 resolved"
+            ),
+            Unresolved::NoRoot { tree, at } => {
+                write!(formatter, "the tree `{tree}` stands stated at {}, and it stands at no root", at.display())
+            }
+            Unresolved::NoTree(tree) => {
+                write!(formatter, "the tree `{tree}` a spec is declared against stands in no table this pass reads")
+            }
+        }
     }
 }
 
@@ -320,51 +345,30 @@ pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     out
 }
 
-/// The place a spec's crate root stands at, read by what the pass knows of the tree the spec is declared against: the tree a
-/// spec is written for stands resolved, or it stands nowhere and every seam of that spec has no place to be read at.
-enum DeclaredRoot {
-    WithinTree(String),
-    TreeUnresolved,
+/// Every spec of this pass with the crate root it claims, each read at the tree root resolved for it: one resolution answers
+/// every root the pass acts on, and a spec whose tree stands unresolved leaves the whole of it unresolved.
+fn claimed_roots(trees: &Trees) -> Result<Vec<(&'static CrateSpec, String)>, Unresolved> {
+    let mut claimed = Vec::new();
+    for spec in registered() {
+        let tree = trees.root(spec.source_tree).ok_or_else(|| Unresolved::NoTree(spec.source_tree))?;
+        let root = tree.join(spec.crate_root.trim_matches('/'));
+        claimed.push((spec, crate::sources::normalize(&root)));
+    }
+    Ok(claimed)
 }
 
-fn declares(subject: &str, spec: &CrateSpec) -> bool {
-    let DeclaredRoot::WithinTree(claimed) = declared_within_tree(spec, subject) else {
-        return false;
-    };
+fn declares(subject: &str, claimed: &str) -> bool {
     crate::sources::normalize(Path::new(subject))
-        .strip_suffix(&claimed)
+        .strip_suffix(claimed)
         .is_some_and(|head| head.is_empty() || head.ends_with('/'))
 }
 
-fn declared_subdirectory(spec: &CrateSpec, subject: &str) -> bool {
+fn declared_subdirectory(subject: &str, claimed: &str) -> bool {
+    if declares(subject, claimed) {
+        return false;
+    }
     let nested = crate::sources::normalize(Path::new(subject));
-    if declares(subject, spec) {
-        return false;
-    }
-    let DeclaredRoot::WithinTree(claimed) = declared_within_tree(spec, subject) else {
-        return false;
-    };
-    nested.find(&claimed).is_some_and(|at| at == 0 || nested.as_bytes().get(at - 1) == Some(&b'/'))
-}
-
-fn declared_within_tree(spec: &CrateSpec, crate_src: &str) -> DeclaredRoot {
-    let root = crate::sources::trees().map(|(repository, trees)| {
-        trees
-            .iter()
-            .find(|held| held.id == spec.source_tree)
-            .map(|held| crate::sources::normalize(&crate::sources::resolve_root(held, &repository)))
-    });
-    match root {
-        Ok(Some(root)) => DeclaredRoot::WithinTree(format!("{root}/{}", spec.crate_root.trim_matches('/'))),
-        Ok(None) | Err(_) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: the tree `{}` the spec of {} is declared against stands unresolved at this pass, so \
-                 {} owes no seam and lands none here. The pass stops here.",
-                spec.source_tree, spec.package, crate_src
-            );
-            exit(93);
-        }
-    }
+    nested.find(claimed).is_some_and(|at| at == 0 || nested.as_bytes().get(at - 1) == Some(&b'/'))
 }
 
 /// What this pass says about one crate it was handed, in the one term the pass acts on: the spec whose crate root this is,
@@ -373,21 +377,39 @@ fn declared_within_tree(spec: &CrateSpec, crate_src: &str) -> DeclaredRoot {
 pub enum Coverage {
     /// The crate root of this spec, which carries its seams and the rules that spec declares.
     Claimed(&'static CrateSpec),
-    /// No spec names this crate root: it owes nothing, and nothing lands.
+    /// Every spec's tree root stands resolved and no spec names this crate root: it owes nothing, and nothing lands.
     Uncovered,
 }
 
-pub fn cover(crate_src: &str) -> Coverage {
+/// What this pass covers, in the one term the pass acts on: every tree root it read a crate root off, kept for the seams
+/// that are read at the same roots, and which spec the crate it was handed belongs to.
+pub struct Covered {
+    pub trees: Trees,
+    pub coverage: Coverage,
+}
+
+pub fn cover(crate_src: &str) -> Covered {
+    let trees = Trees::resolve().unwrap_or_else(|unresolved| {
+        eprintln!("[lvpa-wrapper] FATAL: {unresolved}. No crate of this pass has a root to be read at, so the pass stops here.");
+        exit(93);
+    });
+    let claimed = claimed_roots(&trees).unwrap_or_else(|unresolved| {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {unresolved}, and every spec this pass declares is written against a tree standing \
+             resolved. The pass stops here."
+        );
+        exit(93);
+    });
     let mut matches: Vec<&'static CrateSpec> = Vec::new();
     let mut inside: Vec<&'static CrateSpec> = Vec::new();
-    for spec in registered() {
-        if declares(crate_src, spec) {
+    for (spec, root) in &claimed {
+        if declares(crate_src, root) {
             matches.push(spec);
-        } else if declared_subdirectory(spec, crate_src) {
+        } else if declared_subdirectory(crate_src, root) {
             inside.push(spec);
         }
     }
-    match matches.len() {
+    let coverage = match matches.len() {
         1 if inside.is_empty() => Coverage::Claimed(matches[0]),
         0 if inside.is_empty() => Coverage::Uncovered,
         1 if matches[0].source_dir != matches[0].crate_root => {
@@ -410,5 +432,6 @@ pub fn cover(crate_src: &str) -> Coverage {
             );
             exit(94);
         }
-    }
+    };
+    Covered { trees, coverage }
 }
