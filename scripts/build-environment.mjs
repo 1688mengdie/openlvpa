@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { chainEnvironment, targetDir } from "./target-dir.mjs";
+import { REPOSITORY_ROOT, chainEnvironment, targetDir } from "./target-dir.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
@@ -10,11 +10,19 @@ const CARD = "config.toml";
 
 const CONTROLLED = Object.freeze(["CARGO_TARGET_DIR", "RUSTC_WRAPPER"]);
 
+const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
+
 export function ownEnvironment(environment) {
   const held = { ...environment };
   for (const name of CONTROLLED) delete held[name];
   const wrapper = wrapperBinary();
-  return chainEnvironment({ CARGO_TARGET_DIR: targetDir(), ...(existsSync(wrapper) ? { RUSTC_WRAPPER: wrapper } : {}) }, held);
+  const carried = {
+    CARGO_TARGET_DIR: targetDir(),
+    LVPA_REPO_ROOT: REPOSITORY_ROOT,
+    LVPA_ABSORBED_SOURCES: DECLARATION,
+    ...(existsSync(wrapper) ? { RUSTC_WRAPPER: wrapper } : {}),
+  };
+  return chainEnvironment(carried, held);
 }
 
 export function wrapperBinary() {
