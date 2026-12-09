@@ -2,7 +2,7 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
 import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
@@ -2503,15 +2503,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const block = header.indexOf('/**');
     console.log(block === -1 ? 'sync-absorbed-members: no header block' : header.slice(block, header.indexOf('*/', block) + 2));
   } else {
-    const face = join(__dirname, 'sync-absorbed-frontend.mjs');
-    import(pathToFileURL(face).href)
-      .then((held) => {
-        syncAbsorbedMembers();
-        held.writeFrontendCard();
-      })
-      .catch((error) => {
-        process.stderr.write(`[sync-absorbed-members] ${error.message}\n`);
-        process.exit(1);
-      });
+    syncAbsorbedMembers();
   }
 }

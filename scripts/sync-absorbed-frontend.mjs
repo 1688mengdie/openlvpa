@@ -250,11 +250,6 @@ export function frontendEntries() {
   return { nextText, packages: unique.length };
 }
 
-export function writeFrontendCard() {
-  const { nextText } = frontendEntries();
-  writeFrontendText(hostWorkspace(), nextText);
-}
-
 function belowRoot(path, project) {
   const under = memberLanding(project, '').split('/').filter((part) => part !== '' && part !== '.');
   const parts = path.split('/').filter((part) => part !== '' && part !== '.');
