@@ -733,24 +733,26 @@ export function landBundle(payload, project, target, held) {
 }
 
 function layings(declared) {
-  return [
-    ...new Set(declared.flatMap((carried) => carried.creates)),
-  ].map((place) => {
-    if (!place.startsWith(`${BACKEND_ROOT}/`)) {
-      throw new Error(
-        `[sync-openalgo-frontend] a declaration lays ${place}, and the pages a landing holds a copy of stand below ${BACKEND_ROOT}: a file ` +
-          'is laid where the landing reads it from',
-      );
+  const laid = new Map();
+  for (const carried of declared) {
+    for (const entry of carried.creates) {
+      if (!entry.file.startsWith(`${BACKEND_ROOT}/`)) {
+        throw new Error(
+          `[sync-openalgo-frontend] a declaration lays ${entry.file}, and the pages a landing holds a copy of stand below ${BACKEND_ROOT}: a ` +
+            'file is laid where the landing reads it from',
+        );
+      }
+      const place = entry.file.slice(BACKEND_ROOT.length + 1);
+      const held = laid.get(place);
+      if (held !== undefined && held !== entry.body) {
+        throw new Error(
+          `[sync-openalgo-frontend] two declarations lay ${entry.file} and state different bodies for it, and one place holds one body`,
+        );
+      }
+      laid.set(place, entry.body);
     }
-    const at = join(frontendRootPath(payloadProject(payloadDeclaration())), ...place.slice(BACKEND_ROOT.length + 1).split('/'));
-    if (!existsSync(at) || !statSync(at).isFile()) {
-      throw new Error(
-        `[sync-openalgo-frontend] patches/ lays ${place} and ${at} stands nowhere in the tree the page was built from, so the copy the ` +
-          'landing carries of it stands read from nothing',
-      );
-    }
-    return [place.slice(BACKEND_ROOT.length + 1), readFileSync(at, 'utf8')];
-  });
+  }
+  return laid;
 }
 
 function replayPatches(declared, places) {
@@ -767,10 +769,10 @@ function replayPatches(declared, places) {
       }
       places.set(entry.place, landed.text);
     }
-    for (const place of carried.creates) {
-      if (!places.has(place)) {
+    for (const entry of carried.creates) {
+      if (!places.has(entry.file)) {
         throw new Error(
-          `[sync-openalgo-frontend] patches/${carried.name} lays ${place} and the held places carry ${[...places.keys()].join(', ')}, ` +
+          `[sync-openalgo-frontend] patches/${carried.name} lays ${entry.file} and the held places carry ${[...places.keys()].join(', ')}, ` +
             'and a file a declaration lays is one the landing reads it from',
         );
       }
