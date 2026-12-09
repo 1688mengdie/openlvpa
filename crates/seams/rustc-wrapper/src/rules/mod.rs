@@ -41,7 +41,9 @@ impl SeamMember {
         Self(path, package)
     }
 
-    pub const fn into_dependency(self) -> SeamDependency {
+    /// The edge this member is, read by the landing it carries: a seam module the pass writes a card of its own into, or an
+    /// edge the covered crate reads its host through.
+    const fn standing(self, landing: Landing, managed: Managed) -> SeamDependency {
         SeamDependency {
             name: self.1,
             package: self.1,
@@ -51,35 +53,19 @@ impl SeamMember {
             features: &[],
             stands_down: false,
             read_by: None,
-            landing: Landing::SeamModule,
-            managed: Managed::Host,
+            landing,
+            managed,
         }
+    }
+
+    pub const fn into_dependency(self) -> SeamDependency {
+        self.standing(Landing::SeamModule, Managed::Host)
     }
 
     pub const fn hosted(self) -> SeamDependency {
-        SeamDependency {
-            landing: Landing::HostManifest,
-            managed: Managed::Consolidated,
-            ..self.into_dependency()
-        }
+        self.standing(Landing::HostManifest, Managed::Consolidated)
     }
 }
-
-pub fn inlines_a_seam(seam: &Seam) -> bool {
-    seam.dependencies
-        .iter()
-        .any(|dependency| matches!(dependency.landing, Landing::SeamModule))
-}
-
-/// The place a seam's own source stands at, below the repository root every card of this repository is read from.
-pub fn seam_source(member: &Path) -> PathBuf {
-    member
-        .ancestors()
-        .find(|at| at.join(SEAM_SOURCE).is_file())
-        .map_or_else(|| member.join(SEAM_SOURCE), |at| at.join(SEAM_SOURCE))
-}
-
-const SEAM_SOURCE: &str = "src/lib.rs";
 
 pub struct Seam {
     pub module: &'static str,
@@ -166,18 +152,41 @@ impl SeamDependency {
         }
     }
 
-    /// The place the edge stands at, read below the root the edge's own `path` is anchored to: this repository's own seam
-    /// crate states `crates/seams/<name>` from the repository root, and a crate of an absorbed tree states the place it holds
-    /// below that tree. Which root that is stands in the trees this pass resolved, which is the one resolution of every tree
-    /// root the pass acts on.
+    /// The place this edge's own crate stands at, read below the root the edge's own `path` is anchored to: this repository's
+    /// own crate states `crates/seams/<name>` from the repository root, and a crate of an absorbed tree states the place it
+    /// holds below that tree. Which root that is stands in the trees this pass resolved, which is the one resolution of every
+    /// tree root the pass acts on.
     pub fn declared_crate_root(&self, trees: &Trees) -> Option<PathBuf> {
         let anchor = match self.landing {
-            Landing::HostManifest | Landing::SeamModule => crate::sources::repository_root(),
+            Landing::HostManifest => return None,
+            Landing::SeamModule => crate::sources::repository_root(),
             Landing::MemberManifest => trees.root(self.read_by?)?,
         };
         Some(anchor.join(self.path.trim_end_matches('/')))
     }
+
+    /// The one place this edge's card stands: the card its landing names, read by the root `declared_crate_root` states, and
+    /// by nothing else the pass reads.
+    pub fn card(&self, trees: &Trees) -> Option<PathBuf> {
+        Some(self.declared_crate_root(trees)?.join(crate::sources::HOST_MANIFEST))
+    }
+
+    /// Whether this edge installs a crate the pass writes source into: such a crate stands as a module of the covered crate,
+    /// so the edges it owes and the edges it reads are written there.
+    pub fn stands_as_a_module(&self) -> bool {
+        matches!(self.landing, Landing::SeamModule)
+    }
+
+    /// The source of the crate a seam module of this edge stands as, read off the place this edge declares it stands at.
+    pub fn module_source(&self, trees: &Trees) -> Option<PathBuf> {
+        self.stands_as_a_module()
+            .then(|| self.declared_crate_root(trees))
+            .flatten()
+            .map(|root| root.join(MODULE_SOURCE))
+    }
 }
+
+const MODULE_SOURCE: &str = "src/lib.rs";
 
 /// Every tree root the pass acts on, resolved once: the tree a spec is written for and the tree an edge is read by are read
 /// off the one table this pass was handed, and no crate stands anywhere but below a root standing here.
@@ -186,17 +195,13 @@ pub struct Trees {
 }
 
 impl Trees {
-    /// The trees this pass stands over, each read at the root the one declaration names for it, or the tree standing at no
-    /// such root and why. A tree the table states no root for stands nowhere this pass can read.
+    /// The trees this pass stands over, each read at the root the one declaration names for it, or the declaration read as no
+    /// table at all. Whether a root stands on the disk is the question of the step that takes the tree, not of this one.
     pub fn resolve() -> Result<Self, Unresolved> {
         let (repository, trees) = crate::sources::trees().map_err(|error| Unresolved::NoTable(error.to_string()))?;
         let mut roots = BTreeMap::new();
         for held in &trees {
-            let root = crate::sources::resolve_root(held, &repository);
-            if !root.is_dir() {
-                return Err(Unresolved::NoRoot { tree: held.id.clone(), at: root });
-            }
-            roots.insert(held.id.clone(), root);
+            roots.insert(held.id.clone(), crate::sources::resolve_root(held, &repository));
         }
         Ok(Self { roots })
     }
@@ -206,11 +211,10 @@ impl Trees {
     }
 }
 
-/// Why a tree root of this pass stands unresolved: the declaration the roots are read off reads as no table at all, or it
-/// marks no root for one tree, or the root it marks stands at no directory.
+/// Why a tree of this pass stands unresolved: the declaration the roots are read off reads as no table at all, or it marks no
+/// root for one tree.
 pub enum Unresolved {
     NoTable(String),
-    NoRoot { tree: String, at: PathBuf },
     NoTree(&'static str),
 }
 
@@ -222,9 +226,6 @@ impl std::fmt::Display for Unresolved {
                 "the declaration of the trees this pass reads stands unread at this pass ({reason}), so no tree stands \
                  resolved"
             ),
-            Unresolved::NoRoot { tree, at } => {
-                write!(formatter, "the tree `{tree}` stands stated at {}, and it stands at no root", at.display())
-            }
             Unresolved::NoTree(tree) => {
                 write!(formatter, "the tree `{tree}` a spec is declared against stands in no table this pass reads")
             }
@@ -390,7 +391,7 @@ pub struct Covered {
 
 pub fn cover(crate_src: &str) -> Covered {
     let trees = Trees::resolve().unwrap_or_else(|unresolved| {
-        eprintln!("[lvpa-wrapper] FATAL: {unresolved}. No crate of this pass has a root to be read at, so the pass stops here.");
+        eprintln!("[lvpa-wrapper] FATAL: {unresolved}. No crate of this pass stands stated against a tree, so the pass stops here.");
         exit(93);
     });
     let claimed = claimed_roots(&trees).unwrap_or_else(|unresolved| {
