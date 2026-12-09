@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import {
   LANDING,
   absorbedProjects,
-  checkAnchors,
   frontendProduct,
   frontendProductRoot,
   frontendSourceRoot,
@@ -107,11 +106,7 @@ export function landFrontend(project, declarations) {
       if (!existsSync(at)) {
         throw new Error(`[frontend-product] patches/${declared.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
-      const landed = patchSource(
-        readFileSync(at, 'utf8').replace(/\r\n/g, '\n'),
-        { landed: declared.landed, replacements: entry.replacements },
-        declared.name,
-      );
+      const landed = patchSource(readFileSync(at, 'utf8').replace(/\r\n/g, '\n'), { landed: declared.landed, replacements: entry.replacements }, declared.name);
       if (landed.lost.length !== 0) {
         const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
         throw new Error(
@@ -121,9 +116,8 @@ export function landFrontend(project, declarations) {
       }
       return { at, text: landed.text };
     });
-    checkAnchors(declared.name, declared.files.flatMap((entry) => entry.replacements), declared.landed);
-    kept.push(declared.name);
     for (const one of carried) writeFileSync(one.at, one.text, 'utf8');
+    kept.push(declared.name);
     for (const one of declared.creates) {
       const at = inside(root, one.file);
       mkdirSync(dirname(at), { recursive: true });
