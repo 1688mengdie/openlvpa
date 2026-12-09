@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { mirrorRoot, nativeCard, seriesHome } from './absorbed-sources.mjs';
+import { fileURLToPath } from 'node:url';
+import { LANDING, nativeCard } from './absorbed-sources.mjs';
 import { bench, chainEnvironment, standRun, targetPath } from './target-dir.mjs';
+import { readJsonText } from './toml-lines.mjs';
 
 export const NSH_ASSETS = {
   'darwin-arm64': { asset: 'nsh-macos-arm64.tar.gz', sha256: '9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55' },
@@ -20,7 +22,18 @@ export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
 
 const COMPONENT = 'web';
 
+const PATCH_DIRECTORY = join(fileURLToPath(new URL('..', import.meta.url)), 'patches');
+
+const PATCH_SUFFIX = '.patch.json';
+
+// The runtimes this tool lays are the ones the runner's patch bodies rewrite, and those
+// bodies stand in the seed's `patches/` declaration. The tree that scripts a runtime
+// stands only in the mirror, and this tool is laid before the step that lands one.
+const RUNNER_RUNTIME = /path\.join\(patches,\s*([A-Za-z0-9]+)\s*\+\s*'\.patch'\)/u;
+
 const RUNNER_VERSION = /^\s*nsh-[A-Za-z0-9-]+\s*=\s*\{[^}]*\bversion\s*=\s*"=([^"]+)"/;
+
+const LANDING_TREE = new RegExp(`^${LANDING}([^/]+)/`, 'u');
 
 function binaryName(platform = process.platform) {
   return platform === 'win32' ? 'nsh.exe' : 'nsh';
@@ -50,13 +63,6 @@ export function nshRuntime(component) {
 
 function releaseUrl(asset) {
   return `${RELEASE_ROOT}/${nshVersion()}/${asset}`;
-}
-
-export function readNshVersion(binary, environment) {
-  if (!existsSync(binary)) return null;
-  const stated = standRun(binary, ['--version'], { environment, encoding: 'utf8', windowsHide: true }).read;
-  const held = stated.match(/\bnsh v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i)?.[1];
-  return held === undefined ? null : `v${held}`;
 }
 
 export function nshVersion() {
@@ -122,18 +128,25 @@ async function fetchComponent(environment) {
 }
 
 export async function nsh(environment) {
-  if (readNshVersion(nshBinary(), environment) !== nshVersion()) await fetchRelease(environment);
-  for (const component of patchedComponents()) {
-    if (!existsSync(nshRuntime(component))) await fetchComponent(environment);
-  }
+  await fetchRelease(environment);
+  for (const component of runnerRuntimes()) await fetchComponent(environment);
   return nshBinary();
 }
 
-function patchedComponents() {
-  const card = join(mirrorRoot(seriesHome()), 'scripts', 'nsh-motion-runtime.mjs');
-  const held = readFileSync(card, 'utf8').match(/path\.join\(patches,\s*([A-Za-z0-9]+)\s*\+\s*'\.patch'\)/u)?.[1];
-  if (held === undefined) throw new Error(`[nsh-tool] ${card} names no runtime patch, and the runtimes this chain lays are the ones its patches are applied to`);
-  return [held];
+function runnerRuntimes() {
+  if (!existsSync(PATCH_DIRECTORY)) return [];
+  const held = [];
+  for (const name of readdirSync(PATCH_DIRECTORY).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
+    const card = join(PATCH_DIRECTORY, name);
+    const face = readJsonText(readFileSync(card, 'utf8'), card);
+    const tree = typeof face?.landed === 'string' ? LANDING_TREE.exec(face.landed.trim())?.[1] : undefined;
+    if (tree === undefined) continue;
+    for (const found of JSON.stringify(face.files ?? []).matchAll(new RegExp(RUNNER_RUNTIME.source, 'gu'))) {
+      if (found[1] !== tree || held.includes(tree)) continue;
+      held.push(tree);
+    }
+  }
+  return held;
 }
 
 export async function nshReleaseEnvironment(environment) {
