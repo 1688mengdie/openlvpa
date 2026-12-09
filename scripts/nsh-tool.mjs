@@ -12,17 +12,9 @@ export const NSH_ASSETS = {
   'win32-x64': { asset: 'nsh-windows-x86_64.zip', sha256: '8f9f818b5fa36c576adc910689842fe241c919b59fe4fff51d45caacda79d274' },
 };
 
-const RELEASE_DIGEST = '.sha256';
-
 const RELEASE_ROOT = 'https://github.com/longbridge/nsh/releases/download';
 
 export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
-
-// The one runtime this chain takes is the bundle the mirror's `src/nsh-ui` root is built to, which the
-// release ships as the component `web` and lays at `<nsh home>/runtime/web/runtime`.
-const RUNNER_RUNTIMES = ['web'];
-
-const COMPONENT = RUNNER_RUNTIMES[0];
 
 const RUNNER_VERSION = /^\s*nsh-[A-Za-z0-9-]+\s*=\s*\{[^}]*\bversion\s*=\s*"=([^"]+)"/;
 
@@ -46,10 +38,6 @@ export function nshAsset(platform = process.platform, arch = process.arch) {
   const held = NSH_ASSETS[`${platform}-${arch}`];
   if (!held) throw new Error(`[nsh-tool] no pinned NSH ${nshVersion()} build stands for ${platform}-${arch}`);
   return { ...held, url: releaseUrl(held.asset) };
-}
-
-export function nshRuntime(component) {
-  return join(nshHome(), 'runtime', component);
 }
 
 function releaseUrl(asset) {
@@ -97,30 +85,8 @@ async function fetchRelease(environment) {
   }
 }
 
-async function fetchComponent(component, environment) {
-  const asset = `nsh-${component}.tar.gz`;
-  const work = bench('nsh-component');
-  try {
-    const stated = readFileSync(download(`${asset}${RELEASE_DIGEST}`, work, environment), 'utf8').trim().match(/^([a-f0-9]{64})/u)?.[1];
-    if (stated === undefined) throw new Error(`[nsh-tool] ${asset}${RELEASE_DIGEST} names no digest of ${asset}`);
-    const archive = download(asset, work, environment);
-    const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
-    if (digest !== stated) throw new Error(`[nsh-tool] ${asset} reads ${digest} and the release reads ${stated}`);
-    standRun('tar', ['-xf', archive, '-C', work], { environment, stdio: 'inherit', windowsHide: true });
-    const unpacked = join(work, 'nsh');
-    if (!existsSync(unpacked)) throw new Error(`[nsh-tool] ${asset} holds no nsh runtime directory`);
-    const at = nshRuntime(component);
-    rmSync(at, { recursive: true, force: true });
-    mkdirSync(dirname(at), { recursive: true });
-    cpSync(unpacked, at, { recursive: true });
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-}
-
 export async function nsh(environment) {
   await fetchRelease(environment);
-  for (const component of RUNNER_RUNTIMES) await fetchComponent(component, environment);
   return nshBinary();
 }
 
@@ -134,6 +100,5 @@ export async function nshReleaseEnvironment(environment) {
     ...chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment),
     NSH_HOME: at,
     OPENBITFUN_NSH_DIR: at,
-    NSH_RUNTIME: join(nshRuntime(COMPONENT), 'runtime'),
   };
 }

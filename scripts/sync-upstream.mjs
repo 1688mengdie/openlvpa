@@ -39,6 +39,7 @@ import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorb
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
+import { nsh } from './nsh-tool.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { buildFrontend, frontendDeclarations, landFrontend, statesTree } from './frontend-product.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -632,6 +633,12 @@ function writeCards() {
 
 const APP = 'src/apps/desktop-nsh';
 
+const WEB_TARGET = 'web';
+
+async function webComponent(environment) {
+  run(await nsh(environment), ['component', 'add', WEB_TARGET], REPO_ROOT, environment);
+}
+
 function installWrapper(environment) {
   buildWrapper(environment);
   wrapperCardAt();
@@ -674,7 +681,7 @@ function payload() {
   }
 }
 
-function compose(projects, environment) {
+async function compose(projects, environment) {
   const own = ownEnvironment(environment);
   mirrorCleared();
   const homes = mirroredHomes(projects);
@@ -683,6 +690,7 @@ function compose(projects, environment) {
   installWrapper(own);
   patches(projects);
   payloadFrontends(projects, own);
+  await webComponent(own);
   frontend(projects, own);
   payload();
   const card = rootCardPath();
@@ -705,9 +713,9 @@ export const STEPS = new Map([
   ['消融', () => dissolve()],
 ]);
 
-export function runStep(name, environment) {
+export async function runStep(name, environment) {
   const held = STEPS.get(name);
   if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
-  held(absorbedProjects(), environment);
+  await held(absorbedProjects(), environment);
   process.stdout.write(`[sync-upstream] ${name}: done\n`);
 }
