@@ -1,10 +1,36 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { MIRROR_MINIAPPS, REPO_ROOT, absorbedProjects, frontendProductRoot, frontendRoots, hiddenFromWalk, mirrorRoot, payloadFrontendRoot } from './absorbed-sources.mjs';
+import {
+  LANDING,
+  MIRROR_MINIAPPS,
+  REPO_ROOT,
+  TREE_PACKAGE_MANIFEST,
+  TREE_WORKSPACE_CARD,
+  absorbedProjects,
+  clientCard,
+  faceFiles,
+  frontendProduct,
+  frontendProductRoot,
+  frontendRoots,
+  frontendWorkspaceCard,
+  hiddenFromWalk,
+  landedPlace,
+  mirrorRoot,
+  patchSource,
+  payloadFrontendRoot,
+  payloadFrontendRootOf,
+  treeMember,
+} from './absorbed-sources.mjs';
+import { pnpmEntry } from './pnpm-entry.mjs';
+import { pnpmEnvironment, standRun } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
+
+const PATCH_DIR = join(REPO_ROOT, 'patches');
+
+const ASSETS = 'assets';
 
 const SOURCE_INDEX = 'index.html';
 const BACKEND_ROOT = 'source';
@@ -118,6 +144,8 @@ function readJson(at) {
   }
 }
 
+const PAYLOAD_KEYS = ['_comment', 'appId', 'source', 'entry', 'runtime', 'locale', 'lands'];
+
 export function payloadDeclaration() {
   if (!existsSync(DECLARATION)) {
     throw new Error(`[payload] the payload declaration is missing: ${DECLARATION}`);
@@ -136,14 +164,50 @@ export function payloadDeclaration() {
         'payload states is python',
     );
   }
-  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime', 'locale'].includes(key));
+  const extra = Object.keys(payload).filter((key) => !PAYLOAD_KEYS.includes(key));
   if (extra.length > 0) {
     throw new Error(
-      `[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and a patch states itself in patches/ rather than a ` +
-        'second time here',
+      `[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and this card states the payload itself rather than a ` +
+        'second copy of what a declaration of patches/ already states',
+    );
+  }
+  if (!Array.isArray(payload.lands) || payload.lands.some((name) => typeof name !== 'string' || name === '')) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${DECLARATION} names \`lands\` as ${JSON.stringify(payload.lands)}, and the patches the MiniApp carries ` +
+        'are the list of those names',
     );
   }
   return payload;
+}
+
+export function landingDeclarations(payload) {
+  return payload.lands.map((name) => {
+    const at = join(PATCH_DIR, name);
+    if (!existsSync(at)) {
+      throw new Error(
+        `[sync-openalgo-frontend] ${DECLARATION} names ${JSON.stringify(name)} as a patch of the MiniApp, and ${at} stands nowhere: ` +
+          'a declaration the payload lands is one that lands with it',
+      );
+    }
+    const face = readJson(at);
+    const place = landedPlace(name, face?.landed, absorbedProjects());
+    if (place.tree !== payload.source) {
+      throw new Error(
+        `[sync-openalgo-frontend] patches/${name} lands as ${JSON.stringify(place.landed)}, and ${DECLARATION} lands the MiniApp of ` +
+          `${JSON.stringify(payload.source)}: a patch the payload carries lands in the tree the payload is taken from`,
+      );
+    }
+    const prefix = `${LANDING}${place.tree}/${place.root}/`;
+    for (const file of [...faceFiles(face).map((entry) => entry.file), ...declaresWhileBuilding(face).map((entry) => entry.file)]) {
+      if (!file.startsWith(prefix)) {
+        throw new Error(
+          `[sync-openalgo-frontend] patches/${name} names ${JSON.stringify(file)}, and a file of it is one it names below ` +
+            `${JSON.stringify(prefix)}: a declaration lands where it states it lands`,
+        );
+      }
+    }
+    return { name, face, prefix };
+  });
 }
 
 export function payloadProject(payload) {
@@ -556,6 +620,81 @@ function landingProduct(project) {
     throw new Error(
       `[sync-openalgo-frontend] ${project.id}: ${join(product, SOURCE_INDEX)} stands nowhere, and the page the host runs is the ` +
         'one the tree built rather than one this chain builds beside it',
+    );
+  }
+  return product;
+}
+
+export function landMiniApp(project, payload) {
+  const root = payloadFrontendRootOf(project);
+  for (const { name, face, prefix } of landingDeclarations(payload)) {
+    const files = faceFiles(face);
+    const writes = declaresWhileBuilding(face);
+    for (const entry of files) {
+      const at = join(root, ...entry.file.slice(prefix.length).split('/'));
+      if (!existsSync(at)) {
+        throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
+      }
+      const held = patchSource(readFileSync(at, 'utf8'), { landed: face.landed, replacements: entry.replacements }, name);
+      if (held.lost.length !== 0) {
+        throw new Error(
+          `[sync-openalgo-frontend] patches/${name} lands part of ${entry.file} and ${JSON.stringify(held.lost[0].find)} stands ` +
+            `${held.lost[0].count} times, and a declaration lands whole or not at all`,
+        );
+      }
+      writeFileSync(at, held.text, 'utf8');
+    }
+    for (const stated of writes) {
+      const at = join(root, ...stated.file.slice(prefix.length).split('/'));
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, stated.body, 'utf8');
+    }
+    console.log(`[sync-openalgo-frontend] patches/${name}: ${files.length} file(s) rewritten in ${root}, and ${writes.length} laid there`);
+  }
+  return root;
+}
+
+function declaresWhileBuilding(face) {
+  const declared = face?.laysOnLanding;
+  if (declared !== undefined && !Array.isArray(declared)) {
+    throw new Error(
+      `[sync-openalgo-frontend] a declaration states \`laysOnLanding\` as no list of the files its landing lays before the tree is ` +
+        'built, and a file is named where it stands in the root the declaration lands in',
+    );
+  }
+  const held = [];
+  for (const stated of declared ?? []) {
+    if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
+      throw new Error(
+        `[sync-openalgo-frontend] a declaration states a file to create as ${JSON.stringify(stated)}, and a create names the file it lays ` +
+          'and the body it lays there',
+      );
+    }
+    held.push({ file: stated.file, body: stated.body });
+  }
+  return held;
+}
+export function buildMiniApp(project, payload, environment) {
+  const root = payloadFrontendRootOf(project);
+  const { command } = frontendProduct(project);
+  writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
+  writeFileSync(join(root, TREE_WORKSPACE_CARD), frontendWorkspaceCard(project), 'utf8');
+  const card = readJson(join(root, TREE_PACKAGE_MANIFEST));
+  if (typeof card.scripts?.[command] !== 'string' || card.scripts[command].trim() === '') {
+    throw new Error(
+      `[sync-openalgo-frontend] ${join(root, TREE_PACKAGE_MANIFEST)} states no \`${command}\` script, and the step that builds the page ` +
+        'the host runs is the one the declaration names',
+    );
+  }
+  const held = pnpmEnvironment(environment);
+  const product = frontendProductRoot(project);
+  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted'], root, held);
+  rmSync(product, { recursive: true, force: true });
+  run(process.execPath, [pnpmEntry(held), 'run', command], root, held);
+  if (!existsSync(join(product, SOURCE_INDEX)) || readdirSync(join(product, ASSETS)).length === 0) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${product} carries no page or no asset once \`${command}\` ran in ${root}, and the page the host runs is ` +
+        'one that step lays',
     );
   }
   return product;

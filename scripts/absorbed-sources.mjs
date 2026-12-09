@@ -641,6 +641,13 @@ export function faceFiles(face) {
 export function patchSourceFiles(name, face, place) {
   const inside = (stated) => {
     if (place?.tree === null) return stated.replace(/\\/g, '/');
+    const root = payloadFrontendRoot(declaredProject(place.tree, name));
+    if (place.root !== root) {
+      throw new Error(
+        `[absorbed-sources] patches/${name} lands as ${JSON.stringify(place.landed)}, and the tree \`${place.tree}\` states ` +
+          `${JSON.stringify(root)} as the one root of it that becomes the MiniApp: a declaration lands where that root is`,
+      );
+    }
     const at = stated.replace(/\\/g, '/').indexOf(`${LANDING}${place.tree}/${place.root}/`);
     if (at === -1) {
       throw new Error(
@@ -1391,7 +1398,7 @@ export function frontendProduct(project) {
     }
     stated[key] = kept.join('/');
   }
-  return stated;
+  return { ...stated, root: join(root, ...splitPlace(stated.source)) };
 }
 
 const PAYLOAD_MECHANISM = 'python-payload';
@@ -1441,7 +1448,7 @@ const payloadFrontendRoots = new Map();
 export function payloadFrontendRootOf(project) {
   const held = payloadFrontendRoots.get(project.id);
   if (held !== undefined) return held;
-  const root = join(payloadRootOf(project), treeMember(payloadFrontendRoot(project)));
+  const root = join(payloadRootOf(project), ...splitPlace(frontendProduct(project).root));
   if (!existsSync(join(root, TREE_PACKAGE_MANIFEST))) {
     throw new Error(
       `[absorbed-sources] ${join(root, TREE_PACKAGE_MANIFEST)} stands nowhere, and the frontend root of ${project.id} is the one its ` +
@@ -1450,6 +1457,10 @@ export function payloadFrontendRootOf(project) {
   }
   payloadFrontendRoots.set(project.id, root);
   return root;
+}
+
+function splitPlace(place) {
+  return place.split('/').filter((part) => part !== '');
 }
 
 export function frontendWorkspaceCard(project) {
@@ -1497,8 +1508,8 @@ export function clientCard(text) {
 }
 
 export function frontendProductRoot(project) {
-  const artifact = treeMember(frontendProduct(project).artifact);
-  return join(payloadFrontendRootOf(project), ...artifact.split('/').filter((part) => part !== ''));
+  const { artifact } = frontendProduct(project);
+  return join(payloadFrontendRootOf(project), ...splitPlace(artifact));
 }
 
 export function frontend(project) {
@@ -1538,6 +1549,7 @@ export function frontendRoots(project) {
 }
 
 export function payloadFrontendRoot(project) {
+  if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
   const declared = frontend(project);
   if (declared === null) return null;
   const held = declared.roots.filter((root) => root.membership === 'mini-app-payload');
@@ -1554,6 +1566,10 @@ export function payloadFrontendRoot(project) {
     );
   }
   return held[0].path;
+}
+
+export function payloadTrees(projects) {
+  return projects.filter((project) => payloadFrontendRoot(project) !== null);
 }
 
 export function frontendMembership(project, root) {

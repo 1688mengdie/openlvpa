@@ -40,8 +40,7 @@ import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
 import { nsh } from './nsh-tool.mjs';
-import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { buildFrontend, frontendDeclarations, landFrontend } from './frontend-product.mjs';
+import { buildMiniApp, landMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
@@ -515,6 +514,8 @@ const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
+const MINIAPP_DECLARATION = 'scripts/miniapp-payload.json';
+
 function payloadTree(project) {
   return mechanism(project) === PAYLOAD_MECHANISM;
 }
@@ -524,9 +525,12 @@ function patches(projects) {
   const claimed = new Set();
   const landed = [];
   for (const { name, face, place, files } of declared) {
-    if (place.tree !== null && payloadTree(declaredProject(place.tree))) continue;
     if (place.tree === null) {
       landed.push(`${name}: lands as ${place.landed}, and no tree of this run is read for it`);
+      continue;
+    }
+    if (payloadTree(declaredProject(place.tree))) {
+      landed.push(`${name}: lands as ${place.landed}, and the payload carries it under ${MINIAPP_DECLARATION}`);
       continue;
     }
     if (files.length === 0) {
@@ -658,14 +662,17 @@ function frontend(projects, environment) {
 }
 
 function payload(projects, environment) {
-  const declared = frontendDeclarations();
-  for (const project of projects.filter((entry) => payloadTree(entry))) {
-    landFrontend(project, declared);
-    const product = buildFrontend(project, environment);
-    console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
+  const declared = payloadDeclaration();
+  const project = payloadProject(declared);
+  if (!projects.includes(project)) {
+    throw new Error(
+      `[sync-upstream] ${MINIAPP_DECLARATION} lands the MiniApp of ${project.id}, and no project of this step stands at that id`,
+    );
   }
+  landMiniApp(project, declared);
+  const product = buildMiniApp(project, declared, environment);
   for (const held of syncOpenAlgoFrontend()) {
-    console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target}, the copy an installer carries`);
+    console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);
   }
 }
 

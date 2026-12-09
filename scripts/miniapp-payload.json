@@ -3,5 +3,15 @@
   "appId": "openalgo",
   "entry": "app.py",
   "runtime": "python",
-  "locale": "zh-CN"
+  "locale": "zh-CN",
+  "lands": [
+    "openalgo.frontend-writes-the-document-in-the-word-it-states.patch.json",
+    "openalgo.frontend-carries-every-word-in-one-table.patch.json",
+    "openalgo.frontend-writes-the-navbar-in-the-word-it-states.patch.json",
+    "openalgo.frontend-writes-the-account-menu-in-the-word-it-states.patch.json",
+    "openalgo.frontend-writes-the-footer-in-the-word-it-states.patch.json",
+    "openalgo.frontend-writes-the-home-screen-in-the-word-it-states.patch.json",
+    "openalgo.frontend-names-every-screen-in-one-word-table.patch.json",
+    "openalgo.frontend-reaches-its-own-resources-from-its-own-document.patch.json"
+  ]
 }
