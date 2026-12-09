@@ -9,10 +9,10 @@ import {
   faceFiles,
   frontendProduct,
   frontendProductRoot,
-  frontendRootOf,
   frontendWorkspaceCard,
   landedPlace,
   patchSource,
+  payloadRootOf,
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -110,7 +110,7 @@ function declaredFile(root, stated) {
 }
 
 export function landFrontend(project, declarations) {
-  const root = frontendRootOf(project);
+  const root = payloadRootOf(project);
   const kept = [];
   for (const face of declarations) {
     if (face.tree !== project.id) continue;
@@ -152,7 +152,7 @@ export function landFrontend(project, declarations) {
 }
 
 export function buildFrontend(project, environment) {
-  const root = frontendRootOf(project);
+  const root = payloadRootOf(project);
   writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), frontendWorkspaceCard(project), 'utf8');
   const { command } = frontendProduct(project);

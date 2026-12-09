@@ -13,7 +13,6 @@ import {
   crateEntryOf,
   declaredPatchFiles,
   declaredProject,
-  frontendRootOf,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
@@ -21,6 +20,7 @@ import {
   memberLanding,
   mirrorRoot,
   mirrorDirectory,
+  mirrorRootOf,
   patchSource,
   productFace,
   rootCardPath,
@@ -566,7 +566,7 @@ function applyPatch(name, face, entry, project) {
 }
 
 function mirrorFile(project, stated) {
-  const file = join(frontendRootOf(project), ...treeMember(stated).split('/'));
+  const file = join(mirrorRootOf(project), ...treeMember(stated).split('/'));
   return existsSync(file) ? file : null;
 }
 

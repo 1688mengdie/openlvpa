@@ -1400,7 +1400,7 @@ export function landedPlace(declarationName, stated, projects) {
     throw new Error(`[absorbed-sources] ${name} states no \`landed\`, and a declaration names the frontend root it lands in as \`${LANDING}<tree>/<root>\``);
   }
   const held = stated.trim();
-  if (!held.startsWith(LANDING)) return { name, landed: held, tree: null, root: null, files: null };
+  if (!held.startsWith(LANDING)) return { name, landed: held, tree: null, root: null };
   const named = held.slice(LANDING.length).split('/');
   if (named.length !== 2 || named.some((part) => part === '')) {
     throw new Error(
@@ -1427,7 +1427,7 @@ export function landedPlace(declarationName, stated, projects) {
         `${frontendRoots(tree).map((root) => JSON.stringify(root)).join(', ')}: a frontend declaration lands inside a root its tree states`,
     );
   }
-  return { name, landed: held, tree: named[0], root: named[1], files: frontendRootOf(tree) };
+  return { name, landed: held, tree: named[0], root: named[1] };
 }
 
 export function frontendTrees(project) {
@@ -1445,8 +1445,23 @@ export function frontendWorkspaceCard(project) {
   return stated.join('\n');
 }
 
-export function frontendRootOf(project) {
-  if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
+export function mirrorRootOf(project) {
+  if (mechanism(project) === PAYLOAD_MECHANISM) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project.id}\` is a \`${PAYLOAD_MECHANISM}\` tree, which the \`取料\` step lays and the mirror never ` +
+        'carries: its frontend stands at no place of the mirror',
+    );
+  }
+  return mirrorRoot(project);
+}
+
+export function payloadRootOf(project) {
+  if (mechanism(project) !== PAYLOAD_MECHANISM) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project.id}\` is not a \`${PAYLOAD_MECHANISM}\` tree, so no \`取料\` step lays a payload frontend ` +
+        'of it',
+    );
+  }
   const taken = takeRoot(project);
   if (!existsSync(taken)) {
     throw new Error(
@@ -1473,7 +1488,7 @@ export function clientCard(text) {
 
 export function frontendProductRoot(project) {
   const artifact = treeMember(frontendProduct(project).artifact);
-  return join(frontendRootOf(project), ...artifact.split('/').filter((part) => part !== ''));
+  return join(payloadRootOf(project), ...artifact.split('/').filter((part) => part !== ''));
 }
 
 export function frontend(project) {
