@@ -1580,7 +1580,29 @@ export function frontendMembership(project, root) {
   return held.membership;
 }
 
-export function seedRootCard(card) {
+export function seedRootCard(card, upstream) {
+  const terminator = typeof upstream === 'string' && upstream.includes('\r\n') ? '\r\n' : '\n';
   for (const [key, value] of rootCardSettings()) card[key] = JSON.parse(value);
-  return `${JSON.stringify(card, null, 2)}\n`;
+  const merges = rootCardMerges();
+  if (merges.length === 0) return `${JSON.stringify(card, null, 2)}${terminator}`;
+  const source = declaration()?.projects?.find((entry) => entry?.id === SERIES_HOME);
+  if (source === undefined) {
+    throw new Error(
+      `[absorbed-sources] ${DECLARATION_PATH} merges ${merges.join(', ')} into the root card and declares no tree \`${SERIES_HOME}\` ` +
+        'to state them',
+    );
+  }
+  const taken = upstream ?? readFileSync(treeFile(source, 'take', TREE_PACKAGE_MANIFEST), 'utf8');
+  const held = readJsonText(taken, TREE_PACKAGE_MANIFEST);
+  for (const key of merges) {
+    const stated = held?.[key];
+    if (typeof stated !== 'object' || stated === null || Array.isArray(stated)) {
+      throw new Error(
+        `[absorbed-sources] ${DECLARATION_PATH} merges \`${key}\` into the root card and the card of ${SERIES_HOME} states it as ` +
+          `${JSON.stringify(stated)}, and one card takes the table another states`,
+      );
+    }
+    card[key] = stated;
+  }
+  return `${JSON.stringify(card, null, 2)}${terminator}`;
 }

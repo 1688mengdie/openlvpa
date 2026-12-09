@@ -25,11 +25,13 @@ import {
   productFace,
   rootCardPath,
   seedRootCard,
+  seriesHome,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
   takeRoot,
   takeDirectory,
+  treeFile,
   treeMember,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
@@ -115,6 +117,8 @@ export function landTree(project, environment) {
   run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT, environment);
   run('git', ['-C', at, 'sparse-checkout', 'disable'], REPO_ROOT, environment);
   carryStatedCards(project, at);
+  const home = seriesHome();
+  carryStatedCards(home, at);
   return at;
 }
 
@@ -647,7 +651,6 @@ function writeCards() {
   const card = frontendEntries();
   syncAbsorbedMembers();
   writeFrontendText(hostWorkspace(), card.nextText);
-  writeFileSync(rootCardPath(), seedRootCard(readJson(rootCardPath())), 'utf8');
   console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
   seamHostCards();
 }
@@ -709,7 +712,14 @@ function compose(projects, environment) {
   const landings = payloadFrontends(projects, environment);
   frontend(projects, environment);
   payload(landings);
-  writeFileSync(rootCardPath(), seedRootCard(readJson(rootCardPath())), 'utf8');
+  const card = rootCardPath();
+  const seeded = seedRootCard(readJson(card), treeFile(seriesHome(), 'take', TREE_PACKAGE_MANIFEST));
+  if (readFileSync(card, 'utf8') !== seeded) {
+    throw new Error(
+      `[sync-upstream] ${card} stands read back as another text than this repository seeds it, and rootCard() of ` +
+        'sync-absorbed-members is the one writer of that card',
+    );
+  }
 }
 
 function dissolve() {

@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
 import { OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
-import { targetDir } from './target-dir.mjs';
+import { targetDir, targetPath } from './target-dir.mjs';
 import {
   DECLARATION_PATH,
   EXCLUDED_CRATES,
@@ -38,6 +38,7 @@ import {
   resolvedPlace,
   rootCardPath,
   rootDependencyKeys,
+  seedRootCard,
   shellDirectory,
   snapshotMemberOf,
   snapshotSections,
@@ -2410,7 +2411,7 @@ function seedCard(text) {
 }
 
 export function rootCard() {
-  const hostText = seedCard(readFileSync(join(REPO_ROOT, TREE_MANIFEST), 'utf8'));
+  const hostText = readFileSync(targetPath(TREE_MANIFEST), 'utf8');
   const expected = expectedSegments();
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     project,
@@ -2436,7 +2437,7 @@ export function rootCard() {
   ];
   const card = writeRootCard(hostText, readFileSync(HOST_ATTRIBUTES, 'utf8'), parts);
   writeAttributes(card.attributes);
-  return seedCard(card.manifest);
+  return seedCard(seedRootCard(readJsonText(card.manifest, rootCardPath())));
 }
 
 function expectedSegments() {
