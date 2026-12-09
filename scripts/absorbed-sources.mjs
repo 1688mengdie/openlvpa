@@ -589,7 +589,7 @@ export function patchSource(source, face, name) {
   );
   checkAnchors(name, replacements, landed);
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
-  let text = source;
+  let text = source.replace(/\r\n/g, '\n');
   const lost = [];
   for (const [stated, { find, replace }] of replacements.entries()) {
     const count = occurrences(text, find);
