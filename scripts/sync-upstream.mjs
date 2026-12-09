@@ -533,7 +533,7 @@ function applyPatch(name, face, entry, project) {
   const file = mirrorFile(project, entry.file);
   if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
   const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-  const landed = patchSource(source, { landed: face.landed, replacements: entry.replacements }, name);
+  const landed = patchSource(source, { landed: face.landed, replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })) }, name);
   const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
   if (missed.length !== 0) {
     throw new Error(
