@@ -90,8 +90,6 @@ function inside(root, stated) {
   return join(root, ...kept);
 }
 
-const PATCHED = new Map();
-
 export function landFrontend(project, declarations) {
   const root = frontendSourceRoot(project);
   const kept = [];
@@ -108,21 +106,20 @@ export function landFrontend(project, declarations) {
       if (!existsSync(at)) {
         throw new Error(`[frontend-product] patches/${declared.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
-      const landed = patchSource(PATCHED.get(at) ?? readFileSync(at, 'utf8').replace(/\r\n/g, '\n'), { landed: declared.landed, replacements: entry.replacements }, declared.name);
-      if (landed.lost.length !== 0) {
-        const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
+      const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
+      return { at, prior: source, entry, landed: patchSource(source, { landed: declared.landed, replacements: entry.replacements }, declared.name) };
+    });
+    for (const one of carried) {
+      if (one.landed.lost.length !== 0) {
+        const missed = one.landed.lost.map((held) => `${JSON.stringify(held.find)} stands ${held.count} times`);
         throw new Error(
-          `[frontend-product] patches/${declared.name} lands part of ${entry.file} and ${missed.join(', ')}, and a declaration lands ` +
+          `[frontend-product] patches/${declared.name} lands part of ${one.entry.file} and ${missed.join(', ')}, and a declaration lands ` +
             'whole or not at all',
         );
       }
-      return { at, text: landed.text };
-    });
-    for (const one of carried) {
-      PATCHED.set(one.at, one.text);
-      writeFileSync(one.at, one.text, 'utf8');
     }
     kept.push(declared.name);
+    for (const one of carried) writeFileSync(one.at, one.landed.text, 'utf8');
     for (const one of declared.creates) {
       const at = inside(root, one.file);
       mkdirSync(dirname(at), { recursive: true });
