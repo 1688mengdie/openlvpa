@@ -64,7 +64,7 @@ const PROGRAM_IMPORT = new RegExp(`(?<![\\w$.])(?<lead>${STATEMENT_LEAD})\\s*${Q
 const PROGRAM_TAKE = new RegExp(`(?<![\\w$.])(?<lead>\\bfrom)\\s*${QUOTED}`, 'g');
 const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$.])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
 const CELL_READ = new RegExp(`(?<![\\w$.])${CELL}\\s*\\[`, 'g');
-const WORKER_START = new RegExp(`new Worker\\(\\s*new URL\\(\\s*` + QUOTED, 'g');
+const WORKER_START = /new Worker\(\s*new URL\(\s*(["'`])(?<reference>[^"'`]+)\1\s*[,)]/g;
 
 const META_URL = /\bimport\s*\.\s*meta\s*\.\s*url\b/g;
 const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=[?.\w$])/g;
@@ -477,6 +477,9 @@ function metaText(name, text) {
     .replace(REPLY_SHAPE, '))');
 }
 
+const RESOLVE_DEFINITION =
+  'const __openalgo_resolve__ = (from, specifier) => new URL(specifier, new URL(__openalgo_base__[from]).origin + "/");';
+
 function selfContainedModule(product, source, page, written) {
   const held = [];
   const indexAt = new Map();
@@ -567,6 +570,7 @@ function selfContainedModule(product, source, page, written) {
       'const __openalgo_exports__ = {};',
       'const __openalgo_modules__ = {};',
       `const __openalgo_base__ = { ${JSON.stringify(entryName)}: ${JSON.stringify(`data:text/javascript;base64,${Buffer.from(pageText, 'utf8').toString('base64')}`)} };`,
+      RESOLVE_DEFINITION,
       ...ordered.filter((chunk) => !later.has(held.indexOf(chunk))).map(cellOf),
       ...ordered.filter((chunk) => later.has(held.indexOf(chunk))).map(cellOf),
       `const __openalgo_entry__ = await ${CELL}[${JSON.stringify(entryName)}];`,
