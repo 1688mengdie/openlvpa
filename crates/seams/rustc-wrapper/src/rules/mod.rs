@@ -117,6 +117,23 @@ pub struct SeamDependency {
     pub managed: Managed,
 }
 impl SeamDependency {
+    /// An edge a seam's own card already states: the card at `path` is the one declaration of the version and the features, so the
+    /// seam names the package and the place and reads neither a second time.
+    pub const fn member(package: &'static str) -> Self {
+        Self {
+            name: package,
+            package,
+            version: None,
+            path: "",
+            declared: "",
+            features: &[],
+            stands_down: false,
+            read_by: None,
+            landing: Landing::MemberManifest,
+            managed: Managed::Replaced,
+        }
+    }
+
     pub fn reads_a_crate(&self) -> bool {
         self.read_by.is_some()
     }
@@ -316,14 +333,27 @@ fn declared_subdirectory(spec: &CrateSpec, subject: &str) -> bool {
     if declares(subject, spec) {
         return false;
     }
-    match nested.find(&claimed) {
-        Some(at) => at == 0 || nested.as_bytes()[at - 1] == b'/',
-        None => false,
+    if !nested.contains(&claimed) {
+        return false;
     }
+    let within = match nested.rsplit_once('/') {
+        Some((above, _)) => above,
+        None => "",
+    };
+    nested.find(&claimed).is_some_and(|at| at == 0 || within.as_bytes().get(at - 1) == Some(&b'/'))
 }
 
 fn declared_within_tree(spec: &CrateSpec) -> String {
-    spec.crate_root.trim_matches('/').to_string()
+    let root = crate::sources::trees()
+        .ok()
+        .and_then(|(repository, trees)| {
+            let held = trees.iter().find(|held| held.id == spec.source_tree)?;
+            Some(crate::sources::normalize(&crate::sources::resolve_root(held, &repository)))
+        });
+    match root {
+        Some(root) => format!("{root}/{}", spec.crate_root.trim_matches('/')),
+        None => spec.crate_root.trim_matches('/').to_string(),
+    }
 }
 
 /// What this pass says about one crate it was handed, in the one term the pass acts on: the spec whose crate root this is,
@@ -349,7 +379,7 @@ pub fn cover(crate_src: &str) -> Coverage {
     match matches.len() {
         1 if inside.is_empty() => Coverage::Claimed(matches[0]),
         0 if inside.is_empty() => Coverage::Uncovered,
-        1 if matches[0].source_dir.ends_with("/src") => {
+        1 if matches[0].source_dir != matches[0].crate_root => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: {crate_src} sits in a tree this pass declares, and no crate declaration names \
                  it. A crate the declaration does not name would be built without the seam it owes, so the pass \

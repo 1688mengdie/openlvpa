@@ -47,6 +47,7 @@ export const OWN_DEPENDENCIES = new Map([
   ['crates/seams/qoder-adapter', [
     ['anyhow', '"1"'],
     ['serde_json', '"1"'],
+    ['eventsource-stream', '"0.2"'],
     ['reqwest', '{ version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider"] }'],
     ['rustls', '{ version = "0.23", default-features = false, features = ["ring"] }'],
     ['tokio', '{ version = "1", features = ["rt", "time"] }'],
@@ -61,6 +62,14 @@ export const OWN_DEPENDENCIES = new Map([
     ['serde_json', '"1"'],
   ]],
 ]);
+
+export function ownDependencyRows(crate) {
+  const held = OWN_DEPENDENCIES.get(crate);
+  if (held === undefined) {
+    throw new Error(`[own-crates] ${crate} stands in no dependents table, so the edges of the crate it states stand written nowhere`);
+  }
+  return held.map(([key, value]) => `${key} = ${value}`);
+}
 
 export function adapterReads() {
   return ADAPTER_READS;

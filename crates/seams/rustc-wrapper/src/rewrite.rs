@@ -153,8 +153,8 @@ fn inject(
     let mut footprint = Footprint::default();
     let host_manifest = match crate_src
         .ancestors()
-        .find(|dir| dir.join("Cargo.toml").is_file())
-        .map(|dir| dir.join("Cargo.toml"))
+        .find(|dir| dir.join(crate::sources::HOST_MANIFEST).is_file())
+        .map(|dir| dir.join(crate::sources::HOST_MANIFEST))
     {
         Some(manifest) => manifest,
         None => unreachable_landing(

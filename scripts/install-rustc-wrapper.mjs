@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
 import { ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
-import { OWN_CRATES, OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
+import { OWN_CRATES, OWN_DEPENDENCIES, ownDependencyRows, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
 import { readStringArray } from "./toml-lines.mjs";
 
@@ -142,6 +142,7 @@ function benchCard(bench) {
   const members = OWN_CRATES.map((crate) => {
     const at = join(bench, ...crate.split("/"));
     copyTree(join(REPO_ROOT, ...crate.split("/")), at);
+    writeFileSync(join(at, HOST_CARD), ownCrateCard(readFileSync(join(at, HOST_CARD), "utf8"), crate), "utf8");
     return crate;
   });
   const rows = ["[workspace]", "members = ["];
@@ -158,6 +159,17 @@ function benchCard(bench) {
   writeFileSync(join(bench, HOST_CARD), `${rows.join("\n")}\n`, "utf8");
   writeFileSync(join(bench, PINNED), readFileSync(join(REPO_ROOT, PINNED)), "utf8");
   return members;
+}
+
+function ownCrateCard(text, crate) {
+  const lines = text.split("\n");
+  const opened = lines.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
+  if (opened === -1) {
+    throw new Error(`[install-rustc-wrapper] ${crate} states no ${DEPENDENCIES_HEAD}, so the edges its dependents table states stand written nowhere`);
+  }
+  const closed = lines.findIndex((line, at) => at > opened && /^\s*\[/u.test(line));
+  const end = closed === -1 ? lines.length : closed;
+  return [...lines.slice(0, opened + 1), ...ownDependencyRows(crate), ...lines.slice(end)].join("\n");
 }
 
 function seamBench() {
