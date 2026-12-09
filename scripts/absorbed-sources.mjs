@@ -1434,8 +1434,8 @@ const WORKSPACE_CARD = [
 
 export function layFrontendClosureCards(project) {
   const root = frontendRootPath(project);
-  const card = join(takeRoot(project), ...treeMember(payloadFrontendRoot(project)).split('/').filter((part) => part !== ''), TREE_PACKAGE_MANIFEST);
-  writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(card, 'utf8')), 'utf8');
+  const card = join(root, TREE_PACKAGE_MANIFEST);
+  writeFileSync(card, clientCard(readFileSync(card, 'utf8')), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
 }
 
