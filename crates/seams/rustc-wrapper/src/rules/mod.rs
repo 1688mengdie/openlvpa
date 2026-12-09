@@ -346,29 +346,32 @@ fn declared_within_tree(spec: &CrateSpec) -> String {
 }
 
 fn within_a_tree(subject: &str) -> bool {
-    if crate::sources::trees().is_err() {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: the rule table's declaration `{}` did not resolve, so whether {subject} \
-             is a crate this pass covers cannot be told, and every seam would read as one that need not land. \
-             Nothing is rewritten against an unresolved table.",
-            crate::sources::DECLARATION_RELATIVE
-        );
-        exit(97);
+    match crate::sources::trees() {
+        Ok(_) => within_a_tree_as(subject).is_some(),
+        Err(error) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: the rule table's declaration `{}` did not resolve ({error}), so whether {subject} \
+                 is a crate this pass covers cannot be told, and every seam would read as one that need not land. \
+                 Nothing is rewritten against an unresolved table.",
+                crate::sources::DECLARATION_RELATIVE
+            );
+            exit(97);
+        }
     }
-    within_a_tree_as(subject).is_some()
 }
 
+/// What this pass says about one crate it was handed: a crate root of a spec, which carries that spec's seams and rules, or
+/// a crate no spec's rule reaches, which lands nothing. A crate the spec names stands at that spec's crate root, so those
+/// two names are the whole answer and neither stands for the other.
 pub enum Coverage {
+    /// The crate root of this spec, which carries its seams and its rules.
     Claimed(&'static CrateSpec),
+    /// A crate of a tree this pass names none of whose files any spec's rule reaches: it owes no seam, and nothing lands.
     Absorbed,
-    Uncovered,
+    /// A crate no spec names and no tree carries, so no seam of this pass may land in it.
+    Outside,
+    /// The crate root of a spec, holding none of the rules that spec declares.
     Orphan,
-    ForSeams(&'static CrateSpec),
-}
-
-fn claims_only_seams(spec: &CrateSpec) -> bool {
-    spec.rules.is_empty()
-        && spec.seams.iter().any(|seam| inlines_a_seam(seam) || !seam.dependencies.is_empty())
 }
 
 pub fn cover(crate_src: &str) -> Coverage {
@@ -382,20 +385,9 @@ pub fn cover(crate_src: &str) -> Coverage {
         }
     }
     match matches.len() {
-        1 if inside.is_empty() => match claims_only_seams(matches[0]) {
-            true => match within_a_tree(crate_src) {
-                true => Coverage::Absorbed,
-                false => Coverage::ForSeams(matches[0]),
-            },
-            false => Coverage::Claimed(matches[0]),
-        },
-        0 if inside.is_empty() => {
-            if within_a_tree(crate_src) {
-                Coverage::Absorbed
-            } else {
-                Coverage::Uncovered
-            }
-        }
+        1 if inside.is_empty() && matches[0].rules.is_empty() => within_a_tree(crate_src).then_some(Coverage::Absorbed).unwrap_or(Coverage::Outside),
+        1 if inside.is_empty() => Coverage::Claimed(matches[0]),
+        0 if inside.is_empty() => within_a_tree(crate_src).then_some(Coverage::Absorbed).unwrap_or(Coverage::Outside),
         1 if matches[0].source_dir.ends_with("/src") => Coverage::Orphan,
         _ => {
             let paths: Vec<String> = matches
