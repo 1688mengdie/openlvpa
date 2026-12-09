@@ -71,7 +71,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
                 "[lvpa-wrapper] FATAL: {subject} stands in no crate root of any spec this pass declares, so it owes no \
                  seam and this pass covers none of it. The pass stops here."
             );
-            restore_then_exit(&report, 93);
+            exit(93);
         }
     };
 
@@ -158,6 +158,7 @@ fn inject(
     };
 
     let mut declared_modules: Vec<(&'static str, &'static [&'static str])> = Vec::new();
+    let mut seam_modules: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
     let held: Vec<&'static SeamDependency> = seams.iter().flat_map(|seam| seam.edges.iter()).collect();
     let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
@@ -186,17 +187,17 @@ fn inject(
             continue;
         }
         match write_seam_module(crate_src, seam, footprint) {
-            Ok(Some((module, seeds))) => {
+            Ok((module, seeds)) => {
                 declared_modules.push((module, seeds));
                 seam_dependencies.push(seam.edges);
             }
-            Ok(None) => {}
             Err(error) => return Err(error),
         }
     }
     for (module, _seeds) in &declared_modules {
         let statement_root = crate_src.of_the_crate();
         declare_module(&statement_root, module, &mut footprint)?;
+        seam_modules.push((statement_root, *module));
     }
 
     for dependency in spec.dependencies.iter().filter(|dependency| {
@@ -250,8 +251,10 @@ fn inject(
     } else {
         format!("use {{{}}};\n", named.join(", "))
     };
-    for path in seam_module_paths(crate_src, &declared_modules) {
-        let mut module_text = normalize(&fs::read_to_string(&path)?);
+    for (statement_root, module) in seam_modules {
+        let beside = statement_root.parent().map(Path::to_path_buf).unwrap_or_else(|| crate_src.to_path_buf());
+        let body = beside.join(module).join("mod.rs");
+        let mut module_text = normalize(&fs::read_to_string(&body)?);
         if !extern_crates.is_empty() {
             module_text = module_text
                 .lines()
@@ -261,21 +264,12 @@ fn inject(
                 .map(|line| format!("{line}\n"))
                 .collect();
         }
-        for source in seam_dependencies.iter().copied().flatten() {
-            let declared = source.declared_name();
-            if source.name != declared {
-                module_text = module_text.replace(
-                    &format!("use {}::", source.name.replace('-', "_")),
-                    &format!("use {declared}::"),
-                );
-            }
-        }
         let mut landed = declare_extern_crates(&module_text, &extern_crates);
         landed = drop_legacy_bindings(&landed, &extern_crates);
         if !names.is_empty() {
             landed = place_names(&landed, &names);
         }
-        write_in_place(&path, landed.into_bytes(), &mut footprint)?;
+        write_in_place(&body, landed.into_bytes(), &mut footprint)?;
     }
     if !names.is_empty() {
         let root = crate_src.of_the_crate();
@@ -293,7 +287,7 @@ fn inject(
     for (file, rules) in rules_by_file {
         let mut current = normalize(&fs::read_to_string(&file)?);
         for rule in rules {
-            let landed = apply_rule(&file, rule, trees)?;
+            let landed = apply_rule(&file, rule)?;
             let text = match landed {
                 Some(text) => text,
                 None => unreachable_landing(crate_src, Some(rule), "the passage it names stands nowhere in it"),
@@ -385,35 +379,18 @@ fn relative_manifest_path(crate_dir: &Path, manifest: &Path) -> String {
     out
 }
 
-fn declared_module_name(seam: &Seam) -> Option<String> {
-    seam.edges.iter().find_map(|dependency| dependency.alias())
-}
-
-fn named_for_source(text: &str, module: &str, declared: &str) -> String {
-    let body = text.replacen(&format!("mod {module};"), &format!("mod {declared};"), 1);
-    body.split_inclusive('\n')
-        .map(|line| match line.trim_start().starts_with("//") {
-            true => line.to_string(),
-            false => line.replace(&format!("{module}::"), &format!("{declared}::")),
-        })
-        .collect()
+fn seam_module_name(seam: &Seam) -> &'static str {
+    Box::leak(seam.owned.package.replace('-', "_").into_boxed_str())
 }
 
 fn write_seam_module(
     crate_src: &Path,
     seam: &Seam,
     footprint: &mut Footprint,
-) -> std::io::Result<Option<(&'static str, &'static [&'static str])>> {
-    let Some(declared) = declared_module_name(seam) else {
-        return Err(landing_miss(
-            Path::new(seam.module),
-            seam.module,
-            "the seam states no dependency, so the crate name the host reads its module by stands nowhere",
-        ));
-    };
+) -> std::io::Result<(&'static str, &'static [&'static str])> {
+    let declared = seam_module_name(seam);
     let held = seam.owned.source();
-    let authored = named_for_source(&fs::read_to_string(&held)?, seam.module, &declared);
-    let body = land_seam_source(&authored, &held, seam.module)?;
+    let body = land_seam_source(&fs::read_to_string(&held)?, &held, seam.module)?;
     let layout = crate::semantic::seam_layout(&body, &declared, &held);
     let root_source = crate_src.of_the_crate();
     declare_module(&root_source, &declared, footprint)?;
@@ -443,25 +420,7 @@ fn write_seam_module(
             "the card the root lists the seam under states no such package, so the name it lands by stands nowhere",
         ));
     }
-    Ok(Some((&*Box::leak(declared.into_boxed_str()), seam.seeds)))
-}
-fn seam_module_paths(
-    crate_src: &Path,
-    declared: &[(&'static str, &'static [&'static str])],
-) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
-    for (module, seeds) in declared {
-        for seed_at in *seeds {
-            let anchor = crate_src.join(seed_at);
-            if let Some(dir) = anchor.parent() {
-                let landed = dir.join(module).join("mod.rs");
-                if !roots.contains(&landed) {
-                    roots.push(landed);
-                }
-            }
-        }
-    }
-    roots
+    Ok((declared, seam.seeds))
 }
 fn state_the_edge(
     text: &str,
@@ -1037,8 +996,8 @@ fn strip_unc(path: PathBuf) -> PathBuf {
     }
 }
 
-pub fn apply_rule(path: &Path, rule: &Rule, trees: &rules::Trees) -> std::io::Result<Option<String>> {
-    let source = read_source(path)?;
+pub fn apply_rule(path: &Path, rule: &Rule) -> std::io::Result<Option<String>> {
+    let source = fs::read_to_string(path)?;
     let crlf = source.contains("\r\n");
     let current = normalize(&source);
 
@@ -1082,10 +1041,6 @@ pub fn apply_rule(path: &Path, rule: &Rule, trees: &rules::Trees) -> std::io::Re
         }),
         crate::rules::Landed::Unlanded => None,
     })
-}
-
-fn read_source(path: &Path) -> std::io::Result<String> {
-    fs::read_to_string(path)
 }
 
 fn states_the_targets(card: &str, carried: &str) -> bool {

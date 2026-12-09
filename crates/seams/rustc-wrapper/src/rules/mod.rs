@@ -24,7 +24,6 @@ specs!(ai_adapters);
 
 pub struct CrateSpec {
     pub crate_root: &'static str,
-    pub source_dir: &'static str,
     pub source_tree: &'static str,
     pub package: &'static str,
     pub dependencies: &'static [SeamDependency],
@@ -175,7 +174,7 @@ impl SeamDependency {
         let anchor = match self.landing {
             Landing::HostManifest | Landing::SeamModule { .. } => crate::sources::repository_root(),
             Landing::MemberManifest { .. } => match self.read_by {
-                Some(tree) => trees.root(tree).ok_or(Unresolved::NoTree(tree))?.to_path_buf(),
+                Some(tree) => trees.root(tree).ok_or(Unresolved::NoTree(tree))?,
                 None => return Err(Unresolved::NoTree(self.package)),
             },
         };
@@ -222,8 +221,8 @@ impl Trees {
     }
 
     /// The root a tree of this pass stands at, or nothing for a tree this pass never resolved.
-    pub fn root(&self, tree: &str) -> Option<&Path> {
-        self.roots.get(tree).map(PathBuf::as_path)
+    pub fn root(&self, tree: &str) -> Option<PathBuf> {
+        self.roots.get(tree).cloned()
     }
 }
 
@@ -331,30 +330,18 @@ pub fn search_in(text: &str, spelled: &str, from: usize) -> Option<usize> {
 mod decl {
     use std::sync::OnceLock;
 
-    use super::{Spec, DECLARATIONS};
+    use super::CrateSpec;
 
     pub struct Declared {
-        pub registered: Vec<Spec>,
+        pub registered: Vec<&'static CrateSpec>,
     }
 
     static DECLARED: OnceLock<Declared> = OnceLock::new();
 
     pub fn declared() -> &'static Declared {
         DECLARED.get_or_init(|| Declared {
-            registered: DECLARATIONS.0.iter().map(|spec| Spec::of(spec)).collect(),
+            registered: DECLARATIONS.0.to_vec(),
         })
-    }
-}
-
-pub struct Spec(&'static CrateSpec);
-
-impl Spec {
-    pub fn of(spec: &'static CrateSpec) -> Self {
-        Self(spec)
-    }
-
-    pub fn crate_spec(&self) -> &'static CrateSpec {
-        self.0
     }
 }
 
@@ -363,11 +350,7 @@ pub struct Specs(&'static [&'static CrateSpec]);
 pub const DECLARATIONS: Specs = Specs(DECLARED_LIST);
 
 pub fn registered() -> Vec<&'static CrateSpec> {
-    decl::declared()
-        .registered
-        .iter()
-        .map(Spec::crate_spec)
-        .collect()
+    decl::declared().registered.clone()
 }
 
 pub fn seams_named(module: &str) -> Vec<&'static Seam> {
@@ -446,26 +429,26 @@ pub fn cover(crate_src: &str) -> Covered {
             inside.push(spec);
         }
     }
-    let coverage = match matches.len() {
-        1 if inside.is_empty() => Coverage::Claimed(matches[0]),
-        0 if inside.is_empty() => Coverage::Uncovered,
-        1 if matches[0].source_dir != matches[0].crate_root => {
+    let coverage = match (matches.len(), inside.len()) {
+        (1, 0) => Coverage::Claimed(matches[0]),
+        (0, 0) => Coverage::Uncovered,
+        (0, _) => {
             eprintln!(
-                "[lvpa-wrapper] FATAL: {crate_src} sits in a tree this pass declares, and no crate declaration names \
-                 it. A crate the declaration does not name would be built without the seam it owes, so the pass \
+                "[lvpa-wrapper] FATAL: {crate_src} sits inside the tree(s) this pass declares and no crate declaration \
+                 names it. A crate the declaration does not name would be built without the seam it owes, so the pass \
                  stops here."
             );
             exit(93);
         }
-        _ => {
+        (claimed, held) => {
             let paths: Vec<String> = matches
                 .iter()
                 .map(|spec| format!("{} in tree `{}`", spec.crate_root, spec.source_tree))
                 .collect();
             eprintln!(
-                "[lvpa-wrapper] FATAL: {} specs claim the same crate root {crate_src}: {paths:?}. \
-                 A crate must be covered by exactly one spec; resolve the overlap before building.",
-                matches.len()
+                "[lvpa-wrapper] FATAL: {claimed} specs claim the same crate root {crate_src}: {paths:?}, and {held} \
+                 trees hold this crate. A crate must be covered by exactly one spec; resolve the overlap before \
+                 building."
             );
             exit(94);
         }
