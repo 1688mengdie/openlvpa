@@ -6,7 +6,19 @@
       "replacements": [
         {
           "find": "import { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'"
+          "replace": "import { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'"
+        },
+        {
+          "find": "import { useProfileMenuItems } from '@/hooks/useProfileMenuItems'",
+          "replace": "import { useProfileMenuItems } from '@/hooks/useProfileMenuItems'\nimport { wordFor } from '@/i18n'"
+        },
+        {
+          "find": "    try {\n      await authApi.logout()\n      logout()\n      navigate('/login')\n      showToast.success('Logged out successfully')",
+          "replace": "    try {\n      await authApi.logout()\n      logout()\n      navigate('/login')\n      showToast.success(wordFor('menu.logoutDone'))"
+        },
+        {
+          "find": "      showToast.success(`Switched to ${newMode === 'live' ? 'Live' : 'Analyze'} mode`)\n\n      // Show warning toast when enabling analyzer mode (like old UI)\n      if (newMode === 'analyzer') {\n        setTimeout(() => {\n          showToast.warning('Analyzer (Sandbox) mode is for testing purposes only', undefined, {\n            duration: 10000,\n          })\n        }, 2000)\n      }\n    } else {\n      showToast.error(result.message || 'Failed to toggle mode')\n    }",
+          "replace": "      showToast.success(wordFor(newMode === 'live' ? 'menu.switchedToLive' : 'menu.switchedToAnalyze'))\n    } else {\n      showToast.error(result.message || wordFor('menu.switchFailed'))\n    }"
         },
         {
           "find": "  const modeLabel = appMode === 'live' ? 'Live' : 'Analyze'",
@@ -18,11 +30,11 @@
         },
         {
           "find": "        title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}\n        aria-label={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}",
-          "replace": ""
+          "replace": "        title={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}\n        aria-label={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}"
         },
         {
           "find": "        title={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}\n        aria-label={mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}",
-          "replace": ""
+          "replace": "        title={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}\n        aria-label={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}"
         },
         {
           "find": "            aria-label=\"Open user menu\"",
@@ -37,12 +49,12 @@
           "replace": "                <item.icon className=\"h-4 w-4 mr-2\" />\n                {item.label}\n              </DropdownMenuItem>"
         },
         {
-          "find": "              Docs",
-          "replace": "              {wordFor('menu.docs')}"
+          "find": "              <BookOpen className=\"h-4 w-4\" />\n              Docs",
+          "replace": "              <BookOpen className=\"h-4 w-4\" />\n              {wordFor('menu.docs')}"
         },
         {
-          "find": "            Logout",
-          "replace": "            {wordFor('menu.logout')}"
+          "find": "            <LogOut className=\"h-4 w-4 mr-2\" />\n            Logout",
+          "replace": "            <LogOut className=\"h-4 w-4 mr-2\" />\n            {wordFor('menu.logout')}"
         }
       ]
     }
