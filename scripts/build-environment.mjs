@@ -11,7 +11,7 @@ const CARD = "config.toml";
 
 const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
 
-export function ownEnvironment(environment) {
+export function ownEnvironment(environment = process.env) {
   const wrapper = wrapperBinary();
   const carried = {
     CARGO_TARGET_DIR: targetDir(),

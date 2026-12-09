@@ -320,32 +320,50 @@ pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     out
 }
 
+/// The place a spec's crate root stands at, read by what the pass knows of the tree the spec is declared against: the tree a
+/// spec is written for stands resolved, or it stands nowhere and every seam of that spec has no place to be read at.
+enum DeclaredRoot {
+    WithinTree(String),
+    TreeUnresolved,
+}
+
 fn declares(subject: &str, spec: &CrateSpec) -> bool {
-    let claimed = declared_within_tree(spec);
+    let DeclaredRoot::WithinTree(claimed) = declared_within_tree(spec, subject) else {
+        return false;
+    };
     crate::sources::normalize(Path::new(subject))
         .strip_suffix(&claimed)
         .is_some_and(|head| head.is_empty() || head.ends_with('/'))
 }
 
 fn declared_subdirectory(spec: &CrateSpec, subject: &str) -> bool {
-    let claimed = declared_within_tree(spec);
     let nested = crate::sources::normalize(Path::new(subject));
     if declares(subject, spec) {
         return false;
     }
+    let DeclaredRoot::WithinTree(claimed) = declared_within_tree(spec, subject) else {
+        return false;
+    };
     nested.find(&claimed).is_some_and(|at| at == 0 || nested.as_bytes().get(at - 1) == Some(&b'/'))
 }
 
-fn declared_within_tree(spec: &CrateSpec) -> String {
-    let root = crate::sources::trees()
-        .ok()
-        .and_then(|(repository, trees)| {
-            let held = trees.iter().find(|held| held.id == spec.source_tree)?;
-            Some(crate::sources::normalize(&crate::sources::resolve_root(held, &repository)))
-        });
+fn declared_within_tree(spec: &CrateSpec, crate_src: &str) -> DeclaredRoot {
+    let root = crate::sources::trees().map(|(repository, trees)| {
+        trees
+            .iter()
+            .find(|held| held.id == spec.source_tree)
+            .map(|held| crate::sources::normalize(&crate::sources::resolve_root(held, &repository)))
+    });
     match root {
-        Some(root) => format!("{root}/{}", spec.crate_root.trim_matches('/')),
-        None => spec.crate_root.trim_matches('/').to_string(),
+        Ok(Some(root)) => DeclaredRoot::WithinTree(format!("{root}/{}", spec.crate_root.trim_matches('/'))),
+        Ok(None) | Err(_) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: the tree `{}` the spec of {} is declared against stands unresolved at this pass, so \
+                 {} owes no seam and lands none here. The pass stops here.",
+                spec.source_tree, spec.package, crate_src
+            );
+            exit(93);
+        }
     }
 }
 

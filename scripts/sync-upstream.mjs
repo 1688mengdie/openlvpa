@@ -38,7 +38,7 @@ import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-mem
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
-import { wrapperBinary } from './build-environment.mjs';
+import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { buildFrontend, frontendDeclarations, landFrontend, statesTree } from './frontend-product.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -675,14 +675,15 @@ function payload() {
 }
 
 function compose(projects, environment) {
+  const own = ownEnvironment(environment);
   mirrorCleared();
   const homes = mirroredHomes(projects);
   for (const project of projects) landMirror(project, homes);
   writeCards();
-  installWrapper(environment);
+  installWrapper(own);
   patches(projects);
-  payloadFrontends(projects, environment);
-  frontend(projects, environment);
+  payloadFrontends(projects, own);
+  frontend(projects, own);
   payload();
   const card = rootCardPath();
   const seeded = seedRootCard(readJson(card));

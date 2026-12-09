@@ -170,6 +170,28 @@ fn inject(
         .iter()
         .flat_map(|seam| seam.dependencies.iter())
         .collect();
+    let card_of = |dependency: &'static SeamDependency| {
+        let card = dependency
+            .declared_crate_root()
+            .map(|root| root.join(crate::sources::HOST_MANIFEST))
+            .filter(|card| card.is_file());
+        let Some(card) = card else {
+            unreachable_landing(
+                crate_src,
+                None,
+                &format!(
+                    "`{}` stands at no card, and the edge it owes lands in none",
+                    dependency.package
+                ),
+            );
+        };
+        card
+    };
+    let seam_member = seams
+        .iter()
+        .flat_map(|seam| seam.dependencies.iter())
+        .find(|dependency| matches!(dependency.landing, rules::Landing::SeamModule))
+        .map(card_of);
     let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
     for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
         cards.entry(host_manifest.clone()).or_default().push(dependency);
@@ -183,20 +205,7 @@ fn inject(
     }
     let read = spec.dependencies.iter().filter(|dependency| dependency.reads_a_crate());
     for dependency in read {
-        let card = dependency
-            .declared_crate_root()
-            .map(|root| root.join(crate::sources::HOST_MANIFEST));
-        let Some(card) = card.filter(|held| held.is_file()) else {
-            unreachable_landing(
-                crate_src,
-                None,
-                &format!(
-                    "{} reads `{}` and no card of that crate stands below the tree it is stated against, so the edge it \
-                     owes lands in none",
-                    spec.package, dependency.package
-                ),
-            );
-        };
+        let card = card_of(dependency);
         cards.entry(card).or_default().push(dependency);
     }
     for seam in seams {
@@ -231,24 +240,14 @@ fn inject(
         declare_module(&statement_root, module, &mut footprint)?;
     }
 
-    let seam_member = seam_dependencies
-        .iter()
-        .copied()
-        .flatten()
-        .filter_map(|dependency| dependency.declared_crate_root())
-        .map(|root| root.join(crate::sources::HOST_MANIFEST))
-        .find(|card| card.is_file());
     for dependency in spec.dependencies.iter().filter(|dependency| {
         !dependency.stands_down
             && dependency.managed.adds_an_edge()
             && !matches!(dependency.landing, rules::Landing::SeamModule)
             && !seam_dependencies.iter().copied().flatten().any(|one| std::ptr::eq(one, *dependency))
     }) {
-        let card = dependency
-            .declared_crate_root()
-            .map(|root| root.join(crate::sources::HOST_MANIFEST))
-            .filter(|card| card.is_file());
-        if card.as_deref() == Some(host_manifest.as_path()) || card == seam_member {
+        let card = card_of(dependency);
+        if card == host_manifest || Some(&card) == seam_member.as_ref() {
             continue;
         }
         cards.entry(host_manifest.clone()).or_default().push(dependency);
