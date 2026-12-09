@@ -546,6 +546,8 @@ const ANCHOR_LEAD = /^\s*<[A-Za-z][^\s/>]*/u;
 
 const LANDING_TAG = /\blang\s*=\s*"(?<locale>[A-Za-z0-9-]+)"/u;
 
+const WRITTEN_TAG = /<html\b[^>]*\blang\s*=\s*"(?<locale>[^"]*)"/gu;
+
 export function checkAnchors(name, replacements, landed) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
   const landing = typeof landed === 'string' && landed.startsWith(LANDING) ? landed.slice(LANDING.length) : '';
@@ -564,7 +566,7 @@ export function checkAnchors(name, replacements, landed) {
           'declaration writes: an anchor that stands where its own replacement lands names the attribute rather than the value it carries',
       );
     }
-    for (const one of replace.matchAll(new RegExp(LANDING_TAG.source, 'gu'))) written.add(one.groups.locale);
+    for (const one of replace.matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) written.add(one.groups.locale);
   }
   const stray = [...written].filter((locale) => landing === '' || landing.split('/').includes(locale));
   if (stray.length !== 0) {
@@ -583,7 +585,7 @@ export function patchSource(source, face, name) {
   checkAnchors(name, replacements, landed);
   let text = source;
   const lost = [];
-  replacements.forEach(({ find, replace }, stated) => {
+  for (const [stated, { find, replace }] of replacements.entries()) {
     const count = occurrences(text, find);
     if (count !== 1) {
       lost.push({ find, count, order: stated + 1 });
@@ -591,7 +593,7 @@ export function patchSource(source, face, name) {
     }
     const at = text.indexOf(find);
     text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
-  });
+  }
   return { text, stated: replacements.length, lost };
 }
 
@@ -669,7 +671,7 @@ export function declaredPatchCrates() {
 export function patchesAt(project, where) {
   return declaredPatchFiles()
     .filter(({ place, files }) => place.tree === project.id && files.some((entry) => entry.file === where))
-    .map(({ name, face, place }) => ({ name, face, place }));
+    .map(({ name, face, place, files }) => ({ name, face, place, files }));
 }
 
 export function patchedCrateEdges(project) {
@@ -703,7 +705,7 @@ function patchedCards(project) {
     let text = card.text;
     const missed = [];
     for (const patch of patchesAt(project, where)) {
-      for (const entry of patchSourceFiles(patch.name, patch.face, patch.place).filter((one) => one.file === where)) {
+      for (const entry of patch.files.filter((one) => one.file === where)) {
         const landed = patchSource(text, { ...entry, landed: patch.face.landed }, patch.name);
         text = landed.text;
         for (const one of landed.lost) missed.push({ name: patch.name, file: entry.file, ...one });
