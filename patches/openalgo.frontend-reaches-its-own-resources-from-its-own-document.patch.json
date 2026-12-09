@@ -97,12 +97,12 @@
           "replace": "import { useThemeStore } from '@/stores/themeStore'\nimport { wordFor } from '@/i18n'"
         },
         {
-          "find": "<BookOpen className=\"h-4 w-4\" />",
-          "replace": "<BookOpen className=\"h-4 w-4\" />\n{wordFor('menu.docs')}"
+          "find": "<BookOpen className=\"h-4 w-4\" />\n                    Docs",
+          "replace": "<BookOpen className=\"h-4 w-4\" />\n                    {wordFor('menu.docs')}"
         },
         {
-          "find": "<LogOut className=\"h-4 w-4 mr-2\" />",
-          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n{wordFor('menu.logout')}"
+          "find": "<LogOut className=\"h-4 w-4 mr-2\" />\n                  Logout",
+          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n                  {wordFor('menu.logout')}"
         }
       ]
     }
@@ -119,6 +119,30 @@
         {
           "find": "import { Link } from 'react-router'",
           "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
+        }
+      ]
+    },
+    {
+      "applies": [
+        "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
+        "frontend:openalgo/frontend/src/pages/Playground.tsx"
+      ],
+      "replacements": [
+        {
+          "find": "<BookOpen className=\"h-4 w-4\" />\n                    Docs",
+          "replace": "<BookOpen className=\"h-4 w-4\" />\n                    {wordFor('menu.docs')}"
+        }
+      ]
+    },
+    {
+      "applies": [
+        "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
+        "frontend:openalgo/frontend/src/pages/Playground.tsx"
+      ],
+      "replacements": [
+        {
+          "find": "<LogOut className=\"h-4 w-4 mr-2\" />\n                Logout",
+          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n                {wordFor('menu.logout')}"
         }
       ]
     }
