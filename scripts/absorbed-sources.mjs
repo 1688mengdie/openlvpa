@@ -585,10 +585,10 @@ export function checkAnchors(name, replacements, landed) {
   }
 }
 
-const DEPLOYED_ORIGIN = /((?<quote>["'`]))\/(?=[A-Za-z0-9._-]+[/.])/gu;
+const DOCUMENT_ORIGIN = /(?<![-.\w$])\/(?=[A-Za-z0-9._-]+\/)/gu;
 
-export function landPath(replace) {
-  return replace.replace(DEPLOYED_ORIGIN, '$1');
+export function documentPath(replace) {
+  return replace.replace(DOCUMENT_ORIGIN, '');
 }
 
 export function patchSource(source, face, name) {
@@ -606,7 +606,7 @@ export function patchSource(source, face, name) {
       return { text, stated: replacements.length, lost };
     }
     const at = text.indexOf(find);
-    text = `${text.slice(0, at)}${landPath(replace)}${text.slice(at + find.length)}`;
+    text = `${text.slice(0, at)}${documentPath(replace)}${text.slice(at + find.length)}`;
   }
   return { text, stated: replacements.length, lost };
 }
@@ -631,31 +631,19 @@ export function patchSourceFiles(name, face, place) {
     }
     return stated.replace(/\\/g, '/').slice(at + `${LANDING}${place.tree}/${place.root}/`.length);
   };
+  const replacementsOf = (stated) =>
+    (stated ?? []).map((replacement) => ({
+      ...replacement,
+      find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
+      replace: typeof replacement?.replace === 'string' ? documentPath(flatten(replacement.replace)) : replacement?.replace,
+    }));
   if (Array.isArray(face?.files)) {
     return face.files
       .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
-      .map((entry) => ({
-        name,
-        file: inside(entry.file),
-        replacements: (entry.replacements ?? []).map((replacement) => ({
-          ...replacement,
-          find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
-          replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
-        })),
-      }));
+      .map((entry) => ({ name, file: inside(entry.file), replacements: replacementsOf(entry.replacements) }));
   }
   if (typeof face?.file !== 'string' || face.file === '') return [];
-  return [
-    {
-      name,
-      file: inside(face.file),
-      replacements: (face.replacements ?? []).map((replacement) => ({
-        ...replacement,
-        find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
-        replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
-      })),
-    },
-  ];
+  return [{ name, file: inside(face.file), replacements: replacementsOf(face.replacements) }];
 }
 
 export function patchCrateEdges(name, face) {
