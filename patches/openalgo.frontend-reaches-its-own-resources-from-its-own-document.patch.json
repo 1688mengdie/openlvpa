@@ -6,11 +6,11 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'",
-          "replace": "import { i18nAttr } from '@/i18n'\nimport { Link } from 'react-router'"
+          "replace": "import { resourceFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
           "find": "    audioRef.current = new Audio('/sounds/alert.mp3')",
-          "replace": "    audioRef.current = new Audio(i18nAttr('res.alert'))"
+          "replace": "    audioRef.current = new Audio(resourceFor('res.alert'))"
         }
       ]
     },
@@ -19,11 +19,11 @@
       "replacements": [
         {
           "find": "import { useCallback, useEffect, useRef, useState } from 'react'",
-          "replace": "import { i18nAttr } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
+          "replace": "import { resourceFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
         },
         {
           "find": "                  <a href=\"/docs/gocharting_webhook_setup.md\" download>\n                    Download Guide\n                  </a>",
-          "replace": "                  <a href={i18nAttr('res.guide')} download>\n                    Download Guide\n                  </a>"
+          "replace": "                  <a href={resourceFor('res.guide')} download>\n                    Download Guide\n                  </a>"
         }
       ]
     },
@@ -32,7 +32,7 @@
       "replacements": [
         {
           "find": "          src: '/images/openalgo-glyph.svg',",
-          "replace": "          src: i18nAttr('res.glyph'),"
+          "replace": "          src: resourceFor('res.glyph'),"
         }
       ]
     },
