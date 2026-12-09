@@ -480,7 +480,7 @@ function metaText(name, text) {
     .replace(REPLY_SHAPE, '))');
 }
 
-function selfContainedModule(product, source, split) {
+function selfContainedModule(product, source, page, written) {
   const held = [];
   const indexAt = new Map();
   const moduleOf = (from, specifier) => {
@@ -504,7 +504,7 @@ function selfContainedModule(product, source, split) {
     const hit = moduleOf(from, specifier);
     return hit === null ? null : held[hit].name;
   };
-  const pageModule = pageEntry(split.stated);
+  const pageModule = pageEntry(page.stated);
   if (pageModule === null) {
     throw new Error(
       `[sync-openalgo-frontend] ${SOURCE_INDEX} states no module the frontend it was built into reads, so the page this chain ` +
@@ -512,7 +512,8 @@ function selfContainedModule(product, source, split) {
     );
   }
   const entry = moduleOf(join(resolve(product), SOURCE_INDEX), pageModule);
-  held[entry].body = [held[entry].body, readFileSync(builtPath(resolve(source), join(resolve(source), SOURCE_INDEX), pageModule), 'utf8')].join('\n');
+  const sourceAt = builtPath(resolve(source), join(resolve(source), SOURCE_INDEX), pageModule);
+  held[entry].body = `${readFileSync(sourceAt, 'utf8').replace(/\r\n/g, '\n')}\n${held[entry].body}`;
   for (let index = 0; index < held.length; index += 1) {
     for (const pattern of [PROGRAM_IMPORT, DYNAMIC_IMPORT]) {
       for (const [specifier] of specifiersOf(held[index].body, pattern)) {
@@ -552,12 +553,11 @@ function selfContainedModule(product, source, split) {
     );
   const texts = new Map(held.map((chunk, index) => [index, handedOut(index)]));
   const entryName = held[entry].name;
-  const written = page.page;
   let hand = 0;
   let pageText = '';
   for (const [from, to] of page.indices) {
-    pageText += `${written.slice(hand, from + (to - from))}${page.stated.slice(from, to)}`;
-    hand = from + (to - from);
+    pageText += `${written.slice(hand, hand + (to - from))}${page.stated.slice(from, to)}`;
+    hand += to - from;
   }
   pageText += written.slice(hand);
   const cellOf = (chunk) => {
@@ -610,14 +610,6 @@ function stylesheetsOf(root, text) {
 function splitPage(root) {
   const stated = readFileSync(join(root, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n');
   const spans = [...stated.matchAll(MODULE_TAG)].map((tag) => ({ from: tag.index, to: tag.index + tag[0].length, tag: tag[0] }));
-  let document = '';
-  let last = 0;
-  for (const span of spans) {
-    document += inlineMarkupReferences(root, root, stated.slice(last, span.from));
-    document += blanked(span.tag);
-    last = span.to;
-  }
-  document += inlineMarkupReferences(root, root, stated.slice(last));
   const module = spans.find((span) => MODULE_SCRIPT.test(span.tag)) ?? null;
   if (module === null) {
     throw new Error(
@@ -625,15 +617,22 @@ function splitPage(root) {
         'would land runs nothing',
     );
   }
-  return {
-    stated,
-    module,
-    indices: spans.map((span) => [span.from, span.to]),
-    page: inlineStyleReferences(root, root, document),
-  };
+  return { stated, module, indices: spans.map((span) => [span.from, span.to]) };
 }
 
-function landedProduct(project) {
+function pageFor(product, page) {
+  let document = '';
+  let last = 0;
+  for (const [from, to] of page.indices) {
+    document += inlineMarkupReferences(product, product, page.stated.slice(last, from));
+    document += blanked(page.stated.slice(from, to));
+    last = to;
+  }
+  document += inlineMarkupReferences(product, product, page.stated.slice(last));
+  return inlineStyleReferences(product, product, document);
+}
+
+function landingProduct(project) {
   const held = payloadFrontendRoot(project);
   const product = frontendProductPath(project);
   if (frontendMembership(project, held) !== 'mini-app-payload') {
@@ -772,13 +771,14 @@ function placeInLanding(name, root) {
 }
 
 export function landBundle(payload, project, target, patches) {
-  const product = landedProduct(project);
+  const product = landingProduct(project);
   const page = splitPage(product);
-  const module = selfContainedModule(product, frontendSourceRoot(project), page);
+  const written = pageFor(product, page);
+  const module = selfContainedModule(product, frontendSourceRoot(project), page, written);
   const places = backendPlaces(project);
-  places.set(COMPILED_HTML, page.page);
+  places.set(COMPILED_HTML, written);
   for (const [name, body] of [
-    [SOURCE_INDEX, page.page],
+    [SOURCE_INDEX, written],
     [STYLE_CSS, stylesheetsOf(product, page.stated)],
     [SCRIPT_MODULE, module.text],
     [WORKER_MODULE, workerModule(product, module.chunks)],
