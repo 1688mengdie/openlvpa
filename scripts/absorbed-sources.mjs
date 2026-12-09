@@ -565,12 +565,6 @@ export function checkAnchors(name, replacements, landed) {
           'name of the element it lands in rather than inside one',
       );
     }
-    if (new RegExp(LANDING_TAG.source, 'u').test(find)) {
-      throw new Error(
-        `[absorbed-sources] ${where} opens an anchor on the value of \`lang\` in ${JSON.stringify(find)}, and that value is the one the ` +
-          'declaration writes: an anchor that stands where its own replacement lands names the attribute rather than the value it carries',
-      );
-    }
     for (const one of replace.matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) written.add(one.groups.locale);
   }
   const stray = [...written].filter((locale) => landing === '' || landing.split('/').includes(locale));
@@ -582,15 +576,14 @@ export function checkAnchors(name, replacements, landed) {
   }
 }
 
-export function checkReplaceShape(name, replacements) {
-  const where = name === undefined ? 'a declaration' : `patches/${name}`;
-  for (const { find, replace } of replacements) {
-    if (replace.startsWith(find) || replace.endsWith(find)) continue;
-    throw new Error(
-      `[absorbed-sources] ${where} lands ${JSON.stringify(find)} as ${JSON.stringify(replace)}, and a replacement opens or closes on the ` +
-        'text it stands in place of: a find its replacement carries anywhere else leaves the text of the anchor in the file it lands in',
-    );
-  }
+const DEPLOYED_ORIGIN = /((?<quote>["'`]))\/(?=[A-Za-z0-9._-]+\/)/gu;
+
+export function landPath(replace, find) {
+  const at = replace.indexOf(find);
+  if (at === -1) return replace;
+  const head = replace.slice(0, at);
+  const tail = replace.slice(at + find.length);
+  return `${head}${find.replace(new RegExp(DEPLOYED_ORIGIN.source, 'gu'), '$1')}${tail}`;
 }
 
 export function patchSource(source, face, name) {
@@ -599,7 +592,6 @@ export function patchSource(source, face, name) {
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
   );
   checkAnchors(name, replacements, landed);
-  checkReplaceShape(name, replacements);
   let text = source;
   const lost = [];
   for (const [stated, { find, replace }] of replacements.entries()) {
@@ -609,7 +601,7 @@ export function patchSource(source, face, name) {
       return { text, stated: replacements.length, lost };
     }
     const at = text.indexOf(find);
-    text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
+    text = `${text.slice(0, at)}${landPath(replace, find)}${text.slice(at + find.length)}`;
   }
   return { text, stated: replacements.length, lost };
 }
@@ -1382,11 +1374,6 @@ export function frontendProduct(project) {
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
-export function frontendRootOf(project) {
-  if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
-  return payloadFrontendPath(project);
-}
-
 export function frontendFiles(project, root) {
   const held = treeMember(root);
   const base = frontendRootOf(project);
@@ -1435,33 +1422,30 @@ export function landedPlace(declarationName, stated, projects) {
 }
 
 export function frontendTrees(project) {
-  if (mechanism(project) !== PAYLOAD_MECHANISM) return project;
-  const declared = project.sync.frontend;
-  return {
-    ...project,
-    url: payloadFrontendPath(project),
-    sync: { ...project.sync, frontend: { ...declared, roots: declared.roots.map((root) => ({ ...root, path: '.' })) } },
-  };
+  return project;
 }
 
-const payloadSources = new Map();
-
-function payloadFrontendPath(project) {
-  if (payloadSources.has(project.id)) return payloadSources.get(project.id);
-  const carried = repoPath(TAKE_DIRECTORY, `${PAYLOAD_TREE}/${project.id}`);
-  const at = existsSync(carried) ? carried : join(bench(PAYLOAD_BENCH), TAKE_DIRECTORY);
-  if (!existsSync(carried)) landTree(carried, at, project.branch);
-  payloadSources.set(project.id, at);
-  return at;
-}
-
-function repoPath(directory, tree) {
-  return join(REPO_ROOT, ...directory.split('/').filter((part) => part !== ''), ...tree.split('/'));
-}
+const payloadTrees = new Map();
 
 const PAYLOAD_BENCH = 'payload';
 
 const PAYLOAD_TREE = 'frontend';
+
+export function frontendRootOf(project) {
+  if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
+  if (payloadTrees.has(project.id)) return payloadTrees.get(project.id);
+  const taken = takeRoot(project);
+  if (!existsSync(taken)) {
+    throw new Error(
+      `[absorbed-sources] ${taken} stands nowhere, and the frontend of ${project.id} is the one its \`取料\` step lands there: a ` +
+        'product this run builds reads the tree that step laid',
+    );
+  }
+  const at = join(bench(PAYLOAD_BENCH), PAYLOAD_TREE);
+  landTree(taken, at, project.branch);
+  payloadTrees.set(project.id, at);
+  return at;
+}
 
 function landTree(from, at, branch) {
   mkdirSync(dirname(at), { recursive: true });

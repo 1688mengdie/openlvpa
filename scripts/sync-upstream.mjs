@@ -13,7 +13,6 @@ import {
   declaredPatchFiles,
   declaredProject,
   frontendRootPath,
-  frontendTrees,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
@@ -518,11 +517,18 @@ function patches(projects) {
   const landed = [];
   for (const { name, face, place, files } of declared) {
     if (payloadTree(place)) continue;
+    if (place.tree === null) {
+      landed.push(`${name}: lands as ${place.landed}, and no tree of this run is read for it`);
+      continue;
+    }
     if (files.length === 0) {
       landed.push(`${name}: names no source, so it is read by no step`);
       continue;
     }
     const project = projects.find((one) => one.id === place.tree);
+    if (project === undefined) {
+      throw new Error(`[sync-upstream] ${name} lands in ${JSON.stringify(place.tree)}, and no project of this run stands at that id`);
+    }
     claimed.add(project.id);
     for (const entry of files) landed.push(applyPatch(name, face, entry, project));
   }
@@ -659,14 +665,13 @@ function payload() {
 
 function compose(projects, environment) {
   mirrorCleared();
-  const laid = projects.map((project) => frontendTrees(project));
-  const homes = mirroredHomes(laid);
-  for (const project of laid) landMirror(project, homes);
+  const homes = mirroredHomes(projects);
+  for (const project of projects) landMirror(project, homes);
   writeCards();
   installWrapper(environment);
-  patches(laid);
-  payloadFrontends(laid, environment);
-  frontend(laid, environment);
+  patches(projects);
+  payloadFrontends(projects, environment);
+  frontend(projects, environment);
   payload();
 }
 

@@ -96,7 +96,7 @@ function declaredFile(root, stated) {
 }
 
 export function landFrontend(project, declarations) {
-  const root = frontendRootPath(project);
+  const root = frontendSourceRoot(project);
   const kept = [];
   for (const declared of declarations) {
     if (declared.tree !== project.id) continue;
@@ -139,7 +139,7 @@ export function landFrontend(project, declarations) {
 }
 
 export function landedDeclarations(project) {
-  const root = frontendRootPath(project);
+  const root = frontendSourceRoot(project);
   return frontendDeclarations()
     .filter((declared) => declared.tree === project.id)
     .map((declared) => ({
@@ -151,7 +151,7 @@ export function landedDeclarations(project) {
 }
 
 export function buildFrontend(project, environment) {
-  const root = frontendRootPath(project);
+  const root = frontendSourceRoot(project);
   const { command } = frontendProduct(project);
   const product = frontendProductRoot(project);
   const card = readJsonText(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8'), join(root, TREE_PACKAGE_MANIFEST));
