@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { LANDING, nativeCard } from './absorbed-sources.mjs';
+import { nativeCard } from './absorbed-sources.mjs';
 import { bench, chainEnvironment, standRun, targetPath } from './target-dir.mjs';
-import { readJsonText } from './toml-lines.mjs';
 
 export const NSH_ASSETS = {
   'darwin-arm64': { asset: 'nsh-macos-arm64.tar.gz', sha256: '9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55' },
@@ -20,20 +18,13 @@ const RELEASE_ROOT = 'https://github.com/longbridge/nsh/releases/download';
 
 export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
 
-const COMPONENT = 'web';
+// The one runtime this chain takes is the bundle the mirror's `src/nsh-ui` root is built to, which the
+// release ships as the component `web` and lays at `<nsh home>/runtime/web/runtime`.
+const RUNNER_RUNTIMES = ['web'];
 
-const PATCH_DIRECTORY = join(fileURLToPath(new URL('..', import.meta.url)), 'patches');
-
-const PATCH_SUFFIX = '.patch.json';
-
-// The runtimes this tool lays are the ones the runner's patch bodies rewrite, and those
-// bodies stand in the seed's `patches/` declaration. The tree that scripts a runtime
-// stands only in the mirror, and this tool is laid before the step that lands one.
-const RUNNER_RUNTIME = /path\.join\(patches,\s*([A-Za-z0-9]+)\s*\+\s*'\.patch'\)/u;
+const COMPONENT = RUNNER_RUNTIMES[0];
 
 const RUNNER_VERSION = /^\s*nsh-[A-Za-z0-9-]+\s*=\s*\{[^}]*\bversion\s*=\s*"=([^"]+)"/;
-
-const LANDING_TREE = new RegExp(`^${LANDING}([^/]+)/`, 'u');
 
 function binaryName(platform = process.platform) {
   return platform === 'win32' ? 'nsh.exe' : 'nsh';
@@ -106,8 +97,8 @@ async function fetchRelease(environment) {
   }
 }
 
-async function fetchComponent(environment) {
-  const asset = `nsh-${COMPONENT}.tar.gz`;
+async function fetchComponent(component, environment) {
+  const asset = `nsh-${component}.tar.gz`;
   const work = bench('nsh-component');
   try {
     const stated = readFileSync(download(`${asset}${RELEASE_DIGEST}`, work, environment), 'utf8').trim().match(/^([a-f0-9]{64})/u)?.[1];
@@ -118,7 +109,7 @@ async function fetchComponent(environment) {
     standRun('tar', ['-xf', archive, '-C', work], { environment, stdio: 'inherit', windowsHide: true });
     const unpacked = join(work, 'nsh');
     if (!existsSync(unpacked)) throw new Error(`[nsh-tool] ${asset} holds no nsh runtime directory`);
-    const at = nshRuntime(COMPONENT);
+    const at = nshRuntime(component);
     rmSync(at, { recursive: true, force: true });
     mkdirSync(dirname(at), { recursive: true });
     cpSync(unpacked, at, { recursive: true });
@@ -129,24 +120,8 @@ async function fetchComponent(environment) {
 
 export async function nsh(environment) {
   await fetchRelease(environment);
-  for (const component of runnerRuntimes()) await fetchComponent(environment);
+  for (const component of RUNNER_RUNTIMES) await fetchComponent(component, environment);
   return nshBinary();
-}
-
-function runnerRuntimes() {
-  if (!existsSync(PATCH_DIRECTORY)) return [];
-  const held = [];
-  for (const name of readdirSync(PATCH_DIRECTORY).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
-    const card = join(PATCH_DIRECTORY, name);
-    const face = readJsonText(readFileSync(card, 'utf8'), card);
-    const tree = typeof face?.landed === 'string' ? LANDING_TREE.exec(face.landed.trim())?.[1] : undefined;
-    if (tree === undefined) continue;
-    for (const found of JSON.stringify(face.files ?? []).matchAll(new RegExp(RUNNER_RUNTIME.source, 'gu'))) {
-      if (found[1] !== tree || held.includes(tree)) continue;
-      held.push(tree);
-    }
-  }
-  return held;
 }
 
 export async function nshReleaseEnvironment(environment) {
@@ -159,6 +134,6 @@ export async function nshReleaseEnvironment(environment) {
     ...chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment),
     NSH_HOME: at,
     OPENBITFUN_NSH_DIR: at,
-    NSH_RUNTIME: join(nshRuntime('web'), 'runtime'),
+    NSH_RUNTIME: join(nshRuntime(COMPONENT), 'runtime'),
   };
 }
