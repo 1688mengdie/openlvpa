@@ -1291,10 +1291,10 @@ export function frontendProduct(project) {
   const stated = {};
   for (const key of FRONTEND_PRODUCT_KEYS) {
     const value = declared?.[key];
-    if (typeof value !== 'string' || value === '' || value === '.') {
+    if (typeof value !== 'string' || value === '') {
       throw new Error(
         `[absorbed-sources] the project \`${project?.id}\` names \`sync.frontend.${key}\` as ${JSON.stringify(value)}, and the product ` +
-          `of its root ${JSON.stringify(root)} is built and read below that root`,
+          `of its root ${JSON.stringify(root)} is built and read below that root unless that key states the root itself as \`.\``,
       );
     }
     const kept = value
@@ -1312,11 +1312,19 @@ export function frontendProduct(project) {
   return stated;
 }
 
-export function frontendSourceRoot(project) {
+export function frontendRootPath(project) {
   const held = treeMember(payloadFrontendRoot(project));
+  return join(mirrorRoot(project), ...held.split('/'));
+}
+
+export function frontendSourceRoot(project) {
   const source = treeMember(frontendProduct(project).source);
-  const home = held === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...held.split('/'));
-  return join(home, ...source.split('/'));
+  return join(frontendRootPath(project), ...source.split('/'));
+}
+
+export function frontendProductRoot(project) {
+  const artifact = treeMember(frontendProduct(project).artifact);
+  return join(frontendRootPath(project), ...artifact.split('/'));
 }
 
 export function frontend(project) {

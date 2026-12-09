@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { REPO_ROOT, frontendSourceRoot, frontendProduct, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { REPO_ROOT, frontendProduct, frontendProductRoot, frontendSourceRoot, patchSource, treeMember } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { pnpmEnvironment, standRun } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
@@ -8,6 +8,9 @@ import { readJsonText } from './toml-lines.mjs';
 const TREE_PACKAGE_MANIFEST = 'package.json';
 const INDEX_HTML = 'index.html';
 const ASSETS = 'assets';
+const PATCH_DIR = join(REPO_ROOT, 'patches');
+const PATCH_SUFFIX = '.patch.json';
+const LANDING = 'frontend:';
 
 function run(command, args, cwd, environment) {
   const settled = standRun(command, args, { cwd, environment, encoding: 'utf8' });
@@ -21,48 +24,59 @@ export function statesTree(project) {
   return declared.roots.some((root) => root.membership === 'mini-app-payload');
 }
 
-export function productRoot(project) {
-  const root = mirrorRoot(project);
-  const held = payloadFrontendRoot(project);
-  const { artifact } = frontendProduct(project);
-  const base = held === '.' ? root : join(root, ...held.split('/'));
-  return join(base, ...artifact.split('/'));
-}
-
 export function frontendDeclarations() {
-  const dir = join(REPO_ROOT, 'patches');
-  if (!existsSync(dir)) return [];
+  if (!existsSync(PATCH_DIR)) return [];
   const held = [];
-  for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.patch.json')).sort()) {
-    const path = join(dir, name);
-    const face = readJsonText(readFileSync(path, 'utf8'), `[absorbed-sources] patches/${name}`);
-    const landed = typeof face.landed === 'string' ? face.landed.trim() : '';
-    const root = landed.startsWith('frontend:') ? landed.slice('frontend:'.length) : '';
-    if (root === '') continue;
+  for (const name of readdirSync(PATCH_DIR).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
+    const face = readJsonText(readFileSync(join(PATCH_DIR, name), 'utf8'), `[frontend-product] patches/${name}`);
+    const landed = typeof face?.landed === 'string' ? face.landed.trim() : '';
+    if (!landed.startsWith(LANDING)) continue;
+    const root = treeMember(landed.slice(LANDING.length));
     if (!root.includes('/')) {
       throw new Error(
         `[frontend-product] patches/${name} lands ${JSON.stringify(landed)}, and a frontend declaration names the tree root it lands ` +
           'in as `frontend:<tree>/<root>`: no step reads a declaration that names no root',
       );
     }
+    const files = faceSourceFiles(root, face);
     const creates = [];
-    if (face.creates !== undefined) {
-      if (!Array.isArray(face.creates)) {
-        throw new Error(`[frontend-product] patches/${name} states \`creates\` as no list of the files it lays`);
+    for (const stated of face.creates ?? []) {
+      if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
+        throw new Error(
+          `[frontend-product] patches/${name} states a file to create as ${JSON.stringify(stated)}, and a create names the file it ` +
+            'lays and the body it lays there',
+        );
       }
-      for (const stated of face.creates) {
-        if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
-          throw new Error(
-            `[frontend-product] patches/${name} states a file to create as ${JSON.stringify(stated)}, and a create names the file it ` +
-              'lays and the body it lays there',
-          );
-        }
-        creates.push({ file: stated.file.replace(/\\/g, '/'), body: stated.body });
-      }
+      creates.push({ file: insideRoot(root, stated.file), body: stated.body });
     }
-    held.push({ name, path, landed, root, files: patchSourceFiles(name, face), creates });
+    if (files.length === 0 && creates.length === 0) {
+      throw new Error(
+        `[frontend-product] patches/${name} lands on frontend and states no file it rewrites and none it lays, so no step of this chain ` +
+          'carries it anywhere',
+      );
+    }
+    held.push({ name, landed, tree: root.split('/')[0], files, creates });
   }
   return held;
+}
+
+function insideRoot(root, stated) {
+  const prefix = `${LANDING}${root}/`;
+  const at = stated.indexOf(prefix);
+  if (at === -1) {
+    throw new Error(
+      `[frontend-product] ${JSON.stringify(stated)} names no file below ${JSON.stringify(prefix)}, and a file a declaration touches is ` +
+        'one it names inside the root it lands in',
+    );
+  }
+  return treeMember(stated.slice(at + prefix.length));
+}
+
+function faceSourceFiles(root, face) {
+  const stated = Array.isArray(face?.files) ? face.files : [face];
+  return stated
+    .filter((entry) => typeof entry?.file === 'string' && entry.file !== '')
+    .map((entry) => ({ file: insideRoot(root, entry.file), replacements: entry.replacements ?? [] }));
 }
 
 function inside(root, stated) {
@@ -75,14 +89,13 @@ function inside(root, stated) {
 
 export function landFrontend(project, declarations) {
   const root = frontendSourceRoot(project);
-  const landing = `frontend:${project.id}/${payloadFrontendRoot(project)}`;
   const kept = [];
   for (const declared of declarations) {
-    if (declared.landed !== landing) continue;
+    if (declared.tree !== project.id) continue;
     kept.push(declared.name);
     for (const entry of declared.files) {
       const at = inside(root, entry.file);
-      const carried = patchSource(readFileSync(at, 'utf8'), { replacements: entry.replacements });
+      const carried = patchSource(readFileSync(at, 'utf8').replace(/\r\n/g, '\n'), { replacements: entry.replacements });
       if (carried.lost.length !== 0) {
         const missed = carried.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
         throw new Error(
@@ -104,20 +117,13 @@ export function landFrontend(project, declarations) {
       `[frontend-product] patches/${declared.name}: ${declared.files.length} file(s) rewritten and ${declared.creates.length} created in ${root}`,
     );
   }
-  for (const declared of declarations) {
-    if (declared.landed === landing || kept.includes(declared.name)) continue;
-    throw new Error(
-      `[frontend-product] patches/${declared.name} lands ${declared.landed} and is read by no step: ${root} is the one place a ` +
-        `declaration of that shape lands, and it lands ${landing}`,
-    );
-  }
   return { root, names: kept };
 }
 
 export function buildFrontend(project, environment) {
   const root = frontendSourceRoot(project);
   const { command } = frontendProduct(project);
-  const product = productRoot(project);
+  const product = frontendProductRoot(project);
   const card = readJsonText(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8'), join(root, TREE_PACKAGE_MANIFEST));
   if (typeof card.scripts?.[command] !== 'string' || card.scripts[command].trim() === '') {
     throw new Error(

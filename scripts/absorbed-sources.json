@@ -181,7 +181,7 @@
               "membership": "mini-app-payload"
             }
           ],
-          "source": "frontend",
+          "source": ".",
           "artifact": "dist",
           "command": "build"
         }
