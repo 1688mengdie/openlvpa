@@ -134,7 +134,7 @@ export function payloadDeclaration() {
         'payload states is python',
     );
   }
-  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime', 'frontend'].includes(key));
+  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime'].includes(key));
   if (extra.length > 0) {
     throw new Error(
       `[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and a patch states itself in patches/ rather than a ` +
@@ -253,13 +253,13 @@ export function resolveLanding(payload) {
   return join(userRoot, INSTALLED_MINIAPPS, payload.appId);
 }
 
-export function frontendRootPath(project, payload) {
+function frontendRootPath(project, payload) {
   const root = mirrorRoot(project);
   const held = payloadFrontendRoot(project);
   return held === '.' ? root : join(root, ...held.split('/'));
 }
 
-export function landingFacts(payload, project) {
+function landingFacts(payload, project) {
   const product = frontendProductPath(project);
   const at = join(product, SOURCE_INDEX);
   if (!existsSync(at)) {
