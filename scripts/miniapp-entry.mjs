@@ -18,6 +18,7 @@ const WORKER_MODULE = 'worker.js';
 const STYLE_CSS = 'style.css';
 const ESM_DEPS_JSON = 'esm_dependencies.json';
 const EMPTY_ESM_DEPENDENCIES_JSON = '[]';
+const COMPILED_HTML = 'compiled.html';
 const META = 'meta.json';
 
 const RESOURCE_TYPES = new Map([
@@ -53,6 +54,8 @@ const STYLE_REFERENCE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/g;
 const MODULE_TAG =
   /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*>[\s\S]*?<\/script>|<link\b[^>]*\brel\s*=\s*["'](?:module)?preload["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bstylesheet\b[^"']*["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bicon\b[^"']*["'][^>]*>/gi;
 
+const MODULE_SCRIPT = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*>/i;
+
 const QUOTED = '(?<quote>["\'`])(?<specifier>[^"\'`]+)\\k<quote>';
 const CELL = '__openalgo_modules__';
 const STATEMENT_LEAD = '(?:\\bfrom|\\bimport|\\bexport\\s*\\*\\s*from)';
@@ -68,8 +71,9 @@ const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=[?.\w$])/g;
 const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
 
 const TAKING_SHAPE = /\bexport\s*\*\s*(?:as\s+([\w$]+)\s*)?from\s*(["'`])([^"'`]+)\2/g;
-const DECLARING_SHAPE = /\bexport\s+(?=(?:const|let|var|function|class|async\s+function)\b)([\s\S]*?)$/g;
+const DECLARING_SHAPE = /\bexport\s+(?=(?:const|let|var|function|class|async\s+function)\b)/g;
 const EXPORT_DEFAULT = /\bexport\s+default\s+/g;
+const LEADING_SEMICOLONS = /^;+/g;
 
 const SPLIT =
   /(?<![\w$])(?<!\.)import\s*(?<named>\{[^}]*\}|[\w$]+|\*)\s*from\s*(?<take>["'`])(?<takeSpecifier>[^"'`]+)\k<take>|(?<![\w$])(?<!\.)import\s*(?<bare>["'`])(?<bareSpecifier>[^"'`]+)\k<bare>|\bexport\s*\*\s*(?:as\s+(?<namespace>[\w$]+)\s*)?from\s*(?<star>["'`])(?<starSpecifier>[^"'`]+)\k<star>|\bexport\s*\{(?<list>[^}]*)\}\s*(?:from\s*(?<quote>["'`])(?<handed>[^"'`]+)\k<quote>)?/g;
@@ -443,20 +447,8 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
     }
     return '';
   });
-  text = text.replace(DECLARING_SHAPE, (whole, rest) => {
-    const declared = rest.match(/^(?:const|let|var)\s+([\s\S]*?)(?=;|$)|^(?:async\s+)?(?:function|class)\s+([\w$]+)/);
-    if (declared === null) return whole.slice(7);
-    const found = [];
-    if (declared[1] !== undefined) {
-      for (const one of declared[1].split(',')) {
-        const hit = /^\s*([\w$]+)/.exec(one);
-        if (hit !== null) found.push(hit[1]);
-      }
-    }
-    if (declared[2] !== undefined) found.push(declared[2]);
-    for (const name of found) names.push([name, name]);
-    return whole.slice(7);
-  });
+  text = text.replace(DECLARING_SHAPE, () => '');
+  text = text.replace(LEADING_SEMICOLONS, () => '');
   const rest = [
     ...names.map(([stated, local]) => `__openalgo_exports__[${JSON.stringify(stated)}] = ${local};`),
     ...returns,
@@ -476,13 +468,12 @@ function blanked(text) {
 
 function metaText(name, text) {
   return text
-    .replace(META_RESOLVE, () => `((reference) => new URL(reference, __openalgo_meta__[${JSON.stringify(name)}]).href)(`)
-    .replace(META_URL, () => `__openalgo_meta__[${JSON.stringify(name)}]`)
+    .replace(META_RESOLVE, () => `__openalgo_resolve__.bind(null, ${JSON.stringify(name)}, `)
+    .replace(META_URL, () => `__openalgo_base__[${JSON.stringify(name)}]`)
     .replace(REPLY_SHAPE, '))');
 }
 
-function selfContainedModule(root, page) {
-  const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
+function selfContainedModule(root, split) {
   const held = [];
   const indexAt = new Map();
   const moduleOf = (from, specifier) => {
@@ -506,14 +497,14 @@ function selfContainedModule(root, page) {
     const hit = moduleOf(from, specifier);
     return hit === null ? null : held[hit].name;
   };
-  const pageModule = pageEntry(text);
+  const pageModule = pageEntry(split.stated);
   if (pageModule === null) {
     throw new Error(
-      `[sync-openalgo-frontend] ${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain ` +
+      `[sync-openalgo-frontend] ${SOURCE_INDEX} states no module the frontend it was built into reads, so the page this chain ` +
         'would land runs nothing',
     );
   }
-  const entry = moduleOf(join(resolve(root), page), pageModule);
+  const entry = moduleOf(join(resolve(root), SOURCE_INDEX), pageModule);
   for (let index = 0; index < held.length; index += 1) {
     for (const pattern of [PROGRAM_IMPORT, DYNAMIC_IMPORT]) {
       for (const [specifier] of specifiersOf(held[index].body, pattern)) {
@@ -557,24 +548,26 @@ function selfContainedModule(root, page) {
     ordered.map((chunk) => [chunk.name, `data:text/javascript;base64,${Buffer.from(chunk.body, 'utf8').toString('base64')}`]),
   );
   const entryName = held[entry].name;
-  addresses.set(entryName, `data:text/javascript;base64,${Buffer.from(named(entry.at, pageModule), 'utf8').toString('base64')}`);
+  const pageText = split.stated.slice(split.module.at, split.module.at + split.module.length);
+  addresses.set(entryName, `data:text/javascript;base64,${Buffer.from(pageText, 'utf8').toString('base64')}`);
   const cellOf = (chunk) => {
     const index = held.indexOf(chunk);
-    return `${CELL}[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;
+    return `${CELL}[${JSON.stringify(chunk.name)}] = (() => {\n${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;
   };
   return [
+    'const __openalgo_exports__ = {};',
     'const __openalgo_modules__ = {};',
-    'const __openalgo_meta__ = {};',
-    ...[...addresses].map(([file, address]) => `__openalgo_meta__[${JSON.stringify(file)}] = ${JSON.stringify(address)};`),
+    'const __openalgo_base__ = {};',
+    ...[...addresses].map(([file, address]) => `__openalgo_base__[${JSON.stringify(file)}] = ${JSON.stringify(address)};`),
     ...ordered.filter((chunk) => !later.has(held.indexOf(chunk))).map(cellOf),
     ...ordered.filter((chunk) => later.has(held.indexOf(chunk))).map(cellOf),
     `const __openalgo_entry__ = await ${CELL}[${JSON.stringify(ordered[positionOf.get(entryName)].name)}];`,
   ].join('\n');
 }
 
-function workerModule(root, page) {
-  const entryAt = join(root, page);
-  const worker = [...readFileSync(entryAt, 'utf8').matchAll(WORKER_START)].map(([, , , reference]) => reference).at(0);
+function workerModule(root, text) {
+  const entryAt = join(root, SOURCE_INDEX);
+  const worker = [...text.matchAll(WORKER_START)].map(([, , , reference]) => reference).at(0);
   if (worker === undefined) return '';
   const at = builtPath(resolve(root), entryAt, worker);
   if (at === null || !existsSync(at) || !statSync(at).isFile()) {
@@ -596,16 +589,25 @@ function stylesheetsOf(root, text) {
   return inlineStyleReferences(root, root, sheets.join('\n'));
 }
 
-function pageFor(root, text) {
+function splitPage(root) {
+  const stated = readFileSync(join(root, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n');
+  const spans = [...stated.matchAll(MODULE_TAG)].map((tag) => ({ from: tag.index, to: tag.index + tag[0].length, tag: tag[0] }));
   let document = '';
   let last = 0;
-  for (const tag of text.matchAll(MODULE_TAG)) {
-    document += inlineMarkupReferences(root, root, text.slice(last, tag.index));
-    document += blanked(tag[0]);
-    last = tag.index + tag[0].length;
+  for (const span of spans) {
+    document += inlineMarkupReferences(root, root, stated.slice(last, span.from));
+    document += blanked(span.tag);
+    last = span.to;
   }
-  document += inlineMarkupReferences(root, root, text.slice(last));
-  return inlineStyleReferences(root, root, document);
+  document += inlineMarkupReferences(root, root, stated.slice(last));
+  const module = spans.find((span) => MODULE_SCRIPT.test(span.tag)) ?? null;
+  if (module === null) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain ` +
+        'would land runs nothing',
+    );
+  }
+  return { stated, page: inlineStyleReferences(root, root, document), module };
 }
 
 function landedProduct(project) {
@@ -748,13 +750,14 @@ function placeInLanding(name, root) {
 
 export function landBundle(payload, project, target, patches) {
   const product = landedProduct(project);
-  const text = readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n');
+  const split = splitPage(product);
   const places = backendPlaces(project);
+  places.set(COMPILED_HTML, split.page);
   for (const [name, body] of [
-    [SOURCE_INDEX, pageFor(product, text)],
-    [STYLE_CSS, stylesheetsOf(product, text)],
-    [SCRIPT_MODULE, selfContainedModule(product, SOURCE_INDEX)],
-    [WORKER_MODULE, workerModule(product, SOURCE_INDEX)],
+    [SOURCE_INDEX, split.page],
+    [STYLE_CSS, stylesheetsOf(product, split.stated)],
+    [SCRIPT_MODULE, selfContainedModule(product, split)],
+    [WORKER_MODULE, workerModule(product, split.stated)],
     [ESM_DEPS_JSON, EMPTY_ESM_DEPENDENCIES_JSON],
   ]) {
     places.set(`${BACKEND_ROOT}/${name}`, body);
