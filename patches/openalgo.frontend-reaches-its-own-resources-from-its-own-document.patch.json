@@ -5,12 +5,12 @@
       "file": "frontend:openalgo/frontend/src/pages/ActionCenter.tsx",
       "replacements": [
         {
-          "find": "import { Link } from 'react-router'",
-          "replace": "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'"
+          "find": "import { Link } from 'react-router'\n",
+          "replace": "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"
         },
         {
-          "find": "    audioRef.current = new Audio('/sounds/alert.mp3')",
-          "replace": "    audioRef.current = new Audio('sounds/alert.mp3')"
+          "find": "    audioRef.current = new Audio('/sounds/alert.mp3')\n",
+          "replace": "    audioRef.current = new Audio('sounds/alert.mp3')\n    audioRef.current.title = wordFor('res.alert')\n"
         }
       ]
     },
