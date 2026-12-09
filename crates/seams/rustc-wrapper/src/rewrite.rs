@@ -58,16 +58,6 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             footprint: Footprint::default(),
         };
     };
-    if matches!(rules::cover(&subject_of(&crate_src)), rules::Coverage::Claimed(_)) {
-        if let Err(error) = crate::sources::trees() {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: the trees the rule table is written against do not stand as it \
-                 declares: {error}. Nothing is rewritten."
-            );
-            exit(93);
-        }
-    }
-
     let mut report = Report {
         rewrote: Vec::new(),
         footprint: Footprint::default(),
@@ -75,6 +65,11 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     let subject = subject_of(&crate_src);
     let spec = match rules::cover(&subject) {
         rules::Coverage::Claimed(spec) => spec,
+        rules::Coverage::Seamless(spec) => {
+            the_trees_stand();
+            inject_the_seams(&mut report, &crate_src, spec);
+            return report;
+        }
         rules::Coverage::Absorbed => return report,
         rules::Coverage::Outside => return report,
         rules::Coverage::Orphan => {
@@ -86,6 +81,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             exit(93);
         }
     };
+    the_trees_stand();
 
     let mut missing_seams: Vec<(&str, String)> = Vec::new();
     for seam in spec.seams {
@@ -138,8 +134,38 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     report
 }
 
-fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {
-    match spec.rules.iter().find(|rule| rule.id == id) {
+fn the_trees_stand() {
+    if let Err(error) = crate::sources::trees() {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: the trees the rule table is written against do not stand as it declares: \
+             {error}. Nothing is rewritten."
+        );
+        exit(93);
+    }
+}
+
+fn inject_the_seams(report: &mut Report, crate_src: &Path, spec: &'static rules::CrateSpec) {
+    let injected = match inject(crate_src, spec) {
+        Ok(injected) => injected,
+        Err(error) => {
+            eprintln!(
+                "[lvpa-wrapper] FATAL: could not inject the seam for {}: {error}",
+                crate_src.display()
+            );
+            restore_then_exit(report, 93);
+        }
+    };
+    for entry in injected.footprint.files {
+        if report.footprint.files.iter().any(|saved| saved.path == entry.path) {
+            continue;
+        }
+        report.footprint.files.push(entry);
+    }
+    report.footprint.dirs.extend(injected.footprint.dirs);
+    LIVE_LOCKS.with(|cell| cell.borrow_mut().push(injected.lock));
+}
+
+fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {    match spec.rules.iter().find(|rule| rule.id == id) {
         Some(rule) => rule.reported_id(spec.source_tree),
         None => format!("{}.{}", spec.source_tree, id),
     }
@@ -361,11 +387,7 @@ fn inject(
             let landed = apply_rule(&file, rule, Some(&current))?;
             let text = match landed {
                 Some(text) => text,
-                None => unreachable_landing(
-                    crate_src,
-                    Some(rule),
-                    &format!("`{}` stands here and carries no passage the rule names", rule.file),
-                ),
+                None => unreachable_landing(crate_src, Some(rule), "the passage it names stands nowhere in it"),
             };
             current = text;
             applied.push(rule.id.to_string());
@@ -385,7 +407,7 @@ fn unreachable_landing(crate_src: &Path, rule: Option<&Rule>, why: &str) -> ! {
             "[lvpa-wrapper] FATAL: rule {} found no landing in {}: {why}. A rule written for a crate \
              this pass covers must land, so the pass stops here.",
             rule.id,
-            crate_src.display()
+            crate_src.join(rule.file).display()
         ),
         None => eprintln!(
             "[lvpa-wrapper] FATAL: {why}. A seam written for a crate this pass covers either \
@@ -1258,26 +1280,6 @@ fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
         }
         Locate::Verified(carried) => named_seam(carried.seam),
     }
-}
-
-pub fn modules_of(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let body = line.trim_start();
-        let rest = body
-            .strip_prefix("pub mod ")
-            .or_else(|| body.strip_prefix("mod "))
-            .unwrap_or("");
-        let name: String = rest
-            .chars()
-            .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
-            .collect();
-        let tail = &rest[name.len()..];
-        if !name.is_empty() && (tail.trim_start().starts_with(';') || tail.trim_start().starts_with('{')) {
-            out.push(name);
-        }
-    }
-    out
 }
 
 fn normalized_package(name: &str) -> String {

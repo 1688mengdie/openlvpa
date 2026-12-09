@@ -366,6 +366,8 @@ fn within_a_tree(subject: &str) -> bool {
 pub enum Coverage {
     /// The crate root of this spec, which carries its seams and its rules.
     Claimed(&'static CrateSpec),
+    /// The crate root of this spec, which carries the spec's seams and none of its rules.
+    Seamless(&'static CrateSpec),
     /// A crate of a tree this pass names none of whose files any spec's rule reaches: it owes no seam, and nothing lands.
     Absorbed,
     /// A crate no spec names and no tree carries, so no seam of this pass may land in it.
@@ -385,7 +387,7 @@ pub fn cover(crate_src: &str) -> Coverage {
         }
     }
     match matches.len() {
-        1 if inside.is_empty() && matches[0].rules.is_empty() => within_a_tree(crate_src).then_some(Coverage::Absorbed).unwrap_or(Coverage::Outside),
+        1 if inside.is_empty() && matches[0].rules.is_empty() => Coverage::Seamless(matches[0]),
         1 if inside.is_empty() => Coverage::Claimed(matches[0]),
         0 if inside.is_empty() => within_a_tree(crate_src).then_some(Coverage::Absorbed).unwrap_or(Coverage::Outside),
         1 if matches[0].source_dir.ends_with("/src") => Coverage::Orphan,
