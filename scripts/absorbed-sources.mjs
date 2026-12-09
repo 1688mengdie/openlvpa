@@ -3,6 +3,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rootCardMerged } from './sync-absorbed-frontend.mjs';
 import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, bench, targetDir, targetPath } from './target-dir.mjs';
 
@@ -44,6 +45,15 @@ export function rootCardSettings() {
     throw new Error(`[absorbed-sources] ${DECLARATION_PATH} states rootCardSettings as no table of settings`);
   }
   return Object.entries(declared).map(([key, value]) => [key, JSON.stringify(value)]);
+}
+
+export function rootCardMerges() {
+  const declared = declaration()?.rootCardMerges;
+  if (declared === undefined) return [];
+  if (!Array.isArray(declared) || declared.some((key) => typeof key !== 'string' || key === '')) {
+    throw new Error(`[absorbed-sources] ${DECLARATION_PATH} states rootCardMerges as no list of keys`);
+  }
+  return [...declared];
 }
 
 function isProject(project) {
@@ -1471,14 +1481,14 @@ export function frontendRootOf(project) {
   const at = join(bench(PAYLOAD_BENCH), PAYLOAD_TREE);
   copyTree(taken, at);
   const root = join(at, treeMember(payloadFrontendRoot(project)));
-  writeFileSync(join(root, 'package.json'), clientCard(readFileSync(join(root, 'package.json'), 'utf8')), 'utf8');
+  writeFileSync(join(root, 'package.json'), clientCard(readFileSync(join(root, 'package.json'), 'utf8'), payloadFrontendRoot(project)), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
   payloadTrees.set(project.id, at);
   return at;
 }
 
-function clientCard(text) {
-  const card = readJsonText(text, TREE_PACKAGE_MANIFEST);
+function clientCard(text, root) {
+  const card = seedRootCard(readJsonText(text, TREE_PACKAGE_MANIFEST), rootCardMerged(treeMember(root)));
   if (card.dependencies !== undefined) delete card.dependencies.openalgo;
   return `${JSON.stringify(card, null, 2)}\n`;
 }
@@ -1571,33 +1581,10 @@ export function frontendMembership(project, root) {
   return held.membership;
 }
 
-const SEED_CARD = join(REPO_ROOT, TREE_PACKAGE_MANIFEST);
-
-const SEED_CARD_KEYS = ['private', 'packageManager', 'engines'];
-
-export function seedCardKeys() {
-  if (!existsSync(SEED_CARD)) return new Map();
-  let held;
-  try {
-    held = readJsonText(readFileSync(SEED_CARD, 'utf8'), SEED_CARD);
-  } catch (error) {
-    throw new Error(
-      `[absorbed-sources] ${SEED_CARD} does not read as JSON (${error.message}), so the keys the mirror is answered with stand read nowhere`,
-    );
+export function seedRootCard(card, merged = new Map()) {
+  for (const [key, value] of rootCardSettings()) card[key] = JSON.parse(value);
+  for (const key of rootCardMerges()) {
+    card[key] = { ...(merged.get(key) ?? {}), ...card[key] };
   }
-  return new Map(SEED_CARD_KEYS.filter((key) => held[key] !== undefined).map((key) => [key, held[key]]));
-}
-
-export function seedRootCard(text, keys = seedCardKeys()) {
-  let card;
-  try {
-    card = readJsonText(text, 'package.json');
-  } catch (error) {
-    throw new Error(
-      `[sync-absorbed-frontend] the root card a tree states does not read as JSON (${error.message}), so the keys the seed fixes stand written nowhere`,
-    );
-  }
-  for (const [key, value] of keys) card[key] = value;
-  const terminator = text.includes('\r\n') ? '\r\n' : '\n';
-  return `${JSON.stringify(card, null, 2).split('\n').join(terminator)}${terminator}`;
+  return `${JSON.stringify(card, null, 2)}\n`;
 }

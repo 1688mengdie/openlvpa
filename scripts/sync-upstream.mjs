@@ -7,6 +7,7 @@ import {
   TREE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
+  buildConfigFiles,
   carriedCardNames,
   crateCardOf,
   crateEntryOf,
@@ -23,6 +24,7 @@ import {
   patchSource,
   productFace,
   rootCardPath,
+  seedRootCard,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
@@ -31,7 +33,7 @@ import {
   treeMember,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
+import { frontendEntries, hostWorkspace, rootCardMerged, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { wrapperBinary } from './build-environment.mjs';
@@ -636,6 +638,9 @@ function landMirror(project, homes) {
   takeLocks(project);
   mirrorTake(project, take, homes);
   stripOne(project, homes);
+  for (const stated of buildConfigFiles(project)) {
+    installStepFileOf(project.id, stated);
+  }
 }
 
 function writeCards() {
@@ -644,6 +649,11 @@ function writeCards() {
   writeFrontendText(hostWorkspace(), card.nextText);
   console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
   seamHostCards();
+}
+
+function rootCardSeed() {
+  const file = rootCardPath();
+  writeFileSync(file, seedRootCard(readJson(file), rootCardMerged('')), 'utf8');
 }
 
 const APP = 'src/apps/desktop-nsh';
@@ -703,6 +713,7 @@ function compose(projects, environment) {
   const landings = payloadFrontends(projects, environment);
   frontend(projects, environment);
   payload(landings);
+  rootCardSeed();
 }
 
 function dissolve() {

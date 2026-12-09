@@ -1,7 +1,15 @@
 {
   "rootCardSettings": {
-    "confirmModulesPurge": false
+    "name": "openlvpa",
+    "private": true,
+    "packageManager": "pnpm@11.9.0",
+    "engines": {
+      "node": ">=22.12.0"
+    }
   },
+  "rootCardMerges": [
+    "devDependencies"
+  ],
   "strip": {
     "speaksAloneNames": [
       "package-lock.json",

@@ -18,8 +18,8 @@ import {
   mirrorCardOf,
   mirrorRoot,
   payloadFrontendRoot,
+  rootCardMerges,
   rootCardSettings,
-  seedCardKeys,
   seedRootCard,
   snapshotSections,
   workspaceMembers,
@@ -46,7 +46,7 @@ export function writeFrontendText(card, text) {
   return written;
 }
 
-function withoutLifecycle(text, where, keys) {
+function withoutLifecycle(text, where, merged) {
   const card = readManifest(text, where);
   const stated = card?.scripts;
   const lifecycle = typeof stated === 'object' && stated !== null
@@ -56,7 +56,7 @@ function withoutLifecycle(text, where, keys) {
     for (const name of lifecycle) delete stated[name];
     if (Object.keys(stated).length === 0) delete card.scripts;
   }
-  return seedRootCard(JSON.stringify(card, null, 2), keys);
+  return seedRootCard(card, merged);
 }
 
 function readManifest(text, where) {
@@ -249,6 +249,19 @@ export function frontendEntries() {
     );
   }
   return { nextText, packages: unique.length };
+}
+
+export function rootCardMerged(directory) {
+  const merged = new Map(rootCardMerges().map((key) => [key, {}]));
+  for (const project of absorbedProjects()) {
+    const section = snapshotSections(project).get(`${directory}/${TREE_PACKAGE_MANIFEST}`);
+    if (section === undefined) continue;
+    const card = readManifest(section.text, `${project.id}/${directory}/${TREE_PACKAGE_MANIFEST}`);
+    for (const [key, stated] of merged) {
+      for (const [name, range] of Object.entries(card?.[key] ?? {})) if (stated[name] === undefined) stated[name] = range;
+    }
+  }
+  return merged;
 }
 
 export function writeFrontendCard() {

@@ -2436,8 +2436,7 @@ export function rootCard() {
   ];
   const card = writeRootCard(hostText, readFileSync(HOST_ATTRIBUTES, 'utf8'), parts);
   writeAttributes(card.attributes);
-  seedCard(card.manifest);
-  return card.manifest;
+  return seedCard(card.manifest);
 }
 
 function expectedSegments() {
