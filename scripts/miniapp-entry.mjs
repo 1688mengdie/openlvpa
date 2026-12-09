@@ -598,48 +598,56 @@ function blanked(text) {
 
 const MODULE_NAME = /(?:^|\/)([\w$@~.-]+)\.m?js$/;
 
-function selfContainedFrontend(root, page) {
-  const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
-  const body = selfContainedModule(root, page);
+function stylesheetsOf(root, text) {
   const sheets = [];
-  const tags = [...text.matchAll(MODULE_TAG)];
-  for (const tag of tags) {
+  for (const tag of text.matchAll(MODULE_TAG)) {
     const reference = moduleSpecifier(tag[0]);
     if (!isStylesheet(tag[0]) || reference === null || !isResourceReference(reference)) continue;
-    const stylesheet = readResource(root, root, reference);
-    if (stylesheet === null) continue;
-    sheets.push(stylesheet.body.toString('utf8'));
+    sheets.push(readResource(root, root, reference).body.toString('utf8'));
   }
-  const entry = pageEntry(text);
-  let document = '';
-  let last = 0;
-  for (const tag of tags) {
-    document += inlineMarkupReferences(root, root, text.slice(last, tag.index));
-    if (moduleSpecifier(tag[0]) === entry) {
-      document += `<script type="module">${INSTALLED_ENTRY}</script>`;
-    } else {
-      document += blanked(tag[0]);
-    }
-    last = tag.index + tag[0].length;
-  }
-  document += inlineMarkupReferences(root, root, text.slice(last));
-  const styled = inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`);
-  const specifiers = [
+  return sheets;
+}
+
+function moduleSpecifiersOf(body) {
+  return [
     ...new Set(
       [...body.matchAll(/\b(?:from|import)\s*(["'])([^"']+)\1/g)]
         .map((match) => match[2])
         .filter((specifier) => !SPECIFIER_SHAPE.test(specifier)),
     ),
   ].sort();
-  const imports = [];
-  for (const specifier of specifiers) {
-    const name = addressOf(specifier);
-    imports.push(`import * as ${name} from ${JSON.stringify(`${INSTALLED_LIBRARY}/${name}.js`)};`);
+}
+
+const BUILT_ENTRY = /\s(?:src|href)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i;
+
+function pageFor(root, text) {
+  const entry = pageEntry(text);
+  let document = '';
+  let last = 0;
+  for (const tag of text.matchAll(MODULE_TAG)) {
+    document += inlineMarkupReferences(root, root, text.slice(last, tag.index));
+    const reference = moduleSpecifier(tag[0]);
+    if (reference === entry && !isStylesheet(tag[0])) {
+      const held = BUILT_ENTRY.exec(tag[0]);
+      const quote = held === null ? '"' : quoteOf(held[1]);
+      document += `<script type="module" src=${quote}${SCRIPT_MODULE}${quote}></script>`;
+    } else {
+      document += blanked(tag[0]);
+    }
+    last = tag.index + tag[0].length;
   }
-  const script = imports.length === 0 ? body : `${imports.join('\n')}\n${body}`;
+  document += inlineMarkupReferences(root, root, text.slice(last));
+  return inlineStyleReferences(root, root, document);
+}
+
+function selfContainedFrontend(root, page) {
+  const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
+  const body = selfContainedModule(root, page);
   return {
-    page: styled.split(INSTALLED_ENTRY).join(script),
-    modules: specifiers,
+    page: pageFor(root, text),
+    sheet: inlineStyleReferences(root, root, stylesheetsOf(root, text).join('\n')),
+    body,
+    modules: moduleSpecifiersOf(body),
   };
 }
 
@@ -648,14 +656,15 @@ function addressOf(specifier) {
   if (name === null) {
     throw new Error(
       `[sync-openalgo-frontend] the page the MiniApp lands reads ${JSON.stringify(specifier)} as a module, and no name it carries ` +
-        'addresses a copy of it beside the page',
+        'addresses the one the Import Map the host builds resolves it to',
     );
   }
   return name[1];
 }
 
-const INSTALLED_ENTRY = '/*lvpa-entry*/';
-const INSTALLED_LIBRARY = 'library';
+const SCRIPT_MODULE = 'ui.js';
+const WORKER_MODULE = 'worker.js';
+const STYLE_CSS = 'style.css';
 
 function cardBackend(payload, project) {
   const declared = declaredBackend(project);
@@ -760,8 +769,6 @@ export function buildFrontend(project, payload) {
 
 const SOURCE_CARD = `${JSON.stringify({ name: 'miniapp', private: true }, null, 2)}\n`;
 
-const MODULE_CARD = '{ "type": "module" }\n';
-
 const META = 'meta.json';
 
 function readEntry(project, stated) {
@@ -804,19 +811,39 @@ function placeInLanding(name, root) {
   return `${root}/${stated}`;
 }
 
-const OWNED_NAMES = Object.freeze([BACKEND_ROOT, INSTALLED_LIBRARY]);
+const OWNED_NAMES = Object.freeze([BACKEND_ROOT]);
+
+const ESM_DEPS_JSON = 'esm_dependencies.json';
+
+function declaredVersions(root) {
+  const manifest = join(root, SOURCE_PACKAGE);
+  if (!existsSync(manifest)) return new Map();
+  const declared = readJson(manifest).dependencies;
+  return declared === undefined || declared === null ? new Map() : new Map(Object.entries(declared));
+}
+
+function esmDependencies(root, modules) {
+  const versions = declaredVersions(root);
+  return JSON.stringify(
+    modules.map((specifier) => {
+      const name = addressOf(specifier);
+      return versions.has(name) ? { name, version: versions.get(name) } : { name };
+    }),
+    null,
+    2,
+  );
+}
 
 export function landBundle(payload, project, target, built, patches) {
   const facts = landingFacts(payload, project);
   const frontend = selfContainedFrontend(built, SOURCE_INDEX);
   const places = backendPlaces(project);
   places.set(SOURCE_PACKAGE, SOURCE_CARD);
-  for (const specifier of frontend.modules) {
-    const at = join(built, ...specifier.split('/').filter((part) => part !== '' && part !== '.'));
-    places.set(`${INSTALLED_LIBRARY}/${addressOf(specifier)}.js`, readFileSync(at, 'utf8'));
-  }
-  places.set(`${INSTALLED_LIBRARY}/${SOURCE_PACKAGE}`, MODULE_CARD);
   places.set(`${BACKEND_ROOT}/${SOURCE_INDEX}`, frontend.page);
+  places.set(`${BACKEND_ROOT}/${SCRIPT_MODULE}`, frontend.body);
+  places.set(`${BACKEND_ROOT}/${WORKER_MODULE}`, '');
+  places.set(`${BACKEND_ROOT}/${STYLE_CSS}`, frontend.sheet);
+  places.set(`${BACKEND_ROOT}/${ESM_DEPS_JSON}`, esmDependencies(built, frontend.modules));
   replayPatches(project, places, patches);
   places.set(META, identityCard(payload, project));
   for (const owned of OWNED_NAMES) {
