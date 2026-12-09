@@ -72,10 +72,14 @@ pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
     Some(UnfoldedFrame::Data(format!("data:{body}")))
 }
 
-/// The frame the host hands on in place of the envelope it received: the
-/// gateway's own `event` name, with `data` carrying the OpenAI payload.
-pub fn unfolded_frame(data: String) -> eventsource_stream::Event {
-    let mut event = eventsource_stream::Event::default();
-    event.data = data;
-    event
+/// One frame the host hands its stream handler on in place of the envelope it received: the OpenAI payload as the frame's
+/// `data`, under a name this crate states.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnfoldedPayload {
+    pub data: String,
+}
+
+/// The frame carrying `data`, which is the gateway's own `event` name with the OpenAI payload under it.
+pub fn unfolded_frame(data: String) -> UnfoldedPayload {
+    UnfoldedPayload { data }
 }
