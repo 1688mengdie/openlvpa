@@ -14,6 +14,7 @@ import {
   declaredPatchFiles,
   declaredProject,
   frontendRootPath,
+  frontendSourceRoot,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
@@ -39,8 +40,8 @@ import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorb
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { wrapperBinary } from './build-environment.mjs';
-import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { buildFrontend, frontendDeclarations, landFrontend, statesTree } from './frontend-product.mjs';
+import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { buildFrontend, frontendDeclarations, landFrontend, landedDeclarations, statesTree } from './frontend-product.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
@@ -568,21 +569,14 @@ function applyPatch(name, face, entry, project) {
 function replayPatchedFrontend(declared) {
   for (const carried of declared) {
     for (const entry of carried.files) {
-      const landed = patchSource(entry.source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
-      const stays = existsSync(entry.at) ? readFileSync(entry.at, 'utf8').replace(/\r\n/g, '\n') : null;
+      const at = join(frontendSourceRoot(payloadProject(payloadDeclaration())), ...treeMember(entry.place).split('/'));
+      const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
+      const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
+      const stays = existsSync(at) ? readFileSync(at, 'utf8').replace(/\r\n/g, '\n') : null;
       if (landed.lost.length !== 0 || landed.text !== stays) {
         throw new Error(
           `[sync-upstream] patches/${carried.name} lands part of ${entry.place} and ${landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`).join(', ') || 'the tree carries another text'}, and a ` +
             'declaration lands whole or not at all',
-        );
-      }
-    }
-    for (const entry of carried.creates) {
-      const stays = existsSync(entry.at) ? readFileSync(entry.at, 'utf8').replace(/\r\n/g, '\n') : null;
-      if (stays === null || stays !== entry.body) {
-        throw new Error(
-          `[sync-upstream] patches/${carried.name} lays ${entry.place} and the tree carries ${stays === null ? 'nothing there' : 'another text'}, and ` +
-            'the one copy of that file is the one the landing lays',
         );
       }
     }
@@ -679,15 +673,17 @@ function frontend(projects, environment) {
 function payloadFrontends(projects, environment) {
   const declared = frontendDeclarations();
   const landings = [];
-  let carried = null;
+  let landed = 0;
   for (const project of projects.filter((entry) => statesTree(entry))) {
-    carried = landFrontend(project, declared);
-    replayPatchedFrontend(carried.declared);
-    landings.push(carried.declared);
+    landFrontend(project, declared);
+    const carried = landedDeclarations(project);
+    replayPatchedFrontend(carried);
+    landings.push(carried);
+    landed += carried.length;
     const product = buildFrontend(project, environment);
     console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
   }
-  if (declared.length > 0 && (carried === null || carried.names.length === 0)) {
+  if (declared.length > 0 && landed === 0) {
     throw new Error(
       `[sync-upstream] ${declared.length} frontend declaration(s) stand under patches/ and no step of this run reads one: the tree a ` +
         'frontend declaration lands in is the tree this run builds a payload from',

@@ -400,6 +400,7 @@ const RESOLVE_DEFINITION =
 function selfContainedModule(project, written) {
   const product = frontendProductRoot(project);
   const productRoot = resolve(product);
+  const moduleName = (at) => relative(productRoot, resolve(at)).split(sep).join('/');
   const held = [];
   const indexAt = new Map();
   const moduleOf = (from, specifier) => {
@@ -415,7 +416,7 @@ function selfContainedModule(project, written) {
     }
     const index = held.length;
     indexAt.set(at, index);
-    held.push({ at, name: at.split(/[\\/]/).pop(), body: readFileSync(at, 'utf8'), reaches: [], later: [] });
+    held.push({ at, name: moduleName(at), body: readFileSync(at, 'utf8'), reaches: [], later: [] });
     return index;
   };
   const named = (from, specifier) => {
@@ -481,7 +482,7 @@ function selfContainedModule(project, written) {
   pageText += written.slice(hand);
   const cellOf = (chunk) => {
     const index = held.indexOf(chunk);
-    return `${CELL}[${JSON.stringify(chunk.name)}] = (() => {\n${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;
+    return `${CELL}[${JSON.stringify(moduleName(chunk.at))}] = (() => {\n${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;
   };
   return {
     chunks: held,
@@ -714,6 +715,7 @@ export function landBundle(payload, project, target, held) {
     [SCRIPT_MODULE, held.text],
     [WORKER_MODULE, workerModule(held.product)],
     [ESM_DEPS_JSON, importMapOf(held.product)],
+    ...layings(held.landings),
   ]) {
     places.set(`${BACKEND_ROOT}/${name}`, body);
   }
@@ -730,10 +732,31 @@ export function landBundle(payload, project, target, held) {
   return { root: held.product };
 }
 
+function layings(declared) {
+  return [
+    ...new Set(declared.flatMap((carried) => carried.creates)),
+  ].map((place) => {
+    if (!place.startsWith(`${BACKEND_ROOT}/`)) {
+      throw new Error(
+        `[sync-openalgo-frontend] a declaration lays ${place}, and the pages a landing holds a copy of stand below ${BACKEND_ROOT}: a file ` +
+          'is laid where the landing reads it from',
+      );
+    }
+    const at = join(frontendRootPath(payloadProject(payloadDeclaration())), ...place.slice(BACKEND_ROOT.length + 1).split('/'));
+    if (!existsSync(at) || !statSync(at).isFile()) {
+      throw new Error(
+        `[sync-openalgo-frontend] patches/ lays ${place} and ${at} stands nowhere in the tree the page was built from, so the copy the ` +
+          'landing carries of it stands read from nothing',
+      );
+    }
+    return [place.slice(BACKEND_ROOT.length + 1), readFileSync(at, 'utf8')];
+  });
+}
+
 function replayPatches(declared, places) {
   for (const carried of declared) {
     for (const entry of carried.files) {
-      const source = (places.get(entry.place) ?? entry.source).replace(/\r\n/g, '\n');
+      const source = (places.get(entry.place) ?? '').replace(/\r\n/g, '\n');
       const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
       if (landed.lost.length !== 0) {
         const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
@@ -744,8 +767,13 @@ function replayPatches(declared, places) {
       }
       places.set(entry.place, landed.text);
     }
-    for (const entry of carried.creates) {
-      if (!places.has(entry.place)) places.set(entry.place, entry.body);
+    for (const place of carried.creates) {
+      if (!places.has(place)) {
+        throw new Error(
+          `[sync-openalgo-frontend] patches/${carried.name} lays ${place} and the held places carry ${[...places.keys()].join(', ')}, ` +
+            'and a file a declaration lays is one the landing reads it from',
+        );
+      }
     }
   }
 }
