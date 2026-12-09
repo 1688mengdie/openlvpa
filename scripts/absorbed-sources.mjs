@@ -1277,6 +1277,30 @@ export function frontendDestinations(project) {
   }));
 }
 
+const FRONTEND_PRODUCT_KEYS = ['source', 'artifact', 'command'];
+
+export function frontendProduct(project) {
+  const declared = project?.sync?.frontend;
+  frontend(project);
+  if (declared === null || declared === undefined) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` declares no \`sync.frontend\`, so no product of it is built or read`,
+    );
+  }
+  const stated = {};
+  for (const key of FRONTEND_PRODUCT_KEYS) {
+    const value = declared[key];
+    if (typeof value !== 'string' || value === '' || value === '.') {
+      throw new Error(
+        `[absorbed-sources] the project \`${project?.id}\` names \`sync.frontend.${key}\` as ${JSON.stringify(value)}, and the product ` +
+          'of that frontend is read at a name below its root',
+      );
+    }
+    stated[key] = treeMember(value);
+  }
+  return stated;
+}
+
 export function frontend(project) {
   const declared = project?.sync?.frontend;
   if (declared === undefined || declared === null) return null;
@@ -1303,12 +1327,6 @@ export function frontend(project) {
           `membership ${JSON.stringify(root.membership)}, which is not one of ${ROOT_MEMBERSHIPS.join(', ')}`,
       );
     }
-  }
-  if (mechanism(project) === 'python-payload') {
-    if (typeof declared.build !== 'string' || declared.build === '') {
-      throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.frontend.build\` in no place`);
-    }
-    return { roots: roots.map((root) => ({ path: root.path, membership: root.membership })), build: declared.build };
   }
   return { roots: roots.map((root) => ({ path: root.path, membership: root.membership })) };
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { REPO_ROOT, absorbedProjects, frontend, frontendMembership, frontendRoots, hiddenFromWalk, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { REPO_ROOT, absorbedProjects, frontend, frontendMembership, frontendProduct, frontendRoots, hiddenFromWalk, mirrorRoot, patchSource, patchSourceFiles, payloadFrontendRoot } from './absorbed-sources.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -80,14 +80,8 @@ const REPLY_SHAPE = /\)\)\n(?=[?:,)\]};\s])/g;
 const UTILITY_SELECTOR = /\.(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_-])*\\\([^)]*\\\)(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_/-])*\{[^{}]*$/u;
 
 function frontendProductPath(project) {
-  const built = frontend(project)?.build;
-  if (typeof built !== 'string' || built === '') {
-    throw new Error(
-      `[sync-openalgo-frontend] ${project.id} states no \`sync.frontend.build\`, so the page the host runs is written by nothing ` +
-        'that tree ships',
-    );
-  }
-  return join(mirrorRoot(project), ...payloadFrontendRoot(project).split('/'), ...built.split('/').filter((part) => part !== ''));
+  const { artifact } = frontendProduct(project);
+  return join(mirrorRoot(project), ...artifact.split('/'));
 }
 
 function specifiersOf(body, pattern) {
@@ -614,7 +608,7 @@ function pageFor(root, text) {
   return inlineStyleReferences(root, root, document);
 }
 
-function frontendProduct(project) {
+function landedProduct(project) {
   const held = payloadFrontendRoot(project);
   const product = frontendProductPath(project);
   if (frontendMembership(project, held) !== 'mini-app-payload') {
@@ -753,7 +747,7 @@ function placeInLanding(name, root) {
 }
 
 export function landBundle(payload, project, target, patches) {
-  const product = frontendProduct(project);
+  const product = landedProduct(project);
   const text = readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n');
   const places = backendPlaces(project);
   for (const [name, body] of [
