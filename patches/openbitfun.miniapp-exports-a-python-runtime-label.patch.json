@@ -1,10 +1,14 @@
 {
   "landed": "member:openbitfun/src/crates/contracts/product-domains",
-  "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/exporter.rs",
-  "replacements": [
+  "files": [
     {
-      "find": "pub fn export_runtime_label(kind: &RuntimeKind) -> &'static str {\n    match kind {\n        RuntimeKind::Bun => \"bun\",\n        RuntimeKind::Node => \"node\",\n    }\n}",
-      "replace": "pub fn export_runtime_label(kind: &RuntimeKind) -> &'static str {\n    kind.label()\n}"
+      "file": "openbitfun/src/crates/contracts/product-domains/src/miniapp/exporter.rs",
+      "replacements": [
+        {
+          "find": "pub fn export_runtime_label(kind: &RuntimeKind) -> &'static str {\n    match kind {\n        RuntimeKind::Bun => \"bun\",\n        RuntimeKind::Node => \"node\",\n    }\n}",
+          "replace": "pub fn export_runtime_label(kind: &RuntimeKind) -> &'static str {\n    kind.label()\n}"
+        }
+      ]
     }
   ]
 }

@@ -7,21 +7,27 @@
       "replacements": [
         {
           "find": "import { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n",
-          "replace": "import { ensureManagedPython } from \"./prepare-managed-python.mjs\";\nimport { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n"
+          "replace": "import { managedPythonResource } from \"./prepare-managed-python.mjs\";\nimport { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n"
         },
         {
           "find": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n",
-          "replace": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/**\n * The managed runtimes this package carries, stated once and read by both sides: the packaging step copies\n * each source here into the resource root under the directory named here, and the backend releases that same\n * directory beside the executable into the runtime root it reads (`MANAGED_RUNTIME_ROOT`, `MANAGED_PYTHON_DIR`\n * and `MANAGED_PYTHON_VERSION` of `src/crates/assembly/core/src/infrastructure/app_paths/path_manager.rs`).\n */\nexport const MANAGED_RUNTIME_ROOT = \"resources/runtimes\";\nexport const MANAGED_PYTHON_DIR = \"python\";\nexport const MANAGED_PYTHON_VERSION = \"3.12.4\";\n"
+          "replace": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/** The version tree the backend releases the python of a package into and reads it back at: `MANAGED_PYTHON_DIR`\n * and `MANAGED_PYTHON_VERSION` of `path_manager.rs`, and `DIR` and `VERSION` of `PythonRuntime` in\n * `miniapp/runtime.rs`. */\nexport const MANAGED_PYTHON_DIR = \"python\";\nexport const MANAGED_PYTHON_VERSION = \"3.12.5\";\n"
         },
         {
           "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n",
-          "replace": "export function backendResources({ webSite, flashgrep = null, dshProfile = null, managedPython }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n    [managedPython ?? \"\", `${MANAGED_RUNTIME_ROOT}/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`, true],\n"
+          "replace": "export function backendResources({ webSite, flashgrep = null, dshProfile = null, managedPython }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n    [managedPython, `resources/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`, true],\n"
         },
         {
-          "find": "/** Copies what exists; a missing optional resource is reported, not fatal. */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest] of pairs) {\n    if (!src || !existsSync(src)) {\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n    mkdirSync(dirname(join(destRoot, dest)), { recursive: true });\n",
-          "replace": "/**\n * Copies what exists; a missing optional resource is reported, not fatal. A pair whose third element is `true`\n * is the exception: the package answers by it at run time, so the package is not written when it cannot copy it.\n */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest, carried] of pairs) {\n    if (!src || !existsSync(src)) {\n      if (carried) {\n        throw new Error(`a resource this package answers by stands nowhere: ${dest} <- ${src}`);\n      }\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n    mkdirSync(dirname(join(destRoot, dest)), { recursive: true });\n"
+          "find": "/** Copies what exists; a missing optional resource is reported, not fatal. */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest] of pairs) {\n    if (!src || !existsSync(src)) {\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n",
+          "replace": "/**\n * Copies what exists; a missing optional resource is reported, not fatal. A pair whose third element is `true`\n * is the exception: the backend answers by it at run time, so a package that cannot carry it is not written.\n */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest, carried] of pairs) {\n    if (!src || !existsSync(src)) {\n      if (carried) {\n        throw new Error(`a resource this package answers by stands nowhere: ${dest} <- ${src}`);\n      }\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n"
         }
       ]
+    },
+    {
+      "file": "openbitfun/scripts/prepare-managed-python.mjs",
+      "create": true,
+      "add": "import { createHash } from \"node:crypto\";\nimport { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport {\n  MANAGED_PYTHON_DIR,\n  MANAGED_PYTHON_VERSION,\n  packageTargetTriple,\n  root,\n  run,\n} from \"./desktop-nsh-package-common.mjs\";\n\nconst RELEASE = \"20240814\";\nconst RELEASE_URL = `https://github.com/astral-sh/python-build-standalone/releases/download/${RELEASE}`;\nconst EXECUTABLES = [\"python.exe\", \"python3.exe\", \"python3\", \"python\"];\nconst BUILD_ROOT = join(root, \"target/managed-python\");\n\nfunction archiveName(triple) {\n  const platform = triple.includes(\"windows\") ? triple.replace(/-msvc$/, \"-msvc-shared\") : triple;\n  return `cpython-${MANAGED_PYTHON_VERSION}+${RELEASE}-${platform}-install_only.tar.gz`;\n}\n\nfunction sha256(file) {\n  return createHash(\"sha256\").update(readFileSync(file)).digest(\"hex\");\n}\n\n/**\n * The python a package carries, as `[tree, destination]` for `backendResources`: the interpreter the backend of a\n * MiniApp runs on, unpacked once from the release the host triple names into `target/managed-python`, and the\n * version tree the backend releases it into and reads it back at. A host this release states no build for answers\n * a directory that stands nowhere, and the copy of it into the package is what refuses to write that package.\n */\nexport function managedPythonResource(target) {\n  const triple = packageTargetTriple(target);\n  const unpacked = join(BUILD_ROOT, triple);\n  const tree = join(unpacked, \"python\");\n  if (EXECUTABLES.some(name => existsSync(join(tree, \"bin\", name)))) {\n    return [tree, `resources/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`];\n  }\n  const name = archiveName(triple);\n  const archive = join(BUILD_ROOT, name);\n  const digest = join(BUILD_ROOT, `${name}.sha256`);\n  mkdirSync(BUILD_ROOT, { recursive: true });\n  rmSync(tree, { recursive: true, force: true });\n  run(\"curl\", [\"--fail\", \"--location\", \"--output\", archive, `${RELEASE_URL}/${name}`]);\n  run(\"curl\", [\"--fail\", \"--location\", \"--output\", digest, `${RELEASE_URL}/${name}.sha256`]);\n  const stated = readFileSync(digest, \"utf8\").trim().split(/\\s+/u)[0];\n  if (sha256(archive) !== stated) {\n    throw new Error(`${name} does not answer the sha256 its release states`);\n  }\n  run(\"tar\", [\"-xzf\", archive, \"-C\", unpacked]);\n  rmSync(archive, { force: true });\n  rmSync(digest, { force: true });\n  for (const executable of EXECUTABLES) {\n    const interpreter = join(tree, \"bin\", executable);\n    if (existsSync(interpreter)) chmodSync(interpreter, 0o755);\n  }\n  return [tree, `resources/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`];\n}\n",
+      "replacements": []
     },
     {
       "file": "openbitfun/scripts/package-desktop-nsh-macos.mjs",
@@ -29,11 +35,11 @@
       "replacements": [
         {
           "find": "  dshProfileResource,\n",
-          "replace": "  dshProfileResource,\n  ensureManagedPython,\n"
+          "replace": "  dshProfileResource,\n  managedPythonResource,\n"
         },
         {
           "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource() }),\n",
-          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\nconst managedPython = await ensureManagedPython();\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource(), managedPython }),\n"
+          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n    }),\n"
         }
       ]
     },
@@ -43,11 +49,11 @@
       "replacements": [
         {
           "find": "  dshProfileResource,\n",
-          "replace": "  dshProfileResource,\n  ensureManagedPython,\n"
+          "replace": "  dshProfileResource,\n  managedPythonResource,\n"
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst managedPython = await ensureManagedPython();\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython,\n  }),\n"
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n  }),\n"
         }
       ]
     },
@@ -57,23 +63,13 @@
       "replacements": [
         {
           "find": "  dshProfileResource,\n",
-          "replace": "  dshProfileResource,\n  ensureManagedPython,\n"
+          "replace": "  dshProfileResource,\n  managedPythonResource,\n"
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\nconst managedPython = await ensureManagedPython();\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython,\n  }),\n"
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n  }),\n"
         }
       ]
-    },
-    {
-      "file": "openbitfun/scripts/prepare-managed-python.mjs",
-      "create": true,
-      "add": "// The managed python runtime a package carries: the interpreter a MiniApp backend runs and installs its\n// closure on, unpacked from the build `sources/managed-python.json` states into the version tree\n// `MANAGED_PYTHON_VERSION` names. `backendResources` (`desktop-nsh-package-common.mjs`) copies that tree\n// into the resource root, the backend releases it into `managed_runtimes_dir`, and `PythonRuntime::executable`\n// reads it back, so a package answers by the python it carries and never by one on the machine.\nimport { createHash } from \"node:crypto\";\nimport { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\nimport {\n  MANAGED_PYTHON_DIR,\n  MANAGED_PYTHON_VERSION,\n  root,\n  run,\n} from \"./desktop-nsh-package-common.mjs\";\n\nconst MANIFEST = join(root, \"sources/managed-python.json\");\nconst BUILD_ROOT = join(root, \"target/managed-runtimes\");\n\nfunction triple() {\n  const arch = process.arch === \"arm64\" ? \"aarch64\" : process.arch === \"x64\" ? \"x86_64\" : process.arch;\n  return process.platform === \"win32\" ? `${arch}-pc-windows-msvc` : `${arch}-unknown-linux-gnu`;\n}\n\nfunction sha256(file) {\n  return createHash(\"sha256\").update(readFileSync(file)).digest(\"hex\");\n}\n\nexport async function ensureManagedPython() {\n  const manifest = JSON.parse(readFileSync(MANIFEST, \"utf8\"));\n  if (manifest.version !== MANAGED_PYTHON_VERSION) {\n    throw new Error(`sources/managed-python.json states python ${manifest.version}, this package carries ${MANAGED_PYTHON_VERSION}`);\n  }\n  const build = manifest.builds?.[triple()];\n  if (!build) {\n    throw new Error(`sources/managed-python.json states no build for ${triple()}`);\n  }\n  const tree = join(BUILD_ROOT, MANAGED_PYTHON_DIR, MANAGED_PYTHON_VERSION);\n  const interpreter = join(tree, manifest.rootDir, \"bin\", process.platform === \"win32\" ? \"python.exe\" : manifest.executable);\n  if (!existsSync(interpreter)) {\n    const archive = join(BUILD_ROOT, `${MANAGED_PYTHON_VERSION}.archive`);\n    rmSync(tree, { recursive: true, force: true });\n    mkdirSync(tree, { recursive: true });\n    run(\"curl\", [\"--fail\", \"--location\", \"--output\", archive, build.url]);\n    if (sha256(archive) !== build.sha256) {\n      throw new Error(`${build.url} does not answer the sha256 sources/managed-python.json states`);\n    }\n    run(\"tar\", [\"-xf\", archive, \"-C\", tree]);\n    rmSync(archive, { force: true });\n    chmodSync(interpreter, 0o755);\n  }\n  return tree;\n}\n"
-    },
-    {
-      "file": "openbitfun/sources/managed-python.json",
-      "create": true,
-      "add": "{\n  \"version\": \"3.12.4\",\n  \"rootDir\": \"python\",\n  \"executable\": \"python3\",\n  \"builds\": {}\n}\n"
     }
   ]
 }

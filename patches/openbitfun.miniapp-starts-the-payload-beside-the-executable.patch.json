@@ -1,12 +1,20 @@
 {
-  "landed": "member:openbitfun/src/apps/desktop",
+  "landed": "member:openbitfun/src/crates/assembly/core",
   "files": [
     {
-      "file": "openbitfun/src/apps/desktop/src/api/app_state.rs",
+      "file": "openbitfun/src/crates/assembly/core/src/miniapp/js_worker_pool.rs",
       "replacements": [
         {
-          "find": "        let miniapp_manager = Arc::new(MiniAppManager::new(path_manager.clone()));\n        initialize_global_miniapp_manager(miniapp_manager.clone());\n        match miniapp_manager.mark_stale_drafts_for_cleanup().await {\n",
-          "replace": "        let miniapp_manager = Arc::new(MiniAppManager::new(path_manager.clone()));\n        initialize_global_miniapp_manager(miniapp_manager.clone());\n        if let Err(e) = path_manager.release_bundled_resources() {\n            log::warn!(\n                \"Failed to release what the installation carries beside its executable: {}\",\n                e\n            );\n        }\n        match miniapp_manager.mark_stale_drafts_for_cleanup().await {\n"
+          "find": "        ServiceJsWorkerPool::new(\n            path_manager.miniapps_dir(),\n            worker_host_path,\n            Some(event_sink),\n        )\n",
+          "replace": "        ServiceJsWorkerPool::from_runtime(\n            path_manager.miniapps_dir(),\n            worker_host_path,\n            detect_runtime().map_err(map_managed_python_missing)?,\n            Some(event_sink),\n        )\n"
+        },
+        {
+          "find": "fn map_worker_pool_error(error: MiniAppWorkerPoolError) -> OpenBitFunError {\n",
+          "replace": "fn map_managed_python_missing(error: ManagedPythonMissing) -> OpenBitFunError {\n    OpenBitFunError::ProcessError(error.to_string())\n}\n\nfn map_worker_pool_error(error: MiniAppWorkerPoolError) -> OpenBitFunError {\n"
+        },
+        {
+          "find": "use openbitfun_product_domains::miniapp::ports::{\n",
+          "replace": "use openbitfun_product_domains::miniapp::runtime::{detect_runtime, ManagedPythonMissing};\nuse openbitfun_product_domains::miniapp::ports::{\n"
         }
       ]
     }

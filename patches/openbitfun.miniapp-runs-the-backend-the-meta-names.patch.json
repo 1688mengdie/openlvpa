@@ -5,12 +5,8 @@
       "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/worker_pool.rs",
       "replacements": [
         {
-          "find": "        let worker = JsWorker::spawn(\n            &self.runtime,\n            &self.worker_host_path,\n            app_dir,",
-          "replace": "        let work_dir = self.backend_dir(app_dir).ok_or_else(|| {\n            MiniAppWorkerPoolError::validation(format!(\n                \"MiniApp backend names a place outside the app: {}\",\n                app_dir.display()\n            ))\n        })?;\n\n        let worker = JsWorker::spawn(\n            &self.runtime,\n            &self.worker_host_path,\n            &work_dir,"
-        },
-        {
-          "find": "    fn miniapp_dir(&self, app_id: &str) -> PathBuf {\n        self.miniapps_dir.join(app_id)\n    }",
-          "replace": "    fn miniapp_dir(&self, app_id: &str) -> PathBuf {\n        self.miniapps_dir.join(app_id)\n    }\n\n    /// The directory the `meta.json` of an app names as the root of the backend it carries: the Worker runs where the\n    /// program it starts is written, and an app that states no backend runs at its own directory. A name that climbs out\n    /// of the app's directory names no place this host reads, and the Worker is started nowhere.\n    fn backend_dir(&self, app_dir: &Path) -> Option<PathBuf> {\n        let meta: MiniAppMeta = serde_json::from_str(\n            &std::fs::read_to_string(app_dir.join(META_JSON)).ok()?,\n        )\n        .ok()?;\n        let named = meta.backend?.root;\n        let parts: Vec<&str> = named.split(['/', '\\\\']).collect();\n        let root = parts\n            .iter()\n            .filter(|part| !part.is_empty() && **part != \".\")\n            .try_fold(app_dir.to_path_buf(), |held, part| {\n                if *part == \"..\" {\n                    return held.parent().map(Path::to_path_buf);\n                }\n                Some(held.join(part))\n            })?;\n        Some(root)\n    }"
+          "find": "        let worker = JsWorker::spawn(\n            &self.runtime,\n            &self.worker_host_path,\n            app_dir,\n",
+          "replace": "        let work_dir = self.backend_dir(app_dir).ok_or_else(|| {\n            MiniAppWorkerPoolError::validation(format!(\n                \"MiniApp backend names no directory inside the app: {}\",\n                app_dir.display()\n            ))\n        })?;\n\n        let worker = JsWorker::spawn(\n            &self.runtime,\n            &self.worker_host_path,\n            &work_dir,\n"
         }
       ]
     }
