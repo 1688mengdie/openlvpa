@@ -1,5 +1,5 @@
 use super::passage::Narrowing;
-use super::{CrateSpec, Landing, Locate, Managed, Rule, Seam, SeamDependency, SeamMember};
+use super::{CrateSpec, Locate, Rule, Seam, SeamDependency, SeamMember};
 
 const CODEBUDDY_PACKAGE: &str = "lvpa-codebuddy-adapter";
 
@@ -37,24 +37,21 @@ static SEAMS: &[Seam] = &[
     Seam {
         module: CODEBUDDY,
         seeds: &["lib.rs"],
-        dependencies: &[
-            CODEBUDDY_MEMBER.into_dependency(),
-            SeamDependency::member("serde_json"),
-            SeamDependency::member("reqwest"),
-        ],
+        module_edge: &CODEBUDDY_MEMBER.into_dependency(),
+        edges: &[SeamDependency::member("serde_json", "openbitfun"), SeamDependency::member("reqwest", "openbitfun")],
     },
     Seam {
         module: QODER,
         seeds: &["lib.rs"],
-        dependencies: &[
-            QODER_MEMBER.into_dependency(),
-            SeamDependency::member("anyhow"),
-            SeamDependency::member("serde_json"),
-            SeamDependency::member("reqwest"),
-            SeamDependency::member("rustls"),
-            SeamDependency::member("tokio"),
-            SeamDependency::member("wasmi"),
-            SeamDependency::member("getrandom"),
+        module_edge: &QODER_MEMBER.into_dependency(),
+        edges: &[
+            SeamDependency::member("anyhow", "openbitfun"),
+            SeamDependency::member("serde_json", "openbitfun"),
+            SeamDependency::member("reqwest", "openbitfun"),
+            SeamDependency::member("rustls", "openbitfun"),
+            SeamDependency::member("tokio", "openbitfun"),
+            SeamDependency::member("wasmi", "openbitfun"),
+            SeamDependency::member("getrandom", "openbitfun"),
         ],
     },
 ];
