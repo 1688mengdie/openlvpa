@@ -1442,6 +1442,12 @@ const WORKSPACE_CARD = [
   'confirmModulesPurge: false',
 ].join('\n');
 
+export function layFrontendClosureCards(project) {
+  const root = frontendRootOf(project);
+  writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
+  writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
+}
+
 export function frontendRootOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
   const taken = takeRoot(project);
@@ -1459,8 +1465,6 @@ export function frontendRootOf(project) {
         'the closure this run installs reads the card that root states',
     );
   }
-  writeFileSync(card, clientCard(readFileSync(card, 'utf8')), 'utf8');
-  writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
   return root;
 }
 

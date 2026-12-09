@@ -17,6 +17,7 @@ import {
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
+  layFrontendClosureCards,
   mechanism,
   memberLanding,
   mirrorRoot,
@@ -604,7 +605,10 @@ const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-sh
 
 function take(projects, environment) {
   takeCleared();
-  for (const project of projects) landTree(project, environment);
+  for (const project of projects) {
+    landTree(project, environment);
+    if (statesTree(project)) layFrontendClosureCards(project);
+  }
 }
 
 function compiledTrees(projects) {
