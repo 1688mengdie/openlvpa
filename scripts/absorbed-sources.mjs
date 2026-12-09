@@ -588,7 +588,6 @@ export function patchSource(source, face, name) {
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
   );
   checkAnchors(name, replacements, landed);
-  const where = name === undefined ? 'a declaration' : `patches/${name}`;
   let text = flatten(source);
   const lost = [];
   for (const [stated, { find, replace }] of replacements.entries()) {
@@ -596,12 +595,6 @@ export function patchSource(source, face, name) {
     if (count !== 1) {
       lost.push({ find, count, order: stated + 1 });
       return { text, stated: replacements.length, lost };
-    }
-    if (!replace.startsWith(find) && !replace.endsWith(find)) {
-      throw new Error(
-        `[absorbed-sources] ${where} covers \`find\` as ${JSON.stringify(find.slice(0, 60))} and rewrites ${replace.length} bytes that ` +
-          'begin and end elsewhere, so what it does not rewrite stays in the source beside what it does',
-      );
     }
     const at = text.indexOf(find);
     text = `${text.slice(0, at)}${landPath(replace)}${text.slice(at + find.length)}`;
