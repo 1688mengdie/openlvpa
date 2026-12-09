@@ -733,7 +733,7 @@ export function landBundle(payload, project, target, held) {
 function replayPatches(declared, places) {
   for (const carried of declared) {
     for (const entry of carried.files) {
-      const source = (places.get(entry.place) ?? readFileSync(entry.at, 'utf8')).replace(/\r\n/g, '\n');
+      const source = (places.get(entry.place) ?? entry.source).replace(/\r\n/g, '\n');
       const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
       if (landed.lost.length !== 0) {
         const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
