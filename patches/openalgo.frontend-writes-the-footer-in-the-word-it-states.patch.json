@@ -13,8 +13,8 @@
           "replace": "<span>{wordFor('footer.copyright')}</span>"
         },
         {
-          "find": "<span className=\"text-center\">Open Source Algo Platform for Everyone</span>",
-          "replace": "<span className=\"text-center\">{wordFor('footer.tagline')}</span>"
+          "find": ">Open Source Algo Platform for Everyone</span>",
+          "replace": ">{wordFor('footer.tagline')}</span>"
         }
       ]
     }
