@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
 import { ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
-import { OWN_CRATES, OWN_DEPENDENCIES, ownDependencyRows, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
+import { OWN_CRATES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
 import { readStringArray } from "./toml-lines.mjs";
 
@@ -141,9 +141,7 @@ function copyTree(from, into) {
 
 function benchCard(bench) {
   const members = OWN_CRATES.map((crate) => {
-    const at = join(bench, ...crate.split("/"));
-    copyTree(join(REPO_ROOT, ...crate.split("/")), at);
-    writeFileSync(join(at, HOST_CARD), ownCrateCard(readFileSync(join(at, HOST_CARD), "utf8"), crate), "utf8");
+    copyTree(join(REPO_ROOT, ...crate.split("/")), join(bench, ...crate.split("/")));
     return crate;
   });
   const rows = ["[workspace]", "members = ["];
@@ -153,29 +151,15 @@ function benchCard(bench) {
   const opened = card.findIndex((line) => line.trim() === PACKAGE_HEAD);
   const closed = card.findIndex((line, at) => at > opened && /^\s*\[/.test(line));
   rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)));
-  rows.push("[workspace.dependencies]");
-  const declared = new Map();
-  for (const [key, value] of [...OWN_DEPENDENCIES.values()].flat()) declared.set(key, value);
-  for (const [key, value] of declared) rows.push(`${key} = ${value}`);
   writeFileSync(join(bench, HOST_CARD), `${rows.join("\n")}\n`, "utf8");
   writeFileSync(join(bench, PINNED), readFileSync(join(REPO_ROOT, PINNED)), "utf8");
   return members;
 }
 
-function ownCrateCard(text, crate) {
-  const lines = text.split("\n");
-  const opened = lines.findIndex((line) => line.trim() === DEPENDENCIES_HEAD);
-  if (opened === -1) {
-    throw new Error(`[install-rustc-wrapper] ${crate} states no ${DEPENDENCIES_HEAD}, so the edges its dependents table states stand written nowhere`);
-  }
-  const closed = lines.findIndex((line, at) => at > opened && /^\s*\[/u.test(line));
-  const end = closed === -1 ? lines.length : closed;
-  return [...lines.slice(0, opened + 1), ...ownDependencyRows(crate), ...lines.slice(end)].join("\n");
-}
-
 function seamBench() {
   const held = bench("seam");
-  return { bench: held, members: benchCard(held) };
+  benchCard(held);
+  return { bench: held };
 }
 
 export function buildWrapper(environment) {
