@@ -3,7 +3,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
 import { OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
 import { targetDir } from './target-dir.mjs';
 import {
@@ -2441,6 +2441,54 @@ function expectedSegments() {
     expected.push({ project, segments: buildExpectedSegments(project, memberText) });
   }
   return expected;
+}
+
+const INHERITED_FIELD = /^("?)([A-Za-z0-9_-]+)\1\.workspace\s*=\s*true\s*(?:#.*)?$/u;
+
+function inheritedFields(text) {
+  const fields = new Map();
+  let head = '';
+  for (const line of textLines(text)) {
+    const stated = tableHead(line.trim());
+    if (stated !== null) {
+      head = stated;
+      continue;
+    }
+    const field = head === 'package' ? line.trim().match(INHERITED_FIELD) : null;
+    if (field === null) continue;
+    if (fields.has(field[2])) {
+      throw new Error(`[sync-absorbed-members] \`${field[2]}\` inherits twice in \`[package]\`, and one key stands once in the table it stands in`);
+    }
+    fields.set(field[2], true);
+  }
+  return fields;
+}
+
+function inDirectory(at, root) {
+  return root !== '' && (at === root || at.startsWith(`${root}/`));
+}
+
+export function inheritedPackageFields(project, where) {
+  const card = crateCardOf(project);
+  const root = directoryOf(card);
+  const at = directoryOf(where);
+  if (at !== root && !inDirectory(at, root)) return new Map();
+  const sourceName = `${project.id}/${card}`;
+  const written = readFileSync(treeFile(project, 'take', card), 'utf8');
+  const memberText = prunedSnapshot(written, staleSnapshotEntries(project, written, sourceName), sourceName);
+  const answers = new Map(buildExpectedSegments(project, memberText).package ?? []);
+  const fields = new Map();
+  for (const field of inheritedFields(readFileSync(treeFile(project, 'take', where), 'utf8')).keys()) {
+    const held = answers.get(field);
+    if (held === undefined) {
+      throw new Error(
+        `[sync-absorbed-members] ${where} of ${project.id} inherits \`${field}\` from the workspace card above it, and ${card} states no ` +
+          `\`${field}\` in \`[workspace.package]\`: a field a card inherits stands stated once, in the card that workspace root is`,
+      );
+    }
+    fields.set(field, held);
+  }
+  return fields;
 }
 
 export function syncAbsorbedMembers({ quiet = false } = {}) {

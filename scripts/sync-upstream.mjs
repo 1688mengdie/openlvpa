@@ -28,7 +28,7 @@ import {
   takeDirectory,
   treeAt,
 } from './absorbed-sources.mjs';
-import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
@@ -251,23 +251,7 @@ function strippedCards(project, root, cards) {
       stored.push([where, { text, fields: new Map() }]);
       continue;
     }
-    const card = rootCardOf(roots.get(where));
-    const answers = statedFields(stated.get(card) ?? '', 'workspace.package');
-    const fields = new Map();
-    for (const field of inheritedFields(text).keys()) {
-      const held = answers.get(field);
-      if (held === undefined) {
-        throw new Error(
-          `[sync-upstream] ${where} of ${project.id} inherits \`${field}\` from the workspace card above it, and ${card} states no ` +
-            `\`${field}\` in \`[workspace.package]\`: a field a card inherits stands stated once, in the card that workspace root is`,
-        );
-      }
-      if (fields.has(field)) {
-        throw new Error(`[sync-upstream] ${where} of ${project.id} inherits \`${field}\` twice, and one key stands once in the table it stands in`);
-      }
-      fields.set(field, held);
-    }
-    stored.push([where, { text, fields }]);
+    stored.push([where, { text, fields: inheritedPackageFields(project, where) }]);
   }
   for (const [where, { text, fields }] of stored) {
     const hole = where === crateCardOf(project) ? treeRootStated(text) : text;
@@ -287,64 +271,6 @@ function strippedCards(project, root, cards) {
           'there: a card this run lays names only the directories the take lays',
       );
     }
-  }
-}
-
-const INHERITED_FIELD = /^("?)([A-Za-z0-9_-]+)\1\.workspace\s*=\s*true\s*(?:#.*)?$/u;
-
-function inheritedFields(text) {
-  const fields = new Map();
-  let head = '';
-  for (const line of textLines(text)) {
-    const stated = tableHead(line.trim());
-    if (stated !== null) {
-      head = stated;
-      continue;
-    }
-    const field = head === 'package' ? line.trim().match(INHERITED_FIELD) : null;
-    if (field === null) continue;
-    if (fields.has(field[2])) {
-      throw new Error(`[sync-upstream] \`${field[2]}\` inherits twice in \`[package]\`, and one key stands once in the table it stands in`);
-    }
-    fields.set(field[2], true);
-  }
-  return fields;
-}
-
-const PACKAGE_FIELD = /^("?)([A-Za-z0-9_-]+)\1\s*=\s*(.+)$/u;
-
-function statedFields(text, table) {
-  const fields = new Map();
-  readTable(text, table, PACKAGE_FIELD, (key, value) => {
-    fields.set(key, value);
-  });
-  return fields;
-}
-
-function readTable(text, table, row, take) {
-  let head = '';
-  const seen = new Set();
-  for (const line of textLines(text)) {
-    const stated = tableHead(line.trim());
-    if (stated !== null) {
-      head = stated;
-      continue;
-    }
-    if (head !== table) continue;
-    const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith('#')) continue;
-    const field = trimmed.match(row);
-    if (field === null) {
-      throw new Error(
-        `[sync-upstream] \`[${table}]\` states ${JSON.stringify(trimmed)}, which reads as no row of that table: a row of the table a card ` +
-          'inherits from stands as a key with a value',
-      );
-    }
-    if (seen.has(field[2])) {
-      throw new Error(`[sync-upstream] \`${field[2]}\` stands twice in \`[${table}]\`, and one key stands once in the table it stands in`);
-    }
-    seen.add(field[2]);
-    take(field[2], field[3].trim());
   }
 }
 
@@ -418,10 +344,6 @@ function listedRows(text, key) {
     rows.push(named[1]);
   }
   throw new Error(`[sync-upstream] \`${key}\` opens a list no line closes`);
-}
-
-function rootCardOf(at) {
-  return at === '' ? TREE_MANIFEST : `${at}/${TREE_MANIFEST}`;
 }
 
 export function workspaceRoots(project, cards) {
