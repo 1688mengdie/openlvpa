@@ -32,12 +32,6 @@ const SOURCE_PACKAGE = TREE_PACKAGE_MANIFEST;
 
 const BACKEND_ROOT = 'source';
 
-const PLACEHOLDER_UI = 'export {};\n';
-const PLACEHOLDER_WORKER = 'export {};\n';
-const EMPTY_DEPENDENCIES = '[]\n';
-
-const PLACEHOLDER_DOCUMENT = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>Loading...</body></html>';
-
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],
   ['css', 'text/css'],
@@ -279,7 +273,7 @@ export function landingFacts(payload, project) {
       `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the landed copy would carry no ${SOURCE_INDEX} for the host to open`,
     );
   }
-  return { root: product, files: { [SOURCE_INDEX]: at } };
+  return { root: product };
 }
 
 function builtPath(root, from, reference) {
@@ -606,6 +600,8 @@ function blanked(text) {
   return text.replace(/[^\n]/g, ' ');
 }
 
+const MODULE_NAME = /(?:^|\/)([\w$@~.-]+)\.m?js$/;
+
 function selfContainedFrontend(root, page) {
   const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
   const body = selfContainedModule(root, page);
@@ -632,10 +628,45 @@ function selfContainedFrontend(root, page) {
   }
   document += inlineMarkupReferences(root, root, text.slice(last));
   const styled = inlineStyleReferences(root, root, `${document}\n<style>\n${sheets.join('\n')}\n</style>`);
-  return { page: styled.split(INSTALLED_ENTRY).join(body), styles: sheets };
+  const specifiers = [
+    ...new Set(
+      [...body.matchAll(/\b(?:from|import)\s*(["'])([^"']+)\1/g)]
+        .map((match) => match[2])
+        .filter((specifier) => !SPECIFIER_SHAPE.test(specifier)),
+    ),
+  ].sort();
+  const imports = [];
+  const reach = [];
+  for (const specifier of specifiers) {
+    const name = addressOf(specifier);
+    imports.push(`import * as ${name} from ${JSON.stringify(`${INSTALLED_LIBRARY}/${name}.js`)};`);
+    reach.push(`export * from ${JSON.stringify(`./${name}.js`)};`);
+  }
+  const module = imports.length === 0 ? body : `${imports.join('\n')}\n${body}`;
+  return {
+    page: styled.split(INSTALLED_ENTRY).join(module),
+    module,
+    styles: sheets,
+    modules: specifiers,
+    reach: reach.join('\n'),
+    dependencies: `${JSON.stringify(specifiers, null, 2)}\n`,
+  };
+}
+
+function addressOf(specifier) {
+  const name = MODULE_NAME.exec(specifier);
+  if (name === null) {
+    throw new Error(
+      `[sync-openalgo-frontend] the page the MiniApp lands reads ${JSON.stringify(specifier)} as a module, and no name it carries ` +
+        'addresses a copy of it beside the page',
+    );
+  }
+  return name[1];
 }
 
 const INSTALLED_ENTRY = '/*lvpa-entry*/';
+const INSTALLED_LIBRARY = '../library';
+const INSTALLED_MODULES = 'library';
 
 function cardBackend(payload, project) {
   const declared = declaredBackend(project);
@@ -738,67 +769,38 @@ export function buildFrontend(project, payload) {
   return product;
 }
 
-const LANDING_FILES = [
-  'meta.json',
-  `source/${SOURCE_PACKAGE}`,
-  `source/${SOURCE_INDEX}`,
-  `source/${SOURCE_STYLE}`,
-  `source/${SOURCE_UI}`,
-  `source/${SOURCE_WORKER}`,
-  `source/${SOURCE_DEPENDENCIES}`,
-];
+const SOURCE_CARD = `${JSON.stringify({ name: 'miniapp', private: true, workspaces: ['source', INSTALLED_MODULES] }, null, 2)}\n`;
 
-const LANDING_RECORD = '.lvpa-landing.json';
+const META = 'meta.json';
 
-const LANDING_KEEP = ['versions', '.drafts', '.customization.json', 'storage.json'];
-
-function landingRecord(target) {
-  const at = join(target, LANDING_RECORD);
-  if (!existsSync(at)) return { files: [], rebuilt: false };
-  const held = readJson(at);
-  if (!Array.isArray(held?.files) || !held.files.every((name) => typeof name === 'string')) return { files: [], rebuilt: false };
-  return { files: held.files, rebuilt: held.rebuilt === true };
+function readEntry(project, stated) {
+  const at = join(mirrorRoot(project), ...stated.split('/'));
+  if (!existsSync(at) || !statSync(at).isFile()) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the identity card names it as a place of the backend ` +
+        'the host starts',
+    );
+  }
+  return readFileSync(at, 'utf8');
 }
 
-function withdrawLanding(target) {
-  for (const name of landingRecord(target).files) {
-    rmSync(join(target, ...name.split('/')), { recursive: true, force: true });
-  }
-  const source = join(target, 'source');
-  if (!existsSync(source)) return;
-  for (const entry of readdirSync(source)) {
-    if (LANDING_KEEP.includes(entry)) continue;
-    rmSync(join(source, entry), { recursive: true, force: true });
-  }
-}
-
-function landBackend(project, payload, target) {
+function backendPlaces(project) {
   const declared = declaredBackend(project);
-  const written = [];
-  const served = declared.served ?? '.';
-  for (const name of carriedPlace(project, served)) {
+  const entry = placeInLanding(declared.entry, BACKEND_ROOT);
+  const requirements = placeInLanding(declared.requirements, BACKEND_ROOT);
+  const over = new Set([entry, requirements]);
+  const places = new Map();
+  for (const name of carriedPlace(project, declared.served ?? '.')) {
     const place = placeInLanding(name, BACKEND_ROOT);
-    const at = join(target, ...place.split('/'));
-    mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, readFileSync(join(mirrorRoot(project), ...name.split('/'))));
-    written.push(place);
+    if (over.has(place) || places.has(place)) continue;
+    const at = join(mirrorRoot(project), ...name.split('/'));
+    places.set(place, readFileSync(at, 'utf8'));
   }
-  for (const stated of [declared.entry, declared.requirements]) {
-    const place = placeInLanding(stated, BACKEND_ROOT);
-    if (written.includes(place)) continue;
-    const from = join(mirrorRoot(project), ...stated.split('/'));
-    if (!existsSync(from) || !statSync(from).isFile()) {
-      throw new Error(
-        `[sync-openalgo-frontend] ${project.id}: ${from} stands nowhere, and the identity card names it as a place of the backend ` +
-          'the host starts',
-      );
-    }
-    const at = join(target, ...place.split('/'));
-    mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, readFileSync(from));
-    written.push(place);
-  }
-  return written;
+  const entryBody = readEntry(project, declared.entry);
+  const requirementsBody = readEntry(project, declared.requirements);
+  places.set(entry, entryBody);
+  places.set(requirements, requirementsBody);
+  return places;
 }
 
 function placeInLanding(name, root) {
@@ -813,31 +815,30 @@ function placeInLanding(name, root) {
 
 export function landBundle(payload, project, target, built) {
   const facts = landingFacts(payload, project);
-  const carried = landBackend(project, payload, target);
-  const files = [...LANDING_FILES, ...carried];
-  const record = landingRecord(target);
-  withdrawLanding(target);
-  const bundle = join(target, 'source');
-  mkdirSync(bundle, { recursive: true });
-
   const frontend = selfContainedFrontend(built, SOURCE_INDEX);
-  writeFileSync(join(bundle, SOURCE_INDEX), frontend.page);
-  writeFileSync(join(bundle, SOURCE_STYLE), frontend.styles.join('\n'));
-  writeFileSync(join(bundle, SOURCE_UI), PLACEHOLDER_UI);
-  writeFileSync(join(bundle, SOURCE_WORKER), PLACEHOLDER_WORKER);
-  writeFileSync(join(bundle, SOURCE_DEPENDENCIES), EMPTY_DEPENDENCIES);
-
-  const card = `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`;
-  writeFileSync(join(bundle, SOURCE_PACKAGE), card);
-  writeFileSync(join(target, 'meta.json'), identityCard(payload, project));
-
-  const rebuilt = record.rebuilt || !existsSync(join(target, 'compiled.html'));
-  if (rebuilt) writeFileSync(join(target, 'compiled.html'), PLACEHOLDER_DOCUMENT);
-  writeFileSync(
-    join(target, LANDING_RECORD),
-    `${JSON.stringify({ files: [...files, LANDING_RECORD], rebuilt }, null, 2)}\n`,
-  );
-  return { files: files.length, rebuilt, facts };
+  const places = backendPlaces(project);
+  places.set(SOURCE_PACKAGE, SOURCE_CARD);
+  places.set(META, identityCard(payload, project));
+  for (const specifier of frontend.modules) {
+    const at = join(built, ...specifier.split('/').filter((part) => part !== '' && part !== '.'));
+    places.set(`${INSTALLED_MODULES}/${addressOf(specifier)}.js`, readFileSync(at, 'utf8'));
+  }
+  places.set(`${INSTALLED_MODULES}/${SOURCE_UI}`, frontend.module);
+  places.set(`${INSTALLED_MODULES}/${SOURCE_PACKAGE}`, `${JSON.stringify({ name: payload.appId, private: true, dependencies: {} }, null, 2)}\n`);
+  places.set(`${INSTALLED_MODULES}/${SOURCE_INDEX}`, frontend.reach);
+  places.set(`source/${SOURCE_INDEX}`, frontend.page);
+  places.set(`source/${SOURCE_STYLE}`, frontend.styles.join('\n'));
+  places.set(`source/${SOURCE_DEPENDENCIES}`, frontend.dependencies);
+  for (const [place, body] of places) {
+    const at = join(target, ...place.split('/'));
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, body);
+  }
+  for (const held of readdirSync(target)) {
+    if (places.has(held)) continue;
+    rmSync(join(target, held), { recursive: true, force: true });
+  }
+  return { facts };
 }
 
 export function replayPatches(project, landing, patches) {
@@ -885,5 +886,5 @@ export function syncOpenAlgoFrontend() {
   const patches = declaredPatches(project);
   const landed = landBundle(payload, project, target, buildFrontend(project, payload));
   const patched = replayPatches(project, join(target, 'source'), patches);
-  return [{ id: project.id, target, files: landed.files, rebuilt: landed.rebuilt, patched, root: landed.facts.root }];
+  return [{ id: project.id, target, patched, root: landed.facts.root }];
 }
