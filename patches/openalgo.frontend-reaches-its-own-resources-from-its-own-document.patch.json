@@ -129,8 +129,8 @@
       ],
       "replacements": [
         {
-          "find": "<BookOpen className=\"h-4 w-4\" />\n                    Docs",
-          "replace": "<BookOpen className=\"h-4 w-4\" />\n                    {wordFor('menu.docs')}"
+          "find": "<BookOpen className=\"h-4 w-4\" />\n                  Docs",
+          "replace": "<BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
         }
       ]
     },
