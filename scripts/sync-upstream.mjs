@@ -11,7 +11,6 @@ import {
   crateCardOf,
   crateEntryOf,
   declaredPatchFiles,
-  frontendProduct,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
@@ -20,7 +19,6 @@ import {
   mirrorRoot,
   mirrorDirectory,
   patchSource,
-  payloadFrontendRoot,
   productFace,
   rootCardPath,
   shellFace,
@@ -36,6 +34,7 @@ import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { wrapperBinary } from './build-environment.mjs';
 import { syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { buildFrontend, frontendDeclarations, landFrontend, statesTree } from './frontend-product.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
@@ -641,64 +640,13 @@ function frontend(projects, environment) {
   console.log(`[sync-upstream] vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
 
-function landsIn(tree) {
-  const declared = tree.sync?.frontend;
-  if (declared === undefined || declared === null) return false;
-  return declared.roots.some((root) => root.membership === 'mini-app-payload');
-}
-
-function payloadRoot(project) {
-  const root = mirrorRoot(project);
-  const held = payloadFrontendRoot(project);
-  return held === '.' ? root : join(root, ...held.split('/'));
-}
-
-function rootScripts(root, command) {
-  const card = readJson(join(root, TREE_PACKAGE_MANIFEST));
-  const stated = card.scripts?.[command];
-  if (typeof stated !== 'string' || stated.trim() === '') {
-    throw new Error(
-      `[sync-upstream] ${join(root, TREE_PACKAGE_MANIFEST)} stands in no script the product declaration names, so the step that ` +
-        'builds the page the host runs stands still',
-    );
+function payloadFrontends(projects, environment) {
+  const declared = frontendDeclarations();
+  for (const project of projects.filter((entry) => statesTree(entry))) {
+    landFrontend(project, declared);
+    const product = buildFrontend(project, environment);
+    console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
   }
-}
-
-function payloadSources(project) {
-  const root = payloadRoot(project);
-  for (const patch of declaredPatches(project)) {
-    for (const entry of patch.files) {
-      const at = join(root, ...entry.file.slice(project.id.length + 1).split('/'));
-      const source = readFileSync(at, 'utf8');
-      const landed = patchSource(source, { replacements: entry.replacements });
-      const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
-      if (missed.length !== 0) {
-        throw new Error(
-          `[sync-upstream] patches/${patch.name} lands part of ${entry.file} and ${missed.join(', ')}, and a declaration lands whole ` +
-            'or not at all',
-        );
-      }
-      if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
-    }
-  }
-}
-
-function payloadProduct(project, environment) {
-  const root = payloadRoot(project);
-  const { artifact, command } = frontendProduct(project);
-  const product = join(root, ...artifact.split('/'));
-  rootScripts(root, command);
-  const held = pnpmEnvironment(environment);
-  run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', '--ignore-workspace', `--dir=${root}`], root, held);
-  rmSync(product, { recursive: true, force: true });
-  run(process.execPath, [pnpmEntry(held), 'run', '--ignore-workspace', command], root, held);
-  if (!existsSync(join(product, 'index.html')) || readdirSync(join(product, 'assets')).length === 0) {
-    throw new Error(
-      `[sync-upstream] ${product} carries no page or no asset once \`${command}\` ran in ${root}, and the page the host runs is one ` +
-        'that step lays',
-    );
-  }
-  console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
 }
 
 function payload() {
@@ -714,10 +662,7 @@ function compose(projects, environment) {
   writeCards();
   installWrapper(environment);
   patches(projects);
-  for (const project of projects.filter((entry) => landsIn(entry))) {
-    payloadSources(project);
-    payloadProduct(project, environment);
-  }
+  payloadFrontends(projects, environment);
   frontend(projects, environment);
   payload();
 }
