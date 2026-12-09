@@ -585,12 +585,6 @@ export function checkAnchors(name, replacements, landed) {
   }
 }
 
-const DOCUMENT_ORIGIN = /(?<=[("'`]\s*)\/(?=[A-Za-z0-9._-]+\/)/gu;
-
-export function documentOrigin(text) {
-  return text.replace(DOCUMENT_ORIGIN, '');
-}
-
 export function patchSource(source, face, name) {
   const landed = face?.landed ?? null;
   const replacements = (face?.replacements ?? []).filter(
@@ -606,7 +600,7 @@ export function patchSource(source, face, name) {
       return { text, stated: replacements.length, lost };
     }
     const at = text.indexOf(find);
-    text = `${text.slice(0, at)}${documentOrigin(replace)}${text.slice(at + find.length)}`;
+    text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
   }
   return { text, stated: replacements.length, lost };
 }
