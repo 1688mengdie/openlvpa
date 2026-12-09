@@ -99,12 +99,13 @@ function declaredFile(root, stated) {
 export function landFrontend(project, declarations) {
   const root = frontendSourceRoot(project);
   const kept = [];
-  for (const declared of declarations) {
-    if (declared.tree !== project.id) continue;
-    const carried = declared.files.map((entry) => {
+  const declared = new Map();
+  for (const face of declarations) {
+    if (face.tree !== project.id) continue;
+    const carried = face.files.map((entry) => {
       const at = declaredFile(root, entry.file);
       if (!existsSync(at)) {
-        throw new Error(`[frontend-product] patches/${declared.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
+        throw new Error(`[frontend-product] patches/${face.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
       return { at, entry, text: readFileSync(at, 'utf8').replace(/\r\n/g, '\n') };
     });
@@ -114,29 +115,35 @@ export function landFrontend(project, declarations) {
     for (const one of carried) {
       const held = patchSource(
         landed.get(one.at) ?? stated.get(one.at),
-        { landed: declared.landed, replacements: one.entry.replacements.map((replacement) => ({ ...replacement, find: replacement.find.replace(/\r\n/g, '\n') })) },
-        declared.name,
+        { landed: face.landed, replacements: one.entry.replacements.map((replacement) => ({ ...replacement, find: replacement.find.replace(/\r\n/g, '\n') })) },
+        face.name,
       );
       for (const missed of held.lost) {
         throw new Error(
-          `[frontend-product] patches/${declared.name} lands part of ${one.entry.file} and ${JSON.stringify(missed.find)} stands ` +
+          `[frontend-product] patches/${face.name} lands part of ${one.entry.file} and ${JSON.stringify(missed.find)} stands ` +
             `${missed.count} times, and a declaration lands whole or not at all`,
         );
       }
       landed.set(one.at, held.text);
     }
-    kept.push(declared.name);
+    kept.push(face.name);
     for (const [at, text] of landed) writeFileSync(at, text, 'utf8');
-    for (const one of declared.creates) {
+    for (const one of face.creates) {
       const at = declaredFile(root, one.file);
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, one.body, 'utf8');
     }
+    declared.set(face.name, {
+      name: face.name,
+      landed: face.landed,
+      files: face.files.map((entry) => ({ place: entry.file, at: declaredFile(root, entry.file), replacements: entry.replacements })),
+      creates: face.creates.map((entry) => ({ place: entry.file, at: declaredFile(root, entry.file), body: entry.body })),
+    });
     console.log(
-      `[frontend-product] patches/${declared.name}: ${carried.length} file(s) rewritten and ${declared.creates.length} created in ${root}`,
+      `[frontend-product] patches/${face.name}: ${carried.length} file(s) rewritten and ${face.creates.length} created in ${root}`,
     );
   }
-  return { root, names: kept };
+  return { root, names: kept, declared: [...declared.values()] };
 }
 
 export function landedDeclarations(project) {
