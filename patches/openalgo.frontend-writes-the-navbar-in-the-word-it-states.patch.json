@@ -38,11 +38,11 @@
         },
         {
           "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">OpenAlgo</span>",
-          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">{wordFor('brand.name')}</span>"
+          "replace": "<img src={i18nAttr('res.logo')} alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                <span className=\"font-semibold\">{wordFor('brand.name')}</span>"
         },
         {
           "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
-          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"
+          "replace": "<img src={i18nAttr('res.logo')} alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"
         }
       ]
     }

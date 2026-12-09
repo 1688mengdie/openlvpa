@@ -32,7 +32,7 @@
       "replacements": [
         {
           "find": "          src: '/images/openalgo-glyph.svg',",
-          "replace": "          src: 'images/openalgo-glyph.svg',"
+          "replace": "          src: i18nAttr('res.glyph'),"
         }
       ]
     },

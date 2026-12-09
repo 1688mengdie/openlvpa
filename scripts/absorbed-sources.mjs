@@ -585,23 +585,10 @@ export function checkAnchors(name, replacements, landed) {
   }
 }
 
-const DEPLOYED_ORIGIN = /((?<quote>["'`]))\/(?=[A-Za-z0-9._-]+\/)/gu;
+const DEPLOYED_ORIGIN = /((?<quote>["'`]))\/(?=[A-Za-z0-9._-]+[/.])/gu;
 
 export function landPath(replace) {
-  return replace.replace(new RegExp(DEPLOYED_ORIGIN.source, 'gu'), '$1');
-}
-
-const DOCUMENT_REFERENCES = /\b(?:src|href)\s*=\s*"\/|(?<=["'`])\/(?=[A-Za-z0-9._-]+\/)/u;
-
-export function checkReferences(name, replacements) {
-  for (const { find, replace } of replacements) {
-    if (!DOCUMENT_REFERENCES.test(find)) continue;
-    if (!DOCUMENT_REFERENCES.test(landPath(replace))) continue;
-    throw new Error(
-      `[absorbed-sources] patches/${name} writes a reference rooted at the origin where it wrote ${JSON.stringify(find)}, and a page a ` +
-        'host serves at one place below its origin reaches its own resources by the path relative to its own document',
-    );
-  }
+  return replace.replace(DEPLOYED_ORIGIN, '$1');
 }
 
 export function patchSource(source, face, name) {
@@ -610,7 +597,6 @@ export function patchSource(source, face, name) {
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
   );
   checkAnchors(name, replacements, landed);
-  checkReferences(name, replacements);
   let text = flatten(source);
   const lost = [];
   for (const [stated, { find, replace }] of replacements.entries()) {
