@@ -715,7 +715,6 @@ export function landBundle(payload, project, target, held) {
     [SCRIPT_MODULE, held.text],
     [WORKER_MODULE, workerModule(held.product)],
     [ESM_DEPS_JSON, importMapOf(held.product)],
-    ...layings(held.landings),
   ]) {
     places.set(`${BACKEND_ROOT}/${name}`, body);
   }
@@ -732,29 +731,6 @@ export function landBundle(payload, project, target, held) {
   return { root: held.product };
 }
 
-function layings(declared) {
-  const laid = new Map();
-  for (const carried of declared) {
-    for (const entry of carried.creates) {
-      if (!entry.file.startsWith(`${BACKEND_ROOT}/`)) {
-        throw new Error(
-          `[sync-openalgo-frontend] a declaration lays ${entry.file}, and the pages a landing holds a copy of stand below ${BACKEND_ROOT}: a ` +
-            'file is laid where the landing reads it from',
-        );
-      }
-      const place = entry.file.slice(BACKEND_ROOT.length + 1);
-      const held = laid.get(place);
-      if (held !== undefined && held !== entry.body) {
-        throw new Error(
-          `[sync-openalgo-frontend] two declarations lay ${entry.file} and state different bodies for it, and one place holds one body`,
-        );
-      }
-      laid.set(place, entry.body);
-    }
-  }
-  return laid;
-}
-
 function replayPatches(declared, places) {
   for (const carried of declared) {
     for (const entry of carried.files) {
@@ -768,14 +744,6 @@ function replayPatches(declared, places) {
         );
       }
       places.set(entry.place, landed.text);
-    }
-    for (const entry of carried.creates) {
-      if (!places.has(entry.file)) {
-        throw new Error(
-          `[sync-openalgo-frontend] patches/${carried.name} lays ${entry.file} and the held places carry ${[...places.keys()].join(', ')}, ` +
-            'and a file a declaration lays is one the landing reads it from',
-        );
-      }
     }
   }
 }

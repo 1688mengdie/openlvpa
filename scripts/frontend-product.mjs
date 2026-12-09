@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LANDING,
@@ -21,6 +21,7 @@ const INDEX_HTML = 'index.html';
 const ASSETS = 'assets';
 const PATCH_DIR = join(fileURLToPath(new URL('..', import.meta.url)), 'patches');
 const PATCH_SUFFIX = '.patch.json';
+const CREATES_WHILE_BUILDING = 'creates';
 
 function run(command, args, cwd, environment) {
   const settled = standRun(command, args, { cwd, environment, encoding: 'utf8' });
@@ -46,6 +47,26 @@ function insideRoot(place, stated) {
   return treeMember(stated.slice(at + prefix.length));
 }
 
+function declaresWhileBuilding(face) {
+  if (face?.creates !== undefined && !Array.isArray(face.creates)) {
+    throw new Error(
+      `[frontend-product] a declaration states \`${CREATES_WHILE_BUILDING}\` as no list of the files its landing lays before the tree is ` +
+        'built, and a file is named where it stands in the root the declaration lands in',
+    );
+  }
+  const held = [];
+  for (const stated of face[CREATES_WHILE_BUILDING] ?? []) {
+    if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
+      throw new Error(
+        `[frontend-product] a declaration states a file to create as ${JSON.stringify(stated)}, and a create names the file it lays and ` +
+          'the body it lays there',
+      );
+    }
+    held.push({ file: stated.file, body: stated.body });
+  }
+  return held;
+}
+
 function patchFaceFiles(place, face) {
   const stated = Array.isArray(face?.files) ? face.files : [face];
   return stated
@@ -63,23 +84,14 @@ export function frontendDeclarations() {
     if (!payloads.has(place.tree)) continue;
     const landed = `${LANDING}${place.tree}/${place.root}`;
     const files = patchFaceFiles(landed, face);
-    const creates = [];
-    for (const stated of face.creates ?? []) {
-      if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
-        throw new Error(
-          `[frontend-product] patches/${name} states a file to create as ${JSON.stringify(stated)}, and a create names the file it ` +
-            'lays and the body it lays there',
-        );
-      }
-      creates.push({ file: insideRoot(landed, stated.file), body: stated.body });
-    }
-    if (files.length === 0 && creates.length === 0) {
+    const writes = declaresWhileBuilding(face).map((stated) => ({ file: insideRoot(landed, stated.file), body: stated.body }));
+    if (files.length === 0 && writes.length === 0) {
       throw new Error(
         `[frontend-product] patches/${name} lands on frontend and states no file it rewrites and none it lays, so no step of this chain ` +
           'carries it anywhere',
       );
     }
-    held.push({ name, landed: place.landed, place, tree: place.tree, root: place.root, face, files, creates });
+    held.push({ name, landed: place.landed, place, tree: place.tree, root: place.root, face, files, writes });
   }
   return held;
 }
@@ -126,8 +138,13 @@ export function landFrontend(project, declarations) {
     }
     kept.push(face.name);
     for (const [at, text] of landed) writeFileSync(at, text, 'utf8');
+    for (const entry of face.writes) {
+      const at = declaredFile(root, entry.file);
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, entry.body, 'utf8');
+    }
     console.log(
-      `[frontend-product] patches/${face.name}: ${face.files.length} file(s) rewritten in ${root}, and ${face.creates.length} file(s) its landing lays`,
+      `[frontend-product] patches/${face.name}: ${face.files.length} file(s) rewritten in ${root}, and ${face.writes.length} file(s) laid there`,
     );
   }
   return root;
@@ -140,7 +157,6 @@ export function landedDeclarations(project) {
       name: declared.name,
       landed: declared.landed,
       files: declared.files.map((entry) => ({ place: entry.file, replacements: entry.replacements })),
-      creates: declared.creates,
     }));
 }
 
