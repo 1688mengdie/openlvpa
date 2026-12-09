@@ -137,7 +137,11 @@ export function landFrontend(project, declarations) {
       name: face.name,
       landed: face.landed,
       files: face.files.map((entry) => ({ place: entry.file, at: declaredFile(root, entry.file), replacements: entry.replacements })),
-      creates: face.creates.map((entry) => ({ place: entry.file, at: declaredFile(root, entry.file), body: entry.body })),
+      creates: face.creates.map((entry) => ({
+        place: entry.file,
+        at: declaredFile(root, entry.file),
+        body: existsSync(declaredFile(root, entry.file)) ? readFileSync(declaredFile(root, entry.file), 'utf8').replace(/\r\n/g, '\n') : entry.body,
+      })),
     });
     console.log(
       `[frontend-product] patches/${face.name}: ${carried.length} file(s) rewritten and ${face.creates.length} created in ${root}`,
