@@ -9,6 +9,14 @@
           "replace": "import { wordFor } from '@/i18n'\nimport { wordingOf } from '@/config/navigation'\nimport { useProfileMenuItems } from '@/hooks/useProfileMenuItems'"
         },
         {
+          "find": "  const modeLabel = appMode === 'live' ? 'Live' : 'Analyze'",
+          "replace": "  const modeLabel = wordFor(appMode === 'live' ? 'menu.live' : 'menu.analyze')"
+        },
+        {
+          "find": "          {modeLabel} Mode\n",
+          "replace": "          {`${modeLabel} ${wordFor('menu.modeSuffix')}`}\n"
+        },
+        {
           "find": "        title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}\n        aria-label={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}",
           "replace": "        title={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}\n        aria-label={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}"
         },

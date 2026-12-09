@@ -589,7 +589,7 @@ export function patchSource(source, face, name) {
     const count = occurrences(text, find);
     if (count !== 1) {
       lost.push({ find, count, order: stated + 1 });
-      return;
+      return { text, stated: replacements.length, lost };
     }
     const at = text.indexOf(find);
     text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
