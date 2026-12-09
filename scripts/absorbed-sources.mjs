@@ -1416,31 +1416,30 @@ export function landedPlace(declarationName, stated, projects) {
         `${frontendRoots(tree).map((root) => JSON.stringify(root)).join(', ')}: a frontend declaration lands inside a root its tree states`,
     );
   }
-  return { name, landed: held, tree: named[0], root: named[1], files: frontendRootPath(tree) };
+  return { name, landed: held, tree: named[0], root: named[1], files: frontendRootOf(tree) };
 }
 
 export function frontendTrees(project) {
   return project;
 }
 
-const WORKSPACE_CARD = [
-  'packages:',
-  '  - "."',
-  'allowBuilds:',
-  '  "@openuidev/lang-core": false',
-  '  es5-ext: false',
-  'confirmModulesPurge: false',
-].join('\n');
-
-export function layFrontendClosureCards(project) {
-  const root = frontendRootPath(project);
-  const card = join(root, TREE_PACKAGE_MANIFEST);
-  writeFileSync(card, clientCard(readFileSync(card, 'utf8')), 'utf8');
-  writeFileSync(join(root, TREE_WORKSPACE_CARD), WORKSPACE_CARD, 'utf8');
-}
-
-export function frontendRootPath(project) {
-  return frontendRootOf(project);
+export function frontendWorkspaceCard(project) {
+  const stated = project?.sync?.frontend?.workspaceSettings;
+  if (typeof stated !== 'object' || stated === null || Array.isArray(stated)) {
+    throw new Error(
+      `[absorbed-sources] the project \`${project?.id}\` states \`sync.frontend.workspaceSettings\` as ${JSON.stringify(stated)}, and the card ` +
+        'the closure install reads below its frontend root is one the tree declares',
+    );
+  }
+  const rows = [['packages:', '  - "."']];
+  for (const [key, value] of Object.entries(stated)) {
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      rows.push([`${key}:`, ...Object.entries(value).map(([name, held]) => `  ${JSON.stringify(name)}: ${held}`)]);
+    } else {
+      rows.push([`${key}: ${value}`]);
+    }
+  }
+  return `${rows.flat().join('\n')}\n`;
 }
 
 export function frontendRootOf(project) {
@@ -1463,7 +1462,7 @@ export function frontendRootOf(project) {
   return root;
 }
 
-function clientCard(text) {
+export function clientCard(text) {
   const card = readJsonText(text, TREE_PACKAGE_MANIFEST);
   if (card.dependencies !== undefined) delete card.dependencies.openalgo;
   return `${JSON.stringify(card, null, 2)}\n`;
@@ -1471,7 +1470,7 @@ function clientCard(text) {
 
 export function frontendProductRoot(project) {
   const artifact = treeMember(frontendProduct(project).artifact);
-  return join(frontendRootPath(project), ...artifact.split('/').filter((part) => part !== ''));
+  return join(frontendRootOf(project), ...artifact.split('/').filter((part) => part !== ''));
 }
 
 export function frontend(project) {

@@ -3,10 +3,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LANDING,
+  TREE_WORKSPACE_CARD,
   absorbedProjects,
+  clientCard,
   frontendProduct,
   frontendProductRoot,
-  frontendRootPath,
+  frontendRootOf,
+  frontendWorkspaceCard,
   landedPlace,
   patchSource,
   treeMember,
@@ -109,7 +112,7 @@ function declaredFile(root, stated) {
 }
 
 export function landFrontend(project, declarations) {
-  const root = frontendRootPath(project);
+  const root = frontendRootOf(project);
   const kept = [];
   for (const face of declarations) {
     if (face.tree !== project.id) continue;
@@ -151,7 +154,9 @@ export function landFrontend(project, declarations) {
 }
 
 export function buildFrontend(project, environment) {
-  const root = frontendRootPath(project);
+  const root = frontendRootOf(project);
+  writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
+  writeFileSync(join(root, TREE_WORKSPACE_CARD), frontendWorkspaceCard(project), 'utf8');
   const { command } = frontendProduct(project);
   const product = frontendProductRoot(project);
   const card = readJsonText(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8'), join(root, TREE_PACKAGE_MANIFEST));

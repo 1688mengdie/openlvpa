@@ -13,11 +13,10 @@ import {
   crateEntryOf,
   declaredPatchFiles,
   declaredProject,
-  frontendRootPath,
+  frontendRootOf,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
-  layFrontendClosureCards,
   mechanism,
   memberLanding,
   mirrorRoot,
@@ -567,7 +566,7 @@ function applyPatch(name, face, entry, project) {
 }
 
 function mirrorFile(project, stated) {
-  const file = join(frontendRootPath(project), ...treeMember(stated).split('/'));
+  const file = join(frontendRootOf(project), ...treeMember(stated).split('/'));
   return existsSync(file) ? file : null;
 }
 
@@ -679,7 +678,6 @@ function compose(projects, environment) {
   mirrorCleared();
   const homes = mirroredHomes(projects);
   for (const project of projects) landMirror(project, homes);
-  for (const project of projects.filter((entry) => statesTree(entry))) layFrontendClosureCards(project);
   writeCards();
   installWrapper(environment);
   patches(projects);
