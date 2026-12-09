@@ -100,7 +100,7 @@ struct AIConfig {
     custom_headers: Option<std::collections::HashMap<String, String>>,
 }
 
-pub use response::{UnfoldedFrame, unfold_frame, unfolded_frame};
+pub use response::{UnfoldedFrame, is_qoder_envelope, unfold_frame, unfolded_frame};
 
 /// The request the host sends for a gateway inference call, carrying the COSY
 /// signing of a Qoder CN request.

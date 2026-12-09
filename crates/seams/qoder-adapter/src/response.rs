@@ -33,7 +33,7 @@ pub enum UnfoldedFrame {
 ///
 /// A Qoder envelope always carries `"statusCode"` alongside a string `body`;
 /// plain OpenAI frames carry `"choices"` at the top level.
-fn is_qoder_envelope(line: &str) -> bool {
+pub fn is_qoder_envelope(line: &str) -> bool {
     let Some(payload) = line.strip_prefix("data:") else {
         return false;
     };
@@ -48,7 +48,7 @@ fn is_qoder_envelope(line: &str) -> bool {
 ///
 /// Returns `None` when the input is not a Qoder envelope at all, letting a
 /// caller pass the original line through unchanged.
-fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
+pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
     let payload = line.strip_prefix("data:")?.trim();
     if !is_qoder_envelope(line) {
         return None;
@@ -74,7 +74,7 @@ fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
 
 /// The frame the host hands on in place of the envelope it received: the
 /// gateway's own `event` name, with `data` carrying the OpenAI payload.
-fn unfolded_frame(data: String) -> eventsource_stream::Event {
+pub fn unfolded_frame(data: String) -> eventsource_stream::Event {
     let mut event = eventsource_stream::Event::default();
     event.data = data;
     event
