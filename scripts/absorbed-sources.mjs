@@ -1431,7 +1431,15 @@ const PAYLOAD_BENCH = 'payload';
 
 const PAYLOAD_TREE = 'tree';
 
-const WORKSPACE_CARD = 'packages:\n  - "."\n\n';
+const WORKSPACE_CARD = [
+  'packages:',
+  '  - "."',
+  'ignoredBuiltDependencies:',
+  '  - "@openuidev/lang-core"',
+  '  - es5-ext',
+  'confirmModulesPurge: false',
+  '',
+].join('\n');
 
 export function frontendRootOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
