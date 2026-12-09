@@ -20,15 +20,6 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx",
-      "replacements": [
-        {
-          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
-          "replace": "    const annotations: PlotAnnotations[] = []"
-        }
-      ]
-    },
-    {
       "file": "frontend:openalgo/frontend/src/pages/GEXDashboard.tsx",
       "replacements": [
         {
@@ -51,15 +42,6 @@
       ]
     },
     {
-      "file": "frontend:openalgo/frontend/src/pages/IVSmile.tsx",
-      "replacements": [
-        {
-          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
-          "replace": "    const annotations: PlotAnnotations[] = []"
-        }
-      ]
-    },
-    {
       "file": "frontend:openalgo/frontend/src/pages/MaxPain.tsx",
       "replacements": [
         {
@@ -74,24 +56,6 @@
         {
           "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = atmStrike\n      ? [",
           "replace": "    const annotations: PlotAnnotations[] = atmStrike\n      ? ["
-        }
-      ]
-    },
-    {
-      "file": "frontend:openalgo/frontend/src/pages/OIRange.tsx",
-      "replacements": [
-        {
-          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
-          "replace": "    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
-        }
-      ]
-    },
-    {
-      "file": "frontend:openalgo/frontend/src/pages/OITracker.tsx",
-      "replacements": [
-        {
-          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
-          "replace": "    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
         }
       ]
     },
@@ -123,6 +87,30 @@
         {
           "find": "import type * as PlotlyTypes from 'plotly.js'",
           "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        }
+      ]
+    },
+    {
+      "applies": [
+        "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx",
+        "frontend:openalgo/frontend/src/pages/IVSmile.tsx"
+      ],
+      "replacements": [
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
+          "replace": "    const annotations: PlotAnnotations[] = []"
+        }
+      ]
+    },
+    {
+      "applies": [
+        "frontend:openalgo/frontend/src/pages/OIRange.tsx",
+        "frontend:openalgo/frontend/src/pages/OITracker.tsx"
+      ],
+      "replacements": [
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
+          "replace": "    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
         }
       ]
     }

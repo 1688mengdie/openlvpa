@@ -77,14 +77,6 @@
         {
           "find": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>",
           "replace": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src={resourceFor('res.mark')} alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>"
-        },
-        {
-          "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs",
-          "replace": "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
-        },
-        {
-          "find": "                <LogOut className=\"h-4 w-4 mr-2\" />\n                Logout",
-          "replace": "                <LogOut className=\"h-4 w-4 mr-2\" />\n                {wordFor('menu.logout')}"
         }
       ]
     },
@@ -98,14 +90,6 @@
         {
           "find": "          <div className=\"flex items-center gap-2 px-2\">\n            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>",
           "replace": "          <div className=\"flex items-center gap-2 px-2\">\n            <img src={resourceFor('res.mark')} alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">{wordFor('surface.playground')}</span>"
-        },
-        {
-          "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs",
-          "replace": "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
-        },
-        {
-          "find": "                <LogOut className=\"h-4 w-4 mr-2\" />\n                Logout",
-          "replace": "                <LogOut className=\"h-4 w-4 mr-2\" />\n                {wordFor('menu.logout')}"
         }
       ]
     },
@@ -139,6 +123,30 @@
         {
           "find": "import { Link } from 'react-router'",
           "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
+        }
+      ]
+    },
+    {
+      "applies": [
+        "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
+        "frontend:openalgo/frontend/src/pages/Playground.tsx"
+      ],
+      "replacements": [
+        {
+          "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs",
+          "replace": "                  <BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
+        }
+      ]
+    },
+    {
+      "applies": [
+        "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
+        "frontend:openalgo/frontend/src/pages/Playground.tsx"
+      ],
+      "replacements": [
+        {
+          "find": "                <LogOut className=\"h-4 w-4 mr-2\" />\n                Logout",
+          "replace": "                <LogOut className=\"h-4 w-4 mr-2\" />\n                {wordFor('menu.logout')}"
         }
       ]
     }
