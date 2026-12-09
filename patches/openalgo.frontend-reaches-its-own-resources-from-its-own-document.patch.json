@@ -6,11 +6,11 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
+          "replace": "import { i18nAttr } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
           "find": "    audioRef.current = new Audio('/sounds/alert.mp3')",
-          "replace": "    audioRef.current = new Audio(wordFor('res.alert'))"
+          "replace": "    audioRef.current = new Audio(i18nAttr('res.alert'))"
         }
       ]
     },
@@ -19,11 +19,11 @@
       "replacements": [
         {
           "find": "import { useCallback, useEffect, useRef, useState } from 'react'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
+          "replace": "import { i18nAttr } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
         },
         {
           "find": "                  <a href=\"/docs/gocharting_webhook_setup.md\" download>\n                    Download Guide\n                  </a>",
-          "replace": "                  <a href={wordFor('res.guide')} download>\n                    Download Guide\n                  </a>"
+          "replace": "                  <a href={i18nAttr('res.guide')} download>\n                    Download Guide\n                  </a>"
         }
       ]
     },
@@ -41,11 +41,11 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
+          "replace": "import { i18nAttr, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
           "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src={wordFor('res.yoga')}\n            alt={wordFor('res.yoga')}"
+          "replace": "          <img\n            src={i18nAttr('res.yoga')}\n            alt={wordFor('res.yoga')}"
         }
       ]
     },
@@ -54,11 +54,11 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
+          "replace": "import { i18nAttr, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
           "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src={wordFor('res.yoga')}\n            alt={wordFor('res.yoga')}"
+          "replace": "          <img\n            src={i18nAttr('res.yoga')}\n            alt={wordFor('res.yoga')}"
         }
       ]
     },
@@ -67,11 +67,11 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
+          "replace": "import { i18nAttr, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
         },
         {
           "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src={wordFor('res.yoga')}\n            alt={wordFor('res.yoga')}"
+          "replace": "          <img\n            src={i18nAttr('res.yoga')}\n            alt={wordFor('res.yoga')}"
         }
       ]
     },
@@ -80,11 +80,11 @@
       "replacements": [
         {
           "find": "import { useCallback, useEffect, useRef, useState } from 'react'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
+          "replace": "import { i18nAttr, wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'"
         },
         {
           "find": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>",
-          "replace": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>"
+          "replace": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src={i18nAttr('res.mark')} alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>"
         },
         {
           "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs",
@@ -101,11 +101,11 @@
       "replacements": [
         {
           "find": "import { Link, useNavigate } from 'react-router'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { Link, useNavigate } from 'react-router'"
+          "replace": "import { i18nAttr, wordFor } from '@/i18n'\nimport { Link, useNavigate } from 'react-router'"
         },
         {
           "find": "          <div className=\"flex items-center gap-2 px-2\">\n            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>",
-          "replace": "          <div className=\"flex items-center gap-2 px-2\">\n            <img src=\"/images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">{wordFor('surface.playground')}</span>"
+          "replace": "          <div className=\"flex items-center gap-2 px-2\">\n            <img src={i18nAttr('res.mark')} alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">{wordFor('surface.playground')}</span>"
         },
         {
           "find": "                  <BookOpen className=\"h-4 w-4\" />\n                  Docs",

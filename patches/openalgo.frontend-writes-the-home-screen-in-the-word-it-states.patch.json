@@ -6,15 +6,15 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'\n",
-          "replace": "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"
+          "replace": "import { Link } from 'react-router'\nimport { i18nAttr, wordFor } from '@/i18n'\n"
         },
         {
           "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n                  <span className=\"text-xl font-semibold\">OpenAlgo</span>",
-          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                  <span className=\"text-xl font-semibold\">{wordFor('brand.name')}</span>"
+          "replace": "<img src={i18nAttr('res.logo')} alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n                  <span className=\"text-xl font-semibold\">{wordFor('brand.name')}</span>"
         },
         {
           "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n              <span className=\"text-xl font-bold hidden sm:inline\">OpenAlgo</span>",
-          "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n              <span className=\"text-xl font-bold hidden sm:inline\">{wordFor('brand.name')}</span>"
+          "replace": "<img src={i18nAttr('res.logo')} alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n              <span className=\"text-xl font-bold hidden sm:inline\">{wordFor('brand.name')}</span>"
         }
       ]
     }

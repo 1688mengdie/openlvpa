@@ -13,7 +13,7 @@
           "replace": "    try {\n      await authApi.logout()\n      logout()\n      navigate('/login')\n      showToast.success(wordFor('menu.logoutDone'))"
         },
         {
-          "find": "      showToast.success(`Switched to ${newMode === 'live' ? 'Live' : 'Analyze'} mode`)\n\n      // Show warning toast when enabling analyzer mode (like old UI)\n      if (newMode === 'analyzer') {\n        setTimeout(() => {\n          showToast.warning('Analyzer (Sandbox) mode is for testing purposes only', undefined, {\n            duration: 10000,\n          })\n        }, 2000)\n      }\n    } else {\n      showToast.error(result.message || 'Failed to toggle mode')\n    }",
+          "find": "      showToast.success(`Switched to ${newMode === 'live' ? 'Live' : 'Analyze'} mode`)\n    } else {\n      showToast.error(result.message || 'Failed to toggle mode')\n    }",
           "replace": "      showToast.success(wordFor(newMode === 'live' ? 'menu.switchedToLive' : 'menu.switchedToAnalyze'))\n    } else {\n      showToast.error(result.message || wordFor('menu.switchFailed'))\n    }"
         },
         {
