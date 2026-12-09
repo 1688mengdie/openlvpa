@@ -6,7 +6,7 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'\n",
-          "replace": "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'\n"
         },
         {
           "find": "    audioRef.current = new Audio('/sounds/alert.mp3')\n",
@@ -19,7 +19,7 @@
       "replacements": [
         {
           "find": "import { useCallback, useEffect, useRef, useState } from 'react'\n",
-          "replace": "import { useCallback, useEffect, useRef, useState } from 'react'\nimport { wordFor } from '@/i18n'\n"
+          "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'\n"
         },
         {
           "find": "<a href=\"/docs/gocharting_webhook_setup.md\" download>",
@@ -41,11 +41,11 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'\n",
-          "replace": "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'\n"
         },
         {
-          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src=\"images/yoga.png\"\n            alt={wordFor('res.yoga')}"
+          "find": "",
+          "replace": ""
         }
       ]
     },
@@ -54,11 +54,11 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'\n",
-          "replace": "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'\n"
         },
         {
-          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src=\"images/yoga.png\"\n            alt={wordFor('res.yoga')}"
+          "find": "",
+          "replace": ""
         }
       ]
     },
@@ -67,11 +67,11 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'\n",
-          "replace": "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'\n"
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link } from 'react-router'\n"
         },
         {
-          "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
-          "replace": "          <img\n            src=\"images/yoga.png\"\n            alt={wordFor('res.yoga')}"
+          "find": "",
+          "replace": ""
         }
       ]
     },
@@ -80,7 +80,7 @@
       "replacements": [
         {
           "find": "import { useCallback, useEffect, useRef, useState } from 'react'\n",
-          "replace": "import { useCallback, useEffect, useRef, useState } from 'react'\nimport { wordFor } from '@/i18n'\n"
+          "replace": "import { wordFor } from '@/i18n'\nimport { useCallback, useEffect, useRef, useState } from 'react'\n"
         },
         {
           "find": "            <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex flex-col items-center justify-center gap-4\">",
@@ -95,8 +95,8 @@
           "replace": "            <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n            <span className=\"font-semibold text-sm\">openalgo</span>\n          </div>\n          <div className=\"flex-1\" />\n        </div>\n        <div className=\"flex-1 flex items-center justify-center\">\n          <Loader2 className=\"h-8 w-8 animate-spin text-primary\" />"
         },
         {
-          "find": "          <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>",
-          "replace": "          <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>"
+          "find": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>\n        </div>",
+          "replace": "        {/* Left: Logo */}\n        <div className=\"flex items-center gap-2 px-2\">\n          <img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />\n          <span className=\"font-semibold text-sm\">openalgo</span>\n        </div>"
         }
       ]
     },
@@ -105,15 +105,15 @@
       "replacements": [
         {
           "find": "import { Link, useNavigate } from 'react-router'\n",
-          "replace": "import { Link, useNavigate } from 'react-router'\nimport { wordFor } from '@/i18n'\n"
+          "replace": "import { wordFor } from '@/i18n'\nimport { Link, useNavigate } from 'react-router'\n"
         },
         {
           "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />",
           "replace": "<img src=\"images/android-chrome-192x192.png\" alt={wordFor('brand.mark')} className=\"w-6 h-6\" />"
         },
         {
-          "find": "                    src=\"/images/android-chrome-192x192.png\"\n                    alt=\"OpenAlgo\"",
-          "replace": "                    src=\"images/android-chrome-192x192.png\"\n                    alt={wordFor('brand.mark')}"
+          "find": "                    src=\"/images/android-chrome-192x192.png\"\n                    alt=\"OpenAlgo\"\n",
+          "replace": "                    src=\"images/android-chrome-192x192.png\"\n                    alt={wordFor('brand.mark')}\n"
         }
       ]
     }
