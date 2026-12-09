@@ -585,16 +585,16 @@ export function checkAnchors(name, replacements, landed) {
   }
 }
 
-const DOCUMENT_ORIGIN = /(?<![-.\w$])\/(?=[A-Za-z0-9._-]+\/)/gu;
+const DOCUMENT_ORIGIN = /(?<=[("'`]\s*)\/(?=[A-Za-z0-9._-]+\/)/gu;
 
-export function documentPath(replace) {
-  return replace.replace(DOCUMENT_ORIGIN, '');
+export function documentOrigin(text) {
+  return text.replace(DOCUMENT_ORIGIN, '');
 }
 
 export function patchSource(source, face, name) {
   const landed = face?.landed ?? null;
   const replacements = (face?.replacements ?? []).filter(
-    (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement.replace === 'string',
+    (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement?.replace === 'string',
   );
   checkAnchors(name, replacements, landed);
   let text = flatten(source);
@@ -606,7 +606,7 @@ export function patchSource(source, face, name) {
       return { text, stated: replacements.length, lost };
     }
     const at = text.indexOf(find);
-    text = `${text.slice(0, at)}${documentPath(replace)}${text.slice(at + find.length)}`;
+    text = `${text.slice(0, at)}${documentOrigin(replace)}${text.slice(at + find.length)}`;
   }
   return { text, stated: replacements.length, lost };
 }
@@ -635,7 +635,7 @@ export function patchSourceFiles(name, face, place) {
     (stated ?? []).map((replacement) => ({
       ...replacement,
       find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
-      replace: typeof replacement?.replace === 'string' ? documentPath(flatten(replacement.replace)) : replacement?.replace,
+      replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
     }));
   if (Array.isArray(face?.files)) {
     return face.files
