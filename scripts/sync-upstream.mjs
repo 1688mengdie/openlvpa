@@ -562,10 +562,10 @@ function applyPatch(name, face, entry, project) {
 function replayPatchedFrontend(declared) {
   for (const carried of declared) {
     for (const entry of carried.files) {
-      const landed = patchSource(readFileSync(entry.at, 'utf8').replace(/\r\n/g, '\n'), { landed: carried.landed, replacements: entry.replacements }, carried.name);
-      if (landed.lost.length !== 0) {
+      const landed = patchSource(entry.landed, { landed: carried.landed, replacements: entry.replacements }, carried.name);
+      if (landed.lost.length !== 0 || landed.text !== readFileSync(entry.at, 'utf8').replace(/\r\n/g, '\n')) {
         throw new Error(
-          `[sync-upstream] patches/${carried.name} lands part of ${entry.place} and ${landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`).join(', ')}, and a ` +
+          `[sync-upstream] patches/${carried.name} lands part of ${entry.place} and ${landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`).join(', ') || 'the tree carries another text'}, and a ` +
             'declaration lands whole or not at all',
         );
       }

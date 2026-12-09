@@ -7,6 +7,10 @@
         {
           "find": "<html lang=\"en\">",
           "replace": "<html lang=\"zh-CN\">"
+        },
+        {
+          "find": "<title>OpenAlgo</title>",
+          "replace": "<title>OpenAlgo</title>"
         }
       ]
     }

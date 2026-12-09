@@ -135,7 +135,12 @@ export function landFrontend(project, declarations) {
     carried.push({
       name: face.name,
       landed: `${LANDING}${project.id}/${payloadFrontendRoot(project)}`,
-      files: face.files.map((entry) => ({ place: entry.file, at: declaredFile(root, entry.file), replacements: entry.replacements })),
+      files: face.files.map((entry) => ({
+        place: entry.file,
+        at: declaredFile(root, entry.file),
+        replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })),
+        landed: readFileSync(declaredFile(root, entry.file), 'utf8').replace(/\r\n/g, '\n'),
+      })),
       creates: face.creates.map((entry) => ({
         place: entry.file,
         at: declaredFile(root, entry.file),

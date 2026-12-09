@@ -6,11 +6,7 @@
       "replacements": [
         {
           "find": "import { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'",
-          "replace": "import { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'"
-        },
-        {
-          "find": "import { useProfileMenuItems } from '@/hooks/useProfileMenuItems'",
-          "replace": "import { useProfileMenuItems } from '@/hooks/useProfileMenuItems'\nimport { wordFor } from '@/i18n'"
+          "replace": "import { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'\nimport { wordFor } from '@/i18n'"
         },
         {
           "find": "    try {\n      await authApi.logout()\n      logout()\n      navigate('/login')\n      showToast.success('Logged out successfully')",
