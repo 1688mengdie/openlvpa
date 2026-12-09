@@ -12,19 +12,13 @@ export const LANDINGS = Object.freeze(['frontend', 'member', 'create']);
 const INSTALLED_MINIAPPS = 'miniapps';
 
 const SOURCE_INDEX = 'index.html';
-
-function frontendProductPath(project) {
-  const built = frontend(project)?.build;
-  if (typeof built !== 'string' || built === '') {
-    throw new Error(
-      `[sync-openalgo-frontend] ${project.id} states no \`sync.frontend.build\`, so the page the host runs is written by nothing ` +
-        'that tree ships',
-    );
-  }
-  return join(mirrorRoot(project), ...payloadFrontendRoot(project).split('/'), ...built.split('/').filter((part) => part !== ''));
-}
-
 const BACKEND_ROOT = 'source';
+const SCRIPT_MODULE = 'ui.js';
+const WORKER_MODULE = 'worker.js';
+const STYLE_CSS = 'style.css';
+const ESM_DEPS_JSON = 'esm_dependencies.json';
+const EMPTY_ESM_DEPENDENCIES_JSON = '[]';
+const META = 'meta.json';
 
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],
@@ -67,6 +61,34 @@ const PROGRAM_IMPORT = new RegExp(`(?<![\\w$.])(?<lead>${STATEMENT_LEAD})\\s*${Q
 const PROGRAM_TAKE = new RegExp(`(?<![\\w$.])(?<lead>\\bfrom)\\s*${QUOTED}`, 'g');
 const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$.])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
 const CELL_READ = new RegExp(`(?<![\\w$.])${CELL}\\s*\\[`, 'g');
+const WORKER_START = new RegExp(`new Worker\\(new URL\\(` + QUOTED, 'g');
+
+const META_URL = /\bimport\s*\.\s*meta\s*\.\s*url\b/g;
+const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=[?.\w$])/g;
+const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
+
+const TAKING_SHAPE = /\bexport\s*\*\s*(?:as\s+([\w$]+)\s*)?from\s*(["'`])([^"'`]+)\2/g;
+const DECLARING_SHAPE = /\bexport\s+(?=(?:const|let|var|function|class|async\s+function)\b)([\s\S]*?)$/g;
+const EXPORT_DEFAULT = /\bexport\s+default\s+/g;
+
+const SPLIT =
+  /(?<![\w$])(?<!\.)import\s*(?<named>\{[^}]*\}|[\w$]+|\*)\s*from\s*(?<take>["'`])(?<takeSpecifier>[^"'`]+)\k<take>|(?<![\w$])(?<!\.)import\s*(?<bare>["'`])(?<bareSpecifier>[^"'`]+)\k<bare>|\bexport\s*\*\s*(?:as\s+(?<namespace>[\w$]+)\s*)?from\s*(?<star>["'`])(?<starSpecifier>[^"'`]+)\k<star>|\bexport\s*\{(?<list>[^}]*)\}\s*(?:from\s*(?<quote>["'`])(?<handed>[^"'`]+)\k<quote>)?/g;
+
+const BINDINGS = /\bexport\s*\{([^}]*)\}|\bexport\s+(?:const|let|var)\s+([\w$]+)/g;
+const MAPPED = /const\s+([\w$]+)\s*=\s*\{((?:\s*[\w$]+\s*:\s*[\w$]+,?)*)\s*\}/g;
+const REPLY_SHAPE = /\)\)\n(?=[?:,)\]};\s])/g;
+const UTILITY_SELECTOR = /\.(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_-])*\\\([^)]*\\\)(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_/-])*\{[^{}]*$/u;
+
+function frontendProductPath(project) {
+  const built = frontend(project)?.build;
+  if (typeof built !== 'string' || built === '') {
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id} states no \`sync.frontend.build\`, so the page the host runs is written by nothing ` +
+        'that tree ships',
+    );
+  }
+  return join(mirrorRoot(project), ...payloadFrontendRoot(project).split('/'), ...built.split('/').filter((part) => part !== ''));
+}
 
 function specifiersOf(body, pattern) {
   return [...body.matchAll(pattern)]
@@ -93,20 +115,12 @@ function touched(body, at, pattern) {
   return [...body.slice(0, at).matchAll(pattern)].some((cell) => at - (cell.index + cell[0].length) <= 2);
 }
 
-const SPLIT =
-  /(?<![\w$])(?<!\.)import\s*(?<named>\{[^}]*\}|[\w$]+|\*)\s*from\s*(?<take>["'`])(?<takeSpecifier>[^"'`]+)\k<take>|(?<![\w$])(?<!\.)import\s*(?<bare>["'`])(?<bareSpecifier>[^"'`]+)\k<bare>|\bexport\s*\*\s*(?:as\s+(?<namespace>[\w$]+)\s*)?from\s*(?<star>["'`])(?<starSpecifier>[^"'`]+)\k<star>|\bexport\s*\{(?<list>[^}]*)\}\s*(?:from\s*(?<quote>["'`])(?<handed>[^"'`]+)\k<quote>)?/g;
-
 function entries(stated) {
   return (stated ?? '')
     .split(',')
     .map((one) => one.trim())
     .filter((one) => one !== '');
 }
-
-const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
-
-const META_URL = /\bimport\s*\.\s*meta\s*\.\s*url\b/g;
-const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=\?|(?=[^\w$]))/g;
 
 function readJson(at) {
   try {
@@ -259,17 +273,6 @@ function frontendRootPath(project, payload) {
   return held === '.' ? root : join(root, ...held.split('/'));
 }
 
-function landingFacts(payload, project) {
-  const product = frontendProductPath(project);
-  const at = join(product, SOURCE_INDEX);
-  if (!existsSync(at)) {
-    throw new Error(
-      `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the landed copy would carry no ${SOURCE_INDEX} for the host to open`,
-    );
-  }
-  return { root: product };
-}
-
 function builtPath(root, from, reference) {
   const clean = reference.split('#')[0].split('?')[0];
   if (clean === '') return null;
@@ -322,8 +325,6 @@ function quoteOf(quoted) {
   return quoted.startsWith('"') || quoted.startsWith("'") ? quoted[0] : '"';
 }
 
-const UTILITY_SELECTOR = /\.(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_-])*\\\([^)]*\\\)(?:\\[0-9a-f]{1,6} ?|\\.|[A-Za-z0-9_/-])*\{[^{}]*$/u;
-
 function statedInSelector(text, at) {
   const open = text.lastIndexOf('{', at);
   if (open === -1) return false;
@@ -362,10 +363,6 @@ function isStylesheet(tag) {
   return rel !== null && /\bstylesheet\b/i.test(referenceOf(rel[1]));
 }
 
-const BINDINGS = /\bexport\s*\{([^}]*)\}|\bexport\s+(?:const|let|var)\s+([\w$]+)/g;
-
-const MAPPED = /const\s+([\w$]+)\s*=\s*\{((?:\s*[\w$]+\s*:\s*[\w$]+,?)*)\s*\}/g;
-
 function statedBindings(body) {
   const found = new Map();
   for (const match of String(body ?? '').matchAll(MAPPED)) {
@@ -386,15 +383,6 @@ function handedOver(body, stated) {
   const bindings = statedBindings(body);
   if (bindings === null) return null;
   return bindings.has(stated) ? bindings.get(stated) : null;
-}
-
-const EXPORT_NAME = /\bexport\s*\{([^}]*)\}|\bexport\s*\*\s*as\s+([\w$]+)\s+from\b|\bexport\s+default\b/g;
-
-function statedIn(chunk, name) {
-  const stated = [...String(chunk.body ?? '').matchAll(EXPORT_NAME)].flatMap((match) =>
-    match[1] === undefined ? [match[2] ?? 'default'] : entries(match[1]).map((entry) => entry.split(/\s+as\s+/).pop().trim()),
-  );
-  return stated.includes(name) ? name : null;
 }
 
 function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, nameOf = () => null) {
@@ -440,13 +428,13 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
       .join('\n');
   };
   let text = body;
-  text = text.replace(/\bexport\s+default\s+/g, () => {
+  text = text.replace(EXPORT_DEFAULT, () => {
     defaults.push(`__openalgo_default__${defaults.length}`);
     return `const __openalgo_default__${defaults.length - 1} = `;
   });
   for (const [index, local] of defaults.entries()) names.push([index === 0 ? 'default' : `default${index}`, local]);
   const returns = [];
-  text = text.replace(/\bexport\s*\*\s*(?:as\s+([\w$]+)\s*)?from\s*(["'`])([^"'`]+)\2/g, (whole, namespace, quote, specifier) => (sourceOf(specifier) === null ? `__openalgo_exports__[${JSON.stringify(namespace ?? 'default')}] = await ${CELL}[${JSON.stringify(specifier)}];` : ''));
+  text = text.replace(TAKING_SHAPE, (whole, namespace, quote, specifier) => (sourceOf(specifier) === null ? `__openalgo_exports__[${JSON.stringify(namespace ?? 'default')}] = await ${CELL}[${JSON.stringify(specifier)}];` : ''));
   text = text.replace(SPLIT, (whole, ...splits) => {
     const { named, takeSpecifier, bareSpecifier, list, handed } = splits.at(-1).groups ?? {};
     if (named !== undefined) return taking(named, takeSpecifier);
@@ -461,7 +449,7 @@ function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, n
     }
     return '';
   });
-  text = text.replace(/\bexport\s+(?=(?:const|let|var|function|class|async\s+function)\b)([\s\S]*?)$/g, (whole, rest) => {
+  text = text.replace(DECLARING_SHAPE, (whole, rest) => {
     const declared = rest.match(/^(?:const|let|var)\s+([\s\S]*?)(?=;|$)|^(?:async\s+)?(?:function|class)\s+([\w$]+)/);
     if (declared === null) return whole.slice(7);
     const found = [];
@@ -488,6 +476,17 @@ function pageEntry(page) {
   return reached[0] ?? null;
 }
 
+function blanked(text) {
+  return text.replace(/[^\n]/g, ' ');
+}
+
+function metaText(name, text) {
+  return text
+    .replace(META_RESOLVE, () => `((reference) => new URL(reference, __openalgo_meta__[${JSON.stringify(name)}]).href)(`)
+    .replace(META_URL, () => `__openalgo_meta__[${JSON.stringify(name)}]`)
+    .replace(REPLY_SHAPE, '))');
+}
+
 function selfContainedModule(root, page) {
   const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
   const held = [];
@@ -505,8 +504,13 @@ function selfContainedModule(root, page) {
     }
     const index = held.length;
     indexAt.set(at, index);
-    held.push({ at, name: at.split(/[\\/]/).pop(), body: readFileSync(at, 'utf8'), reaches: [], depth: 0 });
+    held.push({ at, name: at.split(/[\\/]/).pop(), body: readFileSync(at, 'utf8'), reaches: [], later: [] });
     return index;
+  };
+  const named = (from, specifier) => {
+    if (!SPECIFIER_SHAPE.test(specifier)) return null;
+    const hit = moduleOf(from, specifier);
+    return hit === null ? null : held[hit].name;
   };
   const pageModule = pageEntry(text);
   if (pageModule === null) {
@@ -539,11 +543,12 @@ function selfContainedModule(root, page) {
     ordered.push(held[index]);
   };
   for (let index = 0; index < held.length; index += 1) place(index);
-  const named = (from, specifier) => {
-    if (!SPECIFIER_SHAPE.test(specifier)) return null;
-    const hit = moduleOf(from, specifier);
-    return hit === null ? null : held[hit].name;
-  };
+  const later = new Set();
+  for (const chunk of held) {
+    for (const reached of chunk.later) {
+      if (reached !== entry) later.add(reached);
+    }
+  }
   const handedOut = (index) =>
     withoutExports(
       held[index].body,
@@ -552,46 +557,39 @@ function selfContainedModule(root, page) {
       (same) => held[same].body,
       (same) => held[same].name,
     );
-  const later = new Set();
-  for (const chunk of held) {
-    for (const reached of chunk.later) {
-      if (reached !== entry) later.add(reached);
-    }
-  }
-  const rank = new Map(ordered.map((chunk, position) => [chunk.name, position]));
-  const awaiting = [...later].sort((one, other) => rank.get(held[one].name) - rank.get(held[other].name));
-  const bodies = new Map(held.map((chunk, index) => [index, handedOut(index)]));
-  for (const index of awaiting) bodies.set(index, handedOut(index));
+  const texts = new Map(held.map((chunk, index) => [index, handedOut(index)]));
   const positionOf = new Map(ordered.map((chunk, position) => [chunk.name, position]));
-  const addresses = ordered.map((chunk) => [
-    chunk.name,
-    `data:text/javascript;base64,${Buffer.from(chunk.body, 'utf8').toString('base64')}`,
-  ]);
-  const meta = (name, text) =>
-    text
-      .replace(META_RESOLVE, () => `((reference) => new URL(reference, __openalgo_meta__[${JSON.stringify(name)}]).href)(`)
-      .replace(META_URL, () => `__openalgo_meta__[${JSON.stringify(name)}]`)
-      .replace(/\)\)\n(?=[?:,)\]};\s])/g, '))');
-  const laterChunks = ordered.filter((chunk) => later.has(held.indexOf(chunk)));
-  const cells = ordered.filter((chunk) => !later.has(held.indexOf(chunk)));
+  const addresses = new Map(
+    ordered.map((chunk) => [chunk.name, `data:text/javascript;base64,${Buffer.from(chunk.body, 'utf8').toString('base64')}`]),
+  );
+  const entryName = held[entry].name;
+  addresses.set(entryName, `data:text/javascript;base64,${Buffer.from(named(entry.at, pageModule), 'utf8').toString('base64')}`);
   const cellOf = (chunk) => {
     const index = held.indexOf(chunk);
-    return `${CELL}[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${meta(chunk.name, bodies.get(index))}\nreturn __openalgo_exports__;\n})();`;
+    return `${CELL}[${JSON.stringify(chunk.name)}] = (() => {\nconst __openalgo_exports__ = {};\n${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;
   };
   return [
     'const __openalgo_modules__ = {};',
     'const __openalgo_meta__ = {};',
-    ...addresses.map(([file, address]) => `__openalgo_meta__[${JSON.stringify(file)}] = ${JSON.stringify(address)};`),
-    ...cells.map(cellOf),
-    ...laterChunks.map(cellOf),
-    ...(held[entry] === undefined
-      ? []
-      : [`const __openalgo_entry__ = await ${CELL}[${JSON.stringify(ordered[positionOf.get(held[entry].name)].name)}];`]),
+    ...[...addresses].map(([file, address]) => `__openalgo_meta__[${JSON.stringify(file)}] = ${JSON.stringify(address)};`),
+    ...ordered.filter((chunk) => !later.has(held.indexOf(chunk))).map(cellOf),
+    ...ordered.filter((chunk) => later.has(held.indexOf(chunk))).map(cellOf),
+    `const __openalgo_entry__ = await ${CELL}[${JSON.stringify(ordered[positionOf.get(entryName)].name)}];`,
   ].join('\n');
 }
 
-function blanked(text) {
-  return text.replace(/[^\n]/g, ' ');
+function workerModule(root, page) {
+  const entryAt = join(root, page);
+  const worker = [...readFileSync(entryAt, 'utf8').matchAll(WORKER_START)].map(([, , , reference]) => reference).at(0);
+  if (worker === undefined) return '';
+  const at = builtPath(resolve(root), entryAt, worker);
+  if (at === null || !existsSync(at) || !statSync(at).isFile()) {
+    throw new Error(`[sync-openalgo-frontend] ${entryAt} starts a worker on ${JSON.stringify(worker)}, and ${at} stands nowhere`);
+  }
+  return [
+    `const __openalgo_meta__ = new URL(${JSON.stringify(`data:text/javascript;base64,${Buffer.from(readFileSync(at, 'utf8'), 'utf8').toString('base64')}`)}, import.meta.url);`,
+    `const __openalgo_worker__ = new Worker(new URL(${JSON.stringify(worker)}, __openalgo_meta__), { type: 'module' });`,
+  ].join('\n');
 }
 
 function stylesheetsOf(root, text) {
@@ -622,17 +620,35 @@ function pageFor(root, text) {
   return inlineStyleReferences(root, root, document);
 }
 
-function selfContainedFrontend(root, page) {
-  const text = readFileSync(join(root, page), 'utf8').replace(/\r\n/g, '\n');
-  return {
-    page: pageFor(root, text),
-    sheet: stylesheetsOf(root, text),
-  };
+function frontendProduct(project) {
+  const held = payloadFrontendRoot(project);
+  const product = frontendProductPath(project);
+  if (frontendMembership(project, held) !== 'mini-app-payload') {
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id} declares its frontend root ${JSON.stringify(held)} as ` +
+        `${frontendMembership(project, held)}, and a root this chain lands as the MiniApp is the one that is a payload`,
+    );
+  }
+  if (!existsSync(join(product, SOURCE_INDEX))) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${project.id}: ${join(product, SOURCE_INDEX)} stands nowhere, and the page the host runs is the ` +
+        'one the tree built rather than one this chain builds beside it',
+    );
+  }
+  return product;
 }
 
-const SCRIPT_MODULE = 'ui.js';
-const WORKER_MODULE = 'worker.js';
-const STYLE_CSS = 'style.css';
+export function buildFrontend(project) {
+  const root = frontendProduct(project);
+  const text = readFileSync(join(root, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n');
+  return {
+    root,
+    page: pageFor(root, text),
+    sheet: stylesheetsOf(root, text),
+    module: selfContainedModule(root, SOURCE_INDEX),
+    worker: workerModule(root, SOURCE_INDEX),
+  };
+}
 
 function cardBackend(payload, project) {
   const declared = declaredBackend(project);
@@ -717,26 +733,6 @@ function identityCard(payload, project) {
   );
 }
 
-export function buildFrontend(project, payload) {
-  const held = payloadFrontendRoot(project);
-  const product = frontendProductPath(project);
-  if (frontendMembership(project, held) !== 'mini-app-payload') {
-    throw new Error(
-      `[sync-openalgo-frontend] ${project.id} declares its frontend root ${JSON.stringify(held)} as ` +
-        `${frontendMembership(project, held)}, and a root this chain lands as the MiniApp is the one that is a payload`,
-    );
-  }
-  if (!existsSync(join(product, SOURCE_INDEX))) {
-    throw new Error(
-      `[sync-openalgo-frontend] ${project.id}: ${join(product, SOURCE_INDEX)} stands nowhere, and the page the host runs is the ` +
-        'one the tree built rather than one this chain builds beside it',
-    );
-  }
-  return product;
-}
-
-const META = 'meta.json';
-
 function readEntry(project, stated) {
   const at = join(mirrorRoot(project), ...stated.split('/'));
   if (!existsSync(at) || !statSync(at).isFile()) {
@@ -750,20 +746,16 @@ function readEntry(project, stated) {
 
 function backendPlaces(project) {
   const declared = declaredBackend(project);
-  const entry = placeInLanding(declared.entry, BACKEND_ROOT);
-  const requirements = placeInLanding(declared.requirements, BACKEND_ROOT);
-  const over = new Set([entry, requirements]);
   const places = new Map();
+  for (const stated of [declared.entry, declared.requirements]) {
+    places.set(placeInLanding(stated, BACKEND_ROOT), readEntry(project, stated));
+  }
   for (const name of carriedPlace(project, declared.served ?? '.')) {
     const place = placeInLanding(name, BACKEND_ROOT);
-    if (over.has(place) || places.has(place)) continue;
+    if (places.has(place)) continue;
     const at = join(mirrorRoot(project), ...name.split('/'));
     places.set(place, readFileSync(at, 'utf8'));
   }
-  const entryBody = readEntry(project, declared.entry);
-  const requirementsBody = readEntry(project, declared.requirements);
-  places.set(entry, entryBody);
-  places.set(requirements, requirementsBody);
   return places;
 }
 
@@ -777,20 +769,22 @@ function placeInLanding(name, root) {
   return `${root}/${stated}`;
 }
 
-const ESM_DEPS_JSON = 'esm_dependencies.json';
-
-export function landBundle(payload, project, target, built, patches) {
-  const facts = landingFacts(payload, project);
-  const frontend = selfContainedFrontend(built, SOURCE_INDEX);
+export function landBundle(payload, project, target, patches) {
+  const product = frontendProduct(project);
+  const text = readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n');
   const places = backendPlaces(project);
-  places.set(`${BACKEND_ROOT}/${SOURCE_INDEX}`, frontend.page);
-  places.set(`${BACKEND_ROOT}/${STYLE_CSS}`, frontend.sheet);
-  places.set(`${BACKEND_ROOT}/${SCRIPT_MODULE}`, '');
-  places.set(`${BACKEND_ROOT}/${WORKER_MODULE}`, '');
-  places.set(`${BACKEND_ROOT}/${ESM_DEPS_JSON}`, '[]');
+  for (const [name, body] of [
+    [SOURCE_INDEX, pageFor(product, text)],
+    [STYLE_CSS, stylesheetsOf(product, text)],
+    [SCRIPT_MODULE, selfContainedModule(product, SOURCE_INDEX)],
+    [WORKER_MODULE, workerModule(product, SOURCE_INDEX)],
+    [ESM_DEPS_JSON, EMPTY_ESM_DEPENDENCIES_JSON],
+  ]) {
+    places.set(`${BACKEND_ROOT}/${name}`, body);
+  }
   replayPatches(project, places, patches);
   places.set(META, identityCard(payload, project));
-  for (const place of new Set([...places.keys(), BACKEND_ROOT])) {
+  for (const place of [...places.keys(), BACKEND_ROOT]) {
     rmSync(join(target, ...place.split('/')), { recursive: true, force: true });
   }
   for (const [place, body] of places) {
@@ -798,7 +792,7 @@ export function landBundle(payload, project, target, built, patches) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, body);
   }
-  return { facts };
+  return { root: product };
 }
 
 function replayPatches(project, places, patches) {
@@ -806,7 +800,6 @@ function replayPatches(project, places, patches) {
     for (const entry of files) {
       if (!entry.file.startsWith(`${project.id}/`)) continue;
       const place = placeInLanding(entry.file.slice(project.id.length + 1), BACKEND_ROOT);
-      if (!carriedInLanding(place)) continue;
       const source = (places.get(place) ?? '').replace(/\r\n/g, '\n');
       const landed = patchSource(source, { replacements: entry.replacements });
       if (landed.text !== source) places.set(place, landed.text);
@@ -816,20 +809,15 @@ function replayPatches(project, places, patches) {
     if (typeof carried.path !== 'string' || carried.path === '' || typeof carried.body !== 'string' || carried.body === '') continue;
     if (!carried.path.startsWith(`${project.id}/`)) continue;
     const place = placeInLanding(carried.path.slice(project.id.length + 1), BACKEND_ROOT);
-    if (!carriedInLanding(place) || places.has(place)) continue;
+    if (places.has(place)) continue;
     places.set(place, carried.body);
   }
-}
-
-function carriedInLanding(place) {
-  return place.startsWith(`${BACKEND_ROOT}/`);
 }
 
 export function syncOpenAlgoFrontend() {
   const payload = payloadDeclaration();
   const project = payloadProject(payload);
   const target = resolveLanding(payload);
-  const patches = declaredPatches(project);
-  const landed = landBundle(payload, project, target, buildFrontend(project, payload), patches);
-  return [{ id: project.id, target, root: landed.facts.root }];
+  const landed = landBundle(payload, project, target, declaredPatches(project));
+  return [{ id: project.id, target, root: landed.root }];
 }
