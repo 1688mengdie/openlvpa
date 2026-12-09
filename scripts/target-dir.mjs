@@ -34,7 +34,12 @@ export function chainEnvironment(added = {}, environment) {
 }
 
 export function pnpmEnvironment(environment) {
-  const added = { PNPM_HOME: targetPath(PNPM_HOME_DIR), pnpm_config_pm_on_fail: 'ignore', PNPM_CONFIG_PM_ON_FAIL: 'ignore' };
+  const added = {
+    PNPM_HOME: targetPath(PNPM_HOME_DIR),
+    pnpm_config_pm_on_fail: 'ignore',
+    PNPM_CONFIG_PM_ON_FAIL: 'ignore',
+    NPM_CONFIG_WORKSPACE_DIR: targetDir(),
+  };
   for (const [key, directory] of PNPM_CONFIGURATION) {
     const name = key.replace(/-/gu, '_');
     added[`pnpm_config_${name}`] = targetPath(directory);

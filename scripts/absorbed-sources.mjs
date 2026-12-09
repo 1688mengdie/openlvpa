@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
-import { REPOSITORY_ROOT, bench, chainEnvironment, standRun, targetDir, targetPath } from './target-dir.mjs';
+import { REPOSITORY_ROOT, bench, targetDir, targetPath } from './target-dir.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -1429,6 +1429,8 @@ const payloadTrees = new Map();
 
 const PAYLOAD_BENCH = 'payload';
 
+const PAYLOAD_TREE = 'copy';
+
 export function frontendRootOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return mirrorRoot(project);
   if (payloadTrees.has(project.id)) return payloadTrees.get(project.id);
@@ -1439,56 +1441,15 @@ export function frontendRootOf(project) {
         'product this run builds reads the tree that step laid',
     );
   }
-  const at = bench(PAYLOAD_BENCH);
-  landTree(taken, at, project.branch);
+  const at = join(bench(PAYLOAD_BENCH), PAYLOAD_TREE);
+  copyTree(taken, at);
   payloadTrees.set(project.id, at);
   return at;
 }
 
-function landTree(from, at, branch) {
-  mkdirSync(dirname(at), { recursive: true });
-  const environment = chainEnvironment(hostNames());
-  const settled = standRun('git', ['clone', '--depth', '1', '--single-branch', '--branch', branch, from, at], { environment, encoding: 'utf8' });
-  if (settled.said !== '') process.stderr.write(`${settled.said}\n`);
-  return at;
-}
-
-const HOST_NAMES = [
-  ['PATH', 'Path'],
-  ['PATHEXT', 'Pathext'],
-  ['COMSPEC', 'ComSpec'],
-  ['SYSTEMROOT', 'SystemRoot'],
-  ['SYSTEMDRIVE', 'SystemDrive'],
-  ['WINDIR', 'windir'],
-  ['TEMP', 'Temp'],
-  ['TMP', 'Tmp'],
-  ['APPDATA', 'Appdata'],
-  ['LOCALAPPDATA', 'Localappdata'],
-  ['USERPROFILE', 'UserProfile'],
-  ['HOME', 'Home'],
-  ['HOMEDRIVE', 'Homedrive'],
-  ['HOMEPATH', 'Homepath'],
-  ['PROGRAMFILES', 'ProgramFiles'],
-  ['PROGRAMFILES(X86)', 'ProgramFiles(x86)'],
-  ['PROGRAMDATA', 'ProgramData'],
-  ['ALLUSERSPROFILE', 'AllUsersProfile'],
-  ['USERNAME', 'UserName'],
-  ['USERDOMAIN', 'UserDomain'],
-  ['OS', 'Os'],
-  ['PROCESSOR_ARCHITECTURE', 'ProcessorArchitecture'],
-  ['NUMBER_OF_PROCESSORS', 'NumberOfProcessors'],
-  ['COMPUTERNAME', 'ComputerName'],
-];
-
-function hostNames() {
-  const held = {};
-  for (const [stated, cased] of HOST_NAMES) {
-    const value = process.env[stated] ?? process.env[cased];
-    if (value === undefined) continue;
-    held[stated] = value;
-    held[cased] = value;
-  }
-  return held;
+function copyTree(from, to) {
+  mkdirSync(dirname(to), { recursive: true });
+  cpSync(from, to, { recursive: true, verbatimSymlinks: true, filter: (at) => !at.split(/[\\/]/u).includes('.git') });
 }
 
 export function frontendRootPath(project) {
