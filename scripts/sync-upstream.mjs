@@ -614,7 +614,6 @@ function compiledTrees(projects) {
 
 function landMirror(project, homes) {
   const take = takeRoot(project);
-  if (!existsSync(take)) return;
   writeDerivedFace(project, take);
   takeLocks(project);
   mirrorTake(project, take, homes);
