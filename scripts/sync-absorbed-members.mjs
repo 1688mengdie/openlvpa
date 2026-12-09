@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
-import { OWN_DEPENDENCIES, SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
+import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
 import { targetDir, targetPath } from './target-dir.mjs';
 import {
   DECLARATION_PATH,
@@ -418,36 +418,10 @@ export function tableRowsIn(text, table) {
   return [...rows, ...held];
 }
 
-function ownDependencyLines(taken) {
-  const gathered = new Map();
-  for (const [crate, entries] of OWN_DEPENDENCIES) {
-    for (const [key, value] of entries) {
-      if (taken.has(key)) continue;
-      const held = gathered.get(key);
-      if (held === undefined) {
-        gathered.set(key, { value, crates: [crate] });
-        continue;
-      }
-      held.crates.push(crate);
-    }
-  }
-  const blocks = [...gathered].flatMap(([key, { value, crates }]) => [
-    `# ${key} is read by ${crates.join(' and ')}`,
-    `${key} = ${renderDependencyValue(tomlValue(value))}`,
-  ]);
-  const foot = [
-    '# The entries this repository\'s own crates read through `workspace = true`.',
-    '# They are stated here beside the rows the take writes: a key stands in this table once.',
-  ];
-  return { blocks, foot };
-}
-
 export function dependencyLines(absorbed) {
   return oneSeries([
     ...dataNote(),
-    ...absorbed.rows,
-    ...absorbed.own.blocks,
-    ...absorbed.own.foot,
+    ...absorbed,
   ]);
 }
 
@@ -1587,7 +1561,7 @@ function takeDependencyRows(project) {
   const rows = dependencyRows(card, DEPENDENCIES_TABLE, project.id)
     .filter(({ key }) => key !== null)
     .map(({ key, value, trail }) => carryDependencyRow(key, value, trail, project));
-  return { rows, keys: statedDependencyKeys(card, project.id) };
+  return rows;
 }
 
 function carryDependencyRow(key, value, trail, project) {
@@ -1686,7 +1660,7 @@ function gitEdgeRow(key, stated, project) {
 }
 
 function buildDependencyLines(stated) {
-  return { rows: stated.flatMap(({ rows: held }) => held), own: ownDependencyLines(new Set(stated.flatMap(({ keys }) => keys))) };
+  return stated.flatMap((rows) => rows);
 }
 
 function nameInTable(text, table) {
