@@ -107,7 +107,7 @@ export function landFrontend(project, declarations) {
         throw new Error(`[frontend-product] patches/${declared.name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
       const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-      return { at, prior: source, entry, landed: patchSource(source, { landed: declared.landed, replacements: entry.replacements }, declared.name) };
+      return { at, entry, landed: patchSource(source, { landed: declared.landed, replacements: entry.replacements }, declared.name) };
     });
     for (const one of carried) {
       if (one.landed.lost.length !== 0) {

@@ -9,8 +9,8 @@
           "replace": "import { Link } from 'react-router'\nimport { wordFor } from '@/i18n'"
         },
         {
-          "find": "    audioRef.current = new Audio('/sounds/alert.mp3')\n",
-          "replace": "    audioRef.current = new Audio('sounds/alert.mp3')\n    audioRef.current.title = wordFor('res.alert')\n"
+          "find": "    audioRef.current = new Audio('/sounds/alert.mp3')",
+          "replace": "    audioRef.current = new Audio('sounds/alert.mp3')"
         }
       ]
     },
