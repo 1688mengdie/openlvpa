@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { REPO_ROOT, absorbedProjects, frontendProductRoot, frontendRoots, hiddenFromWalk, mirrorRoot, patchSource, payloadFrontendRoot } from './absorbed-sources.mjs';
+import { REPO_ROOT, absorbedProjects, frontendProductRoot, frontendRoots, hiddenFromWalk, mirrorRoot, payloadFrontendRoot } from './absorbed-sources.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
@@ -718,7 +718,6 @@ export function landBundle(payload, project, target, held) {
   ]) {
     places.set(`${BACKEND_ROOT}/${name}`, body);
   }
-  replayPatches(held.landings, places);
   places.set(META, identityCard(payload, project));
   for (const place of [...places.keys(), BACKEND_ROOT]) {
     rmSync(join(target, ...place.split('/')), { recursive: true, force: true });
@@ -731,24 +730,7 @@ export function landBundle(payload, project, target, held) {
   return { root: held.product };
 }
 
-function replayPatches(declared, places) {
-  for (const carried of declared) {
-    for (const entry of carried.files) {
-      const source = (places.get(entry.place) ?? '').replace(/\r\n/g, '\n');
-      const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
-      if (landed.lost.length !== 0) {
-        const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
-        throw new Error(
-          `[sync-openalgo-frontend] patches/${carried.name} lands part of ${entry.place} and ${missed.join(', ')}, and a declaration lands ` +
-            'whole or not at all',
-        );
-      }
-      places.set(entry.place, landed.text);
-    }
-  }
-}
-
-export function syncOpenAlgoFrontend(landings = []) {
+export function syncOpenAlgoFrontend() {
   const payload = payloadDeclaration();
   const project = payloadProject(payload);
   const target = resolveLanding(payload);
@@ -756,6 +738,6 @@ export function syncOpenAlgoFrontend(landings = []) {
   const page = splitPage(readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
   const text = selfContainedModule(project, written).text;
-  const landed = landBundle(payload, project, target, { product, page, written, text, landings: landings.flat() });
+  const landed = landBundle(payload, project, target, { product, page, written, text });
   return [{ id: project.id, target, root: landed.root }];
 }
