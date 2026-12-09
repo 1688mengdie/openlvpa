@@ -558,6 +558,30 @@ function applyPatch(name, face, entry, project) {
   return `${name} lands ${landed.stated} statement(s) in ${entry.file}`;
 }
 
+function replayPatchedFrontend(declared) {
+  for (const carried of declared) {
+    for (const entry of carried.files) {
+      const source = readFileSync(entry.at, 'utf8').replace(/\r\n/g, '\n');
+      const landed = patchSource(source, { landed: carried.landed, replacements: entry.replacements }, carried.name);
+      if (landed.lost.length !== 0) {
+        throw new Error(
+          `[sync-upstream] patches/${carried.name} lands part of ${entry.place} and ${landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`).join(', ')}, and a ` +
+            'declaration lands whole or not at all',
+        );
+      }
+    }
+    for (const entry of carried.creates) {
+      const stays = existsSync(entry.at) ? readFileSync(entry.at, 'utf8').replace(/\r\n/g, '\n') : null;
+      if (stays === null || stays !== entry.body) {
+        throw new Error(
+          `[sync-upstream] patches/${carried.name} lays ${entry.place} and the tree carries ${stays === null ? 'nothing there' : 'another text'}, and ` +
+            'the one copy of that file is the one the landing lays',
+        );
+      }
+    }
+  }
+}
+
 function mirrorFile(project, stated) {
   const file = join(frontendRootPath(project), ...treeMember(stated).split('/'));
   return existsSync(file) ? file : null;
@@ -647,6 +671,7 @@ function payloadFrontends(projects, environment) {
   let carried = null;
   for (const project of projects.filter((entry) => statesTree(entry))) {
     carried = landFrontend(project, declared);
+    replayPatchedFrontend(carried.declared);
     const product = buildFrontend(project, environment);
     console.log(`[sync-upstream] payload: ${project.id} carries its product at ${product}`);
   }
