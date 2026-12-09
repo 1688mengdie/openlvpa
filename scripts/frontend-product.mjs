@@ -112,7 +112,11 @@ export function landFrontend(project, declarations) {
     for (const one of carried) stated.set(one.at, stated.get(one.at) ?? one.text);
     const landed = new Map();
     for (const one of carried) {
-      const held = patchSource(landed.get(one.at) ?? stated.get(one.at), { landed: declared.landed, replacements: one.entry.replacements }, declared.name);
+      const held = patchSource(
+        landed.get(one.at) ?? stated.get(one.at),
+        { landed: declared.landed, replacements: one.entry.replacements.map((replacement) => ({ ...replacement, find: replacement.find.replace(/\r\n/g, '\n') })) },
+        declared.name,
+      );
       for (const missed of held.lost) {
         throw new Error(
           `[frontend-product] patches/${declared.name} lands part of ${one.entry.file} and ${JSON.stringify(missed.find)} stands ` +
