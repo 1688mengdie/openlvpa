@@ -53,10 +53,6 @@
       "file": "frontend:openalgo/frontend/src/pages/RateLimited.tsx",
       "replacements": [
         {
-          "find": "import { Link } from 'react-router'",
-          "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
-        },
-        {
           "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
           "replace": "          <img\n            src={resourceFor('res.yoga')}\n            alt={wordFor('page.rateLimited')}"
         }
@@ -65,10 +61,6 @@
     {
       "file": "frontend:openalgo/frontend/src/pages/ServerError.tsx",
       "replacements": [
-        {
-          "find": "import { Link } from 'react-router'",
-          "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
-        },
         {
           "find": "          <img\n            src=\"/images/yoga.png\"\n            alt=\"Meditation illustration\"",
           "replace": "          <img\n            src={resourceFor('res.yoga')}\n            alt={wordFor('page.serverError')}"
