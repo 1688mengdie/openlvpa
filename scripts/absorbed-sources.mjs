@@ -1297,7 +1297,10 @@ export function frontendProduct(project) {
           `of its root ${JSON.stringify(root)} is built and read below that root`,
       );
     }
-    const kept = value.split('/').filter((part) => part !== '' && part !== '.');
+    const kept = value
+      .split('/')
+      .filter((part) => part !== '' && part !== '.')
+      .map((part) => treeMember(part));
     if (kept.includes('..')) {
       throw new Error(
         `[absorbed-sources] the project \`${project?.id}\` names \`sync.frontend.${key}\` as ${JSON.stringify(value)}, which stands ` +
@@ -1311,9 +1314,8 @@ export function frontendProduct(project) {
 
 export function frontendSourceRoot(project) {
   const root = mirrorRoot(project);
-  const held = payloadFrontendRoot(project);
-  const base = held === '.' ? root : join(root, ...held.split('/'));
-  return join(base, ...frontendProduct(project).source.split('/'));
+  const inside = treeMember(`${payloadFrontendRoot(project)}/${frontendProduct(project).source}`);
+  return inside === '' ? root : join(root, ...inside.split('/'));
 }
 
 export function frontend(project) {
