@@ -89,7 +89,7 @@
       "replacements": [
         {
           "find": "import { fetchCSRFToken } from '@/api/client'",
-          "replace": "import { fetchCSRFToken } from '@/api/client'\nimport { resourceFor } from '@/i18n'"
+          "replace": "import { fetchCSRFToken } from '@/api/client'\nimport { resourceFor, wordFor } from '@/i18n'"
         },
         {
           "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />",
