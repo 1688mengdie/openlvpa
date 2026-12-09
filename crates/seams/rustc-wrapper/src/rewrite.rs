@@ -52,7 +52,13 @@ impl Report {
 }
 
 pub fn apply(args: &mut Vec<String>) -> Report {
-    if writes_a_covered_crate() {
+    let Some((_, crate_src)) = crate_of(args) else {
+        return Report {
+            rewrote: Vec::new(),
+            footprint: Footprint::default(),
+        };
+    };
+    if matches!(rules::cover(&subject_of(&crate_src)), rules::Coverage::Claimed(_)) {
         if let Err(error) = crate::sources::trees() {
             eprintln!(
                 "[lvpa-wrapper] FATAL: the trees the rule table is written against do not stand as it \
@@ -66,37 +72,11 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         rewrote: Vec::new(),
         footprint: Footprint::default(),
     };
-
-    let mut roots = Vec::new();
-    for arg in args.iter() {
-        if !arg.ends_with(".rs") || arg.starts_with('-') {
-            continue;
-        }
-        roots.push(PathBuf::from(arg));
-    }
-    let Some(root) = roots.pop() else {
-        return report;
-    };
-    let root = match fs::canonicalize(&root) {
-        Ok(abs) => strip_unc(abs),
-        Err(_) => root,
-    };
-    let Some(crate_src) = root.parent().map(Path::to_path_buf) else {
-        return report;
-    };
-
     let subject = subject_of(&crate_src);
     let spec = match rules::cover(&subject) {
         rules::Coverage::Claimed(spec) => spec,
-        rules::Coverage::Uncovered => return report,
         rules::Coverage::Absorbed => return report,
-        rules::Coverage::ForSeams(_) => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {subject} sits under the edges a seam states and no crate of a tree stands \
-                 there, so no card of that crate carries the edge it owes"
-            );
-            exit(93);
-        }
+        rules::Coverage::Outside => return report,
         rules::Coverage::Orphan => {
             eprintln!(
                 "[lvpa-wrapper] FATAL: {subject} sits in a tree this pass declares, and no crate declaration names \
@@ -378,10 +358,17 @@ fn inject(
     for (file, rules) in rules_by_file {
         let mut current = normalize(&fs::read_to_string(&file)?);
         for rule in rules {
-            if let Some(text) = apply_rule(&file, rule, Some(&current))? {
-                current = text;
-                applied.push(rule.id.to_string());
-            }
+            let landed = apply_rule(&file, rule, Some(&current))?;
+            let text = match landed {
+                Some(text) => text,
+                None => unreachable_landing(
+                    crate_src,
+                    Some(rule),
+                    &format!("`{}` stands here and carries no passage the rule names", rule.file),
+                ),
+            };
+            current = text;
+            applied.push(rule.id.to_string());
         }
         write_in_place(&file, current.into_bytes(), &mut footprint)?;
     }
@@ -1095,6 +1082,20 @@ pub fn subject_of(crate_src: &Path) -> String {
     text
 }
 
+/// The crate a compiler invocation was handed: the last source it names, and the directory that source stands in. Every
+/// reading of which crate this pass writes reads it from here, so the crate a pass decides about and the crate it writes
+/// are one.
+fn crate_of(args: &[String]) -> Option<(PathBuf, PathBuf)> {
+    let root = args.iter().rev().find(|arg| arg.ends_with(".rs") && !arg.starts_with('-'))?;
+    let source = PathBuf::from(root);
+    let source = match fs::canonicalize(&source) {
+        Ok(abs) => strip_unc(abs),
+        Err(_) => source,
+    };
+    let crate_src = source.parent()?.to_path_buf();
+    Some((source, crate_src))
+}
+
 fn strip_unc(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
@@ -1136,7 +1137,12 @@ pub fn apply_rule(
                 ),
             };
             if !states_the_targets(&current, &carried) {
-                return Ok(None);
+                unreachable_landing(
+                    crate_src_of(path),
+                    Some(rule),
+                    "the card names a test or bench target the seam body carries no such target for, so the passage \
+                     this rule wraps stands in none",
+                );
             }
             match crate::rules::composition::wrap(&current, &carried, envelope, entry) {
                 Some(composed) => crate::rules::Landed::Rewritten(composed),
@@ -1398,27 +1404,6 @@ impl InjectionLock {
 impl Drop for InjectionLock {
     fn drop(&mut self) {
         self.release();
-    }
-}
-
-fn writes_a_covered_crate() -> bool {
-    covered_crate_root().is_some()
-}
-
-fn covered_crate_root() -> Option<PathBuf> {
-    let mut roots: Vec<String> = std::env::args().skip(1).collect();
-    roots.reverse();
-    let root = roots.into_iter().find(|arg| arg.ends_with(".rs") && !arg.starts_with('-'))?;
-    let source = PathBuf::from(root);
-    let source = match fs::canonicalize(&source) {
-        Ok(abs) => strip_unc(abs),
-        Err(_) => source,
-    };
-    let crate_src = source.parent()?.to_path_buf();
-    let subject = subject_of(&crate_src);
-    match rules::cover(&subject) {
-        rules::Coverage::Claimed(_) => Some(crate_src),
-        _ => None,
     }
 }
 
