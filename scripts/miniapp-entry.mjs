@@ -12,10 +12,6 @@ export const LANDINGS = Object.freeze(['frontend', 'member', 'create']);
 const INSTALLED_MINIAPPS = 'miniapps';
 
 const SOURCE_INDEX = 'index.html';
-const SOURCE_STYLE = 'style.css';
-const SOURCE_UI = 'ui.js';
-const SOURCE_WORKER = 'worker.js';
-const SOURCE_DEPENDENCIES = 'esm_dependencies.json';
 
 function frontendProductPath(project) {
   const built = frontend(project)?.build;
@@ -636,20 +632,14 @@ function selfContainedFrontend(root, page) {
     ),
   ].sort();
   const imports = [];
-  const reach = [];
   for (const specifier of specifiers) {
     const name = addressOf(specifier);
     imports.push(`import * as ${name} from ${JSON.stringify(`${INSTALLED_LIBRARY}/${name}.js`)};`);
-    reach.push(`export * from ${JSON.stringify(`./${name}.js`)};`);
   }
-  const module = imports.length === 0 ? body : `${imports.join('\n')}\n${body}`;
+  const script = imports.length === 0 ? body : `${imports.join('\n')}\n${body}`;
   return {
-    page: styled.split(INSTALLED_ENTRY).join(module),
-    module,
-    styles: sheets,
+    page: styled.split(INSTALLED_ENTRY).join(script),
     modules: specifiers,
-    reach: reach.join('\n'),
-    dependencies: `${JSON.stringify(specifiers, null, 2)}\n`,
   };
 }
 
@@ -665,8 +655,7 @@ function addressOf(specifier) {
 }
 
 const INSTALLED_ENTRY = '/*lvpa-entry*/';
-const INSTALLED_LIBRARY = '../library';
-const INSTALLED_MODULES = 'library';
+const INSTALLED_LIBRARY = 'library';
 
 function cardBackend(payload, project) {
   const declared = declaredBackend(project);
@@ -769,7 +758,7 @@ export function buildFrontend(project, payload) {
   return product;
 }
 
-const SOURCE_CARD = `${JSON.stringify({ name: 'miniapp', private: true, workspaces: ['source', INSTALLED_MODULES] }, null, 2)}\n`;
+const SOURCE_CARD = `${JSON.stringify({ name: 'miniapp', private: true }, null, 2)}\n`;
 
 const MODULE_CARD = '{ "type": "module" }\n';
 
@@ -815,70 +804,49 @@ function placeInLanding(name, root) {
   return `${root}/${stated}`;
 }
 
-export function landBundle(payload, project, target, built) {
+const OWNED_NAMES = Object.freeze([BACKEND_ROOT, INSTALLED_LIBRARY]);
+
+export function landBundle(payload, project, target, built, patches) {
   const facts = landingFacts(payload, project);
   const frontend = selfContainedFrontend(built, SOURCE_INDEX);
   const places = backendPlaces(project);
   places.set(SOURCE_PACKAGE, SOURCE_CARD);
-  places.set(META, identityCard(payload, project));
   for (const specifier of frontend.modules) {
     const at = join(built, ...specifier.split('/').filter((part) => part !== '' && part !== '.'));
-    places.set(`${INSTALLED_MODULES}/${addressOf(specifier)}.js`, readFileSync(at, 'utf8'));
+    places.set(`${INSTALLED_LIBRARY}/${addressOf(specifier)}.js`, readFileSync(at, 'utf8'));
   }
-  places.set(`${INSTALLED_MODULES}/${SOURCE_UI}`, frontend.module);
-  places.set(`${INSTALLED_MODULES}/${SOURCE_PACKAGE}`, MODULE_CARD);
-  places.set(`${INSTALLED_MODULES}/${SOURCE_INDEX}`, frontend.reach);
-  places.set(`source/${SOURCE_INDEX}`, frontend.page);
-  places.set(`source/${SOURCE_STYLE}`, frontend.styles.join('\n'));
-  places.set(`source/${SOURCE_DEPENDENCIES}`, frontend.dependencies);
+  places.set(`${INSTALLED_LIBRARY}/${SOURCE_PACKAGE}`, MODULE_CARD);
+  places.set(`${BACKEND_ROOT}/${SOURCE_INDEX}`, frontend.page);
+  replayPatches(project, places, patches);
+  places.set(META, identityCard(payload, project));
+  for (const owned of OWNED_NAMES) {
+    rmSync(join(target, owned), { recursive: true, force: true });
+  }
   for (const [place, body] of places) {
     const at = join(target, ...place.split('/'));
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, body);
   }
-  for (const held of readdirSync(target)) {
-    if (places.has(held)) continue;
-    rmSync(join(target, held), { recursive: true, force: true });
-  }
   return { facts };
 }
 
-export function replayPatches(project, landing, patches) {
-  const target = resolve(landing);
-  const written = [];
+function replayPatches(project, places, patches) {
   for (const { patch, files } of patches) {
     for (const entry of files) {
       if (!entry.file.startsWith(`${project.id}/`)) continue;
-      const inside = entry.file.slice(project.id.length + 1);
-      const file = resolve(join(target, ...inside.split('/')));
-      const landed = relative(target, file).split('\\').join('/');
-      if (landed === '' || landed === '..' || landed.startsWith('../') || isAbsolute(landed)) continue;
-      const replacements = entry.replacements;
-      const carried = patch.creates;
-      if (replacements.length === 0 && carried === undefined) continue;
-      if (replacements.length > 0 && existsSync(file)) {
-        const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-        const landedText = patchSource(source, { replacements });
-        if (landedText.text !== source) {
-          writeFileSync(file, landedText.text);
-          written.push(landed);
-        }
-      }
+      const place = placeInLanding(entry.file.slice(project.id.length + 1), BACKEND_ROOT);
+      if (!places.has(place)) continue;
+      const source = places.get(place).replace(/\r\n/g, '\n');
+      const landed = patchSource(source, { replacements: entry.replacements });
+      if (landed.text !== source) places.set(place, landed.text);
     }
     const carried = patch.creates;
     if (carried === undefined) continue;
     if (typeof carried.path !== 'string' || carried.path === '' || typeof carried.body !== 'string' || carried.body === '') continue;
     if (!carried.path.startsWith(`${project.id}/`)) continue;
-    const at = carried.path.slice(project.id.length + 1);
-    const destination = resolve(join(target, ...at.split('/')));
-    const relativeTo = relative(resolve(target), destination).split('\\').join('/');
-    if (relativeTo === '' || relativeTo === '..' || relativeTo.startsWith('../') || isAbsolute(relativeTo)) continue;
-    if (existsSync(destination)) continue;
-    mkdirSync(dirname(destination), { recursive: true });
-    writeFileSync(destination, carried.body);
-    written.push(at);
+    const place = placeInLanding(carried.path.slice(project.id.length + 1), BACKEND_ROOT);
+    if (!places.has(place)) places.set(place, carried.body);
   }
-  return written;
 }
 
 export function syncOpenAlgoFrontend() {
@@ -886,7 +854,6 @@ export function syncOpenAlgoFrontend() {
   const project = payloadProject(payload);
   const target = resolveLanding(payload);
   const patches = declaredPatches(project);
-  const landed = landBundle(payload, project, target, buildFrontend(project, payload));
-  const patched = replayPatches(project, join(target, 'source'), patches);
-  return [{ id: project.id, target, patched, root: landed.facts.root }];
+  const landed = landBundle(payload, project, target, buildFrontend(project, payload), patches);
+  return [{ id: project.id, target, root: landed.facts.root }];
 }
