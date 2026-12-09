@@ -2,5 +2,6 @@
   "source": "openalgo",
   "appId": "openalgo",
   "entry": "app.py",
-  "runtime": "python"
+  "runtime": "python",
+  "locale": "zh-CN"
 }

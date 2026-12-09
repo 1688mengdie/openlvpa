@@ -14,7 +14,6 @@ const INSTALLED_MINIAPPS = 'miniapps';
 const SOURCE_INDEX = 'index.html';
 const BACKEND_ROOT = 'source';
 const SCRIPT_MODULE = 'ui.js';
-const DEFAULT_LOCALE = 'zh-CN';
 const WORKER_MODULE = 'worker.js';
 const STYLE_CSS = 'style.css';
 const ESM_DEPS_JSON = 'esm_dependencies.json';
@@ -136,7 +135,7 @@ export function payloadDeclaration() {
     throw new Error(`[payload] the payload declaration is missing: ${DECLARATION}`);
   }
   const payload = readJson(DECLARATION);
-  for (const key of ['appId', 'source', 'entry', 'runtime']) {
+  for (const key of ['appId', 'source', 'entry', 'runtime', 'locale']) {
     if (typeof payload[key] !== 'string' || payload[key] === '') {
       throw new Error(
         `[sync-openalgo-frontend] ${DECLARATION} names no \`${key}\`, so the landed MiniApp would carry an incomplete identity card`,
@@ -149,7 +148,7 @@ export function payloadDeclaration() {
         'payload states is python',
     );
   }
-  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime'].includes(key));
+  const extra = Object.keys(payload).filter((key) => !['_comment', 'appId', 'source', 'entry', 'runtime', 'locale'].includes(key));
   if (extra.length > 0) {
     throw new Error(
       `[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and a patch states itself in patches/ rather than a ` +
@@ -709,7 +708,7 @@ function identityCard(payload, project) {
         node: { enabled: false, max_memory_mb: 128, timeout_ms: 5000 },
       },
       ai_context: null,
-      i18n: { locales: { [DEFAULT_LOCALE]: { name: payload.appId, description: `${payload.appId}, a MiniApp landed from the tree it names.` } } },
+      i18n: { locales: { [payload.locale]: { name: payload.appId, description: `${payload.appId}, a MiniApp landed from the tree it names.` } } },
       backend: cardBackend(payload, project),
     },
     null,
