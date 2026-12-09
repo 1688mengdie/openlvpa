@@ -40,23 +40,6 @@ impl SeamMember {
         Self(path, package)
     }
 
-    /// One key a seam's source reads through `workspace = true`: the crate the seam is written into names it, and the row
-    /// states no series of its own, since the table above the member states the one series the lock resolves.
-    pub const fn member(key: &'static str) -> SeamDependency {
-        SeamDependency {
-            name: key,
-            package: key,
-            version: None,
-            path: "",
-            declared: "",
-            features: &[],
-            stands_down: false,
-            read_by: None,
-            landing: Landing::MemberManifest,
-            managed: Managed::Replaced,
-        }
-    }
-
     pub const fn into_dependency(self) -> SeamDependency {
         SeamDependency {
             name: self.1,
