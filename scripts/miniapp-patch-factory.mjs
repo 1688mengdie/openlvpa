@@ -116,6 +116,31 @@ const pageTitles = [
   ['/playground', 'page.playground'],
   ['/historify', 'page.historify'],
   ['/historify/charts', 'page.historifyCharts'],
+  ['/error', 'page.error'],
+  ['/device', 'page.device'],
+  ['/broker/:broker/totp', 'page.brokerTotp'],
+  ['/broker/samco/auth', 'page.brokerSamcoAuth'],
+  ['/:broker/auth', 'page.brokerAuth'],
+  ['/portfolio-backtester', 'page.portfolioBacktester'],
+  ['/sip-backtester', 'page.sipBacktester'],
+  ['/sip-backtester/results', 'page.sipBacktesterResults'],
+  ['/portfolio-analyzer', 'page.portfolioAnalyzer'],
+  ['/sector-rotation', 'page.sectorRotation'],
+  ['/sandbox/commissions', 'page.sandboxCommissions'],
+  ['/sandbox/calculator', 'page.sandboxCalculator'],
+  ['/scalping', 'page.scalping'],
+  ['/arbitrage', 'page.arbitrage'],
+  ['/chart/test', 'page.chartTest'],
+  ['/admin/diagnostics', 'page.diagnostics'],
+  ['/admin/remote-mcp', 'page.remoteMcp'],
+  ['/admin/device-sign-in', 'page.deviceSignIn'],
+  ['/whatsapp', 'page.whatsapp'],
+  ['/alerts', 'page.alerts'],
+  ['/slack', 'page.slack'],
+  ['/discord', 'page.discord'],
+  ['/devices', 'page.devices'],
+  ['/trading', 'page.trading'],
+  ['/agent', 'page.agent'],
 ];
 
 const dynamicTitles = [
@@ -129,6 +154,7 @@ const dynamicTitles = [
   ['/^\\/flow\\/editor\\/[^/]+$/', 'page.flowEditor'],
   ['/^\\/historify\\/charts\\/[^/]+$/', 'page.historifyCharts'],
   ['/^\\/websocket\\/test\\/\\d+$/', 'page.webSocketTest'],
+  ['/^\\/agent\\/c\\/[^/]+$/', 'page.conversation'],
 ];
 
 const chrome = [
