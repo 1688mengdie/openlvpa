@@ -72,8 +72,6 @@ impl SeamMember {
         }
     }
 
-    /// The same member read once more, from the other side of the spec: the edge the host manifest carries is the edge the
-    /// seam's own card already states, and a spec states it by naming the seam rather than by spelling it a second time.
     pub const fn hosted(self) -> SeamDependency {
         SeamDependency {
             landing: Landing::HostManifest,
