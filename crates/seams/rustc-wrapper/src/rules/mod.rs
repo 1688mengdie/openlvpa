@@ -303,7 +303,7 @@ pub fn registered() -> Vec<&'static CrateSpec> {
 pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     let mut out: Vec<&'static Seam> = Vec::new();
     for spec in registered() {
-        for seam in spec.seams.iter().filter(|seam| inlines_a_seam(seam)) {
+        for seam in spec.seams.iter() {
             if seam.module == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
                 out.push(seam);
             }
@@ -336,8 +336,8 @@ fn declared_within_tree(spec: &CrateSpec) -> String {
 }
 
 /// What this pass says about one crate it was handed, in the one term the pass acts on: the spec whose crate root this is,
-/// which lands something, or nothing, which lands nothing. A spec's rules decide which of its two seam sets lands, so that
-/// distinction stands in the spec rather than beside the answer.
+/// which lands its seams, or nothing, which lands nothing. A spec lands every seam it declares, whether or not a rule of
+/// that spec names it, so which of its seam sets lands stands in the spec rather than beside the answer.
 pub enum Coverage {
     /// The crate root of this spec, which carries its seams and the rules that spec declares.
     Claimed(&'static CrateSpec),

@@ -166,12 +166,7 @@ fn inject(
 
     let mut declared_modules: Vec<(&'static str, &'static [&'static str])> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
-    let mut wanted: Vec<&'static str> = spec.rules.iter().filter_map(rule_seam_module).collect();
-    let carried: Vec<&'static Seam> = seams
-        .iter()
-        .filter(|seam| wanted.contains(&seam.module))
-        .collect();
-    let held: Vec<&'static SeamDependency> = carried
+    let held: Vec<&'static SeamDependency> = seams
         .iter()
         .flat_map(|seam| seam.dependencies.iter())
         .collect();
@@ -204,19 +199,17 @@ fn inject(
         };
         cards.entry(card).or_default().push(dependency);
     }
-    for seam in carried.iter().copied() {
+    for seam in seams {
         let seam_seed = seam.seeds.first().copied().unwrap_or("lib.rs");
         let flat = seam_seed.ends_with(".rs");
         let root_states_it = fs::read_to_string(&crate_src.of_the_crate())
             .map(|text| module_line_in(&normalize(&text), seam.module))
             .unwrap_or(false);
         if flat && root_states_it && crate_src.join(seam_seed).is_file() {
-            wanted.retain(|one| *one != seam.module);
             seam_dependencies.push(seam.dependencies);
             continue;
         }
         if !inlines_a_seam(seam) {
-            wanted.retain(|one| *one != seam.module);
             seam_dependencies.push(seam.dependencies);
             continue;
         }
@@ -1106,15 +1099,15 @@ pub fn apply_rule(
             let crate::rules::composition::Composition::Envelope {
                 envelope,
                 entry,
+                seam: named,
                 ..
             } = composition;
-            let seam = match rule_seam(rule) {
-                Some(seam) => seam,
-                None => unreachable_landing(
+            let Some(seam) = rules::seams_named(named).into_iter().next() else {
+                unreachable_landing(
                     crate_src_of(path),
                     Some(rule),
                     "the seam it is written for is not in the rule table",
-                ),
+                )
             };
             let carried = match rules::seam_source(seam) {
                 Some(at) => at.to_string_lossy().into_owned(),
@@ -1227,24 +1220,6 @@ impl RootOfTheCrate for Path {
         } else {
             at.join("lib").join("mod.rs")
         }
-    }
-}
-
-fn named_seam(module: &'static str) -> Option<&'static str> {
-    (!module.is_empty()).then_some(module)
-}
-
-fn rule_seam(rule: &Rule) -> Option<&'static Seam> {
-    let module = rule_seam_module(rule)?;
-    rules::seams_named(module).into_iter().next()
-}
-
-fn rule_seam_module(rule: &Rule) -> Option<&'static str> {
-    match &rule.locate {
-        Locate::Composition(crate::rules::composition::Composition::Envelope { seam, .. }) => {
-            named_seam(seam)
-        }
-        Locate::Verified(carried) => named_seam(carried.seam),
     }
 }
 
