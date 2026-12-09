@@ -23,7 +23,7 @@ import {
   snapshotSections,
   workspaceMembers,
 } from './absorbed-sources.mjs';
-import { payloadDeclaration, payloadProject, resolveLanding } from './miniapp-entry.mjs';
+import { payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
 import { targetDir } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
@@ -87,13 +87,6 @@ function frontendDirectories(project) {
 }
 
 function miniappRoot(payload) {
-  const landing = resolveLanding(payload);
-  if (!landing.endsWith(`${payload.appId}`)) {
-    throw new Error(
-      `[sync-absorbed-frontend] ${DECLARATION} lands ${payload.appId} at ${landing}, and the landing names a MiniApp other ` +
-        'than the one that card names',
-    );
-  }
   const project = absorbedProjects().find((entry) => entry.id === payload.source);
   if (project === undefined) {
     throw new Error(`[sync-absorbed-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no baseline tree is declared under that id`);

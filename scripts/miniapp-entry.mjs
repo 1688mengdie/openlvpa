@@ -6,8 +6,6 @@ import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 
-const INSTALLED_MINIAPPS = 'miniapps';
-
 const SOURCE_INDEX = 'index.html';
 const BACKEND_ROOT = 'source';
 const SCRIPT_MODULE = 'ui.js';
@@ -16,6 +14,8 @@ const STYLE_CSS = 'style.css';
 const ESM_DEPS_JSON = 'esm_dependencies.json';
 const COMPILED_HTML = 'compiled.html';
 const META = 'meta.json';
+
+const MIRROR_MINIAPPS = 'miniapps';
 
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],
@@ -165,29 +165,6 @@ export function payloadProject(payload) {
   }
   return project;
 }
-export function resolveLanding(payload) {
-  if (process.env.OPENBITFUN_MINIAPP_ROOT) {
-    return join(process.env.OPENBITFUN_MINIAPP_ROOT, payload.appId);
-  }
-  const userRoot = (() => {
-    if (process.env.OPENBITFUN_USER_ROOT) return process.env.OPENBITFUN_USER_ROOT;
-    if (process.platform === 'win32') {
-      if (!process.env.APPDATA) {
-        throw new Error('[sync-openalgo-frontend] APPDATA is not set, so the host names no user root to carry the payload in');
-      }
-      return join(process.env.APPDATA, 'openbitfun');
-    }
-    const home = process.env.HOME ?? process.env.USERPROFILE ?? '';
-    if (home === '') {
-      throw new Error('[sync-openalgo-frontend] HOME is not set, so the host names no user root to carry the payload in');
-    }
-    return process.platform === 'darwin'
-      ? join(home, 'Library', 'Application Support', 'openbitfun')
-      : join(home, '.config', 'openbitfun');
-  })();
-  return join(userRoot, INSTALLED_MINIAPPS, payload.appId);
-}
-
 function builtPath(root, from, reference) {
   const clean = reference.split('#')[0].split('?')[0];
   if (clean === '') return null;
@@ -706,15 +683,22 @@ function placeInLanding(name, root) {
   return `${root}/${stated}`;
 }
 
-export function landBundle(payload, project, target, held) {
+export function syncOpenAlgoFrontend() {
+  const payload = payloadDeclaration();
+  const project = payloadProject(payload);
+  const product = landingProduct(project);
+  const page = splitPage(readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n'));
+  const written = pageFor(product, page);
+  const text = selfContainedModule(project, written).text;
+  const target = join(mirrorRoot(project), MIRROR_MINIAPPS, payload.appId);
   const places = backendPlaces(project);
-  places.set(COMPILED_HTML, held.written);
+  places.set(COMPILED_HTML, written);
   for (const [name, body] of [
-    [SOURCE_INDEX, held.written],
-    [STYLE_CSS, stylesheetsOf(held.product, held.page.stated)],
-    [SCRIPT_MODULE, held.text],
-    [WORKER_MODULE, workerModule(held.product)],
-    [ESM_DEPS_JSON, importMapOf(held.product)],
+    [SOURCE_INDEX, written],
+    [STYLE_CSS, stylesheetsOf(product, page.stated)],
+    [SCRIPT_MODULE, text],
+    [WORKER_MODULE, workerModule(product)],
+    [ESM_DEPS_JSON, importMapOf(product)],
   ]) {
     places.set(`${BACKEND_ROOT}/${name}`, body);
   }
@@ -727,17 +711,5 @@ export function landBundle(payload, project, target, held) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, body);
   }
-  return { root: held.product };
-}
-
-export function syncOpenAlgoFrontend() {
-  const payload = payloadDeclaration();
-  const project = payloadProject(payload);
-  const target = resolveLanding(payload);
-  const product = landingProduct(project);
-  const page = splitPage(readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n'));
-  const written = pageFor(product, page);
-  const text = selfContainedModule(project, written).text;
-  const landed = landBundle(payload, project, target, { product, page, written, text });
-  return [{ id: project.id, target, root: landed.root }];
+  return [{ id: project.id, target }];
 }
