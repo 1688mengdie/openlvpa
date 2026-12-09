@@ -373,7 +373,7 @@ export function workspaceRoots(project, cards) {
 }
 
 function inDirectory(at, root) {
-  return root !== '' && (at === root || at.startsWith(`${root}/`));
+  return (root === '' && at !== '') || (root !== '' && (at === root || at.startsWith(`${root}/`)));
 }
 
 function excludedFromProduct(project, at, cards) {
@@ -709,7 +709,7 @@ function compose(projects, environment) {
   frontend(projects, environment);
   payload(landings);
   const card = rootCardPath();
-  const seeded = seedRootCard(readJson(card), treeFile(seriesHome(), 'take', TREE_PACKAGE_MANIFEST));
+  const seeded = seedRootCard(readJson(card));
   if (readFileSync(card, 'utf8') !== seeded) {
     throw new Error(
       `[sync-upstream] ${card} stands read back as another text than this repository seeds it, and rootCard() of ` +
