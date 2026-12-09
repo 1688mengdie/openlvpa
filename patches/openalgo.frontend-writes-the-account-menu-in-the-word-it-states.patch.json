@@ -29,12 +29,12 @@
           "replace": "            aria-label={wordFor('menu.userMenu')}"
         },
         {
-          "find": "                  {item.label}",
-          "replace": "                  {wordingOf(item)}"
+          "find": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </a>",
+          "replace": "                  <item.icon className=\"h-4 w-4 mr-2\" />\n                  {item.label}\n                </a>"
         },
         {
-          "find": "                {item.label}",
-          "replace": "                {wordingOf(item)}"
+          "find": "                <item.icon className=\"h-4 w-4 mr-2\" />\n                {item.label}\n              </DropdownMenuItem>",
+          "replace": "                <item.icon className=\"h-4 w-4 mr-2\" />\n                {item.label}\n              </DropdownMenuItem>"
         },
         {
           "find": "              Docs",

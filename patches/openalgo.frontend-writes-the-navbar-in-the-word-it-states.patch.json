@@ -6,7 +6,7 @@
       "replacements": [
         {
           "find": "import { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { isActiveRoute, mobileSheetItems, navItems, wordingOf } from '@/config/navigation'"
+          "replace": "import { wordFor } from '@/i18n'\nimport { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'"
         },
         {
           "find": "<SheetTitle>Navigation Menu</SheetTitle>",
@@ -43,30 +43,6 @@
         {
           "find": "<img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
           "replace": "<img src=\"logo.png\" alt={wordFor('brand.logo')} className=\"h-8 w-8\" />\n          <span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"
-        },
-        {
-          "find": "                      {item.label}\n                    </>",
-          "replace": "                      {wordingOf(item)}\n                    </>"
-        },
-        {
-          "find": "                      {item.label}\n                    </Link>",
-          "replace": "                      {wordingOf(item)}\n                    </Link>"
-        },
-        {
-          "find": "                {item.label}\n              </a>",
-          "replace": "                {wordingOf(item)}\n              </a>"
-        },
-        {
-          "find": "                {item.label}\n              </Link>",
-          "replace": "                {wordingOf(item)}\n              </Link>"
-        },
-        {
-          "find": "                        {item.label}\n                      </a>",
-          "replace": "                        {wordingOf(item)}\n                      </a>"
-        },
-        {
-          "find": "                        {item.label}\n                      </Link>",
-          "replace": "                        {wordingOf(item)}\n                      </Link>"
         }
       ]
     }
