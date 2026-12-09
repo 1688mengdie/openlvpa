@@ -49,12 +49,12 @@
           "replace": "aria-label={wordFor('menu.userMenu')}"
         },
         {
-          "find": "<BookOpen className=\"h-4 w-4\" />",
-          "replace": "<BookOpen className=\"h-4 w-4\" />\n{wordFor('menu.docs')}"
+          "find": "<BookOpen className=\"h-4 w-4\" />\n              Docs",
+          "replace": "<BookOpen className=\"h-4 w-4\" />\n              {wordFor('menu.docs')}"
         },
         {
-          "find": "<LogOut className=\"h-4 w-4 mr-2\" />",
-          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n{wordFor('menu.logout')}"
+          "find": "<LogOut className=\"h-4 w-4 mr-2\" />\n            Logout",
+          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n            {wordFor('menu.logout')}"
         }
       ]
     }

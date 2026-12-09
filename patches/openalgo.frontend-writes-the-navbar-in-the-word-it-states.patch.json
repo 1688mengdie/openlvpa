@@ -21,20 +21,24 @@
           "replace": "<span className=\"sr-only\">{wordFor('menu.toggle')}</span>"
         },
         {
-          "find": "                  Navigation\n                </div>",
-          "replace": "                  {wordFor('menu.navigation')}\n                </div>"
+          "find": "<div className=\"px-3 py-2 text-xs font-medium text-muted-foreground uppercase tracking-wider\">\n                  Navigation",
+          "replace": "<div className=\"px-3 py-2 text-xs font-medium text-muted-foreground uppercase tracking-wider\">\n                  {wordFor('menu.navigation')}"
         },
         {
-          "find": "                  Quick Access\n                </div>",
-          "replace": "                  {wordFor('menu.quickAccess')}\n                </div>"
+          "find": "<div className=\"px-3 py-2 text-xs font-medium text-muted-foreground uppercase tracking-wider\">\n                  Quick Access",
+          "replace": "<div className=\"px-3 py-2 text-xs font-medium text-muted-foreground uppercase tracking-wider\">\n                  {wordFor('menu.quickAccess')}"
         },
         {
-          "find": "<BookOpen className=\"h-4 w-4\" />",
-          "replace": "<BookOpen className=\"h-4 w-4\" />\n{wordFor('menu.docs')}"
+          "find": "<BookOpen className=\"h-4 w-4\" />\n                  Docs",
+          "replace": "<BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
         },
         {
-          "find": "                More\n",
-          "replace": "                {wordFor('menu.more')}\n"
+          "find": "                More\n                <ChevronDown className=\"h-3.5 w-3.5 opacity-70\" />",
+          "replace": "                {wordFor('menu.more')}\n                <ChevronDown className=\"h-3.5 w-3.5 opacity-70\" />"
+        },
+        {
+          "find": "          <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
+          "replace": "          <img src={resourceFor('res.logo')} alt={wordFor('brand.logo')} className=\"h-8 w-8\" />"
         },
         {
           "find": "                <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
