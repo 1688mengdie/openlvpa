@@ -73,6 +73,14 @@
         {
           "find": "from 'react'\nimport { Link, useNavigate, useParams } from 'react-router'",
           "replace": "from 'react'\nimport { Link, useNavigate, useParams } from 'react-router'\nimport { resourceFor, wordFor } from '@/i18n'"
+        },
+        {
+          "find": "<BookOpen className=\"h-4 w-4\" />\n                  Docs",
+          "replace": "<BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
+        },
+        {
+          "find": "<LogOut className=\"h-4 w-4 mr-2\" />\n                Logout",
+          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n                {wordFor('menu.logout')}"
         }
       ]
     },
@@ -85,7 +93,15 @@
         },
         {
           "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />",
-          "replace": "<img src={resourceFor('res.mark')} alt={wordFor('brand.mark')} className=\"w-6 h-6\" />"
+          "replace": "<img src={resourceFor('res.mark')} alt=\"OpenAlgo\" className=\"w-6 h-6\" />"
+        },
+        {
+          "find": "<BookOpen className=\"h-4 w-4\" />\n                  Docs",
+          "replace": "<BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
+        },
+        {
+          "find": "<LogOut className=\"h-4 w-4 mr-2\" />\n                Logout",
+          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n                {wordFor('menu.logout')}"
         }
       ]
     },
@@ -118,31 +134,7 @@
       "replacements": [
         {
           "find": "import { Link } from 'react-router'",
-          "replace": "import { resourceFor, wordFor } from '@/i18n'\nimport { Link } from 'react-router'"
-        }
-      ]
-    },
-    {
-      "applies": [
-        "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
-        "frontend:openalgo/frontend/src/pages/Playground.tsx"
-      ],
-      "replacements": [
-        {
-          "find": "<BookOpen className=\"h-4 w-4\" />\n                  Docs",
-          "replace": "<BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
-        }
-      ]
-    },
-    {
-      "applies": [
-        "frontend:openalgo/frontend/src/pages/flow/FlowEditor.tsx",
-        "frontend:openalgo/frontend/src/pages/Playground.tsx"
-      ],
-      "replacements": [
-        {
-          "find": "<LogOut className=\"h-4 w-4 mr-2\" />\n                Logout",
-          "replace": "<LogOut className=\"h-4 w-4 mr-2\" />\n                {wordFor('menu.logout')}"
+          "replace": "import { resourceFor } from '@/i18n'\nimport { Link } from 'react-router'"
         }
       ]
     }
