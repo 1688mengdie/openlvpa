@@ -18,6 +18,127 @@
           "replace": "import { useEffect } from 'react'\nimport { useLocation } from 'react-router'\nimport { wordFor, type Word } from '@/i18n'\n\nconst PAGE_TITLES: Record<string, Word> = {\n  '/': 'page.home',\n  '/faq': 'page.faq',\n  '/setup': 'page.setup',\n  '/login': 'page.login',\n  '/reset-password': 'page.resetPassword',\n  '/download': 'page.download',\n  '/broker': 'page.broker',\n  '/broker/config': 'page.brokerConfig',\n  '/dashboard': 'page.dashboard',\n  '/positions': 'page.positions',\n  '/orderbook': 'page.orderbook',\n  '/tradebook': 'page.tradebook',\n  '/holdings': 'page.holdings',\n  '/search': 'page.search',\n  '/search/token': 'page.tokenSearch',\n  '/apikey': 'page.apikey',\n  '/platforms': 'page.platforms',\n  '/tradingview': 'page.tradingView',\n  '/gocharting': 'page.goCharting',\n  '/pnl-tracker': 'page.pnlTracker',\n  '/sandbox': 'page.sandbox',\n  '/sandbox/mypnl': 'page.sandboxPnl',\n  '/analyzer': 'page.analyzer',\n  '/tools': 'page.tools',\n  '/strategybuilder': 'page.strategyBuilder',\n  '/strategybuilder/portfolio': 'page.strategyPortfolio',\n  '/optionchain': 'page.optionChain',\n  '/ivchart': 'page.ivChart',\n  '/oitracker': 'page.oiTracker',\n  '/oirange': 'page.oiRange',\n  '/gammadensity': 'page.gammaDensity',\n  '/maxpain': 'page.maxPain',\n  '/straddle': 'page.straddleChart',\n  '/straddlepnl': 'page.straddlePnl',\n  '/volsurface': 'page.volSurface',\n  '/gex': 'page.gexDashboard',\n  '/strikeprofile': 'page.strikeProfile',\n  '/ivsmile': 'page.ivSmile',\n  '/oiprofile': 'page.oiProfile',\n  '/websocket/test': 'page.webSocketTest',\n  '/websocket/order': 'page.orderStream',\n  '/python': 'page.pythonStrategies',\n  '/python/new': 'page.newPythonStrategy',\n  '/python/guide': 'page.pythonStrategyGuide',\n  '/strategy': 'page.strategies',\n  '/strategy/new': 'page.newStrategy',\n  '/chartink': 'page.chartinkStrategies',\n  '/chartink/new': 'page.newChartinkStrategy',\n  '/flow': 'page.flow',\n  '/flow/shortcuts': 'page.flowShortcuts',\n  '/leverage': 'page.leverage',\n  '/admin': 'page.admin',\n  '/admin/freeze': 'page.freezeQty',\n  '/admin/holidays': 'page.holidays',\n  '/admin/timings': 'page.marketTimings',\n  '/telegram': 'page.telegram',\n  '/telegram/config': 'page.telegramConfig',\n  '/telegram/users': 'page.telegramUsers',\n  '/telegram/analytics': 'page.telegramAnalytics',\n  '/logs': 'page.logs',\n  '/logs/live': 'page.liveLogs',\n  '/logs/sandbox': 'page.sandboxLogs',\n  '/logs/security': 'page.security',\n  '/logs/traffic': 'page.traffic',\n  '/logs/latency': 'page.latency',\n  '/health': 'page.healthMonitor',\n  '/profile': 'page.profile',\n  '/master-contract': 'page.masterContract',\n  '/action-center': 'page.actionCenter',\n  '/playground': 'page.playground',\n  '/historify': 'page.historify',\n  '/historify/charts': 'page.historifyCharts',\n  '/error': 'page.serverError',\n  '/rate-limited': 'page.rateLimited',\n  '/device': 'page.device',\n  '/broker/:broker/totp': 'page.brokerTotp',\n  '/broker/samco/auth': 'page.brokerSamcoAuth',\n  '/:broker/auth': 'page.brokerAuth',\n  '/portfolio-backtester': 'page.portfolioBacktester',\n  '/sip-backtester': 'page.sipBacktester',\n  '/sip-backtester/results': 'page.sipBacktesterResults',\n  '/portfolio-analyzer': 'page.portfolioAnalyzer',\n  '/sector-rotation': 'page.sectorRotation',\n  '/sandbox/commissions': 'page.sandboxCommissions',\n  '/sandbox/calculator': 'page.sandboxCalculator',\n  '/scalping': 'page.scalping',\n  '/arbitrage': 'page.arbitrage',\n  '/chart/test': 'page.chartTest',\n  '/admin/diagnostics': 'page.diagnostics',\n  '/admin/remote-mcp': 'page.remoteMcp',\n  '/admin/device-sign-in': 'page.deviceSignIn',\n  '/whatsapp': 'page.whatsapp',\n  '/alerts': 'page.alerts',\n  '/slack': 'page.slack',\n  '/discord': 'page.discord',\n  '/devices': 'page.devices',\n  '/trading': 'page.trading',\n  '/agent': 'page.agent',\n}\n\nconst DYNAMIC_TITLES: Array<{ pattern: RegExp; title: Word }> = [\n  { pattern: /^\\/python\\/[^/]+\\/edit$/, title: 'page.editStrategy' },\n  { pattern: /^\\/python\\/[^/]+\\/logs$/, title: 'page.strategyLogs' },\n  { pattern: /^\\/python\\/[^/]+\\/schedule$/, title: 'page.scheduleStrategy' },\n  { pattern: /^\\/strategy\\/[^/]+\\/edit$/, title: 'page.editStrategy' },\n  { pattern: /^\\/strategy\\/[^/]+$/, title: 'page.strategy' },\n  { pattern: /^\\/chartink\\/[^/]+\\/configure$/, title: 'page.configureChartink' },\n  { pattern: /^\\/chartink\\/[^/]+$/, title: 'page.viewChartinkStrategy' },\n  { pattern: /^\\/flow\\/editor\\/[^/]+$/, title: 'page.flowEditor' },\n  { pattern: /^\\/historify\\/charts\\/[^/]+$/, title: 'page.historifyCharts' },\n  { pattern: /^\\/websocket\\/test\\/\\d+$/, title: 'page.webSocketTest' },\n  { pattern: /^\\/agent\\/c\\/[^/]+$/, title: 'page.conversation' },\n]\n\nfunction getPageTitle(pathname: string): string {\n  const stated = PAGE_TITLES[pathname]\n  if (stated !== undefined) {\n    return wordFor(stated)\n  }\n\n  for (const { pattern, title } of DYNAMIC_TITLES) {\n    if (pattern.test(pathname)) {\n      return wordFor(title)\n    }\n  }\n\n  return wordFor('brand.name')\n}\n\nexport function usePageTitle() {\n  const { pathname } = useLocation()\n\n  useEffect(() => {\n    const title = getPageTitle(pathname)\n    document.title = title === wordFor('brand.name') ? title : `${title} | ${wordFor('brand.name')}`\n  }, [pathname])\n}\n"
         }
       ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
+          "replace": "    const annotations: PlotAnnotations[] = []"
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/pages/GEXDashboard.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "  const oiWallsPlot = useMemo(() => {\n    if (!gexData?.chain) return { data: [], layout: {} }\n\n    const lotSize = gexData.lot_size || 1\n    const atmStrike = gexData.atm_strike\n    const chain = gexData.chain\n\n    const xIndices = chain.map((_, i) => i)\n    const tickLabels = chain.map((item) => formatStrike(item.strike))\n    const ceOILots = chain.map((item) => Math.round(item.ce_oi / lotSize))\n    const peOILots = chain.map((item) => Math.round(item.pe_oi / lotSize))\n\n    const tickStep = Math.max(1, Math.floor(chain.length / 15))\n    const tickVals = xIndices.filter((_, i) => i % tickStep === 0)\n    const tickText = tickLabels.filter((_, i) => i % tickStep === 0)\n\n    const data: PlotlyTypes.Data[] = [\n      {\n        x: xIndices,\n        y: ceOILots,\n        type: 'bar' as const,\n        name: 'Call OI (lots)',\n        marker: { color: themeColors.ceBar },\n        hovertemplate: 'Strike %{text}<br>CE OI: %{y:,}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n      },\n      {\n        x: xIndices,\n        y: peOILots,\n        type: 'bar' as const,\n        name: 'Put OI (lots)',\n        marker: { color: themeColors.peBar },\n        hovertemplate: 'Strike %{text}<br>PE OI: %{y:,}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
+          "replace": "  const oiWallsPlot = useMemo(() => {\n    if (!gexData?.chain) return { data: [], layout: {} }\n\n    const lotSize = gexData.lot_size || 1\n    const atmStrike = gexData.atm_strike\n    const chain = gexData.chain\n\n    const xIndices = chain.map((_, i) => i)\n    const tickLabels = chain.map((item) => formatStrike(item.strike))\n    const ceOILots = chain.map((item) => Math.round(item.ce_oi / lotSize))\n    const peOILots = chain.map((item) => Math.round(item.pe_oi / lotSize))\n\n    const tickStep = Math.max(1, Math.floor(chain.length / 15))\n    const tickVals = xIndices.filter((_, i) => i % tickStep === 0)\n    const tickText = tickLabels.filter((_, i) => i % tickStep === 0)\n\n    const data: PlotlyTypes.Data[] = [\n      {\n        x: xIndices,\n        y: ceOILots,\n        type: 'bar' as const,\n        name: 'Call OI (lots)',\n        marker: { color: themeColors.ceBar },\n        hovertemplate: 'Strike %{text}<br>CE OI: %{y:,}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n      },\n      {\n        x: xIndices,\n        y: peOILots,\n        type: 'bar' as const,\n        name: 'Put OI (lots)',\n        marker: { color: themeColors.peBar },\n        hovertemplate: 'Strike %{text}<br>PE OI: %{y:,}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
+        },
+        {
+          "find": "  const netGexPlot = useMemo(() => {\n    if (!gexData?.chain) return { data: [], layout: {} }\n\n    const atmStrike = gexData.atm_strike\n    const chain = gexData.chain\n\n    const xIndices = chain.map((_, i) => i)\n    const tickLabels = chain.map((item) => formatStrike(item.strike))\n    const netGexValues = chain.map((item) => item.net_gex)\n\n    // Color bars based on positive/negative\n    const barColors = netGexValues.map((v) =>\n      v >= 0 ? themeColors.positiveGex : themeColors.negativeGex\n    )\n\n    const tickStep = Math.max(1, Math.floor(chain.length / 15))\n    const tickVals = xIndices.filter((_, i) => i % tickStep === 0)\n    const tickText = tickLabels.filter((_, i) => i % tickStep === 0)\n\n    const data: PlotlyTypes.Data[] = [\n      {\n        x: xIndices,\n        y: netGexValues,\n        type: 'bar' as const,\n        name: 'Net GEX',\n        marker: { color: barColors },\n        hovertemplate: 'Strike %{text}<br>Net GEX: %{y:,.2f}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n        showlegend: false,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
+          "replace": "  const netGexPlot = useMemo(() => {\n    if (!gexData?.chain) return { data: [], layout: {} }\n\n    const atmStrike = gexData.atm_strike\n    const chain = gexData.chain\n\n    const xIndices = chain.map((_, i) => i)\n    const tickLabels = chain.map((item) => formatStrike(item.strike))\n    const netGexValues = chain.map((item) => item.net_gex)\n\n    // Color bars based on positive/negative\n    const barColors = netGexValues.map((v) =>\n      v >= 0 ? themeColors.positiveGex : themeColors.negativeGex\n    )\n\n    const tickStep = Math.max(1, Math.floor(chain.length / 15))\n    const tickVals = xIndices.filter((_, i) => i % tickStep === 0)\n    const tickText = tickLabels.filter((_, i) => i % tickStep === 0)\n\n    const data: PlotlyTypes.Data[] = [\n      {\n        x: xIndices,\n        y: netGexValues,\n        type: 'bar' as const,\n        name: 'Net GEX',\n        marker: { color: barColors },\n        hovertemplate: 'Strike %{text}<br>Net GEX: %{y:,.2f}<extra></extra>',\n        text: tickLabels,\n        textposition: 'none' as const,\n        showlegend: false,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/pages/GammaDensity.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "      const annotations: Partial<PlotlyTypes.Annotations>[] = []",
+          "replace": "      const annotations: PlotAnnotations[] = []"
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/pages/IVSmile.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
+          "replace": "    const annotations: PlotAnnotations[] = []"
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/pages/MaxPain.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      maxPainIndex >= 0\n        ? [",
+          "replace": "    const annotations: PlotAnnotations[] =\n      maxPainIndex >= 0\n        ? ["
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/pages/OIProfile.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = atmStrike\n      ? [",
+          "replace": "    const annotations: PlotAnnotations[] = atmStrike\n      ? ["
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/pages/OIRange.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
+          "replace": "    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/pages/OITracker.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] =\n      atmIndex >= 0\n        ? [",
+          "replace": "    const annotations: PlotAnnotations[] =\n      atmIndex >= 0\n        ? ["
+        }
+      ]
+    },
+    {
+      "file": "frontend:openalgo/frontend/src/pages/StrikeProfile.tsx",
+      "replacements": [
+        {
+          "find": "import type * as PlotlyTypes from 'plotly.js'",
+          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
+        },
+        {
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = [",
+          "replace": "    const annotations: PlotAnnotations[] = ["
+        }
+      ]
     }
   ],
   "creates": []
