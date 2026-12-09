@@ -110,10 +110,12 @@ export function landFrontend(project, declarations) {
       }
     }
     const landed = new Map();
+    const carried0 = [];
     for (const entry of face.files) {
       const at = declaredFile(root, entry.file);
+      const source = landed.get(at) ?? readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
       const held = patchSource(
-        landed.get(at) ?? readFileSync(at, 'utf8').replace(/\r\n/g, '\n'),
+        source,
         { landed: face.landed, replacements: entry.replacements.map((replacement) => ({ ...replacement, find: replacement.find.replace(/\r\n/g, '\n') })) },
         face.name,
       );
@@ -123,6 +125,7 @@ export function landFrontend(project, declarations) {
             `${missed.count} times, and a declaration lands whole or not at all`,
         );
       }
+      carried0.push({ place: entry.file, at, source, replacements: entry.replacements, landed: held.text });
       landed.set(at, held.text);
     }
     kept.push(face.name);
@@ -135,11 +138,12 @@ export function landFrontend(project, declarations) {
     carried.push({
       name: face.name,
       landed: `${LANDING}${project.id}/${payloadFrontendRoot(project)}`,
-      files: face.files.map((entry) => ({
-        place: entry.file,
-        at: declaredFile(root, entry.file),
-        replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })),
-        landed: readFileSync(declaredFile(root, entry.file), 'utf8').replace(/\r\n/g, '\n'),
+      files: carried0.map((one) => ({
+        place: one.place,
+        at: one.at,
+        source: one.source,
+        replacements: one.replacements.map((entry) => ({ ...entry, find: entry.find.replace(/\r\n/g, '\n') })),
+        landed: one.landed,
       })),
       creates: face.creates.map((entry) => ({
         place: entry.file,
