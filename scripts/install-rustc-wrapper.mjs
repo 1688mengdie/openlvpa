@@ -216,10 +216,10 @@ function clangWithWasm() {
   return stated.map((dir) => join(dir, CLANG)).find((at) => existsSync(at)) ?? null;
 }
 
-export function seamHostCards() {  const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
+export function seamHostCards() {
+  const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
   addDependencyRows(workspaceRootCard(host));
   addMembers(join(host, HOST_CARD));
-  addMembers(rootCardPath());
 }
 
 function workspaceRootCard(host) {
