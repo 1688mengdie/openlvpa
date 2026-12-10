@@ -14,8 +14,6 @@ export const PUT_BACK = "--put-back-the-cards";
 
 const PINNED = "rust-toolchain.toml";
 
-const WASM_TARGET = "wasm32-unknown-unknown";
-
 const CLANG = "clang.exe";
 
 const WRAPPER = "lvpa-rustc-wrapper";
@@ -177,8 +175,7 @@ export function cratesLock(environment) {
   const card = rootCardPath();
   const members = readStringArray(readFileSync(card, "utf8"), "members", card);
   standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: ownEnvironment(environment) });
-  standRun("rustup", ["target", "add", WASM_TARGET], { environment: ownEnvironment(environment) });
-  if (clangWithWasm() === null) {
+  if (clangWithWasm(environment) === null) {
     throw new Error(
       `[install-rustc-wrapper] no ${CLANG} on this host compiles wasm32, and nsh builds its browser module against one: lay LLVM clang on ` +
         `PATH or name it in CC_wasm32_unknown_unknown`,
@@ -193,11 +190,11 @@ export function cratesLock(environment) {
   process.stdout.write(`[install-rustc-wrapper] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}\n`);
 }
 
-function clangWithWasm() {
-  const held = process.env.CC_wasm32_unknown_unknown ?? process.env["CC_wasm32-unknown-unknown"];
+function clangWithWasm(environment) {
+  const held = environment.CC_wasm32_unknown_unknown ?? environment["CC_wasm32-unknown-unknown"];
   if (held !== undefined && held !== "") return held;
-  const stated = (process.env.PATH ?? process.env.Path ?? "").split(";").filter((one) => one !== "");
-  stated.push(...["ProgramFiles", "ProgramFiles(x86)"].flatMap((name) => (process.env[name] === undefined ? [] : [join(process.env[name], "LLVM", "bin")])));
+  const stated = (environment.PATH ?? environment.Path ?? "").split(";").filter((one) => one !== "");
+  stated.push(...["ProgramFiles", "ProgramFiles(x86)"].flatMap((name) => (environment[name] === undefined ? [] : [join(environment[name], "LLVM", "bin")])));
   return stated.map((dir) => join(dir, CLANG)).find((at) => existsSync(at)) ?? null;
 }
 
