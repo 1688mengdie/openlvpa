@@ -459,7 +459,7 @@ function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
-  for (const { name, face, place, files } of declared) {
+  for (const { name, place, files } of declared) {
     if (payloadTree(declaredProject(place.tree))) {
       landed.push(`${name}: lands as ${place.landed}, and the payload carries it under ${MINIAPP_DECLARATION}`);
       continue;
@@ -473,7 +473,7 @@ function patches(projects) {
       throw new Error(`[sync-upstream] ${name} lands in ${JSON.stringify(place.tree)}, and no project of this run stands at that id`);
     }
     claimed.add(project.id);
-    const notes = files.map((entry) => applyPatch(name, face, entry, project));
+    const notes = files.map((entry) => applyPatch(name, entry, project));
     const laid = notes.some((one) => one.laid);
     if (!laid) {
       throw new Error(
@@ -491,7 +491,7 @@ function patches(projects) {
   return new Set(['patched']);
 }
 
-function applyPatch(name, face, entry, project) {
+function applyPatch(name, entry, project) {
   const at = join(mirrorRootOf(project), ...treeMember(entry.file).split('/'));
   if (entry.body !== undefined) {
     mkdirSync(dirname(at), { recursive: true });
@@ -500,7 +500,7 @@ function applyPatch(name, face, entry, project) {
   }
   if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the mirror carries no such source` };
   const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-  const landed = patchSource(source, { landed: face.landed, replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })) }, name);
+  const landed = patchSource(source, entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })));
   const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
   if (missed.length !== 0) {
     throw new Error(

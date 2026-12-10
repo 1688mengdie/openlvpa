@@ -632,7 +632,7 @@ export function landMiniApp(project, payload) {
       if (!existsSync(at)) {
         throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
-      const held = patchSource(readFileSync(at, 'utf8'), { landed: face.landed, replacements: entry.replacements }, name);
+      const held = patchSource(readFileSync(at, 'utf8'), entry.replacements);
       if (held.lost.length !== 0) {
         throw new Error(
           `[sync-openalgo-frontend] patches/${name} lands part of ${entry.file} and ${JSON.stringify(held.lost[0].find)} stands ` +

@@ -17,14 +17,13 @@ import {
   absorbedProjects,
   assertMechanismPairing,
   cardBase,
+  cardPath,
   carriedPatchEdges,
   carriedRootRows,
-  checkAnchors,
   crateCardOf,
   crateDirectoryPath,
   crateMemberEntry,
   compiledProjects,
-  declaredPatchFiles,
   directoryOf,
   featureNames,
   frontendRoots,
@@ -1583,21 +1582,14 @@ function landedPath(held, project) {
 
 function landedPlace(project, stated) {
   const base = cardBase(mirrorRoot(project));
-  const parts = base.split('/').filter((part) => part !== '');
-  for (const part of stated.replace(/\\/gu, '/').split('/').filter((one) => one !== '' && one !== '.')) {
-    if (part === '..') {
-      if (parts.length === 0) {
-        throw new Error(
-          `[sync-absorbed-members] a row of ${project.id} states ${JSON.stringify(stated)}, which climbs above ${mirrorRoot(project)}, ` +
-            'and a path row of a tree card stands inside the tree that states it',
-        );
-      }
-      parts.pop();
-      continue;
-    }
-    parts.push(part);
+  const at = foldAside(cardPath(stated, base));
+  if (at === null || (base !== '' && at !== base && !at.startsWith(`${base}/`))) {
+    throw new Error(
+      `[sync-absorbed-members] a row of ${project.id} states ${JSON.stringify(stated)}, which climbs above ${mirrorRoot(project)}, ` +
+        'and a path row of a tree card stands inside the tree that states it',
+    );
   }
-  return parts.join('/');
+  return at;
 }
 
 function dependencyRows(text, table, sourceName) {
@@ -2303,12 +2295,6 @@ function patchedCrates(projects) {
   return projects.flatMap((project) => patchedCrateEdges(project));
 }
 
-function declarePatchLandings() {
-  for (const { name, face, place, files } of declaredPatchFiles()) {
-    checkAnchors(name, files.flatMap((entry) => entry.replacements), face?.landed);
-  }
-}
-
 function patchedReach(text, crates, project) {
   return carriedPatchEdges(project, TREE_MANIFEST, text, crates);
 }
@@ -2473,7 +2459,6 @@ export function inheritedPackageFields(project, where) {
 }
 
 export function syncAbsorbedMembers({ quiet = false } = {}) {
-  declarePatchLandings();
   const landed = writeMemberCards();
   const stale = compiledProjects().flatMap((project) => {
     const written = readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8');
