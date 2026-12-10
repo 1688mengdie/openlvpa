@@ -26,7 +26,7 @@
         },
         {
           "find": "{modeLabel} Mode",
-          "replace": ">{modeLabel} {wordFor('menu.modeSuffix')}<"
+          "replace": "{modeLabel} {wordFor('menu.modeSuffix')}"
         },
         {
           "find": "title={`Switch to ${appMode === 'live' ? 'Analyze' : 'Live'} mode`}",
