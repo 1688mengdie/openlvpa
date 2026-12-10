@@ -239,7 +239,7 @@ export function takeRoot(project) {
 }
 
 export function mirrorRoot(project) {
-  return join(mirrorDirectory(), project.id);
+  return join(writtenPlaceOf('成品仓'), project.id);
 }
 
 export const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
@@ -248,27 +248,23 @@ export function readChain() {
   return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), SHAPE_PATH);
 }
 
-export function writtenSteps() {
-  return readChain().steps ?? [];
-}
-
 export function writtenProducts() {
-  return writtenSteps().flatMap(({ name: step, writes }) => (writes ?? []).map(({ name, at }) => ({ name, at, step })));
+  return readChain().places ?? [];
 }
 
 export function writtenPlaceOf(name) {
-  const held = writtenProducts().find((product) => product.name === name);
-  if (held === undefined) {
-    throw new Error(
-      `[absorbed-sources] ${name} is no product crates/wiring/shape/chain.json declares, and a place below the working root opens on ` +
-        `the name a step of that card writes: ${writtenProducts().map((product) => product.name).join(', ')}`,
-    );
-  }
-  return join(targetDir(), ...held.at.split('/').filter((part) => part !== ''));
+  return join(targetDir(), ...namedPlace(name).at.split('/').filter((part) => part !== ''));
 }
 
-export function mirrorDirectory() {
-  return writtenPlaceOf('成品仓');
+function namedPlace(name) {
+  const held = writtenProducts().find((place) => place.name === name);
+  if (held === undefined) {
+    throw new Error(
+      `[absorbed-sources] ${name} is no place crates/wiring/shape/chain.json states, and a place below the working root opens on ` +
+        `the name that card states: ${writtenProducts().map((place) => place.name).join(', ')}`,
+    );
+  }
+  return held;
 }
 
 export function miniappsDirectory() {
@@ -1492,6 +1488,8 @@ export function frontendProduct(project) {
   }
   return { ...stated, root: join(root, ...splitPlace(stated.source)) };
 }
+
+const PAYLOAD_MECHANISM = 'python-payload';
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
