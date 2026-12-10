@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, wri
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPOSITORY_ROOT, bench, standRun, targetDir } from "./target-dir.mjs";
-import { lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
+import { mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
 import { hostEnvironment, ownEnvironment, wrapperBinary } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST } from "./own-crates.mjs";
 import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
@@ -192,7 +192,7 @@ export function cratesLock(environment) {
         "module against one: the chain states that compiler as CC_wasm32_unknown_unknown or lays it on the PATH it hands",
     );
   }
-  const cargo = lockPath();
+  const cargo = join(dirname(card), "Cargo.lock");
   if (!existsSync(cargo)) throw new Error(`[install-rustc-wrapper] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
   const held = (readFileSync(cargo, "utf8").match(/^\[\[package\]\]/gmu) ?? []).length;
   if (held < members.length) {
