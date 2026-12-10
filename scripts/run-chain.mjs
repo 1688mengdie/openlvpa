@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SERIES_HOME, absorbedProjects, installStepFileOf, mirrorRoot, seriesHome } from './absorbed-sources.mjs';
+import { mirrorRoot, packageScript } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
 import { hostEnvironment, ownEnvironment } from './build-environment.mjs';
@@ -21,25 +21,10 @@ function spoken(command, args, cwd, environment) {
   return speakRun(command, args, { cwd, environment, stdio: 'inherit', windowsHide: true });
 }
 
-const PROFILE = 'release';
-
-const PACKAGING = 'desktop-nsh-package.mjs';
-
-const OUTPUT_DIRECTORY = ['target', 'desktop-nsh'];
-
-const INSTALLER_LINE = /^installer (.+)$/u;
-
-function packaging() {
-  return installStepFileOf(SERIES_HOME, `scripts/${PACKAGING}`);
-}
-
 async function pack(environment) {
-  const settled = await spoken(process.execPath, [packaging(), '--profile', PROFILE], dirname(dirname(packaging())), environment);
-  const written = settled.read.split(/\r?\n/u).map((line) => INSTALLER_LINE.exec(line.trim())?.[1]).filter((at) => at !== undefined);
-  if (written.length !== 1) {
-    throw noStep(`the packaging step states ${written.length} installation(s) and a run reads one, so no installation lands here`);
-  }
-  const at = join(mirrorRoot(seriesHome()), ...OUTPUT_DIRECTORY, ...written[0].split(/[\\/]/u).filter((part) => part !== ''));
+  const { project, entry, profile, output } = packageScript();
+  await spoken(process.execPath, [entry, '--profile', profile], dirname(dirname(entry)), environment);
+  const at = join(mirrorRoot(project), ...output.split('/'));
   say(`build: ${at} is the installation the packaging step lays here`);
   return at;
 }

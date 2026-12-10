@@ -1405,6 +1405,30 @@ export function buildConfigFiles(project) {
   return declaredFiles(project, 'buildConfigFiles');
 }
 
+export function packageScript() {
+  const home = seriesHome();
+  const declared = home?.sync?.packageScript;
+  const entry = declared?.entry;
+  if (typeof entry !== 'string' || entry === '' || entry.startsWith('/') || entry.includes('..')) {
+    throw new Error(
+      `[absorbed-sources] the project \`${home?.id}\` declares \`sync.packageScript.entry\` as ${JSON.stringify(entry)}, which is no path ` +
+        'inside its declared root',
+    );
+  }
+  const profile = declared?.profile;
+  const output = declared?.output;
+  if (typeof profile !== 'string' || profile === '') {
+    throw new Error(`[absorbed-sources] the project \`${home?.id}\` declares \`sync.packageScript.profile\` as ${JSON.stringify(profile)}`);
+  }
+  if (typeof output !== 'string' || output === '' || output.startsWith('/') || output.includes('..')) {
+    throw new Error(
+      `[absorbed-sources] the project \`${home?.id}\` declares \`sync.packageScript.output\` as ${JSON.stringify(output)}, which is no ` +
+        'path it lays its installation at',
+    );
+  }
+  return { project: home, entry: join(mirrorRoot(home), ...treeMember(entry).split('/')), profile, output: treeMember(output) };
+}
+
 function declaredFiles(project, key) {
   const declared = project?.sync?.[key];
   if (!Array.isArray(declared) || declared.length === 0) {

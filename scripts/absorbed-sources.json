@@ -142,6 +142,11 @@
       "sync": {
         "mechanism": "cargo-workspace",
         "packageManifest": "package.json",
+        "packageScript": {
+          "entry": "scripts/desktop-nsh-package.mjs",
+          "profile": "release",
+          "output": "target/desktop-nsh"
+        },
         "gitEdges": {},
         "workspaceDependencies": {
           "openbitfun-services-core": { "path": "src/crates/services/services-core" }
