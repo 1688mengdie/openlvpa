@@ -37,10 +37,13 @@ function readShape() {
     if (after !== null && !stepNames.has(after)) throw noStep(`the card stands the step named ${name} after ${after}, which it does not state`);
   }
   const written = new Map();
+  const placed = new Map();
   for (const { name, writes } of steps) {
-    for (const product of writes ?? []) {
+    for (const { name: product, at } of writes ?? []) {
       if (written.has(product)) throw noStep(`the card states ${product} written by ${written.get(product)} and by ${name}, and a product stands written once`);
       written.set(product, name);
+      if (placed.has(at)) throw noStep(`the card states ${at} stood at by ${placed.get(at)} and by ${product}, and one place stands at one name`);
+      placed.set(at, product);
     }
   }
   const below = (name) => {
@@ -51,6 +54,33 @@ function readShape() {
     }
     return seen;
   };
+  const raisedBy = (chain) =>
+    new Set(chain.flatMap((name) => (steps.find((step) => step.name === name)?.writes ?? []).map(({ name: product }) => product)));
+  for (const { name, consumes } of steps) {
+    const earlier = raisedBy(below(name));
+    for (const product of consumes ?? []) {
+      if (!written.has(product)) throw noStep(`the step named ${name} consumes ${product}, which no step of the card writes`);
+      if (!earlier.has(product)) throw noStep(`the step named ${name} consumes ${product}, and no step below it writes that product`);
+    }
+  }
+  for (const { name, writes } of steps) {
+    if ((writes ?? []).length === 0) {
+      const unfolded = entrances.filter(({ unfold }) => unfold === name).map(({ name: entrance }) => entrance);
+      if (unfolded.length === 0) throw noStep(`the step named ${name} writes no product, and a card states one such step as the tail of every entrance`);
+    }
+  }
+  for (const { name, unfold } of entrances) {
+    const chain = [...below(unfold), unfold];
+    const raised = raisedBy(chain);
+    const tail = steps.find((step) => step.name === unfold);
+    if ((tail?.writes ?? []).length !== 0) throw noStep(`the entrance ${name} unfolds at ${unfold}, and the step a card unfolds at writes no product`);
+    if ((tail?.consumes ?? []).length === 0) throw noStep(`the entrance ${name} unfolds at ${unfold}, and the step a card unfolds at consumes a product`);
+    for (const { name: stepped, consumes } of steps.filter((step) => chain.includes(step.name))) {
+      for (const product of consumes ?? []) {
+        if (!raised.has(product)) throw noStep(`the entrance ${name} reaches the step named ${stepped}, which consumes ${product}, and no step of that chain writes it`);
+      }
+    }
+  }
   const names = new Set([...stepNames, ...entrances.flatMap(({ unfold, terminus }) => [unfold, terminus])]);
   for (const { name, unfold } of entrances) {
     if (!stepNames.has(unfold)) throw noStep(`the card states the entrance ${name} unfolding at ${unfold}, which it does not state as a step`);
