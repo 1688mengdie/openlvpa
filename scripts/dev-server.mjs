@@ -8,14 +8,12 @@ export const ENTRY = 'src/apps/desktop-nsh/App.tsx';
 
 const ADDRESS = /dev server (ws:\/\/127\.0\.0\.1:\d+\/ws)\b/;
 
-const APP = 'src/apps/desktop-nsh';
-
 function argsOf(entry) {
   return ['dev', entry, '--server-only', '--host', '127.0.0.1', '--port', '0'];
 }
 
 function entryOf() {
-  return join(mirrorRoot(seriesHome()), APP, ENTRY);
+  return join(mirrorRoot(seriesHome()), ...ENTRY.split('/'));
 }
 
 export function startDevServer({ environment, entry = entryOf() }) {
