@@ -1,17 +1,11 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import {
-  REPO_ROOT,
-  TREE_MANIFEST,
   TREE_PACKAGE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
-  frontendCards,
-  frontendDestinations,
   frontendMember,
-  frontendMembership,
   frontendRoots,
   mechanism,
   memberLanding,
@@ -21,20 +15,16 @@ import {
   payloadFrontendRoot,
   rootCardSettings,
   seedRootCard,
-  snapshotSections,
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
 import { targetDir } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
-const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
 const SENTINEL = '# [upstream-sync]';
 const REGION_KEY = 'absorbed frontend packages';
 const SETTINGS_KEY = 'absorbed frontend settings';
 const TREE_WORKSPACE_ONLY = new Set(['shamefullyHoist']);
-
-const LIFECYCLE_SCRIPTS = new Set(['preinstall', 'install', 'postinstall', 'prepare']);
 
 export function hostWorkspace() {
   return join(targetDir(), TREE_WORKSPACE_CARD);
@@ -44,19 +34,6 @@ export function writeFrontendText(card, text) {
   const written = !existsSync(card) || readFileSync(card, 'utf8') !== text;
   writeFileSync(card, text, 'utf8');
   return written;
-}
-
-function withoutLifecycle(text, where) {
-  const card = readManifest(text, where);
-  const stated = card?.scripts;
-  const lifecycle = typeof stated === 'object' && stated !== null
-    ? Object.keys(stated).filter((name) => LIFECYCLE_SCRIPTS.has(name))
-    : [];
-  if (lifecycle.length !== 0) {
-    for (const name of lifecycle) delete stated[name];
-    if (Object.keys(stated).length === 0) delete card.scripts;
-  }
-  return seedRootCard(card);
 }
 
 function readManifest(text, where) {
@@ -70,55 +47,8 @@ function readManifest(text, where) {
   }
 }
 
-function snapshotManifests(project) {
-  const byName = new Map();
-  for (const [where, section] of frontendCards(project)) {
-    const directory = where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '.';
-    const manifest = readManifest(section.text, `${project.id}/${where}`);
-    const name = manifest?.name;
-    if (typeof name === 'string' && name !== '' && !byName.has(name)) {
-      byName.set(name, { directory, manifest, where, text: section.text });
-    }
-  }
-  return byName;
-}
-
-function frontendDirectories(project) {
-  return new Map([...snapshotManifests(project)].map(([name, entry]) => [name, entry.directory]));
-}
-
 function miniappRoot(project) {
   return payloadFrontendRoot(project) === null ? memberLanding(project, '') : payloadLandingOf(project);
-}
-
-export function treeCards(projects) {
-  const cards = new Map();
-  for (const project of projects) {
-    for (const [where, section] of snapshotSections(project)) {
-      const stated = where.split('/').pop() === TREE_MANIFEST ? cardBody(section.text) : section.text;
-      if (where.split('/').pop() === TREE_PACKAGE_MANIFEST) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
-      if (where.split('/').pop() === TREE_WORKSPACE_CARD) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
-      if (where.split('/').pop() === TREE_MANIFEST && facesFrontend(project, where)) cards.set(`${project.id}\u0000${where}`, { project, where, stated });
-    }
-  }
-  return cards;
-}
-
-function facesFrontend(project, where) {
-  const directory = where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
-  return frontendRoots(project).some((root) => {
-    const parts = root.split('/').filter((part) => part !== '' && part !== '.');
-    const holds = directory.replace(/\/+$/, '');
-    return holds === '' || parts.slice(0, holds.split('/').length).join('/') === holds;
-  });
-}
-
-function cardBody(text) {
-  const lines = text.replace(/\r\n/g, '\n').split('\n').map((line) => line.replace(/\r$/, ''));
-  const opened = lines[0] !== undefined && /^\s*#\s*>>>\s*lvpa-snapshot\b/.test(lines[0]);
-  const closed = lines.length > 1 && /^\s*#\s*<<<\s*lvpa-snapshot\b/.test(lines[lines.length - 1]);
-  if (!opened) return text;
-  return lines.slice(1, closed ? -1 : undefined).join('\n');
 }
 
 function segment(key = REGION_KEY) {
@@ -240,11 +170,4 @@ export function frontendEntries() {
     );
   }
   return { nextText, packages: unique.length };
-}
-
-function belowRoot(path, project) {
-  const under = memberLanding(project, '').split('/').filter((part) => part !== '' && part !== '.');
-  const parts = path.split('/').filter((part) => part !== '' && part !== '.');
-  if (under.some((part, at) => parts[at] !== part)) return null;
-  return parts.slice(under.length).join('/');
 }

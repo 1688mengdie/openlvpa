@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { entriesOfTables, contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableLines, textLines } from './toml-lines.mjs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
 const SCRIPT_DIR = join(REPOSITORY_ROOT, 'scripts');
@@ -206,16 +206,6 @@ export function cardBase(root) {
   return under.split(sep).join('/');
 }
 
-export function treeAt(place) {
-  const project = absorbedProjects().find((entry) => entry.id === segmentsOf(place)[0]);
-  if (project === undefined) {
-    throw new Error(
-      `[absorbed-sources] ${place} names no tree this repository lays, and a place below the take or the mirror opens on the id of one: ${absorbedProjects().map((entry) => entry.id).join(', ')}`,
-    );
-  }
-  return mirrorRoot(project);
-}
-
 export function cardPath(value, base) {
   const stated = segmentsOf(value).join('/');
   if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/') || base === '') return stated;
@@ -224,16 +214,6 @@ export function cardPath(value, base) {
 
 function segmentsOf(place) {
   return String(place).replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
-}
-
-const NAMED_SEGMENT = /^[^\\/]+$/u;
-
-export function asciiPath(segments) {
-  const stray = segments.filter((segment) => !NAMED_SEGMENT.test(segment));
-  if (stray.length !== 0) {
-    throw new Error(`[absorbed-sources] ${segments.join(', ')} names ${stray.join(', ')} as one name below the working root, and a name there is one segment of a path`);
-  }
-  return targetPath(...segments);
 }
 
 export function takeRoot(project) {
@@ -304,10 +284,6 @@ export function declaredProject(id, relative) {
   return project;
 }
 
-function formProject(id, relative) {
-  return declaredProject(id, relative);
-}
-
 export function seriesHome() {
   const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
   if (home === undefined) {
@@ -367,8 +343,6 @@ export const ROOT_DEPENDENCIES_TABLE = 'workspace.dependencies';
 const SNAPSHOT_CARD_NAMES = [TREE_MANIFEST, TREE_PACKAGE_MANIFEST, TREE_WORKSPACE_CARD];
 
 const CARRIED_EDGE_TABLES = /^(target\..*\.)?(dependencies|build-dependencies)$/;
-
-const ROOT_TABLE = /^workspace\.dependencies$/;
 
 const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;
 
@@ -833,16 +807,6 @@ export function patchedCrateEdges(project) {
   return edges;
 }
 
-function takeCrateLock(project, root) {
-  if (mechanism(project) === 'python-payload') return;
-  const directory = dirname(join(root, ...crateCardOf(project).split('/').filter((part) => part !== '' && part !== '.')));
-  const card = join(directory, TREE_MANIFEST);
-  const lock = join(directory, 'Cargo.lock');
-  if (!existsSync(lock)) return;
-  if (existsSync(card) && /^[ \t]*\[workspace\][ \t]*$/m.test(readFileSync(card, 'utf8'))) return;
-  rmSync(lock, { force: true });
-}
-
 function patchedCards(project) {
   const held = new Map();
   for (const [where, card] of mirrorCards(project)) {
@@ -959,18 +923,6 @@ export function snapshotSections(project) {
   return new Map(kept);
 }
 
-export function frontendCards(project) {
-  const listed = workspaceFiles(mirrorRoot(project));
-  return new Map(
-    [...snapshotSections(project)].filter(([where]) => {
-      if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) return false;
-      const at = directoryOf(where);
-      if (listed.length !== 0) return listed.includes(at === '' ? '.' : at);
-      return frontendRoots(project).some((root) => (root === '.' ? '' : root) === at);
-    }),
-  );
-}
-
 function snapshotReadingProblem(declared) {
   const why = memberCardProblem(declared);
   if (why === null) return null;
@@ -989,83 +941,11 @@ export function snapshotMemberOf(project) {
   return mechanism(project) === 'python-payload' ? '' : crateCardOf(project);
 }
 
-export function snapshotMemberText(project) {
-  const declared = declarationOf(project);
-  const where = snapshotMemberOf(declared);
-  const held = snapshotSections(declared).get(where);
-  if (held === undefined || held.text === '') {
-    throw new Error(
-      `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where} to derive the member manifest of ${declared.id} from, and an empty ` +
-      'member manifest stands written nowhere',
-    );
-  }
-  return held.text;
-}
-
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
-
-export function workspaceDirectories(project) {
-  const taken = mirrorCards(project);
-  const found = new Set();
-  for (const where of taken.keys()) {
-    if (where.split('/').pop() === TREE_WORKSPACE_CARD) found.add(directoryOf(where));
-  }
-  for (const root of frontendRoots(project)) {
-    found.add(directoryOf(root === '.' ? TREE_PACKAGE_MANIFEST : `${root}/${TREE_PACKAGE_MANIFEST}`));
-  }
-  let added = true;
-  while (added) {
-    added = false;
-    for (const [where, section] of taken) {
-      if (where.split('/').pop() !== TREE_PACKAGE_MANIFEST) continue;
-      const holds = directoryOf(where);
-      if (holds !== '' && !found.has(holds)) continue;
-      for (const target of directoryCommands(section.text, where)) {
-        const at = resolvedPlace(holds, target);
-        if (at === null || found.has(at)) continue;
-        found.add(at);
-        added = true;
-      }
-    }
-  }
-  return [...found];
-}
 
 export function directoryOf(where) {
   return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
 }
-
-export function resolvedPlace(from, target) {
-  const parts = from === '' ? [] : from.split('/').filter((part) => part !== '' && part !== '.');
-  for (const segment of target.replace(/\\/g, '/').split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment === '..') {
-      if (parts.length === 0) return null;
-      parts.pop();
-      continue;
-    }
-    parts.push(segment);
-  }
-  return parts.join('/');
-}
-
-export function directoryCommands(text, where) {
-  const held = [];
-  const card = readJsonText(text, where);
-  for (const command of Object.values(card.scripts ?? {})) {
-    if (typeof command !== 'string') continue;
-    for (const found of command.matchAll(/--dir\s+(\S+)/gu)) held.push(found[1].replace(/^['"]|['"]$/gu, ''));
-  }
-  return held;
-}
-
-const SPEAKS_ALONE = Object.freeze({
-  names: 'speaksAloneNames',
-  prefixes: 'speaksAlonePrefixes',
-  suffixes: 'speaksAloneSuffixes',
-  directories: 'speaksAloneDirectoryNames',
-  under: 'speaksAloneUnder',
-});
 
 export const EXCLUDED_CRATES = 'excludedCrates';
 
@@ -1097,30 +977,6 @@ function leftByTake(manifest, path, root = '') {
   });
 }
 
-function speaksAlone(manifest, name, above, directory) {
-  const named = (key) => {
-    const face = manifest[SPEAKS_ALONE[key]];
-    if (!Array.isArray(face)) {
-      throw new Error(`[absorbed-sources] \`${SPEAKS_ALONE[key]}\` in the strip manifest is no array, so a name it states leaves nowhere`);
-    }
-    return face;
-  };
-  const here = [...above, name].join('/');
-  if (workspaceMember(manifest.root, here)) return false;
-  if (directory && named('directories').includes(name)) return true;
-  if (named('names').includes(name) && !workspaceCards(manifest.root).has(here)) return true;
-  if (directory) return false;
-  if (named('prefixes').some((prefix) => name.startsWith(prefix))) return true;
-  if (named('suffixes').some((suffix) => name.endsWith(suffix))) return true;
-  return named('under').some((rule) => {
-    if (typeof rule?.directory !== 'string' || rule.directory === '') {
-      throw new Error(`[absorbed-sources] a \`${SPEAKS_ALONE.under}\` rule names no \`directory\`, so nothing says where below a rule acts`);
-    }
-    if (!above.includes(rule.directory)) return false;
-    return (rule.filePrefixes ?? []).some((prefix) => name.startsWith(prefix)) || (rule.fileNames ?? []).includes(name);
-  });
-}
-
 export function stripManifest(project) {
   const face = declaration().strip;
   if (typeof face !== 'object' || face === null || Array.isArray(face)) {
@@ -1145,10 +1001,6 @@ export function crateEntryOf(project, name, where) {
 
 export function isDirectoryEntry(entry) {
   return typeof entry !== 'string' && entry.isDirectory();
-}
-
-function workspaceFiles(root) {
-  return workspaceMembers(root) ?? [];
 }
 
 export function workspaceMembers(root) {
@@ -1203,61 +1055,10 @@ function statedWorkspaceMembers(stated) {
   return held.slice(1, -1).split(',').map((one) => one.trim().replace(/^["']|["']$/gu, '')).filter((one) => one !== '');
 }
 
-function workspaceMember(root, at) {
-  const parts = at.split('/');
-  const card = parts.pop();
-  const holds = parts.join('/');
-  return (card === TREE_PACKAGE_MANIFEST || card === TREE_WORKSPACE_CARD) && workspaceFiles(root).includes(holds);
-}
-
-function workspaceCards(root) {
-  return new Set(workspaceFiles(root).flatMap((member) => (
-    member === '.' ? [TREE_PACKAGE_MANIFEST] : [`${member}/${TREE_PACKAGE_MANIFEST}`, `${member}/${TREE_WORKSPACE_CARD}`]
-  )));
-}
-
 export const NATIVE_ONLY_EDGES = ['wry = { workspace = true }', 'webview2-com = { workspace = true }'];
-
-export const MEMBER = 'member';
-export const EXCLUDED = 'excluded';
-
-export function cutCard(card, text) {
-  if (!card.split(/[\\/]/).join('/').endsWith(nativeOnlyCards()[0])) return text;
-  const lines = text.split(/(?<=\n)/);
-  const inside = nativeOnlyBlock(lines);
-  const leaving = NATIVE_ONLY_EDGES.filter((edge) => inside.some((line) => line.trim() === edge));
-  if (leaving.length === 0) return text;
-  return lines.filter((line) => !leaving.includes(line.trim())).join('');
-}
 
 export function nativeOnlyCards() {
   return [join('src', 'apps', 'desktop', TREE_MANIFEST)];
-}
-
-function nativeOnlyBlock(lines) {
-  const open = lines.findIndex((line) => /^\s*\[target\./.test(line) && line.includes('macos'));
-  if (open < 0) return [];
-  let end = lines.length;
-  for (let at = open + 1; at < lines.length; at += 1) {
-    if (/^\s*\[/.test(lines[at])) {
-      end = at;
-      break;
-    }
-  }
-  return lines.slice(open + 1, end);
-}
-
-function withinBlock(lines, block) {
-  const open = lines.findIndex((line) => line.trim() === `[${block}]`);
-  if (open < 0) return [];
-  let end = lines.length;
-  for (let at = open + 1; at < lines.length; at += 1) {
-    if (/^\s*\[/.test(lines[at])) {
-      end = at;
-      break;
-    }
-  }
-  return lines.slice(open + 1, end);
 }
 
 function syncPath(project, key) {
@@ -1278,10 +1079,6 @@ function syncPath(project, key) {
 function syncDirectory(project, key) {
   const declared = project?.sync?.[key];
   return declared === undefined ? '' : syncPath(project, key);
-}
-
-export function packageManifestPath(project) {
-  return syncPath(project, 'packageManifest');
 }
 
 export const PACKAGE_MANAGER_KEYS = Object.freeze(['packageManifest', 'shellDirectory']);
@@ -1319,20 +1116,12 @@ export function shellIsGivenUp(project) {
   return shellDirectory(project) === '';
 }
 
-export function memberEntry(project) {
-  return workspaceRow(project, crateDirectoryPath(project));
-}
-
 export function crateMemberEntry(project) {
   return crateDirectoryPath(project);
 }
 
 export function memberCard(project) {
   return workspaceRow(project, crateCardOf(project));
-}
-
-export function strippedDirectoryPath(project, root = mirrorRoot(project)) {
-  return join(root, ...syncPath(project, 'shellDirectory').split('/').filter(Boolean));
 }
 
 export function productFace(project) {
@@ -1360,8 +1149,6 @@ export function productFace(project) {
   }
   return { face: 'Directory', directory };
 }
-
-export const productShell = productFace;
 
 export const SHELL_KEY = '_shell';
 
@@ -1472,15 +1259,6 @@ export function assertMechanismPairing(project) {
 
 export const ROOT_MEMBERSHIPS = Object.freeze(['pnpm-closure', 'mini-app-payload', 'own-resolver', 'nsh-app']);
 
-export function frontendDestinations(project) {
-  const declared = frontend(project);
-  if (declared === null) return [];
-  return declared.roots.map((root) => ({
-    path: root.path === '.' ? project.id : `${project.id}/${root.path}`,
-    membership: root.membership,
-  }));
-}
-
 const FRONTEND_PRODUCT_KEYS = ['source', 'artifact', 'command'];
 
 export function frontendProduct(project) {
@@ -1516,22 +1294,6 @@ export function frontendProduct(project) {
   return { ...stated, root: join(root, ...splitPlace(stated.source)) };
 }
 
-const PAYLOAD_MECHANISM = 'python-payload';
-
-const MINIAPP_META = 'meta.json';
-
-const MINIAPP_PACKAGE = 'package.json';
-
-const MINIAPP_SOURCE_DIR = 'source';
-
-const MINIAPP_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
-
-/** The host opens the app of a landed payload as `miniapps_dir/<app id>/meta.json`. */
-export function payloadLandingOf(project) {
-  if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
-  return join(miniappsDirectory(), miniAppId(project));
-}
-
 export function miniAppId(project) {
   const declaration = readJsonText(readFileSync(PAYLOAD_CARD, 'utf8'), PAYLOAD_CARD);
   if (typeof declaration?.appId !== 'string' || declaration.appId === '') {
@@ -1540,34 +1302,10 @@ export function miniAppId(project) {
   return declaration.appId;
 }
 
-/** The host reads an app through `meta.json`, the four files below `source/`, and the `package.json` of that directory. */
-export function miniAppFilesOf(project) {
-  const root = payloadLandingOf(project);
-  return [MINIAPP_META, MINIAPP_PACKAGE, ...MINIAPP_SOURCE_FILES.map((name) => `${MINIAPP_SOURCE_DIR}/${name}`)].map((name) => {
-    const at = join(root, ...name.split('/'));
-    if (!existsSync(at) || !statSync(at).isFile()) {
-      throw new Error(
-        `[absorbed-sources] ${at} stands nowhere, and the host opens a MiniApp through that file: a tree that carries an app carries ` +
-          'every file the reader asks for',
-      );
-    }
-    return at;
-  });
-}
-
-export function frontendTrees(project) {
-  return project;
-}
-
-export function payloadFrontendRootOf(project) {
-  const root = join(payloadRootOf(project), ...splitPlace(frontendProduct(project).root));
-  if (!existsSync(join(root, TREE_PACKAGE_MANIFEST))) {
-    throw new Error(
-      `[absorbed-sources] ${join(root, TREE_PACKAGE_MANIFEST)} stands nowhere, and the frontend root of ${project.id} is the one its ` +
-        '`取料` step laid there: the closure this run installs reads the card that root states',
-    );
-  }
-  return root;
+/** The host opens the app of a landed payload as `miniapps_dir/<app id>/meta.json`. */
+export function payloadLandingOf(project) {
+  if (mechanism(project) !== 'python-payload') return null;
+  return join(miniappsDirectory(), miniAppId(project));
 }
 
 function splitPlace(place) {
@@ -1616,11 +1354,6 @@ export function clientCard(text) {
   const card = readJsonText(text, TREE_PACKAGE_MANIFEST);
   if (card.dependencies !== undefined) delete card.dependencies.openalgo;
   return `${JSON.stringify(card, null, 2)}\n`;
-}
-
-export function frontendProductRoot(project) {
-  const { artifact } = frontendProduct(project);
-  return join(payloadFrontendRootOf(project), ...splitPlace(artifact));
 }
 
 export function frontend(project) {
@@ -1677,25 +1410,6 @@ export function payloadFrontendRoot(project) {
     );
   }
   return held[0].path;
-}
-
-export function payloadTrees(projects) {
-  return projects.filter((project) => payloadFrontendRoot(project) !== null);
-}
-
-export function frontendMembership(project, root) {
-  const declared = frontend(project);
-  if (declared === null) {
-    throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares no \`sync.frontend\`, so ${JSON.stringify(root)} has no membership`);
-  }
-  const held = declared.roots.find((entry) => entry.path === root);
-  if (held === undefined) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project?.id}\` names no \`sync.frontend\` root ${JSON.stringify(root)} among ` +
-        `${declared.roots.map((entry) => entry.path).join(', ')}, so nothing says where that frontend goes`,
-    );
-  }
-  return held.membership;
 }
 
 export function seedRootCard(card) {

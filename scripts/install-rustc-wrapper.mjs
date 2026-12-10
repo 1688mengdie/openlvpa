@@ -4,13 +4,9 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
 import { hostEnvironment, ownEnvironment, wrapperBinary } from "./build-environment.mjs";
-import { OWN_CRATES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
+import { OWN_CRATES, SEAM_CRATES, SEAM_HOST } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
 import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
-
-export const LAND = "--land-card-edges";
-
-export const PUT_BACK = "--put-back-the-cards";
 
 const PINNED = "rust-toolchain.toml";
 
@@ -28,16 +24,8 @@ const DEPENDENCIES_HEAD = "[dependencies]";
 
 const PACKAGE_HEAD = "[workspace.package]";
 
-export function runsThroughWrapper(args) {
-  return args.some((arg) => arg === LAND || arg === PUT_BACK);
-}
-
 function runCargo(args, { cwd, environment }) {
   return standRun("cargo", args, { cwd, environment });
-}
-
-export function wrapperArguments() {
-  return [];
 }
 
 function memberEntries(text) {
@@ -114,17 +102,12 @@ function addDependencyRows(card) {
   const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
   const missing = seamRows(card).filter(({ name }) => !stated.has(name)).map(({ row }) => row);
   if (missing.length === 0) return;
-  const head = cardHeadOf(rows);
+  const head = rows.some((line) => line.trim() === "[workspace]") ? "[workspace.dependencies]" : DEPENDENCIES_HEAD;
   const opened = rows.findIndex((line) => line.trim() === head);
   const end = rows.findIndex((line, at) => opened !== -1 && at > opened && /^\s*\[/u.test(line));
   const at = end === -1 ? rows.length : end;
   rows.splice(at, 0, ...missing);
   writeFileSync(card, rows.join("\n"), "utf8");
-}
-
-function cardHeadOf(rows) {
-  const root = rows.some((line) => line.trim() === "[workspace]");
-  return root ? "[workspace.dependencies]" : DEPENDENCIES_HEAD;
 }
 
 function copyTree(from, into) {

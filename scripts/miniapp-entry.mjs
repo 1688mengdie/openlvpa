@@ -22,7 +22,7 @@ import {
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { pnpmEnvironment, standRun } from './target-dir.mjs';
+import { pnpmEnvironment } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');

@@ -7,5 +7,3 @@ export const OWN_CRATES = [
 export const SEAM_CRATES = OWN_CRATES.filter((crate) => crate.startsWith('crates/seams/'));
 
 export const SEAM_HOST = 'third_party/agent-sdk';
-
-export const SEAM_HOST_PACKAGE = 'src/crates/providers';

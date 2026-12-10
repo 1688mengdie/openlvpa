@@ -13,10 +13,6 @@ function noStep(what) {
   return new Error(`[run-chain] ${what}: ${STANDSTILL}`);
 }
 
-function say(what) {
-  process.stdout.write(`[run-chain] ${what}\n`);
-}
-
 function spoken(command, args, cwd, environment) {
   return speakRun(command, args, { cwd, environment, stdio: 'inherit', windowsHide: true });
 }
