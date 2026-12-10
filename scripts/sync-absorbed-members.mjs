@@ -49,11 +49,9 @@ import {
   workspaceRow,
 } from './absorbed-sources.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-
 const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 
-const LANDED_EDGES = join(__dirname, 'extended-dependencies.json');
+const LANDED_EDGES = join(REPO_ROOT, 'scripts', 'extended-dependencies.json');
 
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
