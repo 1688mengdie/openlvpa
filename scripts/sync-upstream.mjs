@@ -32,10 +32,9 @@ import {
   shellFrameDirectories,
   shellIsGivenUp,
   takeRoot,
-  takeDirectory,
   treeFile,
   treeMember,
-  writtenDirectoryOf,
+  writtenPlaceOf,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
@@ -127,14 +126,6 @@ export function landTree(project, environment) {
   return at;
 }
 
-function takeCleared() {
-  rmSync(takeDirectory(), { recursive: true, force: true });
-}
-
-function mirrorCleared() {
-  rmSync(mirrorDirectory(), { recursive: true, force: true });
-}
-
 function carryStatedCards(project, at) {
   if (mechanism(project) === 'python-payload') return;
   const held = carriedLines(project);
@@ -182,6 +173,14 @@ function stripOne(project, homes) {
   }
 }
 
+function writtenSteps() {
+  return readJson(fileURLToPath(SHAPE)).steps ?? [];
+}
+
+function writtenProducts() {
+  return writtenSteps().flatMap(({ name: step, writes }) => (writes ?? []).map(({ name, at }) => ({ name, at, step })));
+}
+
 function writeDerivedFace(project, tree) {
   const face = shellFace();
   if (face === null) return;
@@ -190,17 +189,6 @@ function writeDerivedFace(project, tree) {
   const stated = readJson(at);
   const window = derivedWindow(face, tree);
   writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
-}
-
-function writtenProduct() {
-  const [written] = readJson(fileURLToPath(SHAPE)).steps.find(({ after }) => after === null)?.writes ?? [];
-  if (written === undefined) {
-    throw new Error(
-      `[sync-upstream] ${fileURLToPath(SHAPE)} states no product written by the step that stands after none, and the shell face is written ` +
-        'by that step',
-    );
-  }
-  return written;
 }
 
 function entriesOf(named) {
@@ -242,7 +230,6 @@ function mirrorTake(project, from, homes) {
   mkdirSync(dirname(to), { recursive: true });
   copyTree(from, to);
   const cards = takenCards(project, to, homes);
-  mirrorPatchSources(project, to);
   strippedCards(project, to, cards);
   console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}, carrying what the strip left`);
 }
@@ -437,21 +424,6 @@ function outsideTheMirror(project, where, line, taken) {
   return taken.includes(named) || EXCLUDED.test(line) ? null : named;
 }
 
-function mirrorPatchSources(project, to) {
-  const carriedRoot = join(REPO_ROOT, 'third_party');
-  if (!existsSync(carriedRoot)) return;
-  for (const entry of readdirSync(carriedRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const carried = join(carriedRoot, entry.name);
-    const laid = join(to, 'third_party', entry.name);
-    if (resolve(carried) === resolve(laid) || !existsSync(join(carried, TREE_MANIFEST))) continue;
-    rmSync(laid, { recursive: true, force: true });
-    mkdirSync(dirname(laid), { recursive: true });
-    copyTree(carried, laid);
-    console.log(`[sync-upstream] ${project.id}: ${entry.name} stands carried here at third_party/${entry.name}`);
-  }
-}
-
 function windowFace(project) {
   const shell = productFace(project);
   if (shell.face !== 'Window') return null;
@@ -625,9 +597,30 @@ function carriedLocks(root) {
 
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
+export function hostedProjects() {
+  return [...absorbedProjects(), seriesHome()].filter(
+    (project, at, held) => held.findIndex((entry) => entry.id === project.id) === at,
+  );
+}
+
+function takenTree(shipped, project) {
+  const at = takeRoot(project);
+  rmSync(at, { recursive: true, force: true });
+  mkdirSync(dirname(at), { recursive: true });
+  copyTree(shipped, at);
+  carryStatedCards(project, at);
+  return at;
+}
+
 function take(projects, environment) {
-  takeCleared();
-  for (const project of projects) landTree(project, environment);
+  const shipped = join(REPO_ROOT, 'third_party');
+  for (const project of projects) {
+    if (!existsSync(join(shipped, project.id, TREE_MANIFEST))) {
+      landTree(project, environment);
+      continue;
+    }
+    takenTree(join(shipped, project.id), project);
+  }
 }
 
 function compiledTrees(projects) {
@@ -635,7 +628,7 @@ function compiledTrees(projects) {
 }
 
 function landMirror(project, homes) {
-  const take = join(writtenDirectoryOf(writtenProduct()), project.id);
+  const take = takeRoot(project);
   writeDerivedFace(project, take);
   takeLocks(project);
   mirrorTake(project, take, homes);
@@ -699,7 +692,6 @@ function payload(projects, environment) {
 
 async function compose(projects, environment) {
   const own = ownEnvironment(environment);
-  mirrorCleared();
   const homes = mirroredHomes(projects);
   for (const project of projects) {
     if (payloadTree(project)) continue;
@@ -722,7 +714,9 @@ async function compose(projects, environment) {
 }
 
 function dissolve() {
-  takeCleared();
+  const removed = writtenProducts().map(({ name }) => name);
+  for (const name of removed) rmSync(writtenPlaceOf(name), { recursive: true, force: true });
+  console.log(`[sync-upstream] 消融: ${removed.join(', ')} leave the working root`);
 }
 
 export const STEPS = new Map([
@@ -734,6 +728,6 @@ export const STEPS = new Map([
 export async function runStep(name, environment) {
   const held = STEPS.get(name);
   if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
-  await held(absorbedProjects(), environment);
+  await held(hostedProjects(), environment);
   process.stdout.write(`[sync-upstream] ${name}: done\n`);
 }
