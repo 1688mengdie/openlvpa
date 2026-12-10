@@ -42,7 +42,7 @@ import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorb
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
-import { nsh } from './nsh-tool.mjs';
+import { fetchNsh, nshBinary } from './nsh-tool.mjs';
 import { buildMiniApp, landMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { SEED_ROOT } from './own-crates.mjs';
@@ -97,6 +97,7 @@ const HOST_VARIABLES = [
   ['LANG', 'Lang'],
   ['CI', 'Ci'],
   ['GITHUB_PATH', 'GithubPath'],
+  ['CC_wasm32_unknown_unknown', 'CC_wasm32-unknown-unknown'],
 ];
 
 export function hostEnvironment() {
@@ -647,7 +648,7 @@ const APP = 'src/apps/desktop-nsh';
 const WEB_TARGET = 'web';
 
 async function webComponent(environment) {
-  run(await nsh(environment), ['component', 'add', WEB_TARGET], REPO_ROOT, environment);
+  run(nshBinary(), ['component', 'add', WEB_TARGET], REPO_ROOT, environment);
 }
 
 function installWrapper(environment) {
@@ -720,6 +721,7 @@ function dissolve() {
 
 export const STEPS = new Map([
   ['取料', (projects, environment) => take(projects, environment)],
+  ['取物', (projects, environment) => fetchNsh(environment)],
   ['合成', (projects, environment) => compose(projects, environment)],
   ['消融', () => dissolve()],
 ]);
