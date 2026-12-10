@@ -140,6 +140,7 @@
       "takenCard": "package.json",
       "sync": {
         "mechanism": "cargo-workspace",
+        "nshVersion": "v0.8.1",
         "packageManifest": "package.json",
         "gitEdges": {},
         "workspaceDependencies": {

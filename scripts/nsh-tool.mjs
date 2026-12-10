@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { nativeCard } from './absorbed-sources.mjs';
-import { bench, chainEnvironment, standRun, targetPath } from './target-dir.mjs';
+import { SERIES_HOME, declaredProject, writtenPlaceOf } from './absorbed-sources.mjs';
+import { bench, chainEnvironment, standRun } from './target-dir.mjs';
 
 export const NSH_ASSETS = {
   'darwin-arm64': { asset: 'nsh-macos-arm64.tar.gz', sha256: '9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55' },
@@ -14,20 +14,12 @@ export const NSH_ASSETS = {
 
 const RELEASE_ROOT = 'https://github.com/longbridge/nsh/releases/download';
 
-export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
-
-const RUNNER_VERSION = /^\s*nsh-[A-Za-z0-9-]+\s*=\s*\{[^}]*\bversion\s*=\s*"=([^"]+)"/;
-
 function binaryName(platform = process.platform) {
   return platform === 'win32' ? 'nsh.exe' : 'nsh';
 }
 
 export function nshRoot() {
-  return targetPath('nsh', nshVersion());
-}
-
-export function nshHome() {
-  return nshRoot();
+  return join(writtenPlaceOf('nsh 落点'), nshVersion());
 }
 
 export function nshBinary() {
@@ -45,18 +37,14 @@ function releaseUrl(asset) {
 }
 
 export function nshVersion() {
-  const stated = readFileSync(nativeCard(), 'utf8')
-    .split('\n')
-    .map((line) => RUNNER_VERSION.exec(line)?.[1])
-    .filter((version) => version !== undefined);
-  const distinct = [...new Set(stated)];
-  if (distinct.length !== 1) {
+  const stated = declaredProject(SERIES_HOME, 'nshVersion')?.sync?.nshVersion;
+  if (typeof stated !== 'string' || stated === '') {
     throw new Error(
-      `[nsh-tool] ${nativeCard()} states nsh-* over ${distinct.length === 0 ? 'no version' : distinct.map((one) => `=${one}`).join(' and ')}, and ` +
-        'the one release of the CLI this chain lays is the release the runner is built against',
+      `[nsh-tool] the project \`${SERIES_HOME}\` states \`sync.nshVersion\` as ${JSON.stringify(stated)}, and the release of the CLI this ` +
+        'chain lays is stated in the seed and read here',
     );
   }
-  return `v${distinct[0]}`;
+  return stated;
 }
 
 function download(asset, work, environment) {
@@ -86,13 +74,16 @@ async function fetchRelease(environment) {
 }
 
 export async function nsh(environment) {
-  await fetchRelease(environment);
+  await fetchNsh(environment);
   return nshBinary();
 }
 
-export async function nshReleaseEnvironment(environment) {
-  await nsh(environment);
-  const at = nshHome();
+export function fetchNsh(environment) {
+  return fetchRelease(environment);
+}
+
+export function nshReleaseEnvironment(environment) {
+  const at = nshRoot();
   const binary = join(at, 'bin');
   const current = environment.PATH ?? environment.Path ?? '';
   const path = [binary, current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
