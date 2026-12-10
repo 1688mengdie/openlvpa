@@ -14,6 +14,10 @@
       "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/worker_pool.rs",
       "replacements": [
         {
+          "find": "    pub fn new(\n        miniapps_dir: PathBuf,\n        worker_host_path: PathBuf,\n        event_sink: Option<SharedMiniAppWorkerEventSink>,\n    ) -> MiniAppWorkerPoolResult<Self> {\n        let runtime = detect_runtime().ok_or_else(|| {\n            MiniAppWorkerPoolError::validation(\n                \"No JS runtime found (install Bun or Node.js)\".to_string(),\n            )\n        })?;\n        Ok(Self::from_runtime(\n            miniapps_dir,\n            worker_host_path,\n            runtime,\n            event_sink,\n        ))\n    }\n",
+          "replace": "    pub fn new(\n        miniapps_dir: PathBuf,\n        worker_host_path: PathBuf,\n        event_sink: Option<SharedMiniAppWorkerEventSink>,\n    ) -> MiniAppWorkerPoolResult<Self> {\n        let runtime = detect_runtime().map_err(|missing| {\n            MiniAppWorkerPoolError::validation(format!(\n                \"No managed python stands in this installation ({missing})\"\n            ))\n        })?;\n        Ok(Self::from_runtime(\n            miniapps_dir,\n            worker_host_path,\n            runtime,\n            event_sink,\n        ))\n    }\n"
+        },
+        {
           "find": "use serde_json::Value;\n",
           "replace": "use serde_json::Value;\n\nconst META_JSON: &str = \"meta.json\";\nconst DEFAULT_REQUIREMENTS: &str = \"requirements.txt\";\n"
         },
