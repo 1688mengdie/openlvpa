@@ -20,6 +20,7 @@ import {
   isDirectoryEntry,
   mechanism,
   memberLanding,
+  midwayPlaces,
   mirrorRoot,
   mirrorRootOf,
   patchSource,
@@ -33,7 +34,6 @@ import {
   treeFile,
   treeMember,
   writtenPlaceOf,
-  writtenProducts,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
@@ -622,22 +622,13 @@ export async function compose(projects, environment) {
   frontend(projects, own);
 }
 
-/** @typedef {{ take: '取料处', nsh: 'nsh 落点', bench: 'bench' }} Midway */
-/** @typedef {Record<Midway[keyof Midway], string>} Removed */
-
-/** @returns {Removed} */
 export function dissolve() {
-  const removed = /** @type {Array<{ name: '取料处' | 'nsh 落点' | 'bench', at: string }>} */ (midwayPlaces()).slice()
+  const removed = midwayPlaces()
     .map(({ name, at }) => ({ name, depth: at.split('/').filter((part) => part !== '' && part !== '.').length }))
     .sort((left, right) => right.depth - left.depth || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
     .map(({ name }) => name);
   for (const name of removed) rmSync(writtenPlaceOf(name), { recursive: true, force: true });
   console.log(`[sync-upstream] 消融: ${removed.join(', ')} leave the working root`);
-  return {
-    取料处: writtenPlaceOf('取料处'),
-    'nsh 落点': writtenPlaceOf('nsh 落点'),
-    bench: writtenPlaceOf('bench'),
-  };
 }
 
 export async function fetchNshStep(environment) {
