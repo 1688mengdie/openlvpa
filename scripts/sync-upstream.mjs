@@ -546,10 +546,6 @@ function carriedLocks(root) {
 
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
-export function hostedProjects() {
-  return absorbedProjects();
-}
-
 function takenTree(shipped, project) {
   const at = takeRoot(project);
   rmSync(at, { recursive: true, force: true });
@@ -559,7 +555,7 @@ function takenTree(shipped, project) {
   return at;
 }
 
-function take(projects, environment) {
+export function take(projects, environment) {
   const shipped = join(REPO_ROOT, SEED_ROOT);
   if (!existsSync(shipped)) {
     console.log(`[sync-upstream] 取料: ${shipped} stands nowhere, so the seed carries no tree of its own and every tree is taken from its upstream`);
@@ -643,7 +639,7 @@ function payload(projects, environment) {
   return payloadMirror;
 }
 
-async function compose(projects, environment) {
+export async function compose(projects, environment) {
   const own = ownEnvironment(environment);
   const homes = mirroredHomes(projects);
   for (const project of projects) {
@@ -666,7 +662,7 @@ async function compose(projects, environment) {
   }
 }
 
-function dissolve() {
+export function dissolve() {
   const removed = writtenProducts()
     .map(({ name, at }) => ({ name, depth: at.split('/').filter((part) => part !== '' && part !== '.').length }))
     .sort((left, right) => right.depth - left.depth || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
@@ -678,18 +674,4 @@ function dissolve() {
 export async function fetchNshStep(environment) {
   await fetchNsh(environment);
   return nshEnvironment(environment);
-}
-
-export const STEPS = new Map([
-  ['取料', (projects, environment) => take(projects, environment)],
-  ['取物', (projects, environment) => fetchNshStep(environment)],
-  ['合成', (projects, environment) => compose(projects, environment)],
-  ['消融', () => dissolve()],
-]);
-
-export async function runStep(name, environment) {
-  const held = STEPS.get(name);
-  if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
-  await held(hostedProjects(), environment);
-  process.stdout.write(`[sync-upstream] ${name}: done\n`);
 }
