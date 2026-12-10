@@ -14,7 +14,7 @@
         },
         {
           "find": "export const MINIAPPS_DIR = \"miniapps\";\nexport function parseArgs(argv = process.argv.slice(2)) {\n",
-          "replace": "export const MINIAPPS_DIR = \"miniapps\";\n\nexport { managedPythonResource } from \"./prepare-managed-python.mjs\";\nexport { miniappsResource } from \"./miniapps-resource.mjs\";\n\nexport function parseArgs(argv = process.argv.slice(2)) {\n"
+          "replace": "export const MINIAPPS_DIR = \"miniapps\";\nexport function parseArgs(argv = process.argv.slice(2)) {\n"
         },
         {
           "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n    [join(desktop, \"resources/worker_host.js\"), \"resources/worker_host.js\"],\n    // Built-in companion pet sprite sets (`api/companion_pet_api.rs`).\n    [join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],\n    [join(root, \"src/apps/extension-host/dist/extension-host.js\"), \"resources/ext-host/extension-host.js\"],\n    [join(root, \"THIRD_PARTY_NOTICES.md\"), \"THIRD_PARTY_NOTICES.md\"],\n    [join(root, \"src/crates/services/services-integrations/assets/models-dev.LICENSE.txt\"), \"third-party/models.dev/LICENSE.txt\"],\n    [join(root, \"src/crates/services/services-integrations/assets/models-dev.provenance.json\"), \"third-party/models.dev/provenance.json\"],\n    ...(flashgrep ? [flashgrep] : []),\n    ...(dshProfile ? [dshProfile] : []),\n  ];\n}\n\n",
@@ -35,8 +35,8 @@
       "file": "openbitfun/scripts/package-desktop-nsh-macos.mjs",
       "replacements": [
         {
-          "find": "  dshProfileResource,\n  flashgrepResource,\n",
-          "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n"
+          "find": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n  packageTargetTriple,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  signUpdaterArchive,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\n",
+          "replace": "  dshProfileResource,\n  flashgrepResource,\n  packageTargetTriple,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  signUpdaterArchive,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\n"
         },
         {
           "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource() }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n",
@@ -48,8 +48,8 @@
       "file": "openbitfun/scripts/package-desktop-nsh-windows.mjs",
       "replacements": [
         {
-          "find": "  dshProfileResource,\n  flashgrepResource,\n",
-          "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n"
+          "find": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";\n",
+          "replace": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";\n"
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n  }),\n",
@@ -61,8 +61,8 @@
       "file": "openbitfun/scripts/package-desktop-nsh-linux.mjs",
       "replacements": [
         {
-          "find": "  dshProfileResource,\n  flashgrepResource,\n",
-          "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n"
+          "find": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\n",
+          "replace": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\n"
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n  }),\n",
