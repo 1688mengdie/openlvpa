@@ -710,7 +710,10 @@ async function compose(projects, environment) {
 }
 
 function dissolve() {
-  const removed = writtenProducts().map(({ name }) => name);
+  const removed = writtenProducts()
+    .map(({ name, at }) => ({ name, depth: at.split('/').filter((part) => part !== '' && part !== '.').length }))
+    .sort((left, right) => right.depth - left.depth || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
+    .map(({ name }) => name);
   for (const name of removed) rmSync(writtenPlaceOf(name), { recursive: true, force: true });
   console.log(`[sync-upstream] 消融: ${removed.join(', ')} leave the working root`);
 }
