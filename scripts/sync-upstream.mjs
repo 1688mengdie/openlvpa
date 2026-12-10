@@ -10,6 +10,7 @@ import {
   absorbedProjects,
   buildConfigFiles,
   carriedCardNames,
+  compiledProjects,
   crateCardOf,
   crateEntryOf,
   declaredPatchFiles,
@@ -20,7 +21,6 @@ import {
   mechanism,
   memberLanding,
   mirrorRoot,
-  mirrorDirectory,
   mirrorRootOf,
   patchSource,
   payloadLandingOf,
@@ -570,10 +570,6 @@ export function take(projects, environment) {
   }
 }
 
-function compiledTrees(projects) {
-  return projects.filter((project) => mechanism(project) !== 'python-payload');
-}
-
 function landMirror(project, homes) {
   const take = takeRoot(project);
   writeDerivedFace(project, take);
@@ -609,7 +605,7 @@ function installWrapper(environment) {
 }
 
 function frontend(projects, environment) {
-  const closures = [...new Set(compiledTrees(projects).map((tree) => mirrorRoot(tree)))];
+  const closures = [...new Set(compiledProjects().map((tree) => mirrorRoot(tree)))];
   for (const closure of closures) {
     const held = pnpmEnvironment(environment);
     run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', `--dir=${closure}`], closure, held);
