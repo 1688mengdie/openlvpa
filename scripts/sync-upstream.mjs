@@ -591,9 +591,7 @@ function carriedLocks(root) {
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
 export function hostedProjects() {
-  return [...absorbedProjects(), seriesHome()].filter(
-    (project, at, held) => held.findIndex((entry) => entry.id === project.id) === at,
-  );
+  return absorbedProjects();
 }
 
 function takenTree(shipped, project) {
