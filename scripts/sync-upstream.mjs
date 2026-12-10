@@ -2,6 +2,7 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   REPO_ROOT,
   TREE_MANIFEST,
@@ -34,6 +35,7 @@ import {
   takeDirectory,
   treeFile,
   treeMember,
+  writtenDirectoryOf,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
@@ -47,6 +49,8 @@ import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
 const BENCH = 'lvpa-build-bench';
+
+const SHAPE = new URL('../crates/wiring/shape/chain.json', import.meta.url);
 
 function readJson(at) {
   try {
@@ -178,14 +182,26 @@ function stripOne(project, homes) {
   }
 }
 
-function writeDerivedFace(project, tree) {
+function writeDerivedFace(project) {
   const face = shellFace();
   if (face === null) return;
+  const tree = join(writtenDirectoryOf(writtenProduct()), project.id);
   const at = join(tree, ...shellFrameDirectories(project));
   if (!existsSync(at)) return;
   const stated = readJson(at);
   const window = derivedWindow(face, tree);
   writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
+}
+
+function writtenProduct() {
+  const [written] = readJson(fileURLToPath(SHAPE)).steps.find(({ after }) => after === null)?.writes ?? [];
+  if (written === undefined) {
+    throw new Error(
+      `[sync-upstream] ${fileURLToPath(SHAPE)} states no product written by the step that stands after none, and the shell face is written ` +
+        'by that step',
+    );
+  }
+  return written;
 }
 
 function entriesOf(named) {
@@ -620,10 +636,9 @@ function compiledTrees(projects) {
 }
 
 function landMirror(project, homes) {
-  const take = takeRoot(project);
-  writeDerivedFace(project, take);
+  writeDerivedFace(project);
   takeLocks(project);
-  mirrorTake(project, take, homes);
+  mirrorTake(project, takeRoot(project), homes);
   stripOne(project, homes);
   for (const stated of buildConfigFiles(project)) {
     installStepFileOf(project.id, stated);
