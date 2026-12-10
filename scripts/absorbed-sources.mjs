@@ -242,10 +242,10 @@ export function mirrorRoot(project) {
   return join(mirrorDirectory(), project.id);
 }
 
-const SHAPE_PATH = new URL('../crates/wiring/shape/chain.json', import.meta.url);
+export const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
-function readChain() {
-  return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), fileURLToPath(SHAPE_PATH));
+export function readChain() {
+  return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), SHAPE_PATH);
 }
 
 export function writtenSteps() {

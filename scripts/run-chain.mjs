@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -8,21 +8,19 @@ import {
   absorbedProjects,
   installStepFileOf,
   mirrorRoot,
+  readChain,
   seriesHome,
   writtenPlaceOf,
 } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
 import { ownEnvironment } from './build-environment.mjs';
-import { readJsonText } from './toml-lines.mjs';
 import { compose, dissolve, fetchNshStep, hostEnvironment, take } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
-const SHAPE = new URL('../crates/wiring/shape/chain.json', import.meta.url);
-
 function shape() {
-  return readJsonText(readFileSync(SHAPE, 'utf8'), fileURLToPath(SHAPE));
+  return readChain();
 }
 
 const STANDSTILL = 'this run stands still';
