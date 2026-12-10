@@ -182,10 +182,9 @@ function stripOne(project, homes) {
   }
 }
 
-function writeDerivedFace(project) {
+function writeDerivedFace(project, tree) {
   const face = shellFace();
   if (face === null) return;
-  const tree = join(writtenDirectoryOf(writtenProduct()), project.id);
   const at = join(tree, ...shellFrameDirectories(project));
   if (!existsSync(at)) return;
   const stated = readJson(at);
@@ -636,9 +635,10 @@ function compiledTrees(projects) {
 }
 
 function landMirror(project, homes) {
-  writeDerivedFace(project);
+  const take = join(writtenDirectoryOf(writtenProduct()), project.id);
+  writeDerivedFace(project, take);
   takeLocks(project);
-  mirrorTake(project, takeRoot(project), homes);
+  mirrorTake(project, take, homes);
   stripOne(project, homes);
   for (const stated of buildConfigFiles(project)) {
     installStepFileOf(project.id, stated);
