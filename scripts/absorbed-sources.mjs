@@ -130,7 +130,7 @@ export function treeFile(project, source, relative) {
   throw new Error(
     laid
       ? `[absorbed-sources] ${root} carries no ${relative}, and the ${source} lands that tree before any step reads it`
-      : `[absorbed-sources] ${root} stands nowhere, and no ${source} has landed there yet: run the \`${source === 'take' ? '取料' : '合成'}\` step before a step reads ${relative} of it`,
+      : `[absorbed-sources] ${root} stands nowhere, and no ${source} has landed there yet: run the step of the card that lays ${source} before a step reads ${relative} of it`,
   );
 }
 
@@ -1525,7 +1525,7 @@ export function payloadFrontendRootOf(project) {
   if (!existsSync(join(root, TREE_PACKAGE_MANIFEST))) {
     throw new Error(
       `[absorbed-sources] ${join(root, TREE_PACKAGE_MANIFEST)} stands nowhere, and the frontend root of ${project.id} is the one its ` +
-        '`取料` step laid there: the closure this run installs reads the card that root states',
+        '`take` step laid there: the closure this run installs reads the card that root states',
     );
   }
   payloadFrontendRoots.set(project.id, root);
@@ -1550,7 +1550,7 @@ export function frontendWorkspaceCard(project) {
 export function mirrorRootOf(project) {
   if (mechanism(project) === PAYLOAD_MECHANISM) {
     throw new Error(
-      `[absorbed-sources] the project \`${project.id}\` is a \`${PAYLOAD_MECHANISM}\` tree, which the \`取料\` step lays and the mirror never ` +
+      `[absorbed-sources] the project \`${project.id}\` is a \`${PAYLOAD_MECHANISM}\` tree, which the \`take\` step lays and the mirror never ` +
         'carries: its frontend stands at no place of the mirror',
     );
   }
@@ -1560,14 +1560,14 @@ export function mirrorRootOf(project) {
 export function payloadRootOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) {
     throw new Error(
-      `[absorbed-sources] the project \`${project.id}\` is not a \`${PAYLOAD_MECHANISM}\` tree, so no \`取料\` step lays a payload frontend ` +
+      `[absorbed-sources] the project \`${project.id}\` is not a \`${PAYLOAD_MECHANISM}\` tree, so no \`take\` step lays a payload frontend ` +
         'of it',
     );
   }
   const taken = takeRoot(project);
   if (!existsSync(taken)) {
     throw new Error(
-      `[absorbed-sources] ${taken} stands nowhere, and the frontend of ${project.id} is the one its \`取料\` step lands there: a ` +
+      `[absorbed-sources] ${taken} stands nowhere, and the frontend of ${project.id} is the one its \`take\` step lands there: a ` +
         'product this run builds reads the tree that step laid',
     );
   }
