@@ -669,13 +669,25 @@ export function checkAnchors(name, replacements, landed) {
   }
 }
 
+/** `resources/` is this repository's own tree: it takes nothing from a tree, so no landing of a declaration opens on it. */
+export const REPOSITORY_TREE = 'resources';
+
+function repositoryFile(where) {
+  const at = join(REPO_ROOT, ...where.split('/').filter((part) => part !== '' && part !== '.'));
+  if (!existsSync(at)) {
+    throw new Error(`[absorbed-sources] ${where} is a file of ${REPOSITORY_TREE}/, and that file stands nowhere in this repository`);
+  }
+  return at;
+}
+
 export function patchSource(source, face, name) {
   const landed = face?.landed ?? null;
   const replacements = (face?.replacements ?? []).filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement?.replace === 'string',
   );
-  checkAnchors(name, replacements, landed);
-  let text = flatten(source);
+  const own = landed === null && String(source).replace(/\\/g, '/').startsWith(`${REPOSITORY_TREE}/`);
+  checkAnchors(own ? undefined : name, replacements, landed);
+  let text = flatten(own ? readFileSync(repositoryFile(source), 'utf8') : source);
   const lost = [];
   for (const [stated, { find, replace }] of replacements.entries()) {
     const count = occurrences(text, find);
@@ -890,12 +902,24 @@ export function carriedCardNames(project) {
 }
 
 function statedWheres(project) {
-  return [...mirrorCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
+  return [...mirrorCards(project).keys(), ...repositoryFiles(project)].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
+}
+
+/** The files a declaration lands whole in this repository itself: their content stands in `resources/` and nowhere in a tree. */
+function repositoryFiles(project) {
+  return declaredPatchFiles()
+    .filter(({ place }) => place.tree === project.id)
+    .flatMap(({ files }) => files.map((entry) => entry.file))
+    .filter((where) => where.startsWith(`${REPOSITORY_TREE}/`))
+    .filter((where, at, all) => all.indexOf(where) === at);
 }
 
 function carriedText(patched, carried, where) {
   const landed = patched.get(where)?.text;
-  return landed !== undefined && landed !== '' ? landed : carried.get(where)?.text ?? null;
+  if (landed !== undefined && landed !== '') return landed;
+  const stated = carried.get(where)?.text;
+  if (stated !== undefined) return stated;
+  return where.startsWith(`${REPOSITORY_TREE}/`) ? readFileSync(repositoryFile(where), 'utf8') : null;
 }
 
 function rootCardText(project) {

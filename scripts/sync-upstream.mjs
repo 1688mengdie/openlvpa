@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   REPO_ROOT,
+  REPOSITORY_TREE,
   TREE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
@@ -35,6 +36,7 @@ import {
   treeFile,
   treeMember,
 } from './absorbed-sources.mjs';
+import { managedPythonCard, managedPythonResource } from './prepare-managed-python.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
@@ -530,6 +532,11 @@ function patches(projects) {
       landed.push(`${name}: lands as ${place.landed}, and the payload carries it under ${MINIAPP_DECLARATION}`);
       continue;
     }
+    if (face.files?.[0]?.file.startsWith(`${REPOSITORY_TREE}/`)) {
+      applyRepositoryPatch(name, files);
+      landed.push(`${name}: anchors on ${REPOSITORY_TREE}/, and no take is laid there`);
+      continue;
+    }
     if (files.length === 0) {
       landed.push(`${name}: names no source, so it is read by no step`);
       continue;
@@ -557,16 +564,27 @@ function patches(projects) {
   return new Set(['patched']);
 }
 
+function applyRepositoryPatch(name, files) {
+  for (const entry of files) {
+    const landed = patchSource(entry.file, { landed: null, replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })) }, name);
+    const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
+    if (missed.length !== 0) {
+      throw new Error(`[sync-upstream] ${name} lands part of ${entry.file} and ${missed.join(', ')}, and a file landed in part carries the statements that read what the missed one was to state`);
+    }
+    const at = join(REPO_ROOT, ...entry.file.split('/'));
+    if (readFileSync(at, 'utf8').replace(/\r\n/g, '\n') === landed.text) continue;
+    writeFileSync(at, landed.text, 'utf8');
+  }
+}
+
 function applyPatch(name, face, entry, project) {
-  const at = join(mirrorRootOf(project), ...treeMember(entry.file).split('/'));
   if (entry.body !== undefined) {
+    const at = join(mirrorRootOf(project), ...treeMember(entry.file).split('/'));
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, entry.body, 'utf8');
-    return { laid: true, said: `lays ${entry.file}` };
+    return { laid: true, said: `writes ${entry.file}` };
   }
-  if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the mirror carries no such source` };
-  const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-  const landed = patchSource(source, { landed: face.landed, replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })) }, name);
+  const landed = patchSource(entry.file, { landed: face.landed, replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })) }, name);
   const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
   if (missed.length !== 0) {
     throw new Error(
@@ -574,7 +592,13 @@ function applyPatch(name, face, entry, project) {
         'in part carries the statements that read what the missed one was to state',
     );
   }
-  if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
+  if (landed.text === '') return { laid: false, said: `anchors on ${entry.file}, and the mirror carries no such source` };
+  const at = join(mirrorRootOf(project), ...treeMember(entry.file).split('/'));
+  if (!existsSync(at)) {
+    throw new Error(`[sync-upstream] ${name} lands ${landed.stated} statement(s) in ${entry.file}, and that file is no source the take carries`);
+  }
+  if (landed.text === readFileSync(at, 'utf8').replace(/\r\n/g, '\n')) return { laid: true, said: `lands ${landed.stated} statement(s) in ${entry.file}` };
+  writeFileSync(at, landed.text, 'utf8');
   return { laid: true, said: `lands ${landed.stated} statement(s) in ${entry.file}` };
 }
 
@@ -613,10 +637,17 @@ const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-sh
 function take(projects, environment) {
   takeCleared();
   for (const project of projects) landTree(project, environment);
+  managedPython();
 }
 
 function compiledTrees(projects) {
   return projects.filter((project) => mechanism(project) !== 'python-payload');
+}
+
+/** The python a package carries is taken once, at the digest the card states, before `合成` reads it beside the tree. */
+function managedPython() {
+  for (const triple of Object.keys(managedPythonCard().assets)) managedPythonResource(triple);
+  console.log(`[sync-upstream] python: the interpreter the card states is unpacked below the working root`);
 }
 
 function landMirror(project, homes) {
