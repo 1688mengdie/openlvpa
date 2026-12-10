@@ -26,6 +26,7 @@ function noStep(what) {
 
 function readShape() {
   const held = shape();
+  const RECIPES = recipesFromCard(held);
   const steps = held.steps ?? [];
   const entrances = held.entrances ?? [];
   const stepNames = new Set();
@@ -106,19 +107,20 @@ function fromMirror(environment) {
   return desktopDev(environment);
 }
 
-const RECIPES = new Map([
-  ['取料', (environment) => runStep('取料', environment)],
-  ['合成', (environment) => runStep('合成', environment)],
-  ['消融', (environment) => runStep('消融', environment)],
-  ['打包', pack],
-  ['起', fromMirror],
-]);
+const TERMINUS_BEHAVIOURS = [pack, fromMirror];
+
+function recipesFromCard(card) {
+  const steps = new Map((card.steps ?? []).map(({ name }) => [name, (environment) => runStep(name, environment)]));
+  const termini = new Map((card.entrances ?? []).map(({ terminus }, at) => [terminus, TERMINUS_BEHAVIOURS[at]]));
+  return new Map([...steps, ...termini]);
+}
 
 const UNDOING = new Map([['取料', (environment) => dissolved(environment)]]);
 
 async function dissolved(environment) {
-  await RECIPES.get('消融')(environment);
-  await RECIPES.get('取料')(environment);
+  const { get } = recipesFromCard(shape());
+  await get('消融')(environment);
+  await get('取料')(environment);
 }
 
 async function undone(steps, at, environment, error) {
@@ -131,7 +133,7 @@ export async function runChain(entranceName) {
   const environment = await nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
   for (let at = 0; at < steps.length; at += 1) {
     try {
-      await RECIPES.get(steps[at])(environment);
+      await recipesFromCard(shape()).get(steps[at])(environment);
     } catch (error) {
       await undone(steps, at, environment, error);
     }
