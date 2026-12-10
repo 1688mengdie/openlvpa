@@ -18,10 +18,15 @@ export const PATCH_SUFFIX = '.patch.json';
 
 export const LANDING_TREES = Object.freeze({ member: 'member:', frontend: 'frontend:' });
 
-/** The directory a landed payload tree stands at in the mirror, which is the directory a package carries it below. */
-export const MINIAPPS_DIR = 'miniapps';
-
 export const TREE_MANIFEST = 'Cargo.toml';
+
+export const SYNTHESIS_STEP = '合成';
+
+export const CHAIN_SHAPE_PATH = join(SCRIPT_DIR, '..', 'crates', 'wiring', 'shape', 'chain.json');
+
+export const PAYLOAD_LANDING_PRODUCT = 'payload落点';
+
+export const MIRROR_DIRECTORY = 'mirror';
 
 export const SERIES_HOME = 'openbitfun';
 
@@ -218,8 +223,6 @@ export function cardPath(value, base) {
 
 export const TAKE_DIRECTORY = 'take';
 
-export const MIRROR_DIRECTORY = 'mirror';
-
 const NAMED_SEGMENT = /^[^\\/]+$/u;
 
 export function asciiPath(segments) {
@@ -242,8 +245,48 @@ export function takeDirectory() {
   return join(targetDir(), TAKE_DIRECTORY);
 }
 
+function chainShape() {
+  if (!existsSync(CHAIN_SHAPE_PATH)) {
+    throw new Error(`[absorbed-sources] ${CHAIN_SHAPE_PATH} stands nowhere, and the products of the steps stand stated there`);
+  }
+  return readJsonText(readFileSync(CHAIN_SHAPE_PATH, 'utf8'), CHAIN_SHAPE_PATH);
+}
+
+export function productPlace(product) {
+  const holders = (chainShape().steps ?? []).filter((step) => (step?.writes ?? []).includes(product));
+  if (holders.length !== 1) {
+    throw new Error(
+      `[absorbed-sources] ${CHAIN_SHAPE_PATH} states ${holders.length} steps writing ${JSON.stringify(product)}, and a product stands ` +
+        'written by one step',
+    );
+  }
+  return holders[0];
+}
+
 export function mirrorDirectory() {
+  const product = productPlace(MIRROR_DIRECTORY);
+  if (product.name !== SYNTHESIS_STEP) {
+    throw new Error(
+      `[absorbed-sources] ${CHAIN_SHAPE_PATH} states ${JSON.stringify(MIRROR_DIRECTORY)} written by the step ${product.name}, and the ` +
+        `directory every tree of the product stands below is the one the \`${SYNTHESIS_STEP}\` step lays`,
+    );
+  }
   return join(targetDir(), MIRROR_DIRECTORY);
+}
+
+const LANDINGS = Object.freeze({
+  [MIRROR_DIRECTORY]: (segments) => join(mirrorDirectory(), ...segments),
+  [PAYLOAD_LANDING_PRODUCT]: (segments) => join(mirrorDirectory(), ...segments),
+});
+
+export function landingDirectoryOf(product, segments) {
+  if (!Object.hasOwn(LANDINGS, product)) {
+    throw new Error(
+      `[absorbed-sources] ${JSON.stringify(product)} is written by the step ${productPlace(product).name} and stands at no directory this ` +
+        `repository reads: a landed place opens on ${Object.keys(LANDINGS).join(' or ')}`,
+    );
+  }
+  return LANDINGS[product](segments);
 }
 
 const SOURCES = Object.freeze({ take: takeRoot, mirror: mirrorRoot });
@@ -1477,12 +1520,12 @@ const MINIAPP_SOURCE_DIR = 'source';
 const MINIAPP_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
 
 /**
- * The directory the app of a landed payload tree stands at, or `null` where the tree is no payload. The host opens that app as
- * `miniapps_dir/<app id>/meta.json`, so the directory is the id the identity card states rather than the tree it was landed from.
+ * The directory the app of a landed payload tree stands at, or `null` where the tree is no payload. The host opens that app below
+ * the landing the `合成` step writes, at the id the identity card states rather than the tree it was landed from.
  */
 export function payloadLandingOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
-  return join(mirrorDirectory(), MINIAPPS_DIR, miniAppId(project));
+  return landingDirectoryOf(PAYLOAD_LANDING_PRODUCT, [miniAppId(project)]);
 }
 
 /** The app id the MiniApp of a payload tree answers to, read from the identity card the tree declares. */
