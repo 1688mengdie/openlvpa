@@ -8,6 +8,7 @@ import {
   TREE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
+  anchorsOneAt,
   buildConfigFiles,
   carriedCardNames,
   compiledProjects,
@@ -22,7 +23,6 @@ import {
   midwayPlaces,
   mirrorRoot,
   mirrorRootOf,
-  patchSource,
   payloadLandingOf,
   payloadRootOf,
   productFace,
@@ -496,14 +496,7 @@ function applyPatch(name, entry, project) {
   }
   if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the tree carries no such source` };
   const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-  const landed = patchSource(source, entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })));
-  const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
-  if (missed.length !== 0) {
-    throw new Error(
-      `[sync-upstream] ${name} lands part of ${entry.file} and ${missed.join(', ')}, and a declaration lands whole or not at all: a file landed ` +
-        'in part carries the statements that read what the missed one was to state',
-    );
-  }
+  const landed = anchorsOneAt(name, entry, source);
   if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
   return { laid: true, said: `lands ${landed.stated} statement(s) in ${entry.file}` };
 }
