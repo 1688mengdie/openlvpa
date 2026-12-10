@@ -653,8 +653,9 @@ export function patchSource(source, replacements) {
   if (held.length === 0) return { text: flatten(source), stated: 0, lost: null };
   let text = flatten(source);
   for (const [order, { find, replace }] of held.entries()) {
-    if (!text.includes(find)) return { text, stated: held.length, lost: { find, order: order + 1 } };
-    text = text.split(find).join(replace);
+    const parts = text.split(find);
+    if (parts.length !== 2) return { text, stated: held.length, lost: { find, order: order + 1, hits: parts.length - 1 } };
+    text = parts.join(replace);
   }
   return { text, stated: held.length, lost: null };
 }
