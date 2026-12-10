@@ -3,8 +3,8 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { REPOSITORY_ROOT, standRun, pnpmEnvironment } from './target-dir.mjs';
 import {
-  REPOSITORY_ROOT,
   TREE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
@@ -19,21 +19,17 @@ import {
   installStepFileOf,
   isDirectoryEntry,
   mechanism,
-  memberLanding,
   midwayPlaces,
-  mirrorCardOf,
   mirrorRoot,
   mirrorRootOf,
   payloadLandingOf,
   payloadRootOf,
   productFace,
-  rootCardSeed,
   seriesHome,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
   takeRoot,
-  treeFile,
   treeMember,
   writtenPlaceOf,
   writtenProducts,
@@ -47,7 +43,6 @@ import { fetchNsh, nshBinary, nshEnvironment } from './nsh-tool.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
-import { standRun, chainEnvironment, pnpmEnvironment, targetDir } from './target-dir.mjs';
 
 const BENCH = writtenPlaceOf('lvpa-build-bench');
 
@@ -441,14 +436,6 @@ function cutWindowFace(project, root, window) {
     removed.push(`${window.directory.join('/')}/${inside}`);
   }
   return removed;
-}
-
-export function rootCardOf(project) {
-  return mirrorCardOf(project, TREE_PACKAGE_MANIFEST);
-}
-
-export function seedRootCard(project) {
-  return rootCardSeed(readJsonText(mirrorCardOf(project, TREE_PACKAGE_MANIFEST), `${project.id}/${TREE_PACKAGE_MANIFEST}`));
 }
 
 const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';

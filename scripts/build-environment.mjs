@@ -1,7 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { REPOSITORY_ROOT, chainEnvironment, targetDir } from "./target-dir.mjs";
-import { mirrorDirectory } from "./absorbed-sources.mjs";
+import { REPOSITORY_ROOT, chainEnvironment, targetDir, targetPath } from "./target-dir.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
@@ -73,12 +72,16 @@ export function ownEnvironment(environment) {
   return chainEnvironment(carried, environment);
 }
 
+function mirrorDirectory() {
+  return targetPath("成品仓");
+}
+
 export function wrapperBinary() {
   return join(targetDir(), BUILT, `${WRAPPER}.exe`);
 }
 
 export function wrapperCard() {
-  const card = join(mirrorDirectory(), CARGO_DIRECTORY, CARD);
+  const card = join(targetPath("成品仓"), CARGO_DIRECTORY, CARD);
   mkdirSync(dirname(card), { recursive: true });
   writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperBinary().replace(/\\/g, "/"))}\n`, "utf8");
   return card;

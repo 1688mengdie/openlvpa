@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { targetDir } from './target-dir.mjs';
 import {
   TREE_PACKAGE_MANIFEST,
   TREE_WORKSPACE_CARD,
@@ -11,14 +12,11 @@ import {
   memberLanding,
   mirrorCardOf,
   mirrorRoot,
-  payloadLandingOf,
   payloadFrontendRoot,
   rootCardSettings,
-  seedRootCard,
   workspaceMembers,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
-import { targetDir } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const SENTINEL = '# [upstream-sync]';

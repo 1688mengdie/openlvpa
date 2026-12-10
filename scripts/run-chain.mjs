@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { absorbedProjects, packageScript } from './absorbed-sources.mjs';
-import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
 import { hostEnvironment, ownEnvironment } from './build-environment.mjs';
+import { absorbedProjects, packageScript } from './absorbed-sources.mjs';
+import { desktopDev } from './desktop-dev.mjs';
 import { compose, dissolve, fetchNshStep, take } from './sync-upstream.mjs';
 
 const STANDSTILL = 'this run stands still';

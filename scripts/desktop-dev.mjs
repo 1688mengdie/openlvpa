@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
-import { REPOSITORY_ROOT, nativeCard } from './absorbed-sources.mjs';
+import { REPOSITORY_ROOT, spawnCommand, targetDir } from './target-dir.mjs';
 import { build, watchBackend } from './desktop-dev-build.mjs';
+import { nativeCard } from './absorbed-sources.mjs';
 import { startDevServer } from './dev-server.mjs';
-import { spawnCommand, targetDir } from './target-dir.mjs';
 
 function startRunner({ runner, app, url, environment, stage = (from) => from }) {
   return spawnCommand(stage(runner), [], {

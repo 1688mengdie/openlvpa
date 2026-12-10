@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { nshVersion, writtenPlaceOf } from './absorbed-sources.mjs';
 import { bench, chainEnvironment, standRun } from './target-dir.mjs';
+import { nshVersion, writtenPlaceOf } from './absorbed-sources.mjs';
 
 export const NSH_ASSETS = {
   'darwin-arm64': { asset: 'nsh-macos-arm64.tar.gz', sha256: '9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55' },

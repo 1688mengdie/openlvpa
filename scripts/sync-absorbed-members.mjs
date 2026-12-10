@@ -5,13 +5,12 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
 import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
-import { targetDir, targetPath } from './target-dir.mjs';
+import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 import {
   DECLARATION_PATH,
   EXCLUDED_CRATES,
   EXCLUDED_FROM_VENDOR,
   NATIVE_ONLY_EDGES,
-  REPOSITORY_ROOT,
   SERIES_HOME,
   TREE_MANIFEST,
   absorbedProjects,
@@ -29,15 +28,13 @@ import {
   frontendRoots,
   mechanism,
   memberCard,
-  memberLanding,
   mirrorRoot,
   mirrorTomlCards,
   nativeOnlyCards,
   patchedCrateEdges,
-  patchSource,
   rootCardPath,
+  rootCardSeed,
   rootDependencyKeys,
-  seedRootCard,
   shellDirectory,
   snapshotMemberOf,
   snapshotSections,
@@ -2236,7 +2233,7 @@ export function rootCard() {
   ];
   const card = writeRootCard(hostText, readFileSync(HOST_ATTRIBUTES, 'utf8'), parts);
   writeAttributes(card.attributes);
-  return seedCard(seedRootCard(readJsonText(card.manifest, rootCardPath())));
+  return seedCard(rootCardSeed(readJsonText(card.manifest, rootCardPath())));
 }
 
 function expectedSegments() {

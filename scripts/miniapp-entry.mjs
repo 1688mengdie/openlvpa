@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { REPOSITORY_ROOT, pnpmEnvironment } from './target-dir.mjs';
 import {
   LANDING_TREES,
-  REPOSITORY_ROOT,
   TREE_PACKAGE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
@@ -14,15 +14,14 @@ import {
   frontendWorkspaceCard,
   hiddenFromWalk,
   landedPlace,
-  payloadLandingOf,
   mirrorRoot,
-  anchorsOneAt,
+  payloadLandingOf,
   payloadFrontendRoot,
+  anchorsOneAt,
   strippedName,
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { pnpmEnvironment } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');

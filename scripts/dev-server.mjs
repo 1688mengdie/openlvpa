@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { spawnCommand, targetDir } from './target-dir.mjs';
 import { mirrorRoot, seriesHome } from './absorbed-sources.mjs';
 import { nshBinary } from './nsh-tool.mjs';
-import { spawnCommand, targetDir } from './target-dir.mjs';
 
 export const ENTRY = 'src/apps/desktop-nsh/App.tsx';
 

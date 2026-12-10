@@ -5,8 +5,6 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
-export { REPOSITORY_ROOT };
-
 const SCRIPT_DIR = join(REPOSITORY_ROOT, 'scripts');
 
 export const DECLARATION_PATH = join(SCRIPT_DIR, 'absorbed-sources.json');
@@ -153,10 +151,11 @@ export function treeMember(entry) {
   return entry.split('/').filter((part) => part !== '' && part !== '.').join('/');
 }
 
+const rootedAt = (one, base) => base === '' || one === base || one.startsWith(`${base}/`);
+
 export function memberRow(project, entry) {
   const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
-  const rootedAt = (one, base) => base === '' || one === base || one.startsWith(`${base}/`);
   return rootedAt(inside, root) ? inside : cardPath(inside, root);
 }
 
@@ -226,10 +225,6 @@ export function writtenProducts() {
   return readChain().products ?? [];
 }
 
-export function mirrorDirectory() {
-  return writtenPlaceOf('成品仓');
-}
-
 export function midwayPlaces() {
   return readChain().midway ?? [];
 }
@@ -286,10 +281,6 @@ export function seriesHome() {
 
 export function rootCardPath() {
   return targetPath(TREE_MANIFEST);
-}
-
-export function lockPath() {
-  return join(targetDir(), 'Cargo.lock');
 }
 
 export function declarationOf(project) {
