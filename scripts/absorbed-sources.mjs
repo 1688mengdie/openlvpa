@@ -45,6 +45,14 @@ export function rootCardSettings() {
   return Object.entries(declared).map(([key, value]) => [key, JSON.stringify(value)]);
 }
 
+export function rootCardMerges() {
+  const declared = declaration()?.rootCardMerges;
+  if (declared === undefined || !Array.isArray(declared) || declared.some((key) => typeof key !== 'string' || key === '')) {
+    throw new Error(`[absorbed-sources] ${DECLARATION_PATH} states rootCardMerges as no list of keys, and the root card takes the tables it names`);
+  }
+  return [...declared];
+}
+
 export function nshVersion() {
   const declared = declaration()?.nshVersion;
   if (typeof declared !== 'string' || declared === '') {
@@ -563,6 +571,8 @@ const WRITTEN_TAG = /<[A-Za-z][^\s/>]*\b[^\s=>/]*\s*=\s*"(?<locale>[a-z]{2}(?:-[
 
 const PAYLOAD_CARD = join(SCRIPT_DIR, 'miniapp-payload.json');
 
+const PAYLOAD_MECHANISM = 'python-payload';
+
 function payloadLocale(project, where) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
   if (!existsSync(PAYLOAD_CARD)) {
@@ -845,11 +855,13 @@ export function mirrorTomlCards(project) {
 
 export function mirrorCardOf(project, name) {
   const held = mirrorCards(project).get(name);
-  if (held !== undefined) return held.text;
-  throw new Error(
-    `[absorbed-sources] the mirror of ${project.id} carries no ${name} at its root, and the readers of that name open it off that ` +
-      'card alone',
-  );
+  if (held === undefined) {
+    throw new Error(
+      `[absorbed-sources] the mirror of ${project.id} carries no ${name} at its root, and the readers of that name open it off that ` +
+        'card alone',
+    );
+  }
+  return name === TREE_PACKAGE_MANIFEST ? rootCardOf(project, readJsonText(held.text, `${project.id}/${name}`)) : held.text;
 }
 
 export function carriedCardNames(project) {
@@ -1396,22 +1408,23 @@ export function payloadFrontendRoot(project) {
   return held[0].path;
 }
 
-export function seedRootCard(card) {
-  const taken = readFileSync(treeFile(seriesHome(), 'seed', TREE_PACKAGE_MANIFEST), 'utf8');
-  const terminator = taken.includes('\r\n') ? '\r\n' : '\n';
+export function rootCardOf(project, card) {
   for (const [key, value] of rootCardSettings()) card[key] = JSON.parse(value);
-  const merges = rootCardMerges();
-  if (merges.length === 0) return `${JSON.stringify(card, null, 2)}${terminator}`;
-  const held = readJsonText(taken, TREE_PACKAGE_MANIFEST);
-  for (const key of merges) {
-    const stated = held?.[key];
+  for (const key of rootCardMerges()) {
+    const stated = card?.[key];
     if (typeof stated !== 'object' || stated === null || Array.isArray(stated)) {
       throw new Error(
-        `[absorbed-sources] ${DECLARATION_PATH} merges \`${key}\` into the root card and the card of ${SERIES_HOME} states it as ` +
+        `[absorbed-sources] ${DECLARATION_PATH} merges \`${key}\` into the root card and the card of ${project.id} states it as ` +
           `${JSON.stringify(stated)}, and one card takes the table another states`,
       );
     }
-    card[key] = stated;
   }
-  return `${JSON.stringify(card, null, 2)}${terminator}`;
+  return `${JSON.stringify(card, null, 2)}\n`;
+}
+
+export function rootCardSeed(card) {
+  const terminator = readFileSync(treeFile(seriesHome(), 'seed', TREE_PACKAGE_MANIFEST), 'utf8').includes('\r\n') ? '\r\n' : '\n';
+  for (const [key, value] of rootCardSettings()) card[key] = JSON.parse(value);
+  if (rootCardMerges().length === 0) return `${JSON.stringify(card, null, 2)}${terminator}`;
+  return rootCardOf(seriesHome(), card);
 }

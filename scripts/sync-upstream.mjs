@@ -21,11 +21,13 @@ import {
   mechanism,
   memberLanding,
   midwayPlaces,
+  mirrorCardOf,
   mirrorRoot,
   mirrorRootOf,
   payloadLandingOf,
   payloadRootOf,
   productFace,
+  rootCardSeed,
   seriesHome,
   shellFace,
   shellFrameDirectories,
@@ -441,16 +443,22 @@ function cutWindowFace(project, root, window) {
   return removed;
 }
 
+export function rootCardOf(project) {
+  return mirrorCardOf(project, TREE_PACKAGE_MANIFEST);
+}
+
+export function seedRootCard(project) {
+  return rootCardSeed(readJsonText(mirrorCardOf(project, TREE_PACKAGE_MANIFEST), `${project.id}/${TREE_PACKAGE_MANIFEST}`));
+}
+
 const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
 
 const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
-const PAYLOAD_MECHANISM = 'python-payload';
-
 const MINIAPP_DECLARATION = 'scripts/miniapp-payload.json';
 
 function payloadTree(project) {
-  return mechanism(project) === PAYLOAD_MECHANISM;
+  return mechanism(project) === 'python-payload';
 }
 
 function landedRoot(project) {
