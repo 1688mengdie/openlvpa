@@ -251,7 +251,11 @@ export function readChain() {
 }
 
 export function writtenProducts() {
-  return readChain().places ?? [];
+  return readChain().products ?? [];
+}
+
+export function midwayPlaces() {
+  return readChain().midway ?? [];
 }
 
 export function writtenPlaceOf(name) {
@@ -259,11 +263,12 @@ export function writtenPlaceOf(name) {
 }
 
 function namedPlace(name) {
-  const held = writtenProducts().find((place) => place.name === name);
+  const places = [...writtenProducts(), ...midwayPlaces()];
+  const held = places.find((place) => place.name === name);
   if (held === undefined) {
     throw new Error(
       `[absorbed-sources] ${name} is no place crates/wiring/shape/chain.json states, and a place below the working root opens on ` +
-        `the name that card states: ${writtenProducts().map((place) => place.name).join(', ')}`,
+        `the name that card states: ${places.map((place) => place.name).join(', ')}`,
     );
   }
   return held;

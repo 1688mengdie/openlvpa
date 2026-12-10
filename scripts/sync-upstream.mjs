@@ -487,7 +487,6 @@ function patches(projects) {
       + `landing in ${[...claimed].join(', ') || 'no tree'}`,
   );
   for (const where of landed) console.log(`[sync-upstream] patches: ${where}`);
-  return new Set(['patched']);
 }
 
 function applyPatch(name, entry, project) {
@@ -607,9 +606,10 @@ function payload(projects, environment) {
   for (const held of syncOpenAlgoFrontend()) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);
   }
-  return payloadMirror;
+  console.log(`[sync-upstream] payload: the MiniApp of ${project.id} stands at ${payloadMirror}`);
 }
 
+/** @returns {Promise<void>} */
 export async function compose(projects, environment) {
   const own = ownEnvironment(environment);
   const homes = mirroredHomes(projects);
@@ -633,13 +633,22 @@ export async function compose(projects, environment) {
   }
 }
 
+/** @typedef {{ take: '取料处', nsh: 'nsh 落点', bench: 'bench' }} Midway */
+/** @typedef {Record<Midway[keyof Midway], string>} Removed */
+
+/** @returns {Removed} */
 export function dissolve() {
-  const removed = writtenProducts()
+  const removed = /** @type {Array<{ name: '取料处' | 'nsh 落点' | 'bench', at: string }>} */ (midwayPlaces()).slice()
     .map(({ name, at }) => ({ name, depth: at.split('/').filter((part) => part !== '' && part !== '.').length }))
     .sort((left, right) => right.depth - left.depth || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
     .map(({ name }) => name);
   for (const name of removed) rmSync(writtenPlaceOf(name), { recursive: true, force: true });
   console.log(`[sync-upstream] 消融: ${removed.join(', ')} leave the working root`);
+  return {
+    取料处: writtenPlaceOf('取料处'),
+    'nsh 落点': writtenPlaceOf('nsh 落点'),
+    bench: writtenPlaceOf('bench'),
+  };
 }
 
 export async function fetchNshStep(environment) {
