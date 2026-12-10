@@ -15,6 +15,7 @@ import {
   payloadLandingOf,
   payloadFrontendOf,
   payloadFrontendRoot,
+  payloadRootOf,
   anchorsOneAt,
   treeMember,
 } from './absorbed-sources.mjs';
@@ -661,14 +662,15 @@ function declaresWhileBuilding(face) {
 export function buildMiniApp(project, payload, environment) {
   landMiniApp(project, payload);
   const { command, root } = frontendProduct(project);
+  const tree = payloadRootOf(project);
   const held = pnpmEnvironment(environment);
-  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], root, held);
-  rmSync(join(root, 'build'), { recursive: true, force: true });
-  run(process.execPath, [pnpmEntry(held), 'run', command], root, held);
+  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], tree, held);
+  rmSync(root, { recursive: true, force: true });
+  run(process.execPath, [pnpmEntry(held), 'run', command], tree, held);
   if (!existsSync(join(root, SOURCE_INDEX)) || readdirSync(root).length === 0) {
     throw new Error(
-      `[sync-openalgo-frontend] ${root} carries no page or no file once \`${command}\` ran in it, and the product the host reads is ` +
-        'one that step lays',
+      `[sync-openalgo-frontend] ${root} carries no page or no file once \`${command}\` ran in ${tree}, and the product the host reads ` +
+        'is one that step lays',
     );
   }
   return root;
