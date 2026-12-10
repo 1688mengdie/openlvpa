@@ -260,11 +260,7 @@ export function productPlace(product) {
 const TARGET_DIRECTORY = '.lvpa';
 
 export function landingDirectoryOf(product) {
-  const at = join(targetDir(), TARGET_DIRECTORY, productPlace(product).name);
-  if (!existsSync(at)) {
-    throw new Error(`[absorbed-sources] ${at} stands nowhere, and the \`${productPlace(product).name}\` step is the one writer of the place ${JSON.stringify(product)} stands at`);
-  }
-  return at;
+  return join(targetDir(), TARGET_DIRECTORY, productPlace(product).name);
 }
 
 export function mirrorDirectory() {
