@@ -158,6 +158,7 @@ function fromMirror(environment) {
 
 const RECIPES = new Map([
   ['取料', (environment) => runStep('取料', environment)],
+  ['取物', (environment) => runStep('取物', environment)],
   ['合成', (environment) => runStep('合成', environment)],
   ['消融', (environment) => runStep('消融', environment)],
   ['打包', pack],
@@ -175,7 +176,7 @@ function missingProducts(chain, at) {
 
 export async function runChain(entranceName) {
   const steps = readShape()(entranceName);
-  const environment = await nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
+  const environment = nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
   for (let at = 0; at < steps.length; at += 1) {
     const missing = missingProducts(steps, at);
     if (missing.length !== 0) throw noStep(`the run reaches ${steps[at]} with ${missing.join(', ')} standing nowhere`);
