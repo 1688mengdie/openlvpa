@@ -8,9 +8,7 @@ import {
   faceFiles,
   frontendProduct,
   frontendRoots,
-  hiddenFromWalk,
   landedPlace,
-  mirrorRoot,
   namedInsideTree,
   payloadLandingOf,
   payloadFrontendOf,
@@ -699,33 +697,24 @@ function resolvedBackend(project) {
 }
 
 function carriedPlace(project, place) {
-  const root = mirrorRoot(project);
+  const root = payloadLandingOf(project);
   const at = resolve(join(root, ...String(place).split(/[\\/]/).filter((part) => part !== '' && part !== '.')));
   const listed = relative(resolve(root), at).split('\\').join('/');
   if (listed === '..' || listed.startsWith('../') || isAbsolute(listed)) {
     throw new Error(`[sync-openalgo-frontend] ${project.id} states ${JSON.stringify(place)} beside its backend, which stands outside the tree`);
   }
   const frontends = new Set(frontendRoots(project));
-  if (!carriedHere(root, at)) return [];
   const kept = [];
   const walk = (dir, here) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const named = here === '' ? entry.name : `${here}/${entry.name}`;
-      if (frontends.has(named) || hiddenFromWalk(project, entry.name)) continue;
+      if (frontends.has(named)) continue;
       if (entry.isDirectory()) walk(join(dir, entry.name), named);
       else kept.push(named);
     }
   };
   walk(at, '');
   return kept;
-}
-
-function carriedHere(root, at) {
-  const inside = relative(root, at);
-  if (inside === '' || inside.startsWith('..')) return true;
-  const [head] = inside.split(sep);
-  const name = readdirSync(root).find((one) => one.normalize('NFC') === head.normalize('NFC'));
-  return name !== undefined;
 }
 
 function identityCard(payload, backend) {
@@ -765,7 +754,7 @@ function identityCard(payload, backend) {
 }
 
 function readEntry(project, stated) {
-  const at = join(mirrorRoot(project), ...stated.split('/'));
+  const at = join(payloadLandingOf(project), ...stated.split('/'));
   if (!existsSync(at) || !statSync(at).isFile()) {
     throw new Error(
       `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the identity card names it as a place of the backend ` +
@@ -783,7 +772,7 @@ function backendPlaces(project, backend) {
   for (const name of carriedPlace(project, backend.served ?? '.')) {
     const place = placeInLanding(name, backend.root);
     if (places.has(place)) continue;
-    const at = join(mirrorRoot(project), ...name.split('/'));
+    const at = join(payloadLandingOf(project), ...name.split('/'));
     places.set(place, readFileSync(at, 'utf8'));
   }
   return places;
