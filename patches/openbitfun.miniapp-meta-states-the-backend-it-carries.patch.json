@@ -22,8 +22,8 @@
       "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/storage.rs",
       "replacements": [
         {
-          "find": "        let meta_path = self.meta_path(app_id);\n        let meta_content = tokio::fs::read_to_string(&meta_path).await.map_err(|e| {",
-          "replace": "        let meta_path = self.meta_path(app_id);\n        let meta_content = tokio::fs::read_to_string(&meta_path).await.map_err(|e| {"
+          "find": "        let meta_path = self.meta_path(app_id);\n        let content = tokio::fs::read_to_string(&meta_path).await.map_err(|e| {",
+          "replace": "        let meta_path = self.meta_path(app_id);\n        let content = tokio::fs::read_to_string(&meta_path).await.map_err(|e| {"
         },
         {
           "find": "        self.ensure_active_drafts_root_readable(app_id, draft_id)?;\n        let draft_dir = self.draft_dir(app_id, draft_id);",
