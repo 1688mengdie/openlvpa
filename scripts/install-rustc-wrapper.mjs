@@ -6,7 +6,7 @@ import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./abs
 import { ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
-import { readStringArray } from "./toml-lines.mjs";
+import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
 
 export const LAND = "--land-card-edges";
 
@@ -171,10 +171,20 @@ export function buildWrapper(environment) {
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
 }
 
+function pinnedChannel() {
+  const card = join(REPO_ROOT, PINNED);
+  const stated = liveTableEntries(readFileSync(card, "utf8"), "toolchain", card).find((entry) => entry.key === "channel")?.value;
+  const named = /^"([^"]+)"$/u.exec(stated ?? "")?.[1];
+  if (named === undefined) throw new Error(`[install-rustc-wrapper] ${card} states no channel, and the step below reads the toolchain it pins`);
+  return named;
+}
+
 export function cratesLock(environment) {
   const card = rootCardPath();
   const members = readStringArray(readFileSync(card, "utf8"), "members", card);
-  standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: ownEnvironment(environment) });
+  const own = ownEnvironment(environment);
+  standRun("rustup", ["toolchain", "install", pinnedChannel()], { cwd: REPO_ROOT, environment: own });
+  standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: own });
   if (clangWithWasm(environment) === null) {
     throw new Error(
       `[install-rustc-wrapper] no ${CLANG} on this host compiles wasm32, and nsh builds its browser module against one: lay LLVM clang on ` +
