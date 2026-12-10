@@ -282,6 +282,10 @@ function quoteOf(quoted) {
   return quoted.startsWith('"') || quoted.startsWith("'") ? quoted[0] : '"';
 }
 
+function closingOf(quoted) {
+  return quoted.startsWith('"') || quoted.startsWith("'") ? quoted[0] : '';
+}
+
 function inlineStyleReferences(root, from, text) {
   return text.replace(STYLE_REFERENCE, (whole, double, single, bare) => {
     const reference = (double ?? single ?? bare ?? '').trim();
@@ -294,11 +298,12 @@ function inlineStyleReferences(root, from, text) {
 }
 
 function inlineMarkupReferences(root, from, text) {
-  return text.replace(MARKUP_REFERENCE, (whole, attribute, quoted) => {
+  return text.replace(MARKUP_REFERENCE, (...stated) => {
+    const attribute = stated[1];
+    const quoted = stated[2];
     const reference = referenceOf(quoted);
-    if (!isResourceReference(reference) || !pointsAtFile(root, from, reference)) return whole;
-    const uri = dataUri(root, from, reference);
-    return ` ${attribute}=${quoteOf(quoted)}${uri}${quoteOf(quoted)}`;
+    if (!isResourceReference(reference) || !pointsAtFile(root, from, reference)) return stated[0];
+    return ` ${attribute}=${quoteOf(quoted)}${dataUri(root, from, reference)}${closingOf(quoted)}`;
   });
 }
 
