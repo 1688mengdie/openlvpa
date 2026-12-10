@@ -37,7 +37,7 @@
       "replacements": [
         {
           "find": "        let path_manager = workspace_service.path_manager().clone();\n",
-          "replace": "        let path_manager = workspace_service.path_manager().clone();\n        if let Err(e) = path_manager.release_managed_runtime() {\n            log::warn!(\"Failed to release the managed runtime this package carries: {e}\");\n        }\n"
+          "replace": "        let path_manager = workspace_service.path_manager().clone();\n        if let Err(e) = path_manager.release_carried_apps() {\n            log::warn!(\"Failed to release the apps this package carries: {e}\");\n        }\n"
         }
       ]
     }
