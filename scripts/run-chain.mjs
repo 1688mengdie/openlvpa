@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorRoot, seriesHome } from './absorbed-sources.mjs';
+import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorRoot, seriesHome, writtenPlaceOf } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
 import { ownEnvironment } from './build-environment.mjs';
@@ -144,6 +144,15 @@ const RECIPES = new Map([
 
 const UNDOING = new Map([['取料', (environment) => dissolved(environment)]]);
 
+function consumedProducts(name) {
+  return shape().steps.find((step) => step.name === name)?.consumes ?? [];
+}
+
+function missingProducts(chain, at) {
+  const raised = new Set(chain.slice(0, at).flatMap((earlier) => (shape().steps.find((step) => step.name === earlier)?.writes ?? []).map(({ name }) => name)));
+  return consumedProducts(chain[at]).filter((product) => !raised.has(product) || !existsSync(writtenPlaceOf(product)));
+}
+
 async function dissolved(environment) {
   await RECIPES.get('消融')(environment);
   await RECIPES.get('取料')(environment);
@@ -158,6 +167,8 @@ export async function runChain(entranceName) {
   const steps = readShape()(entranceName);
   const environment = await nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
   for (let at = 0; at < steps.length; at += 1) {
+    const missing = missingProducts(steps, at);
+    if (missing.length !== 0) throw noStep(`the run reaches ${steps[at]} with ${missing.join(', ')} standing nowhere`);
     try {
       await RECIPES.get(steps[at])(environment);
     } catch (error) {
