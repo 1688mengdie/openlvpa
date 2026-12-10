@@ -13,6 +13,7 @@ const CARD = "config.toml";
 const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
 
 const HOST_VARIABLES = [
+  ["npm_execpath", "npm_execpath"],
   ["PATH", "Path"],
   ["PATHEXT", "Pathext"],
   ["COMSPEC", "ComSpec"],
