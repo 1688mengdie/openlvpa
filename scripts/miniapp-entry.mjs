@@ -619,23 +619,23 @@ function landingProduct(project) {
 }
 
 function landMiniApp(project, payload) {
-  const { root } = frontendProduct(project);
+  const tree = payloadFrontendOf(project);
   for (const { name, face, place } of landingDeclarations(payload)) {
     const writes = declaresWhileBuilding(face);
     for (const entry of faceFiles(face, place)) {
-      const at = join(root, ...entry.file.split('/'));
+      const at = join(tree, ...entry.file.split('/'));
       if (!existsSync(at)) {
-        throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
+        throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${tree}`);
       }
       const held = anchorsOneAt(name, { ...entry, tree: place.tree }, readFileSync(at, 'utf8'));
       writeFileSync(at, held.text, 'utf8');
     }
     for (const stated of writes) {
-      const at = join(root, ...stated.file.split('/'));
+      const at = join(tree, ...stated.file.split('/'));
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, stated.body, 'utf8');
     }
-    console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) rewritten in ${root}`);
+    console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) rewritten in ${tree}`);
   }
 }
 function declaresWhileBuilding(face) {
