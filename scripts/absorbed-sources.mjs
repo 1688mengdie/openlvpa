@@ -1280,7 +1280,7 @@ export function frontendProduct(project) {
     }
     stated[key] = kept.join('/');
   }
-  return { ...stated, root: join(root, ...splitPlace(stated.source)) };
+  return { ...stated, root: join(payloadFrontendOf(project), ...splitPlace(stated.source)) };
 }
 
 export function miniAppId(project) {
