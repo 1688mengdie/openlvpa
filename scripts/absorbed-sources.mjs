@@ -18,18 +18,8 @@ export const PATCH_SUFFIX = '.patch.json';
 
 export const LANDING_TREES = Object.freeze({ member: 'member:', frontend: 'frontend:' });
 
-/** The directory of a tree the packer reads what a package carries below: one name, written once. */
+/** The directory a landed payload tree stands at in the mirror, which is the directory a package carries it below. */
 export const MINIAPPS_DIR = 'miniapps';
-
-/** The place a payload tree's landing stands at in the mirror, beside the resource root the package reads it from. */
-export function miniAppLandingOf(project) {
-  if (mechanism(project) !== PAYLOAD_MECHANISM) {
-    throw new Error(
-      `[absorbed-sources] the project \`${project.id}\` is not a \`${PAYLOAD_MECHANISM}\` tree, so no landing of it stands below ${MINIAPPS_DIR}`,
-    );
-  }
-  return { directory: MINIAPPS_DIR, target: join(mirrorRoot(project), MINIAPPS_DIR) };
-}
 
 export const TREE_MANIFEST = 'Cargo.toml';
 
@@ -1477,6 +1467,12 @@ export function frontendProduct(project) {
 }
 
 const PAYLOAD_MECHANISM = 'python-payload';
+
+/** The directory a landed payload tree stands at in the mirror, or `null` where the tree is no payload. */
+export function payloadLandingOf(project) {
+  if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
+  return join(mirrorRoot(project), MINIAPPS_DIR);
+}
 
 export function frontendTrees(project) {
   return project;

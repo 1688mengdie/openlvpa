@@ -15,7 +15,7 @@ import {
   frontendWorkspaceCard,
   hiddenFromWalk,
   landedPlace,
-  miniAppLandingOf,
+  payloadLandingOf,
   mirrorRoot,
   patchSource,
   payloadFrontendRoot,
@@ -827,7 +827,7 @@ export function syncOpenAlgoFrontend() {
   const page = splitPage(readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
   const text = selfContainedModule(project, written).text;
-  const target = miniAppLandingOf(project).target;
+  const target = payloadLandingOf(project);
   const places = backendPlaces(project);
   places.set(COMPILED_HTML, written);
   for (const [name, body] of [

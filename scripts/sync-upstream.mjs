@@ -22,6 +22,7 @@ import {
   mirrorDirectory,
   mirrorRootOf,
   patchSource,
+  payloadLandingOf,
   productFace,
   rootCardPath,
   seedRootCard,
@@ -664,24 +665,34 @@ function payload(projects, environment) {
       `[sync-upstream] ${MINIAPP_DECLARATION} lands the MiniApp of ${project.id}, and no project of this step stands at that id`,
     );
   }
+  const payloadMirror = payloadLandingOf(project);
   landMiniApp(project, declared);
   const product = buildMiniApp(project, declared, environment);
   for (const held of syncOpenAlgoFrontend()) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);
   }
+  return payloadMirror;
 }
 
 async function compose(projects, environment) {
   const own = ownEnvironment(environment);
   mirrorCleared();
   const homes = mirroredHomes(projects);
-  for (const project of projects) landMirror(project, homes);
+  for (const project of projects) {
+    if (payloadTree(project)) continue;
+    landMirror(project, homes);
+  }
+  payload(projects, own);
+  const landed = payloadProject(payloadDeclaration());
+  mirrorTake(landed, payloadLandingOf(landed), mirroredHomes(projects));
+  for (const stated of buildConfigFiles(landed)) {
+    installStepFileOf(landed.id, stated);
+  }
   writeCards();
   installWrapper(own);
   patches(projects);
   await webComponent(own);
   frontend(projects, own);
-  payload(projects, own);
   const card = rootCardPath();
   const seeded = seedRootCard(readJson(card));
   if (readFileSync(card, 'utf8') !== seeded) {
