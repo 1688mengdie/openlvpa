@@ -2,7 +2,6 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { REPOSITORY_ROOT, pnpmEnvironment, run } from './target-dir.mjs';
 import {
   TREE_MANIFEST,
@@ -34,7 +33,7 @@ import {
   writtenPlaceOf,
   writtenProducts,
 } from './absorbed-sources.mjs';
-import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards } from './install-rustc-wrapper.mjs';
