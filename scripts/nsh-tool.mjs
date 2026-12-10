@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { SERIES_HOME, declaredProject, writtenPlaceOf } from './absorbed-sources.mjs';
+import { nshVersion, writtenPlaceOf } from './absorbed-sources.mjs';
 import { bench, chainEnvironment, standRun } from './target-dir.mjs';
 
 export const NSH_ASSETS = {
@@ -34,17 +34,6 @@ export function nshAsset(platform = process.platform, arch = process.arch) {
 
 function releaseUrl(asset) {
   return `${RELEASE_ROOT}/${nshVersion()}/${asset}`;
-}
-
-export function nshVersion() {
-  const stated = declaredProject(SERIES_HOME, 'nshVersion')?.sync?.nshVersion;
-  if (typeof stated !== 'string' || stated === '') {
-    throw new Error(
-      `[nsh-tool] the project \`${SERIES_HOME}\` states \`sync.nshVersion\` as ${JSON.stringify(stated)}, and the release of the CLI this ` +
-        'chain lays is stated in the seed and read here',
-    );
-  }
-  return stated;
 }
 
 function download(asset, work, environment) {

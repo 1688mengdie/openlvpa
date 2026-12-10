@@ -55,6 +55,17 @@ export function rootCardMerges() {
   return [...declared];
 }
 
+export function nshVersion() {
+  const declared = declaration()?.nshVersion;
+  if (typeof declared !== 'string' || declared === '') {
+    throw new Error(
+      `[absorbed-sources] ${DECLARATION_PATH} states \`nshVersion\` as ${JSON.stringify(declared)}, and the release of the CLI this chain ` +
+        'lays stands stated there once',
+    );
+  }
+  return declared;
+}
+
 function isProject(project) {
   return typeof project === 'object' && project !== null && !Array.isArray(project) && typeof project.id === 'string';
 }
