@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, wri
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
+import { hostEnvironment, ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
 import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
@@ -243,7 +243,7 @@ export function wrapperCardAt() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    buildWrapper(process.env);
+    buildWrapper(ownEnvironment(hostEnvironment(process.env)));
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;
