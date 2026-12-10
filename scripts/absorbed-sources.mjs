@@ -665,6 +665,7 @@ export function patchSource(source, replacements) {
 function hitOf(text, find) {
   const cuts = [];
   for (let at = text.indexOf(find); at !== -1; at = text.indexOf(find, at + find.length)) cuts.push(at);
+  if (cuts.length === 1) return cuts[0];
   const meets = cuts.filter((at) => occurrences(text.slice(0, at), text.slice(at + find.length)) === 1);
   return meets.length === 1 ? meets[0] : -1;
 }
