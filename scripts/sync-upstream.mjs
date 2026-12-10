@@ -45,6 +45,7 @@ import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
 import { nsh } from './nsh-tool.mjs';
 import { buildMiniApp, landMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
+import { SEED_ROOT } from './own-crates.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
@@ -602,7 +603,7 @@ function takenTree(shipped, project) {
 }
 
 function take(projects, environment) {
-  const shipped = join(REPO_ROOT, 'third_party');
+  const shipped = join(REPO_ROOT, SEED_ROOT);
   if (!existsSync(shipped)) {
     console.log(`[sync-upstream] 取料: ${shipped} stands nowhere, so the seed carries no tree of its own and every tree is taken from its upstream`);
     for (const project of projects) landTree(project, environment);
