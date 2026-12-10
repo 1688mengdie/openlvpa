@@ -57,13 +57,16 @@ function memberEntries(text) {
 }
 
 function seamRows() {
-  const root = targetDir();
-  const from = dirname(workspaceRootCard(join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"))));
+  const from = dirname(workspaceRootCard(hostDirectory()));
   return SEAM_CRATES.map((crate) => {
     const name = `lvpa-${crate.split("/").pop()}`;
-    const path = relative(from, join(root, ...crate.split("/"))).replace(/\\/g, "/");
+    const path = relative(from, join(targetDir(), ...crate.split("/"))).replace(/\\/g, "/");
     return { name, path, row: `${name} = { path = "${path}" }` };
   });
+}
+
+function hostDirectory() {
+  return join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
 }
 
 function addMembers(card) {
@@ -224,7 +227,7 @@ function clangWithWasm(environment) {
 }
 
 export function seamHostCards() {
-  const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
+  const host = hostDirectory();
   addDependencyRows(workspaceRootCard(host));
   addMembers(join(host, HOST_CARD));
 }
@@ -233,7 +236,9 @@ function workspaceRootCard(host) {
   for (let at = host; ; at = dirname(at)) {
     const card = join(at, HOST_CARD);
     if (existsSync(card) && /^[ \t]*\[workspace\][ \t]*$/mu.test(readFileSync(card, "utf8"))) return card;
-    if (dirname(at) === at) return join(host, HOST_CARD);
+    if (dirname(at) === at) {
+      throw new Error(`[install-rustc-wrapper] no ${HOST_CARD} states a [workspace] among ${host} and the directories above it, and the seam crates join that one`);
+    }
   }
 }
 

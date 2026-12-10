@@ -2359,8 +2359,8 @@ function landSeamSources() {
   }
 }
 
-function ownCrateMembers() {
-  return SEAM_CRATES.map((crate) => `"${crate}",`);
+function ownCrateMembers(from) {
+  return SEAM_CRATES.map((crate) => `"${relative(from, join(targetDir(), ...crate.split('/'))).replace(/\\/g, '/')}",`);
 }
 
 function seedCard(text) {
@@ -2383,7 +2383,7 @@ export function rootCard() {
   })), hostText);
   const members = memberLines(
     expected.flatMap(({ segments }) => segments.members ?? []),
-    ownCrateMembers(),
+    ownCrateMembers(dirname(rootCardPath())),
   );
   const parts = [
     { at: 'workspace.package', rows: packageDataLines(expected) },
