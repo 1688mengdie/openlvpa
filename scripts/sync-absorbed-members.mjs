@@ -1558,7 +1558,7 @@ function landedFace(name) {
 }
 
 function takeDependencyRows(project) {
-  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
+  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
   const rows = dependencyRows(card, DEPENDENCIES_TABLE, project.id)
     .filter(({ key }) => key !== null)
     .map(({ key, value, trail }) => carryDependencyRow(key, value, trail, project));
@@ -1794,7 +1794,7 @@ function treeCardWithoutLeftovers(project, text) {
 function lintsParts() {
   const held = new Map();
   for (const project of compiledProjects()) {
-    for (const [table, rows] of statedLints(readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'))) {
+    for (const [table, rows] of statedLints(readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'))) {
       const seated = held.get(table);
       if (seated === undefined) {
         held.set(table, new Map(rows.map(([key, value]) => [key, { value, from: project.id }])));
@@ -1852,7 +1852,7 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const snapshotName = `${project.id}/${crateCardOf(project)}`;
   const memberText = leftCratesOff(project, snapshotMemberTextValue);
   const commands = mechanism(project) === 'cargo-workspace';
-  const crateCard = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
+  const crateCard = treeRowsResolved(project, readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
   const edgesText = memberEdgesText(project, commands, memberText, crateCard);
   const edge = { project, snapshotName };
   const packageName = commands ? nameInTable(memberText, 'workspace.package') : null;
@@ -2183,7 +2183,7 @@ function cardFieldsWithoutLicenceFile(text) {
 }
 
 function rootTablesCard(project) {
-  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
+  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
   const stated = rootDependencyKeys(card);
   const facets = treeCard(treeTablesResolved(project, crateCardOf(project), card));
   const tables = splitLines(facets).map(contentOf);
@@ -2222,7 +2222,7 @@ function writtenCard(project, where, text, crates) {
 }
 
 function treeRootText(project) {
-  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8'));
+  const card = treeRowsResolved(project, readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
   return `${treeCard(treeTablesResolved(project, crateCardOf(project), card))}\n`;
 }
 
@@ -2419,7 +2419,7 @@ function expectedSegments() {
   const expected = [];
   for (const project of compiledProjects()) {
     const sourceName = `${project.id}/${snapshotMemberOf(project)}`;
-    const written = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
+    const written = readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8');
     const memberText = prunedSnapshot(written, staleSnapshotEntries(project, written, sourceName), sourceName);
     expected.push({ project, segments: buildExpectedSegments(project, memberText) });
   }
@@ -2457,11 +2457,11 @@ export function inheritedPackageFields(project, where) {
   const at = directoryOf(where);
   if (at !== root && !inDirectory(at, root)) return new Map();
   const sourceName = `${project.id}/${card}`;
-  const written = readFileSync(treeFile(project, 'take', card), 'utf8');
+  const written = readFileSync(treeFile(project, 'seed', card), 'utf8');
   const memberText = prunedSnapshot(written, staleSnapshotEntries(project, written, sourceName), sourceName);
   const answers = new Map(buildExpectedSegments(project, memberText).package ?? []);
   const fields = new Map();
-  for (const field of inheritedFields(readFileSync(treeFile(project, 'take', where), 'utf8')).keys()) {
+  for (const field of inheritedFields(readFileSync(treeFile(project, 'seed', where), 'utf8')).keys()) {
     const held = answers.get(field);
     if (held === undefined) {
       throw new Error(
@@ -2478,7 +2478,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   declarePatchLandings();
   const landed = writeMemberCards();
   const stale = compiledProjects().flatMap((project) => {
-    const written = readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
+    const written = readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8');
     return staleSnapshotEntries(project, written, `${project.id}/${snapshotMemberOf(project)}`);
   });
   buildRoot();

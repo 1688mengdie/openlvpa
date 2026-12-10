@@ -106,9 +106,9 @@ export function absorbedProjects() {
       throw new Error(`[absorbed-sources] two projects declare the id \`${project.id}\`, so a take cannot be addressed to one of them`);
     }
     ids.add(project.id);
-    mechanism(project);
     assertMechanismPairing(project);
     frontend(project);
+    if (mechanism(project) === PAYLOAD_MECHANISM) sourceTree('seed', project.id);
   }
   return projects.filter((entry) => isProject(entry));
 }
@@ -126,8 +126,10 @@ export function treeFile(project, source, relative) {
   const laid = existsSync(root);
   throw new Error(
     laid
-      ? `[absorbed-sources] ${root} carries no ${relative}, and the ${source} lands that tree before any step reads it`
-      : `[absorbed-sources] ${root} stands nowhere, and no ${source} has landed there yet: run the \`${source === 'take' ? '取料' : '合成'}\` step before a step reads ${relative} of it`,
+      ? `[absorbed-sources] ${root} carries no ${relative}, and the ${source} tree states it`
+      : source === 'seed'
+        ? `[absorbed-sources] ${root} stands nowhere, and the seed carries that tree as it is taken: a run reads no ${relative} of it before the tree stands`
+        : `[absorbed-sources] ${root} stands nowhere, and no 合成 has landed there yet: run the \`合成\` step before a step reads ${relative} of it`,
   );
 }
 
@@ -213,10 +215,6 @@ export function cardPath(value, base) {
   return `${base}/${stated}`;
 }
 
-export const TAKE_DIRECTORY = 'take';
-
-export const MIRROR_DIRECTORY = 'mirror';
-
 const NAMED_SEGMENT = /^[^\\/]+$/u;
 
 export function asciiPath(segments) {
@@ -228,39 +226,60 @@ export function asciiPath(segments) {
 }
 
 export function takeRoot(project) {
-  return join(takeDirectory(), project.id);
+  return join(writtenPlaceOf('取料处'), project.id);
 }
 
 export function mirrorRoot(project) {
   return join(mirrorDirectory(), project.id);
 }
 
-export function takeDirectory() {
-  return join(targetDir(), TAKE_DIRECTORY);
+const SHAPE_PATH = new URL('../crates/wiring/shape/chain.json', import.meta.url);
+
+function readChain() {
+  return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), fileURLToPath(SHAPE_PATH));
 }
 
-const WRITTEN_DIRECTORIES = Object.freeze({
-  取料处: takeDirectory,
-  成品仓: mirrorDirectory,
-  'payload 落点': () => join(mirrorDirectory(), 'miniapps'),
-});
+export const MINIAPPS_DIRECTORY = 'miniapps';
 
-export function writtenDirectoryOf(product) {
-  const at = WRITTEN_DIRECTORIES[product];
-  if (at === undefined) {
+function writtenSteps() {
+  return readChain().steps ?? [];
+}
+
+function writtenProducts() {
+  return writtenSteps().flatMap(({ name: step, writes }) => (writes ?? []).map(({ name, at }) => ({ name, at, step })));
+}
+
+export function writtenPlaceOf(name) {
+  const held = writtenProducts().find((product) => product.name === name);
+  if (held === undefined) {
     throw new Error(
-      `[absorbed-sources] ${product} stands written by a step of crates/wiring/shape/chain.json, and no directory of this repository ` +
-        'stands under that name',
+      `[absorbed-sources] ${name} is no product crates/wiring/shape/chain.json declares, and a place below the working root opens on ` +
+        `the name a step of that card writes: ${writtenProducts().map((product) => product.name).join(', ')}`,
     );
   }
-  return at();
+  return join(targetDir(), ...held.at.split('/').filter((part) => part !== ''));
+}
+
+export function writtenNameAt(at) {
+  const held = writtenProducts().find((product) => product.at === at);
+  if (held === undefined) {
+    throw new Error(
+      `[absorbed-sources] ${at} is the place of no product crates/wiring/shape/chain.json declares, and a place below the working root ` +
+        `answers to the name a step of that card writes: ${writtenProducts().map((product) => product.at).join(', ')}`,
+    );
+  }
+  return held.name;
 }
 
 export function mirrorDirectory() {
-  return join(targetDir(), MIRROR_DIRECTORY);
+  return writtenPlaceOf('成品仓');
 }
 
-const SOURCES = Object.freeze({ take: takeRoot, mirror: mirrorRoot });
+export function miniappsDirectory() {
+  return writtenPlaceOf('payload 落点');
+}
+
+const SOURCES = Object.freeze({ seed: takeRoot, mirror: mirrorRoot });
 export function sourceTree(source, id) {
   if (!Object.hasOwn(SOURCES, source)) {
     throw new Error(`[absorbed-sources] \`${String(source)}\` states no tree a card is read at, and the two this repository lays are ${Object.keys(SOURCES).join(' and ')}`);
@@ -913,7 +932,7 @@ function carriedText(patched, carried, where) {
 }
 
 function rootCardText(project) {
-  return readFileSync(treeFile(project, 'take', crateCardOf(project)), 'utf8');
+  return readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8');
 }
 
 export function snapshotSections(project) {
@@ -1496,7 +1515,7 @@ const MINIAPP_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
  */
 export function payloadLandingOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
-  return join(writtenDirectoryOf('payload 落点'), miniAppId(project));
+  return join(miniappsDirectory(), miniAppId(project));
 }
 
 /** The app id the MiniApp of a payload tree answers to, read from the identity card the tree declares. */
@@ -1675,7 +1694,7 @@ export function frontendMembership(project, root) {
 }
 
 export function seedRootCard(card) {
-  const taken = readFileSync(treeFile(seriesHome(), 'take', TREE_PACKAGE_MANIFEST), 'utf8');
+  const taken = readFileSync(treeFile(seriesHome(), 'seed', TREE_PACKAGE_MANIFEST), 'utf8');
   const terminator = taken.includes('\r\n') ? '\r\n' : '\n';
   for (const [key, value] of rootCardSettings()) card[key] = JSON.parse(value);
   const merges = rootCardMerges();
