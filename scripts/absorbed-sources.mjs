@@ -601,7 +601,7 @@ function rootTableAt(lines) {
 
 const ANCHOR_LEAD = /^\s*<[A-Za-z][^\s/>]*/u;
 
-const WRITTEN_TAG = /<html\b[^>]*\blang\s*=\s*"(?<locale>[^"]*)"/gu;
+const WRITTEN_TAG = /<[A-Za-z][^\s/>]*\b[^\s=>/]*\s*=\s*"(?<locale>[a-z]{2}(?:-[A-Za-z]+)*)"/gu;
 
 const PAYLOAD_CARD = join(SCRIPT_DIR, 'miniapp-payload.json');
 
@@ -649,84 +649,87 @@ export function landedPlace(declarationName, stated, projects) {
         'declaration lands inside a tree this repository declares and at no other place',
     );
   }
-  const root = named.slice(1).join('/');
-  if (form_ === 'member') return { name, landing: form_, landed: held, tree: named[0], root };
+  if (form_ === 'member') return { name, landing: form_, prefix, landed: held, tree: named[0] };
   if (frontend(tree) === null) {
     throw new Error(
       `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and the tree \`${tree.id}\` declares no \`sync.frontend\`: a frontend ` +
         'declaration lands inside a root a tree states',
     );
   }
-  if (!frontendRoots(tree).includes(root)) {
+  const roots = frontendRoots(tree).map(segmentsOf);
+  const hugs = (parts, at, root) => parts.at(at) === root[at] && (at === root.length - 1 || hugs(parts, at + 1, root));
+  const root = [...roots].sort((one, two) => two.length - one.length).find((one) => hugs(named, 1, one));
+  if (root === undefined) {
     throw new Error(
       `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and the tree \`${tree.id}\` states the roots ` +
         `${frontendRoots(tree).map((one) => JSON.stringify(one)).join(', ')}: a frontend declaration lands inside a root its tree states`,
     );
   }
-  return { name, landing: form_, landed: held, tree: named[0], root };
+  return { name, landing: form_, prefix, landed: held, tree: named[0], root: root.join('/') };
 }
 
 export function strippedName(place, stated) {
-  const prefix = LANDING_TREES[place.landing];
-  const held = segmentsOf(typeof stated === 'string' && stated.startsWith(prefix) ? stated.slice(prefix.length) : stated);
-  const [tree] = segmentsOf(place.tree);
-  const inside = held[0] === tree ? held.slice(1) : held;
-  if (place.landing === 'member') {
-    if (inside.length !== 0) return inside.join('/');
-    throw new Error(
-      `[absorbed-sources] a declaration names ${JSON.stringify(stated)}, and a file of it stands below the tree the declaration ` +
-        `lands as ${JSON.stringify(place.landed)}`,
-    );
-  }
-  const root = segmentsOf(place.root);
-  const below = root.every((part, at) => inside[at] === part) ? inside.slice(root.length) : null;
-  if (below !== null && below.length !== 0) return below.join('/');
+  const held = segmentsOf(typeof stated === 'string' && stated.startsWith(place.prefix) ? stated.slice(place.prefix.length) : stated);
+  const named = segmentsOf(place.tree);
+  const own = named.every((part, at) => held[at] === part) ? held.slice(named.length) : null;
+  const root = place.landing === 'member' ? [] : segmentsOf(place.root);
+  const inside = own !== null && root.every((part, at) => own[at] === part) ? own.slice(root.length) : null;
+  if (inside !== null && inside.length !== 0) return inside.join('/');
   throw new Error(
-    `[absorbed-sources] a declaration names ${JSON.stringify(stated)}, and a file of it stands below the root the declaration ` +
+    `[absorbed-sources] a declaration names ${JSON.stringify(stated)}, and a file of it stands below the place the declaration ` +
       `lands as ${JSON.stringify(place.landed)}`,
   );
 }
 
-export function checkAnchors(name, replacements, place) {
+export function patchSource(source, replacements) {
+  const held = flattenAnchors(replacements);
+  let text = flatten(source);
+  const lost = [];
+  for (const [stated, { find, replace }] of held.entries()) {
+    const count = occurrences(text, find);
+    const at = count === 0 ? -1 : hitOf(text, find);
+    if (at === -1) {
+      lost.push({ find, count, order: stated + 1 });
+      return { text, stated: held.length, lost };
+    }
+    text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
+  }
+  return { text, stated: held.length, lost };
+}
+
+function hitOf(text, find) {
+  const cuts = [];
+  for (let at = text.indexOf(find); at !== -1; at = text.indexOf(find, at + find.length)) cuts.push(at);
+  const meets = cuts.filter((at) => occurrences(text.slice(0, at), text.slice(at + find.length)) === 1);
+  return meets.length === 1 ? meets[0] : -1;
+}
+
+export function anchorsOneAt(name, entry, source) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
-  for (const { find, replace } of replacements) {
-    const head = find.trimStart();
-    if (!head.startsWith('<')) continue;
-    if (!ANCHOR_LEAD.test(find)) {
+  const locale = payloadLocale(declaredProject(entry.tree, where), where);
+  for (const { find, replace } of flattenAnchors(entry.replacements)) {
+    if (find.trimStart().startsWith('<') && !ANCHOR_LEAD.test(find)) {
       throw new Error(
         `[absorbed-sources] ${where} opens its anchor ${JSON.stringify(find)} on no tag head, and an anchor on a document opens on the ` +
           'name of the element it lands in rather than inside one',
       );
     }
-    const written = [...replace.matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))].map((one) => one.groups.locale);
-    if (written.length === 0) continue;
-    const locale = payloadLocale(formProject(place.tree, where), where);
-    const wrong = written.filter((stated) => stated !== locale);
-    if (wrong.length !== 0) {
+    for (const one of replace.matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) {
+      if (one.groups.locale === locale) continue;
       throw new Error(
-        `[absorbed-sources] ${where} writes \`lang="${wrong[0]}"\` into a document it lands as ${JSON.stringify(place.landed)}, and the word ` +
-          `that document is written in is the locale the payload states, ${JSON.stringify(locale)}`,
+        `[absorbed-sources] ${where} writes \`lang="${one.groups.locale}"\` into ${entry.file}, and the word that document is written in ` +
+          `is the locale the payload states, ${JSON.stringify(locale)}`,
       );
     }
   }
-}
-
-export function patchSource(source, replacements) {
-  const held = (replacements ?? []).filter(
-    (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement?.replace === 'string',
-  );
-  let text = flatten(source);
-  const lost = [];
-  for (const [stated, { find, replace }] of held.entries()) {
-    const count = occurrences(text, find);
-    if (count !== 1) {
-      lost.push({ find, count, order: stated + 1 });
-      return { text, stated: held.length, lost };
-    }
-    const at = text.indexOf(find);
-    text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
+  const laid = patchSource(source, entry.replacements);
+  if (laid.lost.length !== 0) {
+    throw new Error(
+      `[absorbed-sources] ${where} lands part of ${entry.file} and ${JSON.stringify(laid.lost[0].find)} stands ` +
+        `${laid.lost[0].count} times, and a declaration lands whole or not at all`,
+    );
   }
-  return { text, stated: held.length, lost };
+  return laid;
 }
 
 export function flatten(text) {
@@ -737,15 +740,15 @@ function occurrences(text, find) {
   return text.split(find).length - 1;
 }
 
+function flattenAnchors(replacements) {
+  return (replacements ?? [])
+    .filter((replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement?.replace === 'string')
+    .map((replacement) => ({ ...replacement, find: flatten(replacement.find), replace: flatten(replacement.replace) }));
+}
+
 export function faceFiles(face, place) {
-  const replacementsOf = (stated) =>
-    (stated ?? []).map((replacement) => ({
-      ...replacement,
-      find: typeof replacement?.find === 'string' ? flatten(replacement.find) : replacement?.find,
-      replace: typeof replacement?.replace === 'string' ? flatten(replacement.replace) : replacement?.replace,
-    }));
   const laid = (entry) => {
-    const replacements = replacementsOf(entry.replacements);
+    const replacements = flattenAnchors(entry.replacements);
     const body = typeof entry?.body === 'string' && entry.body !== '' ? flatten(entry.body) : undefined;
     if (replacements.length === 0 && body === undefined) return null;
     return { file: strippedName(place, entry.file), replacements, ...(body === undefined ? {} : { body }) };
@@ -795,7 +798,7 @@ export function declaredPatchFiles() {
     const face = readJsonText(readFileSync(join(PATCH_DIRECTORY, name), 'utf8'), `[absorbed-sources] patches/${name}`);
     const place = landedPlace(name, face?.landed, projects);
     const files = faceFiles(face, place);
-    checkAnchors(name, files.flatMap((entry) => entry.replacements), place);
+    for (const entry of files) anchorsOneAt(name, { ...entry, tree: place.tree }, '');
     held.push({ name, face, place, files });
   }
   return held;
@@ -841,21 +844,12 @@ function takeCrateLock(project, root) {
 }
 
 function patchedCards(project) {
-  const cards = mirrorCards(project);
   const held = new Map();
-  for (const [where, card] of cards) {
-    const missed = [];
-    const text = [
-      ...patchesAt(project, where).flatMap((patch) => patch.files
-        .filter((one) => one.file === where)
-        .map((entry) => ({ ...entry, name: patch.name }))),
-      { name: null, replacements: [] },
-    ].reduce((held, entry) => {
-      const landed = patchSource(held, entry.replacements);
-      for (const one of landed.lost) missed.push({ name: entry.name, file: where, ...one });
-      return landed.text;
-    }, card.text);
-    held.set(where, { text, missed });
+  for (const [where, card] of mirrorCards(project)) {
+    const text = patchesAt(project, where)
+      .flatMap((patch) => patch.files.filter((one) => one.file === where))
+      .reduce((held, entry) => patchSource(held, entry.replacements).text, card.text);
+    held.set(where, { text });
   }
   return held;
 }
