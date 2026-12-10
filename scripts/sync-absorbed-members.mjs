@@ -2233,7 +2233,7 @@ export function rootCard() {
   ];
   const card = writeRootCard(hostText, readFileSync(HOST_ATTRIBUTES, 'utf8'), parts);
   writeAttributes(card.attributes);
-  return seedCard(rootCardSeed(readJsonText(card.manifest, rootCardPath())));
+  return seedCard(rootCardSeed(readJson(treeFile(seriesHome(), 'seed', 'package.json'))));
 }
 
 function expectedSegments() {
