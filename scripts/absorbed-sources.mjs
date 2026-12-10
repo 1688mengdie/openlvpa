@@ -214,7 +214,7 @@ function readChain() {
   return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), SHAPE_PATH);
 }
 
-function writtenProducts() {
+export function writtenProducts() {
   return readChain().products ?? [];
 }
 

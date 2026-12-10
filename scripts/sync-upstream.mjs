@@ -34,6 +34,7 @@ import {
   treeFile,
   treeMember,
   writtenPlaceOf,
+  writtenProducts,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
@@ -616,12 +617,17 @@ export async function compose(projects, environment) {
 }
 
 export function dissolve() {
-  const removed = midwayPlaces()
-    .map(({ name, at }) => ({ name, depth: at.split('/').filter((part) => part !== '' && part !== '.').length }))
-    .sort((left, right) => right.depth - left.depth || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
-    .map(({ name }) => name);
-  for (const name of removed) rmSync(writtenPlaceOf(name), { recursive: true, force: true });
-  console.log(`[sync-upstream] 消融: ${removed.join(', ')} leave the working root`);
+  const products = writtenProducts();
+  const inside = (at) => products.some(({ name }) => {
+    const root = writtenPlaceOf(name);
+    return at === root || at.startsWith(`${root}${sep}`);
+  });
+  const gone = midwayPlaces()
+    .map(({ name }) => ({ name, at: writtenPlaceOf(name) }))
+    .filter(({ at }) => !inside(at))
+    .sort((left, right) => right.at.length - left.at.length || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  for (const { at } of gone) rmSync(at, { recursive: true, force: true });
+  console.log(`[sync-upstream] 消融: ${gone.map(({ name }) => name).join(', ')} leave the working root`);
 }
 
 export async function fetchNshStep(environment) {
