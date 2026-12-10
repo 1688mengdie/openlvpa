@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { absorbedProjects, mirrorRoot, packageScript } from './absorbed-sources.mjs';
+import { absorbedProjects, packageScript } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
 import { hostEnvironment, ownEnvironment } from './build-environment.mjs';
@@ -22,11 +22,9 @@ function spoken(command, args, cwd, environment) {
 }
 
 async function pack(environment) {
-  const { project, entry, profile, output } = packageScript();
+  const { entry, profile } = packageScript();
   await spoken(process.execPath, [entry, '--profile', profile], dirname(dirname(entry)), environment);
-  const at = join(mirrorRoot(project), ...output.split('/'));
-  say(`build: ${at} is the installation the packaging step lays here`);
-  return at;
+  return 0;
 }
 
 function fromMirror(environment) {

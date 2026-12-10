@@ -144,8 +144,7 @@
         "packageManifest": "package.json",
         "packageScript": {
           "entry": "scripts/desktop-nsh-package.mjs",
-          "profile": "release",
-          "output": "target/desktop-nsh"
+          "profile": "release"
         },
         "gitEdges": {},
         "workspaceDependencies": {

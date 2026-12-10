@@ -1425,17 +1425,10 @@ export function packageScript() {
     );
   }
   const profile = declared?.profile;
-  const output = declared?.output;
   if (typeof profile !== 'string' || profile === '') {
     throw new Error(`[absorbed-sources] the project \`${home?.id}\` declares \`sync.packageScript.profile\` as ${JSON.stringify(profile)}`);
   }
-  if (typeof output !== 'string' || output === '' || output.startsWith('/') || output.includes('..')) {
-    throw new Error(
-      `[absorbed-sources] the project \`${home?.id}\` declares \`sync.packageScript.output\` as ${JSON.stringify(output)}, which is no ` +
-        'path it lays its installation at',
-    );
-  }
-  return { project: home, entry: join(mirrorRoot(home), ...treeMember(entry).split('/')), profile, output: treeMember(output) };
+  return { project: home, entry: join(mirrorRoot(home), ...treeMember(entry).split('/')), profile };
 }
 
 function declaredFiles(project, key) {
