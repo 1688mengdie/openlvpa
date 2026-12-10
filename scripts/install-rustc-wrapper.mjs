@@ -2,9 +2,9 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPOSITORY_ROOT, bench, standRun, targetDir } from "./target-dir.mjs";
+import { REPOSITORY_ROOT, bench, standRun, targetDir, CONTROLLED } from "./target-dir.mjs";
 import { mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { hostEnvironment, chainOf, wrapperBinary } from "./build-environment.mjs";
+import { hostEnvironment, chainOf, wrapperBinary, wrapperCard } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST } from "./own-crates.mjs";
 import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
 
@@ -146,14 +146,21 @@ function seamBench() {
   return { bench: held };
 }
 
+function withoutWrapper(environment) {
+  const held = { ...environment };
+  for (const name of CONTROLLED) delete held[name];
+  return Object.freeze(held);
+}
+
 export function buildWrapper(environment) {
   const { bench: seam } = seamBench();
   try {
-    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment });
+    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment: withoutWrapper(environment) });
   } finally {
     rmSync(seam, { recursive: true, force: true });
   }
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
+  if (!existsSync(wrapperCard())) throw new Error(`[install-rustc-wrapper] ${wrapperCard()} states no rustc-wrapper once ${BINS.join(", ")} is built, and the builds that read a card carry none`);
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
 }
 
