@@ -56,14 +56,12 @@ function readShape() {
   };
   const raisedBy = (chain) =>
     new Set(chain.flatMap((name) => (steps.find((step) => step.name === name)?.writes ?? []).map(({ name: product }) => product)));
-  for (const { name, consumes } of steps) {
+  for (const { name, writes, consumes } of steps) {
     const earlier = raisedBy(below(name));
     for (const product of consumes ?? []) {
       if (!written.has(product)) throw noStep(`the step named ${name} consumes ${product}, which no step of the card writes`);
       if (!earlier.has(product)) throw noStep(`the step named ${name} consumes ${product}, and no step below it writes that product`);
     }
-  }
-  for (const { name, writes } of steps) {
     if ((writes ?? []).length === 0) {
       const unfolded = entrances.filter(({ unfold }) => unfold === name).map(({ name: entrance }) => entrance);
       if (unfolded.length === 0) throw noStep(`the step named ${name} writes no product, and a card states one such step as the tail of every entrance`);

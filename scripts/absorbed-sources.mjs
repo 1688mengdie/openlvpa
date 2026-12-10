@@ -257,17 +257,6 @@ export function writtenPlaceOf(name) {
   return join(targetDir(), ...held.at.split('/').filter((part) => part !== ''));
 }
 
-export function writtenNameAt(at) {
-  const held = writtenProducts().find((product) => product.at === at);
-  if (held === undefined) {
-    throw new Error(
-      `[absorbed-sources] ${at} is the place of no product crates/wiring/shape/chain.json declares, and a place below the working root ` +
-        `answers to the name a step of that card writes: ${writtenProducts().map((product) => product.at).join(', ')}`,
-    );
-  }
-  return held.name;
-}
-
 export function mirrorDirectory() {
   return writtenPlaceOf('成品仓');
 }
