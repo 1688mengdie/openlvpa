@@ -174,9 +174,9 @@ function missingProducts(chain, at) {
   return consumedProducts(chain[at]).filter((product) => !raised.has(product) || !existsSync(writtenPlaceOf(product)));
 }
 
-export async function runChain(entranceName) {
+export async function runChain(entranceName, host = process.env) {
   const steps = readShape()(entranceName);
-  const environment = nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
+  const environment = nshReleaseEnvironment(ownEnvironment(hostEnvironment(host)));
   for (let at = 0; at < steps.length; at += 1) {
     const missing = missingProducts(steps, at);
     if (missing.length !== 0) throw noStep(`the run reaches ${steps[at]} with ${missing.join(', ')} standing nowhere`);

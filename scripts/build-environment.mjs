@@ -11,7 +11,8 @@ const CARD = "config.toml";
 
 const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
 
-export function ownEnvironment(environment = process.env) {
+export function ownEnvironment(environment) {
+  if (environment === undefined) throw new Error("[build-environment] ownEnvironment reads the environment the chain gives it, and this call gave none: the chain states it once and no step of it reads the host");
   const wrapper = wrapperBinary();
   const carried = {
     CARGO_TARGET_DIR: targetDir(),
