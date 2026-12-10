@@ -73,11 +73,6 @@ async function fetchRelease(environment) {
   }
 }
 
-export async function nsh(environment) {
-  await fetchNsh(environment);
-  return nshBinary();
-}
-
 export function fetchNsh(environment) {
   return fetchRelease(environment);
 }

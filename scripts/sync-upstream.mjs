@@ -100,10 +100,10 @@ const HOST_VARIABLES = [
   ['CC_wasm32_unknown_unknown', 'CC_wasm32-unknown-unknown'],
 ];
 
-export function hostEnvironment() {
+export function hostEnvironment(environment = process.env) {
   const held = {};
   for (const [stated, cased] of HOST_VARIABLES) {
-    const value = process.env[stated] ?? process.env[cased];
+    const value = environment[stated] ?? environment[cased];
     if (value === undefined) continue;
     held[stated] = value;
     held[cased] = value;
