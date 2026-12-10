@@ -683,11 +683,6 @@ async function compose(projects, environment) {
     landMirror(project, homes);
   }
   payload(projects, own);
-  const landed = payloadProject(payloadDeclaration());
-  mirrorTake(landed, payloadLandingOf(landed), mirroredHomes(projects));
-  for (const stated of buildConfigFiles(landed)) {
-    installStepFileOf(landed.id, stated);
-  }
   writeCards();
   installWrapper(own);
   patches(projects);
