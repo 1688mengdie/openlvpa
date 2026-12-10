@@ -326,7 +326,7 @@ pub fn search_in(text: &str, spelled: &str, from: usize) -> Option<usize> {
 mod decl {
     use std::sync::OnceLock;
 
-    use super::CrateSpec;
+    use super::{CrateSpec, DECLARATIONS};
 
     pub struct Declared {
         pub registered: Vec<&'static CrateSpec>,

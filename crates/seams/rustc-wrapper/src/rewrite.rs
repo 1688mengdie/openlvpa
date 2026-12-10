@@ -182,7 +182,7 @@ fn inject(
         cards.entry(card).or_default().push(dependency);
     }
     for seam in seams {
-        match write_seam_module(crate_src, seam, footprint) {
+        match write_seam_module(crate_src, seam, &mut footprint) {
             Ok((dir, module)) => {
                 seam_modules.push((dir, module));
                 seam_dependencies.push(seam.edges);
