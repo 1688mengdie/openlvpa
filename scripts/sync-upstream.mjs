@@ -50,8 +50,6 @@ import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } fr
 
 const BENCH = 'lvpa-build-bench';
 
-const SHAPE = new URL('../crates/wiring/shape/chain.json', import.meta.url);
-
 function readJson(at) {
   try {
     return readJsonText(readFileSync(at, 'utf8'), at);
