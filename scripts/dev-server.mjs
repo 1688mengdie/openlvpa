@@ -10,7 +10,7 @@ const ADDRESS = /dev server (ws:\/\/127\.0\.0\.1:\d+\/ws)\b/;
 
 const APP = 'src/apps/desktop-nsh';
 
-export function devServerArguments(entry = ENTRY) {
+function argsOf(entry) {
   return ['dev', entry, '--server-only', '--host', '127.0.0.1', '--port', '0'];
 }
 
@@ -20,7 +20,7 @@ function entryOf() {
 
 export function startDevServer({ environment, entry = entryOf() }) {
   const nsh = nshBinary();
-  const server = spawnCommand(nsh, devServerArguments(entry), {
+  const server = spawnCommand(nsh, argsOf(entry), {
     cwd: targetDir(),
     environment,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -52,7 +52,7 @@ export function startDevServer({ environment, entry = entryOf() }) {
     }
     server.on('error', (error) => settle(new Error(`[dev-server] ${nsh} does not come up (${error.message})`)));
     exited.then(({ code, signal }) =>
-      settle(new Error(`[dev-server] ${nsh} ${devServerArguments(entry).join(' ')} left with ${code ?? signal} and named no address`)),
+      settle(new Error(`[dev-server] ${nsh} ${argsOf(entry).join(' ')} left with ${code ?? signal} and named no address`)),
     );
   });
   return {
