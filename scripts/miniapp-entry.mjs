@@ -845,9 +845,7 @@ export function syncOpenAlgoFrontend() {
   ]) {
     places.set(`${BACKEND_ROOT}/${name}`, body);
   }
-  for (const place of [...places.keys(), BACKEND_ROOT]) {
-    rmSync(join(target, ...place.split('/')), { recursive: true, force: true });
-  }
+  rmSync(target, { recursive: true, force: true });
   for (const [place, body] of places) {
     const at = join(target, ...place.split('/'));
     mkdirSync(dirname(at), { recursive: true });
