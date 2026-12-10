@@ -238,11 +238,11 @@ function readChain() {
   return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), fileURLToPath(SHAPE_PATH));
 }
 
-function writtenSteps() {
+export function writtenSteps() {
   return readChain().steps ?? [];
 }
 
-function writtenProducts() {
+export function writtenProducts() {
   return writtenSteps().flatMap(({ name: step, writes }) => (writes ?? []).map(({ name, at }) => ({ name, at, step })));
 }
 

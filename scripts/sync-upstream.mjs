@@ -35,6 +35,7 @@ import {
   treeFile,
   treeMember,
   writtenPlaceOf,
+  writtenProducts,
 } from './absorbed-sources.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
@@ -171,14 +172,6 @@ function stripOne(project, homes) {
   if (removed.length > 0) {
     console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
   }
-}
-
-function writtenSteps() {
-  return readJson(fileURLToPath(SHAPE)).steps ?? [];
-}
-
-function writtenProducts() {
-  return writtenSteps().flatMap(({ name: step, writes }) => (writes ?? []).map(({ name, at }) => ({ name, at, step })));
 }
 
 function writeDerivedFace(project, tree) {
