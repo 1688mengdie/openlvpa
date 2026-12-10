@@ -1,12 +1,12 @@
 {
-  "steps": [
-    { "name": "取料", "after": null, "writes": [{ "name": "取料处", "at": "take" }], "consumes": [] },
-    { "name": "取物", "after": "取料", "writes": [{ "name": "nsh 落点", "at": "nsh" }], "consumes": ["取料处"] },
-    { "name": "合成", "after": "取物", "writes": [{ "name": "成品仓", "at": "mirror" }, { "name": "payload 落点", "at": "mirror/miniapps" }], "consumes": ["取料处", "nsh 落点"] },
-    { "name": "消融", "after": "合成", "writes": [], "consumes": ["取料处", "nsh 落点", "成品仓", "payload 落点"] }
+  "places": [
+    { "name": "取料处", "at": "take" },
+    { "name": "nsh 落点", "at": "nsh" },
+    { "name": "成品仓", "at": "mirror" },
+    { "name": "payload 落点", "at": "mirror/miniapps" }
   ],
   "entrances": [
-    { "name": "build", "unfold": "消融", "terminus": "打包" },
-    { "name": "dev", "unfold": "消融", "terminus": "起" }
+    { "name": "build" },
+    { "name": "dev" }
   ]
 }
