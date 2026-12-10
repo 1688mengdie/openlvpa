@@ -5,16 +5,20 @@
       "file": "openbitfun/scripts/desktop-nsh-package-common.mjs",
       "replacements": [
         {
-          "find": "import { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n",
-          "replace": "import { managedPythonResource } from \"./prepare-managed-python.mjs\";\nimport { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n"
+          "find": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n",
+          "replace": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/** The version tree the backend releases the python of a package into and reads it back at: `MANAGED_PYTHON_DIR`\n * and `MANAGED_PYTHON_VERSION` of `path_manager.rs`, and `DIR` and `VERSION` of `PythonRuntime` in\n * `miniapp/runtime.rs`. */\nexport const MANAGED_PYTHON_DIR = \"python\";\nexport const MANAGED_PYTHON_VERSION = \"3.12.5\";\n\n/** The app root the synthesis step lays the MiniApps of this installation at: the tree a package carries as\n * `resources/miniapps`, and the tree the host releases out of it into the app directory of its user root. */\nexport const MINIAPP_LANDING_ROOT = process.env.OPENLVPA_MINIAPP_LANDING_ROOT ?? join(root, \".lvpa\", \"mirror\", \"openalgo\");\n"
         },
         {
-          "find": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n",
-          "replace": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/** The version tree the backend releases the python of a package into and reads it back at: `MANAGED_PYTHON_DIR`\n * and `MANAGED_PYTHON_VERSION` of `path_manager.rs`, and `DIR` and `VERSION` of `PythonRuntime` in\n * `miniapp/runtime.rs`. */\nexport const MANAGED_PYTHON_DIR = \"python\";\nexport const MANAGED_PYTHON_VERSION = \"3.12.5\";\n"
+          "find": "import { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n",
+          "replace": "import { managedPythonResource } from \"./prepare-managed-python.mjs\";\nimport { miniappsResource, MINIAPPS_DIR } from \"../resources/miniapps/miniapps.mjs\";\nimport { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n"
         },
         {
           "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n",
-          "replace": "export function backendResources({ webSite, flashgrep = null, dshProfile = null, managedPython }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n    [managedPython, `resources/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`, true],\n"
+          "replace": "export function backendResources({ webSite, flashgrep = null, dshProfile = null, managedPython, miniapps = null }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n    [managedPython, `resources/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`, true],\n    [miniapps, `resources/${MINIAPPS_DIR}`, true],\n"
+        },
+        {
+          "find": "  dshProfileResource,\n",
+          "replace": "  dshProfileResource,\n  miniappsResource,\n"
         },
         {
           "find": "/** Copies what exists; a missing optional resource is reported, not fatal. */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest] of pairs) {\n    if (!src || !existsSync(src)) {\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n",
@@ -33,11 +37,11 @@
       "replacements": [
         {
           "find": "  dshProfileResource,\n",
-          "replace": "  dshProfileResource,\n  managedPythonResource,\n"
+          "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n"
         },
         {
           "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource() }),\n",
-          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n    }),\n"
+          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n      miniapps: miniappsResource({\n        resourceRoot: join(root, \"resources\"),\n        landingRoot: MINIAPP_LANDING_ROOT,\n      }),\n    }),\n"
         }
       ]
     },
@@ -46,11 +50,11 @@
       "replacements": [
         {
           "find": "  dshProfileResource,\n",
-          "replace": "  dshProfileResource,\n  managedPythonResource,\n"
+          "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n"
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n  }),\n"
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({\n      resourceRoot: join(root, \"resources\"),\n      landingRoot: MINIAPP_LANDING_ROOT,\n    }),\n  }),\n"
         }
       ]
     },
@@ -59,11 +63,11 @@
       "replacements": [
         {
           "find": "  dshProfileResource,\n",
-          "replace": "  dshProfileResource,\n  managedPythonResource,\n"
+          "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n"
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n  }),\n"
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({\n      resourceRoot: join(root, \"resources\"),\n      landingRoot: MINIAPP_LANDING_ROOT,\n    }),\n  }),\n"
         }
       ]
     },

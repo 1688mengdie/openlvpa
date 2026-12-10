@@ -668,6 +668,7 @@ function payload(projects, environment) {
   const payloadMirror = payloadLandingOf(project);
   landMiniApp(project, declared);
   const product = buildMiniApp(project, declared, environment);
+  environment.OPENLVPA_MINIAPP_LANDING_ROOT = payloadMirror;
   for (const held of syncOpenAlgoFrontend()) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);
   }

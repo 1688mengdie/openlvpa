@@ -1,0 +1,36 @@
+{
+  "landed": "member:openbitfun/src/crates/assembly/core",
+  "files": [
+    {
+      "file": "openbitfun/src/crates/assembly/core/src/infrastructure/app_paths/path_manager.rs",
+      "replacements": [
+        {
+          "find": "    pub fn managed_runtimes_dir(&self) -> PathBuf {\n        self.user_root.join(MANAGED_RUNTIME_ROOT)\n    }\n",
+          "replace": "    pub fn managed_runtimes_dir(&self) -> PathBuf {\n        self.user_root.join(MANAGED_RUNTIME_ROOT)\n    }\n\n    /// The directory `data` of this user root: the root the readers of what an installation releases out of its\n    /// package answer by, one subtree each.\n    pub fn user_data_dir(&self) -> PathBuf {\n        self.user_root.join(USER_DATA_DIR)\n    }\n\n    /// The directory the apps of this installation stand in. The pool of every app is built on it, and the\n    /// release of what the package carries writes into it, so an app opens iff it was released here.\n    pub fn miniapps_dir(&self) -> PathBuf {\n        self.release_root(MINIAPPS_DIR)\n    }\n\n    /// Where what the package carries below `name` is released: that subtree of the resource root, written over\n    /// the copy the run before released.\n    pub fn release_root(&self, name: &str) -> PathBuf {\n        self.user_data_dir().join(name)\n    }\n\n    /// Releases the apps the package carries into the directory the pool of this installation reads them out of.\n    pub fn release_carried_apps(&self) -> OpenBitFunResult<()> {\n        self.release_carried(MINIAPPS_DIR)\n    }\n\n    /// Releases the subtree `name` of what the package carries into the directory this installation reads it out\n    /// of: the resource root the package wrote, written over the copy the run before released. An installation\n    /// whose package carries nothing below `name` releases nothing, and opens nothing of it.\n    pub fn release_carried(&self, name: &str) -> OpenBitFunResult<()> {\n        let carried = packaged_resource_root().join(name);\n        if !carried.is_dir() {\n            warn!(\n                \"The package carries no {} at {}: nothing of it is released on this installation\",\n                name,\n                carried.display()\n            );\n            return Ok(());\n        }\n        overlay_tree(&carried, &self.release_root(name))\n    }\n"
+        },
+        {
+          "find": "pub fn bundled_resource_root() -> PathBuf {\n",
+          "replace": "pub fn packaged_resource_root() -> PathBuf {\n"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/crates/assembly/core/src/lib.rs",
+      "replacements": [
+        {
+          "find": "pub use infrastructure::",
+          "replace": "pub use infrastructure::app_paths::packaged_resource_root;\npub use infrastructure::"
+        }
+      ]
+    },
+    {
+      "file": "openbitfun/src/apps/desktop/src/api/app_state.rs",
+      "replacements": [
+        {
+          "find": "        if let Err(e) = path_manager.release_bundled_resources() {\n",
+          "replace": "        if let Err(e) = path_manager.release_carried_apps() {\n"
+        }
+      ]
+    }
+  ]
+}
