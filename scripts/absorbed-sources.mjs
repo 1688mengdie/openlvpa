@@ -242,6 +242,19 @@ export function takeDirectory() {
   return join(targetDir(), TAKE_DIRECTORY);
 }
 
+const WRITTEN_DIRECTORIES = Object.freeze({ 取料处: takeDirectory, 成品仓: mirrorDirectory });
+
+export function writtenDirectoryOf(product) {
+  const at = WRITTEN_DIRECTORIES[product];
+  if (at === undefined) {
+    throw new Error(
+      `[absorbed-sources] ${product} stands written by a step of crates/wiring/shape/chain.json, and no directory of this repository ` +
+        'stands under that name',
+    );
+  }
+  return at();
+}
+
 export function mirrorDirectory() {
   return join(targetDir(), MIRROR_DIRECTORY);
 }
