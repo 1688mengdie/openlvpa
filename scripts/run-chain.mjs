@@ -41,10 +41,9 @@ function terminusOf(name) {
 async function unfold(environment) {
   const projects = absorbedProjects();
   take(projects, environment);
-  const laid = fetchNshStep(environment);
-  await compose(projects, laid);
+  await fetchNshStep(environment);
+  await compose(projects, environment);
   dissolve();
-  return laid;
 }
 
 export async function runChain(entranceName, host = process.env) {
