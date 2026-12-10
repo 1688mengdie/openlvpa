@@ -777,7 +777,6 @@ function identityCard(payload, project) {
       },
       ai_context: null,
       i18n: { locales: { [payload.locale]: { name: payload.appId, description: `${payload.appId}, a MiniApp landed from the tree it names.` } } },
-      backend: cardBackend(payload, project),
     },
     null,
     2,
