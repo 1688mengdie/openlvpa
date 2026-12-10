@@ -642,18 +642,14 @@ export function strippedName(place, stated) {
 
 export function patchSource(source, replacements) {
   const held = flattenAnchors(replacements);
+  if (held.length === 0) return { text: flatten(source), stated: 0, lost: null };
   let text = flatten(source);
-  const lost = [];
   for (const [stated, { find, replace }] of held.entries()) {
-    const count = occurrences(text, find);
-    const at = count === 0 ? -1 : hitOf(text, find);
-    if (at === -1) {
-      lost.push({ find, count, order: stated + 1 });
-      return { text, stated: held.length, lost };
-    }
+    const at = hitOf(text, find);
+    if (at === -1) return { text, stated: held.length, lost: { find, order: stated + 1 } };
     text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
   }
-  return { text, stated: held.length, lost };
+  return { text, stated: held.length, lost: null };
 }
 
 function hitOf(text, find) {
@@ -682,10 +678,11 @@ export function anchorsOneAt(name, entry, source) {
     }
   }
   const laid = patchSource(source, entry.replacements);
-  if (laid.lost.length !== 0) {
+  if (laid.lost !== null) {
+    const count = occurrences(flatten(source), laid.lost.find);
     throw new Error(
-      `[absorbed-sources] ${where} lands part of ${entry.file} and ${JSON.stringify(laid.lost[0].find)} stands ` +
-        `${laid.lost[0].count} times, and a declaration lands whole or not at all`,
+      `[absorbed-sources] ${where} lands part of ${entry.file} and ${JSON.stringify(laid.lost.find)} stands ` +
+        `${count} times, and a declaration lands whole or not at all`,
     );
   }
   return laid;
@@ -757,7 +754,6 @@ export function declaredPatchFiles() {
     const face = readJsonText(readFileSync(join(PATCH_DIRECTORY, name), 'utf8'), `[absorbed-sources] patches/${name}`);
     const place = landedPlace(name, face?.landed, projects);
     const files = faceFiles(face, place);
-    for (const entry of files) anchorsOneAt(name, { ...entry, tree: place.tree }, '');
     held.push({ name, face, place, files });
   }
   return held;
@@ -797,7 +793,16 @@ function patchedCards(project) {
   for (const [where, card] of mirrorCards(project)) {
     const text = patchesAt(project, where)
       .flatMap((patch) => patch.files.filter((one) => one.file === where))
-      .reduce((held, entry) => patchSource(held, entry.replacements).text, card.text);
+      .reduce((held, entry) => {
+        const laid = patchSource(held, entry.replacements);
+        if (laid.lost !== null) {
+          throw new Error(
+            `[absorbed-sources] a declaration lands part of ${where} and ${JSON.stringify(laid.lost.find)} stands nowhere below it, ` +
+              'and a card is read as the declaration lays it or not at all',
+          );
+        }
+        return laid.text;
+      }, card.text);
     held.set(where, { text });
   }
   return held;
