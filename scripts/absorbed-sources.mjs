@@ -108,7 +108,6 @@ export function absorbedProjects() {
     ids.add(project.id);
     assertMechanismPairing(project);
     frontend(project);
-    if (mechanism(project) === PAYLOAD_MECHANISM) sourceTree('seed', project.id);
   }
   return projects.filter((entry) => isProject(entry));
 }
