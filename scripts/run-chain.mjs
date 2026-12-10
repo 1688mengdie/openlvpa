@@ -8,7 +8,7 @@ import { speakRun } from './target-dir.mjs';
 import { ownEnvironment } from './build-environment.mjs';
 import { nshReleaseEnvironment } from './nsh-tool.mjs';
 import { readJsonText } from './toml-lines.mjs';
-import { STEP_COUNT, STEPS, hostEnvironment, runStep } from './sync-upstream.mjs';
+import { STEPS, hostEnvironment, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
@@ -26,7 +26,6 @@ function noStep(what) {
 
 function readShape() {
   const held = shape();
-  const RECIPES = recipesFromCard(held);
   const steps = held.steps ?? [];
   const entrances = held.entrances ?? [];
   const stepNames = new Set();
@@ -56,18 +55,14 @@ function readShape() {
   for (const { name, unfold } of entrances) {
     if (!stepNames.has(unfold)) throw noStep(`the card states the entrance ${name} unfolding at ${unfold}, which it does not state as a step`);
   }
-  for (const { name, terminus } of entrances) {
-    if (!TERMINUS.has(terminus)) throw noStep(`the card states the entrance ${name} ending at ${terminus}, and no behaviour of run-chain stands under that terminus`);
-  }
-  if (steps.length !== STEP_COUNT) {
-    throw noStep(`the card states ${steps.length} steps and sync-upstream stands ${STEP_COUNT} step(s) long, and one card states one step for each`);
-  }
   const unrecipe = [...names].filter((name) => RECIPES.get(name) === undefined);
   if (unrecipe.length !== 0) throw noStep(`no recipe stands under the node named ${unrecipe.join(', ')}`);
   const unfound = [...RECIPES.keys()].filter((name) => !names.has(name));
   if (unfound.length !== 0) throw noStep(`a recipe stands under no node of the card: ${unfound.join(', ')}`);
   const unstepped = [...STEPS.keys()].filter((name) => !stepNames.has(name));
+  const unstood = [...stepNames].filter((name) => !STEPS.has(name));
   if (unstepped.length !== 0) throw noStep(`a step of sync-upstream stands under no step of the card: ${unstepped.join(', ')}`);
+  if (unstood.length !== 0) throw noStep(`a step of the card stands under no step of sync-upstream: ${unstood.join(', ')}`);
   return (asked) => {
     const entrance = entrances.find(({ name }) => name === asked);
     if (entrance === undefined) throw noStep(`the card states no entrance named ${asked}`);
@@ -111,37 +106,34 @@ function fromMirror(environment) {
   return desktopDev(environment);
 }
 
-const TERMINUS = new Map([['build', pack], ['dev', fromMirror]]);
+const RECIPES = new Map([
+  ['取料', (environment) => runStep('取料', environment)],
+  ['合成', (environment) => runStep('合成', environment)],
+  ['消融', (environment) => runStep('消融', environment)],
+  ['打包', pack],
+  ['起', fromMirror],
+]);
 
-function recipesFromCard(card) {
-  const steps = new Map((card.steps ?? []).map(({ name }) => [name, (environment) => runStep(name, environment)]));
-  const termini = new Map((card.entrances ?? []).map(({ name }) => [name, TERMINUS.get(name)]).filter(([, behaviour]) => behaviour !== undefined));
-  return new Map([...steps, ...termini]);
-}
+const UNDOING = new Map([['取料', (environment) => dissolved(environment)]]);
 
 async function dissolved(environment) {
-  const { steps, entrances } = shape();
-  const terminated = new Set((entrances ?? []).map(({ terminus }) => terminus));
-  for (const { name, writes } of [...steps].reverse()) {
-    if (terminated.has(name) || (writes ?? []).length !== 0) continue;
-    await runStep(name, environment);
-  }
+  await RECIPES.get('消融')(environment);
+  await RECIPES.get('取料')(environment);
 }
 
-async function undone(environment, error) {
-  await dissolved(environment);
+async function undone(steps, at, environment, error) {
+  for (const undo of steps.slice(0, at + 1).reverse()) if (UNDOING.has(undo)) await UNDOING.get(undo)(environment);
   throw error;
 }
 
 export async function runChain(entranceName) {
   const steps = readShape()(entranceName);
   const environment = await nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
-  const recipes = recipesFromCard(shape());
   for (let at = 0; at < steps.length; at += 1) {
     try {
-      await recipes.get(steps[at])(environment);
+      await RECIPES.get(steps[at])(environment);
     } catch (error) {
-      await undone(environment, error);
+      await undone(steps, at, environment, error);
     }
   }
   return 0;
