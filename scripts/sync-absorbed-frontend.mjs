@@ -15,10 +15,9 @@ import {
   frontendRoots,
   mechanism,
   memberLanding,
-  payloadLandingOf,
   mirrorCardOf,
   mirrorRoot,
-  payloadFrontendRoot,
+  payloadLandingOf,
   rootCardSettings,
   seedRootCard,
   snapshotSections,
@@ -88,7 +87,7 @@ function frontendDirectories(project) {
 }
 
 function miniappRoot(project) {
-  return payloadFrontendRoot(project) === null ? memberLanding(project, '') : payloadLandingOf(project);
+  return payloadLandingOf(project);
 }
 
 export function treeCards(projects) {
