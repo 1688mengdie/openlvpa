@@ -630,11 +630,11 @@ function landMirror(project, homes) {
   }
 }
 
-function writeCards() {
+function writeCards(name) {
   const card = frontendEntries();
   syncAbsorbedMembers();
   writeFrontendText(hostWorkspace(), card.nextText);
-  console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
+  console.log(`[sync-upstream] ${name}: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
   seamHostCards();
 }
 
@@ -682,7 +682,7 @@ function payload(projects, environment) {
   return payloadMirror;
 }
 
-async function compose(projects, environment) {
+async function compose(projects, environment, name) {
   const own = ownEnvironment(environment);
   mirrorCleared();
   const homes = mirroredHomes(projects);
@@ -691,7 +691,7 @@ async function compose(projects, environment) {
     landMirror(project, homes);
   }
   payload(projects, own);
-  writeCards();
+  writeCards(name);
   installWrapper(own);
   patches(projects);
   await webComponent(own);
@@ -712,17 +712,27 @@ function dissolve() {
 
 const STEP_BEHAVIOURS = [
   (projects, environment) => take(projects, environment),
-  (projects, environment) => compose(projects, environment),
+  (projects, environment, name) => compose(projects, environment, name),
   () => dissolve(),
 ];
 
 const SHAPE_PATH = join(REPO_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
-export const STEPS = new Map((readJson(SHAPE_PATH).steps ?? []).map(({ name }, at) => [name, STEP_BEHAVIOURS[at]]));
+function heldShape() {
+  return readJson(SHAPE_PATH);
+}
+
+export const STEP_COUNT = STEP_BEHAVIOURS.length;
+
+export const STEPS = new Map((heldShape().steps ?? []).map(({ name }) => [name, name]));
 
 export async function runStep(name, environment) {
-  const held = STEPS.get(name);
-  if (held === undefined) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
-  await held(absorbedProjects(), environment);
+  const { steps } = heldShape();
+  const at = steps.findIndex((step) => step.name === name);
+  if (at === -1) throw new Error(`[sync-upstream] no step stands under the name ${name}: this run stands still`);
+  if (at >= STEP_COUNT) {
+    throw new Error(`[sync-upstream] ${name} stands ${at + 1} of the card and the sync stands ${STEP_COUNT} step(s) long: this run stands still`);
+  }
+  await STEP_BEHAVIOURS[at](absorbedProjects(), environment, name);
   process.stdout.write(`[sync-upstream] ${name}: done\n`);
 }
