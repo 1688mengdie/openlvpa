@@ -695,31 +695,27 @@ export function buildMiniApp(project, payload, environment) {
   return product;
 }
 
-function cardBackend(payload, project) {
-  const declared = declaredBackend(project);
-  return {
-    entry: placeInLanding(declared.entry, BACKEND_ROOT),
-    root: BACKEND_ROOT,
-    requirements: placeInLanding(declared.requirements, BACKEND_ROOT),
-  };
-}
-
 const BACKEND_PLACES = ['entry', 'requirements', 'served'];
 
-function declaredBackend(project) {
-  const backend = project?.sync?.backend;
-  if (typeof backend !== 'object' || backend === null || Array.isArray(backend)) {
+function resolvedBackend(project) {
+  const declared = project?.sync?.backend;
+  if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
     throw new Error(`[sync-openalgo-frontend] ${project?.id} states no \`sync.backend\`, so the landing carries no program`);
   }
-  const declared = {};
+  const held = {};
   for (const place of BACKEND_PLACES) {
-    const stated = backend[place];
-    if (typeof stated === 'string' && stated !== '') declared[place] = stated;
+    const stated = declared[place];
+    if (typeof stated !== 'string' || stated === '') continue;
+    const name = treeMember(stated);
+    if (name === '' || name.split('/').includes('..')) {
+      throw new Error(`[sync-openalgo-frontend] ${project.id} states ${JSON.stringify(place)} as ${JSON.stringify(stated)}, and the backend it carries stands inside the tree`);
+    }
+    held[place] = name;
   }
-  if (declared.entry === undefined || declared.requirements === undefined) {
+  if (held.entry === undefined || held.requirements === undefined) {
     throw new Error(`[sync-openalgo-frontend] ${project.id} states the backend it carries on no entry or no requirements file`);
   }
-  return declared;
+  return Object.freeze({ ...held, root: BACKEND_ROOT });
 }
 
 function carriedPlace(project, place) {
@@ -752,7 +748,7 @@ function carriedHere(root, at) {
   return name !== undefined;
 }
 
-function identityCard(payload) {
+function identityCard(payload, backend) {
   return JSON.stringify(
     {
       id: payload.appId,
@@ -764,6 +760,7 @@ function identityCard(payload) {
       version: 1,
       created_at: 0,
       updated_at: 0,
+      backend,
       permissions: {
         fs: { read: ['{appdata}'], write: ['{appdata}'] },
         shell: { allow: [] },
@@ -798,14 +795,13 @@ function readEntry(project, stated) {
   return readFileSync(at, 'utf8');
 }
 
-function backendPlaces(project) {
-  const declared = declaredBackend(project);
+function backendPlaces(project, backend) {
   const places = new Map();
-  for (const stated of [declared.entry, declared.requirements]) {
-    places.set(placeInLanding(stated, BACKEND_ROOT), readEntry(project, stated));
+  for (const stated of [backend.entry, backend.requirements]) {
+    places.set(placeInLanding(stated, backend.root), readEntry(project, stated));
   }
-  for (const name of carriedPlace(project, declared.served ?? '.')) {
-    const place = placeInLanding(name, BACKEND_ROOT);
+  for (const name of carriedPlace(project, backend.served ?? '.')) {
+    const place = placeInLanding(name, backend.root);
     if (places.has(place)) continue;
     const at = join(mirrorRoot(project), ...name.split('/'));
     places.set(place, readFileSync(at, 'utf8'));
@@ -831,8 +827,9 @@ export function syncOpenAlgoFrontend() {
   const written = pageFor(product, page);
   const text = selfContainedModule(project, page, written).text;
   const target = payloadLandingOf(project);
-  const places = backendPlaces(project);
-  places.set(META, identityCard(payload));
+  const backend = resolvedBackend(project);
+  const places = backendPlaces(project, backend);
+  places.set(META, identityCard(payload, backend));
   places.set(PACKAGE_JSON, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
   for (const [name, body] of [
     [SOURCE_INDEX, written],

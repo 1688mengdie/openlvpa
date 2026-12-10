@@ -187,7 +187,11 @@
         "backend": {
           "entry": "app.py",
           "requirements": "requirements.txt",
-          "served": "."
+          "served": ".",
+          "python": {
+            "owner": "openbitfun",
+            "release": "resources/python/managed-python.json"
+          }
         },
         "frontend": {
           "roots": [
