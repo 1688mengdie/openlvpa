@@ -1568,11 +1568,7 @@ export function frontendTrees(project) {
   return project;
 }
 
-const payloadFrontendRoots = new Map();
-
 export function payloadFrontendRootOf(project) {
-  const held = payloadFrontendRoots.get(project.id);
-  if (held !== undefined) return held;
   const root = join(payloadRootOf(project), ...splitPlace(frontendProduct(project).root));
   if (!existsSync(join(root, TREE_PACKAGE_MANIFEST))) {
     throw new Error(
@@ -1580,7 +1576,6 @@ export function payloadFrontendRootOf(project) {
         '`取料` step laid there: the closure this run installs reads the card that root states',
     );
   }
-  payloadFrontendRoots.set(project.id, root);
   return root;
 }
 
