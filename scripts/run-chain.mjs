@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mirrorRoot, packageScript } from './absorbed-sources.mjs';
+import { absorbedProjects, mirrorRoot, packageScript } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
 import { hostEnvironment, ownEnvironment } from './build-environment.mjs';
