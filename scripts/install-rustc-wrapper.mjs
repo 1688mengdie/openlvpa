@@ -2,9 +2,9 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPOSITORY_ROOT, bench, standRun, targetDir } from "./target-dir.mjs";
+import { REPOSITORY_ROOT, bench, standRun, targetDir, CONTROLLED } from "./target-dir.mjs";
 import { mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { hostEnvironment, chainOf, wrapperBinary } from "./build-environment.mjs";
+import { hostEnvironment, chainOf, wrapperBinary, wrapperCard } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST } from "./own-crates.mjs";
 import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
 
@@ -23,70 +23,6 @@ const MEMBERS_ROW = /^\s*members\s*=\s*\[/u;
 const DEPENDENCIES_HEAD = "[dependencies]";
 
 const PACKAGE_HEAD = "[workspace.package]";
-
-const DEPENDENCY_HOLD = "Cargo.lock";
-
-const SEAM_DEPENDENCIES = new Set([
-  "anyhow",
-  "getrandom",
-  "lvpa-codebuddy-adapter",
-  "lvpa-qoder-adapter",
-  "reqwest",
-  "rustls",
-  "serde_json",
-  "tokio",
-  "wasmi",
-]);
-
-const DEPENDENCY_ROW = /^\s*([A-Za-z0-9_-]+)\s*=\s*(\{[^}]*\}|"[^"]*")/u;
-
-const EDGE_SOURCE = ".git";
-
-const VENDOR = "vendor";
-
-const CARGO_CARD = "config.toml";
-
-function edgeTables(text, head) {
-  const rows = text.split("\n");
-  const held = new Map();
-  let table = null;
-  for (const line of rows) {
-    const opened = /^\s*\[([^\[\]]+)\]\s*$/u.exec(line);
-    if (opened !== null) {
-      table = opened[1];
-      continue;
-    }
-    if (table !== null && /^\[\s*upstream-sync\s*\]/u.test(line)) {
-      table = null;
-      continue;
-    }
-    if (table === null || table !== head) continue;
-    const found = DEPENDENCY_ROW.exec(line);
-    if (found === null) continue;
-    const name = found[1].replace(/-/gu, "_");
-    if (!held.has(name)) held.set(name, [name, found[1], found[2]]);
-  }
-  return [...held.values()];
-}
-
-function edgeRows(rows) {
-  const held = [];
-  for (const row of rows) {
-    const found = DEPENDENCY_ROW.exec(row);
-    if (found !== null) held.push([found[1].replace(/-/gu, "_"), found[2]]);
-  }
-  return held;
-}
-
-function seamDependencyRows(bench) {
-  const held = new Map();
-  for (const crate of SEAM_CRATES) {
-    for (const [name, key, row] of edgeTables(readFileSync(join(bench, ...crate.split("/"), HOST_CARD), "utf8"), "dependencies")) {
-      if (SEAM_DEPENDENCIES.has(name) && !held.has(name)) held.set(name, [name, key, row]);
-    }
-  }
-  return [...held.values()];
-}
 
 function runCargo(args, { cwd, environment }) {
   return standRun("cargo", args, { cwd, environment });
@@ -198,17 +134,9 @@ function benchCard(bench) {
   const card = readFileSync(join(REPOSITORY_ROOT, HOST_CARD), "utf8").split("\n");
   const opened = card.findIndex((line) => line.trim() === PACKAGE_HEAD);
   const closed = card.findIndex((line, at) => at > opened && /^\s*\[/.test(line));
-  rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)), "");
-  const inherited = edgeRows(card.slice(opened + 1, closed === -1 ? card.length : closed));
-  const stated = new Set(["serde_json", ...inherited.map(([name]) => name)]);
-  const missing = seamDependencyRows(bench).filter(([name]) => !stated.has(name));
-  if (missing.length !== 0) rows.push(DEPENDENCIES_HEAD, "serde_json = \"1\"", ...missing.map(([, key, row]) => `${key} = ${row}`), "");
+  rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)));
   writeFileSync(join(bench, HOST_CARD), `${rows.join("\n")}\n`, "utf8");
   writeFileSync(join(bench, PINNED), readFileSync(join(REPOSITORY_ROOT, PINNED)), "utf8");
-  writeFileSync(join(bench, DEPENDENCY_HOLD), readFileSync(join(REPOSITORY_ROOT, DEPENDENCY_HOLD)), "utf8");
-  mkdirSync(join(bench, ".cargo"), { recursive: true });
-  writeFileSync(join(bench, ".cargo", CARGO_CARD), `[source.crates-io]\nreplace-with = "${VENDOR}"\n\n[source.${VENDOR}]\ndirectory = ${JSON.stringify(join(REPOSITORY_ROOT, VENDOR).replace(/\\/g, "/"))}\n`, "utf8");
-  mkdirSync(join(bench, EDGE_SOURCE), { recursive: true });
   return members;
 }
 
@@ -218,14 +146,21 @@ function seamBench() {
   return { bench: held };
 }
 
+function withoutWrapper(environment) {
+  const held = { ...environment };
+  for (const name of CONTROLLED) delete held[name];
+  return Object.freeze(held);
+}
+
 export function buildWrapper(environment) {
   const { bench: seam } = seamBench();
   try {
-    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment });
+    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment: withoutWrapper(environment) });
   } finally {
     rmSync(seam, { recursive: true, force: true });
   }
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
+  if (!existsSync(wrapperCard())) throw new Error(`[install-rustc-wrapper] ${wrapperCard()} states no rustc-wrapper once ${BINS.join(", ")} is built, and the builds that read a card carry none`);
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
 }
 
