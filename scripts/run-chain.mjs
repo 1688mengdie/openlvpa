@@ -6,9 +6,8 @@ import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorRoot, seriesHome, writ
 import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
 import { ownEnvironment } from './build-environment.mjs';
-import { nshReleaseEnvironment } from './nsh-tool.mjs';
 import { readJsonText } from './toml-lines.mjs';
-import { STEPS, hostEnvironment, runStep } from './sync-upstream.mjs';
+import { STEPS, fetchNshStep, hostEnvironment, runStep } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
@@ -158,7 +157,7 @@ function fromMirror(environment) {
 
 const RECIPES = new Map([
   ['取料', (environment) => runStep('取料', environment)],
-  ['取物', (environment) => runStep('取物', environment)],
+  ['取物', (environment) => fetchNshStep(environment)],
   ['合成', (environment) => runStep('合成', environment)],
   ['消融', (environment) => runStep('消融', environment)],
   ['打包', pack],
@@ -176,11 +175,12 @@ function missingProducts(chain, at) {
 
 export async function runChain(entranceName, host = process.env) {
   const steps = readShape()(entranceName);
-  const environment = nshReleaseEnvironment(ownEnvironment(hostEnvironment(host)));
+  let environment = ownEnvironment(hostEnvironment(host));
   for (let at = 0; at < steps.length; at += 1) {
     const missing = missingProducts(steps, at);
     if (missing.length !== 0) throw noStep(`the run reaches ${steps[at]} with ${missing.join(', ')} standing nowhere`);
-    await RECIPES.get(steps[at])(environment);
+    const settled = await RECIPES.get(steps[at])(environment);
+    if (settled !== undefined) environment = settled;
   }
   return 0;
 }

@@ -66,7 +66,7 @@ export function fetchNsh(environment) {
   return fetchRelease(environment);
 }
 
-export function nshReleaseEnvironment(environment) {
+export function nshEnvironment(environment) {
   const at = nshRoot();
   const binary = join(at, 'bin');
   const current = environment.PATH ?? environment.Path ?? '';

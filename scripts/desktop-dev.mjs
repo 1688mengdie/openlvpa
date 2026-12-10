@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { REPO_ROOT, nativeCard } from './absorbed-sources.mjs';
 import { build, watchBackend } from './desktop-dev-build.mjs';
 import { startDevServer } from './dev-server.mjs';
-import { nshReleaseEnvironment } from './nsh-tool.mjs';
+import { nshEnvironment } from './nsh-tool.mjs';
 import { spawnCommand, targetDir } from './target-dir.mjs';
 
 function startRunner({ runner, app, url, environment, stage = (from) => from }) {
@@ -26,7 +26,7 @@ function running(child) {
 const HOST_CHANNEL = 'development';
 
 export async function desktopDev(chained) {
-  const environment = { ...nshReleaseEnvironment(chained), OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
+  const environment = { ...nshEnvironment(chained), OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
   const built = await build({ environment });
   const children = new Set();
   const windows = new Set();
