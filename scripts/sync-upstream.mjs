@@ -41,8 +41,8 @@ import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-mem
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
-import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
-import { fetchNsh, nshBinary } from './nsh-tool.mjs';
+import { hostEnvironment, ownEnvironment, wrapperBinary } from './build-environment.mjs';
+import { fetchNsh, nshBinary, nshEnvironment } from './nsh-tool.mjs';
 import { buildMiniApp, landMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { SEED_ROOT } from './own-crates.mjs';
@@ -65,52 +65,7 @@ function run(command, args, cwd, environment) {
   return settled;
 }
 
-const HOST_VARIABLES = [
-  ['PATH', 'Path'],
-  ['PATHEXT', 'Pathext'],
-  ['COMSPEC', 'ComSpec'],
-  ['SYSTEMROOT', 'SystemRoot'],
-  ['SYSTEMDRIVE', 'SystemDrive'],
-  ['WINDIR', 'windir'],
-  ['TEMP', 'Temp'],
-  ['TMP', 'Tmp'],
-  ['APPDATA', 'Appdata'],
-  ['LOCALAPPDATA', 'LocalAppdata'],
-  ['USERPROFILE', 'UserProfile'],
-  ['HOME', 'Home'],
-  ['HOMEDRIVE', 'Homedrive'],
-  ['HOMEPATH', 'Homepath'],
-  ['PROGRAMFILES', 'ProgramFiles'],
-  ['PROGRAMFILES(X86)', 'ProgramFiles(x86)'],
-  ['PROGRAMDATA', 'ProgramData'],
-  ['ALLUSERSPROFILE', 'AllUsersProfile'],
-  ['USERNAME', 'UserName'],
-  ['USERDOMAIN', 'UserDomain'],
-  ['OS', 'Os'],
-  ['PROCESSOR_ARCHITECTURE', 'ProcessorArchitecture'],
-  ['NUMBER_OF_PROCESSORS', 'NumberOfProcessors'],
-  ['COMPUTERNAME', 'ComputerName'],
-  ['CARGO_HOME', 'CargoHome'],
-  ['RUSTUP_HOME', 'RustupHome'],
-  ['CARGO_TARGET_DIR', 'CargoTargetDir'],
-  ['RUSTC_WRAPPER', 'RustcWrapper'],
-  ['LANG', 'Lang'],
-  ['CI', 'Ci'],
-  ['GITHUB_PATH', 'GithubPath'],
-  ['CC_wasm32_unknown_unknown', 'CC_wasm32-unknown-unknown'],
-];
-
-export function hostEnvironment(environment) {
-  if (environment === undefined) throw new Error("[sync-upstream] hostEnvironment reads the host the chain entry gives it once, and this call gave none: no step of the chain reads the host");
-  const held = {};
-  for (const [stated, cased] of HOST_VARIABLES) {
-    const value = environment[stated] ?? environment[cased];
-    if (value === undefined) continue;
-    held[stated] = value;
-    held[cased] = value;
-  }
-  return chainEnvironment(held, environment);
-}
+export { hostEnvironment };
 
 function copyTree(from, to) {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });
@@ -720,9 +675,14 @@ function dissolve() {
   console.log(`[sync-upstream] 消融: ${removed.join(', ')} leave the working root`);
 }
 
+export async function fetchNshStep(environment) {
+  await fetchNsh(environment);
+  return nshEnvironment(environment);
+}
+
 export const STEPS = new Map([
   ['取料', (projects, environment) => take(projects, environment)],
-  ['取物', (projects, environment) => fetchNsh(environment)],
+  ['取物', (projects, environment) => fetchNshStep(environment)],
   ['合成', (projects, environment) => compose(projects, environment)],
   ['消融', () => dissolve()],
 ]);
