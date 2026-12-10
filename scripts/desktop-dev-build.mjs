@@ -1,12 +1,16 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SERIES_HOME, installStepFileOf, mirrorRoot, nativeCard, seriesHome } from './absorbed-sources.mjs';
+import { SERIES_HOME, installStepFileOf, mirrorRoot, nativeCard, seriesHome, writtenPlaceOf } from './absorbed-sources.mjs';
 import { nshBinary } from './nsh-tool.mjs';
-import { spawnCommand, standRun, targetPath } from './target-dir.mjs';
+import { spawnCommand, standRun } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 export const PROFILE = 'desktop-dev';
+
+const CARGO_TARGET_DIR = 'cargo 构建处';
+
+const APP_PLACE = 'nsh 应用处';
 
 export const VENDOR_TREE = SERIES_HOME;
 
@@ -27,7 +31,7 @@ function mirror() {
 }
 
 function staged(file, target) {
-  const at = targetPath(PROFILE, ...(target === undefined ? [] : [target]), windows(target) ? `${file}.exe` : file);
+  const at = join(writtenPlaceOf('成品仓'), PROFILE, ...(target === undefined ? [] : [target]), windows(target) ? `${file}.exe` : file);
   mkdirSync(dirname(at), { recursive: true });
   return at;
 }
@@ -36,8 +40,8 @@ export function runnerBinary(target) {
   return staged('openbitfun-nsh', target);
 }
 
-export function runnerTargetDir(target) {
-  return targetPath('desktop-nsh-runner', ...(target === undefined ? [] : [target]));
+function runnerTargetDir(target) {
+  return join(writtenPlaceOf(CARGO_TARGET_DIR), ...(target === undefined ? [] : [target]));
 }
 
 function builtRunner(target) {
@@ -45,7 +49,7 @@ function builtRunner(target) {
 }
 
 export function appDir(target) {
-  return targetPath('desktop-nsh', ...(target === undefined ? [] : [target]), 'nsh');
+  return join(writtenPlaceOf(APP_PLACE), ...(target === undefined ? [] : [target]), 'nsh');
 }
 
 function sources(dir, prefix = '') {
@@ -196,7 +200,7 @@ async function bundle(environment, at, out) {
 }
 
 function builtBackend(target) {
-  return targetPath(...(target === undefined ? [] : [target]), PROFILE, backendLibrary());
+  return join(runnerTargetDir(target), PROFILE, backendLibrary());
 }
 
 async function cargo(args, { cwd, environment }) {
