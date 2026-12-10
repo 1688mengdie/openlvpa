@@ -171,24 +171,39 @@ export function buildWrapper(environment) {
   process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
 }
 
+function pinnedCard() {
+  return join(REPO_ROOT, PINNED);
+}
+
 function pinnedChannel() {
-  const card = join(REPO_ROOT, PINNED);
+  const card = pinnedCard();
   const stated = liveTableEntries(readFileSync(card, "utf8"), "toolchain", card).find((entry) => entry.key === "channel")?.value;
   const named = /^"([^"]+)"$/u.exec(stated ?? "")?.[1];
   if (named === undefined) throw new Error(`[install-rustc-wrapper] ${card} states no channel, and the step below reads the toolchain it pins`);
   return named;
 }
 
+function pinnedTargets() {
+  const card = pinnedCard();
+  const stated = liveTableEntries(readFileSync(card, "utf8"), "toolchain", card).find((entry) => entry.key === "targets")?.value;
+  const named = /^\[(.*)\]$/u.exec(stated ?? "")?.[1];
+  const held = named === undefined ? [] : [...named.matchAll(/"([^"]*)"/gu)].map((found) => found[1]);
+  if (held.length === 0) throw new Error(`[install-rustc-wrapper] ${card} states no targets, and the step below reads the targets it pins`);
+  return held;
+}
+
 export function cratesLock(environment) {
   const card = rootCardPath();
   const members = readStringArray(readFileSync(card, "utf8"), "members", card);
-  const own = ownEnvironment(environment);
-  standRun("rustup", ["toolchain", "install", pinnedChannel()], { cwd: REPO_ROOT, environment: own });
+  const channel = pinnedChannel();
+  const targets = pinnedTargets();
+  const own = ownEnvironment({ ...environment, RUSTUP_TOOLCHAIN: channel });
+  standRun("rustup", ["toolchain", "install", channel, ...targets.flatMap((target) => ["--target", target])], { cwd: REPO_ROOT, environment: own });
   standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: own });
   if (clangWithWasm(environment) === null) {
     throw new Error(
-      `[install-rustc-wrapper] no ${CLANG} on this host compiles wasm32, and nsh builds its browser module against one: lay LLVM clang on ` +
-        `PATH or name it in CC_wasm32_unknown_unknown`,
+      `[install-rustc-wrapper] no ${CLANG} compiles wasm32 among the directories the chain hands this step, and nsh builds its browser ` +
+        "module against one: the chain states that compiler as CC_wasm32_unknown_unknown or lays it on the PATH it hands",
     );
   }
   const cargo = lockPath();
