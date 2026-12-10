@@ -37,7 +37,7 @@ import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-mem
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards } from './install-rustc-wrapper.mjs';
-import { ownEnvironment, wrapperBinary, wrapperCard } from './build-environment.mjs';
+import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { fetchNsh, nshBinary, nshEnvironment } from './nsh-tool.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -601,7 +601,6 @@ function payload(projects, environment) {
 
 /** @returns {Promise<void>} */
 export async function compose(projects, environment) {
-  const own = ownEnvironment(environment);
   const homes = mirroredHomes(projects);
   for (const project of projects) {
     if (payloadTree(project)) {
@@ -610,12 +609,12 @@ export async function compose(projects, environment) {
     }
     landMirror(project, homes);
   }
-  payload(projects, own);
+  payload(projects, environment);
   writeCards();
-  installWrapper(own);
+  installWrapper(environment);
   patches(projects);
-  await webComponent(own);
-  frontend(projects, own);
+  await webComponent(environment);
+  frontend(projects, environment);
 }
 
 export function dissolve() {

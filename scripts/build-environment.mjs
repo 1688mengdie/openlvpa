@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { REPOSITORY_ROOT, chainEnvironment, targetDir, targetPath } from "./target-dir.mjs";
+import { REPOSITORY_ROOT, targetDir, targetPath } from "./target-dir.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
@@ -57,11 +57,11 @@ export function hostEnvironment(environment) {
     held[stated] = value;
     held[cased] = value;
   }
-  return chainEnvironment(held, environment);
+  return Object.freeze({ ...environment, ...held });
 }
 
-export function ownEnvironment(environment) {
-  if (environment === undefined) throw new Error("[build-environment] ownEnvironment reads the environment the chain gives it, and this call gave none: the chain states it once and no step of it reads the host");
+export function chainOf(host) {
+  if (host === undefined) throw new Error("[build-environment] chainOf reads the environment the chain gives it, and this call gave none: the chain states it once and no step of it reads the host");
   const wrapper = wrapperBinary();
   const carried = {
     CARGO_TARGET_DIR: targetDir(),
@@ -70,7 +70,7 @@ export function ownEnvironment(environment) {
     LVPA_ABSORBED_SOURCES: DECLARATION,
     RUSTC_WRAPPER: wrapper,
   };
-  return chainEnvironment(carried, environment);
+  return Object.freeze({ ...host, ...carried });
 }
 
 function mirrorDirectory() {

@@ -2,7 +2,7 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { speakRun } from './target-dir.mjs';
-import { hostEnvironment, ownEnvironment } from './build-environment.mjs';
+import { hostEnvironment, chainOf } from './build-environment.mjs';
 import { absorbedProjects, packageScript } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { compose, dissolve, fetchNshStep, take } from './sync-upstream.mjs';
@@ -48,7 +48,7 @@ async function unfold(environment) {
 }
 
 export async function runChain(entranceName, host = process.env) {
-  process.exitCode = await terminusOf(entranceName)(await unfold(ownEnvironment(hostEnvironment(host))));
+  process.exitCode = await terminusOf(entranceName)(await unfold(chainOf(hostEnvironment(host))));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

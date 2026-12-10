@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPOSITORY_ROOT, bench, standRun, targetDir } from "./target-dir.mjs";
 import { mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { hostEnvironment, ownEnvironment, wrapperBinary } from "./build-environment.mjs";
+import { hostEnvironment, chainOf, wrapperBinary } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST } from "./own-crates.mjs";
 import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
 
@@ -183,7 +183,7 @@ export function cratesLock(environment) {
   const members = readStringArray(readFileSync(card, "utf8"), "members", card);
   const channel = pinnedChannel();
   const targets = pinnedTargets();
-  const own = ownEnvironment({ ...environment, RUSTUP_TOOLCHAIN: channel });
+  const own = Object.freeze({ ...environment, RUSTUP_TOOLCHAIN: channel });
   standRun("rustup", ["toolchain", "install", channel, ...targets.flatMap((target) => ["--target", target])], { cwd: REPOSITORY_ROOT, environment: own });
   standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: own });
   if (clangWithWasm(environment) === null) {
@@ -226,7 +226,7 @@ function workspaceRootCard(host) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    buildWrapper(ownEnvironment(hostEnvironment(process.env)));
+    buildWrapper(chainOf(hostEnvironment(process.env)));
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;

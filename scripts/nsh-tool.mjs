@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, chainEnvironment, standRun } from './target-dir.mjs';
+import { bench, standRun } from './target-dir.mjs';
 import { nshVersion, writtenPlaceOf } from './absorbed-sources.mjs';
 
 export const NSH_ASSETS = {
@@ -80,9 +80,10 @@ export function nshEnvironment(environment) {
   const binary = join(at, 'bin');
   const current = environment.PATH ?? environment.Path ?? '';
   const path = [binary, current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
-  return {
-    ...chainEnvironment({ PATH: path }, environment),
+  return Object.freeze({
+    ...environment,
+    PATH: path,
     NSH_HOME: at,
     OPENBITFUN_NSH_DIR: at,
-  };
+  });
 }

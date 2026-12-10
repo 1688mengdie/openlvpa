@@ -23,21 +23,6 @@ export const PNPM_CONFIGURATION = new Map([
 
 export const CONTROLLED = Object.freeze(['CARGO_TARGET_DIR', 'RUSTC_WRAPPER']);
 
-function isKey(one, other) {
-  return one.toLowerCase() === other.toLowerCase();
-}
-
-export function chainEnvironment(added = {}, environment) {
-  if (environment === undefined) {
-    throw new Error('[target-dir] chainEnvironment takes the environment the chain hands it, and this call handed none: the chain reads the host once, at its entrance');
-  }
-  const held = {};
-  for (const [name, value] of Object.entries(environment)) {
-    if (!CONTROLLED.some((one) => isKey(one, name)) && !Object.keys(added).some((one) => isKey(one, name))) held[name] = value;
-  }
-  return { ...held, ...added };
-}
-
 export function pnpmEnvironment(environment) {
   const added = { pnpm_config_pm_on_fail: 'ignore', PNPM_CONFIG_PM_ON_FAIL: 'ignore' };
   for (const [key, directory] of PNPM_CONFIGURATION) {
@@ -47,7 +32,7 @@ export function pnpmEnvironment(environment) {
   }
   added.NPM_CONFIG_PACKAGES = '';
   added.npm_config_packages = '';
-  return chainEnvironment(added, environment);
+  return Object.freeze({ ...environment, ...added });
 }
 
 export function targetDir() {
