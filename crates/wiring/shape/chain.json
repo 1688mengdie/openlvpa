@@ -1,11 +1,11 @@
 {
   "products": [
     { "name": "成品仓", "at": "mirror" },
-    { "name": "payload 落点", "at": "mirror/miniapps" }
+    { "name": "payload 落点", "at": "mirror/miniapps" },
+    { "name": "nsh 落点", "at": "nsh" }
   ],
   "midway": [
     { "name": "取料处", "at": "take" },
-    { "name": "nsh 落点", "at": "nsh" },
     { "name": "bench", "at": "bench" },
     { "name": "lvpa-build-bench", "at": "lvpa-build-bench" },
     { "name": "cargo 构建处", "at": "desktop-dev-cargo" },
