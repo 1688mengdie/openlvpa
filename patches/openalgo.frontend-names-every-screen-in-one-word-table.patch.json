@@ -22,8 +22,12 @@
       "file": "frontend:openalgo/frontend/src/pages/GEXDashboard.tsx",
       "replacements": [
         {
-          "find": "const annotations: Partial<PlotlyTypes.Annotations>[] =",
-          "replace": "const annotations: PlotAnnotations[] ="
+          "find": "        textposition: 'none' as const,\n        showlegend: false,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] =",
+          "replace": "        textposition: 'none' as const,\n        showlegend: false,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: PlotAnnotations[] ="
+        },
+        {
+          "find": "        textposition: 'none' as const,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] =",
+          "replace": "        textposition: 'none' as const,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: PlotAnnotations[] ="
         }
       ]
     },
@@ -31,8 +35,8 @@
       "file": "frontend:openalgo/frontend/src/pages/GammaDensity.tsx",
       "replacements": [
         {
-          "find": "const annotations: Partial<PlotlyTypes.Annotations>[] = []",
-          "replace": "const annotations: PlotAnnotations[] = []"
+          "find": "      const annotations: Partial<PlotlyTypes.Annotations>[] = []",
+          "replace": "      const annotations: PlotAnnotations[] = []"
         }
       ]
     },
@@ -87,13 +91,23 @@
     },
     {
       "applies": [
-        "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx",
+        "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx"
+      ],
+      "replacements": [
+        {
+          "find": "      line: { color: colors.spotLine, width: 1.5, dash: 'dot' },\n    })\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
+          "replace": "      line: { color: colors.spotLine, width: 1.5, dash: 'dot' },\n    })\n\n    const annotations: PlotAnnotations[] = []"
+        }
+      ]
+    },
+    {
+      "applies": [
         "frontend:openalgo/frontend/src/pages/IVSmile.tsx"
       ],
       "replacements": [
         {
-          "find": "const annotations: Partial<PlotlyTypes.Annotations>[] = []",
-          "replace": "const annotations: PlotAnnotations[] = []"
+          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
+          "replace": "    const annotations: PlotAnnotations[] = []"
         }
       ]
     },
