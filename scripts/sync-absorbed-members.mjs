@@ -35,6 +35,7 @@ import {
   rootCardPath,
   rootCardSeed,
   rootDependencyKeys,
+  seriesHome,
   shellDirectory,
   snapshotMemberOf,
   snapshotSections,
