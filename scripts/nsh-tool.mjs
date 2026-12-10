@@ -88,7 +88,7 @@ export function nshReleaseEnvironment(environment) {
   const current = environment.PATH ?? environment.Path ?? '';
   const path = [binary, current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
   return {
-    ...chainEnvironment({ PATH: path, ...(environment.Path === undefined ? {} : { Path: path }) }, environment),
+    ...chainEnvironment({ PATH: path }, environment),
     NSH_HOME: at,
     OPENBITFUN_NSH_DIR: at,
   };

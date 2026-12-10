@@ -27,9 +27,15 @@ export const PNPM_CONFIGURATION = new Map([
 
 export const CONTROLLED = Object.freeze(['CARGO_TARGET_DIR', 'RUSTC_WRAPPER']);
 
+function isKey(one, other) {
+  return one.toLowerCase() === other.toLowerCase();
+}
+
 export function chainEnvironment(added = {}, environment) {
-  const held = { ...environment };
-  for (const name of CONTROLLED) delete held[name];
+  const held = {};
+  for (const [name, value] of Object.entries(environment ?? process.env)) {
+    if (!CONTROLLED.some((one) => isKey(one, name)) && !Object.keys(added).some((one) => isKey(one, name))) held[name] = value;
+  }
   return { ...held, ...added };
 }
 
