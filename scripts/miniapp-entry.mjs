@@ -665,7 +665,7 @@ export function buildMiniApp(project, payload, environment) {
   const { command } = frontendProduct(project);
   const held = pnpmEnvironment(environment);
   const product = payloadFrontendOf(project);
-  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted'], product, held);
+  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], product, held);
   rmSync(join(product, 'build'), { recursive: true, force: true });
   run(process.execPath, [pnpmEntry(held), 'run', command], product, held);
   if (!existsSync(join(product, SOURCE_INDEX)) || readdirSync(join(product, ASSETS)).length === 0) {
