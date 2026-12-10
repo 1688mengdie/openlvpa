@@ -525,10 +525,6 @@ function patches(projects) {
   const claimed = new Set();
   const landed = [];
   for (const { name, face, place, files } of declared) {
-    if (place.tree === null) {
-      landed.push(`${name}: lands as ${place.landed}, and no tree of this run is read for it`);
-      continue;
-    }
     if (payloadTree(declaredProject(place.tree))) {
       landed.push(`${name}: lands as ${place.landed}, and the payload carries it under ${MINIAPP_DECLARATION}`);
       continue;
@@ -553,10 +549,14 @@ function patches(projects) {
 }
 
 function applyPatch(name, face, entry, project) {
-  if (entry.replacements.length === 0) return `${name} states no body in ${entry.file} and changes no source`;
-  const file = mirrorFile(project, entry.file);
-  if (file === null) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
-  const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  const at = join(mirrorRootOf(project), ...treeMember(entry.file).split('/'));
+  if (entry.body !== undefined) {
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, entry.body, 'utf8');
+    return `${name} lays ${entry.file}`;
+  }
+  if (!existsSync(at)) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
+  const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
   const landed = patchSource(source, { landed: face.landed, replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })) }, name);
   const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
   if (missed.length !== 0) {
@@ -565,13 +565,8 @@ function applyPatch(name, face, entry, project) {
         'in part carries the statements that read what the missed one was to state',
     );
   }
-  if (landed.text !== source) writeFileSync(file, landed.text, 'utf8');
+  if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
   return `${name} lands ${landed.stated} statement(s) in ${entry.file}`;
-}
-
-function mirrorFile(project, stated) {
-  const file = join(mirrorRootOf(project), ...treeMember(stated).split('/'));
-  return existsSync(file) ? file : null;
 }
 
 function takeLocks(project) {

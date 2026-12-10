@@ -19,6 +19,7 @@ import {
   cardBase,
   carriedPatchEdges,
   carriedRootRows,
+  checkAnchors,
   crateCardOf,
   crateDirectoryPath,
   crateMemberEntry,
@@ -2306,7 +2307,7 @@ function patchedCrates(projects) {
 
 function declarePatchLandings() {
   for (const { name, face, place, files } of declaredPatchFiles()) {
-    patchSource('', { landed: face?.landed, replacements: files.flatMap((entry) => entry.replacements) }, name);
+    checkAnchors(name, files.flatMap((entry) => entry.replacements), face?.landed);
   }
 }
 

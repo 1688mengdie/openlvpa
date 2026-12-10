@@ -2,8 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
-  LANDING,
-  MIRROR_MINIAPPS,
+  LANDING_TREES,
   REPO_ROOT,
   TREE_PACKAGE_MANIFEST,
   TREE_WORKSPACE_CARD,
@@ -16,10 +15,12 @@ import {
   frontendWorkspaceCard,
   hiddenFromWalk,
   landedPlace,
+  miniAppLandingOf,
   mirrorRoot,
   patchSource,
   payloadFrontendRoot,
   payloadFrontendRootOf,
+  strippedName,
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -197,16 +198,16 @@ export function landingDeclarations(payload) {
           `${JSON.stringify(payload.source)}: a patch the payload carries lands in the tree the payload is taken from`,
       );
     }
-    const prefix = `${LANDING}${place.tree}/${place.root}/`;
-    for (const file of [...faceFiles(face).map((entry) => entry.file), ...declaresWhileBuilding(face).map((entry) => entry.file)]) {
-      if (!file.startsWith(prefix)) {
+    const prefix = `${LANDING_TREES.member}${place.tree}/`;
+    for (const file of [...faceFiles(face, place).map((entry) => entry.file), ...declaresWhileBuilding(face, place).map((entry) => entry.file)]) {
+      if (file.startsWith('/') || file === '' || file.split('/').includes('..')) {
         throw new Error(
           `[sync-openalgo-frontend] patches/${name} names ${JSON.stringify(file)}, and a file of it is one it names below ` +
             `${JSON.stringify(prefix)}: a declaration lands where it states it lands`,
         );
       }
     }
-    return { name, face, prefix };
+    return { name, face, place };
   });
 }
 
@@ -627,11 +628,10 @@ function landingProduct(project) {
 
 export function landMiniApp(project, payload) {
   const root = payloadFrontendRootOf(project);
-  for (const { name, face, prefix } of landingDeclarations(payload)) {
-    const files = faceFiles(face);
-    const writes = declaresWhileBuilding(face);
-    for (const entry of files) {
-      const at = join(root, ...entry.file.slice(prefix.length).split('/'));
+  for (const { name, face, place } of landingDeclarations(payload)) {
+    const writes = declaresWhileBuilding(face, place);
+    for (const entry of faceFiles(face, place)) {
+      const at = join(root, ...entry.file.split('/'));
       if (!existsSync(at)) {
         throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
       }
@@ -645,16 +645,16 @@ export function landMiniApp(project, payload) {
       writeFileSync(at, held.text, 'utf8');
     }
     for (const stated of writes) {
-      const at = join(root, ...stated.file.slice(prefix.length).split('/'));
+      const at = join(root, ...stated.file.split('/'));
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, stated.body, 'utf8');
     }
-    console.log(`[sync-openalgo-frontend] patches/${name}: ${files.length} file(s) rewritten in ${root}, and ${writes.length} laid there`);
+    console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) rewritten in ${root}`);
   }
   return root;
 }
 
-function declaresWhileBuilding(face) {
+function declaresWhileBuilding(face, place) {
   const declared = face?.laysOnLanding;
   if (declared !== undefined && !Array.isArray(declared)) {
     throw new Error(
@@ -670,7 +670,7 @@ function declaresWhileBuilding(face) {
           'and the body it lays there',
       );
     }
-    held.push({ file: stated.file, body: stated.body });
+    held.push({ file: strippedName(place, stated.file), body: stated.body });
   }
   return held;
 }
@@ -827,7 +827,7 @@ export function syncOpenAlgoFrontend() {
   const page = splitPage(readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
   const text = selfContainedModule(project, written).text;
-  const target = join(mirrorRoot(project), MIRROR_MINIAPPS, payload.appId);
+  const target = miniAppLandingOf(project).target;
   const places = backendPlaces(project);
   places.set(COMPILED_HTML, written);
   for (const [name, body] of [

@@ -15,6 +15,7 @@ import {
   frontendRoots,
   mechanism,
   memberLanding,
+  miniAppLandingOf,
   mirrorCardOf,
   mirrorRoot,
   payloadFrontendRoot,
@@ -87,7 +88,7 @@ function frontendDirectories(project) {
 }
 
 function miniappRoot(project) {
-  return memberLanding(project, payloadFrontendRoot(project));
+  return payloadFrontendRoot(project) === null ? memberLanding(project, '') : miniAppLandingOf(project).target;
 }
 
 export function treeCards(projects) {
