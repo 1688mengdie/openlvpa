@@ -21,8 +21,6 @@ export const PNPM_CONFIGURATION = new Map([
   ['state-dir', PNPM_STATE_DIR],
 ]);
 
-export const CONTROLLED = Object.freeze(['CARGO_TARGET_DIR', 'RUSTC_WRAPPER']);
-
 export function pnpmEnvironment(environment) {
   const added = { pnpm_config_pm_on_fail: 'ignore', PNPM_CONFIG_PM_ON_FAIL: 'ignore' };
   for (const [key, directory] of PNPM_CONFIGURATION) {

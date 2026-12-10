@@ -12,6 +12,8 @@ const CARD = "config.toml";
 
 const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
 
+export const WRAPPER_VARIABLE = "RUSTC_WRAPPER";
+
 const HOST_VARIABLES = [
   ["PATH", "Path"],
   ["PATHEXT", "Pathext"],
@@ -68,7 +70,7 @@ export function chainOf(host) {
     LVPA_REPO_ROOT: REPOSITORY_ROOT,
     LVPA_MIRROR_ROOT: mirrorDirectory(),
     LVPA_ABSORBED_SOURCES: DECLARATION,
-    RUSTC_WRAPPER: wrapper,
+    [WRAPPER_VARIABLE]: wrapper,
   };
   return Object.freeze({ ...host, ...carried });
 }

@@ -2,9 +2,9 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPOSITORY_ROOT, bench, standRun, targetDir, CONTROLLED } from "./target-dir.mjs";
+import { REPOSITORY_ROOT, bench, standRun, targetDir } from "./target-dir.mjs";
 import { mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { hostEnvironment, chainOf, wrapperBinary, wrapperCard } from "./build-environment.mjs";
+import { hostEnvironment, chainOf, wrapperBinary, wrapperCard, WRAPPER_VARIABLE } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST } from "./own-crates.mjs";
 import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
 
@@ -148,7 +148,7 @@ function seamBench() {
 
 function withoutWrapper(environment) {
   const held = { ...environment };
-  for (const name of CONTROLLED) delete held[name];
+  delete held[WRAPPER_VARIABLE];
   return Object.freeze(held);
 }
 
