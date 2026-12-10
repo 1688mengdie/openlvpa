@@ -567,12 +567,6 @@ function writeCards() {
 
 const APP = 'src/apps/desktop-nsh';
 
-const WEB_TARGET = 'web';
-
-async function webComponent(environment) {
-  run(nshBinary(), ['component', 'add', WEB_TARGET], REPOSITORY_ROOT, environment);
-}
-
 function installWrapper(environment) {
   buildWrapper(environment);
   wrapperCard();
@@ -617,7 +611,6 @@ export async function compose(projects, environment) {
   writeCards();
   installWrapper(environment);
   patches(projects);
-  await webComponent(environment);
   frontend(projects, environment);
 }
 
