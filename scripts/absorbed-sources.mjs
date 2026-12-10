@@ -51,15 +51,71 @@ export function rootCardMerges() {
   return [...declared];
 }
 
-export function nshVersion() {
-  const declared = declaration()?.nshVersion;
-  if (typeof declared !== 'string' || declared === '') {
+const NSH_RELEASE_CRATE = 'nsh-core';
+
+const NSH_RELEASE_ROW = new RegExp(
+  `^${NSH_RELEASE_CRATE}\\s*=\\s*\\{[^}]*\\bversion\\s*=\\s*"=([^"]+)"`,
+  'mu',
+);
+
+const NSH_ASSET_MENTION = /(nsh[\w.-]*\.tar\.gz|nsh[\w.-]*\.zip)[\s\S]{1,60}?([0-9a-f]{64})(?![0-9a-f])/gu;
+
+const NSH_ASSET_TARGETS = new Map([
+  ['nsh-macos-arm64.tar.gz', 'darwin-arm64'],
+  ['nsh-macos-x86_64.tar.gz', 'darwin-x64'],
+  ['nsh-linux-x86_64.tar.gz', 'linux-x64'],
+  ['nsh-linux-arm64.tar.gz', 'linux-arm64'],
+  ['nsh-windows-x86_64.zip', 'win32-x64'],
+]);
+
+const NSH_RELEASE_TREE = 'scripts';
+
+export function nshRelease() {
+  const tree = mirrorRoot(seriesHome());
+  const card = join(tree, ...NATIVE_CARD.split('/'));
+  const stated = NSH_RELEASE_ROW.exec(readFileSync(card, 'utf8'));
+  if (stated === null) {
     throw new Error(
-      `[absorbed-sources] ${DECLARATION_PATH} states \`nshVersion\` as ${JSON.stringify(declared)}, and the release of the CLI this chain ` +
-        'lays stands stated there once',
+      `[absorbed-sources] ${card} states no \`${NSH_RELEASE_CRATE}\` row pinned to one version, and the release of the CLI this chain ` +
+        'lays is the one the runner crates stand on',
     );
   }
-  return declared;
+  return { version: `v${stated[1]}`, assets: nshAssets(join(tree, NSH_RELEASE_TREE)), root: join(writtenPlaceOf('nsh 落点'), stated[1]) };
+}
+
+function nshAssets(tree) {
+  const assets = {};
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const at = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules') walk(at);
+        continue;
+      }
+      for (const found of readFileSync(at, 'utf8').matchAll(NSH_ASSET_MENTION)) {
+        const platform = NSH_ASSET_TARGETS.get(found[1]);
+        if (platform === undefined) continue;
+        if (assets[platform] !== undefined && assets[platform].sha256 !== found[2]) {
+          throw new Error(
+            `[absorbed-sources] ${at} states ${found[1]} as ${found[2]} and ${assets[platform].source} states it as ` +
+              `${assets[platform].sha256}, and the digest of one archive is stated once`,
+          );
+        }
+        assets[platform] = { asset: found[1], sha256: found[2], source: at };
+      }
+    }
+  };
+  walk(tree);
+  const missing = [...NSH_ASSET_TARGETS.values()].filter((platform) => assets[platform] === undefined);
+  if (missing.length !== 0) {
+    throw new Error(
+      `[absorbed-sources] ${tree} states the archive of no platform ${missing.join(', ')}, and the release this chain lays covers every ` +
+        'platform a download stands for',
+    );
+  }
+  return Object.freeze(
+    Object.fromEntries(Object.entries(assets).map(([platform, { asset, sha256 }]) => [platform, { asset, sha256 }])),
+  );
 }
 
 function isProject(project) {

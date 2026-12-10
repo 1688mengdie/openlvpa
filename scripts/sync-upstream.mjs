@@ -38,7 +38,7 @@ import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorb
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
-import { fetchNsh, nshBinary } from './nsh-tool.mjs';
+import { fetchNsh } from './nsh-tool.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
@@ -599,6 +599,7 @@ function payload(projects, environment) {
 
 /** @returns {Promise<void>} */
 export async function compose(projects, environment) {
+  await fetchNsh(environment);
   const homes = mirroredHomes(projects);
   for (const project of projects) {
     if (payloadTree(project)) {
@@ -626,9 +627,4 @@ export function dissolve() {
     .sort((left, right) => right.at.length - left.at.length || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
   for (const { at } of gone) rmSync(at, { recursive: true, force: true });
   console.log(`[sync-upstream] 消融: ${gone.map(({ name }) => name).join(', ')} leave the working root`);
-}
-
-/** @returns {Promise<void>} */
-export async function fetchNshStep(environment) {
-  await fetchNsh(environment);
 }

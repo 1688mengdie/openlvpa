@@ -5,7 +5,8 @@ import { speakRun } from './target-dir.mjs';
 import { hostEnvironment, chainOf } from './build-environment.mjs';
 import { absorbedProjects, packageScript } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
-import { compose, dissolve, fetchNshStep, take } from './sync-upstream.mjs';
+import { nshEnvironment } from './nsh-tool.mjs';
+import { compose, dissolve, take } from './sync-upstream.mjs';
 
 const STANDSTILL = 'this run stands still';
 
@@ -41,13 +42,14 @@ function terminusOf(name) {
 async function unfold(environment) {
   const projects = absorbedProjects();
   take(projects, environment);
-  await fetchNshStep(environment);
   await compose(projects, environment);
   dissolve();
+  return environment;
 }
 
 export async function runChain(entranceName, host = process.env) {
-  process.exitCode = await terminusOf(entranceName)(await unfold(chainOf(hostEnvironment(host))));
+  const chained = chainOf(hostEnvironment(host));
+  process.exitCode = await terminusOf(entranceName)(nshEnvironment(await unfold(chained)));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
