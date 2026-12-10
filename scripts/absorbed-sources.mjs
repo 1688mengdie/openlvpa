@@ -207,9 +207,7 @@ export function cardBase(root) {
 }
 
 export function treeAt(place) {
-  const parts = place.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
-  if (parts[0] === '..') return null;
-  const project = absorbedProjects().find((entry) => entry.id === parts[0]);
+  const project = absorbedProjects().find((entry) => entry.id === segmentsOf(place)[0]);
   if (project === undefined) {
     throw new Error(
       `[absorbed-sources] ${place} names no tree this repository lays, and a place below the take or the mirror opens on the id of one: ${absorbedProjects().map((entry) => entry.id).join(', ')}`,
@@ -219,9 +217,13 @@ export function treeAt(place) {
 }
 
 export function cardPath(value, base) {
-  const stated = value.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.').join('/');
+  const stated = segmentsOf(value).join('/');
   if (/^[A-Za-z]:\//.test(stated) || stated.startsWith('/') || base === '') return stated;
   return `${base}/${stated}`;
+}
+
+function segmentsOf(place) {
+  return String(place).replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
 }
 
 const NAMED_SEGMENT = /^[^\\/]+$/u;
@@ -624,11 +626,11 @@ export function landedPlace(declarationName, stated, projects) {
     );
   }
   const [form_, prefix] = form;
-  const named = held.slice(prefix.length).split('/');
-  if (named.length !== 2 || named.some((part) => part === '' || part === '.' || part === '..')) {
+  const named = segmentsOf(held.slice(prefix.length));
+  if (named.length === 0) {
     throw new Error(
       `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and a declaration names the tree it lands in and the root inside ` +
-        `that tree as \`${prefix}<tree>/<root>\`: two segments and no third`,
+        `that tree as \`${prefix}<tree>/<root>\`: the tree first`,
     );
   }
   const tree = projects.find((entry) => entry.id === named[0]);
@@ -638,37 +640,45 @@ export function landedPlace(declarationName, stated, projects) {
         'declaration lands inside a tree this repository declares and at no other place',
     );
   }
-  if (form_ === 'member') return { name, landing: form_, landed: held, tree: named[0], root: '' };
+  const root = named.slice(1).join('/');
+  if (form_ === 'member') return { name, landing: form_, landed: held, tree: named[0], root };
   if (frontend(tree) === null) {
     throw new Error(
       `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and the tree \`${tree.id}\` declares no \`sync.frontend\`: a frontend ` +
         'declaration lands inside a root a tree states',
     );
   }
-  if (!frontendRoots(tree).includes(named[1])) {
+  if (!frontendRoots(tree).includes(root)) {
     throw new Error(
       `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and the tree \`${tree.id}\` states the roots ` +
-        `${frontendRoots(tree).map((root) => JSON.stringify(root)).join(', ')}: a frontend declaration lands inside a root its tree states`,
+        `${frontendRoots(tree).map((one) => JSON.stringify(one)).join(', ')}: a frontend declaration lands inside a root its tree states`,
     );
   }
-  return { name, landing: form_, landed: held, tree: named[0], root: named[1] };
+  return { name, landing: form_, landed: held, tree: named[0], root };
 }
 
 export function strippedName(place, stated) {
-  const held = String(stated).replace(/\\/g, '/');
-  if (place?.landing === 'member') return treeMember(held);
-  const below = `${LANDING_TREES.frontend}${place.tree}/${place.root}/`;
-  const at = held.indexOf(below);
-  if (at === -1) {
+  const prefix = LANDING_TREES[place.landing];
+  const held = segmentsOf(typeof stated === 'string' && stated.startsWith(prefix) ? stated.slice(prefix.length) : stated);
+  const [tree] = segmentsOf(place.tree);
+  const inside = held[0] === tree ? held.slice(1) : held;
+  if (place.landing === 'member') {
+    if (inside.length !== 0) return inside.join('/');
     throw new Error(
-      `[absorbed-sources] a declaration names ${JSON.stringify(stated)}, and a file of it stands below the root the declaration ` +
+      `[absorbed-sources] a declaration names ${JSON.stringify(stated)}, and a file of it stands below the tree the declaration ` +
         `lands as ${JSON.stringify(place.landed)}`,
     );
   }
-  return treeMember(held.slice(at + below.length));
+  const root = segmentsOf(place.root);
+  const below = root.every((part, at) => inside[at] === part) ? inside.slice(root.length) : null;
+  if (below !== null && below.length !== 0) return below.join('/');
+  throw new Error(
+    `[absorbed-sources] a declaration names ${JSON.stringify(stated)}, and a file of it stands below the root the declaration ` +
+      `lands as ${JSON.stringify(place.landed)}`,
+  );
 }
 
-export function checkAnchors(name, replacements, landed) {
+export function checkAnchors(name, replacements, place) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
   for (const { find, replace } of replacements) {
     const head = find.trimStart();
@@ -681,35 +691,33 @@ export function checkAnchors(name, replacements, landed) {
     }
     const written = [...replace.matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))].map((one) => one.groups.locale);
     if (written.length === 0) continue;
-    const locale = payloadLocale(formProject(landedPlace(name, landed, absorbedProjects()).tree, name), where);
+    const locale = payloadLocale(formProject(place.tree, where), where);
     const wrong = written.filter((stated) => stated !== locale);
     if (wrong.length !== 0) {
       throw new Error(
-        `[absorbed-sources] ${where} writes \`lang="${wrong[0]}"\` into a document it lands as ${JSON.stringify(landed)}, and the word ` +
+        `[absorbed-sources] ${where} writes \`lang="${wrong[0]}"\` into a document it lands as ${JSON.stringify(place.landed)}, and the word ` +
           `that document is written in is the locale the payload states, ${JSON.stringify(locale)}`,
       );
     }
   }
 }
 
-export function patchSource(source, face, name) {
-  const landed = face?.landed ?? null;
-  const replacements = (face?.replacements ?? []).filter(
+export function patchSource(source, replacements) {
+  const held = (replacements ?? []).filter(
     (replacement) => typeof replacement?.find === 'string' && replacement.find !== '' && typeof replacement?.replace === 'string',
   );
-  checkAnchors(name, replacements, landed);
   let text = flatten(source);
   const lost = [];
-  for (const [stated, { find, replace }] of replacements.entries()) {
+  for (const [stated, { find, replace }] of held.entries()) {
     const count = occurrences(text, find);
     if (count !== 1) {
       lost.push({ find, count, order: stated + 1 });
-      return { text, stated: replacements.length, lost };
+      return { text, stated: held.length, lost };
     }
     const at = text.indexOf(find);
     text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
   }
-  return { text, stated: replacements.length, lost };
+  return { text, stated: held.length, lost };
 }
 
 export function flatten(text) {
@@ -731,7 +739,7 @@ export function faceFiles(face, place) {
     const replacements = replacementsOf(entry.replacements);
     const body = typeof entry?.body === 'string' && entry.body !== '' ? flatten(entry.body) : undefined;
     if (replacements.length === 0 && body === undefined) return null;
-    return { file: entry.file, replacements, ...(body === undefined ? {} : { body }) };
+    return { file: strippedName(place, entry.file), replacements, ...(body === undefined ? {} : { body }) };
   };
   const shared = Array.isArray(face?.shared)
     ? face.shared.flatMap((entry) =>
@@ -744,9 +752,7 @@ export function faceFiles(face, place) {
     const held = laid(entry);
     if (held !== null) own.push(held);
   }
-  return shared
-    .concat(own)
-    .map((entry) => ({ ...entry, file: strippedName(place, entry.file), replacements: entry.replacements }));
+  return shared.concat(own);
 }
 
 export function patchCrateEdges(name, face) {
@@ -779,25 +785,26 @@ export function declaredPatchFiles() {
   for (const name of readdirSync(PATCH_DIRECTORY).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
     const face = readJsonText(readFileSync(join(PATCH_DIRECTORY, name), 'utf8'), `[absorbed-sources] patches/${name}`);
     const place = landedPlace(name, face?.landed, projects);
-    held.push({ name, face, place, files: faceFiles(face, place) });
+    const files = faceFiles(face, place);
+    checkAnchors(name, files.flatMap((entry) => entry.replacements), place);
+    held.push({ name, face, place, files });
   }
   return held;
 }
 
 export function declaredPatchCrates() {
   const held = [];
-  for (const { name, face, files } of declaredPatchFiles()) {
+  for (const { name, face, place, files } of declaredPatchFiles()) {
     if (files.length === 0) continue;
-    const tree = files[0].file.split('/')[0];
-    for (const crate of patchCrateEdges(name, face)) held.push({ name, tree, ...crate });
+    for (const crate of patchCrateEdges(name, face)) held.push({ name, tree: place.tree, ...crate });
   }
   return held;
 }
 
 export function patchesAt(project, where) {
-  return declaredPatchFiles()
-    .filter(({ place, files }) => place.tree === project.id && files.some((entry) => entry.file === where))
-    .map(({ name, face, place, files }) => ({ name, face, place, files }));
+  return declaredPatchFiles().filter(
+    ({ place, files }) => place.tree === project.id && files.some((entry) => entry.file === where),
+  );
 }
 
 export function patchedCrateEdges(project) {
@@ -832,10 +839,10 @@ function patchedCards(project) {
     const text = [
       ...patchesAt(project, where).flatMap((patch) => patch.files
         .filter((one) => one.file === where)
-        .map((entry) => ({ ...entry, landed: patch.face.landed, name: patch.name }))),
-      { landed: null, name: null, replacements: [] },
+        .map((entry) => ({ ...entry, name: patch.name }))),
+      { name: null, replacements: [] },
     ].reduce((held, entry) => {
-      const landed = patchSource(held, entry, entry.name);
+      const landed = patchSource(held, entry.replacements);
       for (const one of landed.lost) missed.push({ name: entry.name, file: where, ...one });
       return landed.text;
     }, card.text);
