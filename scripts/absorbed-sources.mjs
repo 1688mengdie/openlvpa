@@ -1491,8 +1491,6 @@ export function frontendProduct(project) {
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
-const PAYLOAD_MECHANISM = 'python-payload';
-
 const MINIAPP_META = 'meta.json';
 
 const MINIAPP_PACKAGE = 'package.json';
