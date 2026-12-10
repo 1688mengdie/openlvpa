@@ -37,7 +37,7 @@
         },
         {
           "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource() }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n",
-          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n      miniapps: miniappsResource({ resourceRoot: join(root, \"resources\"), landing: join(root, \"..\", \".lvpa\", \"mirror\", \"miniapps\") }),\n    }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n"
+          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n      miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n    }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n"
         }
       ]
     },
@@ -50,7 +50,7 @@
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\"), landing: join(root, \"..\", \".lvpa\", \"mirror\", \"miniapps\") }),\n  }),\n"
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n"
         }
       ]
     },
@@ -63,14 +63,14 @@
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\"), landing: join(root, \"..\", \".lvpa\", \"mirror\", \"miniapps\") }),\n  }),\n"
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n"
         }
       ]
     },
     {
       "file": "openbitfun/resources/miniapps/miniapps.mjs",
       "create": true,
-      "add": "import { cpSync, existsSync, mkdirSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { MINIAPPS_DIR } from \"./desktop-nsh-package-common.mjs\";\n\n/**\n * `[source, destination, carried]` for `backendResources`: the directory the `合成` step laid the payload at, read\n * below the mirror root the seed states, and the name the host releases that tree below. The writer is one and the\n * reader is one: a package carries the name the release reads, and a landing that never came to stand throws here\n * rather than shipping a package that answers by nothing.\n */\nexport function miniappsResource({ resourceRoot, landing }) {\n  const into = join(resourceRoot, MINIAPPS_DIR);\n  rmSync(into, { recursive: true, force: true });\n  if (!existsSync(landing)) {\n    throw new Error(`${landing} stands nowhere, and the 合成 step is the one writer of the payload a package carries`);\n  }\n  mkdirSync(into, { recursive: true });\n  cpSync(landing, into, { recursive: true, dereference: true });\n  return [into, MINIAPPS_DIR, true];\n}",
+      "add": "import { cpSync, existsSync, mkdirSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { MINIAPPS_DIR } from \"./desktop-nsh-package-common.mjs\";\n\n/**\n * `[source, destination, carried]` for `backendResources`: the directory the `合成` step laid the payload at and the name\n * the host releases that tree below. The writer is one and the reader is one: a package carries the name the release\n * reads, and a landing that never came to stand throws here rather than shipping a package that answers by nothing.\n */\nexport function miniappsResource({ resourceRoot, landing }) {\n  const into = join(resourceRoot, MINIAPPS_DIR);\n  rmSync(into, { recursive: true, force: true });\n  if (!existsSync(landing)) {\n    throw new Error(`${landing} stands nowhere, and the 合成 step is the one writer of the payload a package carries`);\n  }\n  mkdirSync(into, { recursive: true });\n  cpSync(landing, into, { recursive: true, dereference: true });\n  return [into, MINIAPPS_DIR, true];\n}",
       "replacements": []
     }
   ]
