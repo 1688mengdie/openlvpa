@@ -41,7 +41,7 @@ import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-mem
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
-import { hostEnvironment, ownEnvironment, wrapperBinary } from './build-environment.mjs';
+import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
 import { fetchNsh, nshBinary, nshEnvironment } from './nsh-tool.mjs';
 import { buildMiniApp, landMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -64,8 +64,6 @@ function run(command, args, cwd, environment) {
   if (settled.said !== '') process.stderr.write(`${settled.said}\n`);
   return settled;
 }
-
-export { hostEnvironment };
 
 function copyTree(from, to) {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });

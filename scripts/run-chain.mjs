@@ -14,10 +14,8 @@ import {
 } from './absorbed-sources.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
-import { ownEnvironment } from './build-environment.mjs';
-import { compose, dissolve, fetchNshStep, hostEnvironment, take } from './sync-upstream.mjs';
-
-export { REPO_ROOT };
+import { hostEnvironment, ownEnvironment } from './build-environment.mjs';
+import { compose, dissolve, fetchNshStep, take } from './sync-upstream.mjs';
 
 function shape() {
   return readChain();
