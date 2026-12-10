@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
-import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
@@ -32,8 +32,11 @@ function isKey(one, other) {
 }
 
 export function chainEnvironment(added = {}, environment) {
+  if (environment === undefined) {
+    throw new Error('[target-dir] chainEnvironment takes the environment the chain hands it, and this call handed none: the chain reads the host once, at its entrance');
+  }
   const held = {};
-  for (const [name, value] of Object.entries(environment ?? process.env)) {
+  for (const [name, value] of Object.entries(environment)) {
     if (!CONTROLLED.some((one) => isKey(one, name)) && !Object.keys(added).some((one) => isKey(one, name))) held[name] = value;
   }
   return { ...held, ...added };
@@ -51,22 +54,7 @@ export function pnpmEnvironment(environment) {
   return chainEnvironment(added, environment);
 }
 
-function inside(root, value) {
-  const settled = resolve(value);
-  const under = relative(root, settled);
-  return under === '' || (!under.startsWith('..') && !isAbsolute(under));
-}
-
-function refused(name, value, root) {
-  throw new Error(
-    `[target-dir] ${name} is ${value}, and the one working root of this chain is ${root}: the chain gives ${name} to the steps it runs, ` +
-      'so a chain started under that value works outside the root it stands in, and it stops here rather than adopt it',
-  );
-}
-
 export function targetDir() {
-  const stated = process.env.CARGO_TARGET_DIR;
-  if (stated !== undefined && stated !== '' && !inside(TARGET_DIR, stated)) refused('CARGO_TARGET_DIR', stated, TARGET_DIR);
   return TARGET_DIR;
 }
 

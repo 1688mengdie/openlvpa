@@ -109,7 +109,7 @@ export function hostEnvironment(environment) {
     held[stated] = value;
     held[cased] = value;
   }
-  return chainEnvironment(held);
+  return chainEnvironment(held, environment);
 }
 
 function copyTree(from, to) {
