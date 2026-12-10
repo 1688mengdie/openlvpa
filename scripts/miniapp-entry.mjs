@@ -13,6 +13,7 @@ import {
   mirrorRoot,
   namedInsideTree,
   payloadLandingOf,
+  payloadFrontendOf,
   payloadFrontendRoot,
   anchorsOneAt,
   treeMember,
@@ -659,11 +660,12 @@ function declaresWhileBuilding(face) {
 }
 export function buildMiniApp(project, payload, environment) {
   landMiniApp(project, payload);
+  const tree = payloadFrontendOf(project);
   const { command, root } = frontendProduct(project);
   const held = pnpmEnvironment(environment);
-  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], root, held);
+  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], tree, held);
   rmSync(root, { recursive: true, force: true });
-  run(process.execPath, [pnpmEntry(held), 'run', command], root, held);
+  run(process.execPath, [pnpmEntry(held), 'run', command], tree, held);
   if (!existsSync(join(root, SOURCE_INDEX)) || readdirSync(root).length === 0) {
     throw new Error(
       `[sync-openalgo-frontend] ${root} carries no page or no file once \`${command}\` ran in it, and the product the host reads is ` +
