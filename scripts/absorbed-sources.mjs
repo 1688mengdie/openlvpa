@@ -1542,9 +1542,9 @@ export function payloadLandingOf(project) {
 }
 
 export function miniAppId(project) {
-  const declaration = readJsonText(readFileSync(DECLARATION, 'utf8'), DECLARATION);
+  const declaration = readJsonText(readFileSync(PAYLOAD_CARD, 'utf8'), PAYLOAD_CARD);
   if (typeof declaration?.appId !== 'string' || declaration.appId === '') {
-    throw new Error(`[absorbed-sources] ${DECLARATION} names no \`appId\`, and the app of ${project.id} stands at no directory without one`);
+    throw new Error(`[absorbed-sources] ${PAYLOAD_CARD} names no \`appId\`, and the app of ${project.id} stands at no directory without one`);
   }
   return declaration.appId;
 }
