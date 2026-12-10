@@ -33,7 +33,6 @@ import {
   nativeOnlyCards,
   patchedCrateEdges,
   rootCardPath,
-  rootCardSeed,
   rootDependencyKeys,
   seriesHome,
   shellDirectory,
@@ -2233,7 +2232,7 @@ export function rootCard() {
   ];
   const card = writeRootCard(hostText, readFileSync(HOST_ATTRIBUTES, 'utf8'), parts);
   writeAttributes(card.attributes);
-  return seedCard(rootCardSeed(readJson(treeFile(seriesHome(), 'seed', 'package.json'))));
+  return seedCard(card.manifest);
 }
 
 function expectedSegments() {
