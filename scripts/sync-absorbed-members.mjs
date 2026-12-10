@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
 import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
@@ -2192,19 +2192,13 @@ function landSeamSources() {
   }
 }
 
-const ROOT_MEMBER_BASE = '../../../';
-
 function ownCrateMembers() {
-  const home = seriesHome();
-  const placed = cardPath(SEAM_HOST, cardBase(mirrorRoot(home)));
-  return SEAM_CRATES.map((crate) => {
-    const entry = `${placed}/${crate.split('/').pop()}`;
-    const above = foldAside(relative(landedPlace(home, entry), cardBase(mirrorRoot(home))).split(sep).join('/'));
-    if (above === null || above.startsWith('../')) {
-      throw new Error(`[sync-absorbed-members] the seam crate ${crate} lands at ${entry} inside ${home.id}`);
-    }
-    return `"${ROOT_MEMBER_BASE}${above}",`;
-  });
+  const [tree, ...within] = SEAM_HOST.split('/');
+  const declared = absorbedProjects().find((project) => project.id === tree);
+  if (declared === undefined) {
+    throw new Error(`[sync-absorbed-members] no tree ${tree} is declared, and the crates this repository keeps reach the workspace from beside it`);
+  }
+  return SEAM_CRATES.map((crate) => workspaceRow(declared, within.concat(crate.split('/')).join('/')));
 }
 
 function seedCard(text) {
