@@ -539,7 +539,15 @@ function patches(projects) {
       throw new Error(`[sync-upstream] ${name} lands in ${JSON.stringify(place.tree)}, and no project of this run stands at that id`);
     }
     claimed.add(project.id);
-    for (const entry of files) landed.push(applyPatch(name, face, entry, project));
+    const notes = files.map((entry) => applyPatch(name, face, entry, project));
+    const laid = notes.some((one) => one.laid);
+    if (!laid) {
+      throw new Error(
+        `[sync-upstream] ${name} lands in ${project.id} and lays nothing of it: ${notes.map((one) => one.said).join('; ')}. A declaration lands ` +
+          'whole or not at all, so a file of it that stands nowhere and states no body is a rewrite of a source the take does not carry',
+      );
+    }
+    for (const one of notes) landed.push(`${name} ${one.said}`);
   }
   console.log(
     `[sync-upstream] patches: ${declared.length} declaration(s) stand under patches/, `
@@ -554,9 +562,9 @@ function applyPatch(name, face, entry, project) {
   if (entry.body !== undefined) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, entry.body, 'utf8');
-    return `${name} lays ${entry.file}`;
+    return { laid: true, said: `lays ${entry.file}` };
   }
-  if (!existsSync(at)) return `${name} anchors on ${entry.file}, and the mirror carries no such source`;
+  if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the mirror carries no such source` };
   const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
   const landed = patchSource(source, { landed: face.landed, replacements: entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })) }, name);
   const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
@@ -567,7 +575,7 @@ function applyPatch(name, face, entry, project) {
     );
   }
   if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
-  return `${name} lands ${landed.stated} statement(s) in ${entry.file}`;
+  return { laid: true, said: `lands ${landed.stated} statement(s) in ${entry.file}` };
 }
 
 function takeLocks(project) {
