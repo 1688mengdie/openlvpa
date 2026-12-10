@@ -54,7 +54,7 @@ async function unfold(environment) {
 }
 
 export async function runChain(entranceName, host = process.env) {
-  return terminusOf(entranceName)(await unfold(ownEnvironment(hostEnvironment(host))));
+  process.exitCode = await terminusOf(entranceName)(await unfold(ownEnvironment(hostEnvironment(host))));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

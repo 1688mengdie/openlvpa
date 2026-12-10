@@ -24,6 +24,13 @@ function running(child) {
 
 const HOST_CHANNEL = 'development';
 
+const SIGNAL_CODES = new Map([
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+]);
+
+const endedWith = ({ code }) => code;
+
 export async function desktopDev(chained) {
   const environment = { ...chained, OPENBITFUN_DESKTOP_HOST_CHANNEL: HOST_CHANNEL };
   const built = await build({ environment });
@@ -53,24 +60,26 @@ export async function desktopDev(chained) {
   stand(server.child);
   children.add(server.child);
   const onSignal = (signal) => {
-    process.exitCode = signal === 'SIGINT' ? 130 : 143;
+    process.exitCode = SIGNAL_CODES.get(signal);
     if (quitting !== null) process.exit();
     else stop(signal).then(() => process.exit());
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
-  const stands = new Set();
+  let leavingWindow;
+  const windowEnded = new Promise((resolve) => {
+    leavingWindow = resolve;
+  }).then(endedWith);
   try {
     const url = await server.url;
     const windowGone = ({ code, signal }) => {
       process.stderr.write(`[desktop-dev] the window that stood on the binary left with ${code ?? signal}\n`);
+      leavingWindow({ code });
     };
     const launch = ({ runner, app, stage }) => {
       const standing = running(stand(startRunner({ runner, app, url, environment, stage })));
-      stands.add(standing.child);
-      standing.end.then(() => stands.delete(standing.child));
+      standing.end.then(windowGone, windowGone);
       const replace = (next) => {
-        if (!stands.delete(standing.child)) return;
         const held = next();
         held.catch(windowGone);
         return held;
@@ -92,7 +101,7 @@ export async function desktopDev(chained) {
       },
     });
     try {
-      return await Promise.race([window.end.then(({ code }) => code), leaving]);
+      return await Promise.race([windowEnded, leaving]);
     } finally {
       watch();
     }
