@@ -599,7 +599,6 @@ function payload(projects, environment) {
 
 /** @returns {Promise<void>} */
 export async function compose(projects, environment) {
-  await fetchNsh(environment);
   const homes = mirroredHomes(projects);
   for (const project of projects) {
     if (payloadTree(project)) {
@@ -608,6 +607,7 @@ export async function compose(projects, environment) {
     }
     landMirror(project, homes);
   }
+  await fetchNsh(environment);
   payload(projects, environment);
   writeCards();
   installWrapper(environment);

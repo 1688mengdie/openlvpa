@@ -20,19 +20,18 @@ export function nshRoot() {
   return nshRelease().root;
 }
 
-export function nshBinary() {
-  return join(nshRoot(), 'bin', nshBinaryName());
+export function nshBinary(release = nshRelease()) {
+  return join(release.root, 'bin', nshBinaryName());
 }
 
-export function nshAsset(platform = process.platform, arch = process.arch) {
-  const release = nshRelease();
+export function nshAsset(release = nshRelease(), platform = process.platform, arch = process.arch) {
   const held = release.assets[`${platform}-${arch}`];
   if (held === undefined) throw new Error(`[nsh-tool] no pinned NSH ${release.version} build stands for ${platform}-${arch}`);
-  return { ...held, url: releaseUrl(held.asset) };
+  return { ...held, url: releaseUrl(release, held.asset) };
 }
 
-function releaseUrl(asset) {
-  return `${RELEASE_ROOT}/${nshRelease().version}/${asset}`;
+function releaseUrl(release, asset) {
+  return `${RELEASE_ROOT}/${release.version}/${asset}`;
 }
 
 function parseVersion(text) {
@@ -54,14 +53,14 @@ function binaryAnswers(binary) {
   }
 }
 
-function installedVersion() {
-  const at = join(nshRoot(), STAMP);
+function installedVersion(release) {
+  const at = join(release.root, STAMP);
   return existsSync(at) ? parseVersion(readFileSync(at, 'utf8')) : null;
 }
 
-function download(asset, work, environment) {
+function download(asset, work, environment, release) {
   const archive = join(work, asset);
-  standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, releaseUrl(asset)], { environment, stdio: 'inherit', windowsHide: true });
+  standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, releaseUrl(release, asset)], { environment, stdio: 'inherit', windowsHide: true });
   return archive;
 }
 
@@ -100,21 +99,21 @@ function settle(archive, sha256) {
   if (digest !== sha256) throw new Error(`[nsh-tool] ${archive.split(/[\\/]/).pop()} reads ${digest} and the pinned release reads ${sha256}`);
 }
 
-async function fetchRelease(environment) {
-  const { asset, sha256 } = nshAsset();
+async function fetchRelease(environment, release) {
+  const { asset, sha256 } = nshAsset(release);
   const work = bench('nsh');
   try {
-    const archive = download(asset, work, environment);
+    const archive = download(asset, work, environment, release);
     settle(archive, sha256);
     standRun('tar', ['-xf', archive, '-C', work], { environment, stdio: 'inherit', windowsHide: true });
     const unpacked = laidWhere(work);
     if (!existsSync(join(unpacked, 'bin', nshBinaryName()))) throw new Error(`[nsh-tool] ${asset} holds no nsh/bin/${nshBinaryName()}`);
-    const root = nshRoot();
+    const root = release.root;
     carried(unpacked, join(root, INSTALL));
     carried(unpacked, root);
-    if (process.platform !== 'win32') chmodSync(nshBinary(), 0o755);
-    const answered = binaryAnswers(nshBinary());
-    if (answered === null || answered.version === null) throw new Error(`[nsh-tool] ${nshBinary()} names no version once it stands laid`);
+    if (process.platform !== 'win32') chmodSync(nshBinary(release), 0o755);
+    const answered = binaryAnswers(nshBinary(release));
+    if (answered === null || answered.version === null) throw new Error(`[nsh-tool] ${nshBinary(release)} names no version once it stands laid`);
     writeFileSync(join(root, STAMP), `${answered.raw}\n`, 'utf8');
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -122,10 +121,12 @@ async function fetchRelease(environment) {
 }
 
 export function fetchNsh(environment) {
-  const binary = nshBinary();
+  const release = nshRelease();
+  const binary = nshBinary(release);
   const answered = binaryAnswers(binary);
-  const current = answered !== null && (answered.version ?? stamped(binary)) === nshRelease().version && installedVersion() === nshRelease().version;
-  return current ? Promise.resolve() : fetchRelease(environment);
+  const current =
+    answered !== null && (answered.version ?? stamped(binary)) === release.version && installedVersion(release) === release.version;
+  return current ? Promise.resolve() : fetchRelease(environment, release);
 }
 
 export function nshEnvironment(environment) {
