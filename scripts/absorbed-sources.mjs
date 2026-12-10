@@ -20,13 +20,7 @@ export const LANDING_TREES = Object.freeze({ member: 'member:', frontend: 'front
 
 export const TREE_MANIFEST = 'Cargo.toml';
 
-export const SYNTHESIS_STEP = '合成';
-
 export const CHAIN_SHAPE_PATH = join(SCRIPT_DIR, '..', 'crates', 'wiring', 'shape', 'chain.json');
-
-export const PAYLOAD_LANDING_PRODUCT = 'payload落点';
-
-export const MIRROR_DIRECTORY = 'mirror';
 
 export const SERIES_HOME = 'openbitfun';
 
@@ -263,30 +257,18 @@ export function productPlace(product) {
   return holders[0];
 }
 
-export function mirrorDirectory() {
-  const product = productPlace(MIRROR_DIRECTORY);
-  if (product.name !== SYNTHESIS_STEP) {
-    throw new Error(
-      `[absorbed-sources] ${CHAIN_SHAPE_PATH} states ${JSON.stringify(MIRROR_DIRECTORY)} written by the step ${product.name}, and the ` +
-        `directory every tree of the product stands below is the one the \`${SYNTHESIS_STEP}\` step lays`,
-    );
+const TARGET_DIRECTORY = '.lvpa';
+
+export function landingDirectoryOf(product) {
+  const at = join(targetDir(), TARGET_DIRECTORY, productPlace(product).name);
+  if (!existsSync(at)) {
+    throw new Error(`[absorbed-sources] ${at} stands nowhere, and the \`${productPlace(product).name}\` step is the one writer of the place ${JSON.stringify(product)} stands at`);
   }
-  return join(targetDir(), MIRROR_DIRECTORY);
+  return at;
 }
 
-const LANDINGS = Object.freeze({
-  [MIRROR_DIRECTORY]: (segments) => join(mirrorDirectory(), ...segments),
-  [PAYLOAD_LANDING_PRODUCT]: (segments) => join(mirrorDirectory(), ...segments),
-});
-
-export function landingDirectoryOf(product, segments) {
-  if (!Object.hasOwn(LANDINGS, product)) {
-    throw new Error(
-      `[absorbed-sources] ${JSON.stringify(product)} is written by the step ${productPlace(product).name} and stands at no directory this ` +
-        `repository reads: a landed place opens on ${Object.keys(LANDINGS).join(' or ')}`,
-    );
-  }
-  return LANDINGS[product](segments);
+export function mirrorDirectory() {
+  return landingDirectoryOf('成品仓');
 }
 
 const SOURCES = Object.freeze({ take: takeRoot, mirror: mirrorRoot });
@@ -1525,7 +1507,7 @@ const MINIAPP_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
  */
 export function payloadLandingOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
-  return landingDirectoryOf(PAYLOAD_LANDING_PRODUCT, [miniAppId(project)]);
+  return join(landingDirectoryOf('payload落点'), miniAppId(project));
 }
 
 /** The app id the MiniApp of a payload tree answers to, read from the identity card the tree declares. */
