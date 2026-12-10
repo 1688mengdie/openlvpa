@@ -130,13 +130,14 @@ function trimmed(rows) {
 }
 
 export function frontendMembers() {
-  const carrier = payloadProject(payloadDeclaration());
+  const projects = absorbedProjects();
+  const carrier = payloadProject(projects, payloadDeclaration());
   const landing = { id: carrier.id, root: miniappRoot(carrier) };
   const collected = [];
   const settings = [];
   let carried = 0;
   let carrying = null;
-  for (const project of absorbedProjects()) {
+  for (const project of projects) {
     if (mechanism(project) !== 'cargo-workspace') continue;
     carrying ??= project;
     settings.push(...workspaceSettings(mirrorCardOf(project, TREE_WORKSPACE_CARD)));

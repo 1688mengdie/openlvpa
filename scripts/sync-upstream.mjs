@@ -442,8 +442,6 @@ const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
 
 const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
-const MINIAPP_DECLARATION = 'scripts/miniapp-payload.json';
-
 function payloadTree(project) {
   return mechanism(project) === 'python-payload';
 }
@@ -581,15 +579,10 @@ function frontend(projects, environment) {
 
 function payload(projects, environment) {
   const declared = payloadDeclaration();
-  const project = payloadProject(declared);
-  if (!projects.includes(project)) {
-    throw new Error(
-      `[sync-upstream] ${MINIAPP_DECLARATION} lands the MiniApp of ${project.id}, and no project of this step stands at that id`,
-    );
-  }
+  const project = payloadProject(projects, declared);
   const payloadMirror = payloadLandingOf(project);
   const product = buildMiniApp(project, declared, environment);
-  for (const held of syncOpenAlgoFrontend()) {
+  for (const held of syncOpenAlgoFrontend(projects)) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);
   }
   console.log(`[sync-upstream] payload: the MiniApp of ${project.id} stands at ${payloadMirror}`);

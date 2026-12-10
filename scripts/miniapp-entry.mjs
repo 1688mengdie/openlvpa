@@ -208,8 +208,8 @@ export function landingDeclarations(payload) {
   });
 }
 
-export function payloadProject(payload) {
-  const project = absorbedProjects().find((entry) => entry.id === payload.source);
+export function payloadProject(projects, payload) {
+  const project = projects.find((entry) => entry.id === payload.source);
   if (project === undefined) {
     throw new Error(
       `[sync-openalgo-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no absorbed tree is ` +
@@ -812,9 +812,9 @@ function placeInLanding(name, root) {
   return `${root}/${stated}`;
 }
 
-export function syncOpenAlgoFrontend() {
+export function syncOpenAlgoFrontend(projects) {
   const payload = payloadDeclaration();
-  const project = payloadProject(payload);
+  const project = payloadProject(projects, payload);
   const product = landingProduct(project);
   const page = splitPage(readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
