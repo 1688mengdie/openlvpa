@@ -56,26 +56,36 @@ function readShape() {
   };
   const raisedBy = (chain) =>
     new Set(chain.flatMap((name) => (steps.find((step) => step.name === name)?.writes ?? []).map(({ name: product }) => product)));
-  for (const { name, writes, consumes } of steps) {
-    const earlier = raisedBy(below(name));
-    for (const product of consumes ?? []) {
-      if (!written.has(product)) throw noStep(`the step named ${name} consumes ${product}, which no step of the card writes`);
-      if (!earlier.has(product)) throw noStep(`the step named ${name} consumes ${product}, and no step below it writes that product`);
+  const cleared = steps.filter(({ writes }) => (writes ?? []).length === 0);
+  if (cleared.length > 1) {
+    throw noStep(`the card states ${cleared.map(({ name }) => name).join(', ')} writing no product, and a card clears the working root in one step`);
+  }
+  for (const { name, writes } of cleared) {
+    const unfolded = entrances.filter(({ unfold }) => unfold === name).map(({ name: entrance }) => entrance);
+    if (unfolded.length !== entrances.length) {
+      throw noStep(`the step named ${name} writes no product, and a card states one such step as the tail of every entrance: ${unfolded.join(', ') || 'no entrance'} unfold there`);
     }
-    if ((writes ?? []).length === 0) {
-      const unfolded = entrances.filter(({ unfold }) => unfold === name).map(({ name: entrance }) => entrance);
-      if (unfolded.length === 0) throw noStep(`the step named ${name} writes no product, and a card states one such step as the tail of every entrance`);
-    }
+    const behind = steps.filter((step) => step.after === name).map((step) => step.name);
+    if (behind.length !== 0) throw noStep(`the card stands ${behind.join(', ')} after ${name}, and the step that clears the working root stands at the tail of every chain`);
   }
   for (const { name, unfold } of entrances) {
     const chain = [...below(unfold), unfold];
     const raised = raisedBy(chain);
+    const raisedAt = new Map(chain.map((stepped) => [stepped, raisedBy(below(stepped).concat(stepped))]));
     const tail = steps.find((step) => step.name === unfold);
     if ((tail?.writes ?? []).length !== 0) throw noStep(`the entrance ${name} unfolds at ${unfold}, and the step a card unfolds at writes no product`);
     if ((tail?.consumes ?? []).length === 0) throw noStep(`the entrance ${name} unfolds at ${unfold}, and the step a card unfolds at consumes a product`);
+    const unmet = chain.filter((stepped) => (steps.find((step) => step.name === stepped)?.consumes ?? []).length === 0
+      && steps.find((step) => step.name === stepped)?.after !== null);
+    if (unmet.length !== 0) {
+      throw noStep(`the entrance ${name} reaches ${unmet.join(', ')} consuming no product, and a step a card stands after another reads what that step lays`);
+    }
     for (const { name: stepped, consumes } of steps.filter((step) => chain.includes(step.name))) {
       for (const product of consumes ?? []) {
         if (!raised.has(product)) throw noStep(`the entrance ${name} reaches the step named ${stepped}, which consumes ${product}, and no step of that chain writes it`);
+        if (!raisedAt.get(stepped).has(product)) {
+          throw noStep(`the entrance ${name} reaches the step named ${stepped}, which consumes ${product}, and no step of that chain writes it before that step stands run`);
+        }
       }
     }
   }
@@ -142,8 +152,6 @@ const RECIPES = new Map([
   ['起', fromMirror],
 ]);
 
-const UNDOING = new Map([['取料', (environment) => dissolved(environment)]]);
-
 function consumedProducts(name) {
   return shape().steps.find((step) => step.name === name)?.consumes ?? [];
 }
@@ -153,27 +161,13 @@ function missingProducts(chain, at) {
   return consumedProducts(chain[at]).filter((product) => !raised.has(product) || !existsSync(writtenPlaceOf(product)));
 }
 
-async function dissolved(environment) {
-  await RECIPES.get('消融')(environment);
-  await RECIPES.get('取料')(environment);
-}
-
-async function undone(steps, at, environment, error) {
-  for (const undo of steps.slice(0, at + 1).reverse()) if (UNDOING.has(undo)) await UNDOING.get(undo)(environment);
-  throw error;
-}
-
 export async function runChain(entranceName) {
   const steps = readShape()(entranceName);
   const environment = await nshReleaseEnvironment(ownEnvironment(hostEnvironment()));
   for (let at = 0; at < steps.length; at += 1) {
     const missing = missingProducts(steps, at);
     if (missing.length !== 0) throw noStep(`the run reaches ${steps[at]} with ${missing.join(', ')} standing nowhere`);
-    try {
-      await RECIPES.get(steps[at])(environment);
-    } catch (error) {
-      await undone(steps, at, environment, error);
-    }
+    await RECIPES.get(steps[at])(environment);
   }
   return 0;
 }
