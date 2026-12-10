@@ -588,7 +588,6 @@ const WRITTEN_TAG = /<html\b[^>]*\blang\s*=\s*"(?<locale>[^"]*)"/gu;
 
 const PAYLOAD_CARD = join(SCRIPT_DIR, 'miniapp-payload.json');
 
-/** The word the tree a declaration lands in is written in, or `null` where that tree is no payload and states none. */
 function payloadLocale(project, where) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
   if (!existsSync(PAYLOAD_CARD)) {
@@ -601,7 +600,7 @@ function payloadLocale(project, where) {
   return stated;
 }
 
-/** The one place a landed name is read: `member:` names a tree, `frontend:` names a root inside a tree. */
+/** `member:` names a tree, `frontend:` names a root inside a tree. */
 export function landedPlace(declarationName, stated, projects) {
   const name = declarationName.endsWith(PATCH_SUFFIX) ? `patches/${declarationName}` : declarationName;
   if (typeof stated !== 'string' || stated.trim() === '') {
@@ -649,7 +648,6 @@ export function landedPlace(declarationName, stated, projects) {
   return { name, landing: form_, landed: held, tree: named[0], root: named[1] };
 }
 
-/** The name a landed file stands at below the place it lands in: stated below that place, and read below it once. */
 export function strippedName(place, stated) {
   const held = String(stated).replace(/\\/g, '/');
   if (place?.landing === 'member') return treeMember(held);
@@ -1495,16 +1493,12 @@ const MINIAPP_SOURCE_DIR = 'source';
 
 const MINIAPP_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
 
-/**
- * The directory the app of a landed payload tree stands at, or `null` where the tree is no payload. The host opens that app as
- * `miniapps_dir/<app id>/meta.json`, so the directory is the id the identity card states rather than the tree it was landed from.
- */
+/** The host opens the app of a landed payload as `miniapps_dir/<app id>/meta.json`. */
 export function payloadLandingOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
   return join(miniappsDirectory(), miniAppId(project));
 }
 
-/** The app id the MiniApp of a payload tree answers to, read from the identity card the tree declares. */
 export function miniAppId(project) {
   const declaration = readJsonText(readFileSync(DECLARATION, 'utf8'), DECLARATION);
   if (typeof declaration?.appId !== 'string' || declaration.appId === '') {
@@ -1513,10 +1507,7 @@ export function miniAppId(project) {
   return declaration.appId;
 }
 
-/**
- * The files that make up an openable app, in the one shape the host reads: `meta.json`, the four required files below
- * `source/`, and the `package.json` the dependencies of that source directory are read from.
- */
+/** The host reads an app through `meta.json`, the four files below `source/`, and the `package.json` of that directory. */
 export function miniAppFilesOf(project) {
   const root = payloadLandingOf(project);
   return [MINIAPP_META, MINIAPP_PACKAGE, ...MINIAPP_SOURCE_FILES.map((name) => `${MINIAPP_SOURCE_DIR}/${name}`)].map((name) => {
