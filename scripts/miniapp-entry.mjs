@@ -662,8 +662,7 @@ function declaresWhileBuilding(face) {
   }
   return held;
 }
-export function buildMiniApp(project, payload, environment) {
-  const root = mirrorRoot(project);
+export function buildMiniApp(project, payload, environment, root) {
   landMiniApp(root, payload);
   const { command } = frontendProduct(project);
   writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');

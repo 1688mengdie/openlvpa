@@ -575,7 +575,7 @@ function payload(projects, environment) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
   const payloadMirror = payloadLandingOf(project);
-  const product = buildMiniApp(project, declared, environment);
+  const product = buildMiniApp(project, declared, environment, payloadMirror);
   for (const held of syncOpenAlgoFrontend(projects)) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);
   }
