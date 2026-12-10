@@ -3,7 +3,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPOSITORY_ROOT, standRun, pnpmEnvironment } from './target-dir.mjs';
+import { REPOSITORY_ROOT, pnpmEnvironment, run } from './target-dir.mjs';
 import {
   TREE_MANIFEST,
   TREE_WORKSPACE_CARD,
@@ -52,12 +52,6 @@ function readJson(at) {
   } catch (error) {
     throw new Error(`[sync-upstream] ${at} does not read as JSON (${error.message})`);
   }
-}
-
-function run(command, args, cwd, environment) {
-  const settled = standRun(command, args, { cwd, environment, encoding: 'utf8' });
-  if (settled.said !== '') process.stderr.write(`${settled.said}\n`);
-  return settled;
 }
 
 function copyTree(from, to) {

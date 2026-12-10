@@ -22,6 +22,7 @@ import {
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
+import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
@@ -662,7 +663,7 @@ function declaresWhileBuilding(face, place) {
   return held;
 }
 export function buildMiniApp(project, payload, environment) {
-  const root = payloadFrontendRootOf(project);
+  const root = mirrorRoot(project);
   landMiniApp(root, payload);
   const { command } = frontendProduct(project);
   writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
@@ -675,7 +676,7 @@ export function buildMiniApp(project, payload, environment) {
     );
   }
   const held = pnpmEnvironment(environment);
-  const product = frontendProductRoot(project);
+  const product = frontendProduct(project).root;
   run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted'], root, held);
   rmSync(product, { recursive: true, force: true });
   run(process.execPath, [pnpmEntry(held), 'run', command], root, held);

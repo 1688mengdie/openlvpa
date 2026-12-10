@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { execFile } from 'node:child_process';
 import { spawnCommand, targetDir } from './target-dir.mjs';
 import { mirrorRoot, seriesHome } from './absorbed-sources.mjs';
 import { nshBinary } from './nsh-tool.mjs';
@@ -7,6 +8,8 @@ import { nshBinary } from './nsh-tool.mjs';
 export const ENTRY = 'src/apps/desktop-nsh/App.tsx';
 
 const ADDRESS = /dev server (ws:\/\/127\.0\.0\.1:\d+\/ws)\b/;
+
+const STOP_GRACE_MS = 10000;
 
 function argsOf(entry) {
   return ['dev', entry, '--server-only', '--host', '127.0.0.1', '--port', '0'];
@@ -16,7 +19,31 @@ function entryOf() {
   return join(mirrorRoot(seriesHome()), ...ENTRY.split('/'));
 }
 
-export function startDevServer({ environment, entry = entryOf() }) {
+function stoppedServer(server) {
+  return new Promise((resolve) => {
+    if (server.exitCode !== null || server.signalCode !== null) {
+      resolve({ code: server.exitCode, signal: server.signalCode });
+      return;
+    }
+    server.on('close', (code, signal) => resolve({ code, signal }));
+  });
+}
+
+export async function stopDevServer(server) {
+  if (server.exitCode !== null || server.signalCode !== null) return { code: server.exitCode, signal: server.signalCode };
+  if (process.platform === 'win32') {
+    await new Promise((resolve) => {
+      execFile('taskkill', ['/T', '/F', '/PID', String(server.pid)], { windowsHide: true }, () => resolve()).on('error', () => resolve());
+    });
+  } else {
+    server.kill('SIGTERM');
+  }
+  return Promise.race([stoppedServer(server), new Promise((_, reject) => {
+    setTimeout(() => reject(new Error(`[dev-server] ${server.pid} stands on ${STOP_GRACE_MS}ms after it was told to leave, and nothing the window fed stands readable`)), STOP_GRACE_MS);
+  })]);
+}
+
+export async function startDevServer({ environment, entry = entryOf() }) {
   const nsh = nshBinary();
   const server = spawnCommand(nsh, argsOf(entry), {
     cwd: targetDir(),
@@ -57,8 +84,6 @@ export function startDevServer({ environment, entry = entryOf() }) {
     child: server,
     url,
     exited,
-    stop() {
-      if (stopped.at === null) server.kill('SIGTERM');
-    },
+    stop: () => stopDevServer(server),
   };
 }

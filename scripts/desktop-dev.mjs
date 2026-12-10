@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { REPOSITORY_ROOT, spawnCommand, targetDir } from './target-dir.mjs';
 import { build, watchBackend } from './desktop-dev-build.mjs';
 import { nativeCard } from './absorbed-sources.mjs';
-import { startDevServer } from './dev-server.mjs';
+import { startDevServer, stopDevServer } from './dev-server.mjs';
 
 function startRunner({ runner, app, url, environment, stage = (from) => from }) {
   return spawnCommand(stage(runner), [], {
@@ -56,6 +56,7 @@ export async function desktopDev(chained) {
       if (process.platform !== 'win32') child.kill('SIGTERM');
       else execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {}).on('error', () => {});
     }
+    await stopDevServer(server.child);
     await Promise.all([...windows].map(end));
   };
   const server = startDevServer({ environment });
@@ -101,10 +102,6 @@ export async function desktopDev(chained) {
       environment,
       roots: [dirname(nativeCard()), targetDir()],
       watching: () => quitting === null,
-      launch: ({ runner, stage }) => {
-        if (quitting !== null) return;
-        window = window.replace(() => launch({ runner, app: built.app, stage }));
-      },
     });
     try {
       return await Promise.race([windowEnded, leaving]);

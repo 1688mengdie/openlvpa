@@ -271,14 +271,14 @@ function isRust(dir, name) {
 
 function stagedAt(runner) {
   return (from) => {
-    const at = join(dirname(from), basename(runner));
+    const at = join(dirname(dirname(from)), basename(runner));
     mkdirSync(dirname(at), { recursive: true });
     copyFileSync(runner, `${at}.rebuilt`);
     return `${at}.rebuilt`;
   };
 }
 
-export function watchBackend({ environment, target = undefined, roots, watching = () => true, launch }) {
+export function watchBackend({ environment, target = undefined, roots, watching = () => true }) {
   let timer = null;
   let running = false;
   let again = false;
@@ -295,8 +295,6 @@ export function watchBackend({ environment, target = undefined, roots, watching 
     running = true;
     try {
       await build({ environment, target, ui: false });
-      if (!watching()) return;
-      launch({ runner: runnerBinary(target), stage: stagedAt(runnerBinary(target)) });
     } catch (error) {
       process.stderr.write(`${error.message}\n`);
     } finally {

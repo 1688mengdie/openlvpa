@@ -13,6 +13,7 @@ import {
   mirrorCardOf,
   mirrorRoot,
   payloadFrontendRoot,
+  payloadLandingOf,
   rootCardSettings,
   workspaceMembers,
 } from './absorbed-sources.mjs';
@@ -46,7 +47,7 @@ function readManifest(text, where) {
 }
 
 function miniappRoot(project) {
-  return payloadFrontendRoot(project) === null ? memberLanding(project, '') : payloadLandingOf(project);
+  return payloadLandingOf(project) ?? memberLanding(project, '');
 }
 
 function segment(key = REGION_KEY) {

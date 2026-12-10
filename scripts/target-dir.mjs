@@ -154,6 +154,12 @@ export function standRun(command, args, { environment, cwd = REPOSITORY_ROOT, ..
   return { said, read: String(settled.stdout ?? '') };
 }
 
+export function run(command, args, cwd, environment) {
+  const settled = standRun(command, args, { cwd, environment, encoding: 'utf8' });
+  if (settled.said !== '') process.stderr.write(`${settled.said}\n`);
+  return settled;
+}
+
 export async function speakRun(command, args, { environment, cwd = REPOSITORY_ROOT, ...options } = {}) {
   const held = program(command, args, environment);
   const { file, argv } = held;
