@@ -14,7 +14,6 @@ import {
   crateCardOf,
   crateEntryOf,
   declaredPatchFiles,
-  declaredProject,
   hiddenFromWalk,
   installStepFileOf,
   isDirectoryEntry,
@@ -25,6 +24,7 @@ import {
   mirrorRootOf,
   patchSource,
   payloadLandingOf,
+  payloadRootOf,
   productFace,
   seriesHome,
   shellFace,
@@ -452,15 +452,15 @@ function payloadTree(project) {
   return mechanism(project) === PAYLOAD_MECHANISM;
 }
 
+function landedRoot(project) {
+  return payloadTree(project) ? payloadRootOf(project) : mirrorRootOf(project);
+}
+
 function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
   for (const { name, place, files } of declared) {
-    if (payloadTree(declaredProject(place.tree))) {
-      landed.push(`${name}: lands as ${place.landed}, and the payload carries it under ${MINIAPP_DECLARATION}`);
-      continue;
-    }
     if (files.length === 0) {
       landed.push(`${name}: names no source, so it is read by no step`);
       continue;
@@ -488,13 +488,13 @@ function patches(projects) {
 }
 
 function applyPatch(name, entry, project) {
-  const at = join(mirrorRootOf(project), ...treeMember(entry.file).split('/'));
+  const at = join(landedRoot(project), ...treeMember(entry.file).split('/'));
   if (entry.body !== undefined) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, entry.body, 'utf8');
     return { laid: true, said: `lays ${entry.file}` };
   }
-  if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the mirror carries no such source` };
+  if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the tree carries no such source` };
   const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
   const landed = patchSource(source, entry.replacements.map((one) => ({ ...one, find: one.find.replace(/\r\n/g, '\n') })));
   const missed = landed.lost.map((one) => `${JSON.stringify(one.find)} stands ${one.count} times`);
