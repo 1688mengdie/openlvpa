@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { nshVersion, writtenPlaceOf } from './absorbed-sources.mjs';
 import { bench, chainEnvironment, standRun } from './target-dir.mjs';
 
@@ -42,6 +42,16 @@ function download(asset, work, environment) {
   return archive;
 }
 
+function writeThrough(at, work) {
+  for (const name of readdirSync(work)) {
+    try {
+      cpSync(join(work, name), join(at, name), { recursive: true });
+    } catch (error) {
+      if (error.code !== 'EPERM' && error.code !== 'EBUSY') throw error;
+    }
+  }
+}
+
 async function fetchRelease(environment) {
   const { asset, sha256 } = nshAsset();
   const work = bench('nsh');
@@ -53,9 +63,8 @@ async function fetchRelease(environment) {
     const unpacked = join(work, 'nsh');
     if (!existsSync(join(unpacked, 'bin', binaryName()))) throw new Error(`[nsh-tool] ${asset} holds no nsh/bin/${binaryName()}`);
     const root = nshRoot();
-    rmSync(root, { recursive: true, force: true });
-    mkdirSync(dirname(root), { recursive: true });
-    cpSync(unpacked, root, { recursive: true });
+    mkdirSync(root, { recursive: true });
+    writeThrough(root, unpacked);
     if (process.platform !== 'win32') chmodSync(nshBinary(), 0o755);
   } finally {
     rmSync(work, { recursive: true, force: true });
