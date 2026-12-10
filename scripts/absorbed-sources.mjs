@@ -45,15 +45,6 @@ export function rootCardSettings() {
   return Object.entries(declared).map(([key, value]) => [key, JSON.stringify(value)]);
 }
 
-export function rootCardMerges() {
-  const declared = declaration()?.rootCardMerges;
-  if (declared === undefined) return [];
-  if (!Array.isArray(declared) || declared.some((key) => typeof key !== 'string' || key === '')) {
-    throw new Error(`[absorbed-sources] ${DECLARATION_PATH} states rootCardMerges as no list of keys`);
-  }
-  return [...declared];
-}
-
 export function nshVersion() {
   const declared = declaration()?.nshVersion;
   if (typeof declared !== 'string' || declared === '') {
@@ -126,7 +117,7 @@ export function compiledProjects() {
   return absorbedProjects().filter((project) => mechanism(project) !== 'python-payload');
 }
 
-export const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
+const NATIVE_CARD = 'src/apps/desktop-nsh/native/Cargo.toml';
 
 export function treeFile(project, source, relative) {
   const root = sourceTree(source, project.id);
@@ -142,7 +133,7 @@ export function treeFile(project, source, relative) {
   );
 }
 
-export function treeFileOf(id, source, relative) {
+function treeFileOf(id, source, relative) {
   return treeFile(declaredProject(id, relative), source, relative);
 }
 
@@ -157,6 +148,7 @@ export function treeMember(entry) {
 export function memberRow(project, entry) {
   const root = cardBase(mirrorRoot(project));
   const inside = treeMember(entry);
+  const rootedAt = (one, base) => base === '' || one === base || one.startsWith(`${base}/`);
   return rootedAt(inside, root) ? inside : cardPath(inside, root);
 }
 
@@ -165,12 +157,8 @@ export function memberLanding(project, entry) {
   return inside === '' ? mirrorRoot(project) : join(mirrorRoot(project), ...inside.split('/'));
 }
 
-export function joinsWorkspace(project) {
-  return mechanism(project) !== 'python-payload';
-}
-
 export function workspaceRow(project, entry) {
-  if (!joinsWorkspace(project)) {
+  if (mechanism(project) === 'python-payload') {
     throw new Error(
       `[absorbed-sources] ${project?.id} reaches no Cargo face, and a row of the root card naming it reads a member no card ` +
         'states and no workspace resolves',
@@ -185,10 +173,6 @@ export function workspaceEntry(project, entry) {
   const crate = crateDirectoryPath(project);
   if (!rootedAt(inside, root) && inside !== '' && crate !== '' && inside === crate) return cardPath(crate, root);
   return workspaceRow(project, entry);
-}
-
-function rootedAt(entry, base) {
-  return base === '' || entry === base || entry.startsWith(`${base}/`);
 }
 
 export function frontendMember(entry) {
@@ -224,13 +208,13 @@ export function mirrorRoot(project) {
   return join(writtenPlaceOf('成品仓'), project.id);
 }
 
-export const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
+const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
-export function readChain() {
+function readChain() {
   return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), SHAPE_PATH);
 }
 
-export function writtenProducts() {
+function writtenProducts() {
   return readChain().products ?? [];
 }
 
@@ -741,7 +725,7 @@ export function faceFiles(face, place) {
   return shared.concat(own);
 }
 
-export function patchCrateEdges(name, face) {
+function patchCrateEdges(name, face) {
   if (face?.crates === undefined) return [];
   if (!Array.isArray(face.crates)) {
     throw new Error(`[absorbed-sources] patches/${name} states \`crates\` as no list of the crates its bodies read`);
@@ -778,7 +762,7 @@ export function declaredPatchFiles() {
   return held;
 }
 
-export function declaredPatchCrates() {
+function declaredPatchCrates() {
   const held = [];
   for (const { name, face, place, files } of declaredPatchFiles()) {
     if (files.length === 0) continue;
@@ -787,7 +771,7 @@ export function declaredPatchCrates() {
   return held;
 }
 
-export function patchesAt(project, where) {
+function patchesAt(project, where) {
   return declaredPatchFiles().filter(
     ({ place, files }) => place.tree === project.id && files.some((entry) => entry.file === where),
   );
