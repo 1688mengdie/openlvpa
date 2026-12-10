@@ -814,23 +814,6 @@ function readStringArray(text, key, sourceName) {
   return entries;
 }
 
-/** The files a declaration lands whole in this repository itself, in the shape `mirrorCards` states a card. */
-function repositoryCards(project) {
-  const held = new Map();
-  for (const { place, files } of declaredPatchFiles()) {
-    if (place.tree !== project.id) continue;
-    for (const entry of files) {
-      if (!entry.file.startsWith(`${REPOSITORY_TREE}/`) || held.has(entry.file)) continue;
-      held.set(entry.file, { kind: 'text', text: '' });
-    }
-  }
-  return held;
-}
-
-function statedWheresOf(project) {
-  return [...mirrorCards(project).keys(), ...repositoryCards(project).keys()];
-}
-
 function staleSnapshotEntries(project, snapshotText, sourceName) {
   if (!snapshotDeclaresWorkspaceText(snapshotText)) return [];
   const tree = new Set(crateCardsBelow(project).map((where) => where.split('/').slice(0, -1).join('/') || '.'));
@@ -913,26 +896,6 @@ function statedTargets(project, cardText) {
     else if (at.startsWith(`${root}/`)) entries.push(at.slice(root.length + 1));
   }
   return entries;
-}
-
-function patchedCards(project) {
-  const cards = mirrorCards(project);
-  const held = new Map();
-  for (const [where, card] of [...cards, ...repositoryCards(project)]) {
-    const missed = [];
-    const text = [
-      ...patchesAt(project, where).flatMap((patch) => patch.files
-        .filter((one) => one.file === where)
-        .map((entry) => ({ ...entry, landed: patch.face.landed, name: patch.name }))),
-      { landed: null, name: null, replacements: [] },
-    ].reduce((held, entry) => {
-      const landed = patchSource(held, entry, entry.name);
-      for (const one of landed.lost) missed.push({ name: entry.name, file: where, ...one });
-      return landed.text;
-    }, card.text);
-    held.set(where, { text, missed });
-  }
-  return held;
 }
 
 function oneSeriesEdges(collected, hostText) {
