@@ -5,7 +5,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
 import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
-import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
+import { REPOSITORY_ROOT, targetDir } from './target-dir.mjs';
 import {
   DECLARATION_PATH,
   EXCLUDED_CRATES,
@@ -2207,7 +2207,7 @@ function seedCard(text) {
 }
 
 export function rootCard() {
-  const hostText = readFileSync(targetPath(TREE_MANIFEST), 'utf8');
+  const hostText = readFileSync(join(mirrorRoot(seriesHome()), TREE_MANIFEST), 'utf8');
   const expected = expectedSegments();
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     project,
