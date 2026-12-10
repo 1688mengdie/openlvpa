@@ -151,6 +151,16 @@ export function treeMember(entry) {
   return entry.split('/').filter((part) => part !== '' && part !== '.').join('/');
 }
 
+export function namedInsideTree(entry) {
+  if (typeof entry !== 'string' || entry === '' || entry.startsWith('/') || entry.split('/').includes('..')) {
+    throw new Error(
+      `[absorbed-sources] a declaration names the file ${JSON.stringify(entry)}, and a file of it stands below the root the ` +
+        'declaration lands in rather than outside it',
+    );
+  }
+  return treeMember(entry);
+}
+
 const rootedAt = (one, base) => base === '' || one === base || one.startsWith(`${base}/`);
 
 export function memberRow(project, entry) {

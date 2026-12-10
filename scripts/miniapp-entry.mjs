@@ -15,10 +15,10 @@ import {
   hiddenFromWalk,
   landedPlace,
   mirrorRoot,
+  namedInsideTree,
   payloadLandingOf,
   payloadFrontendRoot,
   anchorsOneAt,
-  strippedName,
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -625,7 +625,7 @@ function landingProduct(project) {
 
 function landMiniApp(root, payload) {
   for (const { name, face, place } of landingDeclarations(payload)) {
-    const writes = declaresWhileBuilding(face, place);
+    const writes = declaresWhileBuilding(face);
     for (const entry of faceFiles(face, place)) {
       const at = join(root, ...entry.file.split('/'));
       if (!existsSync(at)) {
@@ -642,7 +642,7 @@ function landMiniApp(root, payload) {
     console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) rewritten in ${root}`);
   }
 }
-function declaresWhileBuilding(face, place) {
+function declaresWhileBuilding(face) {
   const declared = face?.laysOnLanding;
   if (declared !== undefined && !Array.isArray(declared)) {
     throw new Error(
@@ -658,7 +658,7 @@ function declaresWhileBuilding(face, place) {
           'and the body it lays there',
       );
     }
-    held.push({ file: strippedName(place, stated.file), body: stated.body });
+    held.push({ file: namedInsideTree(stated.file), body: stated.body });
   }
   return held;
 }
