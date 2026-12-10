@@ -254,6 +254,10 @@ export function writtenProducts() {
   return readChain().products ?? [];
 }
 
+export function mirrorDirectory() {
+  return writtenPlaceOf('成品仓');
+}
+
 export function midwayPlaces() {
   return readChain().midway ?? [];
 }

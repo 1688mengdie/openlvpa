@@ -78,7 +78,7 @@ export function wrapperBinary() {
 }
 
 export function wrapperCard() {
-  const card = join(REPOSITORY_ROOT, CARGO_DIRECTORY, CARD);
+  const card = join(mirrorDirectory(), CARGO_DIRECTORY, CARD);
   mkdirSync(dirname(card), { recursive: true });
   writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperBinary().replace(/\\/g, "/"))}\n`, "utf8");
   return card;
