@@ -56,8 +56,8 @@ function memberEntries(text) {
   return held;
 }
 
-function seamRows() {
-  const from = dirname(workspaceRootCard(hostDirectory()));
+function seamRows(card) {
+  const from = dirname(card);
   return SEAM_CRATES.map((crate) => {
     const name = `lvpa-${crate.split("/").pop()}`;
     const path = relative(from, join(targetDir(), ...crate.split("/"))).replace(/\\/g, "/");
@@ -75,7 +75,7 @@ function addMembers(card) {
   const opened = rows.findIndex((line) => MEMBERS_ROW.test(line));
   if (opened === -1) return;
   const held = memberEntries(text);
-  const missing = seamRows().map(({ path }) => path).filter((path) => !held.has(path));
+  const missing = seamRows(card).map(({ path }) => path).filter((path) => !held.has(path));
   if (missing.length === 0) return;
   const inRow = closingBracket(rows[opened], rows[opened].indexOf("["));
   if (inRow !== -1) {
@@ -112,7 +112,7 @@ function addDependencyRows(card) {
   const text = readFileSync(card, "utf8");
   const rows = text.split("\n");
   const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
-  const missing = seamRows().filter(({ name }) => !stated.has(name)).map(({ row }) => row);
+  const missing = seamRows(card).filter(({ name }) => !stated.has(name)).map(({ row }) => row);
   if (missing.length === 0) return;
   const head = cardHeadOf(rows);
   const opened = rows.findIndex((line) => line.trim() === head);
@@ -227,18 +227,17 @@ function clangWithWasm(environment) {
 }
 
 export function seamHostCards() {
-  const host = hostDirectory();
-  addDependencyRows(workspaceRootCard(host));
-  addMembers(join(host, HOST_CARD));
+  const card = workspaceRootCard(hostDirectory());
+  if (card === null) return;
+  addDependencyRows(card);
+  addMembers(card);
 }
 
 function workspaceRootCard(host) {
   for (let at = host; ; at = dirname(at)) {
     const card = join(at, HOST_CARD);
     if (existsSync(card) && /^[ \t]*\[workspace\][ \t]*$/mu.test(readFileSync(card, "utf8"))) return card;
-    if (dirname(at) === at) {
-      throw new Error(`[install-rustc-wrapper] no ${HOST_CARD} states a [workspace] among ${host} and the directories above it, and the seam crates join that one`);
-    }
+    if (dirname(at) === at) return null;
   }
 }
 

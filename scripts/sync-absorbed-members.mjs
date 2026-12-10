@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
 import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
@@ -493,12 +493,11 @@ function oneSeries(rows) {
   });
 }
 
-function memberLines(absorbed, own) {
+function memberLines(absorbed) {
   return [
     '# The members below stand here as one list: the trees list their own and this repository lists the crates it keeps beside them.',
     'members = [',
-    ...[...new Set(absorbed)],
-    ...own,
+    ...new Set(absorbed),
     ']',
   ];
 }
@@ -2359,8 +2358,13 @@ function landSeamSources() {
   }
 }
 
-function ownCrateMembers(from) {
-  return SEAM_CRATES.map((crate) => `"${relative(from, join(targetDir(), ...crate.split('/'))).replace(/\\/g, '/')}",`);
+function ownCrateMembers() {
+  const [tree, ...within] = SEAM_HOST.split('/');
+  const declared = absorbedProjects().find((project) => project.id === tree);
+  if (declared === undefined) {
+    throw new Error(`[sync-absorbed-members] no tree ${tree} is declared, and the crates this repository keeps reach the workspace from beside it`);
+  }
+  return SEAM_CRATES.map((crate) => workspaceRow(declared, within.concat(crate.split('/')).join('/')));
 }
 
 function seedCard(text) {
@@ -2381,10 +2385,10 @@ export function rootCard() {
     snapshotName: `${project.id}/${crateCardOf(project)}`,
     rows: segments.patches,
   })), hostText);
-  const members = memberLines(
-    expected.flatMap(({ segments }) => segments.members ?? []),
-    ownCrateMembers(dirname(rootCardPath())),
-  );
+  const members = memberLines([
+    ...expected.flatMap(({ segments }) => segments.members ?? []),
+    ...ownCrateMembers(),
+  ]);
   const parts = [
     { at: 'workspace.package', rows: packageDataLines(expected) },
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
