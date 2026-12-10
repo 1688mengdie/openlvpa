@@ -607,12 +607,18 @@ function takenTree(shipped, project) {
 
 function take(projects, environment) {
   const shipped = join(REPO_ROOT, 'third_party');
+  if (!existsSync(shipped)) {
+    console.log(`[sync-upstream] 取料: ${shipped} stands nowhere, so the seed carries no tree of its own and every tree is taken from its upstream`);
+    for (const project of projects) landTree(project, environment);
+    return;
+  }
   for (const project of projects) {
-    if (!existsSync(join(shipped, project.id, TREE_MANIFEST))) {
+    const held = join(shipped, project.id);
+    if (!existsSync(held)) {
       landTree(project, environment);
       continue;
     }
-    takenTree(join(shipped, project.id), project);
+    takenTree(held, project);
   }
 }
 
