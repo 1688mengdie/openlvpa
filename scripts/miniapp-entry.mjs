@@ -39,7 +39,7 @@ const SCRIPT_MODULE = 'ui.js';
 const WORKER_MODULE = 'worker.js';
 const STYLE_CSS = 'style.css';
 const ESM_DEPS_JSON = 'esm_dependencies.json';
-const COMPILED_HTML = 'compiled.html';
+const PACKAGE_JSON = 'package.json';
 const META = 'meta.json';
 
 const RESOURCE_TYPES = new Map([
@@ -757,7 +757,7 @@ function carriedHere(root, at) {
   return name !== undefined;
 }
 
-function identityCard(payload, project) {
+function identityCard(payload) {
   return JSON.stringify(
     {
       id: payload.appId,
@@ -776,6 +776,15 @@ function identityCard(payload, project) {
         node: { enabled: false, max_memory_mb: 128, timeout_ms: 5000 },
       },
       ai_context: null,
+      runtime: {
+        source_revision: `src:1:0`,
+        content_hash: '',
+        deps_revision: '',
+        deps_dirty: false,
+        worker_restart_required: false,
+        ui_recompile_required: false,
+      },
+      runtime_profile: 'compatibility',
       i18n: { locales: { [payload.locale]: { name: payload.appId, description: `${payload.appId}, a MiniApp landed from the tree it names.` } } },
     },
     null,
@@ -828,7 +837,8 @@ export function syncOpenAlgoFrontend() {
   const text = selfContainedModule(project, written).text;
   const target = payloadLandingOf(project);
   const places = backendPlaces(project);
-  places.set(COMPILED_HTML, written);
+  places.set(META, identityCard(payload));
+  places.set(PACKAGE_JSON, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
   for (const [name, body] of [
     [SOURCE_INDEX, written],
     [STYLE_CSS, stylesheetsOf(product, page.stated)],
@@ -838,7 +848,6 @@ export function syncOpenAlgoFrontend() {
   ]) {
     places.set(`${BACKEND_ROOT}/${name}`, body);
   }
-  places.set(META, identityCard(payload, project));
   for (const place of [...places.keys(), BACKEND_ROOT]) {
     rmSync(join(target, ...place.split('/')), { recursive: true, force: true });
   }

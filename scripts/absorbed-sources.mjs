@@ -1468,10 +1468,48 @@ export function frontendProduct(project) {
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
-/** The directory a landed payload tree stands at in the mirror, or `null` where the tree is no payload. */
+const MINIAPP_META = 'meta.json';
+
+const MINIAPP_PACKAGE = 'package.json';
+
+const MINIAPP_SOURCE_DIR = 'source';
+
+const MINIAPP_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
+
+/**
+ * The directory the app of a landed payload tree stands at, or `null` where the tree is no payload. The host opens that app as
+ * `miniapps_dir/<app id>/meta.json`, so the directory is the id the identity card states rather than the tree it was landed from.
+ */
 export function payloadLandingOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
-  return join(mirrorRoot(project), MINIAPPS_DIR);
+  return join(mirrorRoot(project), MINIAPPS_DIR, miniAppId(project));
+}
+
+/** The app id the MiniApp of a payload tree answers to, read from the identity card the tree declares. */
+export function miniAppId(project) {
+  const declaration = readJsonText(readFileSync(DECLARATION, 'utf8'), DECLARATION);
+  if (typeof declaration?.appId !== 'string' || declaration.appId === '') {
+    throw new Error(`[absorbed-sources] ${DECLARATION} names no \`appId\`, and the app of ${project.id} stands at no directory without one`);
+  }
+  return declaration.appId;
+}
+
+/**
+ * The files that make up an openable app, in the one shape the host reads: `meta.json`, the four required files below
+ * `source/`, and the `package.json` the dependencies of that source directory are read from.
+ */
+export function miniAppFilesOf(project) {
+  const root = payloadLandingOf(project);
+  return [MINIAPP_META, MINIAPP_PACKAGE, ...MINIAPP_SOURCE_FILES.map((name) => `${MINIAPP_SOURCE_DIR}/${name}`)].map((name) => {
+    const at = join(root, ...name.split('/'));
+    if (!existsSync(at) || !statSync(at).isFile()) {
+      throw new Error(
+        `[absorbed-sources] ${at} stands nowhere, and the host opens a MiniApp through that file: a tree that carries an app carries ` +
+          'every file the reader asks for',
+      );
+    }
+    return at;
+  });
 }
 
 export function frontendTrees(project) {
