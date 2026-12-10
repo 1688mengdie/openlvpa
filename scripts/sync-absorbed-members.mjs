@@ -2497,11 +2497,5 @@ function patchedRootCard(card) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv.includes('--help')) {
-    const header = readFileSync(fileURLToPath(import.meta.url), 'utf8');
-    const block = header.indexOf('/**');
-    console.log(block === -1 ? 'sync-absorbed-members: no header block' : header.slice(block, header.indexOf('*/', block) + 2));
-  } else {
-    syncAbsorbedMembers();
-  }
+  syncAbsorbedMembers();
 }
