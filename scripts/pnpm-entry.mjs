@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 const PNPM_ENTRY = join('node_modules', 'pnpm', 'bin', 'pnpm.mjs');
 
@@ -13,12 +13,17 @@ export function pnpmEntry(environment, command = 'pnpm') {
 }
 
 function pnpmEntries(environment) {
-  const homes = [environment.PNPM_HOME ?? environment.pnpm_home, environment.APPDATA ?? environment.AppData].filter(
-    (home) => typeof home === 'string' && home !== '',
-  );
-  const tools = (environment.PNPM_HOME ?? environment.pnpm_home) === undefined ? [] : versionsUnder(join(environment.PNPM_HOME ?? environment.pnpm_home, TOOLS));
-  const stated = [environment.PATH ?? environment.Path ?? ''].join(';').split(';').filter((directory) => directory !== '');
-  return [...tools, ...homes.map((home) => join(home, PNPM_ENTRY)), ...stated.map((directory) => join(dirname(directory), PNPM_ENTRY))];
+  const home = environment.PNPM_HOME ?? environment.pnpm_home;
+  const tools = home === undefined ? [] : versionsUnder(join(home, TOOLS));
+  const roaming = [environment.APPDATA ?? environment.AppData]
+    .filter((directory) => typeof directory === 'string' && directory !== '')
+    .map((directory) => join(directory, 'npm', PNPM_ENTRY));
+  const stated = [environment.PATH ?? environment.Path ?? '']
+    .join(';')
+    .split(';')
+    .filter((directory) => directory !== '')
+    .map((directory) => join(directory, PNPM_ENTRY));
+  return [...tools, ...roaming, ...stated];
 }
 
 function versionsUnder(tools) {
