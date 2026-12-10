@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, wri
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { hostEnvironment, ownEnvironment, wrapperBinary, wrapperCard } from "./build-environment.mjs";
+import { hostEnvironment, ownEnvironment, wrapperBinary } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST, SEAM_HOST_PACKAGE } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
 import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
@@ -166,7 +166,7 @@ function seamBench() {
 export function buildWrapper(environment) {
   const { bench: seam } = seamBench();
   try {
-    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment: ownEnvironment(environment) });
+    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment });
   } finally {
     rmSync(seam, { recursive: true, force: true });
   }
@@ -240,10 +240,6 @@ function workspaceRootCard(host) {
       throw new Error(`[install-rustc-wrapper] no ${HOST_CARD} states a [workspace] among ${host} and the directories above it, and the seam crates join that one`);
     }
   }
-}
-
-export function wrapperCardAt() {
-  return wrapperCard();
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

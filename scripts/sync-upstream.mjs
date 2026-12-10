@@ -38,8 +38,8 @@ import {
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
-import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
-import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
+import { buildWrapper, cratesLock, seamHostCards } from './install-rustc-wrapper.mjs';
+import { ownEnvironment, wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { fetchNsh, nshBinary, nshEnvironment } from './nsh-tool.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -573,9 +573,9 @@ async function webComponent(environment) {
 
 function installWrapper(environment) {
   buildWrapper(environment);
-  wrapperCardAt();
+  wrapperCard();
   cratesLock(environment);
-  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is in place`);
+  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPO_ROOT, wrapperCard())} is the same value for the builds that read a card`);
 }
 
 function frontend(projects, environment) {
