@@ -39,7 +39,7 @@ import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { fetchNsh, nshBinary } from './nsh-tool.mjs';
-import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { DECLARATION as PAYLOAD_DECLARATION, buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 
@@ -443,8 +443,14 @@ function landedRoot(project) {
   return payloadTree(project) ? payloadRootOf(project) : mirrorRootOf(project);
 }
 
+function buildableDeclarations() {
+  if (!existsSync(PAYLOAD_DECLARATION)) return [];
+  return payloadDeclaration().lands;
+}
+
 function patches(projects) {
-  const declared = declaredPatchFiles();
+  const built = buildableDeclarations();
+  const declared = declaredPatchFiles().filter(({ name }) => !built.includes(name));
   const claimed = new Set();
   const landed = [];
   for (const { name, place, files } of declared) {
