@@ -190,7 +190,7 @@
               "membership": "mini-app-payload"
             }
           ],
-          "source": ".",
+          "source": "dist",
           "artifact": "dist",
           "command": "build",
           "workspaceSettings": [

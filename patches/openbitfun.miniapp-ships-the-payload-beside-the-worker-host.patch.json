@@ -6,7 +6,7 @@
       "replacements": [
         {
           "find": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n",
-          "replace": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/** The version tree the backend releases the python of a package into and reads it back at: `MANAGED_PYTHON_DIR`\n * and `MANAGED_PYTHON_VERSION` of `path_manager.rs`, and `DIR` and `VERSION` of `PythonRuntime` in\n * `miniapp/runtime.rs`. */\nexport const MANAGED_PYTHON_DIR = \"python\";\nexport const MANAGED_PYTHON_VERSION = \"3.12.5\";\n\n/** The app root the synthesis step lays the MiniApps of this installation at: the tree a package carries as\n * `resources/miniapps`, and the tree the host releases out of it into the app directory of its user root. */\nexport const MINIAPP_LANDING_ROOT = process.env.OPENLVPA_MINIAPP_LANDING_ROOT ?? join(root, \".lvpa\", \"mirror\", \"openalgo\");\n"
+          "replace": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/** The version tree the backend releases the python of a package into and reads it back at: `MANAGED_PYTHON_DIR`\n * and `MANAGED_PYTHON_VERSION` of `path_manager.rs`, and `DIR` and `VERSION` of `PythonRuntime` in\n * `miniapp/runtime.rs`. */\nexport const MANAGED_PYTHON_DIR = \"python\";\nexport const MANAGED_PYTHON_VERSION = \"3.12.5\";\n"
         },
         {
           "find": "import { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\n",
@@ -41,7 +41,7 @@
         },
         {
           "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource() }),\n",
-          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n      miniapps: miniappsResource({\n        resourceRoot: join(root, \"resources\"),\n        landingRoot: MINIAPP_LANDING_ROOT,\n      }),\n    }),\n"
+          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n      miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n    }),\n"
         }
       ]
     },
@@ -54,7 +54,7 @@
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({\n      resourceRoot: join(root, \"resources\"),\n      landingRoot: MINIAPP_LANDING_ROOT,\n    }),\n  }),\n"
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n"
         }
       ]
     },
@@ -67,14 +67,14 @@
         },
         {
           "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({\n      resourceRoot: join(root, \"resources\"),\n      landingRoot: MINIAPP_LANDING_ROOT,\n    }),\n  }),\n"
+          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n"
         }
       ]
     },
     {
       "file": "openbitfun/resources/miniapps/miniapps.mjs",
       "create": true,
-      "add": "import { cpSync, existsSync, mkdirSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\n// The directory a package carries a landed MiniApp below, and the root a tree lands such an app at in the\n// mirror: one name, and the packer and the mirror both read it here.\nexport const MINIAPPS_DIR = \"miniapps\";\n\n/**\n * `[source, destination, carried]` for `backendResources`: the root a landed MiniApp stands at in the mirror, and\n * the directory of the resource root the installer reads it out of. A package reads it at run time, so a root\n * that stands nowhere is no package.\n */\nexport function miniappsResource({ resourceRoot, landingRoot }) {\n  const into = join(resourceRoot, MINIAPPS_DIR);\n  rmSync(into, { recursive: true, force: true });\n  if (existsSync(landingRoot)) {\n    mkdirSync(into, { recursive: true });\n    cpSync(landingRoot, into, { recursive: true, dereference: true });\n  }\n  return [into, MINIAPPS_DIR, true];\n}\n"
+      "add": "import { cpSync, existsSync, mkdirSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { root } from \"./desktop-nsh-package-common.mjs\";\n\n// The directory a package carries a landed MiniApp below, and the directory the host releases it into:\n// `MINIAPPS_DIR` of `path_manager.rs`, one name on both sides.\nexport const MINIAPPS_DIR = \"miniapps\";\n\n/**\n * `[source, destination, carried]` for `backendResources`: the app root the synthesis step laid, and the same name\n * below the resource root the host releases it out of. One writer lays that root, so a package carries exactly\n * that subtree.\n */\nexport function miniappsResource({ resourceRoot }) {\n  const into = join(resourceRoot, MINIAPPS_DIR);\n  rmSync(into, { recursive: true, force: true });\n  const landing = join(root, \"target\", \"mirror\", \"openalgo\", MINIAPPS_DIR);\n  if (existsSync(landing)) {\n    mkdirSync(into, { recursive: true });\n    cpSync(landing, into, { recursive: true, dereference: true });\n  }\n  return [into, MINIAPPS_DIR, true];\n}\n"
     }
   ]
 }

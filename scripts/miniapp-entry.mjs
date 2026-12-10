@@ -10,7 +10,6 @@ import {
   clientCard,
   faceFiles,
   frontendProduct,
-  frontendProductRoot,
   frontendRoots,
   frontendWorkspaceCard,
   hiddenFromWalk,
@@ -19,7 +18,6 @@ import {
   mirrorRoot,
   patchSource,
   payloadFrontendRoot,
-  payloadFrontendRootOf,
   strippedName,
   treeMember,
 } from './absorbed-sources.mjs';
@@ -437,8 +435,8 @@ function metaText(name, text) {
 const RESOLVE_DEFINITION =
   'const __openalgo_resolve__ = (from, specifier) => new URL(specifier, new URL(__openalgo_base__[from]).origin + "/");';
 
-function selfContainedModule(project, written) {
-  const product = frontendProductRoot(project);
+function selfContainedModule(project, page, written) {
+  const product = landingProduct(project);
   const productRoot = resolve(product);
   const moduleName = (at) => relative(productRoot, resolve(at)).split(sep).join('/');
   const held = [];
@@ -464,8 +462,7 @@ function selfContainedModule(project, written) {
     const hit = moduleOf(from, specifier);
     return hit === null ? null : held[hit].name;
   };
-  const stated = readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n');
-  const page = splitPage(stated);
+  const stated = page.stated;
   const pageModule = pageEntry(stated);
   if (pageModule === null) {
     throw new Error(
@@ -616,7 +613,7 @@ function pageFor(product, page) {
 }
 
 function landingProduct(project) {
-  const product = frontendProductRoot(project);
+  const product = payloadLandingOf(project);
   if (!existsSync(join(product, SOURCE_INDEX))) {
     throw new Error(
       `[sync-openalgo-frontend] ${project.id}: ${join(product, SOURCE_INDEX)} stands nowhere, and the page the host runs is the ` +
@@ -834,7 +831,7 @@ export function syncOpenAlgoFrontend() {
   const product = landingProduct(project);
   const page = splitPage(readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
-  const text = selfContainedModule(project, written).text;
+  const text = selfContainedModule(project, page, written).text;
   const target = payloadLandingOf(project);
   const places = backendPlaces(project);
   places.set(META, identityCard(payload));
