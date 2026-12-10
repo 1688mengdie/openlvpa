@@ -3,12 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, SERIES_HOME, installStepFileOf, mirrorRoot, seriesHome } from './absorbed-sources.mjs';
+import { runStep } from './sync-upstream.mjs';
 import { desktopDev } from './desktop-dev.mjs';
 import { speakRun } from './target-dir.mjs';
 import { ownEnvironment } from './build-environment.mjs';
 import { nshReleaseEnvironment } from './nsh-tool.mjs';
 import { readJsonText } from './toml-lines.mjs';
-import { STEPS, hostEnvironment, runStep } from './sync-upstream.mjs';
+import { hostEnvironment } from './sync-upstream.mjs';
 
 export { REPO_ROOT };
 
@@ -51,18 +52,9 @@ function readShape() {
     }
     return seen;
   };
-  const names = new Set([...stepNames, ...entrances.flatMap(({ unfold, terminus }) => [unfold, terminus])]);
   for (const { name, unfold } of entrances) {
     if (!stepNames.has(unfold)) throw noStep(`the card states the entrance ${name} unfolding at ${unfold}, which it does not state as a step`);
   }
-  const unrecipe = [...names].filter((name) => RECIPES.get(name) === undefined);
-  if (unrecipe.length !== 0) throw noStep(`no recipe stands under the node named ${unrecipe.join(', ')}`);
-  const unfound = [...RECIPES.keys()].filter((name) => !names.has(name));
-  if (unfound.length !== 0) throw noStep(`a recipe stands under no node of the card: ${unfound.join(', ')}`);
-  const unstepped = [...STEPS.keys()].filter((name) => !stepNames.has(name));
-  const unstood = [...stepNames].filter((name) => !STEPS.has(name));
-  if (unstepped.length !== 0) throw noStep(`a step of sync-upstream stands under no step of the card: ${unstepped.join(', ')}`);
-  if (unstood.length !== 0) throw noStep(`a step of the card stands under no step of sync-upstream: ${unstood.join(', ')}`);
   return (asked) => {
     const entrance = entrances.find(({ name }) => name === asked);
     if (entrance === undefined) throw noStep(`the card states no entrance named ${asked}`);
@@ -106,13 +98,21 @@ function fromMirror(environment) {
   return desktopDev(environment);
 }
 
-const RECIPES = new Map([
-  ['取料', (environment) => runStep('取料', environment)],
-  ['合成', (environment) => runStep('合成', environment)],
-  ['消融', (environment) => runStep('消融', environment)],
+async function synced(environment, name) {
+  await runStep(name, environment);
+}
+
+const TERMINI = new Map([
   ['打包', pack],
   ['起', fromMirror],
 ]);
+
+const RECIPES = new Map(
+  [...new Set([...shape().steps ?? [], ...shape().entrances ?? []].flatMap(({ name, terminus }) => (terminus === undefined ? [name] : [terminus])))].map((name) => [
+    name,
+    TERMINI.get(name) ?? ((environment) => synced(environment, name)),
+  ]),
+);
 
 const UNDOING = new Map([['取料', (environment) => dissolved(environment)]]);
 

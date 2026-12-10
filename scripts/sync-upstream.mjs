@@ -710,11 +710,15 @@ function dissolve() {
   takeCleared();
 }
 
-export const STEPS = new Map([
+const SHAPE = join(REPO_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
+
+const STEP_BEHAVIOURS = new Map([
   ['取料', (projects, environment) => take(projects, environment)],
   ['合成', (projects, environment) => compose(projects, environment)],
   ['消融', () => dissolve()],
 ]);
+
+const STEPS = new Map((readJson(SHAPE).steps ?? []).map(({ name }) => [name, STEP_BEHAVIOURS.get(name)]));
 
 export async function runStep(name, environment) {
   const held = STEPS.get(name);
