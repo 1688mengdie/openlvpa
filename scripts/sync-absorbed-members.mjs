@@ -2195,7 +2195,7 @@ function ownCrateMembers() {
   const base = dirname(rootCardPath());
   return SEAM_CRATES.map((crate) => {
     const placed = join(targetDir(), ...crate.split('/'));
-    return JSON.stringify(relative(base, placed).split(sep).join('/'));
+    return `"${relative(base, placed).split(sep).join('/')}",`;
   });
 }
 
