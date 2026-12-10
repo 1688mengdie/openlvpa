@@ -35,7 +35,7 @@
           "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n"
         },
         {
-          "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource(), managedPython: managedPythonResource(target), miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }) }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n",
+          "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource() }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n",
           "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n      miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n    }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n"
         }
       ]
@@ -48,7 +48,7 @@
           "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n"
         },
         {
-          "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target), miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n",
+          "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n  }),\n",
           "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n"
         }
       ]
@@ -61,7 +61,7 @@
           "replace": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n"
         },
         {
-          "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target), miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n",
+          "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n  }),\n",
           "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n"
         }
       ]
