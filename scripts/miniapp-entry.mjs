@@ -138,7 +138,13 @@ function readJson(at) {
 
 const PAYLOAD_KEYS = ['_comment', 'appId', 'source', 'entry', 'runtime', 'locale', 'lands'];
 
-export function payloadDeclaration() {
+export const payloadDeclaration = readPayloadDeclaration;
+
+export const landingDeclarations = carriedDeclarations;
+
+export const syncOpenAlgoFrontend = landAndReleasePayload;
+
+function readPayloadDeclaration() {
   if (!existsSync(DECLARATION)) {
     throw new Error(`[payload] the payload declaration is missing: ${DECLARATION}`);
   }
@@ -172,7 +178,7 @@ export function payloadDeclaration() {
   return payload;
 }
 
-export function landingDeclarations(payload) {
+function carriedDeclarations(payload) {
   return payload.lands.map((name) => {
     const at = join(PATCH_DIR, name);
     if (!existsSync(at)) {
@@ -788,7 +794,7 @@ function placeInLanding(name, root) {
   return `${root}/${stated}`;
 }
 
-export function syncOpenAlgoFrontend(projects) {
+function landAndReleasePayload(projects) {
   const payload = payloadDeclaration();
   const project = payloadProject(projects, payload);
   const product = landingProduct(project);

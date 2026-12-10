@@ -572,10 +572,8 @@ const WRITTEN_TAG = /<[A-Za-z][^\s/>]*\b[^\s=>/]*\s*=\s*"(?<locale>[a-z]{2}(?:-[
 
 const PAYLOAD_CARD = join(SCRIPT_DIR, 'miniapp-payload.json');
 
-const PAYLOAD_MECHANISM = 'python-payload';
-
 function payloadLocale(project, where) {
-  if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
+  if (mechanism(project) !== 'python-payload') return null;
   if (!existsSync(PAYLOAD_CARD)) {
     throw new Error(`[absorbed-sources] ${where} lands as a MiniApp, and ${PAYLOAD_CARD} stands nowhere to state the word it is written in`);
   }
@@ -746,14 +744,21 @@ function patchCrateEdges(name, face) {
 export function declaredPatchFiles() {
   if (!existsSync(PATCH_DIRECTORY)) return [];
   const projects = absorbedProjects();
+  const carried = payloadLands();
   const held = [];
   for (const name of readdirSync(PATCH_DIRECTORY).filter((entry) => entry.endsWith(PATCH_SUFFIX)).sort()) {
     const face = readJsonText(readFileSync(join(PATCH_DIRECTORY, name), 'utf8'), `[absorbed-sources] patches/${name}`);
     const place = landedPlace(name, face?.landed, projects);
     const files = faceFiles(face, place);
-    held.push({ name, face, place, files });
+    held.push({ name, face, place, files, carried: carried.includes(name) });
   }
   return held;
+}
+
+function payloadLands() {
+  if (!existsSync(PAYLOAD_CARD)) return [];
+  const lands = readJsonText(readFileSync(PAYLOAD_CARD, 'utf8'), PAYLOAD_CARD)?.lands;
+  return Array.isArray(lands) ? lands.filter((name) => typeof name === 'string') : [];
 }
 
 function declaredPatchCrates() {
@@ -1221,6 +1226,8 @@ function declaredFiles(project, key) {
 }
 
 export const MECHANISMS = Object.freeze(['cargo-workspace', 'single-crate', 'python-payload']);
+
+const PAYLOAD_MECHANISM = 'python-payload';
 
 export function mechanism(project) {
   const declared = project?.sync?.mechanism;

@@ -447,9 +447,13 @@ function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
-  for (const { name, place, files } of declared) {
+  for (const { name, place, files, carried } of declared) {
     if (files.length === 0) {
       landed.push(`${name}: names no source, so it is read by no step`);
+      continue;
+    }
+    if (carried) {
+      landed.push(`${name}: lands with the payload the MiniApp build reads`);
       continue;
     }
     const project = projects.find((one) => one.id === place.tree);
