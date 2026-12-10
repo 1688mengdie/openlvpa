@@ -319,6 +319,6 @@ export function watchBackend({ environment, target = undefined, roots, watching 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { nshReleaseEnvironment } = await import('./nsh-tool.mjs');
   const { hostEnvironment } = await import('./sync-upstream.mjs');
-  const built = await build({ environment: nshReleaseEnvironment(hostEnvironment()) });
+  const built = await build({ environment: nshReleaseEnvironment(hostEnvironment(process.env)) });
   process.stdout.write(`[desktop-dev] ${built.runner} stands built, and ${built.app} carries the UI bundle\n`);
 }

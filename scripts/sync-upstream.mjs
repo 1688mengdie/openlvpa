@@ -100,7 +100,8 @@ const HOST_VARIABLES = [
   ['CC_wasm32_unknown_unknown', 'CC_wasm32-unknown-unknown'],
 ];
 
-export function hostEnvironment(environment = process.env) {
+export function hostEnvironment(environment) {
+  if (environment === undefined) throw new Error("[sync-upstream] hostEnvironment reads the host the chain entry gives it once, and this call gave none: no step of the chain reads the host");
   const held = {};
   for (const [stated, cased] of HOST_VARIABLES) {
     const value = environment[stated] ?? environment[cased];
