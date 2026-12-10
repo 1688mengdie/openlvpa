@@ -26,8 +26,6 @@ const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
 const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
-const ASSETS = 'assets';
-
 const SOURCE_INDEX = 'index.html';
 const BACKEND_ROOT = 'source';
 const SCRIPT_MODULE = 'ui.js';
@@ -662,19 +660,18 @@ function declaresWhileBuilding(face) {
 }
 export function buildMiniApp(project, payload, environment) {
   landMiniApp(project, payload);
-  const { command } = frontendProduct(project);
+  const { command, root } = frontendProduct(project);
   const held = pnpmEnvironment(environment);
-  const product = payloadFrontendOf(project);
-  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], product, held);
-  rmSync(join(product, 'build'), { recursive: true, force: true });
-  run(process.execPath, [pnpmEntry(held), 'run', command], product, held);
-  if (!existsSync(join(product, SOURCE_INDEX)) || readdirSync(join(product, ASSETS)).length === 0) {
+  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], root, held);
+  rmSync(join(root, 'build'), { recursive: true, force: true });
+  run(process.execPath, [pnpmEntry(held), 'run', command], root, held);
+  if (!existsSync(join(root, SOURCE_INDEX)) || readdirSync(root).length === 0) {
     throw new Error(
-      `[sync-openalgo-frontend] ${product} carries no page or no asset once \`${command}\` ran in it, and the page the host runs is ` +
+      `[sync-openalgo-frontend] ${root} carries no page or no file once \`${command}\` ran in it, and the product the host reads is ` +
         'one that step lays',
     );
   }
-  return product;
+  return root;
 }
 
 const BACKEND_PLACES = ['entry', 'requirements', 'served'];
