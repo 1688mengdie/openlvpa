@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  REPO_ROOT,
+  REPOSITORY_ROOT,
   TREE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
@@ -44,9 +44,9 @@ import { fetchNsh, nshBinary, nshEnvironment } from './nsh-tool.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
-import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
+import { standRun, chainEnvironment, pnpmEnvironment, targetDir } from './target-dir.mjs';
 
-const BENCH = 'lvpa-build-bench';
+const BENCH = writtenPlaceOf('lvpa-build-bench');
 
 function readJson(at) {
   try {
@@ -70,8 +70,8 @@ export function landTree(project, environment) {
   const at = takeRoot(project);
   mkdirSync(dirname(at), { recursive: true });
   rmSync(at, { recursive: true, force: true });
-  run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPO_ROOT, environment);
-  run('git', ['-C', at, 'sparse-checkout', 'disable'], REPO_ROOT, environment);
+  run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
+  run('git', ['-C', at, 'sparse-checkout', 'disable'], REPOSITORY_ROOT, environment);
   carryStatedCards(project, at);
   const home = seriesHome();
   carryStatedCards(home, at);
@@ -147,7 +147,7 @@ function restated(named, at) {
 function resourceAt(at, source) {
   const segments = String(source).split('/');
   if (segments[0] === '' || segments[0] === '.' || segments[0] === '..') return String(source);
-  return relative(at, join(REPO_ROOT, ...segments)).split('\\').join('/');
+  return relative(at, join(REPOSITORY_ROOT, ...segments)).split('\\').join('/');
 }
 
 function derivedWindow(face, tree) {
@@ -166,7 +166,7 @@ function derivedWindow(face, tree) {
 function resourceRoot(tree) {
   const [root] = String(Object.keys(shellFace().card.bundle.resources)[0] ?? '').split('/');
   const declared = absorbedProjects().find((entry) => entry.id === root);
-  return targetPath(BENCH, declared === undefined ? root : declared.id);
+  return join(BENCH, declared === undefined ? root : declared.id);
 }
 
 function mirrorTake(project, from, homes) {
@@ -561,14 +561,14 @@ const APP = 'src/apps/desktop-nsh';
 const WEB_TARGET = 'web';
 
 async function webComponent(environment) {
-  run(nshBinary(), ['component', 'add', WEB_TARGET], REPO_ROOT, environment);
+  run(nshBinary(), ['component', 'add', WEB_TARGET], REPOSITORY_ROOT, environment);
 }
 
 function installWrapper(environment) {
   buildWrapper(environment);
   wrapperCard();
   cratesLock(environment);
-  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPO_ROOT, wrapperCard())} is the same value for the builds that read a card`);
+  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPOSITORY_ROOT, wrapperCard())} is the same value for the builds that read a card`);
 }
 
 function frontend(projects, environment) {

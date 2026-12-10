@@ -5,15 +5,15 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
-const SCRIPT_DIR = join(REPOSITORY_ROOT, 'scripts');
+export { REPOSITORY_ROOT };
 
-export const REPO_ROOT = REPOSITORY_ROOT;
+const SCRIPT_DIR = join(REPOSITORY_ROOT, 'scripts');
 
 export const DECLARATION_PATH = join(SCRIPT_DIR, 'absorbed-sources.json');
 
-export const PATCH_DIRECTORY = join(SCRIPT_DIR, '..', 'patches');
+const PATCH_DIRECTORY = join(SCRIPT_DIR, '..', 'patches');
 
-export const PATCH_SUFFIX = '.patch.json';
+const PATCH_SUFFIX = '.patch.json';
 
 export const LANDING_TREES = Object.freeze({ member: 'member:', frontend: 'frontend:' });
 
@@ -1149,7 +1149,7 @@ export function shellFace() {
         'this repository',
     );
   }
-  const where = join(REPO_ROOT, ...named.replace(/^\.\//, '').split('/'));
+  const where = join(REPOSITORY_ROOT, ...named.replace(/^\.\//, '').split('/'));
   if (!existsSync(where)) {
     throw new Error(`[absorbed-sources] ${where} stands nowhere, and it is the shell face this repository states for itself`);
   }

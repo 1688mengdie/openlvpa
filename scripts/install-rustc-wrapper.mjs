@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
+import { REPOSITORY_ROOT, lockPath, mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
 import { hostEnvironment, ownEnvironment, wrapperBinary } from "./build-environment.mjs";
 import { OWN_CRATES, SEAM_CRATES, SEAM_HOST } from "./own-crates.mjs";
 import { bench, standRun, targetDir } from "./target-dir.mjs";
@@ -125,18 +125,18 @@ function copyTree(from, into) {
 
 function benchCard(bench) {
   const members = OWN_CRATES.map((crate) => {
-    copyTree(join(REPO_ROOT, ...crate.split("/")), join(bench, ...crate.split("/")));
+    copyTree(join(REPOSITORY_ROOT, ...crate.split("/")), join(bench, ...crate.split("/")));
     return crate;
   });
   const rows = ["[workspace]", "members = ["];
   for (const crate of members) rows.push(`"${crate}",`);
   rows.push("]", "");
-  const card = readFileSync(join(REPO_ROOT, HOST_CARD), "utf8").split("\n");
+  const card = readFileSync(join(REPOSITORY_ROOT, HOST_CARD), "utf8").split("\n");
   const opened = card.findIndex((line) => line.trim() === PACKAGE_HEAD);
   const closed = card.findIndex((line, at) => at > opened && /^\s*\[/.test(line));
   rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)));
   writeFileSync(join(bench, HOST_CARD), `${rows.join("\n")}\n`, "utf8");
-  writeFileSync(join(bench, PINNED), readFileSync(join(REPO_ROOT, PINNED)), "utf8");
+  writeFileSync(join(bench, PINNED), readFileSync(join(REPOSITORY_ROOT, PINNED)), "utf8");
   return members;
 }
 
@@ -158,7 +158,7 @@ export function buildWrapper(environment) {
 }
 
 function pinnedCard() {
-  return join(REPO_ROOT, PINNED);
+  return join(REPOSITORY_ROOT, PINNED);
 }
 
 function pinnedChannel() {
@@ -184,7 +184,7 @@ export function cratesLock(environment) {
   const channel = pinnedChannel();
   const targets = pinnedTargets();
   const own = ownEnvironment({ ...environment, RUSTUP_TOOLCHAIN: channel });
-  standRun("rustup", ["toolchain", "install", channel, ...targets.flatMap((target) => ["--target", target])], { cwd: REPO_ROOT, environment: own });
+  standRun("rustup", ["toolchain", "install", channel, ...targets.flatMap((target) => ["--target", target])], { cwd: REPOSITORY_ROOT, environment: own });
   standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: own });
   if (clangWithWasm(environment) === null) {
     throw new Error(

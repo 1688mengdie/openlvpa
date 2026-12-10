@@ -11,7 +11,7 @@ import {
   EXCLUDED_CRATES,
   EXCLUDED_FROM_VENDOR,
   NATIVE_ONLY_EDGES,
-  REPO_ROOT,
+  REPOSITORY_ROOT,
   SERIES_HOME,
   TREE_MANIFEST,
   absorbedProjects,
@@ -49,7 +49,7 @@ import {
 
 const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 
-const LANDED_EDGES = join(REPO_ROOT, 'scripts', 'extended-dependencies.json');
+const LANDED_EDGES = join(REPOSITORY_ROOT, 'scripts', 'extended-dependencies.json');
 
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
@@ -61,7 +61,7 @@ const LEFT_BY_TAKE = 'leaves this take, and the tree states no edge onto it';
 
 const ATTRIBUTES_HOME = '.gitattributes';
 
-const HOST_ATTRIBUTES = join(REPO_ROOT, ATTRIBUTES_HOME);
+const HOST_ATTRIBUTES = join(REPOSITORY_ROOT, ATTRIBUTES_HOME);
 
 const VENDOR_DIRECTORY = 'vendor';
 
@@ -2184,13 +2184,13 @@ function patchSources(project) {
 function buildRoot() {
   const at = targetDir();
   mkdirSync(at, { recursive: true });
-  for (const name of HOST_ROOT_FILES) cpSync(join(REPO_ROOT, name), join(at, name));
+  for (const name of HOST_ROOT_FILES) cpSync(join(REPOSITORY_ROOT, name), join(at, name));
   return at;
 }
 
 function landSeamSources() {
   for (const crate of SEAM_CRATES) {
-    cpSync(join(REPO_ROOT, ...crate.split('/')), join(targetDir(), ...crate.split('/')), { recursive: true });
+    cpSync(join(REPOSITORY_ROOT, ...crate.split('/')), join(targetDir(), ...crate.split('/')), { recursive: true });
   }
 }
 

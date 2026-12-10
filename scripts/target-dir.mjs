@@ -9,8 +9,6 @@ export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
 
 export const TARGET_DIR = join(REPOSITORY_ROOT, '.lvpa');
 
-export const BENCH_DIR = 'bench';
-
 export const PNPM_STORE_DIR = 'lvpa-pnpm-store';
 
 export const PNPM_HOME_DIR = 'lvpa-pnpm-home';
@@ -63,7 +61,7 @@ export function targetPath(...segments) {
 }
 
 export function bench(name) {
-  const root = targetPath(BENCH_DIR);
+  const root = targetPath('bench');
   mkdirSync(root, { recursive: true });
   return mkdtempSync(join(root, `${name}-`));
 }

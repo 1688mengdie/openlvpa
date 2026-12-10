@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   LANDING_TREES,
-  REPO_ROOT,
+  REPOSITORY_ROOT,
   TREE_PACKAGE_MANIFEST,
   TREE_WORKSPACE_CARD,
   absorbedProjects,
@@ -25,9 +25,9 @@ import { pnpmEntry } from './pnpm-entry.mjs';
 import { pnpmEnvironment } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
-const DECLARATION = join(REPO_ROOT, 'scripts', 'miniapp-payload.json');
+const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
-const PATCH_DIR = join(REPO_ROOT, 'patches');
+const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
 const ASSETS = 'assets';
 

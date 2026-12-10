@@ -5,7 +5,9 @@
   ],
   "midway": [
     { "name": "取料处", "at": "take" },
-    { "name": "nsh 落点", "at": "nsh" }
+    { "name": "nsh 落点", "at": "nsh" },
+    { "name": "bench", "at": "bench" },
+    { "name": "lvpa-build-bench", "at": "lvpa-build-bench" }
   ],
   "entrances": [
     { "name": "build" },
