@@ -615,8 +615,8 @@ export function landedPlace(declarationName, stated, projects) {
     );
   }
   const roots = frontendRoots(tree).map(segmentsOf);
-  const hugs = (parts, at, root) => parts.at(at) === root[at] && (at === root.length - 1 || hugs(parts, at + 1, root));
-  const root = [...roots].sort((one, two) => two.length - one.length).find((one) => hugs(named, 1, one));
+  const hugs = (parts, root) => root.every((part, at) => parts[at] === part);
+  const root = [...roots].sort((one, two) => two.length - one.length).find((one) => hugs(named.slice(1), one));
   if (root === undefined) {
     throw new Error(
       `[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and the tree \`${tree.id}\` states the roots ` +
