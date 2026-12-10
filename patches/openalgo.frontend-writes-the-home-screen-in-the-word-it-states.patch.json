@@ -9,8 +9,8 @@
           "replace": "import { Link } from 'react-router'\nimport { resourceFor, wordFor } from '@/i18n'"
         },
         {
-          "find": "src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
-          "replace": "src={resourceFor('res.logo')} alt=\"OpenAlgo\" className=\"h-8 w-8\" />"
+          "find": "<div className=\"flex items-center gap-2 mb-8\">\n                  <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
+          "replace": "<div className=\"flex items-center gap-2 mb-8\">\n                  <img src={resourceFor('res.logo')} alt=\"OpenAlgo\" className=\"h-8 w-8\" />"
         },
         {
           "find": "<span className=\"text-xl font-semibold\">OpenAlgo</span>",
@@ -19,6 +19,10 @@
         {
           "find": "<span className=\"text-xl font-bold hidden sm:inline\">OpenAlgo</span>",
           "replace": "<span className=\"text-xl font-bold hidden sm:inline\">{wordFor('brand.name')}</span>"
+        },
+        {
+          "find": "<Link to=\"/\" className=\"flex items-center gap-2\">\n              <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
+          "replace": "<Link to=\"/\" className=\"flex items-center gap-2\">\n              <img src={resourceFor('res.logo')} alt=\"OpenAlgo\" className=\"h-8 w-8\" />"
         }
       ]
     }
