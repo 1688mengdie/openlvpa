@@ -18,8 +18,8 @@ export const PATCH_SUFFIX = '.patch.json';
 
 export const LANDING_TREES = Object.freeze({ member: 'member:', frontend: 'frontend:' });
 
-/** The product the `合成` step states it writes, which the app of a landed payload tree stands at. */
-export const PAYLOAD_LANDING = 'payload 落点';
+/** The directory a landed payload tree stands at in the mirror, which is the directory a package carries it below. */
+export const MINIAPPS_DIR = 'miniapps';
 
 export const TREE_MANIFEST = 'Cargo.toml';
 
@@ -242,13 +242,8 @@ export function takeDirectory() {
   return join(targetDir(), TAKE_DIRECTORY);
 }
 
-const WRITTEN_DIRECTORIES = Object.freeze({
-  取料处: takeDirectory,
-  成品仓: mirrorDirectory,
-  [PAYLOAD_LANDING]: () => join(mirrorDirectory(), 'miniapps'),
-});
+const WRITTEN_DIRECTORIES = Object.freeze({ 取料处: takeDirectory, 成品仓: mirrorDirectory });
 
-/** The directory that stands at the root of the one place a product of a step is written, named as the card states it. */
 export function writtenDirectoryOf(product) {
   const at = WRITTEN_DIRECTORIES[product];
   if (at === undefined) {
@@ -1500,7 +1495,7 @@ const MINIAPP_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
  */
 export function payloadLandingOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
-  return join(writtenDirectoryOf(PAYLOAD_LANDING), miniAppId(project));
+  return join(mirrorDirectory(), MINIAPPS_DIR, miniAppId(project));
 }
 
 /** The app id the MiniApp of a payload tree answers to, read from the identity card the tree declares. */

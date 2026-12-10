@@ -1,7 +1,7 @@
 {
   "steps": [
     { "name": "取料", "after": null, "writes": ["取料处"] },
-    { "name": "合成", "after": "取料", "writes": ["成品仓", "payload 落点"] },
+    { "name": "合成", "after": "取料", "writes": ["成品仓"] },
     { "name": "消融", "after": "合成", "writes": [] }
   ],
   "entrances": [
