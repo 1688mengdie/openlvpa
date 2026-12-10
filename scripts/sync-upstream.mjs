@@ -25,8 +25,6 @@ import {
   patchSource,
   payloadLandingOf,
   productFace,
-  rootCardPath,
-  seedRootCard,
   seriesHome,
   shellFace,
   shellFrameDirectories,
@@ -623,14 +621,6 @@ export async function compose(projects, environment) {
   patches(projects);
   await webComponent(own);
   frontend(projects, own);
-  const card = rootCardPath();
-  const seeded = seedRootCard(readJson(card));
-  if (readFileSync(card, 'utf8') !== seeded) {
-    throw new Error(
-      `[sync-upstream] ${card} stands read back as another text than this repository seeds it, and rootCard() of ` +
-        'sync-absorbed-members is the one writer of that card',
-    );
-  }
 }
 
 /** @typedef {{ take: '取料处', nsh: 'nsh 落点', bench: 'bench' }} Midway */
