@@ -34,7 +34,7 @@ import {
   writtenPlaceOf,
   writtenProducts,
 } from './absorbed-sources.mjs';
-import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards } from './install-rustc-wrapper.mjs';
@@ -536,6 +536,24 @@ function landMirror(project, homes) {
   }
 }
 
+function landPayload(project) {
+  const to = payloadLandingOf(project);
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(dirname(to), { recursive: true });
+  carryVisible(takeRoot(project), to, project);
+}
+
+function carryVisible(from, to, project) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (hiddenFromWalk(project, entry.name)) continue;
+    const held = join(to, entry.name);
+    if (entry.isDirectory()) carryVisible(join(from, entry.name), held, project);
+    else if (entry.isFile()) copyTree(join(from, entry.name), held);
+    else cpSync(join(from, entry.name), held, { verbatimSymlinks: true });
+  }
+}
+
 function writeCards() {
   const card = frontendEntries();
   syncAbsorbedMembers();
@@ -587,7 +605,10 @@ export async function compose(projects, environment) {
   const own = ownEnvironment(environment);
   const homes = mirroredHomes(projects);
   for (const project of projects) {
-    if (payloadTree(project)) continue;
+    if (payloadTree(project)) {
+      landPayload(project);
+      continue;
+    }
     landMirror(project, homes);
   }
   payload(projects, own);
