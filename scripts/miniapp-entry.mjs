@@ -4,19 +4,16 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { REPOSITORY_ROOT, pnpmEnvironment } from './target-dir.mjs';
 import {
   LANDING_TREES,
-  TREE_PACKAGE_MANIFEST,
-  TREE_WORKSPACE_CARD,
   absorbedProjects,
-  clientCard,
   faceFiles,
   frontendProduct,
   frontendRoots,
-  frontendWorkspaceCard,
   hiddenFromWalk,
   landedPlace,
   mirrorRoot,
   namedInsideTree,
   payloadLandingOf,
+  payloadFrontendOf,
   payloadFrontendRoot,
   anchorsOneAt,
   treeMember,
@@ -613,7 +610,7 @@ function pageFor(product, page) {
 }
 
 function landingProduct(project) {
-  const product = payloadLandingOf(project);
+  const product = payloadFrontendOf(project);
   if (!existsSync(join(product, SOURCE_INDEX))) {
     throw new Error(
       `[sync-openalgo-frontend] ${project.id}: ${join(product, SOURCE_INDEX)} stands nowhere, and the page the host runs is the ` +
@@ -623,23 +620,24 @@ function landingProduct(project) {
   return product;
 }
 
-function landMiniApp(root, payload) {
+function landMiniApp(project, payload) {
+  const product = payloadFrontendOf(project);
   for (const { name, face, place } of landingDeclarations(payload)) {
     const writes = declaresWhileBuilding(face);
     for (const entry of faceFiles(face, place)) {
-      const at = join(root, ...entry.file.split('/'));
+      const at = join(product, ...entry.file.split('/'));
       if (!existsSync(at)) {
-        throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${root}`);
+        throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${product}`);
       }
       const held = anchorsOneAt(name, { ...entry, tree: place.tree }, readFileSync(at, 'utf8'));
       writeFileSync(at, held.text, 'utf8');
     }
     for (const stated of writes) {
-      const at = join(root, ...stated.file.split('/'));
+      const at = join(product, ...stated.file.split('/'));
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, stated.body, 'utf8');
     }
-    console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) rewritten in ${root}`);
+    console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) rewritten in ${product}`);
   }
 }
 function declaresWhileBuilding(face) {
@@ -662,26 +660,17 @@ function declaresWhileBuilding(face) {
   }
   return held;
 }
-export function buildMiniApp(project, payload, environment, root) {
-  landMiniApp(root, payload);
+export function buildMiniApp(project, payload, environment) {
+  landMiniApp(project, payload);
   const { command } = frontendProduct(project);
-  writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
-  writeFileSync(join(root, TREE_WORKSPACE_CARD), frontendWorkspaceCard(project), 'utf8');
-  const card = readJson(join(root, TREE_PACKAGE_MANIFEST));
-  if (typeof card.scripts?.[command] !== 'string' || card.scripts[command].trim() === '') {
-    throw new Error(
-      `[sync-openalgo-frontend] ${join(root, TREE_PACKAGE_MANIFEST)} states no \`${command}\` script, and the step that builds the page ` +
-        'the host runs is the one the declaration names',
-    );
-  }
   const held = pnpmEnvironment(environment);
-  const product = frontendProduct(project).root;
-  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted'], root, held);
-  rmSync(product, { recursive: true, force: true });
-  run(process.execPath, [pnpmEntry(held), 'run', command], root, held);
+  const product = payloadFrontendOf(project);
+  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted'], product, held);
+  rmSync(join(product, 'build'), { recursive: true, force: true });
+  run(process.execPath, [pnpmEntry(held), 'run', command], product, held);
   if (!existsSync(join(product, SOURCE_INDEX)) || readdirSync(join(product, ASSETS)).length === 0) {
     throw new Error(
-      `[sync-openalgo-frontend] ${product} carries no page or no asset once \`${command}\` ran in ${root}, and the page the host runs is ` +
+      `[sync-openalgo-frontend] ${product} carries no page or no asset once \`${command}\` ran in it, and the page the host runs is ` +
         'one that step lays',
     );
   }

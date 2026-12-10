@@ -1314,6 +1314,11 @@ function splitPlace(place) {
   return place.split('/').filter((part) => part !== '');
 }
 
+export function payloadFrontendOf(project) {
+  const landing = payloadLandingOf(project);
+  return join(landing, ...splitPlace(payloadFrontendRoot(project)));
+}
+
 export function frontendWorkspaceCard(project) {
   const stated = project?.sync?.frontend?.workspaceSettings;
   if (!Array.isArray(stated) || stated.some((row) => typeof row !== 'string' || row === '')) {
