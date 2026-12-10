@@ -10,8 +10,6 @@ import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
 
 const PINNED = "rust-toolchain.toml";
 
-const CLANG = "clang.exe";
-
 const WRAPPER = "lvpa-rustc-wrapper";
 
 const BINS = [WRAPPER];
@@ -193,12 +191,6 @@ export function cratesLock(environment) {
   const own = Object.freeze({ ...environment, RUSTUP_TOOLCHAIN: channel });
   standRun("rustup", ["toolchain", "install", channel, ...targets.flatMap((target) => ["--target", target])], { cwd: REPOSITORY_ROOT, environment: own });
   standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: own });
-  if (clangWithWasm(environment) === null) {
-    throw new Error(
-      `[install-rustc-wrapper] no ${CLANG} compiles wasm32 among the directories the chain hands this step, and nsh builds its browser ` +
-        "module against one: the chain states that compiler as CC_wasm32_unknown_unknown or lays it on the PATH it hands",
-    );
-  }
   const cargo = join(dirname(card), "Cargo.lock");
   if (!existsSync(cargo)) throw new Error(`[install-rustc-wrapper] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
   const held = (readFileSync(cargo, "utf8").match(/^\[\[package\]\]/gmu) ?? []).length;
@@ -206,14 +198,6 @@ export function cratesLock(environment) {
     throw new Error(`[install-rustc-wrapper] ${cargo} states ${held} package(s) and ${card} lists ${members.length} member(s): a lock under the workspace it resolves is no lock`);
   }
   process.stdout.write(`[install-rustc-wrapper] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}\n`);
-}
-
-function clangWithWasm(environment) {
-  const held = environment.CC_wasm32_unknown_unknown ?? environment["CC_wasm32-unknown-unknown"];
-  if (held !== undefined && held !== "") return held;
-  const stated = (environment.PATH ?? environment.Path ?? "").split(";").filter((one) => one !== "");
-  stated.push(...["ProgramFiles", "ProgramFiles(x86)"].flatMap((name) => (environment[name] === undefined ? [] : [join(environment[name], "LLVM", "bin")])));
-  return stated.map((dir) => join(dir, CLANG)).find((at) => existsSync(at)) ?? null;
 }
 
 export function seamHostCards() {
