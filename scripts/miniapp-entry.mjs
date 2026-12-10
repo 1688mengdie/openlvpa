@@ -687,7 +687,7 @@ function resolvedBackend(project) {
     const stated = declared[place];
     if (typeof stated !== 'string' || stated === '') continue;
     const name = treeMember(stated);
-    if (name === '' || name.split('/').includes('..')) {
+    if (name.split('/').includes('..')) {
       throw new Error(`[sync-openalgo-frontend] ${project.id} states ${JSON.stringify(place)} as ${JSON.stringify(stated)}, and the backend it carries stands inside the tree`);
     }
     held[place] = name;
