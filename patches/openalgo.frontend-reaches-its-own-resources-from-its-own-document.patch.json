@@ -31,6 +31,10 @@
       "file": "frontend:openalgo/frontend/src/components/agent/viz/CandleViz.tsx",
       "replacements": [
         {
+          "find": "import { useCardSnapshots } from '@/lib/agent/cardImage'",
+          "replace": "import { resourceFor } from '@/i18n'\nimport { useCardSnapshots } from '@/lib/agent/cardImage'"
+        },
+        {
           "find": "src: '/images/openalgo-glyph.svg',",
           "replace": "src: resourceFor('res.glyph'),"
         }
@@ -56,6 +60,10 @@
     {
       "file": "frontend:openalgo/frontend/src/pages/Playground.tsx",
       "replacements": [
+        {
+          "find": "import { fetchCSRFToken } from '@/api/client'",
+          "replace": "import { fetchCSRFToken } from '@/api/client'\nimport { resourceFor, wordFor } from '@/i18n'"
+        },
         {
           "find": "<img src=\"/images/android-chrome-192x192.png\" alt=\"OpenAlgo\" className=\"w-6 h-6\" />",
           "replace": "<img src={resourceFor('res.mark')} alt=\"OpenAlgo\" className=\"w-6 h-6\" />"
@@ -103,7 +111,7 @@
         },
         {
           "find": "import { Link } from 'react-router'",
-          "replace": "import { resourceFor } from '@/i18n'\nimport { Link } from 'react-router'"
+          "replace": "import { Link } from 'react-router'\nimport { resourceFor } from '@/i18n'"
         }
       ]
     }
