@@ -654,20 +654,11 @@ export function patchSource(source, replacements) {
   const held = flattenAnchors(replacements);
   if (held.length === 0) return { text: flatten(source), stated: 0, lost: null };
   let text = flatten(source);
-  for (const [stated, { find, replace }] of held.entries()) {
-    const at = hitOf(text, find);
-    if (at === -1) return { text, stated: held.length, lost: { find, order: stated + 1 } };
-    text = `${text.slice(0, at)}${replace}${text.slice(at + find.length)}`;
+  for (const [order, { find, replace }] of held.entries()) {
+    if (!text.includes(find)) return { text, stated: held.length, lost: { find, order: order + 1 } };
+    text = text.split(find).join(replace);
   }
   return { text, stated: held.length, lost: null };
-}
-
-function hitOf(text, find) {
-  const cuts = [];
-  for (let at = text.indexOf(find); at !== -1; at = text.indexOf(find, at + find.length)) cuts.push(at);
-  if (cuts.length === 1) return cuts[0];
-  const meets = cuts.filter((at) => occurrences(text.slice(0, at), text.slice(at + find.length)) === 1);
-  return meets.length === 1 ? meets[0] : -1;
 }
 
 export function anchorsOneAt(name, entry, source) {
@@ -690,10 +681,9 @@ export function anchorsOneAt(name, entry, source) {
   }
   const laid = patchSource(source, entry.replacements);
   if (laid.lost !== null) {
-    const count = occurrences(flatten(source), laid.lost.find);
     throw new Error(
-      `[absorbed-sources] ${where} lands part of ${entry.file} and ${JSON.stringify(laid.lost.find)} stands ` +
-        `${count} times, and a declaration lands whole or not at all`,
+      `[absorbed-sources] ${where} lands part of ${entry.file} and ${JSON.stringify(laid.lost.find)} stands nowhere below it, ` +
+        'and a declaration lands whole or not at all',
     );
   }
   return laid;
@@ -701,10 +691,6 @@ export function anchorsOneAt(name, entry, source) {
 
 export function flatten(text) {
   return text.split('\r\n').join('\n');
-}
-
-function occurrences(text, find) {
-  return text.split(find).length - 1;
 }
 
 function flattenAnchors(replacements) {
