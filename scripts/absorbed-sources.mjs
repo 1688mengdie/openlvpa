@@ -1482,7 +1482,7 @@ const MINIAPP_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
  */
 export function payloadLandingOf(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
-  return join(mirrorRoot(project), MINIAPPS_DIR, miniAppId(project));
+  return join(mirrorDirectory(), MINIAPPS_DIR, miniAppId(project));
 }
 
 /** The app id the MiniApp of a payload tree answers to, read from the identity card the tree declares. */
