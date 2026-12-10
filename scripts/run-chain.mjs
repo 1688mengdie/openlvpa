@@ -60,21 +60,33 @@ function readShape() {
   if (cleared.length > 1) {
     throw noStep(`the card states ${cleared.map(({ name }) => name).join(', ')} writing no product, and a card clears the working root in one step`);
   }
-  for (const { name, writes } of cleared) {
-    const unfolded = entrances.filter(({ unfold }) => unfold === name).map(({ name: entrance }) => entrance);
-    if (unfolded.length !== entrances.length) {
-      throw noStep(`the step named ${name} writes no product, and a card states one such step as the tail of every entrance: ${unfolded.join(', ') || 'no entrance'} unfold there`);
+  const unfolded = new Set(entrances.map(({ unfold }) => unfold));
+  const clearing = new Set([...stepNames, ...unfolded].filter((name) => (steps.find((step) => step.name === name)?.writes ?? []).length === 0));
+  const behindCleared = [...clearing].flatMap((name) => steps.filter((step) => step.after === name).map((step) => step.name));
+  for (const name of clearing) {
+    if (!unfolded.has(name) || behindCleared.length !== 0) {
+      throw noStep(
+        `the card writes no product at ${[...clearing].join(', ')}, standing ${behindCleared.join(', ') || 'no step'} after them, and a card clears ` +
+          'the working root in one step that every entrance unfolds at and no step stands after',
+      );
     }
-    const behind = steps.filter((step) => step.after === name).map((step) => step.name);
-    if (behind.length !== 0) throw noStep(`the card stands ${behind.join(', ')} after ${name}, and the step that clears the working root stands at the tail of every chain`);
   }
+  const writtenNames = new Set(written.keys());
+  const consumed = new Set(steps.flatMap((step) => step.consumes ?? []));
+  const neverWritten = [...consumed].filter((product) => !writtenNames.has(product));
+  const neverRead = [...writtenNames].filter((product) => !consumed.has(product));
+  if (neverWritten.length !== 0 || neverRead.length !== 0) {
+    throw noStep(
+      `the card reads ${neverWritten.join(', ') || 'no product'} no step of it writes and writes ${neverRead.join(', ') || 'no product'} no step of ` +
+        'it reads, and every product one card declares stands the one its steps lay read by its steps',
+    );
+  }
+  for (const product of consumed) writtenPlaceOf(product);
   for (const { name, unfold } of entrances) {
     const chain = [...below(unfold), unfold];
     const raised = raisedBy(chain);
     const raisedAt = new Map(chain.map((stepped) => [stepped, raisedBy(below(stepped).concat(stepped))]));
-    const tail = steps.find((step) => step.name === unfold);
-    if ((tail?.writes ?? []).length !== 0) throw noStep(`the entrance ${name} unfolds at ${unfold}, and the step a card unfolds at writes no product`);
-    if ((tail?.consumes ?? []).length === 0) throw noStep(`the entrance ${name} unfolds at ${unfold}, and the step a card unfolds at consumes a product`);
+    if ((steps.find((step) => step.name === unfold)?.consumes ?? []).length === 0) throw noStep(`the entrance ${name} unfolds at ${unfold}, and the step a card unfolds at consumes a product`);
     const unmet = chain.filter((stepped) => (steps.find((step) => step.name === stepped)?.consumes ?? []).length === 0
       && steps.find((step) => step.name === stepped)?.after !== null);
     if (unmet.length !== 0) {
