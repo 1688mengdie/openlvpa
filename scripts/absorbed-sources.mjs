@@ -239,8 +239,6 @@ function readChain() {
   return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), fileURLToPath(SHAPE_PATH));
 }
 
-export const MINIAPPS_DIRECTORY = 'miniapps';
-
 function writtenSteps() {
   return readChain().steps ?? [];
 }
