@@ -205,9 +205,6 @@
           "workspaceSettings": [
             "packages:",
             "  - \".\"",
-            "allowBuilds:",
-            "  \"@openuidev/lang-core\": false",
-            "  es5-ext: false",
             "confirmModulesPurge: false"
           ]
         }
