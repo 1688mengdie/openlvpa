@@ -45,7 +45,6 @@ import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
 import { fetchNsh, nshBinary, nshEnvironment } from './nsh-tool.mjs';
 import { buildMiniApp, landMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { SEED_ROOT } from './own-crates.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
 
@@ -544,30 +543,8 @@ function carriedLocks(root) {
 
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
-function takenTree(shipped, project) {
-  const at = takeRoot(project);
-  rmSync(at, { recursive: true, force: true });
-  mkdirSync(dirname(at), { recursive: true });
-  copyTree(shipped, at);
-  carryStatedCards(project, at);
-  return at;
-}
-
 export function take(projects, environment) {
-  const shipped = join(REPO_ROOT, SEED_ROOT);
-  if (!existsSync(shipped)) {
-    console.log(`[sync-upstream] 取料: ${shipped} stands nowhere, so the seed carries no tree of its own and every tree is taken from its upstream`);
-    for (const project of projects) landTree(project, environment);
-    return;
-  }
-  for (const project of projects) {
-    const held = join(shipped, project.id);
-    if (!existsSync(held)) {
-      landTree(project, environment);
-      continue;
-    }
-    takenTree(held, project);
-  }
+  for (const project of projects) landTree(project, environment);
 }
 
 function landMirror(project, homes) {
