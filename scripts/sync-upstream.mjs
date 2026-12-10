@@ -41,7 +41,7 @@ import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
 import { buildWrapper, cratesLock, seamHostCards, wrapperCardAt } from './install-rustc-wrapper.mjs';
 import { ownEnvironment, wrapperBinary } from './build-environment.mjs';
 import { fetchNsh, nshBinary, nshEnvironment } from './nsh-tool.mjs';
-import { buildMiniApp, landMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
 import { standRun, chainEnvironment, pnpmEnvironment, targetDir, targetPath } from './target-dir.mjs';
@@ -599,7 +599,6 @@ function payload(projects, environment) {
     );
   }
   const payloadMirror = payloadLandingOf(project);
-  landMiniApp(project, declared);
   const product = buildMiniApp(project, declared, environment);
   for (const held of syncOpenAlgoFrontend()) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);

@@ -623,8 +623,7 @@ function landingProduct(project) {
   return product;
 }
 
-export function landMiniApp(project, payload) {
-  const root = payloadFrontendRootOf(project);
+function landMiniApp(root, payload) {
   for (const { name, face, place } of landingDeclarations(payload)) {
     const writes = declaresWhileBuilding(face, place);
     for (const entry of faceFiles(face, place)) {
@@ -648,9 +647,7 @@ export function landMiniApp(project, payload) {
     }
     console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) rewritten in ${root}`);
   }
-  return root;
 }
-
 function declaresWhileBuilding(face, place) {
   const declared = face?.laysOnLanding;
   if (declared !== undefined && !Array.isArray(declared)) {
@@ -673,6 +670,7 @@ function declaresWhileBuilding(face, place) {
 }
 export function buildMiniApp(project, payload, environment) {
   const root = payloadFrontendRootOf(project);
+  landMiniApp(root, payload);
   const { command } = frontendProduct(project);
   writeFileSync(join(root, TREE_PACKAGE_MANIFEST), clientCard(readFileSync(join(root, TREE_PACKAGE_MANIFEST), 'utf8')), 'utf8');
   writeFileSync(join(root, TREE_WORKSPACE_CARD), frontendWorkspaceCard(project), 'utf8');
