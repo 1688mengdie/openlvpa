@@ -35,7 +35,7 @@
       "file": "openbitfun/scripts/package-desktop-nsh-macos.mjs",
       "replacements": [
         {
-          "find": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n  packageTargetTriple,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  signUpdaterArchive,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\n",
+          "find": "  dshProfileResource,\n  flashgrepResource,\n  packageTargetTriple,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  signUpdaterArchive,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\n",
           "replace": "  dshProfileResource,\n  flashgrepResource,\n  packageTargetTriple,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  signUpdaterArchive,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\n"
         },
         {
@@ -48,7 +48,7 @@
       "file": "openbitfun/scripts/package-desktop-nsh-windows.mjs",
       "replacements": [
         {
-          "find": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";\n",
+          "find": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";\n",
           "replace": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";\n"
         },
         {
@@ -61,7 +61,7 @@
       "file": "openbitfun/scripts/package-desktop-nsh-linux.mjs",
       "replacements": [
         {
-          "find": "  dshProfileResource,\n  managedPythonResource,\n  miniappsResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\n",
+          "find": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\n",
           "replace": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\n"
         },
         {
