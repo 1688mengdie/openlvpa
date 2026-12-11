@@ -1,7 +1,5 @@
-/// The resource root the package writes what it carries into: `MANAGED_RESOURCES_DIR` and `MANAGED_PYTHON_DIR`
-/// of `scripts/desktop-nsh-package-common.mjs`, beside `MANAGED_RUNTIME_ROOT` and `MANAGED_PYTHON_DIR` of
-/// `miniapp/runtime.rs`. The package writes the python under `resources/python` and this installation reads it at
-/// `runtimes/python`.
+/// The resource root the package writes what it carries into, the runtime root this installation reads it back out of,
+/// and the directory name of the python the package carries and this installation releases.
 const MANAGED_RESOURCES_DIR: &str = "resources";
 const MANAGED_RUNTIME_ROOT: &str = "runtimes";
 const MANAGED_PYTHON_DIR: &str = "python";

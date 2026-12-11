@@ -1,21 +1,29 @@
 {
-  "landed": "member:openbitfun/src/crates/services/services-integrations",
-  "anchors": [
+  "landed": "member:openbitfun/src/crates/contracts/product-domains",
+  "applies": [
     {
-      "file": "src/miniapp/storage.rs",
+      "files": ["src/miniapp/storage.rs"],
       "name": "i18n",
       "kind": "unit-member",
-      "host": "MiniAppStorage::load",
-      "through": 2,
-      "writes": "crates/seams/openbitfun-miniapp/storage.loadBackend"
+      "host": "load",
+      "through": "END",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/storage.loadBackend", "name": "i18n", "kind": "rs-field" }
     },
     {
-      "file": "src/miniapp/storage.rs",
+      "files": ["src/miniapp/storage.rs"],
       "name": "i18n",
       "kind": "unit-member",
-      "host": "MiniAppStorage::load_draft_app",
-      "through": 1,
-      "writes": "crates/seams/openbitfun-miniapp/storage.draftBackend"
+      "host": "load_draft",
+      "through": "END",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/storage.draftBackend", "name": "i18n", "kind": "rs-field" }
+    },
+    {
+      "files": ["src/miniapp/storage.rs"],
+      "name": "chrome",
+      "kind": "unit-member",
+      "host": "sample_app",
+      "through": "END",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/storage.sampleBackend", "name": "chrome", "kind": "rs-field" }
     }
   ]
 }

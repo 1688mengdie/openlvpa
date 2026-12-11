@@ -1,10 +1,10 @@
-writeWebBundleManifest(join(webOut, "OpenBitFun"), identity);
-const flashgrep = flashgrepResource(options.target);
 copyResources(
   backendResources({
     webSite: join(webOut, "OpenBitFun"),
     flashgrep,
     dshProfile: dshProfileResource(),
     managedPython: managedPythonResource(options.target),
-    miniapps: miniappsResource({ resourceRoot: join(root, "resources") }),
+    miniapps: miniappsResource({ resourceRoot: join(app, "resources") }),
   }),
+  app,
+);

@@ -4,6 +4,7 @@
     {
       "files": [
         "src/components/strategy-builder/PayoffChart.tsx",
+        "src/pages/GEXDashboard.tsx",
         "src/pages/GammaDensity.tsx",
         "src/pages/IVSmile.tsx",
         "src/pages/MaxPain.tsx",
@@ -12,57 +13,9 @@
         "src/pages/OITracker.tsx",
         "src/pages/StrikeProfile.tsx"
       ],
-      "name": "PlotlyTypes",
+      "name": "plotly.js",
       "kind": "ts-import",
-      "writes": "crates/seams/openalgo-words/charts.import"
-    },
-    {
-      "files": ["src/components/strategy-builder/PayoffChart.tsx", "src/pages/IVSmile.tsx"],
-      "name": "annotations",
-      "kind": "const-item",
-      "writes": "crates/seams/openalgo-words/charts.annotationsEmpty"
-    },
-    {
-      "files": ["src/pages/GammaDensity.tsx"],
-      "name": "annotations",
-      "kind": "const-item",
-      "writes": "crates/seams/openalgo-words/charts.annotationsEmptyDeep"
-    },
-    {
-      "files": ["src/pages/OIProfile.tsx"],
-      "name": "annotations",
-      "kind": "const-item",
-      "writes": "crates/seams/openalgo-words/charts.annotationsAtmStrike"
-    },
-    {
-      "files": ["src/pages/OIRange.tsx"],
-      "name": "annotations",
-      "kind": "const-item",
-      "writes": "crates/seams/openalgo-words/charts.oiRange"
-    },
-    {
-      "files": ["src/pages/OITracker.tsx"],
-      "name": "annotations",
-      "kind": "const-item",
-      "writes": "crates/seams/openalgo-words/charts.oiTracker"
-    },
-    {
-      "files": ["src/pages/MaxPain.tsx"],
-      "name": "annotations",
-      "kind": "const-item",
-      "writes": "crates/seams/openalgo-words/charts.maxPain"
-    },
-    {
-      "files": ["src/pages/StrikeProfile.tsx"],
-      "name": "annotations",
-      "kind": "const-item",
-      "writes": "crates/seams/openalgo-words/charts.annotationsList"
-    }
-  ],
-  "lands": [
-    {
-      "file": "src/pages/GEXDashboard.tsx",
-      "writes": "crates/seams/openalgo-words/GEXDashboard.tsx"
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "PlotAnnotations", "kind": "ts-type" }
     }
   ]
 }

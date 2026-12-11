@@ -1,9 +1,17 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "lands": [
+  "anchors": [
     {
-      "file": "index.html",
-      "writes": "crates/seams/openalgo-words/index.html"
+      "file": "src/hooks/usePageTitle.ts",
+      "name": "useLocation",
+      "kind": "ts-import",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-import" }
+    },
+    {
+      "file": "src/hooks/usePageTitle.ts",
+      "name": "document.title",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-call" }
     }
   ]
 }

@@ -6,24 +6,24 @@
       "name": "i18n",
       "kind": "unit-member",
       "host": "imported_app",
-      "through": 2,
-      "writes": "crates/seams/openbitfun-miniapp/facade.importedEnd"
+      "through": "END",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/facade.importedEnd", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/runtime_facade.rs",
       "name": "ai_context",
       "kind": "unit-member",
       "host": "update_market_app",
-      "through": 1,
-      "writes": "crates/seams/openbitfun-miniapp/facade.stateBackend"
+      "through": "backend",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/facade.stateBackend", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/runtime_facade.rs",
       "name": "ai_context",
       "kind": "unit-member",
       "host": "install_strict_package",
-      "through": 1,
-      "writes": "crates/seams/openbitfun-miniapp/facade.versionBackend"
+      "through": "backend",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/facade.versionBackend", "name": "backend", "kind": "rs-field" }
     }
   ]
 }

@@ -1,4 +1,5 @@
         let path_manager = workspace_service.path_manager().clone();
-        if let Err(e) = path_manager.release_carried_apps() {
-            log::warn!("Failed to release the apps this package carries: {e}");
+        if let Err(e) = path_manager.release_managed_runtime() {
+            log::warn!("Failed to release the runtime this package carries: {e}");
         }
+        let acp_client_service = Some(

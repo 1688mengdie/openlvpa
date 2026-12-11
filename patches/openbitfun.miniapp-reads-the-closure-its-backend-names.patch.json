@@ -3,45 +3,44 @@
   "anchors": [
     {
       "file": "src/miniapp/worker.rs",
-      "name": "        let mut child = openbitfun_services_core::process_manager::create_tokio_command(&*exe)\n            .arg(&*host)",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/worker.spawn"
+      "name": "arg",
+      "kind": "unit-member",
+      "host": "JsWorker::spawn",
+      "through": "arg",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/worker.spawn", "name": "arg", "kind": "rs-call" }
     },
     {
       "file": "src/miniapp/worker_pool.rs",
       "name": "JsWorkerPool::new",
       "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/worker_pool.new"
+      "writes": { "file": "crates/seams/openbitfun-miniapp/worker_pool.new", "name": "new", "kind": "rs-fn" }
     },
     {
       "file": "src/miniapp/worker_pool.rs",
-      "name": "use serde_json::Value;",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/worker_pool.imports"
-    },
-    {
-      "file": "src/miniapp/worker_pool.rs",
-      "name": "use openbitfun_product_domains::miniapp::types::{NodePermissions, NpmDep};",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/worker_pool.types"
-    },
-    {
-      "file": "src/miniapp/worker_pool.rs",
-      "name": "miniapp_dir",
-      "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/worker_pool.miniapp_dir"
+      "name": "Value",
+      "kind": "rs-use",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/worker_pool.imports", "name": "Value", "kind": "rs-use" }
     },
     {
       "file": "src/miniapp/worker_pool.rs",
       "name": "install_deps_in_dir",
       "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/worker_pool.install_deps"
+      "writes": { "file": "crates/seams/openbitfun-miniapp/worker_pool.install_deps", "name": "install_deps_in_dir", "kind": "rs-fn" }
     },
     {
       "file": "src/miniapp/worker_pool.rs",
-      "name": "        let pool = JsWorkerPool::from_runtime(\n            miniapps_dir,\n            PathBuf::from(\"worker-host.js\"),\n            DetectedRuntime {\n                kind: RuntimeKind::Node,\n                path: PathBuf::from(\"node\"),\n                version: \"v20.0.0\".to_string(),\n            },\n            None,\n        );\n        let port: &dyn MiniAppRuntimePort = &pool;",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/worker_pool.test_runtime"
+      "name": "JsWorkerPool::from_runtime",
+      "kind": "rs-fn",
+      "through": "port",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/worker_pool.test_runtime", "name": "from_runtime", "kind": "rs-fn" }
+    }
+  ],
+  "applies": [
+    {
+      "files": ["src/miniapp/worker_pool.rs"],
+      "name": "JsWorkerPool",
+      "kind": "rs-type",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/worker_pool.requirements", "name": "backend_requirements", "kind": "rs-fn" }
     }
   ]
 }

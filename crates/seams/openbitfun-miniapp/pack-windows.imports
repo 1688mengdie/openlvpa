@@ -1,7 +1,0 @@
-} from "./desktop-nsh-package-common.mjs";
-import { miniappsResource } from "./miniapps-resource.mjs";
-import { managedPythonResource } from "./prepare-managed-python.mjs";
-import {
-  buildWindowsInstaller,
-  findIscc,
-} from "./windows-installer.mjs";

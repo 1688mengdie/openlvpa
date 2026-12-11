@@ -5,7 +5,7 @@
       "file": "src/miniapp/worker_pool.rs",
       "name": "has_installed_deps",
       "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/worker_pool.has_installed_deps"
+      "writes": { "file": "crates/seams/openbitfun-miniapp/worker_pool.has_installed_deps", "name": "has_installed_deps", "kind": "rs-fn" }
     }
   ]
 }

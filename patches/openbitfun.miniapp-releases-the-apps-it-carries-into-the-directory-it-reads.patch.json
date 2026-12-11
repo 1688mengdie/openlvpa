@@ -3,27 +3,30 @@
   "anchors": [
     {
       "file": "src/infrastructure/app_paths/path_manager.rs",
-      "name": "user_data_dir",
-      "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/path_manager.user_data_dir"
-    },
-    {
-      "file": "src/infrastructure/app_paths/path_manager.rs",
-      "name": "impl Default for PathManager {",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/path_manager.packaged_resource_root"
+      "name": "user_root",
+      "kind": "rs-field",
+      "host": "PathManager",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/path_manager.user_data_dir", "name": "user_data_dir", "kind": "rs-fn" }
     },
     {
       "file": "src/lib.rs",
-      "name": "pub use infrastructure::ai::AIClient;",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/core.lib"
+      "name": "AIClient",
+      "kind": "rs-use",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/core.lib", "name": "AIClient", "kind": "rs-use" }
     },
     {
       "file": "src/infrastructure/app_paths/mod.rs",
-      "name": "pub use path_manager::{get_path_manager_arc, try_get_path_manager_arc, PathManager, StorageLevel};",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/app_paths.mod"
+      "name": "StorageLevel",
+      "kind": "rs-use",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/app_paths.mod", "name": "StorageLevel", "kind": "rs-use" }
+    }
+  ],
+  "applies": [
+    {
+      "files": ["src/infrastructure/app_paths/path_manager.rs"],
+      "name": "packaged_resource_root",
+      "kind": "rs-fn",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/path_manager.packaged_resource_root", "name": "bundled_python_dir", "kind": "rs-fn" }
     }
   ]
 }

@@ -1,9 +1,35 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "lands": [
+  "anchors": [
     {
       "file": "src/components/layout/AccountControls.tsx",
-      "writes": "crates/seams/openalgo-words/AccountControls.tsx"
+      "name": "showToast",
+      "kind": "ts-import",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-import" }
+    },
+    {
+      "file": "src/components/layout/AccountControls.tsx",
+      "name": "Logged out successfully",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-call" }
+    },
+    {
+      "file": "src/components/layout/AccountControls.tsx",
+      "name": "Failed to toggle mode",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-call" }
+    },
+    {
+      "file": "src/components/layout/AccountControls.tsx",
+      "name": "modeLabel",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-call" }
+    },
+    {
+      "file": "src/components/layout/AccountControls.tsx",
+      "name": "Open user menu",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-call" }
     }
   ]
 }

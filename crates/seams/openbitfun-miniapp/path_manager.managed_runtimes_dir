@@ -6,10 +6,6 @@
         self.managed_runtimes_dir().join(MANAGED_PYTHON_DIR)
     }
 
-    pub fn bundled_python_dir(&self) -> PathBuf {
-        packaged_resource_root().join(MANAGED_PYTHON_DIR)
-    }
-
     pub fn release_bundled_resources(&self) -> OpenBitFunResult<()> {
         let python = self.bundled_python_dir();
         if !python.is_dir() {
@@ -25,4 +21,8 @@
     pub fn release_managed_runtime(&self) -> OpenBitFunResult<()> {
         self.release_carried_apps()?;
         self.release_bundled_resources()
+    }
+
+    pub fn bundled_python_dir(&self) -> PathBuf {
+        packaged_resource_root().join(MANAGED_RESOURCES_DIR).join(MANAGED_PYTHON_DIR)
     }

@@ -1,3 +1,0 @@
-    fn miniapp_dir(&self, app_id: &str) -> PathBuf {
-        self.miniapps_dir.join(app_id)
-    }

@@ -13,63 +13,39 @@
   "anchors": [
     {
       "file": "desktop-nsh-package-common.mjs",
-      "name": "import { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/package-common.imports"
+      "name": "backendResources",
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/package-common.backendResources", "name": "backendResources", "kind": "ts-fn" }
     },
     {
       "file": "desktop-nsh-package-common.mjs",
-      "name": " * `--profile <p>`, `--target <triple>`, `--skip-build`, `--updater-archive`,\n * `--no-installer`, `--product-config <path>`.\n */",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/package-common.constants"
-    },
-    {
-      "file": "desktop-nsh-package-common.mjs",
-      "name": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/package-common.backendResources"
-    },
-    {
-      "file": "desktop-nsh-package-common.mjs",
-      "name": "/** Copies what exists; a missing optional resource is reported, not fatal. */",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/package-common.copyResources"
+      "name": "copyResources",
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/package-common.copyResources", "name": "copyResources", "kind": "ts-fn" }
     },
     {
       "file": "package-desktop-nsh-macos.mjs",
-      "name": "} from \"./desktop-nsh-package-common.mjs\";",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/pack-macos.imports"
-    },
-    {
-      "file": "package-desktop-nsh-macos.mjs",
-      "name": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/pack-macos.resources"
+      "name": "backendResources",
+      "kind": "unit-member",
+      "host": "copyResources",
+      "through": "END",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/pack-macos.resources", "name": "backendResources", "kind": "ts-fn" }
     },
     {
       "file": "package-desktop-nsh-linux.mjs",
-      "name": "} from \"./desktop-nsh-package-common.mjs\";",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/pack-linux.imports"
-    },
-    {
-      "file": "package-desktop-nsh-linux.mjs",
-      "name": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/pack-linux.resources"
+      "name": "backendResources",
+      "kind": "unit-member",
+      "host": "copyResources",
+      "through": "END",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/pack-linux.resources", "name": "backendResources", "kind": "ts-fn" }
     },
     {
       "file": "package-desktop-nsh-windows.mjs",
-      "name": "} from \"./desktop-nsh-package-common.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/pack-windows.imports"
-    },
-    {
-      "file": "package-desktop-nsh-windows.mjs",
-      "name": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/pack-windows.resources"
+      "name": "backendResources",
+      "kind": "unit-member",
+      "host": "copyResources",
+      "through": "END",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/pack-windows.resources", "name": "backendResources", "kind": "ts-fn" }
     }
   ]
 }

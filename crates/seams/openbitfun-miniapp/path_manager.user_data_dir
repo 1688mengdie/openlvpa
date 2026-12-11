@@ -11,7 +11,7 @@
     }
 
     pub fn release_carried(&self, name: &str) -> OpenBitFunResult<()> {
-        let carried = packaged_resource_root().join(name);
+        let carried = packaged_resource_root().join(MANAGED_RESOURCES_DIR).join(name);
         if !carried.is_dir() {
             warn!(
                 "The package carries no {} at {}: nothing of it is released on this installation",

@@ -3,9 +3,11 @@
   "anchors": [
     {
       "file": "prepare-flashgrep-resource.mjs",
-      "name": "    '--fail', '--location', '--silent', '--show-error',\n    '--proto', '=https', '--proto-redir', '=https',",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/flashgrep.curl"
+      "name": "destination",
+      "kind": "unit-member",
+      "host": "downloadFlashgrep",
+      "through": "destination",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/flashgrep.curl", "name": "destination", "kind": "ts-fn" }
     }
   ]
 }

@@ -3,8 +3,7 @@
         app_dir: &Path,
         _deps: &[NpmDep],
     ) -> MiniAppWorkerPoolResult<InstallResult> {
-        let requirements_exists = self
-            .backend_requirements(app_dir)
+        let requirements_exists = backend_requirements(app_dir)
             .is_some_and(|name| app_dir.join(name).exists());
         let package_json = app_dir.join("package.json");
         let command = match plan_install_deps(
@@ -22,3 +21,18 @@
             }
             InstallDepsPlan::Run(command) => command,
         };
+
+        let output =
+            openbitfun_services_core::process_manager::create_tokio_command(command.program)
+                .args(command.args)
+                .current_dir(app_dir)
+                .output()
+                .await
+                .map_err(|e| MiniAppWorkerPoolError::io(format!("install_deps failed: {}", e)))?;
+
+        Ok(InstallResult {
+            success: output.status.success(),
+            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
+            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+        })
+    }

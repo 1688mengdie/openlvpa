@@ -1,6 +1,6 @@
+    if let Some(chrome) = patch.chrome {
         app.chrome = Some(chrome);
     }
     if let Some(backend) = patch.backend {
         app.backend = Some(backend);
     }
-    if let Some(ai_context) = patch.ai_context {

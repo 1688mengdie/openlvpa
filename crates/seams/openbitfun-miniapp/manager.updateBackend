@@ -1,4 +1,2 @@
-                chrome: None,
+                ai_context,
                 backend: None,
-            },
-            workspace_root,

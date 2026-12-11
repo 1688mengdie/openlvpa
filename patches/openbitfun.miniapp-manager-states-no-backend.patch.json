@@ -3,15 +3,19 @@
   "anchors": [
     {
       "file": "src/miniapp/manager.rs",
-      "name": "MiniAppManager::create",
-      "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/manager.createBackend"
+      "name": "chrome",
+      "kind": "unit-member",
+      "host": "MiniAppManager::create",
+      "through": "workspace_root",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/manager.createBackend", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/manager.rs",
-      "name": "MiniAppManager::update",
-      "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/manager.updateBackend"
+      "name": "chrome",
+      "kind": "unit-member",
+      "host": "MiniAppManager::update",
+      "through": "workspace_root",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/manager.updateBackend", "name": "backend", "kind": "rs-field" }
     }
   ]
 }

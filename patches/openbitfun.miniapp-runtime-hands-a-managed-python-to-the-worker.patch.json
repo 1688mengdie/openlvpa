@@ -13,7 +13,7 @@
       "file": "src/miniapp/runtime.rs",
       "name": "DetectedRuntime",
       "kind": "rs-type",
-      "writes": "crates/seams/openbitfun-miniapp/runtime.managedPython"
+      "writes": { "file": "crates/seams/openbitfun-miniapp/runtime.managedPython", "name": "DetectedRuntime", "kind": "rs-type" }
     }
   ]
 }

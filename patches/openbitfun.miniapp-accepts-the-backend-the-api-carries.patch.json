@@ -1,39 +1,41 @@
 {
   "landed": "member:openbitfun/src/apps/desktop",
-  "lands": [
-    {
-      "file": "src/openbitfun_control_host/miniapps.rs",
-      "writes": "crates/seams/openbitfun-miniapp/miniapps.rs"
-    }
-  ],
   "anchors": [
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "CreateMiniAppRequest",
-      "kind": "rs-type",
-      "writes": "crates/seams/openbitfun-miniapp/api.createBackend"
+      "name": "MiniAppUpdatePatch",
+      "kind": "rs-use",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/api.importBackend", "name": "MiniAppUpdatePatch", "kind": "rs-use" }
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "UpdateMiniAppRequest",
-      "kind": "rs-type",
-      "writes": "crates/seams/openbitfun-miniapp/api.updateBackend"
+      "name": "workspace_path",
+      "kind": "unit-member",
+      "host": "CreateMiniAppRequest",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/api.createBackend", "name": "workspace_path", "kind": "rs-field" }
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "ai_context",
+      "name": "workspace_path",
+      "kind": "unit-member",
+      "host": "UpdateMiniAppRequest",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/api.updateBackend", "name": "workspace_path", "kind": "rs-field" }
+    },
+    {
+      "file": "src/api/miniapp_api.rs",
+      "name": "workspace_path",
       "kind": "unit-member",
       "host": "create_miniapp",
-      "through": 2,
-      "writes": "crates/seams/openbitfun-miniapp/api.createdBackend"
+      "through": "request",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/api.createdBackend", "name": "workspace_path", "kind": "rs-field" }
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "ai_context",
+      "name": "workspace_path",
       "kind": "unit-member",
       "host": "update_miniapp",
-      "through": 2,
-      "writes": "crates/seams/openbitfun-miniapp/api.updatedBackend"
+      "through": "request",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/api.updatedBackend", "name": "workspace_path", "kind": "rs-field" }
     }
   ]
 }

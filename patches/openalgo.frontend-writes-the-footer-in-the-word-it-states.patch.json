@@ -1,9 +1,23 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "lands": [
+  "anchors": [
     {
       "file": "src/components/layout/Footer.tsx",
-      "writes": "crates/seams/openalgo-words/Footer.tsx"
+      "name": "useSessionStore",
+      "kind": "ts-import",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-import" }
+    },
+    {
+      "file": "src/components/layout/Footer.tsx",
+      "name": "Copyright 2026",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-call" }
+    },
+    {
+      "file": "src/components/layout/Footer.tsx",
+      "name": "Open Source Algo Platform for Everyone",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "wordFor", "kind": "ts-call" }
     }
   ]
 }

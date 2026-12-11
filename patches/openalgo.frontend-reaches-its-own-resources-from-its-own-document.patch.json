@@ -1,31 +1,41 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "lands": [
-    { "file": "src/pages/NotFound.tsx", "writes": "crates/seams/openalgo-words/NotFound.tsx" },
-    { "file": "src/pages/RateLimited.tsx", "writes": "crates/seams/openalgo-words/RateLimited.tsx" },
-    { "file": "src/pages/ServerError.tsx", "writes": "crates/seams/openalgo-words/ServerError.tsx" },
-    { "file": "src/pages/ActionCenter.tsx", "writes": "crates/seams/openalgo-words/ActionCenter.tsx" },
-    { "file": "src/pages/GoCharting.tsx", "writes": "crates/seams/openalgo-words/GoCharting.tsx" },
-    { "file": "src/components/agent/viz/CandleViz.tsx", "writes": "crates/seams/openalgo-words/CandleViz.tsx" }
-  ],
-  "applies": [
+  "anchors": [
     {
-      "files": ["src/pages/Playground.tsx"],
-      "name": "fetchCSRFToken",
-      "kind": "ts-import",
-      "writes": "crates/seams/openalgo-words/res.markImport"
+      "file": "src/pages/NotFound.tsx",
+      "name": "/images/yoga.png",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "resourceFor", "kind": "ts-call" }
     },
     {
-      "files": ["src/pages/flow/FlowEditor.tsx"],
-      "name": "useNavigate",
-      "kind": "ts-import",
-      "writes": "crates/seams/openalgo-words/res.docsFlow"
+      "file": "src/pages/RateLimited.tsx",
+      "name": "/images/yoga.png",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "resourceFor", "kind": "ts-call" }
     },
     {
-      "files": ["src/pages/Historify.tsx"],
-      "name": "useThemeStore",
-      "kind": "ts-import",
-      "writes": "crates/seams/openalgo-words/res.docsHistorify"
+      "file": "src/pages/ServerError.tsx",
+      "name": "/images/yoga.png",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "resourceFor", "kind": "ts-call" }
+    },
+    {
+      "file": "src/pages/ActionCenter.tsx",
+      "name": "/sounds/alert.mp3",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "resourceFor", "kind": "ts-call" }
+    },
+    {
+      "file": "src/pages/GoCharting.tsx",
+      "name": "/docs/gocharting_webhook_setup.md",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "resourceFor", "kind": "ts-call" }
+    },
+    {
+      "file": "src/components/agent/viz/CandleViz.tsx",
+      "name": "/images/openalgo-glyph.svg",
+      "kind": "ts-const",
+      "writes": { "file": "crates/seams/openalgo-words/index.ts", "name": "resourceFor", "kind": "ts-call" }
     }
   ]
 }

@@ -3,9 +3,11 @@
   "anchors": [
     {
       "file": "src/api/app_state.rs",
-      "name": "        let path_manager = workspace_service.path_manager().clone();",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/app_state.release"
+      "name": "acp_client_service",
+      "kind": "unit-member",
+      "host": "AppState::new_async",
+      "through": "acp_client_service",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/app_state.release", "name": "acp_client_service", "kind": "unit-member" }
     }
   ]
 }
