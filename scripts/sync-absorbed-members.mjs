@@ -1380,58 +1380,75 @@ function landedTable() {
 }
 
 function landedFace(name) {
+  const at = LANDED_EDGES.split(/[\\/]/).pop();
   const face = landedTable()[name];
   if (face === undefined) return new Map();
   if (face === null || typeof face !== 'object' || Array.isArray(face)) {
     throw new Error(
-      `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${name}\` as ${JSON.stringify(face)}, and the ` +
-        `${name} face of that table is an object keyed by the group each row settles`,
+      `[sync-absorbed-members] ${at} carries \`${name}\` as ${JSON.stringify(face)}, and the ${name} face of that table is an ` +
+        'object keyed by the group each row settles',
     );
   }
   const held = new Map();
   const seen = new Set();
-  for (const [at, rows] of Object.entries(face)) {
-    if (at.startsWith('_')) continue;
+  for (const [group, rows] of Object.entries(face)) {
+    if (group.startsWith('_')) continue;
     if (!Array.isArray(rows)) {
-      throw new Error(
-        `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${name}.${at}\` as ${JSON.stringify(rows)}, and ` +
-          'a group of that table is a list of the rows it settles',
-      );
+      throw new Error(`[sync-absorbed-members] ${at} carries \`${name}.${group}\` as ${JSON.stringify(rows)}, and a group of that table is a list of the rows it settles`);
     }
     for (const row of rows) {
-      if (typeof row?.package !== 'string') {
+      if (typeof row?.package !== 'string' || row.package === '') {
+        throw new Error(`[sync-absorbed-members] ${at} carries a row of \`${name}.${group}\` naming no package, and every row of that table settles one`);
+      }
+      const source = row.source;
+      if (typeof source !== 'object' || source === null || Array.isArray(source)) {
         throw new Error(
-          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries a row of \`${name}.${at}\` naming no package, ` +
-            'and every row of that table settles one',
+          `[sync-absorbed-members] ${at} carries a row of \`${name}.${group}\` for \`${row.package}\` stating no \`source\`, and a ` +
+            'row names the card, the table and the key it is read off',
         );
       }
-      const crate = typeof row.crate === 'string' ? row.crate : row.crate === undefined ? null : undefined;
-      if (crate === undefined) {
+      const stated = ['crate', 'table', 'key'].filter((field) => typeof source[field] !== 'string' || source[field] === '');
+      if (stated.length > 0) {
         throw new Error(
-          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries a row of \`${name}.${at}\` for \`${row.package}\` ` +
-            `stating crate = ${JSON.stringify(row.crate)}, and a row stands on one crate or stands on the mirror`,
+          `[sync-absorbed-members] ${at} carries a row of \`${name}.${group}\` for \`${row.package}\` stating no \`${stated.join('`, `')}\`, ` +
+            'and a row names the card, the table and the key it is read off',
         );
       }
-      const lands = row.lands === undefined && at === 'graph' ? null : row.lands;
-      if (lands !== null && (typeof lands !== 'string' || lands === '')) {
+      if (name === 'series' && (group === 'graph') !== (row.crate === undefined)) {
         throw new Error(
-          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries a row of \`${name}.${at}\` for \`${row.package}\` ` +
-            `stating lands = ${JSON.stringify(row.lands)}, and a row of that face names the entry of the root table it lands on`,
+          `[sync-absorbed-members] ${at} carries a row of \`${name}.${group}\` for \`${row.package}\` stating crate = ` +
+            `${JSON.stringify(row.crate)}, and a row stands on one crate or stands on the mirror`,
         );
       }
-      const rowAt = `${crate ?? ''}\u0000${row.package}\u0000${typeof row.scope === 'string' ? row.scope : ''}\u0000${lands ?? ''}`;
+      const rowAt = `${row.crate ?? ''}\u0000${row.package}\u0000${source.crate}\u0000${source.table}.${source.key}`;
       if (seen.has(rowAt)) {
-        throw new Error(
-          `[sync-absorbed-members] ${LANDED_EDGES.split(/[\\/]/).pop()} carries \`${row.package}\` twice on the \`${name}.${at}\` ` +
-            'face, and one reading states that row once',
-        );
+        throw new Error(`[sync-absorbed-members] ${at} carries \`${row.package}\` twice on the \`${name}.${group}\` face, and one reading states that row once`);
       }
       seen.add(rowAt);
       if (!held.has(rowAt)) held.set(rowAt, []);
-      held.get(rowAt).push({ ...row, at });
+      held.get(rowAt).push({ ...row, group });
     }
   }
   return held;
+}
+
+function readOff(stated) {
+  const table = stated.table;
+  const card = treeFile(absorbedProjects().find((one) => one.id === stated.tree), 'seed', `${stated.crate}/Cargo.toml`);
+  const line = tableLines(readFileSync(card, 'utf8'), table, `${stated.crate}/Cargo.toml`)
+    .map(contentOf)
+    .find((one) => one.trim().startsWith(`${stated.key} `) || one.trim().startsWith(`${stated.key}=`));
+  if (line === undefined) {
+    throw new Error(
+      `[sync-absorbed-members] ${stated.crate}/Cargo.toml states no \`${stated.key}\` under [${table}], and ` +
+        `${LANDED_EDGES.split(/[\\/]/).pop()} names that key as the one the row is read off`,
+    );
+  }
+  const version = /version\s*=\s*"([^"]*)"/u.exec(line);
+  if (version === null) {
+    throw new Error(`[sync-absorbed-members] \`${stated.key}\` of ${stated.crate}/Cargo.toml states no version, and every row of ${LANDED_EDGES.split(/[\\/]/).pop()} lands a series the card states`);
+  }
+  return version[1];
 }
 
 function takeDependencyRows(project) {

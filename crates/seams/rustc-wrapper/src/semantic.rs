@@ -1,34 +1,28 @@
+use std::ops::Range;
 use std::path::Path;
-
-pub struct Nest {
-    pub envelope: &'static str,
-    pub entry: &'static str,
-}
 
 /// The entry the envelope opens into carried inside it: the envelope is the function the rule names, the entry is the call
 /// its body makes, and the seam body is pasted in front of that call in place of the body it stands in.
-pub fn nest(text: &str, file: &str, seam: &Nest) -> Option<String> {
-    let parsed = syn::parse_file(text).ok()?;
-    let envelope = declared(&parsed, seam.envelope)?;
-    if !carries(&envelope.block, seam.entry) {
+pub fn nest(text: &str, body: &str, site: &Range<usize>, entry: &str) -> Option<String> {
+    let envelope = syn::parse_file(text).ok()?;
+    let envelope = at_site(&envelope, site)?;
+    if !carries(&envelope.block, entry) {
         return None;
     }
 
-    let spelled = quote::ToTokens::to_token_stream(&envelope).to_string();
-    let start = crate::rules::search_in(text, &spelled, 0)?;
-    let opening = start + spelled.find('{')?;
+    let start = site.start;
+    let opening = site.end + text.get(site.end..)?.find('{')?;
     let body_opens = opening + 1;
     let closing = closing_brace(text, opening)?;
-    let body = std::fs::read_to_string(file).ok()?;
     if body.trim().is_empty() {
         return None;
     }
-    let site = held(&body, seam.entry)?;
+    let held = held(body, entry)?;
 
     let inner = indent_at(text, start);
     let entry = envelope.sig.ident.to_string();
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut out = String::with_capacity(text.len() + body.len() + site.len());
+    let mut out = String::with_capacity(text.len() + body.len());
     out.push_str(&text[..body_opens]);
     out.push('\n');
     for line in body.replace("\r\n", "\n").lines() {
@@ -43,9 +37,16 @@ pub fn nest(text: &str, file: &str, seam: &Nest) -> Option<String> {
     out.push_str(&entry);
     out.push_str("();");
     out.push_str(newline);
-    out.push_str(&site);
+    out.push_str(&held);
     out.push_str(&text[closing..]);
     Some(out)
+}
+
+fn at_site(file: &syn::File, site: &Range<usize>) -> Option<syn::ItemFn> {
+    file.items.iter().find_map(|item| match item {
+        syn::Item::Fn(function) if function.sig.ident.span().byte_range() == *site => Some(function.clone()),
+        _ => None,
+    })
 }
 
 fn closing_brace(text: &str, opening: usize) -> Option<usize> {
@@ -215,13 +216,6 @@ fn named(stream: proc_macro2::TokenStream, entry: &str) -> bool {
 }
 
 const SEAM_TYPE: &str = "Seam";
-
-fn declared(file: &syn::File, name: &str) -> Option<syn::ItemFn> {
-    file.items.iter().find_map(|item| match item {
-        syn::Item::Fn(function) if function.sig.ident == name => Some(function.clone()),
-        _ => None,
-    })
-}
 
 /// The files a seam body of its own module stands as: `mod.rs` for the body
 /// itself, and one file per `mod name;` it declares, carrying the `name.rs`

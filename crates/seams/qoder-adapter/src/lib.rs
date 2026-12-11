@@ -250,3 +250,7 @@ pub(crate) struct QoderSignedRequest {
     pub(crate) headers: Vec<(&'static str, String)>,
     pub(crate) body: Vec<u8>,
 }
+
+pub fn qoder_stream_envelope(data: &str) -> Option<UnfoldedFrame> {
+    is_qoder_envelope(data).then(|| unfold_frame(data))?
+}

@@ -776,23 +776,9 @@ fn reanchor_seam_crate_paths(text: &str) -> String {
             out.push_str(line);
             continue;
         }
-        let mut swapped = line.replace("crate::", "super::");
-        for (from, to) in reach_of_the_root() {
-            swapped = swapped.replace(&format!("crate::{from}"), &to);
-            if !to.starts_with("crate::") {
-                swapped = swapped.replace(&from, &to);
-            }
-        }
-        out.push_str(&swapped);
+        out.push_str(&line.replace("crate::", "super::"));
     }
     out
-}
-
-fn reach_of_the_root() -> Vec<(String, String)> {
-    vec![
-        ("sqlx_sqlite::".to_string(), "crate::sqlx_sqlite::".to_string()),
-        ("libsqlite3_sys::".to_string(), "crate::libsqlite3_sys::".to_string()),
-    ]
 }
 
 pub fn place_names(module_text: &str, names: &str) -> String {
@@ -920,42 +906,16 @@ pub fn apply_rule(path: &Path, rule: &Rule) -> std::io::Result<Option<String>> {
     let current = normalize(&source);
 
     let landed = match &rule.locate {
-        Locate::Composition(composition) => {
-            let crate::rules::composition::Composition::Envelope {
-                envelope,
-                entry,
-                seam: named,
-                ..
-            } = composition;
-            let Some(seam) = rules::seams_named(named).into_iter().next() else {
+        Locate::Named(carried) => {
+            if rules::seams_named(carried.seam).is_empty() {
                 unreachable_landing(
                     crate_src_of(path),
                     Some(rule),
-                    &format!("the seam `{named}` it is written for is not in the rule table"),
+                    &format!("the seam `{}` it is written for is not in the rule table", carried.seam),
                 )
-            };
-            let carried = seam.owned.source().to_string_lossy().into_owned();
-            if !states_the_targets(&current, &carried) {
-                unreachable_landing(
-                    crate_src_of(path),
-                    Some(rule),
-                    "the card names a test or bench target the seam body carries no such target for, so the passage \
-                     this rule wraps stands in none",
-                );
             }
-            match crate::rules::composition::wrap(&current, &carried, envelope, entry) {
-                Some(composed) => crate::rules::Landed::Rewritten(composed),
-                None => crate::rules::Landed::Unlanded,
-            }
+            crate::rules::passage::rewrite(&current, carried)
         }
-        Locate::Verified(carried) => match rules::seams_named(carried.seam).first() {
-            Some(_) => crate::rules::passage::narrowing(&current, carried),
-            None => unreachable_landing(
-                crate_src_of(path),
-                Some(rule),
-                &format!("the seam `{}` it is written for is not in the rule table", carried.seam),
-            ),
-        },
     };
 
     Ok(match landed {
@@ -966,56 +926,6 @@ pub fn apply_rule(path: &Path, rule: &Rule) -> std::io::Result<Option<String>> {
         }),
         crate::rules::Landed::Unlanded => None,
     })
-}
-
-fn states_the_targets(card: &str, carried: &str) -> bool {
-    let Ok(text) = fs::read_to_string(carried) else {
-        return false;
-    };
-    let mut blocks: Vec<(&str, Vec<&str>)> = Vec::new();
-    for line in card.split_inclusive('\n') {
-        let body = line.trim();
-        if body.starts_with("[[") && body.ends_with("]]") {
-            blocks.push((&body[2..body.len() - 2], Vec::new()));
-            continue;
-        }
-        if let Some((_, body)) = blocks.last_mut() {
-            body.push(line);
-        }
-    }
-    for (kind, body) in blocks {
-        if !kind.split('.').any(|part| matches!(part.trim(), "test" | "bench")) {
-            continue;
-        }
-        let Some(name) = target_name(&body) else {
-            continue;
-        };
-        if text.lines().any(|held| held.trim() == format!("name = \"{name}\"")) {
-            continue;
-        }
-        let field = match kind.trim() {
-            "test" => "tests",
-            _ => "benches",
-        };
-        if text.contains(&format!("{field}/")) || text.contains(&format!("{field}\\")) {
-            continue;
-        }
-        return false;
-    }
-    true
-}
-
-fn target_name(body: &[&str]) -> Option<String> {
-    for held in body {
-        let trimmed = held.trim();
-        let rest = match trimmed.strip_prefix("name") {
-            Some(rest) => rest,
-            None => continue,
-        };
-        let value = rest.trim_start().strip_prefix('=')?.trim();
-        return Some(value.trim_matches(|one| one == '"' || one == '\'').to_string());
-    }
-    None
 }
 
 fn crate_src_of(path: &Path) -> &Path {

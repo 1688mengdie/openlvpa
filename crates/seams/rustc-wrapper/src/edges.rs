@@ -5,6 +5,75 @@ pub const TABLE: &str = "scripts/extended-dependencies.json";
 
 pub const PATCHES: &str = "patches";
 
+/// The version and the place one row of the table stands at, read off the card it names rather than stated a second time
+/// in the table: `tree` names the tree the card stands in, `crate` its place below that tree, and `scope` is
+/// `<table>.<key>` below the card.
+pub fn stated_in(tree: &str, crate_card: &str, scope: &str) -> (Option<String>, Option<String>) {
+    let Some(roots) = crate::rules::Trees::resolve().ok() else {
+        return (None, None);
+    };
+    let Some(root) = roots.root(tree) else {
+        return (None, None);
+    };
+    let text = std::fs::read_to_string(root.join(crate_card).join("Cargo.toml")).unwrap_or_else(|error| {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {tree}/{crate_card}/Cargo.toml stands unread ({error}), and the table names it as the card \
+             the edge `{scope}` is read off. Nothing is rewritten."
+        );
+        std::process::exit(97);
+    });
+    let (Some(table), Some(key)) = scope.rsplit_once('.') else {
+        return (None, None);
+    };
+    let Some(row) = card_row(&text, table, key) else {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: {crate_card}/Cargo.toml states no `{key}` under [{table}], and the table names that key \
+             as the one the edge stands under. Nothing is rewritten."
+        );
+        std::process::exit(97);
+    };
+    (version_of(&row), path_of(&row))
+}
+
+fn card_row(text: &str, table: &str, key: &str) -> Option<String> {
+    let mut inside = false;
+    let mut held = None;
+    for line in text.lines() {
+        let body = line.trim();
+        if body.starts_with('[') {
+            inside = body.trim_matches(|one| one == '[' || one == ']').trim() == table;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let Some((name, value)) = body.split_once('=') else {
+            continue;
+        };
+        if name.trim().trim_matches('"') != key {
+            continue;
+        }
+        held = Some(value.trim().to_string());
+        break;
+    }
+    held
+}
+
+fn version_of(row: &str) -> Option<String> {
+    let at = row.find("version")?;
+    quoted_after(&row[at..])
+}
+
+fn path_of(row: &str) -> Option<String> {
+    let at = row.find("path")?;
+    quoted_after(&row[at..])
+}
+
+fn quoted_after(text: &str) -> Option<String> {
+    let rest = text.split_once('"')?.1;
+    Some(rest.split_once('"')?.0.to_string())
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct CrateName(String);
 
@@ -228,7 +297,28 @@ pub fn declared() -> Vec<TableEdge> {
     for (face, names_the_crate) in [("features", true), ("series", false)] {
         for row in rows_of(table.get(face)) {
             let field = |name: &str| row.get(name).and_then(|one| one.as_str()).map(str::to_string);
-            let handed = field("scope").as_deref().and_then(TableEdge::of_a_scope);
+            let Some(origin) = row.get("source").and_then(|one| one.as_object()) else {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: a row of {} states {row} and no `source`, so nothing says which card it is read \
+                     off and which key it stands under there. Nothing is rewritten.",
+                    TABLE
+                );
+                std::process::exit(97);
+            };
+            let held = |name: &str| origin.get(name).and_then(|one| one.as_str()).map(str::to_string);
+            let (Some(tree), Some(crate_card), Some(scope)) = (
+                held("tree"),
+                held("crate"),
+                held("table").zip(held("key")).map(|(table, key)| format!("{table}.{key}")),
+            ) else {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: a row of {} states {row} and no `source` naming a tree, a crate, a table and a \
+                     key, so nothing says which card it is read off. Nothing is rewritten.",
+                    TABLE
+                );
+                std::process::exit(97);
+            };
+            let handed = TableEdge::of_a_scope(&scope);
             let Some(TableEdge { table, key, .. }) = handed else {
                 eprintln!(
                     "[lvpa-wrapper] FATAL: a row of {} states {row} and no scope this pass can read, so nothing says \
@@ -240,7 +330,8 @@ pub fn declared() -> Vec<TableEdge> {
             let package = field("package").as_deref().and_then(Package::of).unwrap_or(Package(key.as_str().to_string()));
             let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
             let features = features_of_a_row(&row);
-            let (version, path) = (Stated::from(field("version").as_deref()), field("path"));
+            let (version, path) = crate::edges::stated_in(&tree, &crate_card, &scope);
+            let version = Stated::from(version.as_deref());
             match out.entry((card.as_ref().map(|one| one.as_str().to_string()), package.as_str().to_string())) {
                 std::collections::btree_map::Entry::Occupied(mut stood) => {
                     let edge = stood.get_mut();

@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::process::exit;
 
 pub mod ai_adapters;
-pub mod composition;
 pub mod passage;
 
 macro_rules! specs {
@@ -306,21 +305,15 @@ impl Rule {
     }
 }
 
+pub use crate::sited::Located;
+
 pub enum Locate {
-    Composition(composition::Composition),
-    Verified(passage::Narrowing),
+    Named(passage::Rewrite),
 }
 
 pub enum Landed {
     Rewritten(String),
     Unlanded,
-}
-
-/// The place a stretch of source stands at in the text it was read from, after the stretch stated before it: the text a
-/// seam rewrites is the text the parser was handed, so a stretch found nowhere past that place is a site this text does
-/// not carry.
-pub fn search_in(text: &str, spelled: &str, from: usize) -> Option<usize> {
-    text.get(from..)?.find(spelled).map(|at| at + from)
 }
 
 mod decl {

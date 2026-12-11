@@ -3,62 +3,47 @@
     "graph": [
       {
         "package": "libsqlite3-sys",
-        "version": "0.30",
-        "scope": "workspace.dependencies.libsqlite3-sys",
         "source": {
-          "crate": "openbitfun/src/crates/services/relay-service",
+          "tree": "openbitfun",
+          "crate": "src/crates/services/relay-service",
           "table": "dependencies",
           "key": "libsqlite3-sys"
         }
       },
       {
         "package": "rusqlite",
-        "version": "0.32",
-        "scope": "workspace.dependencies.rusqlite",
         "source": {
-          "crate": "openbitfun",
+          "tree": "openbitfun",
+          "crate": ".",
           "table": "workspace.dependencies",
           "key": "rusqlite"
         }
       },
       {
         "package": "sqlx",
-        "version": "0.8",
-        "scope": "workspace.dependencies.sqlx",
         "source": {
-          "crate": "openbitfun",
+          "tree": "openbitfun",
+          "crate": ".",
           "table": "workspace.dependencies",
           "key": "sqlx"
         }
       },
       {
         "package": "windows",
-        "version": "0.61",
-        "scope": "workspace.dependencies.windows",
         "source": {
-          "crate": "openbitfun",
+          "tree": "openbitfun",
+          "crate": ".",
           "table": "workspace.dependencies",
           "key": "windows"
         }
       },
       {
         "package": "windows-core",
-        "version": "0.61",
-        "scope": "workspace.dependencies.windows-core",
         "source": {
-          "crate": "openbitfun",
+          "tree": "openbitfun",
+          "crate": ".",
           "table": "workspace.dependencies",
           "key": "windows-core"
-        }
-      },
-      {
-        "package": "windows-future",
-        "version": "0.2",
-        "scope": "workspace.dependencies.windows-future",
-        "source": {
-          "crate": "openbitfun",
-          "table": "workspace.dependencies",
-          "key": "windows-future"
         }
       }
     ]
@@ -68,48 +53,56 @@
       {
         "crate": "openbitfun-relay-service",
         "package": "libsqlite3-sys",
-        "version": "0.30",
+        "source": {
+          "tree": "openbitfun",
+          "crate": "src/crates/services/relay-service",
+          "table": "dependencies",
+          "key": "libsqlite3-sys"
+        },
         "features": [
-          "bundled",
-          "unlock_notify"
-        ],
-        "scope": "dependencies.libsqlite3-sys",
-        "lands": "workspace.dependencies.libsqlite3-sys"
+          "bundled"
+        ]
       },
       {
         "crate": "openbitfun-relay-service",
         "package": "sqlx",
-        "version": "0.8",
+        "source": {
+          "tree": "openbitfun",
+          "crate": "src/crates/services/relay-service",
+          "table": "dependencies",
+          "key": "sqlx"
+        },
         "features": [
-          "macros",
           "sqlite"
-        ],
-        "scope": "dependencies.sqlx",
-        "lands": "workspace.dependencies.sqlx"
+        ]
       },
       {
         "crate": "openbitfun-relay-service",
         "package": "rusqlite",
-        "version": "0.32",
+        "source": {
+          "tree": "openbitfun",
+          "crate": "src/crates/services/relay-service",
+          "table": "dependencies",
+          "key": "rusqlite"
+        },
         "features": [
-          "backup",
           "bundled",
           "hooks",
           "limits"
-        ],
-        "scope": "dependencies.rusqlite",
-        "lands": "workspace.dependencies.rusqlite"
+        ]
       }
     ],
     "miniapp-market-service": [
       {
         "crate": "openbitfun-miniapp-market-service",
         "package": "sqlx",
-        "features": [
-          "macros"
-        ],
-        "scope": "dependencies.sqlx",
-        "lands": "workspace.dependencies.sqlx"
+        "source": {
+          "tree": "openbitfun",
+          "crate": "src/crates/services/miniapp-market-service",
+          "table": "dependencies",
+          "key": "sqlx"
+        },
+        "features": []
       }
     ]
   }
