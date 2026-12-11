@@ -1994,33 +1994,64 @@ function cardEdgesOff(text, edges) {
   return named.length === 0 ? text : lines.filter((line) => !named.includes(line)).join('');
 }
 
-const PATH_REQUEST = /\bpath\s*=\s*"(?:[^"\\]|\\.)*"(?:\s*,\s*)?|\bpath\s*=\s*[^,}]+(?:\s*,\s*)?/gu;
+const PATH_FIELD = /^path\s*=/u;
 
-function withoutPathRequest(request) {
-  return request
-    .replace(PATH_REQUEST, '')
-    .replace(/,\s*(?=\})/u, ' ')
-    .replace(/\s+/gu, ' ')
-    .replace(/\{\s*/u, '{ ')
-    .replace(/\s*\}/u, ' }')
-    .trim();
+function splitDeclarations(body) {
+  const fields = [];
+  let depth = 0;
+  let quote = null;
+  let field = '';
+  for (const character of body) {
+    if (quote !== null) {
+      field += character;
+      if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '"' || character === "'") quote = character;
+    else if (STATEMENT_OPENS.has(character)) depth += 1;
+    else if (STATEMENT_CLOSES.has(character)) depth -= 1;
+    if (character === ',' && depth === 0) {
+      fields.push(field);
+      field = '';
+      continue;
+    }
+    field += character;
+  }
+  if (field.trim() !== '') fields.push(field);
+  return fields.map((held) => held.trim()).filter((held) => held !== '');
+}
+
+function withoutPathRequest(value) {
+  const held = value.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
+  const fields = held === null ? [value] : splitDeclarations(held[1]);
+  return `{ ${fields.filter((field) => !PATH_FIELD.test(field)).join(', ')} }`;
+}
+
+function rowKeyOf(stated) {
+  const assigned = stated.match(/^\s*((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/u);
+  return assigned === null ? null : { key: assigned[1], value: assigned[2] };
+}
+
+function requestTable(stated) {
+  const assigned = rowKeyOf(stated);
+  return assigned !== null && TREE_EDGE_TABLE.test(assigned.key);
 }
 
 function pathRequestOff(stated) {
-  const braced = stated.match(/^([^={]+?)(\s*=\s*)(\{.*\})\s*$/u);
-  if (braced === null) return stated;
-  if (!/\bpath\s*=/u.test(braced[3])) return stated;
-  const kept = withoutPathRequest(braced[3]);
-  if (kept === '') return stated;
-  const request = kept.startsWith('{') ? kept : `{ ${kept} }`;
-  return `${braced[1]}${braced[2]}${request}`;
+  const assigned = rowKeyOf(stated);
+  if (assigned === null || !/\bpath\s*=/u.test(assigned.value)) return stated;
+  const kept = withoutPathRequest(assigned.value);
+  return kept === '{  }' ? stated : `${assigned.key} = ${kept}`;
 }
 
 function pathRequestsOff(text) {
+  let head = '';
   return treeLines(text)
     .map((line) => {
-      const held = CARD_LINE(line);
-      return `${pathRequestOff(held)}${line.slice(held.length)}`;
+      const stated = CARD_LINE(line);
+      if (CARD_SECTION.test(stated)) head = lineHead(stated);
+      if (!requestTable(head)) return line;
+      return `${pathRequestOff(stated)}${line.slice(stated.length)}`;
     })
     .join('');
 }
