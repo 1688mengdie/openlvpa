@@ -49,10 +49,14 @@ export function bench(name) {
 
 const LAID = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
 
+export function laid(at) {
+  return existsSync(at) ? at : null;
+}
+
 function laidAt(directory, command) {
   for (const extension of LAID) {
-    const at = join(directory, `${command}${extension}`);
-    if (existsSync(at)) return at;
+    const at = laid(join(directory, `${command}${extension}`));
+    if (at !== null) return at;
   }
   return null;
 }
