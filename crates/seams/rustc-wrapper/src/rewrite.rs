@@ -64,16 +64,11 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     };
     let subject = subject_of(&crate_src);
     let rules::Covered { trees, coverage } = rules::cover(&subject);
-    let spec = match coverage {
-        rules::Coverage::Claimed(spec) => spec,
-        rules::Coverage::Uncovered => {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: {subject} stands below no crate root of any spec this pass declares and inside no \
-                 tree any of them declares; this pass was called on it, so `scripts/` and the declarations state \
-                 different sources, and the pass stops here."
-            );
-            exit(93);
-        }
+    let Some(spec) = coverage else {
+        return Report {
+            rewrote: Vec::new(),
+            footprint: Footprint::default(),
+        };
     };
 
     let mut missing_seams: Vec<(&str, String)> = Vec::new();

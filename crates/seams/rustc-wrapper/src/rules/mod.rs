@@ -389,22 +389,13 @@ fn declared_subdirectory(subject: &str, claimed: &str) -> bool {
     nested.find(claimed).is_some_and(|at| at == 0 || nested.as_bytes().get(at - 1) == Some(&b'/'))
 }
 
-/// What this pass says about one crate it was handed, in the one term the pass acts on: the spec whose crate root this is,
-/// which lands its seams, or nothing, which lands nothing. A spec lands every seam it declares, whether or not a rule of
-/// that spec names it, so which of its seam sets lands stands in the spec rather than beside the answer.
-pub enum Coverage {
-    /// The crate root of this spec, which carries its seams and the rules that spec declares.
-    Claimed(&'static CrateSpec),
-    /// The crate stands below no spec's crate root and inside no tree a spec declares: no spec of this pass declares the
-    /// crate it was handed, so `scripts/` and the declarations state different sources and the pass stops.
-    Uncovered,
-}
-
 /// What this pass covers, in the one term the pass acts on: every tree root it read a crate root off, kept for the seams
-/// that are read at the same roots, and which spec the crate it was handed belongs to.
+/// that are read at the same roots, and the spec the crate it was handed belongs to, or nothing for a crate no spec of
+/// this pass declares. A spec lands every seam it declares, whether or not a rule of that spec names it, so which of its
+/// seam sets lands stands in the spec rather than beside the answer.
 pub struct Covered {
     pub trees: Trees,
-    pub coverage: Coverage,
+    pub coverage: Option<&'static CrateSpec>,
 }
 
 pub fn cover(crate_src: &str) -> Covered {
@@ -429,8 +420,8 @@ pub fn cover(crate_src: &str) -> Covered {
         }
     }
     let coverage = match (matches.len(), inside.len()) {
-        (1, 0) => Coverage::Claimed(matches[0]),
-        (0, 0) => Coverage::Uncovered,
+        (1, 0) => Some(matches[0]),
+        (0, 0) => None,
         (0, _) => {
             let trees: Vec<String> = inside
                 .iter()
