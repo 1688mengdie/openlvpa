@@ -15,6 +15,7 @@ import {
   crateEntryOf,
   declaredPatchFiles,
   directoryOf,
+  faceFiles,
   hiddenFromWalk,
   independentCrateRoots,
   installStepFileOf,
@@ -35,6 +36,7 @@ import {
   writtenPlaceOf,
   writtenProducts,
 } from './absorbed-sources.mjs';
+import { seedText } from './located.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
@@ -393,7 +395,8 @@ function patches(projects) {
   const declared = declaredPatchFiles();
   const claimed = new Set();
   const landed = [];
-  for (const { name, place, files, carried } of declared) {
+  for (const { name, place, face, carried } of declared) {
+    const files = faceFiles(face, place);
     if (files.length === 0) {
       landed.push(`${name}: names no source, so it is read by no step`);
       continue;
@@ -426,15 +429,14 @@ function patches(projects) {
 
 function applyPatch(name, entry, project) {
   const at = join(landedRoot(project), ...treeMember(entry.file).split('/'));
-  if (entry.body !== undefined) {
+  if (entry.writes !== undefined) {
     mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, entry.body, 'utf8');
+    writeFileSync(at, seedText(join(REPOSITORY_ROOT, ...treeMember(entry.writes).split('/'))), 'utf8');
     return { laid: true, said: `lays ${entry.file}` };
   }
   if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the tree carries no such source` };
   const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
   const landed = anchorsOneAt(name, { ...entry, tree: project.id }, source);
-  if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
   return { laid: true, said: `lands ${landed.stated} statement(s) in ${entry.file}` };
 }
 
@@ -482,8 +484,7 @@ function landMirror(project, homes) {
   stripOne(project, homes);
   for (const stated of buildConfigFiles(project)) {
     installStepFileOf(project.id, stated);
-  }
-}
+  }}
 
 function landPayload(project) {
   const to = payloadLandingOf(project);

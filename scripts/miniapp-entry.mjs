@@ -17,6 +17,7 @@ import {
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
+import { seedText } from './located.mjs';
 import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 
@@ -24,14 +25,16 @@ const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
 const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
-const SOURCE_INDEX = 'index.html';
-const BACKEND_ROOT = 'source';
-const SCRIPT_MODULE = 'ui.js';
-const WORKER_MODULE = 'worker.js';
-const STYLE_CSS = 'style.css';
-const ESM_DEPS_JSON = 'esm_dependencies.json';
-const PACKAGE_JSON = 'package.json';
-const META = 'meta.json';
+const LANDED = Object.freeze({
+  page: 'index.html',
+  script: 'ui.js',
+  worker: 'worker.js',
+  style: 'style.css',
+  importMap: 'esm_dependencies.json',
+  card: 'package.json',
+  meta: 'meta.json',
+  backendRoot: 'source',
+});
 
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],
@@ -136,7 +139,12 @@ function readJson(at) {
   }
 }
 
-const PAYLOAD_KEYS = ['_comment', 'appId', 'source', 'entry', 'runtime', 'locale', 'lands'];
+const DECLARED = Object.freeze({
+  identity: ['appId', 'source', 'entry', 'runtime', 'locale'],
+  carried: 'lands',
+  ignored: ['_comment'],
+  backend: ['entry', 'requirements', 'served'],
+});
 
 export const payloadDeclaration = readPayloadDeclaration;
 
@@ -149,7 +157,7 @@ function readPayloadDeclaration() {
     throw new Error(`[payload] the payload declaration is missing: ${DECLARATION}`);
   }
   const payload = readJson(DECLARATION);
-  for (const key of ['appId', 'source', 'entry', 'runtime', 'locale']) {
+  for (const key of DECLARED.identity) {
     if (typeof payload[key] !== 'string' || payload[key] === '') {
       throw new Error(
         `[sync-openalgo-frontend] ${DECLARATION} names no \`${key}\`, so the landed MiniApp would carry an incomplete identity card`,
@@ -162,16 +170,17 @@ function readPayloadDeclaration() {
         'payload states is python',
     );
   }
-  const extra = Object.keys(payload).filter((key) => !PAYLOAD_KEYS.includes(key));
+  const known = [...DECLARED.ignored, ...DECLARED.identity, DECLARED.carried];
+  const extra = Object.keys(payload).filter((key) => !known.includes(key));
   if (extra.length > 0) {
     throw new Error(
       `[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and this card states the payload itself rather than a ` +
         'second copy of what a declaration of patches/ already states',
     );
   }
-  if (!Array.isArray(payload.lands) || payload.lands.some((name) => typeof name !== 'string' || name === '')) {
+  if (!Array.isArray(payload[DECLARED.carried]) || payload[DECLARED.carried].some((name) => typeof name !== 'string' || name === '')) {
     throw new Error(
-      `[sync-openalgo-frontend] ${DECLARATION} names \`lands\` as ${JSON.stringify(payload.lands)}, and the patches the MiniApp carries ` +
+      `[sync-openalgo-frontend] ${DECLARATION} names \`${DECLARED.carried}\` as ${JSON.stringify(payload[DECLARED.carried])}, and the patches the MiniApp carries ` +
         'are the list of those names',
     );
   }
@@ -179,7 +188,7 @@ function readPayloadDeclaration() {
 }
 
 function carriedDeclarations(payload) {
-  return payload.lands.map((name) => {
+  return payload[DECLARED.carried].map((name) => {
     const at = join(PATCH_DIR, name);
     if (!existsSync(at)) {
       throw new Error(
@@ -196,7 +205,7 @@ function carriedDeclarations(payload) {
       );
     }
     const prefix = `${LANDING_TREES.member}${place.tree}/`;
-    for (const file of [...faceFiles(face, place).map((entry) => entry.file), ...declaresWhileBuilding(face, place).map((entry) => entry.file)]) {
+    for (const file of faceFiles(face, place).map((entry) => entry.file)) {
       if (file.startsWith('/') || file === '' || file.split('/').includes('..')) {
         throw new Error(
           `[sync-openalgo-frontend] patches/${name} names ${JSON.stringify(file)}, and a file of it is one it names below ` +
@@ -470,11 +479,11 @@ function selfContainedModule(project, page, written) {
   const pageModule = pageEntry(stated);
   if (pageModule === null) {
     throw new Error(
-      `[sync-openalgo-frontend] ${SOURCE_INDEX} states no module the frontend it was built into reads, so the page this chain ` +
+      `[sync-openalgo-frontend] ${LANDED.page} states no module the frontend it was built into reads, so the page this chain ` +
         'would land runs nothing',
     );
   }
-  const entry = moduleOf(join(productRoot, SOURCE_INDEX), pageModule);
+  const entry = moduleOf(join(productRoot, LANDED.page), pageModule);
   for (let index = 0; index < held.length; index += 1) {
     for (const pattern of [PROGRAM_IMPORT, DYNAMIC_IMPORT]) {
       for (const [specifier] of specifiersOf(held[index].body, pattern)) {
@@ -597,7 +606,7 @@ function splitPage(stated) {
   const spans = [...stated.matchAll(MODULE_TAG)].map((tag) => ({ from: tag.index, to: tag.index + tag[0].length, tag: tag[0] }));
   if (!spans.some((span) => MODULE_SCRIPT.test(span.tag))) {
     throw new Error(
-      `[sync-openalgo-frontend] ${SOURCE_INDEX} states no module for the frontend it was built into, so the page this chain ` +
+      `[sync-openalgo-frontend] ${LANDED.page} states no module for the frontend it was built into, so the page this chain ` +
         'would land runs nothing',
     );
   }
@@ -618,9 +627,9 @@ function pageFor(product, page) {
 
 function landingProduct(project) {
   const { root } = frontendProduct(project);
-  if (!existsSync(join(root, SOURCE_INDEX))) {
+  if (!existsSync(join(root, LANDED.page))) {
     throw new Error(
-      `[sync-openalgo-frontend] ${project.id}: ${join(root, SOURCE_INDEX)} stands nowhere, and the page the host runs is the one ` +
+      `[sync-openalgo-frontend] ${project.id}: ${join(root, LANDED.page)} stands nowhere, and the page the host runs is the one ` +
         'the tree built rather than one this chain builds beside it',
     );
   }
@@ -630,42 +639,20 @@ function landingProduct(project) {
 function landMiniApp(project, payload) {
   const tree = payloadFrontendOf(project);
   for (const { name, face, place } of landingDeclarations(payload)) {
-    const writes = declaresWhileBuilding(face);
     for (const entry of faceFiles(face, place)) {
       const at = join(tree, ...entry.file.split('/'));
+      if (entry.writes !== undefined) {
+        mkdirSync(dirname(at), { recursive: true });
+        writeFileSync(at, seedText(namedInsideTree(entry.writes)), 'utf8');
+        continue;
+      }
       if (!existsSync(at)) {
         throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${tree}`);
       }
-      const held = anchorsOneAt(name, { ...entry, tree: place.tree }, readFileSync(at, 'utf8'));
-      writeFileSync(at, held.text, 'utf8');
+      anchorsOneAt(name, { ...entry, tree: place.tree }, readFileSync(at, 'utf8'));
     }
-    for (const stated of writes) {
-      const at = join(tree, ...stated.file.split('/'));
-      mkdirSync(dirname(at), { recursive: true });
-      writeFileSync(at, stated.body, 'utf8');
-    }
-    console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) rewritten in ${tree}`);
+    console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) named in ${tree}`);
   }
-}
-function declaresWhileBuilding(face) {
-  const declared = face?.laysOnLanding;
-  if (declared !== undefined && !Array.isArray(declared)) {
-    throw new Error(
-      `[sync-openalgo-frontend] a declaration states \`laysOnLanding\` as no list of the files its landing lays before the tree is ` +
-        'built, and a file is named where it stands in the root the declaration lands in',
-    );
-  }
-  const held = [];
-  for (const stated of declared ?? []) {
-    if (typeof stated?.file !== 'string' || stated.file === '' || typeof stated.body !== 'string' || stated.body === '') {
-      throw new Error(
-        `[sync-openalgo-frontend] a declaration states a file to create as ${JSON.stringify(stated)}, and a create names the file it lays ` +
-          'and the body it lays there',
-      );
-    }
-    held.push({ file: namedInsideTree(stated.file), body: stated.body });
-  }
-  return held;
 }
 export function buildMiniApp(project, payload, environment) {
   landMiniApp(project, payload);
@@ -675,7 +662,7 @@ export function buildMiniApp(project, payload, environment) {
   run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], tree, held);
   rmSync(root, { recursive: true, force: true });
   run(process.execPath, [pnpmEntry(held), 'run', command], tree, held);
-  if (!existsSync(join(root, SOURCE_INDEX)) || readdirSync(root).length === 0) {
+  if (!existsSync(join(root, LANDED.page)) || readdirSync(root).length === 0) {
     throw new Error(
       `[sync-openalgo-frontend] ${root} carries no page or no file once \`${command}\` ran in it, and the product the host reads is ` +
         'one that step lays',
@@ -684,15 +671,13 @@ export function buildMiniApp(project, payload, environment) {
   return root;
 }
 
-const BACKEND_PLACES = ['entry', 'requirements', 'served'];
-
 function resolvedBackend(project) {
   const declared = project?.sync?.backend;
   if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
     throw new Error(`[sync-openalgo-frontend] ${project?.id} states no \`sync.backend\`, so the landing carries no program`);
   }
   const held = {};
-  for (const place of BACKEND_PLACES) {
+  for (const place of DECLARED.backend) {
     const stated = declared[place];
     if (typeof stated !== 'string' || stated === '') continue;
     const name = treeMember(stated);
@@ -704,7 +689,7 @@ function resolvedBackend(project) {
   if (held.entry === undefined || held.requirements === undefined) {
     throw new Error(`[sync-openalgo-frontend] ${project.id} states the backend it carries on no entry or no requirements file`);
   }
-  return Object.freeze({ ...held, root: BACKEND_ROOT });
+  return Object.freeze({ ...held, root: LANDED.backendRoot });
 }
 
 function carriedPlace(project, place) {
@@ -803,22 +788,22 @@ function landAndReleasePayload(projects) {
   const payload = payloadDeclaration();
   const project = payloadProject(projects, payload);
   const product = landingProduct(project);
-  const page = splitPage(readFileSync(join(product, SOURCE_INDEX), 'utf8').replace(/\r\n/g, '\n'));
+  const page = splitPage(readFileSync(join(product, LANDED.page), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
   const text = selfContainedModule(project, page, written).text;
   const target = payloadLandingOf(project);
   const backend = resolvedBackend(project);
   const places = backendPlaces(project, backend);
-  places.set(META, identityCard(payload, backend));
-  places.set(PACKAGE_JSON, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
+  places.set(LANDED.meta, identityCard(payload, backend));
+  places.set(LANDED.card, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
   for (const [name, body] of [
-    [SOURCE_INDEX, written],
-    [STYLE_CSS, stylesheetsOf(product, page.stated)],
-    [SCRIPT_MODULE, text],
-    [WORKER_MODULE, workerModule(product)],
-    [ESM_DEPS_JSON, importMapOf(product)],
+    [LANDED.page, written],
+    [LANDED.style, stylesheetsOf(product, page.stated)],
+    [LANDED.script, text],
+    [LANDED.worker, workerModule(product)],
+    [LANDED.importMap, importMapOf(product)],
   ]) {
-    places.set(`${BACKEND_ROOT}/${name}`, body);
+    places.set(`${LANDED.backendRoot}/${name}`, body);
   }
   rmSync(target, { recursive: true, force: true });
   for (const [place, body] of places) {
