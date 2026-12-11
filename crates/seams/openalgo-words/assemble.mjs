@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { keyOf, translated } from './generate.mjs';
+import { translated } from './generate.mjs';
 
 /// The file the table of words stands in, and the file the helpers over it stand in.
 const TABLE = 'words.ts';
@@ -69,14 +69,10 @@ export function tableText(rows) {
 /// The file the helpers stand in: the table beside it, and the one reader every view names a key through.
 export function readingText(seed) {
   const opening = seed.indexOf('\n');
-  const body = opening === -1 ? '' : seed.slice(opening);
-  const held = /export\s+type\s+Word\s*=/u.test(body) ? body : `${body}\nexport type Word = keyof typeof WORDS\n`;
-  return `import { WORDS } from './${TABLE.replace(/\.ts$/u, '')}'\n${held}`;
+  return `import { WORDS } from './${TABLE.replace(/\.ts$/u, '')}'\n${opening === -1 ? '' : seed.slice(opening)}`;
 }
 
-/// The line a site opens with: the reader, and the keys that site names.
+/// The line a page opens with: the reader, and the keys that page names, or nothing where it names none.
 export function headText(keys) {
-  return `import { ${keys.join(', ')} } from './${READING.replace(/\.ts$/u, '')}'`;
+  return keys.length === 0 ? '' : `import { ${keys.join(', ')} } from './${READING.replace(/\.ts$/u, '')}'`;
 }
-
-export { keyOf };

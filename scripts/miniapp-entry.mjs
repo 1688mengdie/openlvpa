@@ -20,7 +20,7 @@ import { pnpmEntry } from './pnpm-entry.mjs';
 import { seedText } from './located.mjs';
 import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
-import { keysIn, sentencesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
+import { headText, keysIn, sentencesOf, tableOf } from '../crates/seams/openalgo-words/assemble.mjs';
 import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
 import { translated } from '../crates/seams/openalgo-words/generate.mjs';
 
@@ -544,9 +544,8 @@ function selfContainedModule(project, page, written) {
     );
   }
   const keys = new Set(words.keys());
-  for (const text of [page.stated, ...held.map((chunk) => chunk.body)]) {
-    for (const [, key] of keysIn(text, reading)) keys.add(key);
-  }
+  const readIn = (chunk) => keysIn(chunk.body, reading).sort();
+  for (const chunk of held) for (const [, key] of readIn(chunk)) keys.add(key);
   const entryName = held[entry].name;
   let hand = 0;
   let pageText = '';
@@ -557,13 +556,14 @@ function selfContainedModule(project, page, written) {
   pageText += written.slice(hand);
   const cellOf = (chunk) => {
     const index = held.indexOf(chunk);
-    return `${CELL}[${JSON.stringify(moduleName(chunk.at))}] = (() => {\n${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;
+    const head = headText(readIn(chunk).map(([, key]) => key));
+    return `${CELL}[${JSON.stringify(moduleName(chunk.at))}] = (() => {\n${head === '' ? '' : `${head}\n`}${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;
   };
   return {
     chunks: held,
     table,
     text: [
-      `import {\n${[...keys].sort().map((key) => `  ${key},`).join('\n')}\n} from '../i18n'`,
+      headText([...keys].sort()),
       'const __openalgo_exports__ = {};',
       'const __openalgo_modules__ = {};',
       `const __openalgo_base__ = { ${JSON.stringify(entryName)}: ${JSON.stringify(`data:text/javascript;base64,${Buffer.from(pageText, 'utf8').toString('base64')}`)} };`,
