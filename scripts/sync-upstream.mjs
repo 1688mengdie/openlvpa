@@ -91,7 +91,6 @@ function carriedLines(project) {
 
 function carriedTexts(project) {
   const root = takeRoot(project);
-  if (!existsSync(root)) return [];
   const carried = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -546,12 +545,13 @@ function payload(projects, environment) {
 
 /** @returns {Promise<void>} */
 export async function compose(projects, environment) {
+  const homes = mirroredHomes(projects);
   for (const project of projects) {
     if (payloadTree(project)) {
       landPayload(project);
       continue;
     }
-    landMirror(project, mirroredHomes(projects));
+    landMirror(project, homes);
   }
   await fetchNsh(environment);
   payload(projects, environment);

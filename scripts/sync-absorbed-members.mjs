@@ -320,19 +320,6 @@ function unmatchedKeys(rows, keys) {
   return keys.filter((key) => !stated.has(key));
 }
 
-function rootSeries(project, key) {
-  const stated = readFileSync(join(mirrorRoot(project), TREE_MANIFEST), 'utf8').split(/\r?\n/u)
-    .map((line) => line.match(new RegExp(`^\\s*${key}\\s*=\\s*(?:\\{\\s*)?version\\s*=\\s*"([^"]*)"`, 'u')))
-    .find((held) => held !== null);
-  if (stated === undefined) {
-    throw new Error(
-      `[sync-absorbed-members] ${key} is read off the table of ${project.id} by a member card, and that table states no series of it: ` +
-        'a key here stands as the series the tree publishes, and a member reading it off a table that names none resolves nothing',
-    );
-  }
-  return stated[1];
-}
-
 const SERIES = /^[~^]?(\d+)/u;
 
 const EXACT_SERIES = /^=\s*(\d+)(?:\.|$)/u;
@@ -1456,13 +1443,8 @@ function takeDependencyRows(project) {
   return rows;
 }
 
-let computedMemberDirectories = null;
-
 export function memberDirectories() {
-  if (computedMemberDirectories === null) {
-    computedMemberDirectories = expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
-  }
-  return computedMemberDirectories;
+  return expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
 }
 
 function treeMemberDirectories(project, rows) {
@@ -2205,58 +2187,36 @@ function treeRootText(project) {
   return `${treeCard(treeTablesResolved(project, crateCardOf(project), card), crateCardOf(project))}\n`;
 }
 
-function writeMemberCards() {
-  const projects = compiledProjects();
+function writeMemberCards(projects) {
   const stated = treeCards(projects);
-  let written = 0;
   const backend = backendDirectories(projects);
   const reach = patchedCrates(projects);
-  const writtenWheres = new Set();
+  const roots = new Map(projects.map((project) => [project.id, independentCrateRoots(project, new Map([...mirrorCards(project)].map(([where, card]) => [where, card.text])))]));
+  const cards = new Map();
+  const seat = (project, at, drawn) => cards.set(`${project.id}\u0000${at}`, { project, at, drawn });
   for (const { project, where, text } of stated.values()) {
     const backendDirectory = backend.get(where);
-    const held = writtenCard(project, where, text, reach);
-    for (const at of [where, ...(backendDirectory === undefined ? [] : [`${directoryOf(where)}/${backendDirectory}/${TREE_MANIFEST}`])]) {
-      const place = join(mirrorRoot(project), ...at.split('/').filter((part) => part !== '' && part !== '.'));
-      writtenWheres.add(`${project.id}\u0000${at}`);
-      if (!existsSync(place) || readFileSync(place, 'utf8') !== held) {
-        mkdirSync(dirname(place), { recursive: true });
-        writeFileSync(place, held, 'utf8');
-        written += 1;
-      }
+    const drawn = writtenCard(project, where, text, reach);
+    seat(project, where, drawn);
+    if (backendDirectory !== undefined) seat(project, `${directoryOf(where)}/${backendDirectory}/${TREE_MANIFEST}`, drawn);
+  }
+  for (const project of projects) {
+    for (const [where, section] of snapshotSections(project)) {
+      if (where.split('/').pop() === TREE_MANIFEST) seat(project, where, treeRowsResolved(project, section.text));
     }
   }
-  for (const project of projects) written += writeTreeCards(project, writtenWheres);
-  for (const project of projects) written += settleCards(project);
-  for (const { project } of stated.values()) pruneVendor(project);
-  return { cards: stated.size, written };
-}
-
-function settleCards(project) {
-  const root = mirrorRoot(project);
-  const walked = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = where === '' ? entry.name : `${where}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules') walk(join(dir, entry.name), named);
-        continue;
-      }
-      if (entry.name === TREE_MANIFEST) walked.push(named);
-    }
-  };
-  if (existsSync(root)) walk(root, '');
-  const treeRoots = independentCrateRoots(project, new Map([...mirrorCards(project)].map(([where, card]) => [where, card.text])));
   let written = 0;
-  for (const where of walked) {
-    const place = join(root, ...where.split('/'));
-    const seeded = readFileSync(treeFile(project, 'seed', where), 'utf8');
-    const read = where === crateCardOf(project) ? treeRootText(project) : readFileSync(place, 'utf8');
-    const held = treeRowsResolved(project, workspaceCardsResolved(where, seeded, read, treeRoots.has(where)));
-    if (readFileSync(place, 'utf8') === held) continue;
+  for (const { project, at, drawn } of cards.values()) {
+    const held = treeRowsResolved(project, at === crateCardOf(project)
+      ? treeRootText(project)
+      : workspaceCardsResolved(at, readFileSync(treeFile(project, 'seed', at), 'utf8'), drawn, roots.get(project.id).has(at)));
+    const place = join(mirrorRoot(project), ...at.split('/').filter((part) => part !== '' && part !== '.'));
+    mkdirSync(dirname(place), { recursive: true });
     writeFileSync(place, held, 'utf8');
     written += 1;
   }
-  return written;
+  for (const { project } of stated.values()) pruneVendor(project);
+  return { cards: stated.size, written };
 }
 
 const PACKAGE_TABLE = '[workspace.package]';
@@ -2305,21 +2265,6 @@ function workspaceCardsResolved(where, seeded, read, independent) {
   const lines = splitLines(read);
   lines.splice(headAt(lines, 0), 0, ...block);
   return lines.join(lineTerminator(read));
-}
-
-function writeTreeCards(project, writtenWheres) {
-  const sections = snapshotSections(project);
-  let written = 0;
-  for (const [where, section] of sections) {
-    if (where.split('/').pop() !== TREE_MANIFEST) continue;
-    if (writtenWheres.has(`${project.id}\u0000${where}`)) continue;
-    const place = join(mirrorRoot(project), ...where.split('/'));
-    const held = treeRowsResolved(project, section.text);
-    mkdirSync(dirname(place), { recursive: true });
-    writeFileSync(place, held, 'utf8');
-    written += 1;
-  }
-  return written;
 }
 
 function seriesEdges(project, crates) {
@@ -2527,7 +2472,7 @@ export function inheritedPackageFields(project, where, workspaceRoot) {
 }
 
 export function syncAbsorbedMembers({ quiet = false } = {}) {
-  const landed = writeMemberCards();
+  const landed = writeMemberCards(compiledProjects());
   const stale = compiledProjects().flatMap((project) => {
     const written = readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8');
     return staleSnapshotEntries(project, written, `${project.id}/${snapshotMemberOf(project)}`);
