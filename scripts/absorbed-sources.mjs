@@ -19,6 +19,8 @@ export const LANDING_TREES = Object.freeze({ member: 'member:', frontend: 'front
 
 export const TREE_MANIFEST = 'Cargo.toml';
 
+export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
+
 export const SERIES_HOME = 'openbitfun';
 
 const PAYLOAD_MECHANISM = 'python-payload';

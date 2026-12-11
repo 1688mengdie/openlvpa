@@ -21,6 +21,10 @@
       "branch": "2.0.0-beta-prerelease",
       "sync": {
         "mechanism": "cargo-workspace",
+        "packageScript": {
+          "entry": "scripts/desktop-build.mjs",
+          "profile": "release"
+        },
         "buildConfigFiles": [
           "package.json",
           "src/web-ui/tsconfig.json",

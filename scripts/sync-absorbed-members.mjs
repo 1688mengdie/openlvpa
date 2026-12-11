@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readStringArray, tableHead, tableLines } from './toml-lines.mjs';
 import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
+import { frontendEntries, hostWorkspace } from './sync-absorbed-frontend.mjs';
 import { REPOSITORY_ROOT, targetDir } from './target-dir.mjs';
 import {
   TREE_MANIFEST,
@@ -300,9 +301,10 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   landSeamSources();
   mkdirSync(dirname(rootCardPath()), { recursive: true });
   writeFileSync(rootCardPath(), rootCard(), 'utf8');
+  writeFileSync(hostWorkspace(), frontendEntries().nextText, 'utf8');
   seamHostCard();
   pruneVendor();
-  if (!quiet) console.log('[sync-absorbed-members] wrote the root card and the cards the trees state');
+  if (!quiet) console.log('[sync-absorbed-members] wrote the root card, the closure card, and the cards the trees state');
   return { cards: compiledProjects().length };
 }
 

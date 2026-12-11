@@ -1,112 +1,20 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { REPOSITORY_ROOT, bench, standRun, targetDir } from "./target-dir.mjs";
-import { mirrorRoot, rootCardPath, seriesHome } from "./absorbed-sources.mjs";
-import { hostEnvironment, chainOf, wrapperBinary, wrapperCard, WRAPPER_VARIABLE } from "./build-environment.mjs";
-import { OWN_CRATES, SEAM_CRATES, SEAM_HOST } from "./own-crates.mjs";
-import { liveTableEntries, readStringArray } from "./toml-lines.mjs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { REPOSITORY_ROOT, bench, standRun, targetDir } from './target-dir.mjs';
+import { rootCardPath } from './absorbed-sources.mjs';
+import { hostEnvironment, chainOf, wrapperBinary, wrapperCard, WRAPPER_VARIABLE } from './build-environment.mjs';
+import { SEAM_CRATES } from './own-crates.mjs';
+import { liveTableEntries, readStringArray } from './toml-lines.mjs';
 
-const PINNED = "rust-toolchain.toml";
+const PINNED = 'rust-toolchain.toml';
 
-const WRAPPER = "lvpa-rustc-wrapper";
+const WRAPPER = 'lvpa-rustc-wrapper';
 
-const BINS = [WRAPPER];
+const HOST_CARD = 'Cargo.toml';
 
-const HOST_CARD = "Cargo.toml";
-
-const MEMBERS_ROW = /^\s*members\s*=\s*\[/u;
-
-const DEPENDENCIES_HEAD = "[dependencies]";
-
-const PACKAGE_HEAD = "[workspace.package]";
-
-function runCargo(args, { cwd, environment }) {
-  return standRun("cargo", args, { cwd, environment });
-}
-
-function memberEntries(text) {
-  const lines = text.split("\n");
-  const opened = lines.findIndex((line) => MEMBERS_ROW.test(line));
-  if (opened === -1) return new Set();
-  const from = lines[opened].indexOf("=") + 1;
-  const closed = closingBracket(lines[opened], from);
-  const held = new Set();
-  for (const found of lines[opened].slice(from, closed === -1 ? undefined : closed).matchAll(/"([^"]*)"/gu)) held.add(found[1]);
-  if (closed !== -1) return held;
-  for (const line of lines.slice(opened + 1)) {
-    for (const found of line.matchAll(/"([^"]*)"/gu)) held.add(found[1]);
-    if (line.includes("]")) break;
-  }
-  return held;
-}
-
-function seamRows(card) {
-  const from = dirname(card);
-  return SEAM_CRATES.map((crate) => {
-    const name = `lvpa-${crate.split("/").pop()}`;
-    const path = relative(from, join(targetDir(), ...crate.split("/"))).replace(/\\/g, "/");
-    return { name, path, row: `${name} = { path = "${path}" }` };
-  });
-}
-
-function hostDirectory() {
-  return join(mirrorRoot(seriesHome()), ...SEAM_HOST.split("/"));
-}
-
-function addMembers(card) {
-  const text = readFileSync(card, "utf8");
-  const rows = text.split("\n");
-  const opened = rows.findIndex((line) => MEMBERS_ROW.test(line));
-  if (opened === -1) return;
-  const held = memberEntries(text);
-  const missing = seamRows(card).map(({ path }) => path).filter((path) => !held.has(path));
-  if (missing.length === 0) return;
-  const inRow = closingBracket(rows[opened], rows[opened].indexOf("["));
-  if (inRow !== -1) {
-    const entries = missing.map((path) => JSON.stringify(path));
-    rows[opened] = `${rows[opened].slice(0, inRow).trimEnd()}, ${entries.join(", ")},${rows[opened].slice(inRow)}`;
-  } else {
-    const closed = rows.findIndex((line, at) => at > opened && /^\s*\]/u.test(line));
-    const entered = missing.map((path) => `    ${JSON.stringify(path)},`);
-    if (closed === -1) rows.splice(opened + 1, 0, ...entered, "]");
-    else rows.splice(closed, 0, ...entered);
-  }
-  writeFileSync(card, rows.join("\n"), "utf8");
-}
-
-function closingBracket(line, from) {
-  let quote = null;
-  for (let at = from; at < line.length; at += 1) {
-    const character = line[at];
-    if (quote !== null) {
-      if (character === "\\") at += 1;
-      else if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (character === "]") return at;
-  }
-  return -1;
-}
-
-function addDependencyRows(card) {
-  const text = readFileSync(card, "utf8");
-  const rows = text.split("\n");
-  const stated = new Set(rows.map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim() : "")));
-  const missing = seamRows(card).filter(({ name }) => !stated.has(name)).map(({ row }) => row);
-  if (missing.length === 0) return;
-  const head = rows.some((line) => line.trim() === "[workspace]") ? "[workspace.dependencies]" : DEPENDENCIES_HEAD;
-  const opened = rows.findIndex((line) => line.trim() === head);
-  const end = rows.findIndex((line, at) => opened !== -1 && at > opened && /^\s*\[/u.test(line));
-  const at = end === -1 ? rows.length : end;
-  rows.splice(at, 0, ...missing);
-  writeFileSync(card, rows.join("\n"), "utf8");
-}
+const PACKAGE_HEAD = '[workspace.package]';
 
 function copyTree(from, into) {
   if (!statSync(from).isDirectory()) {
@@ -116,32 +24,21 @@ function copyTree(from, into) {
   }
   mkdirSync(into, { recursive: true });
   for (const name of readdirSync(from)) {
-    if (name === "target" || name === "node_modules") continue;
+    if (name === 'target' || name === 'node_modules') continue;
     copyTree(join(from, name), join(into, name));
   }
 }
 
-function benchCard(bench) {
-  const members = OWN_CRATES.map((crate) => {
-    copyTree(join(REPOSITORY_ROOT, ...crate.split("/")), join(bench, ...crate.split("/")));
-    return crate;
-  });
-  const rows = ["[workspace]", "members = ["];
-  for (const crate of members) rows.push(`"${crate}",`);
-  rows.push("]", "");
-  const card = readFileSync(join(REPOSITORY_ROOT, HOST_CARD), "utf8").split("\n");
+/** The bench the wrapper is built on: the crates this repository owns, and the package data the seed's card states. */
+function benchCard(at) {
+  for (const crate of SEAM_CRATES) copyTree(join(REPOSITORY_ROOT, ...crate.split('/')), join(at, ...crate.split('/')));
+  const rows = ['[workspace]', 'members = [', ...SEAM_CRATES.map((crate) => `"${crate}",`), ']', ''];
+  const card = readFileSync(join(REPOSITORY_ROOT, HOST_CARD), 'utf8').split('\n');
   const opened = card.findIndex((line) => line.trim() === PACKAGE_HEAD);
-  const closed = card.findIndex((line, at) => at > opened && /^\s*\[/.test(line));
-  rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/.test(line)));
-  writeFileSync(join(bench, HOST_CARD), `${rows.join("\n")}\n`, "utf8");
-  writeFileSync(join(bench, PINNED), readFileSync(join(REPOSITORY_ROOT, PINNED)), "utf8");
-  return members;
-}
-
-function seamBench() {
-  const held = bench("seam");
-  benchCard(held);
-  return { bench: held };
+  const closed = card.findIndex((line, at2) => at2 > opened && /^\s*\[/u.test(line));
+  rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/u.test(line)));
+  writeFileSync(join(at, HOST_CARD), `${rows.join('\n')}\n`, 'utf8');
+  writeFileSync(join(at, PINNED), readFileSync(join(REPOSITORY_ROOT, PINNED)), 'utf8');
 }
 
 function withoutWrapper(environment) {
@@ -151,68 +48,49 @@ function withoutWrapper(environment) {
 }
 
 export function buildWrapper(environment) {
-  const { bench: seam } = seamBench();
+  const seam = bench('seam');
   try {
-    runCargo(["build", "--package", WRAPPER, "--bins"], { cwd: seam, environment: withoutWrapper(environment) });
+    benchCard(seam);
+    standRun('cargo', ['build', '--package', WRAPPER, '--bins'], { cwd: seam, environment: withoutWrapper(environment) });
   } finally {
     rmSync(seam, { recursive: true, force: true });
   }
-  if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${BINS.join(", ")} is built, and the next step reads it there`);
-  if (!existsSync(wrapperCard())) throw new Error(`[install-rustc-wrapper] ${wrapperCard()} states no rustc-wrapper once ${BINS.join(", ")} is built, and the builds that read a card carry none`);
-  process.stdout.write(`[install-rustc-wrapper] built ${BINS.join(", ")} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
+  if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${WRAPPER} is built, and the next step reads it there`);
+  if (!existsSync(wrapperCard())) throw new Error(`[install-rustc-wrapper] ${wrapperCard()} states no rustc-wrapper once ${WRAPPER} is built, and the builds that read a card carry none`);
+  process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
 }
 
-function pinnedCard() {
-  return join(REPOSITORY_ROOT, PINNED);
+function pinnedEntry(key) {
+  const card = join(REPOSITORY_ROOT, PINNED);
+  return liveTableEntries(readFileSync(card, 'utf8'), 'toolchain', card).find((entry) => entry.key === key)?.value;
 }
 
 function pinnedChannel() {
-  const card = pinnedCard();
-  const stated = liveTableEntries(readFileSync(card, "utf8"), "toolchain", card).find((entry) => entry.key === "channel")?.value;
-  const named = /^"([^"]+)"$/u.exec(stated ?? "")?.[1];
-  if (named === undefined) throw new Error(`[install-rustc-wrapper] ${card} states no channel, and the step below reads the toolchain it pins`);
+  const named = /^"([^"]+)"$/u.exec(pinnedEntry('channel') ?? '')?.[1];
+  if (named === undefined) throw new Error(`[install-rustc-wrapper] ${PINNED} states no channel, and the step below reads the toolchain it pins`);
   return named;
 }
 
 function pinnedTargets() {
-  const card = pinnedCard();
-  const stated = liveTableEntries(readFileSync(card, "utf8"), "toolchain", card).find((entry) => entry.key === "targets")?.value;
-  const named = /^\[(.*)\]$/u.exec(stated ?? "")?.[1];
+  const named = /^\[(.*)\]$/u.exec(pinnedEntry('targets') ?? '')?.[1];
   const held = named === undefined ? [] : [...named.matchAll(/"([^"]*)"/gu)].map((found) => found[1]);
-  if (held.length === 0) throw new Error(`[install-rustc-wrapper] ${card} states no targets, and the step below reads the targets it pins`);
+  if (held.length === 0) throw new Error(`[install-rustc-wrapper] ${PINNED} states no targets, and the step below reads the targets it pins`);
   return held;
 }
 
 export function cratesLock(environment) {
   const card = rootCardPath();
-  const members = readStringArray(readFileSync(card, "utf8"), "members", card);
-  const channel = pinnedChannel();
-  const targets = pinnedTargets();
-  const own = Object.freeze({ ...environment, RUSTUP_TOOLCHAIN: channel });
-  standRun("rustup", ["toolchain", "install", channel, ...targets.flatMap((target) => ["--target", target])], { cwd: REPOSITORY_ROOT, environment: own });
-  standRun("cargo", ["generate-lockfile"], { cwd: dirname(card), environment: own });
-  const cargo = join(dirname(card), "Cargo.lock");
+  const members = readStringArray(readFileSync(card, 'utf8'), 'members', card);
+  const own = Object.freeze({ ...environment, RUSTUP_TOOLCHAIN: pinnedChannel() });
+  standRun('rustup', ['toolchain', 'install', pinnedChannel(), ...pinnedTargets().flatMap((target) => ['--target', target])], { cwd: REPOSITORY_ROOT, environment: own });
+  standRun('cargo', ['generate-lockfile'], { cwd: dirname(card), environment: own });
+  const cargo = join(dirname(card), 'Cargo.lock');
   if (!existsSync(cargo)) throw new Error(`[install-rustc-wrapper] ${card} stands resolved and ${cargo} stands nowhere, so the step below this one reads no lock`);
-  const held = (readFileSync(cargo, "utf8").match(/^\[\[package\]\]/gmu) ?? []).length;
+  const held = (readFileSync(cargo, 'utf8').match(/^\[\[package\]\]/gmu) ?? []).length;
   if (held < members.length) {
     throw new Error(`[install-rustc-wrapper] ${cargo} states ${held} package(s) and ${card} lists ${members.length} member(s): a lock under the workspace it resolves is no lock`);
   }
   process.stdout.write(`[install-rustc-wrapper] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}\n`);
-}
-
-export function seamHostCards() {
-  const card = workspaceRootCard(hostDirectory());
-  if (card === null) return;
-  addDependencyRows(card);
-  addMembers(card);
-}
-
-function workspaceRootCard(host) {
-  for (let at = host; ; at = dirname(at)) {
-    const card = join(at, HOST_CARD);
-    if (existsSync(card) && /^[ \t]*\[workspace\][ \t]*$/mu.test(readFileSync(card, "utf8"))) return card;
-    if (dirname(at) === at) return null;
-  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
