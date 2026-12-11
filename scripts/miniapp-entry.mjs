@@ -13,7 +13,7 @@ const SOURCE = 'source';
 
 const META = 'meta.json';
 
-const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'words']);
+const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
 
 export const payloadDeclaration = declaration;
 
@@ -32,6 +32,9 @@ function declaration() {
     if (typeof payload[key] !== 'string' || payload[key] === '' || payload[key].startsWith('/') || payload[key].includes('..')) {
       throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`${key}\` as ${JSON.stringify(payload[key])}, and it states a place inside this repository`);
     }
+  }
+  if (!Array.isArray(payload.cards) || payload.cards.length === 0) {
+    throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names no card, and the card the host opens the app by stands there`);
   }
   if (!Number.isInteger(payload.version) || payload.version < 1) {
     throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`version\` as ${JSON.stringify(payload.version)}, and the version a built-in app states is the one a reseed reads it against`);
@@ -74,41 +77,19 @@ function wordsOf(words) {
   return Object.fromEntries(rows);
 }
 
-/**
- * The page a MiniApp runs: the one the tree built, and the language it stands written in. The build assembles its own
- * modules and every one of them stands held, so the page the host compiles in is the page it built.
- */
-function appOf(page, words, payload) {
-  const spoken = Object.freeze(words);
-  return page
-    .replace(/<html\b([^>]*)>/iu, (whole, held) => `<html${held.replace(/\slang\s*=\s*(?:"[^"]*"|'[^']*')/iu, '')} lang="${payload.locale}">`)
-    .replace(/<title>[^<]*<\/title>/iu, `<title>${spoken['brand.name'] ?? ''}</title>`);
-}
-
 /** The card the host opens the app by: the one app this product carries, and what it may reach on the device. */
 function metaOf(payload) {
+  const said = readJsonIn(at(payload.cards[0]));
   return `${JSON.stringify(
     {
+      ...said,
       id: payload.appId,
-      name: 'OpenAlgo',
-      description: '自托管的算法交易平台：下单、持仓、期权链、策略与回测。',
-      icon: 'ChartCandlestick',
-      category: 'finance',
-      tags: ['交易', '期权', '策略'],
       version: payload.version,
       created_at: 0,
       updated_at: 0,
       permissions: { fs: { read: ['{appdata}'], write: ['{appdata}'] }, net: { allow: ['*'] }, node: { enabled: false } },
       runtime_profile: 'compatibility',
-      i18n: {
-        locales: {
-          [payload.locale]: {
-            name: 'OpenAlgo',
-            description: '自托管的算法交易平台：下单、持仓、期权链、策略与回测。',
-            tags: ['交易', '期权', '策略'],
-          },
-        },
-      },
+      i18n: { locales: { [payload.locale]: { name: said.name, description: said.description, tags: said.tags } } },
     },
     null,
     2,
@@ -121,11 +102,12 @@ function landAndReleasePayload(project) {
   const page = pageOf(product);
   const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
   const held = new Map([
-    ['index.html', appOf(page, words, payload)],
+    ['index.html', page],
     ['style.css', stylesheetOf(product, page)],
-    ['ui.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`],
+    ['ui.js', ''],
     ['worker.js', ''],
     ['esm_dependencies.json', '[]'],
+    ['words-of-the-app.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`],
     ...harnessOf(HARNESS).map(({ name, body }) => [name, body]),
     ...modulesOf(product),
   ]);
@@ -146,10 +128,10 @@ function landPayload(payload, held) {
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, body, 'utf8');
   }
+  writeFileSync(join(bundle, META), metaOf(payload), 'utf8');
   const released = payloadLandingOf(declaredProject(payload.appId, 'the app this product releases'));
   rmSync(released, { recursive: true, force: true });
   mkdirSync(released, { recursive: true });
-  writeFileSync(join(bundle, META), metaOf(payload), 'utf8');
   writeFileSync(join(released, META), metaOf(payload), 'utf8');
 }
 

@@ -1,9 +1,10 @@
 {
-  "_comment": "The one app this repository lands: the page the build wrote, the Chinese the app speaks, and the meta card it stands opened by.",
+  "_comment": "The one app this repository lands: the page the build wrote, the Chinese the app speaks, and the card the host opens it by.",
   "appId": "openalgo",
   "source": "openalgo",
   "version": 1,
   "locale": "zh-CN",
   "bundleRoot": "src/crates/contracts/product-domains/src/assets/openalgo",
+  "cards": ["crates/seams/openalgo/meta.json"],
   "words": "crates/seams/openalgo-words/words.ts"
 }

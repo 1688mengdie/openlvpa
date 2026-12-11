@@ -1,45 +1,24 @@
-(() => {
-  const mount = globalThis.__OPENALGO_MOUNT;
-  if (typeof mount !== 'string' || mount === '') throw new Error('这一页没有落在宿主的落点上，前端无从寻址');
-  const root = mount.replace(/\/+$/u, '');
-  const here = `${location.origin}${root}`;
-  const base = document.createElement('base');
-  base.setAttribute('href', `${here}/`);
-  document.head.prepend(base);
-  const underway = () => {
-    const at = location.pathname.startsWith(`${root}/`) ? location.pathname.slice(root.length) : '/';
-    return at === '' ? '/' : at;
-  };
-  let href = `${here}${underway()}`;
-  const spoken = (value) => {
-    const text = typeof value === 'string' ? value : `${value.pathname ?? '/'}${value.search ?? ''}${value.hash ?? ''}`;
-    if (text.startsWith('?') || text.startsWith('#')) return `${href}${text}`;
-    if (/^[a-z][a-z0-9+.-]*:/iu.test(text) || text.startsWith('//')) return text;
-    return `${here}${text.startsWith('/') ? '' : '/'}${text}`;
-  };
-  addEventListener(
-    'popstate',
-    (event) => {
-      if (event instanceof PopStateEvent) href = `${here}${underway()}`;
-    },
-    true,
-  );
-  history.pushState = function pushState(state, unused, url) {
-    if (url !== undefined && url !== null) href = spoken(url);
-    dispatchEvent(new PopStateEvent('popstate', { state }));
-  };
-  history.replaceState = function replaceState(state, unused, url) {
-    if (url !== undefined && url !== null) href = spoken(url);
-    dispatchEvent(new PopStateEvent('popstate', { state }));
-  };
-  if (`${here}${underway()}` === location.href) return;
-  Object.defineProperty(history, 'length', { configurable: true, get: () => 1 });
-  Object.defineProperty(history, 'state', { configurable: true, get: () => null });
-  Object.defineProperty(location, 'href', { configurable: true, get: () => href, set: spoken });
-  Object.defineProperty(location, 'origin', { configurable: true, get: () => here });
-  Object.defineProperty(location, 'pathname', { configurable: true, get: () => href.slice(here.length) || '/' });
-  Object.defineProperty(location, 'search', { configurable: true, get: () => '' });
-  Object.defineProperty(location, 'hash', { configurable: true, get: () => '' });
-  location.assign = spoken;
-  location.replace = spoken;
+const own = (() => {
+  const at = new URL(document.baseURI);
+  return at.protocol === 'blob:' || at.protocol === 'data:' ? at : null;
 })();
+
+if (own !== null) {
+  let kept = null;
+  const turn = (method) =>
+    function pushState(state, unused, url) {
+      kept = state ?? null;
+      const text = url === undefined || url === null ? url : String(url);
+      return method.call(history, state, '', typeof text === 'string' && text.startsWith('/') ? `${own.origin}${text}` : text);
+    };
+  const from = { pushState: history.pushState, replaceState: history.replaceState };
+  history.pushState = turn(from.pushState);
+  history.replaceState = turn(from.replaceState);
+  const under = () => (location.hash.startsWith('#/') ? location.hash.slice(1) : '/');
+  Object.defineProperty(history, 'length', { configurable: true, get: () => 1 });
+  Object.defineProperty(history, 'state', { configurable: true, get: () => kept });
+  Object.defineProperty(location, 'origin', { configurable: true, get: () => own.origin });
+  Object.defineProperty(location, 'pathname', { configurable: true, get: under });
+  Object.defineProperty(location, 'search', { configurable: true, get: () => '' });
+  Object.defineProperty(location, 'href', { configurable: true, get: () => `${own.origin}${under()}` });
+}
