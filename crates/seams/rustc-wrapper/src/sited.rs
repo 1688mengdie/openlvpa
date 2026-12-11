@@ -8,13 +8,17 @@ pub enum Located {
     Field,
     Variant,
     Call,
+    Const,
+    TraitMethod,
+    Use,
+    ItemMember,
+    UnitMember,
     TomlKey,
     TsFn,
     TsType,
+    TsConst,
     JsonKey,
     JsxElement,
-    UnitMember,
-    Use,
     Path,
     Filename,
 }
@@ -22,26 +26,30 @@ pub enum Located {
 impl Located {
     pub fn stated(self) -> &'static str {
         match self {
-            Located::Fn => "fn",
-            Located::Type => "type",
-            Located::Field => "field",
-            Located::Variant => "variant",
-            Located::Call => "call",
+            Located::Fn => "rs-fn",
+            Located::Type => "rs-type",
+            Located::Field => "rs-field",
+            Located::Variant => "rs-variant",
+            Located::Call => "rs-call",
+            Located::Const => "rs-const",
+            Located::TraitMethod => "rs-trait-method",
+            Located::Use => "rs-use",
+            Located::ItemMember => "rs-item-member",
+            Located::UnitMember => "rs-unit-member",
             Located::TomlKey => "toml-key",
             Located::TsFn => "ts-fn",
             Located::TsType => "ts-type",
+            Located::TsConst => "ts-const",
             Located::JsonKey => "json-key",
             Located::JsxElement => "jsx-element",
-            Located::UnitMember => "unit-member",
-            Located::Use => "rs-use",
             Located::Path => "path",
             Located::Filename => "filename",
         }
     }
 }
 
-/// Why a named unit stands nowhere this source reads: the source carries no such name as a unit of that kind, or it
-/// carries the name twice.
+/// Why a named unit stands nowhere this source carries: the source carries no such name as a unit of that kind, or it
+/// carries the name more than once and a declaration names a unit standing there once.
 pub enum Missing {
     Absent { name: String, kind: Located },
     Repeated { name: String, kind: Located, count: usize },
@@ -60,17 +68,17 @@ impl std::fmt::Display for Missing {
     }
 }
 
-/// The one place a named unit of a landed source is found: `seed` is the text a declaration lays there, `source` the
-/// text the unit is read off, `name`/`kind` the unit itself, and `host` the unit a member of that kind stands in.
-pub fn state_at(seed: &str, source: &str, name: &str, kind: Located, host: Option<&str>) -> Result<Range<usize>, Missing> {
-    let _ = seed;
+/// The one place a named unit of a landed source is found: `source` is the text the unit is read off, `name`/`kind` the
+/// unit itself, and `host` the unit a member of that kind stands in.
+pub fn state_at(source: &str, name: &str, kind: Located, host: Option<&str>) -> Result<Range<usize>, Missing> {
     let held = match kind {
         Located::Path | Located::Filename => Vec::new(),
         Located::TomlKey => toml_rows(source, name),
         Located::JsonKey => json_keys(source, name),
         Located::JsxElement => jsx_elements(source, name),
-        Located::TsFn | Located::TsType => ts_units(source, name),
-        Located::UnitMember => host.map_or_else(Vec::new, |host| members_in(source, host, name)),
+        Located::TsFn | Located::TsType | Located::TsConst => ts_units(source, name, kind),
+        Located::ItemMember => host.map_or_else(Vec::new, |host| members_in(source, host, name, Locations::Items)),
+        Located::UnitMember => host.map_or_else(Vec::new, |host| members_in(source, host, name, Locations::Units)),
         Located::Use => use_statements(source, name),
         _ => rust_units(source, name, kind),
     };
@@ -84,16 +92,16 @@ pub fn state_at(seed: &str, source: &str, name: &str, kind: Located, host: Optio
 /// A statement a module writes to introduce a name: the binding it states is the name, and the range is the whole
 /// statement, so a seam takes its place and every name the statement introduces with it.
 fn use_statements(source: &str, name: &str) -> Vec<Range<usize>> {
+    use syn::spanned::Spanned;
     let Ok(parsed) = syn::parse_file(source) else {
         return Vec::new();
     };
     let mut held = Vec::new();
     for item in &parsed.items {
         let syn::Item::Use(statement) = item else { continue };
-        if !names_in(&statement.tree, name) {
-            continue;
+        if names_in(&statement.tree, name) {
+            held.push(statement.span().byte_range());
         }
-        held.push(statement.span().byte_range());
     }
     held
 }
@@ -108,14 +116,23 @@ fn names_in(tree: &syn::UseTree, name: &str) -> bool {
     }
 }
 
-/// A member stands once inside the named unit it belongs to: the unit carries exactly the one reading of its own name,
-/// and the range is the member alone, so the text a seam states takes the member's place and not the unit's.
-fn members_in(source: &str, host: &str, name: &str) -> Vec<Range<usize>> {
-    let mut owners = rust_units(source, host, Located::Fn);
-    owners.extend(rust_units(source, host, Located::Type));
+enum Locations {
+    /// The unit is an item of the file, and its members are the functions and declarations the file carries by that name.
+    Items,
+    /// The unit is a type, and its members are the places inside its own body that carry the name.
+    Units,
+}
+
+/// A member stands once inside the named unit it belongs to: the unit stands once, and the range is the member alone, so
+/// the text a seam states takes the member's place and not the unit's.
+fn members_in(source: &str, host: &str, name: &str, inside: Locations) -> Vec<Range<usize>> {
+    let mut owners = match inside {
+        Locations::Items => rust_units(source, host, Located::Fn),
+        Locations::Units => rust_units(source, host, Located::Type),
+    };
     let mut held = Vec::new();
-    for owner in owners {
-        let inner = &source[owner.clone()];
+    for owner in owners.drain(..) {
+        let inner = &source[owner.start..owner.end];
         for reading in readings(inner, name) {
             held.push(owner.start + reading.start..owner.start + reading.end);
         }
@@ -144,82 +161,96 @@ fn rust_units(source: &str, name: &str, kind: Located) -> Vec<Range<usize>> {
         return Vec::new();
     };
     let mut held = Vec::new();
-    walk_items(&parsed.items, None, name, kind, &mut held);
+    walk_items(&parsed.items, name, kind, &mut held);
     held
 }
 
-fn walk_items(items: &[syn::Item], owner: Option<&str>, name: &str, kind: Located, held: &mut Vec<Range<usize>>) {
+fn walk_items(items: &[syn::Item], name: &str, kind: Located, held: &mut Vec<Range<usize>>) {
+    use syn::spanned::Spanned;
     for item in items {
         match item {
-            syn::Item::Impl(block) if matches!(kind, Located::Fn) => {
-                let stated = match &block.self_ty {
-                    syn::Type::Path(path) => path.path.segments.last().map(|one| one.ident.to_string()),
-                    _ => None,
-                };
-                walk_items(&block.items, stated.as_deref(), name, kind, held);
+            syn::Item::Fn(function) if kind == Located::Fn && function.sig.ident == name => {
+                held.push(function.sig.ident.span().byte_range());
             }
-            syn::Item::Fn(function) if matches!(kind, Located::Fn) && function.sig.ident == name => {
-                if owner.map_or(true, |stated| stated == name) {
-                    held.push(function.sig.ident.span().byte_range());
-                }
+            syn::Item::Const(item) if kind == Located::Const && item.ident == name => {
+                held.push(item.ident.span().byte_range());
             }
-            syn::Item::Fn(function) if owner.is_some() => {}
-            syn::Item::Fn(function) => walk_stmts(&function.block.stmts, name, kind, held),
-            syn::Item::Struct(block) if matches!(kind, Located::Type) && block.ident == name => {
-                held.push(block.ident.span().byte_range());
+            syn::Item::Static(item) if kind == Located::Const && item.ident == name => {
+                held.push(item.ident.span().byte_range());
             }
-            syn::Item::Enum(block) if matches!(kind, Located::Type) && block.ident == name => {
-                held.push(block.ident.span().byte_range());
+            syn::Item::Struct(item) if kind == Located::Type && item.ident == name => {
+                held.push(item.ident.span().byte_range());
             }
-            syn::Item::Trait(block) if matches!(kind, Located::Type) && block.ident == name => {
-                held.push(block.ident.span().byte_range());
+            syn::Item::Enum(item) if kind == Located::Type && item.ident == name => {
+                held.push(item.ident.span().byte_range());
             }
-            syn::Item::Union(block) if matches!(kind, Located::Type) && block.ident == name => {
-                held.push(block.ident.span().byte_range());
+            syn::Item::Trait(item) if kind == Located::Type && item.ident == name => {
+                held.push(item.ident.span().byte_range());
             }
-            syn::Item::Type(block) if matches!(kind, Located::Type) && block.ident == name => {
-                held.push(block.ident.span().byte_range());
+            syn::Item::Union(item) if kind == Located::Type && item.ident == name => {
+                held.push(item.ident.span().byte_range());
             }
-            syn::Item::Enum(block) if matches!(kind, Located::Variant) => {
-                for variant in &block.variants {
+            syn::Item::Type(item) if kind == Located::Type && item.ident == name => {
+                held.push(item.ident.span().byte_range());
+            }
+            syn::Item::Fn(function) if kind == Located::Call => walk_stmts(&function.block.stmts, name, kind, held),
+            syn::Item::Impl(block) if kind == Located::Call => {
+                walk_items(&block.items, name, kind, held);
+            }
+            syn::Item::Enum(item) if kind == Located::Variant => {
+                for variant in &item.variants {
                     if variant.ident == name {
                         held.push(variant.ident.span().byte_range());
                     }
                 }
             }
-            syn::Item::Struct(block) if matches!(kind, Located::Field) => {
-                for field in &block.fields {
-                    if field.ident.as_ref().is_some_and(|held| held == name) {
-                        held.push(field.ident.as_ref().unwrap().span().byte_range());
+            syn::Item::Struct(item) if kind == Located::Field => {
+                for field in &item.fields {
+                    if let Some(ident) = &field.ident {
+                        if ident == name {
+                            held.push(ident.span().byte_range());
+                        }
+                    }
+                }
+            }
+            syn::Item::Trait(item) if kind == Located::TraitMethod => {
+                for member in &item.items {
+                    if let syn::TraitItem::Fn(function) = member {
+                        if function.sig.ident == name {
+                            held.push(function.sig.ident.span().byte_range());
+                        }
+                    }
+                }
+            }
+            syn::Item::Impl(block) if kind == Located::TraitMethod => {
+                for member in &block.items {
+                    if let syn::ImplItem::Fn(function) = member {
+                        if function.sig.ident == name {
+                            held.push(function.sig.ident.span().byte_range());
+                        }
                     }
                 }
             }
             syn::Item::Mod(module) => {
                 if let Some((_, inner)) = &module.content {
-                    walk_items(inner, owner, name, kind, held);
+                    walk_items(inner, name, kind, held);
                 }
             }
-            syn::Item::Trait(block) => walk_items(&block.items, owner, name, kind, held),
+            syn::Item::Trait(item) => walk_items(&item.items, name, kind, held),
             _ => {}
         }
     }
 }
 
 fn walk_stmts(stmts: &[syn::Stmt], name: &str, kind: Located, held: &mut Vec<Range<usize>>) {
+    use syn::spanned::Spanned;
     for statement in stmts {
         let expression = match statement {
             syn::Stmt::Expr(expression, _) => Some(expression),
             syn::Stmt::Local(local) => local.init.as_ref().map(|init| &init.expr),
             _ => None,
         };
-        if let Some(expression) = expression {
-            walk_expression(expression, name, kind, held);
-        }
-    }
-}
-
-fn walk_expression(expression: &syn::Expr, name: &str, kind: Located, held: &mut Vec<Range<usize>>) {
-    if matches!(kind, Located::Call) {
+        let Some(expression) = expression else { continue };
         if let syn::Expr::Call(call) = expression {
             if let syn::Expr::Path(path) = call.func.as_ref() {
                 if let Some(segment) = path.path.segments.last() {
@@ -232,6 +263,57 @@ fn walk_expression(expression: &syn::Expr, name: &str, kind: Located, held: &mut
                 walk_expression(argument, name, kind, held);
             }
         }
+        if let syn::Expr::MethodCall(call) = expression {
+            if call.method == name {
+                held.push(call.method.span().byte_range());
+            }
+        }
+    }
+}
+
+fn walk_expression(expression: &syn::Expr, name: &str, kind: Located, held: &mut Vec<Range<usize>>) {
+    use syn::spanned::Spanned;
+    match expression {
+        syn::Expr::Call(call) => {
+            if let syn::Expr::Path(path) = call.func.as_ref() {
+                if let Some(segment) = path.path.segments.last() {
+                    if segment.ident == name {
+                        held.push(segment.ident.span().byte_range());
+                    }
+                }
+            }
+            for argument in &call.args {
+                walk_expression(argument, name, kind, held);
+            }
+        }
+        syn::Expr::MethodCall(call) => {
+            if call.method == name {
+                held.push(call.method.span().byte_range());
+            }
+            walk_expression(&call.receiver, name, kind, held);
+        }
+        syn::Expr::Block(block) => walk_stmts(&block.block.stmts, name, kind, held),
+        syn::Expr::Match(one) => {
+            for arm in &one.arms {
+                walk_expression(&arm.body, name, kind, held);
+            }
+        }
+        syn::Expr::If(one) => {
+            walk_expression(&one.cond, name, kind, held);
+            walk_stmts(&one.then_branch.stmts, name, kind, held);
+            if let Some((_, otherwise)) = &one.else_branch {
+                walk_expression(otherwise, name, kind, held);
+            }
+        }
+        syn::Expr::ForLoop(one) => {
+            walk_expression(&one.expr, name, kind, held);
+            walk_stmts(&one.body.stmts, name, kind, held);
+        }
+        syn::Expr::Closure(one) => walk_expression(&one.body, name, kind, held),
+        syn::Expr::Try(one) => walk_expression(&one.expr, name, kind, held),
+        syn::Expr::Await(one) => walk_expression(&one.base, name, kind, held),
+        syn::Expr::Paren(one) => walk_expression(&one.expr, name, kind, held),
+        _ => {}
     }
 }
 
@@ -241,8 +323,7 @@ fn toml_rows(source: &str, name: &str) -> Vec<Range<usize>> {
     for line in source.split_inclusive('\n') {
         let body = line.trim_end_matches(['\n', '\r']);
         let trimmed = body.trim_start();
-        let opens = trimmed.starts_with('[');
-        let key = if opens {
+        let key = if trimmed.starts_with('[') {
             trimmed
                 .trim_matches(|character| character == '[' || character == ']')
                 .trim()
@@ -287,36 +368,36 @@ fn jsx_elements(source: &str, name: &str) -> Vec<Range<usize>> {
             from = start + spelled.len();
             let rest = &source[from..];
             let boundary = rest.starts_with(char::is_whitespace) || rest.starts_with('>') || rest.starts_with('/');
-            if !boundary {
-                continue;
+            if boundary {
+                held.push(start..start + spelled.len());
             }
-            held.push(start..start + spelled.len());
         }
     }
     held
 }
 
-fn ts_units(source: &str, name: &str) -> Vec<Range<usize>> {
+fn ts_units(source: &str, name: &str, kind: Located) -> Vec<Range<usize>> {
+    let leads: &[&str] = match kind {
+        Located::TsFn => &["function ", "async function ", "export function ", "export async function ", "export default function ", "const ", "export const "],
+        Located::TsType => &["type ", "interface ", "enum ", "class ", "export type ", "export interface ", "export enum ", "export class "],
+        _ => &["const ", "let ", "var ", "export const ", "export let ", "export var "],
+    };
     let mut held = Vec::new();
-    for lead in ["function ", "const ", "let ", "var ", "type ", "interface ", "enum ", "class "] {
+    for lead in leads {
         let spelled = format!("{lead}{name}");
         let mut from = 0;
         while let Some(found) = source[from..].find(&spelled) {
             let start = from + found;
             from = start + spelled.len();
-            let rest = &source[from..];
-            let boundary = rest.is_empty()
-                || rest.starts_with(|character: char| !character.is_alphanumeric() && character != '_' && character != '$');
-            if !boundary {
+            let before = source[..start].chars().next_back();
+            if matches!(before, Some(one) if one.is_alphanumeric() || one == '_' || one == '$') {
                 continue;
             }
-            if start > 0 {
-                let before = source[..start].chars().next_back().unwrap_or(' ');
-                if before.is_alphanumeric() || before == '_' || before == '$' {
-                    continue;
-                }
+            let rest = &source[from..];
+            if !rest.starts_with(|one: char| !one.is_alphanumeric() && one != '_' && one != '$') {
+                continue;
             }
-            held.push(start..start + spelled.len());
+            held.push(start + lead.len()..start + spelled.len());
         }
     }
     held

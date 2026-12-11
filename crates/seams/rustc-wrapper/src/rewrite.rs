@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::exit;
 
 use crate::edges::{Stated, Version};
-use crate::rules::{self, Locate, Rule, Seam, SeamDependency};
+use crate::rules::{self, Rule, Seam, SeamDependency};
 
 pub struct Restored {
     pub path: PathBuf,
@@ -905,18 +905,14 @@ pub fn apply_rule(path: &Path, rule: &Rule) -> std::io::Result<Option<String>> {
     let crlf = source.contains("\r\n");
     let current = normalize(&source);
 
-    let landed = match &rule.locate {
-        Locate::Named(carried) => {
-            if rules::seams_named(carried.seam).is_empty() {
-                unreachable_landing(
-                    crate_src_of(path),
-                    Some(rule),
-                    &format!("the seam `{}` it is written for is not in the rule table", carried.seam),
-                )
-            }
-            crate::rules::passage::rewrite(&current, carried)
-        }
-    };
+    if rules::seams_named(rule.seam).is_empty() {
+        unreachable_landing(
+            crate_src_of(path),
+            Some(rule),
+            &format!("the seam `{}` it is written for is not in the rule table", rule.seam),
+        )
+    }
+    let landed = crate::rules::passage::rewrite(&current, rule);
 
     Ok(match landed {
         crate::rules::Landed::Rewritten(rewritten) => Some(if crlf {

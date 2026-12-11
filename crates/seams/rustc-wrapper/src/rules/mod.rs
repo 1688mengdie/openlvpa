@@ -1,4 +1,4 @@
-﻿use std::collections::BTreeMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
@@ -292,11 +292,17 @@ impl PartialEq for Landing {
     }
 }
 
+/// A rule of this pass: the seam whose body takes one named unit's place in `file`, the function the body opens into for a
+/// unit that is no whole item of its own, and the unit itself, named rather than spelled.
 pub struct Rule {
     pub id: &'static str,
     pub file: &'static str,
     pub hold_back_in: Option<&'static str>,
-    pub locate: Locate,
+    pub seam: &'static str,
+    pub entry: Option<&'static str>,
+    pub name: &'static str,
+    pub kind: Located,
+    pub host: Option<&'static str>,
 }
 
 impl Rule {
@@ -306,10 +312,6 @@ impl Rule {
 }
 
 pub use crate::sited::Located;
-
-pub enum Locate {
-    Named(passage::Rewrite),
-}
 
 pub enum Landed {
     Rewritten(String),

@@ -1,5 +1,4 @@
-use super::passage::Rewrite;
-use super::{CrateSpec, Locate, Located, OwnedCrate, Rule, Seam, SeamDependency};
+use super::{CrateSpec, Located, OwnedCrate, Rule, Seam, SeamDependency};
 
 const CODEBUDDY_PACKAGE: &str = "lvpa-codebuddy-adapter";
 
@@ -70,49 +69,41 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "qoder.response.envelope",
             file: "stream/stream_handler/openai.rs",
             hold_back_in: None,
-            locate: Locate::Named(Rewrite {
-                name: "handle_openai_stream",
-                kind: Located::Fn,
-                seam: QODER,
-                entry: None,
-                host: None,
-            }),
+            seam: QODER,
+            entry: None,
+            name: "handle_openai_stream",
+            kind: Located::Fn,
+            host: None,
         },
         Rule {
             id: "codebuddy.terminal.empty_reason",
             file: "stream/types/openai.rs",
             hold_back_in: None,
-            locate: Locate::Named(Rewrite {
-                name: "into_unified_response_parts",
-                kind: Located::Fn,
-                seam: CODEBUDDY,
-                entry: None,
-                host: None,
-            }),
+            seam: CODEBUDDY,
+            entry: None,
+            name: "into_unified_response_parts",
+            kind: Located::Fn,
+            host: None,
         },
         Rule {
             id: "qoder.request",
             file: "providers/openai/chat.rs",
             hold_back_in: None,
-            locate: Locate::Named(Rewrite {
-                name: "send_stream",
-                kind: Located::Fn,
-                seam: QODER,
-                entry: None,
-                host: None,
-            }),
+            seam: QODER,
+            entry: None,
+            name: "send_stream",
+            kind: Located::Fn,
+            host: None,
         },
         Rule {
             id: "qoder.request.headers",
             file: "providers/openai/chat.rs",
             hold_back_in: None,
-            locate: Locate::Named(Rewrite {
-                name: "send_stream",
-                kind: Located::Fn,
-                seam: QODER,
-                entry: None,
-                host: None,
-            }),
+            seam: QODER,
+            entry: None,
+            name: "send_stream",
+            kind: Located::Fn,
+            host: None,
         },
     ],
 };

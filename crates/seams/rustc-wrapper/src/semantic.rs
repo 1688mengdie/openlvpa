@@ -11,9 +11,8 @@ pub fn nest(text: &str, body: &str, site: &Range<usize>, entry: &str) -> Option<
     }
 
     let start = site.start;
-    let opening = site.end + text.get(site.end..)?.find('{')?;
+    let opening = envelope.block.brace_token.span.open().byte_range().start;
     let body_opens = opening + 1;
-    let closing = closing_brace(text, opening)?;
     if body.trim().is_empty() {
         return None;
     }
@@ -21,6 +20,7 @@ pub fn nest(text: &str, body: &str, site: &Range<usize>, entry: &str) -> Option<
 
     let inner = indent_at(text, start);
     let entry = envelope.sig.ident.to_string();
+    let closing = entry_close(text, &envelope)?;
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out = String::with_capacity(text.len() + body.len());
     out.push_str(&text[..body_opens]);
@@ -42,6 +42,14 @@ pub fn nest(text: &str, body: &str, site: &Range<usize>, entry: &str) -> Option<
     Some(out)
 }
 
+/// Where the body the rule names ends: the brace its own `syn` block spans, so the seam body stands in place of the body
+/// the rule named rather than off a brace read by text.
+fn entry_close(text: &str, envelope: &syn::ItemFn) -> Option<usize> {
+    let body = envelope.block.brace_token.span.close().byte_range();
+    let closing = body.start;
+    text.get(closing..)?.starts_with('}').then_some(closing)
+}
+
 fn at_site(file: &syn::File, site: &Range<usize>) -> Option<syn::ItemFn> {
     file.items.iter().find_map(|item| match item {
         syn::Item::Fn(function) if function.sig.ident.span().byte_range() == *site => Some(function.clone()),
@@ -49,22 +57,6 @@ fn at_site(file: &syn::File, site: &Range<usize>) -> Option<syn::ItemFn> {
     })
 }
 
-fn closing_brace(text: &str, opening: usize) -> Option<usize> {
-    let mut depth = 0i64;
-    for (offset, ch) in text.get(opening..)?.char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(opening + offset);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
 
 fn held(body: &str, entry: &str) -> Option<String> {
     let parsed = syn::parse_file(body).ok()?;
