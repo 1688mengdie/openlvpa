@@ -203,6 +203,24 @@ export function buildConfigFiles(project) {
   return declared.map(treeMember);
 }
 
+/** The card at which one tree states its crate members, its package data and its dependency rows. */
+export function crateCardOf(project) {
+  return TREE_MANIFEST;
+}
+
+export function packageScript() {
+  const home = seriesHome();
+  const declared = home?.sync?.packageScript;
+  const entry = declared?.entry;
+  if (typeof entry !== 'string' || entry === '' || entry.startsWith('/') || entry.includes('..')) {
+    throw new Error(`[absorbed-sources] the project \`${home.id}\` declares \`sync.packageScript.entry\` as ${JSON.stringify(entry)}, which is no path inside its root`);
+  }
+  if (typeof declared?.profile !== 'string' || declared.profile === '') {
+    throw new Error(`[absorbed-sources] the project \`${home.id}\` declares \`sync.packageScript.profile\` as ${JSON.stringify(declared?.profile)}`);
+  }
+  return { project: home, entry: join(mirrorRoot(home), ...segmentsOf(entry)), profile: declared.profile };
+}
+
 /** The member rows the root card carries: every row the trees state, under the place their tree stands at, then each crate this repository owns. */
 export function memberRows() {
   const rows = [];

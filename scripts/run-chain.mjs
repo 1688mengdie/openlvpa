@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { speakRun } from './target-dir.mjs';
 import { hostEnvironment, chainOf } from './build-environment.mjs';
 import { absorbedProjects, mirrorRoot, packageScript, seriesHome } from './absorbed-sources.mjs';
-import { compose, dissolve, take } from './sync-upstream.mjs';
+import { compose, dissolve } from './sync-upstream.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
 async function spoken(command, args, cwd, environment) {
@@ -32,9 +32,7 @@ const TERMINI = new Map([
 ]);
 
 async function unfold(environment) {
-  const projects = absorbedProjects();
-  take(projects, environment);
-  await compose(projects, environment);
+  await compose(absorbedProjects(), environment);
   dissolve();
   return environment;
 }

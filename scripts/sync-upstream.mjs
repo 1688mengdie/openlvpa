@@ -34,14 +34,14 @@ const CARRIED_TABLES = [
   { table: 'profile', head: /^\s*\[profile[.\]]/u },
 ];
 
-/** The take: each tree cloned at the branch the declaration names, into the one place the chain gives it. */
-export function take(projects, environment) {
+function take(projects, environment) {
   for (const project of projects) {
     const at = takeRoot(project);
     mkdirSync(dirname(at), { recursive: true });
     rmSync(at, { recursive: true, force: true });
     run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
   }
+  console.log(`[sync-upstream] take: ${projects.map((project) => project.id).join(', ')} stand taken`);
 }
 
 function landPayload(project) {
@@ -127,7 +127,6 @@ function payload(projects, environment) {
   }
 }
 
-/** @returns {Promise<void>} */
 export async function compose(projects, environment) {
   take(projects, environment);
   for (const project of projects) if (mechanism(project) === 'python-payload') landPayload(project);
