@@ -124,7 +124,6 @@ function writeDerivedFace(project, tree) {
   const face = shellFace();
   if (face === null) return;
   const at = join(tree, ...shellFrameDirectories(project));
-  if (!existsSync(at)) return;
   const stated = readJson(at);
   const window = derivedWindow(face, tree);
   writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
@@ -218,7 +217,6 @@ function strippedCards(project, root, cards) {
       const stated = PATH_ROW.exec(line);
       if (stated === null) continue;
       const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated[1].split('/').filter((part) => part !== ''));
-      if (existsSync(at)) continue;
       throw new Error(
         `[sync-upstream] ${where} of ${project.id} states ${JSON.stringify(line.trim())}, which resolves to ${at}, and no take carries a tree ` +
           'there: a card this run lays names only the directories the take lays',

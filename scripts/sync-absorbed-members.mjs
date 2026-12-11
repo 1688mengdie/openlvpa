@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
@@ -29,7 +29,6 @@ import {
   independentCrateRoots,
   mechanism,
   memberCard,
-  mirrorCards,
   mirrorRoot,
   nativeOnlyCards,
   patchedCrateEdges,
@@ -1862,10 +1861,10 @@ function memberEdgesText(project, commands, memberText, crateCard) {
   return treeRowsResolved(project, treeTablesResolved(project, where, memberText));
 }
 
-function treeCards(projects) {
+function treeCards(projects, sections) {
   const cards = new Map();
   for (const project of projects) {
-    for (const [where, section] of snapshotSections(project)) {
+    for (const [where, section] of sections.get(project.id)) {
       if (where.split('/').pop() !== TREE_MANIFEST) continue;
       cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
     }
@@ -2188,10 +2187,11 @@ function treeRootText(project) {
 }
 
 function writeMemberCards(projects) {
-  const stated = treeCards(projects);
+  const sections = new Map(projects.map((project) => [project.id, snapshotSections(project)]));
+  const roots = new Map(projects.map((project) => [project.id, independentCrateRoots(project, sections.get(project.id))]));
+  const stated = treeCards(projects, sections);
   const backend = backendDirectories(projects);
   const reach = patchedCrates(projects);
-  const roots = new Map(projects.map((project) => [project.id, independentCrateRoots(project, new Map([...mirrorCards(project)].map(([where, card]) => [where, card.text])))]));
   const cards = new Map();
   const seat = (project, at, drawn) => cards.set(`${project.id}\u0000${at}`, { project, at, drawn });
   for (const { project, where, text } of stated.values()) {
@@ -2201,7 +2201,7 @@ function writeMemberCards(projects) {
     if (backendDirectory !== undefined) seat(project, `${directoryOf(where)}/${backendDirectory}/${TREE_MANIFEST}`, drawn);
   }
   for (const project of projects) {
-    for (const [where, section] of snapshotSections(project)) {
+    for (const [where, section] of sections.get(project.id)) {
       if (where.split('/').pop() === TREE_MANIFEST) seat(project, where, treeRowsResolved(project, section.text));
     }
   }
@@ -2324,7 +2324,6 @@ function backendDirectories(projects) {
 
 function pruneVendor(project) {
   const directory = join(mirrorRoot(project), VENDOR_DIRECTORY);
-  if (!existsSync(directory)) return;
   const left = stripManifest(project)[EXCLUDED_FROM_VENDOR];
   if (!Array.isArray(left)) {
     throw new Error(
