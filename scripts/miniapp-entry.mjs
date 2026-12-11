@@ -12,6 +12,7 @@ import {
   mirrorRoot,
   payloadFrontendOf,
   payloadFrontendRoot,
+  payloadLandingOf,
   seriesHome,
   treeMember,
 } from './absorbed-sources.mjs';
@@ -220,9 +221,9 @@ function payloadBundleRoot(payload) {
   return join(mirrorRoot(seriesHome()), ...String(payload[DECLARED.bundle[1]]).split('/'));
 }
 
-/** The directory below the app root where the closure `requirements.txt` states stands staged. */
+/** The directory below the app root where the closure `requirements.txt` states stands staged: the one the carried backend puts first on its path. */
 export function closureDirectory(project, payload) {
-  return join(mirrorRoot(project), ...String(payload[DECLARED.closure[0]]).split('/'));
+  return join(payloadLandingOf(project), ...String(payload[DECLARED.closure[0]]).split('/'));
 }
 
 function carriedDeclarations(payload) {
