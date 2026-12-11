@@ -199,10 +199,14 @@ function unitEnd(text, at, belowBare = false) {
   return rest === ';' ? span + 1 : span;
 }
 
-/// A Rust item's head states no terminator, so a head run into the statement above it is no head this text opens.
-function opensAt(text, at) {
-  const before = text.slice(0, at).split('\n').pop();
-  return /^[ \t]*$/u.test(before === undefined ? '' : before) || /[;{}]$/u.test((before ?? '').trimEnd());
+/// A Rust item's head states no terminator, so a head run into the statement above it is no head this text opens. A head
+/// whose lead states its own line stands on that line, so nothing above it states a statement it runs into.
+function opensAt(text, at, lead) {
+  if (/^(?:pub(?:\([^)]*\))?[ \t]+)?(?:async[ \t]+)?(?:unsafe[ \t]+)?(?:struct|enum|trait|type|use|fn|const|static|mod|impl)[ \t]+$/u.test(lead.replace(/^\n[ \t]*/u, ''))) return true;
+  const before = text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
+  if (/^[ \t]*$/u.test(before)) return true;
+  const above = text.slice(0, text.lastIndexOf('\n', at - 1) + 1).split('\n').filter((one) => one.trim() !== '').pop();
+  return /[;{}]$/u.test((above ?? '').trimEnd());
 }
 
 function rsUnits(text, name, kind = 'any') {
@@ -223,10 +227,11 @@ function rsUnits(text, name, kind = 'any') {
   }
   const head = new RegExp(`(?:^|\\n)[ \\t]*(?:pub(?:\\([^)]*\\))?[ \\t]+)?(?:async[ \\t]+)?(?:unsafe[ \\t]+)?(?:${RS_HEADS[kind] ?? RS_HEADS.any})[ \\t]+`, 'gu');
   for (const lead of text.matchAll(head)) {
+    const line = lead[0].slice(lead[0].lastIndexOf('\n') + 1);
     const at = lead.index + lead[0].length;
     const named = text.slice(at).match(/^[A-Za-z_][A-Za-z0-9_]*/u);
     if (named === null || named[0] !== held) continue;
-    if (!opensAt(text, at)) continue;
+    if (!opensAt(text, at, lead[0])) continue;
     found.push({ start: at, end: unitSpan(text, at) });
   }
   return found;
@@ -235,7 +240,7 @@ function rsUnits(text, name, kind = 'any') {
 /// The words a Rust item opens with, by the kind a declaration names: a type stands as a struct, an enum, a trait or
 /// a type alias, a function as a fn, and neither reads the other's head.
 export const RS_HEADS = Object.freeze({
-  'rs-type': 'struct|enum|trait|type',
+  'rs-type': 'struct|enum|trait|type|use',
   'rs-fn': 'fn|const|static|mod',
   any: 'fn|struct|enum|trait|mod|const|static|type|impl',
 });
@@ -413,7 +418,7 @@ function membersIn(text, host, name, file, through) {
   if (typeof host !== 'string' || host === '') {
     throw new Error(`\`${name}\` stands inside another unit, and a declaration naming it states that unit`);
   }
-  const owners = hostUnits(text, host, file);
+  const owners = [...new Map(hostUnits(text, host, file).map((one) => [`${one.start}:${one.end}`, one])).values()];
   const found = [];
   for (const owner of owners.length === 1 ? owners : innermost(owners)) {
     const inner = text.slice(owner.start, owner.end);
@@ -464,7 +469,7 @@ function fieldHeads(text, name) {
     throw new Error(`${JSON.stringify(name)} states no unit a member stops at, and a member runs to a unit or a field name`);
   }
   const found = [];
-  const lead = new RegExp(`(?:^|\\n)[ \\t]*(?:pub(?:\\([^)]*\\))?[ \\t]+)?${escape(name)}[ \\t]*:`, 'gu');
+  const lead = new RegExp(`(?:^|\\n)[ \\t]*(?:pub(?:\\([^)]*\\))?[ \\t]+)?${escape(name)}[ \\t]*[:=]`, 'gu');
   for (const one of text.matchAll(lead)) {
     const at = one.index + one[0].length - 1 - name.length;
     found.push({ start: at, end: at + name.length });
@@ -474,15 +479,16 @@ function fieldHeads(text, name) {
 
 export function hostUnits(text, host, file) {
   const rust = file === undefined ? (rsUnits(text, host).length > 0 ? true : tsUnits(text, host).length === 0) : rustFile(file);
-  return rust ? rsScopes(text, host) : tsUnits(text, host);
+  return rust ? scopesIn(text, host, rsUnits) : scopesIn(text, host, tsUnits);
 }
 
-/// The units a member stands in, read off a Rust source: the item the name states, and the `mod` of that name, whose body
-/// is the area of the file it stands in — through it the file's own items are the members the host carries.
-function rsScopes(text, host) {
-  const held = rsUnits(text, host);
-  for (const module of rsUnits(text, host, 'rs-fn')) {
-    if (!/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+$/u.test(text.slice(text.lastIndexOf('\n', module.start) + 1, module.start))) continue;
+/// The units a member stands in, by the kind of source the file is: the item the name states, the type of that name, and
+/// the `mod` of that name, whose body is the area of the file it stands in — through it the file's own items are the
+/// members the host carries.
+function scopesIn(text, host, unitsOf) {
+  const held = [...unitsOf(text, host), ...unitsOf(text, host, 'rs-type')];
+  for (const module of unitsOf(text, host, 'rs-fn')) {
+    if (!/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?(?:export[ \t]+)?(?:mod|namespace)[ \t]+$/u.test(text.slice(text.lastIndexOf('\n', module.start) + 1, module.start))) continue;
     const brace = bodyBrace(text, module.start);
     const block = brace === -1 ? null : blockAt(text, brace);
     if (block !== null) held.push({ start: block.opens, end: block.closes + 1 });
@@ -491,7 +497,7 @@ function rsScopes(text, host) {
 }
 
 function rustFile(file) {
-  return typeof file === 'string' && /\.rs$/u.test(file);
+  return typeof file === 'string' && /\.(?:rs|toml)$/u.test(file);
 }
 
 function readings(text, name) {
@@ -567,7 +573,7 @@ export function applyAnchors(entry, source, where, find) {
     }
   }
   for (const anchor of entry.anchors ?? []) {
-    sites.push(find(anchor.writes, source, anchor.name, anchor.kind, `${where} (${entry.file})`, anchor.host, entry.file, anchor.through));
+    sites.push({ ...find(anchor.writes, source, anchor.name, anchor.kind, `${where} (${entry.file})`, anchor.host, anchor.file ?? entry.file, anchor.through), written: '' });
   }
   sites.sort((one, two) => one.start - two.start);
   for (let at = 1; at < sites.length; at += 1) {

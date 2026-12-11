@@ -748,14 +748,6 @@ export function strippedName(place, stated) {
   );
 }
 
-/// The one place a named unit of a landed source is found: `writes` is the seed text a declaration lays there,
-/// `source` the text the unit is read off, and `name`/`kind` the unit itself. A site that names a unit and states no
-/// text lands on the word the seed states once, so the unit's place is read and its text left as the source holds it.
-export function stateAt(writes, source, name, kind, where, host, file, through) {
-  const site = onlyOne(source, name, kind, where, host, file, through);
-  return { ...site, written: writes === undefined ? source.slice(site.start, site.end) : seedAt(writes) };
-}
-
 /// The text a declaration lays on one file of a tree: every site it states reads one named unit, and no site of it
 /// writes a word that document states in another word than the locale the payload names.
 export function anchorsOneAt(name, entry, source) {
@@ -772,8 +764,17 @@ export function anchorsOneAt(name, entry, source) {
       );
     }
   }
-  const text = applyAnchors(entry, source, where, stateAt);
+  const text = applyAnchors(entry, source, where, anchorAt);
   return { text, stated: sites.length };
+}
+
+/// The one place a named unit of the landed file is found: every site of a declaration stands in the file the
+/// declaration names, so the host a member stands in and the name it runs through are the site's own, and the file a
+/// seed text is read off is the one whose unit the site states.
+function anchorAt(writes, source, name, kind, where, host, file, through) {
+  const site = onlyOne(source, name, kind, where, host, file, through);
+  const written = writes === undefined ? source.slice(site.start, site.end) : seedAt(writes);
+  return { ...site, written };
 }
 
 /// The files a declaration lands on: every entry names the unit it lays there as a seed file and the name the unit
