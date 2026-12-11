@@ -1,22 +1,7 @@
 use std::collections::HashMap;
-use std::time::Duration;
 
 use lvpa_qoder_adapter::QoderSigningInput;
-use reqwest::{Client as HttpClient, RequestBuilder};
-
-/// The transport every model request is reached over, in place of the client the host would have built.
-pub fn transport(skip_ssl_verify: bool) -> HttpClient {
-    HttpClient::builder()
-        .tls_backend_rustls()
-        .connect_timeout(Duration::from_secs(30))
-        .user_agent("OpenBitFun/1.0")
-        .pool_idle_timeout(Duration::from_secs(30))
-        .pool_max_idle_per_host(4)
-        .tcp_keepalive(Duration::from_secs(60))
-        .danger_accept_invalid_certs(skip_ssl_verify)
-        .build()
-        .expect("the product's transport states no option a client cannot be built with")
-}
+use reqwest::RequestBuilder;
 
 /// Whether `url` is one of the two providers this build answers for.
 pub fn answers_for(url: &str) -> bool {
