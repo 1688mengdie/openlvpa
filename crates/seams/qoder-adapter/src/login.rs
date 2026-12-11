@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 
 use crate::wasm::QoderWasm;
-use crate::{QODER_GATEWAY_HOST, X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
+use crate::{X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
 
 /// The three signing materials the signature path consumes.
 #[derive(Debug, Clone, PartialEq, Eq)]

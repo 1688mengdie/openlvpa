@@ -67,9 +67,9 @@ pub fn signed_outgoing(input: &Signing<'_>, signed_body: Option<&str>) -> Signed
 
 const QODER_GATEWAY_HOST: &str = "https://gateway.qoder.com.cn";
 
-const X_TAIJI_QODER_UID: &str = "x-taiji-qoder-uid";
-const X_TAIJI_QODER_USER_INFO: &str = "x-taiji-qoder-user-info";
-const X_TAIJI_QODER_KEY: &str = "x-taiji-qoder-key";
+pub(crate) const X_TAIJI_QODER_UID: &str = "x-taiji-qoder-uid";
+pub(crate) const X_TAIJI_QODER_USER_INFO: &str = "x-taiji-qoder-user-info";
+pub(crate) const X_TAIJI_QODER_KEY: &str = "x-taiji-qoder-key";
 
 fn is_qoder_url(url: &str) -> bool {
     let Some(rest) = url

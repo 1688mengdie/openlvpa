@@ -13,7 +13,7 @@ use crate::AIConfig;
 use crate::QoderSignedRequest;
 use crate::machine::qoder_machine_id;
 use crate::wasm::QoderWasm;
-use crate::{X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
+use crate::{QODER_GATEWAY_HOST, X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
 
 /// The wasm context version string the CLI pins.
 const QODER_COSY_VERSION: &str = "1.1.23";
@@ -109,7 +109,7 @@ pub(crate) fn signed_request(
     let gateway_key = gateway_model_key(model_key);
     let prepared = runtime.prepare_infer_request(
         ctx,
-        crate::QODER_GATEWAY_HOST,
+        QODER_GATEWAY_HOST,
         body,
         Some(gateway_key),
         Some("system"),
