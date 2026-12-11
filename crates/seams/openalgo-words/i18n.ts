@@ -1,1 +1,2 @@
-export { type Word, wordFor } from '@/i18n/words'
+export { type Word } from '@/i18n/words'
+export { wordFor } from '@/i18n/words'

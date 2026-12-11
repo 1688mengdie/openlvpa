@@ -1,11 +1,26 @@
 {
   "landed": "frontend:openalgo/frontend",
+  "heads": [
+    "import { Providers } from '@/app/providers'",
+    "import { AuthSync } from '@/components/auth/AuthSync'",
+    "import { FullWidthLayout } from '@/components/layout/FullWidthLayout'",
+    "import { Layout } from '@/components/layout/Layout'",
+    "import { PageLoader } from '@/components/ui/page-loader'",
+    "import { usePageTitle } from '@/i18n/pageTitles'",
+    "import { useBrokerStore } from '@/stores/brokerStore'"
+  ],
   "anchors": [
+    {
+      "file": "src/App.tsx",
+      "name": "usePageTitle",
+      "kind": "ts-use",
+      "writes": "crates/seams/openalgo-words/pageTitleUse.ts"
+    },
     {
       "file": "src/App.tsx",
       "name": "BrowserRouter",
       "kind": "ts-use",
-      "writes": { "file": "crates/seams/openalgo-words/router.ts" }
+      "writes": "crates/seams/openalgo-words/router.ts"
     },
     {
       "file": "src/App.tsx",
@@ -32,8 +47,13 @@
       "writes": "crates/seams/openalgo-words/i18n.ts"
     },
     {
-      "file": "src/hooks/usePageTitle.ts",
+      "file": "src/i18n/pageTitles.ts",
       "writes": "crates/seams/openalgo-words/pageTitles.ts"
     }
-  ]
+  ],
+  "words": {
+    "under": "src",
+    "table": "src/i18n/words.ts",
+    "reader": "src/i18n.ts"
+  }
 }
