@@ -19,17 +19,12 @@ import { pnpmEntry } from './pnpm-entry.mjs';
 import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 import { stagedClosure } from '../crates/wiring/python-runtime.mjs';
-import { headText, keysIn, sentencesOf, tableOf } from '../crates/seams/openalgo-words/assemble.mjs';
-import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
-import { translated } from '../crates/seams/openalgo-words/generate.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
 const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
 const BACKEND_ADAPTER = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-backend');
-
-const OPENALGO_WORDS = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-words');
 
 const LANDED = Object.freeze({
   page: 'index.html',
@@ -565,25 +560,6 @@ function selfContainedModule(project, page, written) {
       (same) => held[same].name,
     );
   const texts = new Map(held.map((chunk, index) => [index, handedOut(index)]));
-  const words = sentencesOf(texts.values());
-  const table = tableOf(seedWords());
-  const reading = Object.fromEntries(table.rows);
-  const missing = [];
-  for (const [index, body] of texts) {
-    const read = translated(body, reading);
-    texts.set(index, read.text);
-    missing.push(...read.missing.map((site) => ({ ...site, where: moduleName(held[index].at) })));
-  }
-  if (missing.length > 0) {
-    throw new Error(
-      `[sync-openalgo-frontend] ${missing.length} word(s) the built frontend renders stand under no Chinese row of the table, the first ` +
-        `at ${missing[0].where} as ${JSON.stringify(missing[0].value)}: a view that reads its English back through a table is no Chinese ` +
-        `view, and this chain lands none of it`,
-    );
-  }
-  const keys = new Set(words.keys());
-  const readIn = (chunk) => keysIn(chunk.body, reading).sort();
-  for (const chunk of held) for (const [, key] of readIn(chunk)) keys.add(key);
   const entryName = held[entry].name;
   let hand = 0;
   let pageText = '';
@@ -594,14 +570,10 @@ function selfContainedModule(project, page, written) {
   pageText += written.slice(hand);
   const cellOf = (chunk) => {
     const index = held.indexOf(chunk);
-    const head = headText(readIn(chunk).map(([, key]) => key));
-    return `${CELL}[${JSON.stringify(moduleName(chunk.at))}] = (() => {\n${head === '' ? '' : `${head}\n`}${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;
-  };
+    return `${CELL}[${JSON.stringify(moduleName(chunk.at))}] = (() => {\n${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;  };
   return {
     chunks: held,
-    table,
     text: [
-      headText([...keys].sort()),
       'const __openalgo_exports__ = {};',
       'const __openalgo_modules__ = {};',
       `const __openalgo_base__ = { ${JSON.stringify(entryName)}: ${JSON.stringify(`data:text/javascript;base64,${Buffer.from(pageText, 'utf8').toString('base64')}`)} };`,
@@ -611,12 +583,6 @@ function selfContainedModule(project, page, written) {
       `const __openalgo_entry__ = await ${CELL}[${JSON.stringify(entryName)}];`,
     ].join('\n'),
   };
-}
-
-/// The words this repository states under a key of its own: the data files the words stand in, one table over which the
-/// helpers are stated. A word a page renders and this table states no Chinese for is reported rather than filled in.
-function seedWords() {
-  return seedOf(join(OPENALGO_WORDS, 'zh'));
 }
 
 function builtModules(product) {

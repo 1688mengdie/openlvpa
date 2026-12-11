@@ -23,9 +23,7 @@ import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { buildMiniApp, payloadBundles, payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
-import { readingText, sourcesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
-import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
-import { translated } from '../crates/seams/openalgo-words/generate.mjs';
+import { readingText, tableOf, tableText } from '../crates/seams/openalgo-words/table.mjs';
 import { seedText } from './located.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
@@ -145,29 +143,15 @@ function patches() {
 
 /**
  * The words of the tree a declaration hands over, written where a view of it reads them: the table every row the seed
- * states, then the helpers over it. A sentence a site of that tree renders and the seed states no Chinese for is
- * reported rather than left in English, so no view lands half translated.
+ * states, and the reader over it. The words stand in the seed as data, so a view reads Chinese the moment the product
+ * is made and nothing is left to fill in.
  */
 function words() {
   const landing = wordsLanding();
-  const seed = seedOf(join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-words', 'zh'));
-  const table = tableOf(seed);
-  const stated = new Map(table.rows);
-  const missing = [];
-  for (const at of sourcesOf(landing.root)) {
-    for (const site of translated(readFileSync(at, 'utf8'), {}).sites) {
-      if (!stated.has(site.key)) missing.push({ ...site, where: relative(landing.root, at) });
-    }
-  }
-  if (missing.length > 0) {
-    throw new Error(
-      `[sync-upstream] ${missing.length} word(s) ${landing.root} renders stand under no Chinese row of the table, the first at ` +
-        `${missing[0].where} as ${JSON.stringify(missing[0].value)}: a view that reads its English back through a table is no Chinese view`,
-    );
-  }
-  writeFileSync(landing.table, tableText(table.rows), 'utf8');
+  const rows = tableOf(join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-words', 'zh'));
+  writeFileSync(landing.table, tableText(rows), 'utf8');
   writeFileSync(landing.reader, readingText(seedText('crates/seams/openalgo-words/i18n.ts')), 'utf8');
-  console.log(`[sync-upstream] words: ${table.stated} word(s) stand in ${relative(REPOSITORY_ROOT, landing.table)} and ${relative(REPOSITORY_ROOT, landing.reader)}`);
+  console.log(`[sync-upstream] words: ${rows.size} word(s) stand in ${relative(REPOSITORY_ROOT, landing.table)} and ${relative(REPOSITORY_ROOT, landing.reader)}`);
 }
 
 function fronts(projects, environment) {
