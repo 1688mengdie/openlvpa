@@ -90,6 +90,7 @@ const PROGRAM_TAKE = new RegExp(`(?<![\\w$.])(?<lead>\\bfrom)\\s*${QUOTED}`, 'g'
 const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$.])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
 const CELL_READ = new RegExp(`(?<![\\w$.])${CELL}\\s*\\[`, 'g');
 const WORKER_START = /new Worker\(/;
+const WORKER_ENTRY = /new Worker\(\s*new URL\(\s*(["'`])([^"'`]+)\1/;
 const IMPORT_MAP = /<script\b[^>]*\btype\s*=\s*["']importmap["'][^>]*>([\s\S]*?)<\/script>/i;
 const KEYED_IMPORTS = /["']([^"'\s]+)["']\s*:\s*["']([^"']+)["']/g;
 
@@ -598,19 +599,46 @@ function builtModules(product) {
 }
 
 function workerModule(product) {
+  const grounded = groundedWorker(product);
+  if (grounded === null) return '';
+  const [at, specifier] = grounded;
+  const body = readFileSync(at, 'utf8');
+  const spelled = JSON.stringify(specifier);
+  const rewritten = REFERENCE_SCHEMES.test(specifier) ? body : body.split(spelled).join(JSON.stringify(dataModuleOf(product, at, specifier)));
+  if (rewritten === body) {
+    throw new Error(`[sync-openalgo-frontend] ${at} states no ${spelled}, and the module it reads stands beside it`);
+  }
+  return `${rewritten}\nexport {};\n`;
+}
+
+/** The module a worker reads, carried as the data URL it is started from: the worker reaches it without leaving its own origin. */
+function dataModuleOf(product, at, specifier) {
+  const read = builtPath(product, at, specifier);
+  if (read === null || !existsSync(read)) {
+    throw new Error(`[sync-openalgo-frontend] ${specifier} named in ${at} stands nowhere, and the worker a MiniApp carries reads it`);
+  }
+  return `data:text/javascript;base64,${readFileSync(read).toString('base64')}`;
+}
+
+/**
+ * The one module the built frontend starts a worker from, and the entry it reads. A MiniApp carries a worker the built
+ * tree states, and a frontend that states none carries none. A worker reading an entry the build split out cannot reach
+ * it across the app's origin, so that entry stands inside the worker itself.
+ */
+function groundedWorker(product) {
   const workers = builtModules(product).filter((at) => WORKER_START.test(readFileSync(at, 'utf8')));
-  if (workers.length === 0) return '';
+  if (workers.length === 0) return null;
   if (workers.length > 1) {
     throw new Error(
       `[sync-openalgo-frontend] ${workers.join(', ')} each start a worker, and the one worker a MiniApp carries is the one the ` +
         'frontend it was built into starts',
     );
   }
-  const source = readFileSync(workers[0], 'utf8');
-  return [
-    `const __openalgo_worker_url__ = URL.createObjectURL(new Blob([${JSON.stringify(source)}], { type: 'text/javascript' }));`,
-    `const __openalgo_worker__ = new Worker(__openalgo_worker_url__, { type: 'module' });`,
-  ].join('\n');
+  const started = WORKER_ENTRY.exec(readFileSync(workers[0], 'utf8'));
+  if (started === null) {
+    throw new Error(`[sync-openalgo-frontend] ${workers[0]} starts a worker off no module, and a worker of the built tree is one the build split out`);
+  }
+  return [workers[0], started[2]];
 }
 
 function importMapOf(product) {
