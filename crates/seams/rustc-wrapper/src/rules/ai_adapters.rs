@@ -59,9 +59,9 @@ static SEAMS: &[Seam] = &[
 ];
 
 pub static SPEC: CrateSpec = CrateSpec {
-    crate_root: "third_party/agent-sdk/src/crates/providers",
+    crate_root: "src/crates/adapters/ai-adapters",
     source_tree: "openbitfun",
-    package: "obf-agent-providers",
+    package: "openbitfun-ai-adapters",
     dependencies: &[CODEBUDDY_MEMBER.hosted(), QODER_MEMBER.hosted()],
     seams: SEAMS,
     rules: &[

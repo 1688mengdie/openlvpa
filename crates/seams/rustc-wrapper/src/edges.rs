@@ -9,7 +9,7 @@ pub const PATCHES: &str = "patches";
 /// in the table: `tree` names the tree the card stands in, `crate` its place below that tree, and `scope` is
 /// `<table>.<key>` below the card.
 pub fn stated_in(tree: &str, crate_card: &str, scope: &str) -> (Option<String>, Option<String>) {
-    let Some(roots) = crate::rules::Trees::resolve().ok() else {
+    let Some(roots) = crate::sources::Trees::resolve().ok() else {
         return (None, None);
     };
     let Some(root) = roots.root(tree) else {

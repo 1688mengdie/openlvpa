@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
@@ -193,59 +192,7 @@ impl SeamDependency {
     }
 }
 
-/// Every tree root the pass acts on, resolved once: the tree a spec is written for and the tree an edge is read by are read
-/// off the one table this pass was handed, and no crate stands anywhere but below a root standing here.
-pub struct Trees {
-    roots: BTreeMap<String, PathBuf>,
-}
-
-impl Trees {
-    /// The trees this pass stands over, each read at the root the one declaration names for it, or the tree standing at no
-    /// such root and why. A tree the table states no root for stands nowhere this pass can read.
-    pub fn resolve() -> Result<Self, Unresolved> {
-        let (repository, trees) = crate::sources::trees().map_err(|error| Unresolved::NoTable(error.to_string()))?;
-        let mut roots = BTreeMap::new();
-        for held in &trees {
-            let root = crate::sources::resolve_root(held, &repository);
-            if !root.is_dir() {
-                return Err(Unresolved::NoRoot { tree: held.id.clone(), at: root });
-            }
-            roots.insert(held.id.clone(), root);
-        }
-        Ok(Self { roots })
-    }
-
-    /// The root a tree of this pass stands at, or nothing for a tree this pass never resolved.
-    pub fn root(&self, tree: &str) -> Option<PathBuf> {
-        self.roots.get(tree).cloned()
-    }
-}
-
-/// Why a tree root of this pass stands unresolved: the declaration the roots are read off reads as no table at all, or it
-/// marks no root for one tree, or the root it marks stands at no directory.
-pub enum Unresolved {
-    NoTable(String),
-    NoRoot { tree: String, at: PathBuf },
-    NoTree(&'static str),
-}
-
-impl std::fmt::Display for Unresolved {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Unresolved::NoTable(reason) => write!(
-                formatter,
-                "the declaration of the trees this pass reads stands unread at this pass ({reason}), so no tree stands \
-                 resolved"
-            ),
-            Unresolved::NoRoot { tree, at } => {
-                write!(formatter, "the tree `{tree}` stands stated at {}, and it stands at no root", at.display())
-            }
-            Unresolved::NoTree(tree) => {
-                write!(formatter, "the tree `{tree}` a spec is declared against stands in no table this pass reads")
-            }
-        }
-    }
-}
+pub use crate::sources::{Trees, Unresolved};
 
 pub enum Managed {
     Consolidated,
@@ -359,13 +306,12 @@ pub fn seams_named(module: &str) -> Vec<&'static Seam> {
 }
 
 /// Every spec of this pass with the crate root it claims, each read at the tree root resolved for it: one resolution answers
-/// every root the pass acts on, and a spec whose tree stands unresolved leaves the whole of it unresolved.
+/// every root the pass acts on, and a spec whose tree stands unresolved or whose crate root stands at no directory leaves
+/// the whole of it unresolved.
 fn claimed_roots(trees: &Trees) -> Result<Vec<(&'static CrateSpec, String)>, Unresolved> {
     let mut claimed = Vec::new();
     for spec in registered() {
-        let tree = trees.root(spec.source_tree).ok_or(Unresolved::NoTree(spec.source_tree))?;
-        let root = tree.join(spec.crate_root.trim_matches('/'));
-        claimed.push((spec, crate::sources::normalize(&root)));
+        claimed.push((spec, crate::sources::normalize(&trees.crate_root(spec.source_tree, spec.crate_root)?)));
     }
     Ok(claimed)
 }

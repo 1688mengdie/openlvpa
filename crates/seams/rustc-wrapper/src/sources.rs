@@ -296,6 +296,75 @@ fn matching_chars(bytes: &[char], open: usize, start: char, end: char) -> Option
     None
 }
 
+/// Every tree root this pass acts on, resolved once: the root a spec is written against and the root an edge is read by
+/// are read off the one table the run was handed, and no crate stands anywhere but below a root standing here.
+pub struct Trees {
+    roots: std::collections::BTreeMap<String, PathBuf>,
+}
+
+impl Trees {
+    pub fn resolve() -> Result<Self, Unresolved> {
+        let (repository, trees) = trees().map_err(|error| Unresolved::NoTable(error.to_string()))?;
+        let mut roots = std::collections::BTreeMap::new();
+        for held in &trees {
+            let root = resolve_root(held, &repository);
+            if !root.is_dir() {
+                return Err(Unresolved::NoRoot { tree: held.id.clone(), at: root });
+            }
+            roots.insert(held.id.clone(), root);
+        }
+        Ok(Self { roots })
+    }
+
+    pub fn root(&self, tree: &str) -> Option<PathBuf> {
+        self.roots.get(tree).cloned()
+    }
+
+    /// The root a spec declares its crate at: the tree must stand resolved here, and the crate root the spec states must
+    /// stand inside it. A root a spec writes that no tree carries is a name read off no tree, so it stops the pass rather
+    /// than reading as a crate this pass covers nothing of.
+    pub fn crate_root(&self, tree: &str, crate_root: &str) -> Result<PathBuf, Unresolved> {
+        let root = self.root(tree).ok_or(Unresolved::NoTree(tree))?.join(crate_root.trim_matches('/'));
+        if !root.is_dir() {
+            return Err(Unresolved::NoCrateRoot { tree: tree.to_string(), crate_root: crate_root.to_string(), at: root });
+        }
+        Ok(root)
+    }
+}
+
+/// Why a tree root of this pass stands unresolved: the declaration the roots are read off reads as no table at all, it
+/// marks no root for one tree, the root it marks stands at no directory, or a spec declares a crate root no tree carries.
+pub enum Unresolved {
+    NoTable(String),
+    NoRoot { tree: String, at: PathBuf },
+    NoCrateRoot { tree: String, crate_root: String, at: PathBuf },
+    NoTree(&'static str),
+}
+
+impl std::fmt::Display for Unresolved {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unresolved::NoTable(reason) => write!(
+                formatter,
+                "the declaration of the trees this pass reads stands unread at this pass ({reason}), so no tree stands \
+                 resolved"
+            ),
+            Unresolved::NoRoot { tree, at } => {
+                write!(formatter, "the tree `{tree}` stands stated at {}, and it stands at no root", at.display())
+            }
+            Unresolved::NoCrateRoot { tree, crate_root, at } => write!(
+                formatter,
+                "a spec declares its crate at `{crate_root}` below the tree `{tree}`, and {} stands at no directory: a \
+                 crate root is a path a tree carries, never a name this repository wrote for itself",
+                at.display()
+            ),
+            Unresolved::NoTree(tree) => {
+                write!(formatter, "the tree `{tree}` a spec is declared against stands in no table this pass reads")
+            }
+        }
+    }
+}
+
 pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     let root = Path::new(&tree.root);
     if root.is_absolute() {
