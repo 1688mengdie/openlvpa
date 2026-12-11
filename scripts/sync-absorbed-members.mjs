@@ -1053,21 +1053,22 @@ function fieldsOf(stated) {
   const close = stated_.startsWith('{') ? closingBrace(stated_) : -1;
   const value = close === -1 ? stated_ : stated_.slice(0, close + 1);
   const tail = close === -1 ? '' : stated_.slice(close + 1).replace(/\s+/gu, ' ');
-  const read = /^["']/u.test(value) ? new Map([['version', value]]) : cardFields(value);
-  const placed = new Map([...read].filter(([field]) => !FEATURE_FIELDS.includes(field)).map(([field, held]) => [field, bare(held)]));
-  const fields = new Map([...placed, ...FEATURE_FIELDS.filter((field) => read.has(field)).map((field) => [field, featureNames(read.get(field))])]);
-  if (fields.has('path') && fields.has('version')) return rowOf(fields);
-  return { ...rowOf(fields), trail: tail };
+  const parsed = /^["']/u.test(value) ? new Map([['version', value]]) : cardFields(value);
+  const fields = new Map([...parsed].filter(([field]) => !FEATURE_FIELDS.includes(field)));
+  const row = rowOf(fields);
+  return parsed.has('path') ? { ...row, trail: tail } : row;
 }
 
 function rowOf(fields) {
-  if (fields.has('path') && fields.has('version')) return { form: 'Table', fields, path: null, stated: fields.get('version') };
-  if (fields.has('path')) return { form: 'Path', fields, path: pathStated(fields.get('path')), stated: null };
+  if (fields.has('path') && fields.has('version')) return { form: 'Table', fields: withoutPath(fields), path: null, stated: fields.get('version') };
+  if (fields.has('path')) return { form: 'Path', fields: withoutPath(fields), path: pathStated(fields.get('path')), stated: null };
   if (fields.has('version')) return { form: 'Table', fields, path: null, stated: fields.get('version') };
-  if ([...fields].some(([field, held]) => (field === 'workspace' || field.endsWith('.workspace')) && parseBoolean(held) === true)) {
-    return { form: 'Inherited', fields, path: null, stated: null };
-  }
-  throw new Error(`workspace data: an entry states \`${[...fields.keys()].join(' and ') || 'no field'}\`, and a row stands as a series, as a path, or inherited from the table above it, and no fourth row stands`);
+  if ([...fields.keys()].some((field) => field === 'git' || field.endsWith('.workspace'))) return { form: 'Inherited', fields, path: null, stated: null };
+  return { form: 'Table', fields, path: null, stated: null };
+}
+
+function withoutPath(fields) {
+  return new Map([...fields].filter(([field]) => field !== 'path'));
 }
 
 const NOTED_FIRST = ['version', 'path', 'package', 'git', 'rev', 'tag', 'branch', 'registry', 'features', 'default-features', 'optional'];
@@ -1833,10 +1834,13 @@ function unquotedTree(text) {
   }).join('\n');
 }
 
-function treeCard(text, series = null) {
-  const held = treeLines(unquotedTree(series === null ? text : memberVersionCard(text, series)))
-    .filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
-  return treeRowsOfHeads(held).join('');
+function treeCard(text) {
+  return treeRowsOfHeads(treeCardRows(text)).join('');
+}
+
+function treeCardRows(text) {
+  const held = treeLines(unquotedTree(text)).filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
+  return treeLines(pathRequestsOff(held.join('')));
 }
 
 function cardHeadOf(line) {
@@ -1990,32 +1994,35 @@ function cardEdgesOff(text, edges) {
   return named.length === 0 ? text : lines.filter((line) => !named.includes(line)).join('');
 }
 
-function memberVersionCard(text, series) {
-  if (series === null) return text;
+const PATH_REQUEST = /\bpath\s*=\s*"(?:[^"\\]|\\.)*"(?:\s*,\s*)?|\bpath\s*=\s*[^,}]+(?:\s*,\s*)?/gu;
+
+function withoutPathRequest(request) {
+  return request
+    .replace(PATH_REQUEST, '')
+    .replace(/,\s*(?=\})/u, ' ')
+    .replace(/\s+/gu, ' ')
+    .replace(/\{\s*/u, '{ ')
+    .replace(/\s*\}/u, ' }')
+    .trim();
+}
+
+function pathRequestOff(stated) {
+  const braced = stated.match(/^([^={]+?)(\s*=\s*)(\{.*\})\s*$/u);
+  if (braced === null) return stated;
+  if (!/\bpath\s*=/u.test(braced[3])) return stated;
+  const kept = withoutPathRequest(braced[3]);
+  if (kept === '') return stated;
+  const request = kept.startsWith('{') ? kept : `{ ${kept} }`;
+  return `${braced[1]}${braced[2]}${request}`;
+}
+
+function pathRequestsOff(text) {
   return treeLines(text)
     .map((line) => {
       const held = CARD_LINE(line);
-      const stated = held.match(/^(\s*)version\.workspace\s*=\s*true(\s*)$/);
-      if (stated === null) return line;
-      return `${stated[1]}version = ${JSON.stringify(series)}${stated[2]}${line.slice(held.length)}`;
+      return `${pathRequestOff(held)}${line.slice(held.length)}`;
     })
     .join('');
-}
-
-function memberSeries(project, where) {
-  const held = snapshotSections(project).get(crateCardOf(project))?.text ?? '';
-  if (held === '') return null;
-  const listed = JSON.stringify(where.split('/').slice(0, -1).join('/'));
-  const named = splitLines(held).map(contentOf).find((line) => line.trim() === `${listed},`);
-  if (named !== undefined) return named.match(/\bversion\s*=\s*"([^"]+)"/)?.[1] ?? null;
-  return packageRow(splitLines(held).map(contentOf)).match(/\bversion\s*=\s*"([^"]+)"/)?.[1] ?? null;
-}
-
-function packageRow(lines) {
-  const open = lines.findIndex((line) => line.trim() === '[workspace.package]');
-  if (open < 0) return '';
-  const end = lines.findIndex((line, index) => index > open && line.trim().startsWith('['));
-  return lines.slice(open + 1, end < 0 ? lines.length : end).join(' ');
 }
 
 function cardFieldsWithoutLicenceFile(text) {
@@ -2025,7 +2032,7 @@ function cardFieldsWithoutLicenceFile(text) {
 function rootTablesCard(project) {
   const card = treeRowsResolved(project, readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
   const stated = rootDependencyKeys(card);
-  const facets = treeCard(treeTablesResolved(project, crateCardOf(project), card));
+  const facets = treeCard(treeTablesResolved(project, crateCardOf(project), pathRequestsOff(card)));
   const tables = splitLines(facets).map(contentOf);
   const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
   const close = open === -1 ? -1 : nextHeader(tables, open + 1);
@@ -2049,8 +2056,7 @@ function cardHead(text, at) {
 function writtenCard(project, where, text, crates) {
   if (where === crateCardOf(project)) return patchedReach(rootTablesCard(project), crates, project);
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  const states_the_series = where.split('/').slice(0, -1).join('/') === SEAM_HOST;
-  const stated = treeCard(text, states_the_series ? memberSeries(project, where) : null);
+  const stated = treeCard(text);
   const card = cardFieldsWithoutLicenceFile(stated);
   const drawn = oneSeriesCard(
     where,
@@ -2176,14 +2182,13 @@ function workspaceCardsResolved(where, seeded, read, independent) {
 
 function writeTreeCards(project, writtenWheres) {
   const sections = snapshotSections(project);
-  const series = new Set(sections.keys());
   let written = 0;
   for (const [where, section] of sections) {
     if (where.split('/').pop() !== TREE_MANIFEST) continue;
     if (writtenWheres.has(`${project.id}\u0000${where}`)) continue;
     const place = join(mirrorRoot(project), ...where.split('/'));
     if (existsSync(place)) continue;
-    const held = treeRowsResolved(project, memberVersionCard(section.text, memberSeries(project, where, series)));
+    const held = treeRowsResolved(project, section.text);
     mkdirSync(dirname(place), { recursive: true });
     writeFileSync(place, held, 'utf8');
     written += 1;
