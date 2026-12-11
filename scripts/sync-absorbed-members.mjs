@@ -1444,7 +1444,7 @@ function readOff(stated) {
         `${LANDED_EDGES.split(/[\\/]/).pop()} names that key as the one the row is read off`,
     );
   }
-  const version = /version\s*=\s*"([^"]*)"/u.exec(line);
+  const version = /version\s*=\s*"([^"]*)"/u.exec(line) ?? /^\s*[A-Za-z0-9_-]+\s*=\s*"([^"]*)"\s*(?:#.*)?$/u.exec(line);
   if (version === null) {
     throw new Error(`[sync-absorbed-members] \`${stated.key}\` of ${stated.crate}/Cargo.toml states no version, and every row of ${LANDED_EDGES.split(/[\\/]/).pop()} lands a series the card states`);
   }

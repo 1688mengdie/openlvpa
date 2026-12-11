@@ -14,8 +14,8 @@
         "package": "rusqlite",
         "source": {
           "tree": "openbitfun",
-          "crate": ".",
-          "table": "workspace.dependencies",
+          "crate": "src/crates/services/relay-service",
+          "table": "dependencies",
           "key": "rusqlite"
         }
       },
