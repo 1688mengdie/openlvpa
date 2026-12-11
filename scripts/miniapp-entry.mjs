@@ -107,6 +107,7 @@ const DECLARED = Object.freeze({
   backend: ['entry', 'requirements', 'served'],
   bundle: ['bundles', 'bundleRoot'],
   cards: 'cards',
+  start: 'startCard',
   closure: ['closure', 'interpreter'],
   version: 'version',
 });
@@ -133,7 +134,7 @@ function readPayloadDeclaration() {
         'payload states is python',
     );
   }
-  const known = [...DECLARED.ignored, ...DECLARED.identity, DECLARED.carried, ...DECLARED.bundle, DECLARED.cards, ...DECLARED.closure, DECLARED.version];
+  const known = [...DECLARED.ignored, ...DECLARED.identity, DECLARED.carried, ...DECLARED.bundle, DECLARED.cards, DECLARED.start, ...DECLARED.closure, DECLARED.version];
   const extra = Object.keys(payload).filter((key) => !known.includes(key));
   if (extra.length > 0) {
     throw new Error(
@@ -171,6 +172,13 @@ function readPayloadDeclaration() {
     throw new Error(
       `[sync-openalgo-frontend] ${DECLARATION} names \`${DECLARED.cards}\` as ${JSON.stringify(payload[DECLARED.cards])}, and the cards a ` +
         'built-in app carries stand named, each one a file beside the app id below the bundle root',
+    );
+  }
+  const start = payload[DECLARED.start];
+  if (!Array.isArray(start) || start.length === 0 || start.some((name) => !payload[DECLARED.cards].includes(name))) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${DECLARATION} names \`${DECLARED.start}\` as ${JSON.stringify(start)}, and the cards a backend is started ` +
+        `from are cards the landing carries under \`${DECLARED.cards}\``,
     );
   }
   return payload;
@@ -585,6 +593,17 @@ function landingPlaces(project, backend, built) {
   return places;
 }
 
+/** One card the landing carries: the seed's own text, with the card's `backend` segment stating the one place the start card names. */
+function cardOf(payload, name, backend) {
+  const text = readFileSync(join(payloadBundleRoot(payload), name), 'utf8');
+  if (!payload[DECLARED.start].includes(name)) return text;
+  const card = readJsonText(text, name);
+  if (typeof card !== 'object' || card === null || Array.isArray(card)) {
+    throw new Error(`[sync-openalgo-frontend] ${name} reads as ${JSON.stringify(card)}, and a card the host opens is an object`);
+  }
+  return `${JSON.stringify({ ...card, backend: { ...card.backend, root: backend.served ?? '', command: [payload[DECLARED.closure[1]]] } }, null, 2)}\n`;
+}
+
 function landAndReleasePayload(project) {
   const payload = payloadDeclaration();
   const product = landingProduct(project);
@@ -599,7 +618,7 @@ function landAndReleasePayload(project) {
   const backend = resolvedBackend(project);
   const places = landingPlaces(project, backend, built);
   for (const name of payload[DECLARED.cards]) {
-    places.set(name, readFileSync(join(payloadBundleRoot(payload), name), 'utf8'));
+    places.set(name, cardOf(payload, name, backend));
   }
   for (const name of ['backend.py', '__main__.py']) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));

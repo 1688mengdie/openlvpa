@@ -21,8 +21,11 @@ def declared():
 
 def main():
     backend = declared()
-    work_dir = os.path.join(SOURCE_DIR, "..", backend.get("root") or "")
-    entry = os.path.join(work_dir, backend["entry"])
+    root = backend.get("root") or ""
+    work_dir = os.path.join(SOURCE_DIR, "..", root)
+    entry = os.path.normpath(os.path.join(work_dir, backend["entry"]))
+    if not os.path.isfile(entry):
+        raise SystemExit(f"openalgo backend entry {entry} stands nowhere, and the card states it as {backend['entry']!r}")
     os.chdir(work_dir)
     sys.path[:0] = [PACKAGES, work_dir]
     runpy.run_path(entry, run_name="__main__")

@@ -10,6 +10,9 @@
   "cards": [
     "meta.json"
   ],
+  "startCard": [
+    "meta.json"
+  ],
   "closure": "python-packages",
   "interpreter": "python",
   "lands": [
