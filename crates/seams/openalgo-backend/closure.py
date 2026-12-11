@@ -31,12 +31,12 @@ def closure_of(text):
     return named
 
 
-def install(requirements):
+def install(requirements, packages=PACKAGES):
     with open(requirements, encoding="utf-8") as card:
         names = closure_of(card.read())
-    os.makedirs(PACKAGES, exist_ok=True)
+    os.makedirs(packages, exist_ok=True)
     installed = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--target", PACKAGES, *names]
+        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--target", packages, *names]
     )
     if installed.returncode != 0:
         raise SystemExit(f"installing the closure {requirements} names failed with {installed.returncode}")
