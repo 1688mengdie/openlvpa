@@ -7,12 +7,12 @@ import {
   absorbedProjects,
   faceFiles,
   frontendProduct,
-  frontendRoots,
   landedPlace,
   mirrorRoot,
   payloadFrontendRoot,
   payloadLandingOf,
   seriesHome,
+  sourceTree,
   treeMember,
 } from './absorbed-sources.mjs';
 import { readJsonText } from './toml-lines.mjs';
@@ -470,14 +470,14 @@ function moduleTree(project, page) {
 
 /** The tree the frontend was built from, and the page it stands built into: nothing is built here, and a product the host reads is one the take laid. */
 function landingProduct(project) {
-  const { root } = frontendProduct(project);
-  if (!existsSync(join(root, LANDED.page))) {
+  const { root, artifact } = frontendProduct(project);
+  if (!existsSync(join(artifact, LANDED.page))) {
     throw new Error(
-      `[sync-openalgo-frontend] ${project.id}: ${join(root, LANDED.page)} stands nowhere, and the page the host runs is the one ` +
+      `[sync-openalgo-frontend] ${project.id}: ${join(artifact, LANDED.page)} stands nowhere, and the page the host runs is the one ` +
         'the tree built rather than one this chain builds beside it',
     );
   }
-  return root;
+  return artifact;
 }
 
 /**
@@ -507,7 +507,7 @@ function resolvedBackend(project) {
 }
 
 function readEntry(project, stated) {
-  const at = join(landingRoot(project), ...stated.split('/'));
+  const at = join(sourceTree('seed', project.id), ...stated.split('/'));
   if (!existsSync(at) || !statSync(at).isFile()) {
     throw new Error(
       `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the card names it as a place of the program the host ` +
@@ -526,23 +526,6 @@ function landingPlaces(project, backend, built) {
   const places = new Map();
   places.set(backend.entry, readEntry(project, backend.entry));
   places.set(backend.requirements, readEntry(project, backend.requirements));
-  const served = String(backend.served ?? '').trim();
-  if (served !== '') {
-    const frontends = new Set(frontendRoots(project));
-    const kept = [];
-    const walk = (dir, here) => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const named = here === '' ? entry.name : `${here}/${entry.name}`;
-        if (frontends.has(named)) continue;
-        if (entry.isDirectory()) walk(join(dir, entry.name), named);
-        else kept.push(named);
-      }
-    };
-    walk(join(landingRoot(project), ...served.split('/')), '');
-    for (const name of kept) {
-      places.set(`${served}/${name}`, readFileSync(join(landingRoot(project), ...served.split('/'), ...name.split('/'))));
-    }
-  }
   for (const [name, body] of built) places.set(`${LANDED.source}/${name}`, body);
   return places;
 }
@@ -582,23 +565,23 @@ function landAndReleasePayload(project) {
 }
 
 /**
- * The assets the host embeds into its own build: one directory per app id below the bundle root the card names, holding
- * the five files `builtin_source_files` reads, so the card states each of them and the host seeds the app into
+ * The assets the host embeds into its own build: its own source root below the bundle root the card names, holding the
+ * five files `builtin_source_files` reads, so the card states each of them and the host seeds the app into
  * `PathManager::miniapps_dir` on first launch. The closure the app runs on is staged beside it once, read off the
  * requirements file the same landing carries.
  */
 export function payloadBundles(project, { places, requirements }) {
   const payload = payloadDeclaration();
   const bundle = join(payloadBundleRoot(payload), payload.appId);
+  const source = join(bundle, LANDED.source);
   rmSync(bundle, { recursive: true, force: true });
-  for (const [place, body] of places) {
-    if (!BUNDLE_FILES.includes(place.split('/').pop()) || !place.startsWith(`${LANDED.source}/`)) continue;
+  for (const name of BUNDLE_FILES) {
+    const body = places.get(`${LANDED.source}/${name}`);
     if (typeof body !== 'string') {
-      throw new Error(`[sync-openalgo-frontend] the landing holds no ${JSON.stringify(place)}, and ${place} of a built-in app is read off it`);
+      throw new Error(`[sync-openalgo-frontend] the landing holds no ${JSON.stringify(`${LANDED.source}/${name}`)}, and ${name} of a built-in app is read off it`);
     }
-    const at = join(bundle, ...place.split('/').slice(1));
-    mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, body, 'utf8');
+    mkdirSync(source, { recursive: true });
+    writeFileSync(join(source, ...name.split('/')), body, 'utf8');
   }
   stagedClosure({
     interpreter: payload[DECLARED.closure[1]],
