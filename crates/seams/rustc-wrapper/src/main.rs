@@ -22,7 +22,7 @@ fn main() {
         exit(forward(&program, &rest).unwrap_or(1));
     }
     if let Err(error) = seams_applied(&root, seams) {
-        eprintln!("[lvpa-wrapper] {} stands handed over with no site of it taken: {error}", product.display());
+        eprintln!("[lvpa-wrapper] {} stands handed over with no statement of it written: {error}", product.display());
         exit(93);
     }
     exit(forward(&program, &rest).unwrap_or(1));

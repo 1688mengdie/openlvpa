@@ -45,19 +45,19 @@ pub fn product_root(crate_root: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(if root.is_empty() { "/".to_string() } else { root }))
 }
 
-/// The sites of this crate written, per root: a card holds one row per module, so a crate stands written once and the other
-/// invocations the same build runs over it read what this one left rather than a second answer of the same site.
+/// The sites of this crate written, per root: a crate stands written once and the other invocations the same build runs over it
+/// read what this one left rather than a second answer of the same statement.
 fn taken() -> &'static Mutex<Vec<PathBuf>> {
     static TAKEN: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
     TAKEN.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-/// Write every site the card states of the crate standing at `crate_root`, once per root.
+/// Write every statement the card states of the crate standing at `crate_root`, once per root.
 pub fn seams_applied(crate_root: &Path, seams: &[Seam]) -> Result<(), String> {
     let root = crate_root.to_path_buf();
     if taken()
         .lock()
-        .map_err(|_| "the sites this build carries stand held by a lock no pass of it released".to_string())?
+        .map_err(|_| "the statements this build writes stand held by a lock no pass of it released".to_string())?
         .contains(&root)
     {
         return Ok(());
@@ -65,12 +65,12 @@ pub fn seams_applied(crate_root: &Path, seams: &[Seam]) -> Result<(), String> {
     crate::rewrite::apply(crate_root, seams)?;
     taken()
         .lock()
-        .map_err(|_| "the sites this build carries stand held by a lock no pass of it released".to_string())?
+        .map_err(|_| "the statements this build writes stand held by a lock no pass of it released".to_string())?
         .push(root);
     Ok(())
 }
 
-/// The sites the crate standing at `crate_root` carries, when it is one this build takes over.
+/// The statements the crate standing at `crate_root` carries, when it is one this build takes over.
 pub fn seams_of(crate_root: &Path) -> Option<&'static [Seam]> {
     let held = segments(crate_root);
     let at = held.windows(CRATES.len()).position(|one| one == CRATES)?;
@@ -81,7 +81,7 @@ pub fn seams_of(crate_root: &Path) -> Option<&'static [Seam]> {
         .map(|(_, sites)| *sites)
 }
 
-/// The card the pass that builds this crate hands it: one row per crate of the product, its sites, and the body each site
-/// is answered by. A build that carries no card takes nothing over, and stops rather than handing a crate of the product
-/// over unread.
+/// The card the pass that builds this crate hands it: one row per crate of the product, the statements of it this product takes
+/// over, and the text each one is written by. A build that carries no card takes nothing over, and stops rather than handing a
+/// crate of the product over unread.
 include!(concat!(env!("OUT_DIR"), "/seams.rs"));
