@@ -253,16 +253,24 @@ impl PartialEq for Landing {
 }
 
 /// A seam whose body is pasted into a crate of a tree stands in that crate, so the crate's own card states the edge onto
-/// this repository's crate: the seam is read down from the tree, and the tree's crate reads this repository's crate.
+/// this repository's crate: the seam is read down from the tree, and the tree's crate reads this repository's crate. The
+/// body lands in a directory of its own under `path`, so two seams of the one crate stand beside each other and neither
+/// takes the other's file.
 pub struct HostedSeam {
     pub seam: &'static Seam,
     pub tree: &'static str,
     pub path: &'static str,
+    pub profile: &'static str,
 }
 
 impl HostedSeam {
-    pub const fn of(seam: &'static Seam, tree: &'static str, path: &'static str) -> Self {
-        Self { seam, tree, path }
+    pub const fn of(seam: &'static Seam, tree: &'static str, path: &'static str, profile: &'static str) -> Self {
+        Self {
+            seam,
+            tree,
+            path,
+            profile,
+        }
     }
 
     /// The one statement of an edge onto a crate of this repository: the card of the crate of the tree that reads it, and the
@@ -270,9 +278,15 @@ impl HostedSeam {
     /// dependency.
     pub fn edge(&self) -> (String, &'static str) {
         (
-            format!("{}/{}", self.path.trim_end_matches('/'), crate::sources::HOST_MANIFEST),
+            format!("{}/{}", self.landed_below().trim_end_matches('/'), crate::sources::HOST_MANIFEST),
             self.seam.owned.package,
         )
+    }
+
+    /// The directory this seam's body lands in: the crate the hosted seams of a tree share, and one directory of its own
+    /// below it, named by the profile the rules of it are written for.
+    pub fn landed_below(&self) -> String {
+        format!("{}/{}", self.path.trim_end_matches('/'), self.profile)
     }
 }
 
@@ -283,6 +297,7 @@ pub struct Rule {
     pub id: &'static str,
     pub file: &'static str,
     pub hold_back_in: Option<&'static str>,
+    pub profile: &'static str,
     pub seam: &'static str,
     pub entry: Option<&'static str>,
     pub name: &'static str,

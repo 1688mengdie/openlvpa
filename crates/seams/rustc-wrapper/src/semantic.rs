@@ -212,14 +212,14 @@ const SEAM_TYPE: &str = "Seam";
 /// The files a seam body of its own module stands as: `mod.rs` for the body
 /// itself, and one file per `mod name;` it declares, carrying the `name.rs`
 /// that stands beside the body. A `mod name;` whose file stands beside nothing
-/// names a module the body does not carry, and that file is left unwritten.
-pub fn seam_layout(text: &str, module: &str, body: &Path) -> Vec<(String, String)> {
+/// names a module the body does not carry, and a body stating one stands in no
+/// crate this repository writes, so the pass stops rather than landing a module
+/// whose declaration reads no file.
+pub fn seam_layout(text: &str, module: &str, body: &Path) -> Result<Vec<(String, String)>, String> {
     let mut out = vec![(format!("{module}/mod.rs"), text.to_string())];
-    let Ok(file) = syn::parse_file(text) else {
-        return out;
-    };
+    let file = syn::parse_file(text).map_err(|error| format!("the seam body of {module} does not parse: {error}"))?;
     let Some(beside) = body.parent() else {
-        return out;
+        return Err(format!("{} stands at no directory, so no module of its body stands beside it", body.display()));
     };
     for item in &file.items {
         let syn::Item::Mod(named) = item else {
@@ -229,12 +229,15 @@ pub fn seam_layout(text: &str, module: &str, body: &Path) -> Vec<(String, String
         if named.content.is_some() {
             continue;
         }
-        let Ok(carried) = std::fs::read_to_string(beside.join(format!("{name}.rs"))) else {
-            continue;
-        };
+        let carried = std::fs::read_to_string(beside.join(format!("{name}.rs"))).map_err(|error| {
+            format!(
+                "the seam body of {module} declares `mod {name};`, and {} reads no file ({error})",
+                beside.join(format!("{name}.rs")).display()
+            )
+        })?;
         out.push((format!("{module}/{name}.rs"), carried));
     }
-    out
+    Ok(out)
 }
 
 fn declaring_module(items: &[syn::Item]) -> Option<&syn::ItemMod> {

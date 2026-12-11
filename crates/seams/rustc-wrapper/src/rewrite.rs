@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::exit;
 
 use crate::edges::{Stated, Version};
-use crate::rules::{self, Rule, Seam, SeamDependency};
+use crate::rules::{self, HostedSeam, Rule, SeamDependency};
 use crate::sources;
 
 pub struct Restored {
@@ -135,7 +135,7 @@ struct InjectResult {
     rules: Vec<String>,
     footprint: Footprint,
     lock: InjectionLock,
-    hosted_edges: Vec<(PathBuf, String)>,
+    hosted_edges: Vec<(PathBuf, String, PathBuf)>,
 }
 
 fn inject(
@@ -144,7 +144,6 @@ fn inject(
     trees: &rules::Trees,
 ) -> std::io::Result<InjectResult> {
     let injection_lock = take_injection_lock(crate_src)?;
-    let seams = spec.seams;
     let mut applied = Vec::new();
     let mut footprint = Footprint::default();
     let host_manifest = match crate_src
@@ -162,7 +161,16 @@ fn inject(
 
     let mut seam_modules: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
-    let hosted_edges: Vec<(PathBuf, String)> = spec
+    for hosted in spec.hosted {
+        match write_seam_module(crate_src, hosted, &mut footprint) {
+            Ok((dir, module)) => {
+                seam_modules.push((dir, module));
+                seam_dependencies.push(hosted.seam.edges);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    let hosted_edges: Vec<(PathBuf, String, PathBuf)> = spec
         .hosted
         .iter()
         .map(|hosted| {
@@ -174,18 +182,10 @@ fn inject(
                     &format!("`{}` lands in a tree this pass resolved no root for", hosted.seam.owned.package),
                 )
             });
-            (card, key.to_string())
+            let crate_dir = crate::sources::repository_root().join(hosted.seam.owned.path);
+            (card, key.to_string(), crate_dir)
         })
         .collect();
-    for seam in seams {
-        match write_seam_module(crate_src, seam, &mut footprint) {
-            Ok((dir, module)) => {
-                seam_modules.push((dir, module));
-                seam_dependencies.push(seam.edges);
-            }
-            Err(error) => return Err(error),
-        }
-    }
 
     let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
     for dependency in seam_dependencies.iter().copied().flatten() {
@@ -293,14 +293,14 @@ fn inject(
 /// Every edge onto a crate of this repository, laid in the card of the crate of the tree a seam is pasted into, right after
 /// the seam's own body lands there. The path is laid from the reader's card and the key is the name the crate is spelled by,
 /// so nothing outside this pass states who reads whom.
-fn write_member_edges(edges: &[(PathBuf, String)], footprint: &mut Footprint) -> std::io::Result<()> {
-    let mut by_card: BTreeMap<&Path, Vec<&str>> = BTreeMap::new();
-    for (card, name) in edges {
-        by_card.entry(card.as_path()).or_default().push(name.as_str());
+fn write_member_edges(edges: &[(PathBuf, String, PathBuf)], footprint: &mut Footprint) -> std::io::Result<()> {
+    let mut by_card: BTreeMap<&Path, Vec<(&str, &Path)>> = BTreeMap::new();
+    for (card, name, crate_dir) in edges {
+        by_card.entry(card.as_path()).or_default().push((name.as_str(), crate_dir.as_path()));
     }
-    for (card, names) in by_card {
+    for (card, rows) in by_card {
         let mut text = normalize(&fs::read_to_string(card)?);
-        for name in names {
+        for (name, crate_dir) in rows {
             let stated = crate::edges::rows_naming(&text, name);
             if stated.len() > 1 {
                 unreachable_landing(
@@ -312,7 +312,7 @@ fn write_member_edges(edges: &[(PathBuf, String)], footprint: &mut Footprint) ->
             if !stated.is_empty() {
                 continue;
             }
-            let path = relative_manifest_path(&crate::sources::repository_root().join("crates").join(name), card);
+            let path = relative_manifest_path(crate_dir, card);
             let row = format!("{name} = {{ path = {path:?} }}");
             text = match section_end(&text, "dependencies") {
                 Some(at) => {
@@ -398,16 +398,18 @@ fn relative_manifest_path(crate_dir: &Path, manifest: &Path) -> String {
 
 fn write_seam_module(
     crate_src: &Path,
-    seam: &Seam,
+    hosted: &HostedSeam,
     footprint: &mut Footprint,
 ) -> std::io::Result<(PathBuf, &'static str)> {
+    let seam = hosted.seam;
     let landed: &'static str = seam.owned.landed;
     let held = seam.owned.source();
     let body = land_seam_source(&fs::read_to_string(&held)?, &held, seam.owned.module)?;
-    let layout = crate::semantic::seam_layout(&body, landed, &held);
+    let layout = crate::semantic::seam_layout(&body, landed, &held).map_err(|error| landing_miss(&held, landed, &error))?;
     let root_source = crate_src.of_the_crate();
     declare_module(&root_source, landed, footprint)?;
-    let beside = root_source.parent().map(Path::to_path_buf).unwrap_or_else(|| crate_src.to_path_buf());
+    let beside = hosted.landed_below();
+    let beside = PathBuf::from(beside);
     for (where_, text) in layout {
         write_in_place(&beside.join(where_), text.into_bytes(), footprint)?;
     }
@@ -741,15 +743,14 @@ fn land_seam_source(text: &str, source: &Path, module: &str) -> std::io::Result<
     let text = &text;
     let crlf = text.contains("\r\n");
     let lf = text.replace("\r\n", "\n");
-    let probe = drop_own_module_declaration(&lf);
-    if let Err(error) = syn::parse_file(&probe) {
+    if let Err(error) = syn::parse_file(&lf) {
         return Err(landing_miss(
             source,
             module,
             &format!("the seam source does not parse: {error}"),
         ));
     }
-    let landed = reanchor_seam_crate_paths(&probe);
+    let landed = reanchor_seam_crate_paths(&lf);
     Ok(if crlf {
         landed.replace('\n', "\r\n")
     } else {
@@ -792,18 +793,6 @@ fn strip_seam_tests(text: &str) -> String {
         search = end;
     }
     out.push_str(&text[at..]);
-    out
-}
-
-fn drop_own_module_declaration(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        let body = line.trim();
-        if body.starts_with("pub mod ") || body.starts_with("mod ") {
-            continue;
-        }
-        out.push_str(line);
-    }
     out
 }
 

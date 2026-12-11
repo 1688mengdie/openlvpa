@@ -16,8 +16,13 @@ const CODEBUDDY_PATH: &str = "crates/seams/codebuddy-adapter";
 
 const QODER_PATH: &str = "crates/seams/qoder-adapter";
 
-/** The source a seam's body is read from, stated from the root of the tree the seam stands in. */
-const SEAM_SOURCE: &str = "src/lib.rs";
+const CODEBUDDY_SOURCE: &str = "src/lib.rs";
+
+/** The crate every rule of this spec is written for: a seam lands once, and each file it lands in names the one seam of it. */
+const PROFILE: &str = "ai_adapters";
+
+/** The provider whose requests the affinity headers go on, read off the tree rather than restated here. */
+const PROVIDERS: &str = "third_party/agent-sdk/src/crates/providers/src/providers";
 
 const CRATE_ROOT: &str = "third_party/agent-sdk/src/crates/providers";
 
@@ -34,7 +39,7 @@ static SEAMS: &[Seam] = &[
             package: CODEBUDDY_PACKAGE,
             module: CODEBUDDY,
             landed: CODEBUDDY_LANDED,
-            source: SEAM_SOURCE,
+            source: CODEBUDDY_SOURCE,
         },
         edges: &[CODEBUDDY_MEMBER, SeamDependency::member("serde_json")],
     },
@@ -57,7 +62,10 @@ static SEAMS: &[Seam] = &[
     },
 ];
 
-static HOSTED: &[HostedSeam] = &[HostedSeam::of(&SEAMS[0], "openbitfun", ADAPTER_ROOT), HostedSeam::of(&SEAMS[1], "openbitfun", ADAPTER_ROOT)];
+static HOSTED: &[HostedSeam] = &[
+    HostedSeam::of(&SEAMS[0], "openbitfun", ADAPTER_ROOT, PROFILE),
+    HostedSeam::of(&SEAMS[1], "openbitfun", ADAPTER_ROOT, PROFILE),
+];
 
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: CRATE_ROOT,
@@ -70,6 +78,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "qoder.response.envelope",
             file: "third_party/agent-sdk/src/crates/providers/src/stream/stream_handler/openai.rs",
             hold_back_in: None,
+            profile: QODER,
             seam: QODER,
             entry: None,
             name: "handle_openai_stream",
@@ -80,6 +89,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "codebuddy.terminal.empty_reason",
             file: "third_party/agent-sdk/src/crates/providers/src/stream/types/openai.rs",
             hold_back_in: None,
+            profile: CODEBUDDY,
             seam: CODEBUDDY,
             entry: None,
             name: "into_unified_response_parts",
@@ -90,6 +100,7 @@ pub static SPEC: CrateSpec = CrateSpec {
             id: "qoder.request",
             file: "third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
             hold_back_in: None,
+            profile: QODER,
             seam: QODER,
             entry: None,
             name: "send_stream",
@@ -97,12 +108,13 @@ pub static SPEC: CrateSpec = CrateSpec {
             host: None,
         },
         Rule {
-            id: "qoder.request.headers",
-            file: "third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
+            id: "codebuddy.affinity",
+            file: "third_party/agent-sdk/src/crates/providers/src/providers/shared.rs",
             hold_back_in: None,
-            seam: QODER,
+            profile: CODEBUDDY,
+            seam: CODEBUDDY,
             entry: None,
-            name: "send_stream",
+            name: "apply_affinity_headers",
             kind: Located::Fn,
             host: None,
         },
