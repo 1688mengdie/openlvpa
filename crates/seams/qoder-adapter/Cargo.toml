@@ -13,6 +13,8 @@ crate-type = ["rlib"]
 
 [dependencies]
 anyhow = "1"
+# The host crate this seam is built with.
+openbitfun-core = { path = "../../../src/crates/assembly/core" }
 # The host's header seam hands a reqwest builder across the boundary, so the
 # type must come from the crate version the host's transport is built against.
 # The login path (PAT -> job token) also performs live HTTPS IO.
