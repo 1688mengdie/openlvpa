@@ -132,20 +132,6 @@ function fronts(projects, environment) {
   }
 }
 
-function release(project, target) {
-  return syncOpenAlgoFrontend(project, target);
-}
-
-function payload(projects, environment) {
-  const declared = payloadDeclaration();
-  const project = payloadProject(projects, declared);
-  const product = buildMiniApp(project, declared, environment);
-  for (const held of release(project, payloadLandingOf(project))) {
-    console.log(`[sync-upstream] payload: ${held.id} stands released from the product at ${product} into ${held.target}`);
-  }
-  landCarried(project, declared);
-}
-
 /**
  * What one package carries beside its executable, laid where `release_carried` reads it back: the app where
  * `PathManager::miniapps_dir` opens one, and the python the payload's closure runs on below the component root
@@ -158,18 +144,6 @@ function landCarried(project, declared) {
     python: snapshotPython(declared.python),
     landing: payloadLandingOf(project),
   });
-}
-
-export async function compose(projects, environment) {
-  take(projects, environment);
-  syncAbsorbedMembers();
-  patches();
-  payload(projects, environment);
-  buildWrapper(environment);
-  wrapperCard();
-  cratesLock(environment);
-  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPOSITORY_ROOT, wrapperCard())} is the same value for the builds that read a card`);
-  fronts(projects, environment);
 }
 
 export function dissolve() {
