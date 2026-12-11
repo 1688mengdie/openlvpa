@@ -24,6 +24,7 @@ import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { tableOf, tableText } from '../crates/seams/openalgo-words/table.mjs';
+import { noticeText } from './notice.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
 const CARRIED_TABLES = [
@@ -32,6 +33,18 @@ const CARRIED_TABLES = [
   { table: 'patch.crates-io', head: /^\s*\[patch\.crates-io[.\]]/u },
   { table: 'profile', head: /^\s*\[profile[.\]]/u },
 ];
+
+/**
+ * The notice every copy of this product carries: each tree it names stands where the declaration states it, so a notice
+ * that names a place of its own is no notice of this product, and this one stops before it takes anything.
+ */
+function notice() {
+  const stated = readFileSync(join(REPOSITORY_ROOT, 'NOTICE'), 'utf8');
+  const carried = noticeText();
+  if (stated !== carried) {
+    throw new Error(`[sync-upstream] NOTICE names the trees this product stands on, and it states none of the ${absorbedProjects().length} tree(s) the declaration carries`);
+  }
+}
 
 function take(projects, environment) {
   for (const project of projects) {
@@ -52,6 +65,7 @@ function payload(projects) {
 }
 
 export async function compose(projects, environment) {
+  notice();
   take(projects, environment);
   syncAbsorbedMembers();
   patches();

@@ -8,14 +8,17 @@ This product is assembled from the following upstream projects. Their source
 code is not committed to this repository. It is taken by the sync step from the
 remotes named below, at the branch named below, into the directory of the working
 root named below, on every build. That directory is the one place each tree
-stands and the one place it is read. See AGPL-3.0 section 13 and section 6 for
+stands and the one place it is read. The working root is stated once, in
+crates/wiring/shape/chain.json, and its product place below; every partial copy
+below carries the canonical form of it, and scripts/notice.mjs fails the build
+when one is the least bit stale. See AGPL-3.0 section 13 and section 6 for
 the obligations that follow from distribution.
 
 --------------------------------------------------------------------------
 1. OpenBitFun
    Remote:    https://github.com/GCWing/BitFun.git
    Branch:    2.0.0-beta-prerelease
-   Root:      .lvpa/mirror/openbitfun
+   Root:      {PRODUCT}/{tree}
    License:   MIT
    Copyright (c) 2026 CWing
    The MIT text is in LICENSE-MIT. The MIT notice and permission notice are
@@ -24,7 +27,7 @@ the obligations that follow from distribution.
 2. OpenAlgo
    Remote:    https://github.com/marketcalls/openalgo.git
    Branch:    main
-   Root:      .lvpa/mirror/openalgo
+   Root:      {PRODUCT}/{tree}
    License:   GNU Affero General Public License, version 3
    The AGPL-3.0 text is in LICENSE.
    Its Python source and dependency closure ship as a MiniApp payload run by
