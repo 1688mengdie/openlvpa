@@ -42,8 +42,8 @@ function builtinApps() {
 
 /**
  * The tree's own built-in manifest with every app this repository adds stated as one row of it: the row stands in the
- * table the manifest states its apps in, at the asset directory this repository puts that app's bundle at, and an app the
- * manifest already states stands stated once.
+ * table the manifest states its apps in, at the asset directory this repository puts that app's bundle at. One card, one
+ * row: a directory the manifest already names stands stated once however often the chain runs.
  */
 export function builtinManifest(text) {
   const apps = builtinApps();
@@ -52,21 +52,16 @@ export function builtinManifest(text) {
   const open = lines.findIndex((line) => BUILTIN_TABLE.test(line));
   if (open === -1) throw new Error(`[seams] ${apps.manifest} states no table of built-in apps, and every app this repository adds is a row of it`);
   const close = lines.findIndex((line, at) => at > open && /^\s*\];/u.test(line)) + 1;
-  const stated = new Set([...lines.slice(open, close).join('\n').matchAll(/"([^"]+)"/gu)].map((found) => found[1]));
-  const rows = apps.apps
-    .filter((at) => !stated.has(at))
-    .flatMap((at) => builtinRow(at).split('\n'));
+  const rows = apps.apps.flatMap((at) => builtinRow(at).split('\n')).filter((line) => line.trim() !== '');
   return [...lines.slice(0, close), ...rows, ...lines.slice(close)].join('\n');
 }
 
-/** Every app this repository adds, written into the one manifest the host reads its built-in apps off. */
+/** Every app this repository adds, written into the one manifest the host reads its built-in apps off: the card stands written as stated, never appended to. */
 export function landBuiltinApps() {
   const apps = builtinApps();
   if (apps === null) return [];
   const manifest = join(mirrorRoot(seriesHome()), ...segmentsOf(apps.manifest));
-  const stated = readFileSync(manifest, 'utf8');
-  const next = builtinManifest(stated);
-  if (next !== stated) writeFileSync(manifest, next, 'utf8');
+  writeFileSync(manifest, builtinManifest(readFileSync(manifest, 'utf8')), 'utf8');
   return apps.apps;
 }
 
