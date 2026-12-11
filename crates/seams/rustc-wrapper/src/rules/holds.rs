@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use super::CrateSpec;
 
 /// The unit a site names, as the site states it: the form the unit is written in, the name it carries there, and the seed
@@ -17,6 +15,8 @@ const FORMS: [(&str, fn(&str) -> Vec<Unit>); 2] = [("call", calls), ("const", co
 
 const OPENING: &str = "\nmod lvpa_landed {\nuse super::*;\n";
 
+const MODULE: &str = "mod lvpa_landed";
+
 fn form_of(stated: &str) -> Result<fn(&str) -> Vec<Unit>, String> {
     FORMS.iter().find(|held| held.0 == stated).map(|held| held.1).ok_or_else(|| {
         format!(
@@ -26,43 +26,72 @@ fn form_of(stated: &str) -> Result<fn(&str) -> Vec<Unit>, String> {
     })
 }
 
-fn calls(text: &str) -> Vec<Unit> {
-    let mut held = Vec::new();
-    for (open, byte) in text.bytes().enumerate() {
-        if byte != b'(' {
+/// The text as the forms below read it: every comment and every string stands blank, so a bracket or a name inside one is
+/// no name of this file.
+fn blanked(text: &str) -> Vec<u8> {
+    let mut held = text.as_bytes().to_vec();
+    let mut at = 0;
+    while at < held.len() {
+        if held[at] == b'/' && held.get(at + 1) == Some(&b'/') {
+            while at < held.len() && held[at] != b'\n' {
+                held[at] = b' ';
+                at += 1;
+            }
             continue;
         }
-        let name = called_name(text, open);
+        if held[at] == b'"' {
+            at += 1;
+            while at < held.len() && held[at] != b'"' {
+                held[at] = b' ';
+                at += 1;
+            }
+        }
+        at += 1;
+    }
+    held
+}
+
+fn calls(text: &str) -> Vec<Unit> {
+    let plain = blanked(text);
+    let mut held = Vec::new();
+    for (open, byte) in plain.iter().enumerate() {
+        if *byte != b'(' {
+            continue;
+        }
+        let name = called_name(&plain, open);
         if name.is_empty() {
             continue;
         }
-        if let Some(end) = closing(text, open, b'(', b')') {
+        if let Some(end) = closing(&plain, open) {
             held.push((open - name.len(), end, name));
         }
     }
     held
 }
 
-fn called_name(text: &str, open: usize) -> String {
-    let before = &text[..open];
-    let start = before.rfind(|one: char| !(one.is_alphanumeric() || one == '_' || one == ':' || one == '!')).map(|one| one + 1).unwrap_or(0);
-    before[start..]
-        .trim_end_matches(|one: char| one == '!' || one == ' ')
-        .rsplit("::")
-        .next()
-        .unwrap_or("")
-        .to_string()
+/// The name a call carries: the identifier the bracket opens on, a path standing under it read by its last segment.
+fn called_name(plain: &[u8], open: usize) -> String {
+    let mut at = open;
+    while at > 0 && (plain[at - 1].is_ascii_alphanumeric() || matches!(plain[at - 1], b'_' | b'!' | b':')) {
+        at -= 1;
+    }
+    let mut held = String::from_utf8_lossy(&plain[at..open]).trim_end_matches('!').trim_end_matches(':').to_string();
+    if let Some(head) = held.rfind("::") {
+        held = held[head + 2..].to_string();
+    }
+    if held.starts_with(|one: char| one.is_alphabetic() || one == '_') { held } else { String::new() }
 }
 
 const KEYWORD: &str = "const ";
 
 fn constants(text: &str) -> Vec<Unit> {
+    let bare = String::from_utf8_lossy(&blanked(text)).into_owned();
     let mut held = Vec::new();
     let mut rest = 0;
-    while let Some(found) = text[rest..].find(KEYWORD) {
+    while let Some(found) = bare[rest..].find(KEYWORD) {
         let at = rest + found;
         rest = at + KEYWORD.len();
-        let head = text[rest..].trim_start_matches(|one: char| one == ' ');
+        let head = bare[rest..].trim_start_matches(' ');
         let name: String = head.chars().take_while(|one| one.is_alphanumeric() || *one == '_').collect();
         if name.is_empty() || !name.starts_with(|one: char| one.is_alphabetic() || one == '_') {
             continue;
@@ -70,7 +99,7 @@ fn constants(text: &str) -> Vec<Unit> {
         if !head[name.len()..].trim_start().starts_with(':') {
             continue;
         }
-        if let Some(end) = initialiser_end(text, rest + name.len()) {
+        if let Some(end) = initialiser_end(&bare, rest + name.len()) {
             held.push((at, end, name));
         }
     }
@@ -78,25 +107,22 @@ fn constants(text: &str) -> Vec<Unit> {
 }
 
 fn initialiser_end(text: &str, from: usize) -> Option<usize> {
-    let open = from + text[from..].find(|one: char| one == '[' || one == '(' || one == '{')?;
-    let start = text.as_bytes()[open];
-    closing(text, open, start, closing_of(start))
+    let open = from + text[from..].find(['[', '(', '{'])?;
+    closing(text.as_bytes(), open)
 }
 
-fn closing_of(open: u8) -> u8 {
-    match open {
+/// The offset just past the bracket pair that opens at `open`: one depth of every bracket the pair holds.
+fn closing(plain: &[u8], open: usize) -> Option<usize> {
+    let end = match plain[open] {
         b'(' => b')',
         b'[' => b']',
         _ => b'}',
-    }
-}
-
-fn closing(text: &str, open: usize, start: u8, end: u8) -> Option<usize> {
+    };
     let mut depth = 0usize;
-    for (at, byte) in text.bytes().enumerate().skip(open) {
-        if byte == start {
+    for (at, byte) in plain.iter().enumerate().skip(open) {
+        if *byte == plain[open] {
             depth += 1;
-        } else if byte == end {
+        } else if *byte == end {
             depth -= 1;
             if depth == 0 {
                 return Some(at + 1);
@@ -106,9 +132,16 @@ fn closing(text: &str, open: usize, start: u8, end: u8) -> Option<usize> {
     None
 }
 
+/// Where a file states the module a held body landed in, and where that module closes.
+fn module_at(text: &str) -> Option<(usize, usize)> {
+    let at = text.find(MODULE)?;
+    closing(text.as_bytes(), at + text[at..].find('{')?).map(|end| (at, end))
+}
+
 /// The text a site lands: the unit the file states stands where it stands, and the body the seed states for that site
-/// follows it in a module of its own, so this pass adds a body beside the host's units and rewrites none of them.
-pub fn landed(text: &str, site: &Site<'_>, spec: &CrateSpec) -> Result<String, String> {
+/// follows it in a module of its own, so this pass adds a body beside the host's units and rewrites none of them. Every
+/// site of one file stands inside that one module, and the last site of it closes the module.
+pub fn landed(text: &str, site: &Site<'_>, spec: &CrateSpec, more: bool) -> Result<String, String> {
     let form = form_of(site.form)?;
     let stated = form(text);
     let end = match stated.iter().filter(|(_, _, name)| name == site.name).count() {
@@ -123,20 +156,33 @@ pub fn landed(text: &str, site: &Site<'_>, spec: &CrateSpec) -> Result<String, S
     };
     let body = std::fs::read_to_string(spec.seed().join(site.writes)).map_err(|error| format!("{} does not read: {error}", site.writes))?;
     let mut out = String::with_capacity(text.len() + body.len() + OPENING.len() + 3);
-    out.push_str(&text[..end]);
-    if !text[..end].ends_with('\n') {
-        out.push('\n');
+    match module_at(text) {
+        Some((_, close)) => {
+            out.push_str(&text[..close - 1]);
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(body.trim_end_matches('\n'));
+            out.push('\n');
+            if !more {
+                out.push('}');
+            }
+            out.push_str(&text[close..]);
+        }
+        None => {
+            out.push_str(&text[..end]);
+            if !text[..end].ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(OPENING);
+            out.push_str(body.trim_end_matches('\n'));
+            out.push('\n');
+            if !more {
+                out.push_str("}\n");
+            }
+            out.push_str(&text[end..]);
+        }
     }
-    out.push_str(OPENING);
-    out.push_str(&body);
-    if !body.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push_str("}\n");
-    out.push_str(&text[end..]);
     Ok(out)
 }
 
-pub fn host(spec: &CrateSpec, site: &Site<'_>) -> PathBuf {
-    spec.seed().join(site.file)
-}

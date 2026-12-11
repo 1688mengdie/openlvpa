@@ -24,7 +24,8 @@ pub struct CrateSpec {
     /// The crate this spec acts on, stated from the tree root, and the tree that crate is read below.
     pub crate_root: &'static str,
     pub source_tree: &'static str,
-    pub package: &'static str,
+    /// The one directory of this repository a site's body is read from, stated from the repository root.
+    pub seed_root: &'static str,
     pub hosted: &'static [HostedSeam],
     pub seams: &'static [Seam],
     /// The units of the crate the seed states a body for, each named by the form it is written in and the name it carries.
@@ -35,7 +36,7 @@ impl CrateSpec {
     /// The directory the seed states the sites of this crate below: the path a site names is read under it, and every
     /// site of this pass reads one base.
     pub fn seed(&self) -> PathBuf {
-        crate::sources::repository_root().join(self.package)
+        crate::sources::repository_root().join(self.seed_root)
     }
 }
 
@@ -187,6 +188,29 @@ fn claimed_roots(trees: &Trees) -> Result<Vec<(&'static CrateSpec, String)>, Unr
         claimed.push((spec, crate::sources::normalize(&trees.crate_root(spec.source_tree, spec.crate_root)?)));
     }
     Ok(claimed)
+}
+
+/// Every unit every spec holds, stated once: a unit this pass writes is written once for the whole pass, so a second spec
+/// naming the same file and the same unit stops the pass rather than closing over the body the first one laid.
+pub fn held_units() -> Vec<(&'static CrateSpec, &'static holds::Site<'static>)> {
+    let mut held: Vec<(&'static CrateSpec, &'static holds::Site<'static>)> = Vec::new();
+    let mut seen: Vec<(String, String, String)> = Vec::new();
+    for spec in registered() {
+        for site in spec.holds {
+            let key = (spec.source_tree.to_string(), site.file.to_string(), site.name.to_string());
+            if seen.contains(&key) {
+                eprintln!(
+                    "[lvpa-wrapper] FATAL: {} states `{}` `{}` of the tree `{}` twice, and a unit this pass holds stands \
+                     there once. The pass stops here.",
+                    spec.seed_root, site.form, site.name, spec.source_tree
+                );
+                exit(93);
+            }
+            seen.push(key);
+            held.push((spec, site));
+        }
+    }
+    held
 }
 
 fn declares(subject: &str, claimed: &str) -> bool {

@@ -77,7 +77,34 @@ pub fn apply(args: &mut Vec<String>) -> Report {
     }
     report.footprint.absorb(landed.footprint);
     LIVE_LOCKS.with(|cell| cell.borrow_mut().push(landed.lock));
+    let mut held = Landed::default();
+    if let Err(error) = hold(&trees, &mut held) {
+        eprintln!("[lvpa-wrapper] FATAL: could not land the units this pass holds: {error}");
+        report.footprint.absorb(held.footprint);
+        stop(&mut report, 93);
+    }
+    report.footprint.absorb(held.footprint);
     report
+}
+
+/// Every unit every spec states, laid in the one file the tree states it in: the whole pass states a unit once, so the
+/// covered crate's own edge and another crate's unit land together or not at all.
+fn hold(trees: &rules::Trees, held: &mut Landed) -> std::io::Result<()> {
+    let mut files: BTreeMap<PathBuf, Vec<(&'static rules::CrateSpec, &'static rules::holds::Site<'static>)>> = BTreeMap::new();
+    for (spec, site) in rules::held_units() {
+        let at = trees.root(spec.source_tree).ok_or(rules::Unresolved::NoTree(spec.source_tree))?.join(site.file);
+        files.entry(at).or_default().push((spec, site));
+    }
+    for (at, sites) in files {
+        let mut text = normalize(&fs::read_to_string(&at)?);
+        for (index, (spec, site)) in sites.iter().enumerate() {
+            text = rules::holds::landed(&text, site, spec, index + 1 < sites.len())
+                .map_err(|reason| std::io::Error::new(std::io::ErrorKind::InvalidData, reason))?;
+        }
+        let _ = sites.len();
+        write_in_place(&at, text.into_bytes(), &mut held.footprint)?;
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -86,7 +113,7 @@ struct Landed {
     lock: Option<InjectionLock>,
 }
 
-/// Every edge of the covered crate reaches the card that reads it.
+/// Every edge of the covered crate reaches the card that reads it, and every unit the spec holds states its body.
 fn land(
     crate_src: &Path,
     spec: &'static rules::CrateSpec,
@@ -139,14 +166,6 @@ fn land(
         );
         text = insert_row(&text, &row, "dependencies");
         write_in_place(&card, text.into_bytes(), &mut landed.footprint)?;
-    }
-    for site in spec.holds {
-        let at = rules::holds::host(spec, site);
-        let text = fs::read_to_string(&at)?;
-        let next = rules::holds::landed(&text, site, spec).map_err(|reason| std::io::Error::new(std::io::ErrorKind::InvalidData, reason))?;
-        if next != text {
-            write_in_place(&at, next.into_bytes(), &mut landed.footprint)?;
-        }
     }
     Ok(())
 }

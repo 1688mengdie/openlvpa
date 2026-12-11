@@ -19,8 +19,11 @@ const QODER: OwnedCrate = OwnedCrate {
 
 const PROVIDERS: &str = "third_party/agent-sdk/src/crates/providers";
 
-/// The members of the seeded table a card of this repository states no version of: the lock under the workspace resolves
-/// them, and one of them stands declared because the seam crate this repository carries asks for it.
+/// The one directory this repository's own crates stand under, which is where a body a site lands is read from.
+const SEED: &str = "crates/wiring/seams";
+
+/// The members a seam crate is read with: the packages its face states, at the versions the lock the workspace takes
+/// resolves them to.
 const CODEBUDDY_READS: &[SeamDependency] = &[SeamDependency::member("serde_json")];
 
 const QODER_READS: &[SeamDependency] = &[
@@ -63,7 +66,7 @@ const HOLDS: &[Site] = &[Site {
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: PROVIDERS,
     source_tree: "openbitfun",
-    package: "crates/wiring/seams",
+    seed_root: SEED,
     hosted: HOSTED,
     seams: SEAMS,
     holds: HOLDS,
