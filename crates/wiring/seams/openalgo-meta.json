@@ -1,0 +1,37 @@
+{
+  "id": "openalgo",
+  "name": "OpenAlgo",
+  "description": "自托管的算法交易平台：下单、持仓、期权链、策略与回测。",
+  "icon": "ChartCandlestick",
+  "category": "finance",
+  "tags": ["交易", "期权", "策略"],
+  "version": 1,
+  "created_at": 0,
+  "updated_at": 0,
+  "permissions": {
+    "fs": {
+      "read": ["{appdata}"],
+      "write": ["{appdata}"]
+    },
+    "shell": {
+      "allow": ["python"],
+      "backend": "python"
+    },
+    "node": {
+      "enabled": true,
+      "max_memory_mb": 128,
+      "timeout_ms": 5000
+    }
+  },
+  "ai_context": null,
+  "runtime_profile": "compatibility",
+  "i18n": {
+    "locales": {
+      "zh-CN": {
+        "name": "OpenAlgo",
+        "description": "自托管的算法交易平台：下单、持仓、期权链、策略与回测。",
+        "tags": ["交易", "期权", "策略"]
+      }
+    }
+  }
+}

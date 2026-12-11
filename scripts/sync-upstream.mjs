@@ -1,20 +1,18 @@
 #!/usr/bin/env node
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { REPOSITORY_ROOT, pnpmEnvironment, run } from './target-dir.mjs';
 import {
   TREE_MANIFEST,
   absorbedProjects,
-  carriedPatchEdges,
-  declaredPatchFiles,
+  declaredSeams,
   faceFiles,
   mechanism,
-  midwayPlaces,
   mirrorRoot,
   seedAt,
   seriesHome,
-  statedPlace,
+  seamEdges,
   takeRoot,
   userRoot,
 } from './absorbed-sources.mjs';
@@ -31,6 +29,9 @@ const CARRIED_TABLES = [
   { table: 'patch.crates-io', head: /^\s*\[patch\.crates-io[.\]]/u },
   { table: 'profile', head: /^\s*\[profile[.\]]/u },
 ];
+
+/** The one card the seam crates land through rows of: the crate the two providers are read at, which is where a seam crate is read. */
+const SEAM_CARRIER = 'third_party/agent-sdk/src/crates/providers/Cargo.toml';
 
 /**
  * The notice every copy of this product carries: each tree it names stands where the declaration states it, so a notice
@@ -54,10 +55,14 @@ function take(projects, environment) {
   console.log(`[sync-upstream] take: ${projects.map((project) => project.id).join(', ')} stand taken`);
 }
 
-function payload(projects) {
+function payload(projects, environment) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
-  for (const { id, at } of syncOpenAlgoFrontend(project, hostEnvironment())) {
+  const laid = (view, site, text) => {
+    const at = join(mirrorRoot({ id: view.tree }), ...site.file.split('/'));
+    return existsSync(at) ? readFileSync(at, 'utf8') : text;
+  };
+  for (const { id, at } of syncOpenAlgoFrontend(project, environment, laid)) {
     console.log(`[sync-upstream] payload: ${id} stands landed, and the bundle the host embeds stands at ${relative(REPOSITORY_ROOT, at)}`);
   }
 }
@@ -74,20 +79,21 @@ export async function compose(projects, environment) {
   notice();
   take(projects, environment);
   syncAbsorbedMembers();
-  patches();
-  payload(projects);
+  seams();
   buildWrapper(environment);
   wrapperCard();
   cratesLock(environment);
   console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPOSITORY_ROOT, wrapperCard())} is the same value for the builds that read a card`);
   fronts(projects, environment);
+  payload(projects, hostEnvironment());
 }
 
-function patchOne(name, place, site) {
+/** One site of a declaration laid where it states: the text the seed states at that file, made stand. */
+function seamSite(place, site) {
   const at = join(mirrorRoot({ id: place.tree }), ...site.file.split('/'));
   if (site.rows !== undefined) {
     if (!existsSync(at)) {
-      throw new Error(`[sync-upstream] patches/${name} states the rows ${place.tree}/${site.file} carries, and no file the take laid stands there`);
+      throw new Error(`[sync-upstream] ${place.landed} states the rows ${place.tree}/${site.file} carries, and no file the take laid stands there`);
     }
     writeFileSync(at, restateRows(readFileSync(at, 'utf8'), site), 'utf8');
     return;
@@ -132,21 +138,24 @@ function restated(text, { table, head }, rows) {
  * Every declaration laid where it names, then the tables the root card carries from the trees restated in one place; a
  * crate a declaration brings stands as a row of the dependency table, the one reach every crate of the workspace reads.
  */
-function patches() {
-  const declared = declaredPatchFiles();
+function seams() {
+  const declared = declaredSeams();
   const crates = new Map();
-  for (const { name, place, face } of declared) {
-    for (const site of faceFiles(face, place)) patchOne(name, place, site);
+  for (const { place, face } of declared) {
+    for (const site of faceFiles(face, place)) seamSite(place, site);
     for (const crate of Array.isArray(face?.crates) ? face.crates : []) crates.set(crate.key, crate);
   }
   const root = join(mirrorRoot(seriesHome()), TREE_MANIFEST);
   for (const carried of CARRIED_TABLES) {
     const rows = rootTableOf(carried.table);
     if (rows.length === 0) continue;
-    const text = restated(readFileSync(root, 'utf8'), carried, rows);
-    writeFileSync(root, carried.table === 'workspace.dependencies' ? carriedPatchEdges(TREE_MANIFEST, text, [...crates.values()]) : text, 'utf8');
+    let text = restated(readFileSync(root, 'utf8'), carried, rows);
+    if (carried.table === 'workspace.dependencies' && crates.size > 0) {
+      text = seamEdges(SEAM_CARRIER, text, [...crates.values()]);
+    }
+    writeFileSync(root, text, 'utf8');
   }
-  console.log(`[sync-upstream] patches: ${declared.length} declaration(s) stand laid, and the root card carries the tables they add to`);
+  console.log(`[sync-upstream] seams: ${declared.length} declaration(s) stand laid, and the root card carries the tables they add to`);
 }
 
 function fronts(projects, environment) {
@@ -155,11 +164,4 @@ function fronts(projects, environment) {
     const held = pnpmEnvironment(environment);
     run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', `--dir=${mirrorRoot(project)}`], mirrorRoot(project), held);
   }
-}
-
-export function dissolve() {
-  const product = statedPlace('成品仓');
-  const gone = midwayPlaces().filter(({ at }) => at !== product && !at.startsWith(`${product}${sep}`));
-  for (const { at } of gone) rmSync(at, { recursive: true, force: true });
-  console.log(`[sync-upstream] 消融: ${gone.map(({ name }) => name).join(', ')} leave the working root`);
 }

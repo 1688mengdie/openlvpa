@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::exit;
 
 pub mod ai_adapters;
+pub mod holds;
 
 macro_rules! specs {
     ($($module:ident),* $(,)?) => {
@@ -20,13 +21,22 @@ macro_rules! specs {
 specs!(ai_adapters);
 
 pub struct CrateSpec {
-    /// The crate this spec acts on, stated from the repository root, which is the one base every place this pass reads is
-    /// stated from, and the tree that crate is read below.
+    /// The crate this spec acts on, stated from the tree root, and the tree that crate is read below.
     pub crate_root: &'static str,
     pub source_tree: &'static str,
     pub package: &'static str,
     pub hosted: &'static [HostedSeam],
     pub seams: &'static [Seam],
+    /// The units of the crate the seed states a body for, each named by the form it is written in and the name it carries.
+    pub holds: &'static [holds::Site<'static>],
+}
+
+impl CrateSpec {
+    /// The directory the seed states the sites of this crate below: the path a site names is read under it, and every
+    /// site of this pass reads one base.
+    pub fn seed(&self) -> PathBuf {
+        crate::sources::repository_root().join(self.package)
+    }
 }
 
 /// The crate a seam is: the place it stands at below the repository root, the package its card states, the name its body

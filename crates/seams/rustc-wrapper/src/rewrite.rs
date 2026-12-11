@@ -140,6 +140,14 @@ fn land(
         text = insert_row(&text, &row, "dependencies");
         write_in_place(&card, text.into_bytes(), &mut landed.footprint)?;
     }
+    for site in spec.holds {
+        let at = rules::holds::host(spec, site);
+        let text = fs::read_to_string(&at)?;
+        let next = rules::holds::landed(&text, site, spec).map_err(|reason| std::io::Error::new(std::io::ErrorKind::InvalidData, reason))?;
+        if next != text {
+            write_in_place(&at, next.into_bytes(), &mut landed.footprint)?;
+        }
+    }
     Ok(())
 }
 

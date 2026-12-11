@@ -11,9 +11,9 @@ const SCRIPT_DIR = join(REPOSITORY_ROOT, 'scripts');
 
 export const DECLARATION_PATH = join(SCRIPT_DIR, 'absorbed-sources.json');
 
-const PATCH_DIRECTORY = join(SCRIPT_DIR, '..', 'patches');
+const SEAM_DIRECTORY = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams');
 
-const PATCH_SUFFIX = '.patch.json';
+const SEAM_SUFFIX = '.json';
 
 export const LANDING_TREES = Object.freeze({ member: 'member:', frontend: 'frontend:' });
 
@@ -373,7 +373,7 @@ export function frontendProduct(project) {
   return { ...stated, root: join(payloadFrontendOf(project), ...segmentsOf(stated.source)) };
 }
 
-/** The text a declaration writes at one site, read whole off the one file this repository states for it. */
+/** The one file this repository states the text of a landing in, read whole; a unit of a source is named by its own name. */
 export function seedAt(writes) {
   const held = typeof writes === 'string' ? writes : writes?.file;
   if (typeof held !== 'string' || held === '') {
@@ -385,7 +385,7 @@ export function seedAt(writes) {
 
 /** `member:` names a tree, `frontend:` names a root inside a tree, and the rest of the name is the path inside it. */
 export function landedPlace(declarationName, stated, projects) {
-  const name = declarationName.endsWith(PATCH_SUFFIX) ? `patches/${declarationName}` : declarationName;
+  const name = declarationName.endsWith(SEAM_SUFFIX) ? `crates/wiring/seams/${declarationName}` : declarationName;
   if (typeof stated !== 'string' || stated.trim() === '') {
     throw new Error(`[absorbed-sources] ${name} states no \`landed\`, and a declaration names the place it lands as \`member:<tree>/<path>\` or \`frontend:<tree>/<path>\``);
   }
@@ -446,33 +446,36 @@ function namedSites(entry) {
   };
 }
 
-export function declaredPatchFiles() {
-  if (!existsSync(PATCH_DIRECTORY)) return [];
+/** Every declaration this repository states, read off the one directory they stand in. */
+export function declaredSeams() {
+  if (!existsSync(SEAM_DIRECTORY)) return [];
   const projects = absorbedProjects();
-  return readdirSync(PATCH_DIRECTORY)
-    .filter((entry) => entry.endsWith(PATCH_SUFFIX))
+  return readdirSync(SEAM_DIRECTORY)
+    .filter((entry) => entry.endsWith(SEAM_SUFFIX))
     .sort()
     .map((name) => {
-      const face = readJsonText(readFileSync(join(PATCH_DIRECTORY, name), 'utf8'), `[absorbed-sources] patches/${name}`);
+      const face = readJsonText(readFileSync(join(SEAM_DIRECTORY, name), 'utf8'), `crates/wiring/seams/${name}`);
       const place = landedPlace(name, face?.landed, projects);
       return { name, face, place, files: faceFiles(face, place) };
     });
 }
 
-/** The table a card carries a crate row under: the root card reaches every crate of the workspace, a member card reaches its own. */
-export function carriedPatchEdges(where, text, crates) {
+/**
+ * The rows a seam crate lands as, under the table of the card that carries it: a target under the root card read by no
+ * single crate, and a member card reached by the one crate that reads it.
+ */
+export function seamEdges(card, text, crates) {
   if (crates.length === 0) return text;
-  const root = where === TREE_MANIFEST;
-  const table = root ? 'workspace.dependencies' : 'dependencies';
+  const table = card === TREE_MANIFEST ? 'workspace.dependencies' : 'dependencies';
   const fresh = crates.filter((crate) => !memberDependencyKeys(text).has(crate.key));
   if (fresh.length === 0) return text;
   const run = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split('\n');
   const at = tableEnd(lines, table);
   if (at < 0) {
-    throw new Error(`[absorbed-sources] the card ${where} carries no \`[${table}]\`, and patches/ requires a crate that table is the reach of`);
+    throw new Error(`[absorbed-sources] the card ${card} carries no \`[${table}]\`, and a seam crate lands in a row that table is the reach of`);
   }
-  const rows = fresh.map((crate) => `${crate.key} = { ${['path = ' + JSON.stringify(crate.path), 'workspace = true', featureRow(crate.features)].filter((row) => row !== null).join(', ')} }`);
+  const rows = fresh.map((crate) => `${crate.key} = { ${['path = ' + JSON.stringify(relative(dirname(card), crate.path).split(sep).join('/')), 'workspace = true', featureRow(crate.features)].filter((row) => row !== null).join(', ')} }`);
   lines.splice(at, 0, ...rows);
   return lines.join(run);
 }

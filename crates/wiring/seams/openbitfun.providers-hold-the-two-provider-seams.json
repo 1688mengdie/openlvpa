@@ -1,0 +1,10 @@
+{
+  "landed": "member:openbitfun/third_party/agent-sdk/src/crates/providers",
+  "lands": [
+    { "file": "src/providers/shared.rs", "holds": "call:apply_custom_headers" }
+  ],
+  "crates": [
+    { "key": "lvpa_codebuddy_adapter", "path": "crates/seams/codebuddy-adapter" },
+    { "key": "lvpa_qoder_adapter", "path": "crates/seams/qoder-adapter" }
+  ]
+}

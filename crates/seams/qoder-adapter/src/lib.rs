@@ -71,7 +71,8 @@ pub(crate) const X_TAIJI_QODER_UID: &str = "x-taiji-qoder-uid";
 pub(crate) const X_TAIJI_QODER_USER_INFO: &str = "x-taiji-qoder-user-info";
 pub(crate) const X_TAIJI_QODER_KEY: &str = "x-taiji-qoder-key";
 
-fn is_qoder_url(url: &str) -> bool {
+/// Whether a request is addressed to the gateway this crate signs for: the one host whose requests carry a signed body.
+pub fn is_qoder_url(url: &str) -> bool {
     let Some(rest) = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))

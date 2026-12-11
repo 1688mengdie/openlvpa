@@ -1,3 +1,4 @@
+use super::holds::Site;
 use super::{CrateSpec, HostedSeam, OwnedCrate, Seam, SeamDependency};
 
 /// The two crates this repository adds for the two providers, each stated once: the place it stands at, the package its
@@ -18,8 +19,8 @@ const QODER: OwnedCrate = OwnedCrate {
 
 const PROVIDERS: &str = "third_party/agent-sdk/src/crates/providers";
 
-/// The packages the faces of these two crates read. A card of this repository states a version once, and the lock under the
-/// workspace it resolves fixes it.
+/// The members of the seeded table a card of this repository states no version of: the lock under the workspace resolves
+/// them, and one of them stands declared because the seam crate this repository carries asks for it.
 const CODEBUDDY_READS: &[SeamDependency] = &[SeamDependency::member("serde_json")];
 
 const QODER_READS: &[SeamDependency] = &[
@@ -48,10 +49,22 @@ const HOSTED: &[HostedSeam] = &[
     HostedSeam::of(&SEAMS[1], "openbitfun", "src/crates/adapters"),
 ];
 
+/// The unit of the crate's client the two providers are read at: the one call that puts a configured header on a request,
+/// and the seed file stating the headers the two providers answer with. The call stands as the tree states it, and the
+/// headers land in a module beside it, so a crate the host already builds reads two providers more and none of its own
+/// units is rewritten.
+const HOLDS: &[Site] = &[Site {
+    file: "src/providers/shared.rs",
+    form: "call",
+    name: "apply_custom_headers",
+    writes: "crates/wiring/seams/providers.headers.rs",
+}];
+
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: PROVIDERS,
     source_tree: "openbitfun",
-    package: "obf-agent-providers",
+    package: "crates/wiring/seams",
     hosted: HOSTED,
     seams: SEAMS,
+    holds: HOLDS,
 };
