@@ -36,6 +36,7 @@ import {
   patchedCrateEdges,
   rootCardPath,
   rootDependencyKeys,
+  rootEdgeOf,
   seriesHome,
   shellDirectory,
   snapshotMemberOf,
@@ -70,6 +71,8 @@ const VENDOR_DIRECTORY = 'vendor';
 const LANDED_FACES = ['series', 'features'];
 
 const DEPENDENCIES_TABLE = 'workspace.dependencies';
+
+const DEMANDED_TABLE = /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
 
 const GIT_FIELDS = ['git', 'rev', 'tag', 'branch', 'registry'];
 
@@ -312,6 +315,27 @@ export function dependencyLines(absorbed) {
   ]);
 }
 
+function unmatchedKeys(rows, keys) {
+  const stated = new Set(rows.flatMap((row) => {
+    const named = row.match(CARD_ROW);
+    return named === null ? [] : [bareKeyOf(named[2].split('.').pop())];
+  }));
+  return keys.filter((key) => !stated.has(key));
+}
+
+function rootSeries(project, key) {
+  const stated = readFileSync(join(mirrorRoot(project), TREE_MANIFEST), 'utf8').split(/\r?\n/u)
+    .map((line) => line.match(new RegExp(`^\\s*${key}\\s*=\\s*(?:\\{\\s*)?version\\s*=\\s*"([^"]*)"`, 'u')))
+    .find((held) => held !== null);
+  if (stated === undefined) {
+    throw new Error(
+      `[sync-absorbed-members] ${key} is read off the table of ${project.id} by a member card, and that table states no series of it: ` +
+        'a key here stands as the series the tree publishes, and a member reading it off a table that names none resolves nothing',
+    );
+  }
+  return stated[1];
+}
+
 const SERIES = /^[~^]?(\d+)/u;
 
 const EXACT_SERIES = /^=\s*(\d+)(?:\.|$)/u;
@@ -549,49 +573,31 @@ function byteFidelityRegion(project) {
   };
 }
 
-function attributeSpans(attributesText) {
-  const spans = [];
-  let opened = null;
-  for (const line of textLines(attributesText)) {
-    const stated = line.replace(/\r$/, '');
-    if (opened !== null) {
-      opened.rows.push(stated);
-      continue;
-    }
-    if (!stated.startsWith(ATTRIBUTES_SENTINEL) || !stated.endsWith(ATTRIBUTES_GENERATED)) continue;
-    opened = { begin: stated, rows: [] };
-    spans.push(opened);
-  }
-  return spans;
+function recordsEnd(stated, begin) {
+  return stated === `${begin.slice(0, -ATTRIBUTES_GENERATED.length).trimEnd()} end`;
 }
 
 function attributeText(attributesText, regionList) {
-  const spans = attributeSpans(attributesText);
-  const stated = new Set(spans.map((span) => span.begin));
-  const regions = regionList.filter((region) => stated.has(region.begin));
-  const replaced = new Map(regions.map((region) => [region.begin, [region.begin, ...region.rows, region.end]]));
+  const replaced = new Map(regionList.map((region) => [region.begin, [region.begin, ...region.rows, region.end]]));
+  const written = new Set();
   const held = [];
   let opened = null;
   for (const line of textLines(attributesText)) {
     const at = line.replace(/\r$/, '');
     if (opened === null) {
-      if (!replaced.has(at)) {
+      if (!replaced.has(at) || written.has(at)) {
         held.push(line);
         continue;
       }
       opened = at;
+      written.add(at);
       held.push(...replaced.get(at));
       continue;
     }
     if (recordsEnd(at, opened)) opened = null;
   }
-  const written = new Set(regions.map((region) => region.begin));
   held.push(...regionList.filter((region) => !written.has(region.begin)).flatMap((region) => [region.begin, ...region.rows, region.end]));
   return held.join(lineTerminator(attributesText));
-}
-
-function recordsEnd(stated, begin) {
-  return stated === `${begin.slice(0, -ATTRIBUTES_GENERATED.length).trimEnd()} end`;
 }
 
 function writeAttributes(text) {
@@ -1469,12 +1475,24 @@ function memberBelow(stated) {
   return stated !== null && memberDirectories().some((directories) => directories.has(stated));
 }
 
+const NO_SERIES = null;
+
+function oneSeriesRow(row) {
+  const stated = row.match(CARD_ROW);
+  if (stated === null) return row;
+  const held = tomlValue(stated[3]);
+  if (held.at !== 'table') return row;
+  const version = held.fields.get('version');
+  if (version === undefined || version.at !== 'string') return row;
+  return `${stated[1]}${stated[2]} = ${renderDependencyValue({ ...held, fields: [...held.fields].map(([field, value]) => (field === 'version' ? [field, producedText(value.text)] : [field, value])) })}`;
+}
+
 function carryDependencyRow(key, value, trail, project) {
   const held = tomlValue(value);
   if (held.at === 'array') throw new Error(`[sync-absorbed-members] \`${key}\` states ${renderDependencyValue(held)}, and a dependency row states a series or a table`);
   const fields = held.at === 'table' ? [...held.fields].map(([field, value]) => [field, conformingShape(field, value)]) : [];
   if (fields.some(([named]) => GIT_FIELDS.includes(named))) return landedGitRow(key, new Map(fields), project);
-  return `${key} = ${renderDependencyValue(landedPath(held, project))}${trail}`;
+  return oneSeriesRow(`${key} = ${renderDependencyValue(landedPath(held, project))}${trail}`);
 }
 
 function landedPath(held, project) {
@@ -1881,7 +1899,7 @@ function treeCard(text, belowCard) {
 
 function treeCardRows(text, belowCard) {
   const held = treeLines(unquotedTree(text)).filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
-  return treeLines(pathRequestsOff(held.join(''), belowCard));
+  return treeLines(pathRequestsOff(held.join('')));
 }
 
 function cardHeadOf(line) {
@@ -2043,8 +2061,6 @@ const REQUEST_FIELDS = [PATH_FIELD, VERSION_FIELD];
 
 const WORKSPACE_FIELD = /^workspace\s*=/u;
 
-const LOCAL_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
-
 function splitDeclarations(body) {
   const fields = [];
   let depth = 0;
@@ -2081,11 +2097,11 @@ function joinAside(below, stated) {
 }
 
 function memberTable(head) {
-  return LOCAL_EDGE_TABLE.test(head);
+  return DEMANDED_TABLE.test(head);
 }
 
-function pathField(assigned) {
-  const held = assigned.value.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
+function pathField(stated) {
+  const held = stated.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
   if (held === null) return null;
   const fields = splitDeclarations(held[1]);
   const field = fields.find((one) => PATH_FIELD.test(one));
@@ -2093,35 +2109,28 @@ function pathField(assigned) {
   return { fields, text: pathStated(field.slice(field.indexOf('=') + 1).trim()) };
 }
 
-function requestEdge(stated, belowCard) {
+function requestEdge(stated) {
   const assigned = rowKeyOf(stated);
   if (assigned === null) return null;
-  const path = pathField(assigned);
+  const path = pathField(assigned.value);
   if (path === null) return null;
-  return { key: assigned.key, value: assigned.value, path, at: joinAside(directoryOf(belowCard), path.text) };
+  return { key: assigned.key, value: assigned.value, path };
 }
 
-function pathRequestOff(stated, belowCard) {
-  const edge = requestEdge(stated, belowCard);
-  if (edge === null) return stated;
-  return `${edge.key} = ${requestFieldsOff(edge)}`;
-}
-
-function requestFieldsOff({ value, path, at }) {
+function requestFieldsOff({ value, path }) {
   if (value === undefined) return value;
   if (!path.fields.some((field) => VERSION_FIELD.test(field))) return value;
   if (path.fields.some((field) => WORKSPACE_FIELD.test(field))) return value;
   const kept = path.fields.filter((field) => !REQUEST_FIELDS.some((pattern) => pattern.test(field)));
-  const pointed = `{ ${['workspace = true', ...kept].join(', ')} }`;
-  if (memberBelow(at)) return pointed;
-  if (kept.length === 0) {
-    throw new Error(`[sync-absorbed-members] a row requests path ${JSON.stringify(path.text)} and states version beside it, and no member of ` +
-      'this workspace stands there: a row that states its series is a row read off the registry, and one here names the member it reads');
-  }
-  return pointed;
+  return `{ ${['workspace = true', ...kept].join(', ')} }`;
 }
 
-export function pathRequestsOff(text, belowCard) {
+function memberRequestKeys(project) {
+  const text = pathRequestsOff(readFileSync(treeFile(project, 'seed', 'Cargo.toml'), 'utf8'));
+  return new Set(tableEntries(text, 'workspace.dependencies', `${project.id}/Cargo.toml`).map((entry) => entry.key));
+}
+
+export function pathRequestsOff(text) {
   let head = '';
   return treeLines(text)
     .map((line) => {
@@ -2131,7 +2140,8 @@ export function pathRequestsOff(text, belowCard) {
         return line;
       }
       if (!memberTable(head)) return line;
-      return `${pathRequestOff(stated, belowCard)}${line.slice(stated.length)}`;
+      const edge = requestEdge(stated);
+      return `${edge === null ? stated : `${edge.key} = ${requestFieldsOff(edge)}`}${line.slice(stated.length)}`;
     })
     .join('');
 }
@@ -2143,7 +2153,7 @@ function cardFieldsWithoutLicenceFile(text) {
 function rootTablesCard(project) {
   const card = treeRowsResolved(project, readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
   const stated = rootDependencyKeys(card);
-  const facets = treeCard(treeTablesResolved(project, crateCardOf(project), pathRequestsOff(card, crateCardOf(project))), crateCardOf(project));
+  const facets = treeCard(treeTablesResolved(project, crateCardOf(project), pathRequestsOff(card)), crateCardOf(project));
   const tables = splitLines(facets).map(contentOf);
   const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
   const close = open === -1 ? -1 : nextHeader(tables, open + 1);
@@ -2388,6 +2398,7 @@ function seedCard(text) {
 export function rootCard() {
   const hostText = readFileSync(join(mirrorRoot(seriesHome()), TREE_MANIFEST), 'utf8');
   const expected = expectedSegments();
+  const requests = expected.map(({ project }) => ({ project, keys: memberRequestKeys(project) }));
   const profiles = buildProfileLines(expected.map(({ project, segments }) => ({
     project,
     blocks: segments.profiles ?? [],
@@ -2405,7 +2416,7 @@ export function rootCard() {
     { at: 'workspace.package', rows: packageDataLines() },
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
     ...lintsParts(),
-    { at: DEPENDENCIES_TABLE, rows: dependencyLines(data) },
+    { at: DEPENDENCIES_TABLE, rows: dependencyLines(data, requests) },
     { at: 'patch.crates-io', rows: patchLines(expected.flatMap(({ project, segments }) => (segments.patches ?? []).map((row) => landedRow(row, project))), [...singleSeries.values()].flatMap((held) => held.lines)) },
     ...profileParts(profiles),
     { attributes: absorbedProjects().map((project) => byteFidelityRegion(project)) },

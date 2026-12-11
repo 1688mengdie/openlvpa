@@ -480,7 +480,8 @@ function rootEdgePath(project, crate) {
 }
 
 export function rootEdgeOf(project, crate) {
-  return `${crate.key} = { ${[`path = ${JSON.stringify(rootEdgePath(project, crate))}`, featureRow(crate.features)].join(', ')} }`;
+  const series = crate.version === null || crate.version === undefined ? null : `version = ${JSON.stringify(crate.version)}`;
+  return `${crate.key} = { ${[`path = ${JSON.stringify(rootEdgePath(project, crate))}`, series, featureRow(crate.features)].filter((row) => row !== null).join(', ')} }`;
 }
 
 export function memberEdgeOf(crate) {
