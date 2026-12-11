@@ -345,7 +345,7 @@ impl std::fmt::Display for Unresolved {
     }
 }
 
-pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
+fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     let root = Path::new(&tree.root);
     if root.is_absolute() {
         return root.to_path_buf();

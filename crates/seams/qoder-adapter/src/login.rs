@@ -16,20 +16,6 @@ use std::collections::HashMap;
 use crate::wasm::QoderWasm;
 use crate::{QODER_GATEWAY_HOST, X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
 
-/// Inference request URL the gateway signs and serves.
-pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
-
-/// Model catalog endpoint on the gateway.
-#[allow(dead_code)]
-pub(crate) const MODEL_LIST_URL: &str = "https://gateway.qoder.com.cn/api/v2/model/list?Encode=1";
-
-/// Default model routing key.
-const DEFAULT_MODEL: &str = "auto";
-
-/// Wire format of the resolved credential. The Qoder CN gateway speaks the
-/// ordinary OpenAI wire format, so the host rides its existing openai flow.
-pub(crate) const MODEL_FORMAT: &str = "openai";
-
 /// The three signing materials the signature path consumes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QoderSignature {
@@ -102,20 +88,6 @@ pub(crate) fn build_signature(
     })
 }
 
-/// Derives the signing materials as the reserved header map the config carries.
-///
-/// This is the seam's single material-producing entry point: the returned map is
-/// exactly what `request::signed_request` reads back out of `AIConfig::custom_headers`.
-pub fn derive_login_materials(
-    uid: &str,
-    organization_id: Option<&str>,
-    organization_tags: Option<&serde_json::Value>,
-    data_policy_agreed: Option<&serde_json::Value>,
-) -> Option<HashMap<String, String>> {
-    let signature = build_signature(uid, organization_id, organization_tags, data_policy_agreed)?;
-    Some(signature.to_materials())
-}
-
 /// What the host needs to seed its own credential record. Plain values only: the
 /// host formats and persists them, so the seam never sees a host type.
 ///
@@ -130,37 +102,6 @@ pub struct QoderCredential {
     pub expires_at_ms: i64,
     /// Signing materials as the reserved `custom_headers` map, ready to store.
     pub materials: HashMap<String, String>,
-}
-
-/// The runtime endpoint set the host wires into its model entry.
-pub struct QoderRequestProfile {
-    pub api_key: String,
-    pub base_url: String,
-    pub request_url: String,
-    pub format: String,
-    pub extra_headers: HashMap<String, String>,
-    pub expires_at: Option<i64>,
-}
-
-/// Renders the endpoint set for a resolved credential.
-///
-/// The signing materials ride the credential's stored `custom_headers`, so the
-/// profile carries no header material: the host reads the materials back from
-/// the credential when it builds the `AIConfig`.
-pub fn request_profile(credential: &QoderCredential) -> QoderRequestProfile {
-    QoderRequestProfile {
-        api_key: credential.job_token.clone(),
-        base_url: QODER_GATEWAY_HOST.to_string(),
-        request_url: MODEL_REQUEST_URL.to_string(),
-        format: MODEL_FORMAT.to_string(),
-        extra_headers: credential.materials.clone(),
-        expires_at: Some(credential.expires_at_ms),
-    }
-}
-
-/// Provider metadata used to seed a new model entry.
-fn suggested() -> (&'static str, &'static str, &'static str) {
-    (QODER_GATEWAY_HOST, DEFAULT_MODEL, MODEL_FORMAT)
 }
 
 /// Qoder CN OpenAPI origin (PAT -> job-token exchange, userinfo).
@@ -286,26 +227,6 @@ impl QoderCredential {
     /// True when the job token is still within its validity window.
     pub fn is_live(&self) -> bool {
         !self.job_token.is_empty() && self.expires_at_ms > now_ms()
-    }
-
-    /// Renders the host-persisted refresh blob: PAT and job token on two lines.
-    pub fn to_store_blob(&self) -> String {
-        format!("{}\n{}", self.personal_token, self.job_token)
-    }
-
-    /// Parses a host-persisted blob back into `(personal_token, job_token)`.
-    ///
-    /// A blob without a separator carries only the personal token.
-    pub fn parse_store_blob(blob: &str) -> Option<(String, String)> {
-        let mut parts = blob.splitn(2, '\n');
-        let personal_token = parts.next()?;
-        if personal_token.is_empty() {
-            return None;
-        }
-        Some((
-            personal_token.to_string(),
-            parts.next().unwrap_or("").to_string(),
-        ))
     }
 }
 
