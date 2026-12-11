@@ -16,8 +16,10 @@ import {
   seriesHome,
   statedPlace,
   takeRoot,
+  userRoot,
   wordsLanding,
-} from './absorbed-sources.mjs';import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+} from './absorbed-sources.mjs';
+import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
@@ -57,9 +59,17 @@ function take(projects, environment) {
 function payload(projects) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
-  for (const { id, at } of syncOpenAlgoFrontend(project)) {
+  for (const { id, at } of syncOpenAlgoFrontend(project, hostEnvironment())) {
     console.log(`[sync-upstream] payload: ${id} stands landed, and the bundle the host embeds stands at ${relative(REPOSITORY_ROOT, at)}`);
   }
+}
+
+/**
+ * The one directory the host reads its user data below, which is the place this chain states: the host resolves
+ * `get_user_config_root()` from the environment the build carries, and the payload is released where the host reads it.
+ */
+function hostEnvironment() {
+  return { OPENBITFUN_USER_ROOT: userRoot() };
 }
 
 export async function compose(projects, environment) {

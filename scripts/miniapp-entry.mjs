@@ -540,7 +540,7 @@ function cardOf(payload, name) {
   return readFileSync(join(payloadBundleRoot(payload), name), 'utf8');
 }
 
-function landAndReleasePayload(project) {
+function landAndReleasePayload(project, environment) {
   const payload = payloadDeclaration();
   const product = landingProduct(project);
   const page = splitPage(readFileSync(join(product, LANDED.page), 'utf8').replace(/\r\n/g, '\n'));
@@ -560,7 +560,8 @@ function landAndReleasePayload(project) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));
   }
   const requirements = servedOf(backend, backend.requirements);
-  return [{ id: project.id, at: payloadBundles(project, { places, requirements: places.get(requirements) }) }];
+  const at = payloadBundles(project, { places, requirements: places.get(requirements) }, environment);
+  return [{ id: project.id, at }];
 }
 
 /**
@@ -569,7 +570,7 @@ function landAndReleasePayload(project) {
  * `PathManager::miniapps_dir` on first launch. The closure the app runs on is staged beside it once, read off the
  * requirements file the same landing carries.
  */
-export function payloadBundles(project, { places, requirements }) {
+export function payloadBundles(project, { places, requirements }, environment) {
   const payload = payloadDeclaration();
   const bundle = join(payloadBundleRoot(payload), payload.appId);
   const source = join(bundle, LANDED.source);
@@ -586,7 +587,7 @@ export function payloadBundles(project, { places, requirements }) {
     interpreter: payload[DECLARED.closure[1]],
     requirements,
     packages: closureDirectory(project, payload),
-    environment: process.env,
+    environment: { ...(environment ?? process.env), PYTHONPATH: closureDirectory(project, payload) },
   });
   return bundle;
 }

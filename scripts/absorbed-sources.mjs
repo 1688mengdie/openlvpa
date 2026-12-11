@@ -199,7 +199,7 @@ const MINIAPPS_DIRECTORY = 'miniapps';
 
 const USER_PLACE = '用户根';
 
-/** The root `get_user_config_root()` reads, which is the place the chain states and the host's own user root at once. */
+/** The root `get_user_config_root()` reads, which is both the place the chain states and the directory the host's own builds resolve. */
 export function userRoot() {
   return statedPlace(USER_PLACE);
 }
