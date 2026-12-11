@@ -4,33 +4,37 @@ mod request;
 mod response;
 mod wasm;
 
+use crate::wasm::intern_header_name;
+
+/// The client facts the gateway route reads, and the request it is handed before any header or body the transport fixed.
 #[derive(Debug, Clone, Default)]
-pub struct QoderSigningInput {
-    pub model: String,
-    pub api_key: String,
-    pub custom_headers: Option<std::collections::HashMap<String, String>>,
-    pub request: QoderUnsignedRequest,
+pub struct Signing<'a> {
+    pub model: &'a str,
+    pub api_key: &'a str,
+    pub custom_headers: Option<&'a std::collections::HashMap<String, String>>,
+    pub request: UnsignedRequest<'a>,
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct QoderUnsignedRequest {
-    pub url: String,
-    pub body: String,
+pub struct UnsignedRequest<'a> {
+    pub url: &'a str,
+    pub body: &'a str,
 }
 
+/// The request as it goes on the wire, under the body and the headers the transport states of its own.
 #[derive(Debug, Clone)]
-pub struct QoderOutgoing {
+pub struct Signed {
     pub url: String,
     pub body: String,
-    pub headers: Vec<(String, String)>,
+    pub headers: Vec<(&'static str, String)>,
 }
 
-impl QoderSigningInput {
+impl Signing<'_> {
     fn as_config(&self) -> AIConfig {
         AIConfig {
-            api_key: self.api_key.clone(),
-            model: self.model.clone(),
-            custom_headers: self.custom_headers.clone(),
+            api_key: self.api_key.to_string(),
+            model: self.model.to_string(),
+            custom_headers: self.custom_headers.cloned(),
         }
     }
 }
@@ -43,20 +47,18 @@ struct AIConfig {
 
 pub use response::{UnfoldedFrame, UnfoldedPayload, is_qoder_envelope, unfold_frame, unfolded_frame};
 
-pub fn qoder_signed_outgoing(input: &QoderSigningInput, signed_body: Option<&str>) -> QoderOutgoing {
-    let QoderUnsignedRequest { url, body } = &input.request;
+pub fn signed_outgoing(input: &Signing<'_>, signed_body: Option<&str>) -> Signed {
+    let UnsignedRequest { url, body } = &input.request;
     let config = input.as_config();
     let Some((signed_url, encrypted_body)) = qoder_body_override(&config, url, body) else {
-        return QoderOutgoing {
-            url: url.clone(),
-            body: body.clone(),
+        return Signed {
+            url: url.to_string(),
+            body: body.to_string(),
             headers: Vec::new(),
         };
     };
-    let headers = qoder_header_pairs(input, url, body, signed_body.or(Some(&encrypted_body)))
-        .into_iter()
-        .collect();
-    QoderOutgoing {
+    let headers = qoder_header_pairs(input, url, body, signed_body.or(Some(&encrypted_body)));
+    Signed {
         url: signed_url,
         body: encrypted_body,
         headers,
@@ -88,17 +90,17 @@ fn is_qoder_url(url: &str) -> bool {
 }
 
 fn qoder_header_pairs(
-    input: &QoderSigningInput,
+    input: &Signing<'_>,
     url: &str,
     body: &str,
     signed_body: Option<&str>,
-) -> Vec<(String, String)> {
+) -> Vec<(&'static str, String)> {
     qoder_header_map(&input.as_config(), url, body, signed_body)
         .into_iter()
         .filter_map(|(name, value)| {
             let name = name?;
             let value = value.to_str().ok()?;
-            Some((name.as_str().to_string(), value.to_string()))
+            Some((intern_header_name(name.as_str()), value.to_string()))
         })
         .collect()
 }

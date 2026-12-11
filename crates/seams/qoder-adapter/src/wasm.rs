@@ -105,13 +105,13 @@ impl PreparedRequest {
         let map: HashMap<String, String> = serde_json::from_str(&self.headers_json).ok()?;
         Some(
             map.into_iter()
-                .map(|(name, value)| (intern_header_name(name), value))
+                .map(|(name, value)| (intern_header_name(&name), value))
                 .collect(),
         )
     }
 }
 
-fn intern_header_name(name: String) -> &'static str {
+pub(crate) fn intern_header_name(name: &str) -> &'static str {
     use std::collections::HashSet;
     use std::sync::Mutex;
     use std::sync::OnceLock;
@@ -120,10 +120,10 @@ fn intern_header_name(name: String) -> &'static str {
     let mut set = mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(existing) = set.get(name.as_str()) {
+    if let Some(existing) = set.get(name) {
         return existing;
     }
-    let leaked: &'static str = Box::leak(name.into_boxed_str());
+    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
     set.insert(leaked);
     leaked
 }
