@@ -9,32 +9,34 @@
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "workspace_path",
+      "name": "chrome",
       "kind": "unit-member",
       "host": "CreateMiniAppRequest",
+      "through": "chrome",
       "writes": { "file": "crates/seams/openbitfun-miniapp/api.createBackend", "name": "workspace_path", "kind": "rs-field" }
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "workspace_path",
+      "name": "chrome",
       "kind": "unit-member",
       "host": "UpdateMiniAppRequest",
+      "through": "chrome",
       "writes": { "file": "crates/seams/openbitfun-miniapp/api.updateBackend", "name": "workspace_path", "kind": "rs-field" }
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "workspace_path",
+      "name": "chrome",
       "kind": "unit-member",
       "host": "create_miniapp",
-      "through": "request",
+      "through": "chrome",
       "writes": { "file": "crates/seams/openbitfun-miniapp/api.createdBackend", "name": "workspace_path", "kind": "rs-field" }
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "workspace_path",
+      "name": "chrome",
       "kind": "unit-member",
       "host": "update_miniapp",
-      "through": "request",
+      "through": "chrome",
       "writes": { "file": "crates/seams/openbitfun-miniapp/api.updatedBackend", "name": "workspace_path", "kind": "rs-field" }
     }
   ]

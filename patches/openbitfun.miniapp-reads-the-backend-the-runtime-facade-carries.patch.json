@@ -11,18 +11,18 @@
     },
     {
       "file": "src/miniapp/runtime_facade.rs",
-      "name": "ai_context",
+      "name": "i18n",
       "kind": "unit-member",
       "host": "update_market_app",
-      "through": "backend",
+      "through": "chrome",
       "writes": { "file": "crates/seams/openbitfun-miniapp/facade.stateBackend", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/runtime_facade.rs",
-      "name": "ai_context",
+      "name": "i18n",
       "kind": "unit-member",
       "host": "install_strict_package",
-      "through": "backend",
+      "through": "chrome",
       "writes": { "file": "crates/seams/openbitfun-miniapp/facade.versionBackend", "name": "backend", "kind": "rs-field" }
     }
   ]
