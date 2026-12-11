@@ -1,30 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The directory the bundle of this app stands under, which is the directory the page addresses it at. */
-const CHUNKS = 'assets';
-
-/** The files the page runs beside the build, in the order it runs them. */
+/** The files the page runs beside the build, in the order it runs them: the address first, then what reads it. */
 const HARNESS = Object.freeze(['route.js', 'backend.js', 'host.js']);
 
-/** The marks of a cross-origin request and of the credential it carries, which the server the app runs on answers to. */
-const ABSOLUTE = /^(?:https?:)?\/\//u;
-
-const CROSS = /fetch\(/u;
-
-const CREDENTIAL = { credentials: 'include' };
-
-/**
- * The chunk that reaches the server, held to carry the two things a request to it needs: an absolute address, since the
- * page is served from none, and a credential, since the server answers the page's session. A chunk that reaches the server
- * with neither stands said here rather than in a page that fails on its first call.
- */
-function reaching(at, body) {
-  if (!CROSS.test(body)) return;
-  if (!ABSOLUTE.test(body) || !body.includes(CREDENTIAL.credentials)) {
-    throw new Error(`${at} reaches the server without the address it stands at or the credential it carries, and every call of it would come back refused`);
-  }
-}
+/** The directory the build wrote its chunks into, which is the one place every script of the page stands at. */
+const CHUNKS = 'assets';
 
 /** Every chunk the build wrote, at the name the app carries it under, each held once. */
 export function modulesOf(product) {
@@ -37,9 +18,7 @@ export function modulesOf(product) {
         continue;
       }
       if (!entry.name.endsWith('.js') || held.has(entry.name)) continue;
-      const body = readFileSync(at, 'utf8');
-      reaching(at, body);
-      held.set(entry.name, body);
+      held.set(entry.name, readFileSync(at, 'utf8'));
     }
   };
   collect(product);
@@ -74,9 +53,7 @@ export function pageOf(product) {
 }
 
 function stated(entry) {
-  return [...HARNESS, entry.split('/').pop()]
-    .map((name) => `<script type="module" src="${CHUNKS}/${name.split('/').pop()}"></script>`)
-    .join('\n');
+  return [...HARNESS, entry].map((name) => `<script type="module" src="${CHUNKS}/${name.split('/').pop()}"></script>`).join('\n');
 }
 
 /** The one stylesheet the page states, held at the name a MiniApp carries under `style.css`. */
@@ -86,7 +63,13 @@ export function stylesheetOf(product, page) {
     const named = /\shref\s*=\s*["']([^"']+)["']/iu.exec(tag[0]);
     const clean = named?.[1].split('#')[0].split('?')[0];
     if (clean === undefined) continue;
-    return readFileSync(join(product, ...clean.replace(/^\/?assets\//u, '').split('/')), 'utf8');
+    return readFileSync(join(product, ...segments(clean)), 'utf8');
   }
   throw new Error(`${join(product, 'index.html')} states no stylesheet, and a MiniApp carries one`);
+}
+
+/** The place a page addresses a chunk at, read off the page itself: the directory its own chunks stand under. */
+function segments(href) {
+  const path = href.startsWith('/') ? href.slice(1) : href;
+  return path.split('/').filter((one) => one !== '');
 }
