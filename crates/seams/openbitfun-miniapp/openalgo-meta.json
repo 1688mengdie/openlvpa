@@ -12,11 +12,6 @@
   "version": 1,
   "created_at": 0,
   "updated_at": 0,
-  "backend": {
-    "entry": "app.py",
-    "root": "",
-    "command": []
-  },
   "permissions": {
     "fs": {
       "read": [
@@ -30,9 +25,6 @@
       "allow": [
         "python"
       ]
-    },
-    "net": {
-      "allow": []
     },
     "node": {
       "enabled": true,
@@ -53,6 +45,13 @@
           "策略"
         ]
       }
+    }
+  },
+  "chrome": {
+    "backend": {
+      "entry": "app.py",
+      "root": "",
+      "command": []
     }
   }
 }

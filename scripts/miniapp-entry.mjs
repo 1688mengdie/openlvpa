@@ -601,7 +601,8 @@ function cardOf(payload, name, backend) {
   if (typeof card !== 'object' || card === null || Array.isArray(card)) {
     throw new Error(`[sync-openalgo-frontend] ${name} reads as ${JSON.stringify(card)}, and a card the host opens is an object`);
   }
-  return `${JSON.stringify({ ...card, backend: { ...card.backend, root: backend.served ?? '', command: [payload[DECLARED.closure[1]]] } }, null, 2)}\n`;
+  const chrome = card.chrome ?? {};
+  return `${JSON.stringify({ ...card, chrome: { ...chrome, backend: { ...chrome.backend, root: backend.served ?? '', command: [payload[DECLARED.closure[1]]] } } }, null, 2)}\n`;
 }
 
 function landAndReleasePayload(project) {

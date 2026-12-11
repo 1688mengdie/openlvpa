@@ -16,7 +16,7 @@ CARD = os.path.join(SOURCE_DIR, "..", "meta.json")
 
 def declared():
     with open(CARD, encoding="utf-8") as held:
-        return json.load(held)["backend"]
+        return json.load(held)["chrome"]["backend"]
 
 
 def main():
