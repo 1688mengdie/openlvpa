@@ -6,14 +6,6 @@ use std::process::{exit, Command};
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
 
-    if let Some(root) = sources::workspace_root() {
-        let declaration = root.join(sources::DECLARATION_RELATIVE);
-        if declaration.is_file() {
-            env::set_var(sources::DECLARATION_ENV, &declaration);
-        }
-        env::set_var(sources::REPOSITORY_ENV, &root);
-    }
-
     let real = args.first().cloned();
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let mirror = env::var_os(sources::MIRROR_ENV);
@@ -25,10 +17,10 @@ fn main() {
     }
 }
 
+/// The compiler this pass forwards to, handed the tree facts the pass resolved: both runs read the one resolution this
+/// process took rather than each searching for it again.
 fn forward(program: Option<&str>, rest: impl Iterator<Item = String>, mirror: Option<std::ffi::OsString>) -> Option<i32> {
-    let Some(program) = program else {
-        return None;
-    };
+    let program = program?;
     let mut command = Command::new(program);
     command.args(rest);
     if let Some(root) = sources::workspace_root() {

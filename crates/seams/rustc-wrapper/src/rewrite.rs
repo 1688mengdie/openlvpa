@@ -5,6 +5,7 @@ use std::process::exit;
 
 use crate::edges::{Stated, Version};
 use crate::rules::{self, Rule, Seam, SeamDependency};
+use crate::sources;
 
 pub struct Restored {
     pub path: PathBuf,
@@ -33,22 +34,11 @@ impl Footprint {
             let _ = fs::remove_dir(&dir);
         }
     }
-
-    pub fn forget(&mut self) {
-        self.files.clear();
-        self.dirs.clear();
-    }
 }
 
 pub struct Report {
     pub rewrote: Vec<String>,
     pub footprint: Footprint,
-}
-
-impl Report {
-    pub fn any(&self) -> bool {
-        !self.rewrote.is_empty()
-    }
 }
 
 pub fn apply(args: &mut Vec<String>) -> Report {
@@ -875,7 +865,7 @@ fn write_in_place(path: &Path, bytes: Vec<u8>, footprint: &mut Footprint) -> std
     Ok(())
 }
 
-pub fn save_before_write(path: &Path, footprint: &mut Footprint) -> std::io::Result<()> {
+fn save_before_write(path: &Path, footprint: &mut Footprint) -> std::io::Result<()> {
     if footprint.files.iter().any(|saved| saved.path == path) {
         return Ok(());
     }
@@ -919,12 +909,8 @@ fn create_dir_recording(dir: &Path, footprint: &mut Footprint) -> std::io::Resul
     Ok(())
 }
 
-pub fn subject_of(crate_src: &Path) -> String {
-    let mut text = crate_src.to_string_lossy().replace('\\', "/");
-    if let Some(rest) = text.strip_prefix("//?/") {
-        text = rest.to_string();
-    }
-    text
+fn subject_of(crate_src: &Path) -> String {
+    sources::normalize(crate_src)
 }
 
 /// The crate a compiler invocation was handed: the last source it names, and the directory that source stands in. Every
@@ -933,23 +919,12 @@ pub fn subject_of(crate_src: &Path) -> String {
 fn crate_of(args: &[String]) -> Option<(PathBuf, PathBuf)> {
     let root = args.iter().rev().find(|arg| arg.ends_with(".rs") && !arg.starts_with('-'))?;
     let source = PathBuf::from(root);
-    let source = match fs::canonicalize(&source) {
-        Ok(abs) => strip_unc(abs),
-        Err(_) => source,
-    };
+    let source = fs::canonicalize(&source).unwrap_or(source);
     let crate_src = source.parent()?.to_path_buf();
     Some((source, crate_src))
 }
 
-fn strip_unc(path: PathBuf) -> PathBuf {
-    let text = path.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) => PathBuf::from(rest),
-        None => path,
-    }
-}
-
-pub fn apply_rule(path: &Path, rule: &Rule) -> std::io::Result<Option<String>> {
+fn apply_rule(path: &Path, rule: &Rule) -> std::io::Result<Option<String>> {
     let source = fs::read_to_string(path)?;
     let crlf = source.contains("\r\n");
     let current = normalize(&source);
@@ -999,7 +974,7 @@ impl RootOfTheCrate for Path {
 fn normalized_package(name: &str) -> String {
     name.replace('-', "_").to_ascii_lowercase()
 }
-pub fn edge_key_of(line: &str) -> Option<&str> {
+fn edge_key_of(line: &str) -> Option<&str> {
     let cut = line.find('=')?;
     let alias = line[..cut].trim();
     if alias.is_empty()
@@ -1039,7 +1014,7 @@ fn inline_origin(dependency: &rules::SeamDependency, manifest: &Path, workspace:
     relative_manifest_path(&root.join(&dependency.path), manifest)
 }
 
-pub fn normalize(text: &str) -> String {
+fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
 

@@ -13,7 +13,6 @@
 //! the host's responsibility. `login` exists only to derive signing materials
 //! from a wasm call and to render the host's endpoint profile.
 
-mod affinity;
 mod login;
 mod machine;
 mod request;

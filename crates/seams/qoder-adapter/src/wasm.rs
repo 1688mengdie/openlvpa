@@ -734,46 +734,6 @@ fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
 /// One installable host function, kept beside its name in the registry below.
 type Installer = fn(&mut Linker<QoderWasmHost>) -> Option<()>;
 
-/// `(name, installer)` for every host function this seam registers.
-///
-/// Order is the registration order the module used to see. The names here and
-/// the installers below are one list, so a name without an installer cannot
-/// exist.
-pub const REGISTERED_HOST_FIELDS: &[&str] = &[
-    "__wbindgen_object_drop_ref",
-    "__wbindgen_object_clone_ref",
-    "__wbg___wbindgen_is_object_40c5a80572e8f9d3",
-    "__wbg___wbindgen_is_string_b29b5c5a8065ba1a",
-    "__wbg___wbindgen_is_function_49868bde5eb1e745",
-    "__wbg___wbindgen_is_undefined_c0cca72b82b86f4d",
-    "__wbg_static_accessor_GLOBAL_THIS_a1248013d790bf5f",
-    "__wbg_static_accessor_SELF_24f78b6d23f286ea",
-    "__wbg_static_accessor_GLOBAL_f2e0f995a21329ff",
-    "__wbg_static_accessor_WINDOW_59fd959c540fe405",
-    "__wbg_crypto_38df2bab126b63dc",
-    "__wbg_process_44c7a14e11e9f69e",
-    "__wbg_versions_276b2795b1c6a219",
-    "__wbg_node_84ea875411254db1",
-    "__wbg_msCrypto_bd5a034af96bcba6",
-    "__wbg_require_b4edbdcf3e2a1ef0",
-    "__wbg_now_88621c9c9a4f3ffc",
-    "__wbg_new_99cabae501c0a8a0",
-    "__wbg_set_08463b1df38a7e29",
-    "__wbg_new_with_length_9cedd08484b73942",
-    "__wbg_length_0c32cb8543c8e4c8",
-    "__wbg_subarray_0f98d3fb634508ad",
-    "__wbg_prototypesetcall_3e05eb9545565046",
-    "__wbg_getRandomValues_d49329ff89a07af1",
-    "__wbg_getRandomValues_c44a50d8cfdaebeb",
-    "__wbg_randomFillSync_6c25eac9869eb53c",
-    "__wbg_call_d578befcc3145dee",
-    "__wbg_Error_2e59b1b37a9a34c3",
-    "__wbg___wbindgen_throw_81fc77679af83bc6",
-    "__wbindgen_cast_0000000000000001",
-    "__wbindgen_cast_0000000000000002",
-    "__wbindgen_add_to_stack_pointer",
-];
-
 /// Registers one closure under `field` on `linker`, folding `wasmi`'s error into
 /// the `Option` the installer table shares.
 fn reg<Params, Args>(
@@ -783,65 +743,6 @@ fn reg<Params, Args>(
 ) -> Option<()> {
     linker.func_wrap(WASM_BINDGEN_JS, field, func).ok()?;
     Some(())
-}
-
-// Signature path: how many times a host import was entered.
-//
-// The `qodercontext_new` call this crate makes never returns on the embedded
-// module: it spends the whole budget winding `func[578]`'s loop, and the loop
-// reaches the host only through `__wbg_length`, `__wbg_subarray`,
-// `__wbg_prototypesetcall` and `getRandomValues`. A tray reading of the trap says
-// only "out of fuel"; this is the reading that says which imports the rounds
-// touched and how often, so a later change either to the host glue or to a
-// maintained module is measured against a number rather than against a sentence.
-//
-// It counts and does nothing else: no import's answer depends on it.
-thread_local! {
-    static PROBE_COUNTS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> =
-        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
-}
-
-fn tally(name: &'static str) {
-    PROBE_COUNTS.with(|counts| {
-        *counts.borrow_mut().entry(name).or_insert(0) += 1;
-    });
-}
-
-/// The host imports this thread has entered, with counts.
-pub fn probe_counts() -> std::collections::BTreeMap<&'static str, u64> {
-    PROBE_COUNTS.with(|counts| counts.borrow().clone())
-}
-
-/// Clears the counts so one call's rounds can be read on their own.
-pub fn probe_reset() {
-    PROBE_COUNTS.with(|counts| counts.borrow_mut().clear());
-}
-
-/// Pins what `__wbg_length` answers for a *view*.
-///
-/// A view's length is the module's own state, so pinning it is the one lever that
-/// separates "the loop is a function of this answer" from "the loop is a function
-/// of nothing the host says".
-///
-/// Unset is the product behaviour; the pin is only ever set by a measurement.
-static PROBE_VIEW_LENGTH: std::sync::Mutex<Option<i32>> = std::sync::Mutex::new(None);
-
-/// Pins what `__wbg_length` answers for a view.
-pub fn set_probe_view_length(answer: i32) {
-    if let Ok(mut slot) = PROBE_VIEW_LENGTH.lock() {
-        *slot = Some(answer);
-    }
-}
-
-/// Clears a pin set by [`set_probe_view_length`].
-pub fn clear_probe_view_length() {
-    if let Ok(mut slot) = PROBE_VIEW_LENGTH.lock() {
-        *slot = None;
-    }
-}
-
-fn probe_view_length() -> Option<i32> {
-    PROBE_VIEW_LENGTH.lock().ok().and_then(|slot| *slot)
 }
 
 /// Module name every host import registers under.
@@ -854,7 +755,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbindgen_object_drop_ref",
                 |mut caller: Caller<'_, QoderWasmHost>, reference: i32| {
-                    tally("drop_ref");
                     caller.data_mut().refs.free(reference as u32);
                 },
             )
@@ -864,7 +764,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbindgen_object_clone_ref",
                 |mut caller: Caller<'_, QoderWasmHost>, reference: i32| -> i32 {
-                    tally("clone_ref");
                     let value = caller.data().refs.get(reference as u32).cloned();
                     let value = value.unwrap_or(JsValue::Undefined);
                     caller.data_mut().refs.alloc(value) as i32
@@ -876,7 +775,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg___wbindgen_is_string_b29b5c5a8065ba1a",
                 |caller: Caller<'_, QoderWasmHost>, reference: i32| -> i32 {
-                    tally("is_string");
                     matches!(
                         caller.data().refs.get(reference as u32),
                         Some(JsValue::Str(_))
@@ -1066,7 +964,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg_new_with_length_9cedd08484b73942",
                 |mut caller: Caller<'_, QoderWasmHost>, len: i32| -> i32 {
-                    tally("new_with_length");
                     caller
                         .data_mut()
                         .refs
@@ -1081,20 +978,13 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg_length_0c32cb8543c8e4c8",
                 |caller: Caller<'_, QoderWasmHost>, reference: i32| -> i32 {
-                    tally("length");
-                    if let Some(pinned) = probe_view_length() {
-                        return pinned;
-                    }
                     match caller.data().refs.get(reference as u32) {
                         Some(JsValue::U8Array(U8ArrayData::MemView { len, .. })) => *len as i32,
                         Some(JsValue::U8Array(U8ArrayData::HostBuf(buffer))) => {
                             buffer.lock().map(|data| data.len() as i32).unwrap_or(0)
                         }
                         Some(JsValue::Str(text)) => text.len() as i32,
-                        _ => {
-                            tally("length_unresolved");
-                            0
-                        }
+                        _ => 0,
                     }
                 },
             )
@@ -1128,12 +1018,8 @@ fn installers() -> &'static [(&'static str, Installer)] {
                                 len,
                             })
                         }
-                        _ => {
-                            tally("subarray_unresolved");
-                            JsValue::U8Array(U8ArrayData::MemView { ptr: 0, len: 0 })
-                        }
+                        _ => JsValue::U8Array(U8ArrayData::MemView { ptr: 0, len: 0 }),
                     };
-                    tally("subarray");
                     caller.data_mut().refs.alloc(value) as i32
                 },
             )
@@ -1146,7 +1032,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                  dest_ptr: i32,
                  _dest_len: i32,
                  src_ref: i32| {
-                    tally("setcall");
                     copy_set_call(&mut caller, dest_ptr, src_ref);
                 },
             )
@@ -1156,13 +1041,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg_getRandomValues_d49329ff89a07af1",
                 |caller: Caller<'_, QoderWasmHost>, _reference: i32, arr_ref: i32| {
-                    tally("random_ref");
-                    if !matches!(
-                        caller.data().refs.get(arr_ref as u32),
-                        Some(JsValue::U8Array(_))
-                    ) {
-                        tally("random_ref_unresolved");
-                    }
                     fill_random_via_ref(caller, arr_ref);
                 },
             )
@@ -1172,7 +1050,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg_getRandomValues_c44a50d8cfdaebeb",
                 |caller: Caller<'_, QoderWasmHost>, _reference: i32, arr_ref: i32| {
-                    tally("random_ref");
                     fill_random_via_ref(caller, arr_ref);
                 },
             )

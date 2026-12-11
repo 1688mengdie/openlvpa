@@ -20,10 +20,6 @@ pub struct SourceTree {
     pub root: String,
 }
 
-pub fn declared_repository_root() -> Option<PathBuf> {
-    named_repository_root()
-}
-
 fn named_repository_root() -> Option<PathBuf> {
     let text = std::env::var_os(REPOSITORY_ENV)?;
     if text.is_empty() {
@@ -38,15 +34,10 @@ fn named_repository_root() -> Option<PathBuf> {
 }
 
 pub fn workspace_root() -> Option<PathBuf> {
-    if let Some(declared) = declared_repository_root() {
+    if let Some(declared) = named_repository_root() {
         return Some(declared);
     }
     let mut starts: Vec<PathBuf> = Vec::new();
-    if let Some(root) = locate().map(|declaration| repository_of(&declaration)) {
-        if root.is_dir() {
-            starts.push(root);
-        }
-    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(directory) = exe.parent() {
             starts.push(directory.to_path_buf());
@@ -60,8 +51,7 @@ pub fn workspace_root() -> Option<PathBuf> {
         let mut cursor = start.as_path();
         loop {
             if cursor.join(REPOSITORY_MARKER).exists() || cursor.join(DECLARATION_RELATIVE).is_file() {
-                let text = cursor.to_string_lossy();
-                return Some(PathBuf::from(strip_verbatim(&text).into_owned()));
+                return Some(cursor.to_path_buf());
             }
             match cursor.parent() {
                 Some(parent) => cursor = parent,
@@ -75,8 +65,7 @@ pub fn workspace_root() -> Option<PathBuf> {
 pub fn locate() -> Option<PathBuf> {
     if let Some(explicit) = std::env::var_os(DECLARATION_ENV) {
         let path = PathBuf::from(explicit);
-        let held = repository_of(&path);
-        if path.is_file() && declaration_of(&held).is_some() {
+        if path.is_file() {
             return Some(path);
         }
         return None;
@@ -87,8 +76,7 @@ pub fn locate() -> Option<PathBuf> {
             loop {
                 let path = cursor.join(DECLARATION_RELATIVE);
                 if path.is_file() {
-                    let text = path.to_string_lossy();
-                    return Some(PathBuf::from(strip_verbatim(&text).into_owned()));
+                    return Some(path);
                 }
                 match cursor.parent() {
                     Some(parent) => cursor = parent,
@@ -102,8 +90,7 @@ pub fn locate() -> Option<PathBuf> {
     loop {
         let path = candidate.join(DECLARATION_RELATIVE);
         if path.is_file() {
-            let text = path.to_string_lossy();
-            return Some(PathBuf::from(strip_verbatim(&text).into_owned()));
+            return Some(path);
         }
         match candidate.parent() {
             Some(parent) => candidate = parent.to_path_buf(),
@@ -122,11 +109,6 @@ pub fn repository_of(declaration: &Path) -> PathBuf {
         .and_then(Path::parent)
         .map(Path::to_path_buf)
         .unwrap_or_default()
-}
-
-fn declaration_of(repository: &Path) -> Option<PathBuf> {
-    let path = repository.join(DECLARATION_RELATIVE);
-    path.is_file().then_some(path)
 }
 
 pub enum SourcesError {

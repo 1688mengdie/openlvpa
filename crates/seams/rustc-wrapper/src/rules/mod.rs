@@ -129,10 +129,6 @@ impl SeamDependency {
         }
     }
 
-    pub fn reads_a_crate(&self) -> bool {
-        self.read_by.is_some()
-    }
-
     pub fn origin(&self, relative: &str) -> String {
         match self.version {
             Some(version) => format!("version = \"{version}\", path = \"{relative}\""),
@@ -156,10 +152,6 @@ impl SeamDependency {
             Landing::SeamModule { .. } | Landing::HostManifest => Some(self.declared_name()),
             Landing::MemberManifest { .. } => None,
         }
-    }
-
-    pub fn kind(&self) -> LandingKind {
-        self.landing.kind()
     }
 
     /// The key the edge stands under, read by the landing it carries: a seam crate this repository writes into a card of its own
@@ -215,12 +207,6 @@ pub enum Managed {
     Host,
 }
 
-impl Managed {
-    pub fn adds_an_edge(&self) -> bool {
-        matches!(self, Self::Consolidated | Self::Replaced)
-    }
-}
-
 /// Who reads an edge: a seam of this repository, or a crate of the tree the seam lands in whose card is read above the seam's
 /// own. The second is a crate the seam is carried by, so the edge it reads onto the seam is a link down this repository's
 /// crate from the tree's own, never a link the tree's crate takes on this repository.
@@ -250,9 +236,9 @@ pub enum LandingKind {
     MemberManifest,
 }
 
-impl Landing {
-    pub fn kind(&self) -> LandingKind {
-        match self {
+impl LandingKind {
+    fn of(landing: &Landing) -> Self {
+        match landing {
             Landing::HostManifest => LandingKind::HostManifest,
             Landing::SeamModule { .. } => LandingKind::SeamModule,
             Landing::MemberManifest { .. } => LandingKind::MemberManifest,
@@ -262,7 +248,7 @@ impl Landing {
 
 impl PartialEq for Landing {
     fn eq(&self, other: &Self) -> bool {
-        self.kind() == other.kind()
+        LandingKind::of(self) == LandingKind::of(other)
     }
 }
 
