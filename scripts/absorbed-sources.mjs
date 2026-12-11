@@ -70,7 +70,9 @@ const NSH_ASSET_TARGETS = new Map([
 
 const NSH_COMPONENT = 'web';
 
-const NSH_COMPONENT_ASSETS = new Map([['nsh-web.tar.gz', '25b0b940799c221c70b54a1e4716808fce2d1c844f84216d46f3bdda8ecfb32f']]);
+const NSH_COMPONENT_ASSET = 'nsh-web.tar.gz';
+
+const NSH_COMPONENT_ASSETS = new Map([[NSH_COMPONENT_ASSET, '25b0b940799c221c70b54a1e4716808fce2d1c844f84216d46f3bdda8ecfb32f']]);
 
 const NSH_RELEASE_TREE = 'scripts';
 
@@ -93,7 +95,7 @@ export function nshRelease() {
 }
 
 function nshComponents() {
-  const named = `${NSH_COMPONENT}.tar.gz`;
+  const named = NSH_COMPONENT_ASSET;
   const sha256 = NSH_COMPONENT_ASSETS.get(named);
   if (sha256 === undefined) {
     throw new Error(
