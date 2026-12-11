@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { rootCardPath, productRoot } from './absorbed-sources.mjs';
-import { chainBuildingProduct, hostEnvironment, chainOf, productWrapper, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
+import { chainBuildingProduct, hostEnvironment, chainOf, wrapperPath, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
 import { CARRIED_CRATES, EDGE_CRATE } from './own-crates.mjs';
 import { liveTableEntries, readStringArray } from './toml-lines.mjs';
 
@@ -46,7 +46,7 @@ export function buildEdge(environment) {
 /** The wrapper every build of the product runs, built out of the product's own card. */
 export function buildWrapper(environment) {
   standRun('cargo', ['build', '--package', WRAPPER, '--bins', '--profile', WRAPPER_PROFILE], { cwd: dirname(rootCardPath()), environment: chainBuildingProduct(environment) });
-  process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} into the product as ${productWrapper()}\n`);
+  process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} into the product as ${wrapperPath()}\n`);
 }
 
 function pinnedEntry(key) {
@@ -86,7 +86,7 @@ export function cratesLock(environment) {
 export function installWrapper(environment) {
   carryWrapper();
   buildWrapper(environment);
-  process.stdout.write(`[install-rustc-wrapper] ${wrapperCard()} names ${productWrapper()}\n`);
+  process.stdout.write(`[install-rustc-wrapper] ${wrapperCard()} names ${wrapperPath()}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

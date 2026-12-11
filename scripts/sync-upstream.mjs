@@ -6,7 +6,7 @@ import { REPOSITORY_ROOT, pnpmEnvironment, run } from './target-dir.mjs';
 import { absorbedProjects, mechanism, mirrorRoot, takeRoot, userRoot } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildEdge, buildWrapper, carryWrapper, cratesLock } from './install-rustc-wrapper.mjs';
-import { productWrapper, wrapperCard } from './build-environment.mjs';
+import { wrapperPath, wrapperCard } from './build-environment.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { backendOrigin } from './openalgo-backend.mjs';
 import { noticeText } from './notice.mjs';
@@ -60,8 +60,8 @@ function fronts(projects, environment) {
 /**
  * The chain, in the one order the product reads it: the trees stand taken, the card of every workspace of them stands
  * written, the crates this repository carries stand laid in the product, every front end of them stands installed, the
- * lock of the product stands resolved, the two crates every build of it reads â€” the module every crate of it is built with,
- * and the wrapper every build of it runs â€” stand built out of that one card, and the page the product carries stands
+ * lock of the product stands resolved, the two crates every build of it reads â€?the module every crate of it is built with,
+ * and the wrapper every build of it runs â€?stand built out of that one card, and the page the product carries stands
  * landed with the address of the server it calls.
  */
 export async function compose(projects, environment) {
@@ -75,6 +75,6 @@ export async function compose(projects, environment) {
   buildEdge(environment);
   buildWrapper(environment);
   wrapperCard();
-  console.log(`[sync-upstream] wrapper: ${relative(REPOSITORY_ROOT, wrapperCard())} names ${productWrapper()}, which is what every build of the product runs`);
+  console.log(`[sync-upstream] wrapper: ${relative(REPOSITORY_ROOT, wrapperCard())} names ${wrapperPath()}, which is what every build of the product runs`);
   await payload(projects);
 }

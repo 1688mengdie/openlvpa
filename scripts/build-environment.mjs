@@ -73,24 +73,22 @@ export function hostEnvironment(environment) {
 
 export function chainOf(host) {
   if (host === undefined) throw new Error("[build-environment] chainOf reads the environment the chain gives it, and this call gave none: the chain states it once and no step of it reads the host");
-  return Object.freeze({ ...host, ...carriedChain() });
+  return Object.freeze({ ...host, ...wrapperRow() });
 }
 
-/**
- * The one value a build of the product runs under, and nothing of this repository: the wrapper is the one the product
- * carries, named relative to the crate that carries it. It is the value the product's own card states, read from that card.
- */
-function carriedChain() {
-  return { [WRAPPER_VARIABLE]: productWrapper() };
+/** The one value a build of the product runs under: the wrapper the product carries, which is the value its own card states. */
+function wrapperRow() {
+  return { [WRAPPER_VARIABLE]: wrapperPath() };
 }
 
-/** Every value a pass of the chain that builds the product itself runs under: neither wrapper, and nothing of this repository. */
+/** Every value a pass of the chain that builds the product itself runs under: no wrapper, and nothing of this repository. */
 export function chainBuildingProduct(environment) {
   const { [WRAPPER_VARIABLE]: _unrun, ...rest } = environment;
   return rest;
 }
 
-export function productWrapper() {
+/** The binary the wrapper crate lays below itself in the product, as cargo lays one, which its own card names relative to it. */
+export function wrapperPath() {
   return join(REPOSITORY_NAME, ...segmentsOf(CARRIED_CRATES.lvpa_rustc_wrapper), TARGET_DIRECTORY, WRAPPER_PROFILE, WRAPPER).replace(/\\/g, "/");
 }
 
@@ -101,6 +99,6 @@ export function productWrapper() {
 export function wrapperCard() {
   const card = join(productRoot(), CARGO_DIRECTORY, CARD);
   mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(productWrapper())}\n${PACKAGE_MARKER}\n${PACKAGE_ROW}\n`, "utf8");
+  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperPath())}\n${PACKAGE_MARKER}\n${PACKAGE_ROW}\n`, "utf8");
   return card;
 }
