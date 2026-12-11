@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use lvpa_qoder_adapter::QoderSigningInput;
 use reqwest::{Client as HttpClient, RequestBuilder};
 
 /// The transport every model request is reached over, in place of the client the host would have built.
@@ -22,28 +23,45 @@ pub fn answers_for(url: &str) -> bool {
     lvpa_codebuddy_adapter::is_codebuddy_url(url) || lvpa_qoder_adapter::is_qoder_url(url)
 }
 
-/// The builder a request to a CodeBuddy host is sent as: the CLI's own header set over the host's headers, from the two config
-/// fields that header path reads. Every other provider's builder is handed back exactly as the host built it.
+/// The builder a request to one of the two providers is sent as: the CLI's own header set for CodeBuddy, and for Qoder the
+/// signed address, the signature's headers and the sealed body the wasm produced. Every other provider's builder is handed
+/// back exactly as the host built it.
 pub fn envelope(
-    custom_headers: Option<&HashMap<String, String>>,
+    custom_headers: &Option<HashMap<String, String>>,
     api_key: &str,
+    model: &str,
     url: &str,
     body: &str,
     request: RequestBuilder,
 ) -> RequestBuilder {
-    if !lvpa_codebuddy_adapter::is_codebuddy_url(url) {
+    if lvpa_codebuddy_adapter::is_codebuddy_url(url) {
+        let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
+        return lvpa_codebuddy_adapter::codebuddy_request_headers_from(
+            custom_headers.as_ref(),
+            api_key,
+            url,
+            Some(turn_request_id.as_str()),
+            body,
+        )
+        .into_iter()
+        .fold(request, |held, (name, value)| held.header(name, value));
+    }
+    if !lvpa_qoder_adapter::is_qoder_url(url) {
         return request;
     }
-    let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
-    lvpa_codebuddy_adapter::codebuddy_request_headers_from(
-        custom_headers,
-        api_key,
-        url,
-        Some(turn_request_id.as_str()),
-        body,
+    let input = QoderSigningInput {
+        model: model.to_string(),
+        api_key: api_key.to_string(),
+        custom_headers: custom_headers.clone(),
+    };
+    let pairs = lvpa_qoder_adapter::qoder_header_pairs(&input, url, body, Some(body));
+    let Some(signed) = lvpa_qoder_adapter::signed_request(&input, url, body) else {
+        return request;
+    };
+    pairs.into_iter().fold(
+        request.url(signed.url().to_string()).body(signed.body().to_vec()),
+        |held, (name, value)| held.header(name, value),
     )
-    .into_iter()
-    .fold(request, |held, (name, value)| held.header(name, value))
 }
 
 /// One Qoder envelope frame unfolded as the host's reader holds it: the payload a plain frame carries, the terminal sentinel, or a

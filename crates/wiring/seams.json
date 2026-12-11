@@ -13,7 +13,13 @@
           "file": "providers/openai/chat.rs",
           "function": "send_stream",
           "head": "let builder = shared::apply_affinity_headers(",
-          "replacement": "let body_text = request_body.to_string();\nlet builder = lvpa_edge::wire::envelope(\n    client.config.custom_headers.as_ref(),\n    &client.config.api_key,\n    &url,\n    &body_text,\n    shared::apply_affinity_headers(\n        client,\n        common::apply_headers(client, client.client.post(&url)),\n        &url,\n        request_context.as_ref(),\n    ),\n);\nbuilder"
+          "replacement": "let builder = shared::apply_affinity_headers(\n    client,\n    common::apply_headers(client, client.client.post(&url)),\n    &url,\n    request_context.as_ref(),\n    body_text.as_str(),\n);\nbuilder"
+        },
+        {
+          "file": "providers/openai/chat.rs",
+          "function": "send_stream",
+          "head": "let builder = shared::apply_affinity_headers(",
+          "replacement": "let body_text = request_body.to_string();\nlet builder = lvpa_edge::wire::envelope(\n    &client.config.custom_headers,\n    &client.config.api_key,\n    &client.config.model,\n    &url,\n    &body_text,\n    shared::apply_affinity_headers(\n        client,\n        common::apply_headers(client, client.client.post(&url)),\n        &url,\n        request_context.as_ref(),\n    ),\n);\nbuilder"
         },
         {
           "file": "providers/openai/common.rs",

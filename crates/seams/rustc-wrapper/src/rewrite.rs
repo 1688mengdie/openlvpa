@@ -397,22 +397,41 @@ pub fn reindent(replacement: &str, indent: &str) -> String {
 
 /// Write every seam the card states into the file each one names, and only where the statement it addresses still stands: a seam
 /// whose address no longer resolves is a build stop rather than a statement left as the host wrote it.
+///
+/// A file is read once per pass and written once, from the text it stood as: two seams of one file address two statements of it,
+/// and a pass that read the file again after the first write would find the second address already taken by the first seam's text.
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
+    let mut opened: Vec<std::path::PathBuf> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
     for seam in seams {
         let file = root.join(seam.file);
-        let standing = fs::read_to_string(&file)
-            .map_err(|error| format!("{} stands in the card and nowhere in the crate ({error})", file.display()))?;
+        let at = match opened.iter().position(|held| held == &file) {
+            Some(index) => index,
+            None => {
+                opened.push(file.clone());
+                texts.push(
+                    fs::read_to_string(&file)
+                        .map_err(|error| format!("{} stands in the card and nowhere in the crate ({error})", file.display()))?,
+                );
+                opened.len() - 1
+            }
+        };
+        let standing = &texts[at];
         let (range, indent) =
-            locate(&standing, seam.function, seam.head).map_err(|error| format!("{}: {error}", file.display()))?;
+            locate(standing, seam.function, seam.head).map_err(|error| format!("{}: {error}", file.display()))?;
         let written = reindent(seam.replacement, &indent);
-        if standing[range.clone()] == written {
-            continue;
-        }
         let mut out = String::with_capacity(standing.len() + written.len());
         out.push_str(&standing[..range.start]);
         out.push_str(&written);
         out.push_str(&standing[range.end..]);
-        fs::write(&file, out).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
+        texts[at] = out;
+    }
+    for (file, text) in opened.iter().zip(texts.iter()) {
+        let standing = fs::read_to_string(file).map_err(|error| format!("{} stands unread ({error})", file.display()))?;
+        if &standing == text {
+            continue;
+        }
+        fs::write(file, text).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
     }
     Ok(())
 }
@@ -503,6 +522,34 @@ mod tests {
         assert!(written.contains("            builder\n        },"));
         assert!(!written.contains("apply_affinity_headers(\n"));
         assert!(written.ends_with("fn other() {}\n"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The second seam of a file addresses the statement the file stands with, not the text the first seam wrote — which is what
+    /// lets one statement be taken over twice over.
+    #[test]
+    fn a_second_seam_of_the_same_file_reads_the_statement_the_file_stands_with() {
+        let root = std::env::temp_dir().join("lvpa-wrapper-rewrite-twice");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("a directory of its own");
+        fs::write(root.join("chat.rs"), HOST).expect("the host's text");
+        let seams = [
+            Seam {
+                file: "chat.rs",
+                function: "send_stream",
+                head: ADDRESS,
+                replacement: "let builder = shared::apply_affinity_headers(\nclient,\ncommon::apply_headers(client, client.client.post(&url)),\n&url,\nrequest_context.as_ref(),\nbody_text.as_str(),\n);\nbuilder",
+            },
+            Seam {
+                file: "chat.rs",
+                function: "send_stream",
+                head: ADDRESS,
+                replacement: "let body_text = request_body.to_string();\nlet builder = held(body_text);\nbuilder",
+            },
+        ];
+        apply(&root, &seams).expect("both statements resolve against the file as it stood");
+        let written = fs::read_to_string(root.join("chat.rs")).expect("the file stands written");
+        assert!(written.contains("let body_text = request_body.to_string();\n            let builder = held(body_text);\n            builder\n        },"));
         let _ = fs::remove_dir_all(&root);
     }
 }
