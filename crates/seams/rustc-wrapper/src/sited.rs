@@ -18,8 +18,6 @@ pub enum Located {
     TsConst,
     JsonKey,
     JsxElement,
-    Path,
-    Filename,
 }
 
 impl Located {
@@ -40,8 +38,6 @@ impl Located {
             Located::TsConst => "ts-const",
             Located::JsonKey => "json-key",
             Located::JsxElement => "jsx-element",
-            Located::Path => "path",
-            Located::Filename => "filename",
         }
     }
 }
@@ -70,7 +66,6 @@ impl std::fmt::Display for Missing {
 /// unit itself, and `host` the unit a member of that kind stands in.
 pub fn state_at(source: &str, name: &str, kind: Located, host: Option<&str>) -> Result<Range<usize>, Missing> {
     let held = match kind {
-        Located::Path | Located::Filename => Vec::new(),
         Located::TomlKey => toml_rows(source, name),
         Located::JsonKey => json_keys(source, name),
         Located::JsxElement => jsx_elements(source, name),

@@ -2,8 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 export const LOCATED_KINDS = Object.freeze([
   'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call', 'rs-use',
-  'toml-key', 'ts-fn', 'ts-type', 'ts-const', 'ts-use', 'json-key', 'jsx-element', 'unit-member',
-  'path', 'filename',
+  'toml-key', 'ts-fn', 'ts-type', 'ts-const', 'ts-use', 'json-key', 'unit-member',
 ]);
 
 /// The kinds whose unit stands inside another named unit rather than as a whole unit of its own: the name is the
@@ -38,9 +37,6 @@ export function assertKind(name, kind) {
   }
   if (typeof name !== 'string' || name === '') {
     throw new Error(`${JSON.stringify(name)} states no name, and a unit this repository lands is named and not spelled`);
-  }
-  if (kind === 'jsx-element' && !NAME.test(name)) {
-    throw new Error(`${JSON.stringify(name)} states no element name, and an element this repository lands is named`);
   }
   if (MEMBER_KINDS.includes(kind)) return;
   for (const part of name.split('::')) {
@@ -389,13 +385,8 @@ export function stateAt(source, name, kind, host, file, through) {
       return tomlRows(source, name);
     case 'json-key':
       return jsonSpans(source);
-    case 'jsx-element':
-      return [...source.matchAll(new RegExp(`<(/?)${name}(?=[\\s/>])`, 'gu'))].map((row) => ({ start: row.index, end: row.index + row[0].length }));
     case 'unit-member':
       return membersIn(source, host, name, file, through);
-    case 'path':
-    case 'filename':
-      return [];
     default:
       throw new Error(`\`${kind}\` states a unit this repository lands at no text`);
   }
