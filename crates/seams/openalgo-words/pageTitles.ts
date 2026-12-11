@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router'
-import { wordFor } from './words'
+import { wordFor } from '@/hooks/words'
 
 const PAGE_WORDS: Record<string, string> = {
   '/': 'page.home',
