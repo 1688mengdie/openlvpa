@@ -16,6 +16,7 @@ import {
   seedAt,
   seriesHome,
   takeRoot,
+  userDataDirectory,
   wordsLanding,
   writesWholeFiles,
   writtenPlaceOf,
@@ -26,7 +27,7 @@ import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { carriedResources } from '../crates/seams/openbitfun-miniapp/carried-resources.mjs';
-import { snapshotPython } from '../crates/wiring/python-runtime.mjs';
+import { carriedPython, pythonMinor } from '../crates/wiring/python-runtime.mjs';
 import { readingText, sourcesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
 import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
 import { translated } from '../crates/seams/openalgo-words/generate.mjs';
@@ -34,6 +35,14 @@ import { seedText } from './located.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
 const CARRIED_ROOT = 'resources';
+
+const CARRIED_RUNTIMES = 'runtimes';
+
+const RUNTIME_PYTHON = 'python';
+
+const RUNTIME_CURRENT = 'current';
+
+const RUNTIME_REQUIREMENTS = 'requirements.txt';
 
 const CARRIED_TABLES = [
   { table: 'workspace.package', head: /^\s*\[workspace\.package\]/u },
@@ -63,7 +72,7 @@ function payload(projects, environment) {
   for (const held of release(project, payloadLandingOf(project))) {
     console.log(`[sync-upstream] payload: ${held.id} stands released from the product at ${product} into ${held.target}`);
   }
-  landCarried(project, declared);
+  landCarried(project, declared, environment);
 }
 
 export async function compose(projects, environment) {
@@ -171,14 +180,20 @@ function fronts(projects, environment) {
 /**
  * What one package carries beside its executable, laid where `release_carried` reads it back: the app where
  * `PathManager::miniapps_dir` opens one, and the python the payload's closure runs on below the component root
- * `ManagedRuntimeResolver` reads. No value of the product is read here — the host resolves the carried root from its own
- * compile-time identity, so this chain names only the path from `resources/` down.
+ * `ManagedRuntimeResolver` reads. The interpreter is built at the minor the closure the backend installs states, and it
+ * stands on a host that holds no python of its own. No value of the product is read here — the host resolves the carried
+ * root from its own compile-time identity, so this chain names only the path from `resources/` down.
  */
-function landCarried(project, declared) {
+function landCarried(project, declared, environment) {
+  const held = payloadLandingOf(project);
   carriedResources({
     resourceRoot: join(mirrorRoot(seriesHome()), 'src', 'apps', 'desktop', CARRIED_ROOT),
-    python: snapshotPython(declared.python),
-    landing: payloadLandingOf(project),
+    python: carriedPython({
+      root: join(userDataDirectory(), CARRIED_RUNTIMES, RUNTIME_PYTHON, RUNTIME_CURRENT),
+      minor: pythonMinor(readFileSync(join(held, RUNTIME_REQUIREMENTS), 'utf8')),
+      environment,
+    }),
+    landing: held,
   });
 }
 

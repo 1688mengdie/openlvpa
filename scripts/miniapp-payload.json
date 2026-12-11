@@ -1,11 +1,10 @@
 {
-  "_comment": "The one app this repository lands: the identity card the host opens, the patches it carries, and the python snapshot the closure it reads runs on.",
+  "_comment": "The one app this repository lands: the identity card the host opens, and the patches it carries.",
   "appId": "openalgo",
   "source": "openalgo",
   "entry": "source/ui.js",
   "runtime": "python",
   "locale": "zh-CN",
-  "python": "../take/python",
   "lands": [
     "openalgo.frontend-writes-the-document-in-the-word-it-states.patch.json"
   ]

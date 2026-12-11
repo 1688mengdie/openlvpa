@@ -147,7 +147,7 @@ function readJson(at) {
 }
 
 const DECLARED = Object.freeze({
-  identity: ['appId', 'source', 'entry', 'runtime', 'locale', 'python'],
+  identity: ['appId', 'source', 'entry', 'runtime', 'locale'],
   carried: 'lands',
   ignored: ['_comment'],
   backend: ['entry', 'requirements', 'served'],

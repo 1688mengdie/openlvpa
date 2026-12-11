@@ -15,7 +15,7 @@ const CURRENT = "current";
  * that answers by nothing.
  */
 export function carriedResources({ resourceRoot, python, landing }) {
-  for (const [from] of [[landing], [python]]) {
+  for (const from of [landing, python.root]) {
     if (!existsSync(from)) {
       throw new Error(`${from} stands nowhere, and the 合成 step is the one writer of the resources a package carries`);
     }
@@ -25,5 +25,5 @@ export function carriedResources({ resourceRoot, python, landing }) {
   cpSync(landing, join(app, landing.split(/[\\/]/).pop()), { recursive: true, dereference: true });
   const component = join(resourceRoot, RUNTIMES, COMPONENT);
   mkdirSync(component, { recursive: true });
-  cpSync(python, join(component, CURRENT), { recursive: true, dereference: true });
+  cpSync(python.root, join(component, CURRENT), { recursive: true, dereference: true });
 }
