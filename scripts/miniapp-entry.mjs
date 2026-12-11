@@ -31,7 +31,7 @@ const LANDED = Object.freeze({
   script: 'ui.js',
   worker: 'worker.js',
   importMap: 'esm_dependencies.json',
-  card: 'package.json',
+  card: 'meta.json',
   source: 'source',
 });
 
@@ -601,7 +601,6 @@ function landAndReleasePayload(project) {
   for (const name of payload[DECLARED.cards]) {
     places.set(name, readFileSync(join(payloadBundleRoot(payload), name), 'utf8'));
   }
-  places.set(LANDED.card, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
   for (const name of ['backend.py', '__main__.py']) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));
   }
