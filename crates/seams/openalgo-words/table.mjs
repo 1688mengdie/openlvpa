@@ -24,14 +24,12 @@ export function tableOf(root) {
 }
 
 /**
- * The table as the module every view reads: its one row set, the key type that names a row, and the one function that
- * takes a row off it. Both the table and the key type stand here, so a view importing either reaches one module.
+ * The table as the one module a view reads: the rows, the type that names a row, and the one function that takes a row
+ * off it. A view imports every one of the three from this module, and no other module states any of them again.
  */
 export function tableText(rows) {
   const held = [...rows].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0));
-  const stated = held
-    .map(([key, word]) => `  ${JSON.stringify(key)}: ${JSON.stringify(word)},`)
-    .join('\n');
+  const stated = held.map(([key, word]) => `  ${JSON.stringify(key)}: ${JSON.stringify(word)},`).join('\n');
   return `export const WORDS = {\n${stated}\n} as const
 
 export type Word = keyof typeof WORDS

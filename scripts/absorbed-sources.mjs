@@ -498,7 +498,11 @@ export function declaredPatchFiles() {
     });
 }
 
-/** The one declaration that hands the words of its tree to this repository: the root it reads and the two files it stands in. */
+/**
+ * The one declaration that hands the words of its tree to this repository: the directory of the tree they stand in, and
+ * the one file they are written to. That file carries the table, the key type, and the reader over it, so no second file
+ * of the tree hands them over again.
+ */
 export function wordsLanding() {
   const held = declaredPatchFiles().filter((entry) => entry.face?.words !== undefined);
   if (held.length !== 1) {
@@ -506,25 +510,18 @@ export function wordsLanding() {
   }
   const { face, place } = held[0];
   const declared = face.words;
-  const under = declared?.under;
-  if (typeof under !== 'string' || under === '' || under.startsWith('/') || under.includes('..')) {
-    throw new Error(`[absorbed-sources] patches/${held[0].name} states \`words.under\` as ${JSON.stringify(under)}, and the words stand below a directory of the tree they are read from`);
-  }
   const inside = (key) => {
-    const stated = declared[key];
+    const stated = declared?.[key];
     if (typeof stated !== 'string' || stated === '' || stated.startsWith('/') || stated.includes('..')) {
-      throw new Error(`[absorbed-sources] patches/${held[0].name} states \`words.${key}\` as ${JSON.stringify(stated)}, and a file of the words stands inside the tree they are read from`);
+      throw new Error(`[absorbed-sources] patches/${held[0].name} states \`words.${key}\` as ${JSON.stringify(stated)}, and a file of the words stands below the directory they are read from`);
     }
-    return join(mirrorRoot({ id: place.tree }), ...segmentsOf(under), ...segmentsOf(stated));
+    return segmentsOf(stated);
   };
-  const table = inside('table');
-  const reader = inside('reader');
-  const specifier = relative(dirname(reader), table).split(sep).join('/');
+  const under = inside('under');
+  const file = inside('table');
   return Object.freeze({
-    root: join(mirrorRoot({ id: place.tree }), ...segmentsOf(under)),
-    table,
-    reader,
-    specifier: specifier.startsWith('.') ? specifier : `./${specifier}`,
+    root: join(mirrorRoot({ id: place.tree }), ...under),
+    module: join(mirrorRoot({ id: place.tree }), ...under, ...file),
   });
 }
 

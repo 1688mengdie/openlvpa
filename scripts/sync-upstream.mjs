@@ -143,15 +143,14 @@ function patches() {
 
 /**
  * The words of the tree a declaration hands over, written where a view of it reads them: the table every row the seed
- * states, and the reader over it. The words stand in the seed as data, so a view reads Chinese the moment the product
- * is made and nothing is left to fill in.
+ * states, the key type that names a row, and the reader over both, in the one module a view imports. The words stand in
+ * the seed as data, so a view reads Chinese the moment the product is made and nothing is left to fill in.
  */
 function words() {
   const landing = wordsLanding();
   const rows = tableOf(join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-words', 'zh'));
-  writeFileSync(landing.table, tableText(rows), 'utf8');
-  writeFileSync(landing.reader, seedText('crates/seams/openalgo-words/i18n.ts'), 'utf8');
-  console.log(`[sync-upstream] words: ${rows.size} word(s) stand in ${relative(REPOSITORY_ROOT, landing.table)} and ${relative(REPOSITORY_ROOT, landing.reader)}`);
+  writeFileSync(landing.module, tableText(rows), 'utf8');
+  console.log(`[sync-upstream] words: ${rows.size} word(s) stand in ${relative(REPOSITORY_ROOT, landing.module)}`);
 }
 
 function fronts(projects, environment) {
