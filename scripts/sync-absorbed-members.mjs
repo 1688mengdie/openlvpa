@@ -1426,7 +1426,7 @@ function landedFace(name) {
       }
       seen.add(rowAt);
       if (!held.has(rowAt)) held.set(rowAt, []);
-      held.get(rowAt).push({ ...row, group });
+      held.get(rowAt).push({ ...row, group, at: source.crate === '.' ? '' : source.crate });
     }
   }
   return held;
@@ -2046,7 +2046,7 @@ function withheldEdges(crate) {
   return [...landedFace('series').entries()]
     .flatMap(([name, rows]) => rows.map((row) => ({ edge: name, on: row.at })))
     .filter((row) => row.on === crate)
-    .map((row) => [row.edge, null]);
+    .map((row) => [row.edge, 'workspace']);
 }
 
 function cardEdgesOff(text, edges) {

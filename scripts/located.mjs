@@ -1,23 +1,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 export const LOCATED_KINDS = Object.freeze([
-  'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call', 'rs-use',
-  'toml-key', 'ts-fn', 'ts-type', 'ts-import', 'ts-const', 'const-item', 'json-key', 'jsx-element', 'unit-member',
+  'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call',
+  'toml-key', 'ts-fn', 'ts-type', 'ts-const', 'json-key', 'jsx-element', 'unit-member',
   'path', 'filename',
 ]);
 
 /// The kinds whose unit stands inside another named unit rather than as a whole unit of its own: the name is the
 /// identifier the member carries, `host` the unit it stands in, and `through` how far the member reaches from the line
-/// it stands on — the identifier it runs through, the unit it runs to the head of, or END.
+/// it stands on 鈥?the identifier it runs through, the unit it runs to the head of, or END.
 export const MEMBER_KINDS = Object.freeze(['unit-member']);
 
 /// The `through` a member states when it runs to the end of the unit it stands in.
 export const END = '#end';
 
-/// The kinds whose unit is a whole statement a module writes at its top level: the name is the binding the statement
-/// introduces and the range is the statement.
-const BINDING_KINDS = ['ts-import', 'rs-use', 'const-item'];
-
+/// The name a unit stands under: a bare identifier, which is what every kind but a member carries.
 const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 
 const TOML_KEY = /^(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)$/u;
@@ -286,75 +283,12 @@ export function stateAt(source, name, kind, host, file, through) {
       return [...source.matchAll(new RegExp(`<(/?)${name}(?=[\\s/>])`, 'gu'))].map((row) => ({ start: row.index, end: row.index + row[0].length }));
     case 'unit-member':
       return membersIn(source, host, name, file, through);
-    case 'ts-import':
-    case 'rs-use':
-      return bindingStatements(source, name, kind);
-    case 'const-item':
-      return constItems(source, name);
     case 'path':
     case 'filename':
       return [];
     default:
       throw new Error(`\`${kind}\` states a unit this repository lands at no text`);
   }
-}
-
-/// A statement a module writes to introduce a name: the binding it states is the name, and the range is the whole
-/// statement, so a seam takes its place and every name the statement introduces with it.
-function bindingStatements(text, name, kind) {
-  const lead = kind === 'ts-import' ? /(?:^|\n)[ \t]*import[ \t]/gu : /(?:^|\n)[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use[ \t]/gu;
-  const found = [];
-  for (const one of text.matchAll(lead)) {
-    const start = one.index === 0 ? 0 : one.index + 1;
-    const end = statementEnd(text, start);
-    if (end === -1) continue;
-    if (!binds(text.slice(start, end), name)) continue;
-    found.push({ start, end });
-  }
-  return found;
-}
-
-/// Where the statement opening at `start` ends: the semicolon that closes it, the line that closes it, or the brace
-/// block a `use` states, whichever the module writes first.
-function statementEnd(text, start) {
-  const body = text.slice(start);
-  if (/^\s*import\b/u.test(body)) {
-    const sourced = body.match(/\bfrom[ \t]*['"][^'"]*['"]/u);
-    if (sourced !== null) return start + sourced.index + sourced[0].length;
-  }
-  const semi = body.search(/;([ \t]*\n|[ \t]*$)/u);
-  if (semi !== -1) return start + semi + 1;
-  const newline = body.search(/\n/u);
-  const blocked = body.search(/\{/u);
-  if (blocked !== -1 && (newline === -1 || blocked < newline)) {
-    const closes = blockAt(text, start + blocked);
-    return closes === null ? -1 : closes.closes + 1;
-  }
-  return newline === -1 ? -1 : start + newline;
-}
-
-function binds(statement, name) {
-  if (!NAME.test(name)) {
-    throw new Error(`${JSON.stringify(name)} states no binding, and a statement lands at the name it introduces`);
-  }
-  const whole = new RegExp(`(?:^|[^A-Za-z0-9_$*])${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'u');
-  return whole.test(statement);
-}
-
-/// A declaration a module states at its top level under its own name: `const annotations = …` and the like.
-function constItems(text, name) {
-  if (!NAME.test(name)) {
-    throw new Error(`${JSON.stringify(name)} states no name, and a declaration lands at the name it states`);
-  }
-  const found = [];
-  const lead = /(?:^|\n)[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+/gu;
-  for (const one of text.matchAll(lead)) {
-    const at = one.index + one[0].length;
-    const named = text.slice(at).match(/^[A-Za-z_$][A-Za-z0-9_$]*/u);
-    if (named === null || named[0] !== name) continue;
-    found.push({ start: one.index === 0 ? 0 : one.index + 1, end: unitSpan(text, at) });
-  }
-  return found;
 }
 
 /// A member stands once inside the named unit it belongs to: the unit carries exactly the one reading of its own name,
@@ -381,18 +315,38 @@ function membersIn(text, host, name, file, through) {
   return found;
 }
 
-/// Where the lines a member spans stop: `through` names an identifier the member runs through, or a unit the member
-/// runs to the head of, and states END when it runs to the end of the unit it stands in.
+/// Where the lines a member spans stop: `through` names an identifier the member runs through, a unit the member runs
+/// to the head of, or END when it runs to the end of the unit it stands in.
 function lastLineOf(inner, from, through) {
   if (through === undefined) return inner.indexOf('\n', from) === -1 ? inner.length : inner.indexOf('\n', from);
   if (through === END) return inner.length;
   if (typeof through !== 'string' || through === '') {
-    throw new Error(`${JSON.stringify(through)} states no line a member stops at, and a member runs through a name`);
+    throw new Error(`${JSON.stringify(through)} states no line a member stops at, and a member runs to a name`);
   }
-  const stop = readings(inner, through).find((one) => one.start >= from) ?? unitHeads(inner, through).find((one) => one.start >= from);
+  const stop = stopOf(inner, from, through);
   if (stop === undefined) return -1;
   const lineEnd = inner.indexOf('\n', stop.end);
   return lineEnd === -1 ? inner.length : lineEnd;
+}
+
+/// The nearest name `through` states at or below `from`: a unit the text opens under that name, or a field the text
+/// declares under it, which is a name ending in a colon on its own line.
+function stopOf(inner, from, through) {
+  const here = unitHeads(inner, through).concat(fieldHeads(inner, through));
+  return here.filter((one) => one.start >= from).sort((one, other) => one.start - other.start)[0];
+}
+
+function fieldHeads(text, name) {
+  if (!NAME.test(name)) {
+    throw new Error(`${JSON.stringify(name)} states no unit a member stops at, and a member runs to a unit or a field name`);
+  }
+  const found = [];
+  const lead = new RegExp(`(?:^|\\n)[ \\t]*(?:pub(?:\\([^)]*\\))?[ \\t]+)?${escape(name)}[ \\t]*:`, 'gu');
+  for (const one of text.matchAll(lead)) {
+    const at = one.index + one[0].length - 1 - name.length;
+    found.push({ start: at, end: at + name.length });
+  }
+  return found;
 }
 
 function hostUnits(text, host, file) {
@@ -460,9 +414,9 @@ export function seedText(seed) {
 
 /// The body of one unit a seed file carries under its own name: a member stands inside the unit it belongs to and every
 /// other unit stands whole, so a seed file states the unit it lands and never the source around it.
-export function seedUnitText(text, name, kind, file) {
+export function seedUnitText(text, name, kind, file, through) {
   const host = MEMBER_KINDS.includes(kind) ? hostOf(text, name) : undefined;
-  const site = onlyOne(text, name, kind, file, host, file, undefined);
+  const site = onlyOne(text, name, kind, file, host, file, through);
   return text.slice(site.start, site.end);
 }
 

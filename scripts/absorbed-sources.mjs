@@ -258,7 +258,7 @@ function unitTextAt(text, writes, held) {
   if (typeof writes.name !== 'string' || writes.name === '') {
     throw new Error(`a declaration names ${JSON.stringify(held)} and no unit of it, and a seed file carries the unit a site lands`);
   }
-  return seedUnitText(text, writes.name, writes.kind, held);
+  return seedUnitText(text, writes.name, writes.kind, held, writes.through);
 }
 
 const rootedAt = (one, base) => base === '' || one === base || one.startsWith(`${base}/`);
