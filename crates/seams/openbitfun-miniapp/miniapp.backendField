@@ -1,5 +1,0 @@
-    pub entry: String,
-    #[serde(default)]
-    pub root: String,
-    #[serde(default)]
-    pub requirements: String,
