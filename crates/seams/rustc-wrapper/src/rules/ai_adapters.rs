@@ -1,122 +1,85 @@
 use super::{CrateSpec, HostedSeam, Located, OwnedCrate, Rule, Seam, SeamDependency};
 
-const CODEBUDDY_PACKAGE: &str = "lvpa-codebuddy-adapter";
+/// The two crates this repository adds for the two providers, each stated once: the place it stands at, the package its
+/// card states, the name it lands under, and the face its body is read from.
+const CODEBUDDY: OwnedCrate = OwnedCrate {
+    path: "crates/seams/codebuddy-adapter",
+    package: "lvpa-codebuddy-adapter",
+    landed: "lvpa_codebuddy_adapter",
+    source: "src/lib.rs",
+};
 
-const QODER_PACKAGE: &str = "lvpa-qoder-adapter";
+const QODER: OwnedCrate = OwnedCrate {
+    path: "crates/seams/qoder-adapter",
+    package: "lvpa-qoder-adapter",
+    landed: "lvpa_qoder_adapter",
+    source: "src/lib.rs",
+};
 
-const CODEBUDDY: &str = "lvpa_codebuddy_adapter";
+const PROVIDERS: &str = "third_party/agent-sdk/src/crates/providers";
 
-const QODER: &str = "lvpa_qoder_adapter";
+/// The packages the faces of these two crates read. A card of this repository states a version once, and the lock under the
+/// workspace it resolves fixes it.
+const CODEBUDDY_READS: &[SeamDependency] = &[SeamDependency::member("serde_json")];
 
-const CODEBUDDY_LANDED: &str = "lvpa_codebuddy_adapter";
+const QODER_READS: &[SeamDependency] = &[
+    SeamDependency::member("anyhow"),
+    SeamDependency::member("getrandom"),
+    SeamDependency::member("hex"),
+    SeamDependency::member("reqwest"),
+    SeamDependency::member("serde_json"),
+    SeamDependency::member("sha2"),
+    SeamDependency::member("wasmi"),
+];
 
-const QODER_LANDED: &str = "lvpa_qoder_adapter";
-
-const CODEBUDDY_PATH: &str = "crates/seams/codebuddy-adapter";
-
-const QODER_PATH: &str = "crates/seams/qoder-adapter";
-
-const CODEBUDDY_SOURCE: &str = "src/lib.rs";
-
-/** The crate every rule of this spec is written for: a seam lands once, and each file it lands in names the one seam of it. */
-const PROFILE: &str = "ai_adapters";
-
-/** The provider whose requests the affinity headers go on, read off the tree rather than restated here. */
-const PROVIDERS: &str = "third_party/agent-sdk/src/crates/providers/src/providers";
-
-const CRATE_ROOT: &str = "third_party/agent-sdk/src/crates/providers";
-
-const ADAPTER_ROOT: &str = "src/crates/adapters/ai-adapters";
-
-const CODEBUDDY_MEMBER: SeamDependency = SeamDependency::seam_crate(CODEBUDDY_PACKAGE, CODEBUDDY_PATH, None);
-
-const QODER_MEMBER: SeamDependency = SeamDependency::seam_crate(QODER_PACKAGE, QODER_PATH, None);
-
-static SEAMS: &[Seam] = &[
+const SEAMS: &[Seam] = &[
     Seam {
-        owned: OwnedCrate {
-            path: CODEBUDDY_PATH,
-            package: CODEBUDDY_PACKAGE,
-            module: CODEBUDDY,
-            landed: CODEBUDDY_LANDED,
-            source: CODEBUDDY_SOURCE,
-        },
-        edges: &[CODEBUDDY_MEMBER, SeamDependency::member("serde_json")],
+        owned: CODEBUDDY,
+        edges: CODEBUDDY_READS,
     },
     Seam {
-        owned: OwnedCrate {
-            path: QODER_PATH,
-            package: QODER_PACKAGE,
-            module: QODER,
-            landed: QODER_LANDED,
-            source: SEAM_SOURCE,
-        },
-        edges: &[
-            QODER_MEMBER,
-            SeamDependency::member("anyhow"),
-            SeamDependency::member("serde_json"),
-            SeamDependency::member("reqwest"),
-            SeamDependency::member("rustls"),
-            SeamDependency::member("tokio"),
-        ],
+        owned: QODER,
+        edges: QODER_READS,
     },
 ];
 
-static HOSTED: &[HostedSeam] = &[
-    HostedSeam::of(&SEAMS[0], "openbitfun", ADAPTER_ROOT, PROFILE),
-    HostedSeam::of(&SEAMS[1], "openbitfun", ADAPTER_ROOT, PROFILE),
+const HOSTED: &[HostedSeam] = &[
+    HostedSeam::of(&SEAMS[0], "openbitfun", "src/crates/adapters"),
+    HostedSeam::of(&SEAMS[1], "openbitfun", "src/crates/adapters"),
+];
+
+const ADD: &[SeamDependency] = &[
+    SeamDependency::seam_crate(CODEBUDDY.package, CODEBUDDY.path, Some("openbitfun")),
+    SeamDependency::seam_crate(QODER.package, QODER.path, Some("openbitfun")),
 ];
 
 pub static SPEC: CrateSpec = CrateSpec {
-    crate_root: CRATE_ROOT,
+    crate_root: PROVIDERS,
     source_tree: "openbitfun",
     package: "obf-agent-providers",
     hosted: HOSTED,
     seams: SEAMS,
     rules: &[
         Rule {
-            id: "qoder.response.envelope",
-            file: "third_party/agent-sdk/src/crates/providers/src/stream/stream_handler/openai.rs",
-            hold_back_in: None,
-            profile: QODER,
-            seam: QODER,
-            entry: None,
-            name: "handle_openai_stream",
-            kind: Located::Fn,
-            host: None,
-        },
-        Rule {
-            id: "codebuddy.terminal.empty_reason",
-            file: "third_party/agent-sdk/src/crates/providers/src/stream/types/openai.rs",
-            hold_back_in: None,
-            profile: CODEBUDDY,
-            seam: CODEBUDDY,
-            entry: None,
-            name: "into_unified_response_parts",
-            kind: Located::Fn,
-            host: None,
-        },
-        Rule {
-            id: "qoder.request",
+            id: "openai.chat.affinity",
             file: "third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
-            hold_back_in: None,
-            profile: QODER,
-            seam: QODER,
-            entry: None,
+            seam: CODEBUDDY.landed,
             name: "send_stream",
             kind: Located::Fn,
-            host: None,
         },
         Rule {
-            id: "codebuddy.affinity",
-            file: "third_party/agent-sdk/src/crates/providers/src/providers/shared.rs",
-            hold_back_in: None,
-            profile: CODEBUDDY,
-            seam: CODEBUDDY,
-            entry: None,
-            name: "apply_affinity_headers",
+            id: "openai.wire.body",
+            file: "third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
+            seam: QODER.landed,
+            name: "try_build_request_body_with_context",
             kind: Located::Fn,
-            host: None,
+        },
+        Rule {
+            id: "openai.wire.envelope",
+            file: "third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
+            seam: QODER.landed,
+            name: "handle_openai_stream",
+            kind: Located::Use,
         },
     ],
 };

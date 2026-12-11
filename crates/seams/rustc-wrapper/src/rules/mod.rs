@@ -40,13 +40,11 @@ impl CrateSpec {
     }
 }
 
-/// The crate a seam is: the place it stands at below the repository root, the package its card states, the module this
-/// repository's crate is read by, the name its body carries once it lands in the crate this pass writes, and the source
-/// its body is read from at that place.
+/// The crate a seam is: the place it stands at below the repository root, the package its card states, the name its body
+/// carries once it lands in the crate this pass acts on, and the source its body is read from at that place.
 pub struct OwnedCrate {
     pub path: &'static str,
     pub package: &'static str,
-    pub module: &'static str,
     pub landed: &'static str,
     pub source: &'static str,
 }
@@ -62,7 +60,6 @@ impl OwnedCrate {
 }
 
 pub struct Seam {
-    /// The crate this seam is, written at the place the seam is declared rather than read back off `edges`.
     pub owned: OwnedCrate,
     pub edges: &'static [SeamDependency],
 }
@@ -81,6 +78,7 @@ pub struct SeamDependency {
     pub landing: Landing,
     pub managed: Managed,
 }
+
 impl SeamDependency {
     /// An edge of a crate of this repository: it lands in the card of that crate, which stands at the place it states from
     /// the repository root, and it is read by the crate of `read_by` below the tree that crate stands in.
@@ -99,17 +97,8 @@ impl SeamDependency {
         }
     }
 
-    /// The same edge landing in the host card instead, as the dependency item that names the seam crate by its place.
-    pub const fn hosted(self) -> Self {
-        Self {
-            landing: Landing::HostManifest,
-            managed: Managed::Consolidated,
-            ..self
-        }
-    }
-
-    /// An edge a seam's own card already states: the card at `path` is the one declaration of the version and the features, so the
-    /// seam names the package and the place and reads neither a second time.
+    /// An edge a seam's own card already states: the card at `path` is the one declaration of the version and the features, so
+    /// the seam names the package and the place and reads neither a second time.
     pub const fn member(package: &'static str) -> Self {
         Self {
             name: package,
@@ -147,20 +136,13 @@ impl SeamDependency {
         format!("{} = {}", self.declared_name(), spec)
     }
 
-    pub fn extern_crate(&self) -> Option<String> {
-        match self.landing {
-            Landing::SeamModule { .. } | Landing::HostManifest => Some(self.declared_name()),
-            Landing::MemberManifest { .. } => None,
-        }
-    }
-
     /// The key the edge stands under, read by the landing it carries: a seam crate this repository writes into a card of its own
-    /// states its name as package and as crate, so the key is the package's name; an edge landed in a card the mirror writes is
+    /// states its name as package and as crate, so the key is the package's name; an edge landed in a card the tree holds is
     /// read by the crate name the package is, since that is the name the code the card serves spells.
     pub fn declared_name(&self) -> String {
         match self.landing {
             Landing::SeamModule { .. } => self.package.to_string(),
-            Landing::HostManifest | Landing::MemberManifest { .. } => match self.declared.is_empty() {
+            Landing::MemberManifest { .. } => match self.declared.is_empty() {
                 false => self.declared.to_string(),
                 true => self.name.replace('-', "_"),
             },
@@ -173,7 +155,7 @@ impl SeamDependency {
     /// never resolved.
     pub fn declared_crate_root(&self, trees: &Trees) -> Result<PathBuf, Unresolved> {
         let anchor = match self.landing {
-            Landing::HostManifest | Landing::SeamModule { .. } => crate::sources::repository_root(),
+            Landing::SeamModule { .. } => crate::sources::repository_root(),
             Landing::MemberManifest { .. } => match self.read_by {
                 Some(tree) => trees.root(tree).ok_or(Unresolved::NoTree(tree))?,
                 None => return Err(Unresolved::NoTree(self.package)),
@@ -182,11 +164,10 @@ impl SeamDependency {
         Ok(anchor.join(self.path.trim_end_matches('/')))
     }
 
-    /// The one statement of the card an edge lands in: the host card for an edge of the crate this pass writes, the card of
-    /// the seam crate itself for an edge a seam states, and the card the tree holds it at for a member's edge.
-    pub fn card(&self, host_manifest: &Path, trees: &Trees) -> Result<PathBuf, Unresolved> {
+    /// The one statement of the card an edge lands in: the card of the seam crate itself for an edge a seam states, and the
+    /// card the tree holds it at for a member's edge.
+    pub fn card(&self, _host_manifest: &Path, trees: &Trees) -> Result<PathBuf, Unresolved> {
         Ok(match &self.landing {
-            Landing::HostManifest => host_manifest.to_path_buf(),
             Landing::SeamModule { .. } => self
                 .declared_crate_root(trees)?
                 .join(crate::sources::HOST_MANIFEST),
@@ -202,7 +183,6 @@ impl SeamDependency {
 pub use crate::sources::{Trees, Unresolved};
 
 pub enum Managed {
-    Consolidated,
     Replaced,
     Host,
 }
@@ -216,8 +196,6 @@ pub enum ReadBy {
 }
 
 pub enum Landing {
-    /// The card of the crate this pass writes.
-    HostManifest,
     /// The card of a seam crate of this repository, at the place it states from the repository root, which lands the edge
     /// in its own `Cargo.toml`.
     SeamModule { path: &'static str },
@@ -231,7 +209,6 @@ pub enum Landing {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LandingKind {
-    HostManifest,
     SeamModule,
     MemberManifest,
 }
@@ -239,7 +216,6 @@ pub enum LandingKind {
 impl LandingKind {
     fn of(landing: &Landing) -> Self {
         match landing {
-            Landing::HostManifest => LandingKind::HostManifest,
             Landing::SeamModule { .. } => LandingKind::SeamModule,
             Landing::MemberManifest { .. } => LandingKind::MemberManifest,
         }
@@ -252,25 +228,17 @@ impl PartialEq for Landing {
     }
 }
 
-/// A seam whose body is pasted into a crate of a tree stands in that crate, so the crate's own card states the edge onto
-/// this repository's crate: the seam is read down from the tree, and the tree's crate reads this repository's crate. The
-/// body lands in a directory of its own under `path`, so two seams of the one crate stand beside each other and neither
-/// takes the other's file.
+/// A seam whose body lands in a crate of a tree stands beside that crate, so the crate's own card states the edge onto
+/// this repository's crate: the seam is read down from the tree, and the tree's crate reads this repository's crate.
 pub struct HostedSeam {
     pub seam: &'static Seam,
     pub tree: &'static str,
     pub path: &'static str,
-    pub profile: &'static str,
 }
 
 impl HostedSeam {
-    pub const fn of(seam: &'static Seam, tree: &'static str, path: &'static str, profile: &'static str) -> Self {
-        Self {
-            seam,
-            tree,
-            path,
-            profile,
-        }
+    pub const fn of(seam: &'static Seam, tree: &'static str, path: &'static str) -> Self {
+        Self { seam, tree, path }
     }
 
     /// The one statement of an edge onto a crate of this repository: the card of the crate of the tree that reads it, and the
@@ -278,31 +246,21 @@ impl HostedSeam {
     /// dependency.
     pub fn edge(&self) -> (String, &'static str) {
         (
-            format!("{}/{}", self.landed_below().trim_end_matches('/'), crate::sources::HOST_MANIFEST),
+            format!("{}/{}", self.path.trim_end_matches('/'), crate::sources::HOST_MANIFEST),
             self.seam.owned.package,
         )
     }
-
-    /// The directory this seam's body lands in: the crate the hosted seams of a tree share, and one directory of its own
-    /// below it, named by the profile the rules of it are written for.
-    pub fn landed_below(&self) -> String {
-        format!("{}/{}", self.path.trim_end_matches('/'), self.profile)
-    }
 }
 
-/// A rule of this pass: the seam whose body takes one named unit's place in `file`, the function the body opens into for a
-/// unit that is no whole item of its own, and the unit itself, named rather than spelled. `file` is stated from the
-/// repository root exactly as the tree states it, which is the base `crate_root` is stated from.
+/// A rule of this pass: the seam whose body lands in `file`, and the unit of that file the body is landed past, named
+/// rather than spelled. `file` is stated from the repository root exactly as the tree states it, which is the base
+/// `crate_root` is stated from.
 pub struct Rule {
     pub id: &'static str,
     pub file: &'static str,
-    pub hold_back_in: Option<&'static str>,
-    pub profile: &'static str,
     pub seam: &'static str,
-    pub entry: Option<&'static str>,
     pub name: &'static str,
     pub kind: Located,
-    pub host: Option<&'static str>,
 }
 
 impl Rule {
@@ -312,11 +270,6 @@ impl Rule {
 }
 
 pub use crate::sited::Located;
-
-pub enum Landed {
-    Rewritten(String),
-    Unlanded,
-}
 
 mod decl {
     use std::sync::OnceLock;
@@ -344,13 +297,13 @@ pub fn registered() -> Vec<&'static CrateSpec> {
     decl::declared().registered.clone()
 }
 
-/// The seam a rule is written for, read by the module its source spells rather than by the name it lands under: a rule
-/// names the seam it acts on by the module name its `to` states, and so does the crate the seam lands in.
+/// The seam a rule is written for, read by the crate it lands in rather than by the name it carries there: a rule names
+/// the seam it acts on by the module name its `seam` states, and so does the crate the seam is.
 pub fn seams_named(module: &str) -> Vec<&'static Seam> {
     let mut out: Vec<&'static Seam> = Vec::new();
     for spec in registered() {
         for seam in spec.seams.iter() {
-            if seam.owned.module == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
+            if seam.owned.landed == module && !out.iter().any(|one| std::ptr::eq(*one, seam)) {
                 out.push(seam);
             }
         }
@@ -385,8 +338,7 @@ fn declared_subdirectory(subject: &str, claimed: &str) -> bool {
 
 /// What this pass covers, in the one term the pass acts on: every tree root it read a crate root off, kept for the seams
 /// that are read at the same roots, and the spec the crate it was handed belongs to, or nothing for a crate no spec of
-/// this pass declares. A spec lands every seam it declares, whether or not a rule of that spec names it, so which of its
-/// seam sets lands stands in the spec rather than beside the answer.
+/// this pass declares.
 pub struct Covered {
     pub trees: Trees,
     pub coverage: Option<&'static CrateSpec>,
