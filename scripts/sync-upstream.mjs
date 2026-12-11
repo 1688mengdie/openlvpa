@@ -5,6 +5,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, pnpmEnvironment, run } from './target-dir.mjs';
 import {
   TREE_MANIFEST,
+  absorbedProjects,
   anchorsOneAt,
   carriedPatchEdges,
   declaredPatchFiles,

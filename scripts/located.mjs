@@ -8,7 +8,7 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 const TOML_KEY = /^(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)$/u;
 
-const TOML_KEY = /^(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)$/u;export class MissingUnit extends Error {
+export class MissingUnit extends Error {
   constructor(message) {
     super(message);
     this.name = 'MissingUnit';
