@@ -259,10 +259,10 @@ export function seedText(seed) {
 /// The text a declaration lays: every anchor it states takes the place of the unit it names, and the whole of what lands
 /// is the one text those anchors read as. A unit standing nowhere, standing twice, or standing as another kind stops the
 /// landing rather than passing over it.
-export function applyAnchors(entry, source, where) {
+export function applyAnchors(entry, source, where, find) {
   const sites = [];
   for (const anchor of entry.anchors ?? []) {
-    const held = onlyOne(source, anchor.name, anchor.kind, `${where} (${entry.file})`);
+    const held = find(anchor.writes, anchor.name, anchor.kind, `${where} (${entry.file})`);
     sites.push({ ...held, written: seedText(anchor.writes) });
   }
   sites.sort((one, two) => one.start - two.start);

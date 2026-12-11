@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { applyAnchors, seedText } from './located.mjs';
+import { applyAnchors, onlyOne, seedText } from './located.mjs';
 import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
@@ -728,6 +728,12 @@ export function strippedName(place, stated) {
   );
 }
 
+/// The one place a named unit of a landed source is found: `writes` is the seed text a declaration lays there,
+/// `source` the text the unit is read off, and `name`/`kind` the unit itself.
+export function stateAt(writes, source, name, kind, where) {
+  return onlyOne(source, name, kind, where);
+}
+
 export function anchorsOneAt(name, entry, source) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
   const locale = payloadLocale(declaredProject(entry.tree, where), where);
@@ -740,7 +746,7 @@ export function anchorsOneAt(name, entry, source) {
       );
     }
   }
-  const text = applyAnchors(entry, source, where);
+  const text = applyAnchors(entry, source, where, stateAt);
   return { text, stated: (entry.anchors ?? []).length };
 }
 
@@ -823,12 +829,6 @@ function declaredPatchCrates() {
   return held;
 }
 
-function patchesAt(project, where) {
-  return declaredPatchFiles().filter(
-    ({ place, face }) => place.tree === project.id && faceFiles(face, place).some((entry) => entry.file === where),
-  );
-}
-
 export function patchedCrateEdges(project) {
   const edges = [];
   for (const { tree, key, features } of declaredPatchCrates()) {
@@ -841,14 +841,6 @@ export function patchedCrateEdges(project) {
     for (const name of features) if (!at.features.includes(name)) at.features.push(name);
   }
   return edges;
-}
-
-function patchedCards(project) {
-  const held = new Map();
-  for (const [where, card] of mirrorCards(project)) {
-    held.set(where, { text: card.text });
-  }
-  return held;
 }
 
 const INSTALLED_DIRECTORIES = ['node_modules'];
@@ -923,11 +915,6 @@ export function carriedCardNames(project) {
 
 function statedWheres(project) {
   return [...mirrorCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
-}
-
-function carriedText(patched, carried, where) {
-  const landed = patched.get(where)?.text;
-  return landed !== undefined && landed !== '' ? landed : carried.get(where)?.text ?? null;
 }
 
 function rootCardText(project) {
