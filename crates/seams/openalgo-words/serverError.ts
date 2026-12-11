@@ -1,3 +1,5 @@
+import { wordFor } from '@/i18n/words'
+
 export default function ServerError() {
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 

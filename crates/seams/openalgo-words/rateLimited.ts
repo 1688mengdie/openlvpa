@@ -1,3 +1,5 @@
+import { wordFor } from '@/i18n/words'
+
 export default function RateLimited() {
   const [countdown, setCountdown] = useState(60)
   const [canRetry, setCanRetry] = useState(false)

@@ -7,5 +7,11 @@
       "kind": "ts-fn",
       "writes": { "file": "crates/seams/openalgo-words/accountControl.ts", "name": "AccountControls", "kind": "ts-fn" }
     }
+  ],
+  "lands": [
+    {
+      "file": "src/components/layout/AccountControls.tsx",
+      "writes": "crates/seams/openalgo-words/accountControl.ts"
+    }
   ]
 }

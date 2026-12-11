@@ -1,3 +1,5 @@
+import { wordFor } from '@/i18n/words'
+
 export default function NotFound() {
   return (
     <div className="min-h-[calc(100vh-16rem)] flex items-center justify-center p-4">

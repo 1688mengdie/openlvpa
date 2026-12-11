@@ -1,3 +1,5 @@
+import { wordFor } from '@/i18n/words'
+
 export default function Home() {
   const { mode, toggleMode } = useThemeStore()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)

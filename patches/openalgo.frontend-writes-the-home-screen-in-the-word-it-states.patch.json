@@ -24,5 +24,11 @@
       "kind": "ts-fn",
       "writes": { "file": "crates/seams/openalgo-words/home.ts", "name": "Home", "kind": "ts-fn" }
     }
+  ],
+  "lands": [
+    {
+      "file": "src/pages/Home.tsx",
+      "writes": "crates/seams/openalgo-words/home.ts"
+    }
   ]
 }

@@ -1,5 +1,5 @@
-import { titleFor } from './pageTitles'
-import { wordFor } from './words'
+import { titleFor } from '@/hooks/pageTitles'
+import { wordFor } from '@/i18n/words'
 
 export function usePageTitle() {
   const { pathname } = useLocation()
