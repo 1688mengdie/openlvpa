@@ -1611,8 +1611,7 @@ function packageDataLines() {
 function seedPackageData() {
   const card = join(REPOSITORY_ROOT, TREE_MANIFEST);
   const lines = textLines(readFileSync(card, 'utf8'));
-  const live = lines.map(contentOf).filter((line) => !SNAPSHOT_MARKER.test(line));
-  return tableEntries(lineText(live), 'workspace.package', card)
+  return tableEntries(lineText(lines), 'workspace.package', card)
     .map((entry) => [entry.key, entry.value.trim()]);
 }
 
