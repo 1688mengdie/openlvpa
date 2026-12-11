@@ -1,23 +1,13 @@
 {
-  "landed": "member:openbitfun/src/crates/assembly/core",
+  "landed": "member:openbitfun/src/apps/desktop",
   "anchors": [
     {
-      "file": "src/miniapp/js_worker_pool.rs",
-      "name": "JsWorkerPool::new",
-      "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/js_worker_pool.new"
-    },
-    {
-      "file": "src/miniapp/js_worker_pool.rs",
-      "name": "map_worker_pool_error",
-      "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/js_worker_pool.map_error"
-    },
-    {
-      "file": "src/miniapp/js_worker_pool.rs",
-      "name": "use openbitfun_product_domains::miniapp::ports::{",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/js_worker_pool.import"
+      "file": "src/api/app_state.rs",
+      "name": "into_iter",
+      "kind": "unit-member",
+      "host": "resolve_worker_host_path",
+      "through": 1,
+      "writes": "crates/seams/openbitfun-miniapp/app_state.workerHost"
     }
   ]
 }

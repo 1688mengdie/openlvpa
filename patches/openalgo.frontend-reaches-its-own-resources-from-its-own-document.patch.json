@@ -1,96 +1,30 @@
 {
   "landed": "frontend:openalgo/frontend",
+  "lands": [
+    { "file": "src/pages/NotFound.tsx", "writes": "crates/seams/openalgo-words/NotFound.tsx" },
+    { "file": "src/pages/RateLimited.tsx", "writes": "crates/seams/openalgo-words/RateLimited.tsx" },
+    { "file": "src/pages/ServerError.tsx", "writes": "crates/seams/openalgo-words/ServerError.tsx" },
+    { "file": "src/pages/ActionCenter.tsx", "writes": "crates/seams/openalgo-words/ActionCenter.tsx" },
+    { "file": "src/pages/GoCharting.tsx", "writes": "crates/seams/openalgo-words/GoCharting.tsx" },
+    { "file": "src/components/agent/viz/CandleViz.tsx", "writes": "crates/seams/openalgo-words/CandleViz.tsx" }
+  ],
   "applies": [
     {
-      "files": [
-        "src/pages/NotFound.tsx",
-        "src/pages/RateLimited.tsx",
-        "src/pages/ServerError.tsx"
-      ],
-      "name": "import { Link } from 'react-router'",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/res.importLink"
-    },
-    {
-      "files": [
-        "src/pages/NotFound.tsx",
-        "src/pages/RateLimited.tsx",
-        "src/pages/ServerError.tsx"
-      ],
-      "name": "src=\"/images/yoga.png\"",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/res.yoga"
-    },
-    {
-      "files": [
-        "src/pages/ActionCenter.tsx"
-      ],
-      "name": "import { Link } from 'react-router'",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/res.alertImport"
-    },
-    {
-      "files": [
-        "src/pages/ActionCenter.tsx"
-      ],
-      "name": "new Audio('/sounds/alert.mp3')",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/res.alert"
-    },
-    {
-      "files": [
-        "src/pages/GoCharting.tsx"
-      ],
-      "name": "import { Alert, AlertDescription } from '@/components/ui/alert'",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/res.guideImport"
-    },
-    {
-      "files": [
-        "src/pages/GoCharting.tsx"
-      ],
-      "name": "<a href=\"/docs/gocharting_webhook_setup.md\" download>",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/res.guide"
-    },
-    {
-      "files": [
-        "src/components/agent/viz/CandleViz.tsx"
-      ],
-      "name": "import { useCardSnapshots } from '@/lib/agent/cardImage'",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/res.glyphImport"
-    },
-    {
-      "files": [
-        "src/components/agent/viz/CandleViz.tsx"
-      ],
-      "name": "src: '/images/openalgo-glyph.svg',",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/res.glyph"
-    },
-    {
-      "files": [
-        "src/pages/Playground.tsx"
-      ],
-      "name": "import { fetchCSRFToken } from '@/api/client'",
-      "kind": "scalar",
+      "files": ["src/pages/Playground.tsx"],
+      "name": "fetchCSRFToken",
+      "kind": "ts-import",
       "writes": "crates/seams/openalgo-words/res.markImport"
     },
     {
-      "files": [
-        "src/pages/flow/FlowEditor.tsx"
-      ],
-      "name": "import { Link, useNavigate, useParams } from 'react-router'",
-      "kind": "scalar",
+      "files": ["src/pages/flow/FlowEditor.tsx"],
+      "name": "useNavigate",
+      "kind": "ts-import",
       "writes": "crates/seams/openalgo-words/res.docsFlow"
     },
     {
-      "files": [
-        "src/pages/Historify.tsx"
-      ],
-      "name": "import { useThemeStore } from '@/stores/themeStore'",
-      "kind": "scalar",
+      "files": ["src/pages/Historify.tsx"],
+      "name": "useThemeStore",
+      "kind": "ts-import",
       "writes": "crates/seams/openalgo-words/res.docsHistorify"
     }
   ]

@@ -1,1 +1,0 @@
-showToast.error(result.message || wordFor('menu.switchFailed'))

@@ -1,2 +1,0 @@
-import { wordFor } from '@/i18n'
-import { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'

@@ -1,3 +1,18 @@
 pub struct CreateMiniAppRequest {
-    pub backend: Option<openbitfun_product_domains::miniapp::types::MiniAppBackend>,
     pub name: String,
+    pub description: String,
+    pub icon: String,
+    pub category: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub source: MiniAppSourceDto,
+    #[serde(default)]
+    pub permissions: MiniAppPermissions,
+    pub ai_context: Option<MiniAppAiContext>,
+    #[serde(default)]
+    pub chrome: Option<openbitfun_product_domains::miniapp::chrome::MiniAppChrome>,
+    #[serde(default)]
+    pub backend: Option<openbitfun_product_domains::miniapp::types::MiniAppBackend>,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}

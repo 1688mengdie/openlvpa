@@ -1,7 +1,3 @@
                 ai_context: None,
                 backend: None,
             },
-            compiled_html,
-            now,
-        );
-        next.i18n = i18n;

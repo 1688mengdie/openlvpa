@@ -1,35 +1,3 @@
     fn miniapp_dir(&self, app_id: &str) -> PathBuf {
         self.miniapps_dir.join(app_id)
     }
-
-    fn app_meta(&self, app_dir: &Path) -> Option<MiniAppMeta> {
-        let text = std::fs::read_to_string(app_dir.join(META_JSON)).ok()?;
-        serde_json::from_str(&text).ok()
-    }
-
-    fn backend_requirements(&self, app_dir: &Path) -> Option<String> {
-        let named = self.app_meta(app_dir)?.backend?.requirements;
-        let held = if named.is_empty() {
-            DEFAULT_REQUIREMENTS
-        } else {
-            named.as_str()
-        };
-        let parts: Vec<&str> = held
-            .split(['/', '\\'])
-            .filter(|part| !part.is_empty() && *part != ".")
-            .collect();
-        (!parts.contains(&"..") && !parts.is_empty()).then(|| parts.join("/"))
-    }
-
-    fn backend_dir(&self, app_dir: &Path) -> Option<PathBuf> {
-        let named = self.app_meta(app_dir)?.backend?.root;
-        named
-            .split(['/', '\\'])
-            .filter(|part| !part.is_empty() && *part != ".")
-            .try_fold(app_dir.to_path_buf(), |held, part| {
-                if part == ".." {
-                    return held.parent().map(Path::to_path_buf);
-                }
-                Some(held.join(part))
-            })
-    }

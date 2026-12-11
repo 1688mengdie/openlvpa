@@ -1,5 +1,0 @@
-fn map_managed_python_missing(error: ManagedPythonMissing) -> OpenBitFunError {
-    OpenBitFunError::ProcessError(error.to_string())
-}
-
-fn map_worker_pool_error(error: MiniAppWorkerPoolError) -> OpenBitFunError {

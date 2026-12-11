@@ -735,8 +735,8 @@ export function strippedName(place, stated) {
 
 /// The one place a named unit of a landed source is found: `writes` is the seed text a declaration lays there,
 /// `source` the text the unit is read off, and `name`/`kind` the unit itself.
-export function stateAt(writes, source, name, kind, where) {
-  const site = onlyOne(source, name, kind, where);
+export function stateAt(writes, source, name, kind, where, host, file, through) {
+  const site = onlyOne(source, name, kind, where, host, file, through);
   return { ...site, written: seedAt(writes) };
 }
 
@@ -744,7 +744,7 @@ export function anchorsOneAt(name, entry, source) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
   const locale = payloadLocale(declaredProject(entry.tree, where), where);
   for (const anchor of entry.anchors ?? []) {
-    for (const one of seedText(anchor.writes).matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) {
+    for (const one of seedAt(anchor.writes).matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) {
       if (one.groups.locale === locale) continue;
       throw new Error(
         `[absorbed-sources] ${where} writes \`lang="${one.groups.locale}"\` into ${entry.file}, and the word that document is written in ` +

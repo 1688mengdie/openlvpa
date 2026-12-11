@@ -1,11 +1,9 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "anchors": [
+  "lands": [
     {
       "file": "index.html",
-      "name": "<html lang=\"en\">",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/index.html.lang"
+      "writes": "crates/seams/openalgo-words/index.html"
     }
   ]
 }

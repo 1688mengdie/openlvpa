@@ -1,33 +1,115 @@
-function wordOf(route: string): Word {
-  const named = route
-    .split('/')
-    .filter((part) => part !== '')
-    .flatMap((part) => part.split('-'))
-    .map((part, at) => (at === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1)))
-    .join('')
-  return `page.${named === '' ? 'home' : named}` as Word
+import { useEffect } from 'react'
+import { useLocation } from 'react-router'
+import { wordFor, type Word } from '@/i18n'
+
+const PAGE_TITLES: Record<string, string> = {
+  '/': 'Home',
+  '/faq': 'FAQ',
+  '/setup': 'Setup',
+  '/login': 'Login',
+  '/reset-password': 'Reset Password',
+  '/download': 'Download',
+  '/broker': 'Select Broker',
+  '/broker/config': 'Broker Configuration',
+  '/dashboard': 'Dashboard',
+  '/positions': 'Positions',
+  '/orderbook': 'Order Book',
+  '/tradebook': 'Trade Book',
+  '/holdings': 'Holdings',
+  '/search': 'Search',
+  '/search/token': 'Token Search',
+  '/apikey': 'API Key',
+  '/platforms': 'Platforms',
+  '/tradingview': 'TradingView',
+  '/gocharting': 'GoCharting',
+  '/pnl-tracker': 'P&L Tracker',
+  '/sandbox': 'Sandbox',
+  '/sandbox/mypnl': 'Sandbox P&L',
+  '/analyzer': 'Analyzer',
+  '/tools': 'Tools',
+  '/strategybuilder': 'Strategy Builder',
+  '/strategybuilder/portfolio': 'Strategy Portfolio',
+  '/optionchain': 'Option Chain',
+  '/ivchart': 'IV Chart',
+  '/oitracker': 'OI Tracker',
+  '/oirange': 'OI Range',
+  '/gammadensity': 'Gamma Density',
+  '/maxpain': 'Max Pain',
+  '/straddle': 'Straddle Chart',
+  '/straddlepnl': 'Straddle P&L',
+  '/volsurface': 'Vol Surface',
+  '/gex': 'GEX Dashboard',
+  '/strikeprofile': 'Strike Profile',
+  '/ivsmile': 'IV Smile',
+  '/oiprofile': 'OI Profile',
+  '/websocket/test': 'WebSocket Test',
+  '/websocket/order': 'Order Stream',
+  '/python': 'Python Strategies',
+  '/python/new': 'New Python Strategy',
+  '/python/guide': 'Python Strategy Guide',
+  '/strategy': 'Strategies',
+  '/strategy/new': 'New Strategy',
+  '/chartink': 'Chartink Strategies',
+  '/chartink/new': 'New Chartink Strategy',
+  '/flow': 'Flow',
+  '/flow/shortcuts': 'Flow Shortcuts',
+  '/leverage': 'Leverage',
+  '/admin': 'Admin',
+  '/admin/freeze': 'Freeze Qty',
+  '/admin/holidays': 'Holidays',
+  '/admin/timings': 'Market Timings',
+  '/telegram': 'Telegram',
+  '/telegram/config': 'Telegram Config',
+  '/telegram/users': 'Telegram Users',
+  '/telegram/analytics': 'Telegram Analytics',
+  '/logs': 'Logs',
+  '/logs/live': 'Live Logs',
+  '/logs/sandbox': 'Sandbox Logs',
+  '/logs/security': 'Security',
+  '/logs/traffic': 'Traffic',
+  '/logs/latency': 'Latency',
+  '/health': 'Health Monitor',
+  '/profile': 'Profile',
+  '/master-contract': 'Master Contract',
+  '/action-center': 'Action Center',
+  '/playground': 'Playground',
+  '/historify': 'Historify',
+  '/historify/charts': 'Historify Charts',
 }
 
-function nameOf(title: string): Word {
-  const named = title
-    .split(/[^A-Za-z0-9]+/)
-    .filter((part) => part !== '')
-    .map((part, at) => (at === 0 ? part.toLowerCase() : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()))
-    .join('')
-  return `page.${named}` as Word
-}
+/** Dynamic route patterns for parameterized routes */
+const DYNAMIC_TITLES: Array<{ pattern: RegExp; title: string }> = [
+  { pattern: /^\/python\/[^/]+\/edit$/, title: 'Edit Strategy' },
+  { pattern: /^\/python\/[^/]+\/logs$/, title: 'Strategy Logs' },
+  { pattern: /^\/python\/[^/]+\/schedule$/, title: 'Schedule Strategy' },
+  { pattern: /^\/strategy\/[^/]+\/edit$/, title: 'Edit Strategy' },
+  { pattern: /^\/strategy\/[^/]+$/, title: 'Strategy' },
+  { pattern: /^\/chartink\/[^/]+\/configure$/, title: 'Configure Chartink' },
+  { pattern: /^\/chartink\/[^/]+$/, title: 'View Chartink Strategy' },
+  { pattern: /^\/flow\/editor\/[^/]+$/, title: 'Flow Editor' },
+  { pattern: /^\/historify\/charts\/[^/]+$/, title: 'Historify Charts' },
+  { pattern: /^\/websocket\/test\/\d+$/, title: 'WebSocket Test' },
+]
 
 function getPageTitle(pathname: string): string {
-  const stated = PAGE_TITLES[pathname]
-  if (stated !== undefined) {
-    return wordFor(wordOf(pathname))
+  if (PAGE_TITLES[pathname]) {
+    return PAGE_TITLES[pathname]
   }
 
   for (const { pattern, title } of DYNAMIC_TITLES) {
     if (pattern.test(pathname)) {
-      return wordFor(nameOf(title))
+      return title
     }
   }
 
-  return wordFor('brand.name')
+  return 'OpenAlgo'
+}
+
+export function usePageTitle() {
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    const title = getPageTitle(pathname)
+    document.title = title === wordFor('brand.name') ? title : `${title} | ${wordFor('brand.name')}`
+  }, [pathname])
 }

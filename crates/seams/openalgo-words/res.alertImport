@@ -1,2 +1,0 @@
-import { resourceFor } from '@/i18n'
-import { Link } from 'react-router'

@@ -1,1 +1,0 @@
-const modeLabel = wordFor(appMode === 'live' ? 'menu.live' : 'menu.analyze')

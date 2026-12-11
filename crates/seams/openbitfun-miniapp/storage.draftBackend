@@ -2,5 +2,3 @@
             backend: meta.backend,
         })
     }
-
-    pub async fn load_draft_manifest(

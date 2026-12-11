@@ -1,10 +1,4 @@
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend: Option<MiniAppBackend>,
-}
-
-impl From<&MiniApp> for MiniAppMeta {
-    fn from(app: &MiniApp) -> Self {
-        Self {
-            chrome: app.chrome.clone(),
-            backend: app.backend.clone(),
-            id: app.id.clone(),

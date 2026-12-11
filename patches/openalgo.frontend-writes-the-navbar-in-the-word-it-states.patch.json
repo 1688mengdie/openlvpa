@@ -1,41 +1,9 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "anchors": [
+  "lands": [
     {
       "file": "src/components/layout/Navbar.tsx",
-      "name": "import { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/navbar.import"
-    },
-    {
-      "file": "src/components/layout/Navbar.tsx",
-      "name": "<SheetTitle>Navigation Menu</SheetTitle>",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/navbar.title"
-    },
-    {
-      "file": "src/components/layout/Navbar.tsx",
-      "name": "<SheetDescription>Main navigation and quick access links</SheetDescription>",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/navbar.description"
-    },
-    {
-      "file": "src/components/layout/Navbar.tsx",
-      "name": "<span className=\"sr-only\">Toggle menu</span>",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/navbar.toggle"
-    },
-    {
-      "file": "src/components/layout/Navbar.tsx",
-      "name": "<span className=\"font-semibold\">OpenAlgo</span>",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/navbar.brand"
-    },
-    {
-      "file": "src/components/layout/Navbar.tsx",
-      "name": "<span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/navbar.brandInline"
+      "writes": "crates/seams/openalgo-words/Navbar.tsx"
     }
   ]
 }

@@ -1,1 +1,0 @@
-<span className="text-xl font-bold hidden sm:inline">{wordFor('brand.name')}</span>

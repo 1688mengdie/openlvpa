@@ -11,7 +11,7 @@
   "anchors": [
     {
       "file": "src/miniapp/runtime.rs",
-      "name": "pub struct DetectedRuntime",
+      "name": "DetectedRuntime",
       "kind": "rs-type",
       "writes": "crates/seams/openbitfun-miniapp/runtime.managedPython"
     }

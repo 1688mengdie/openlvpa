@@ -9,7 +9,6 @@ import {
   frontendProduct,
   frontendRoots,
   landedPlace,
-  namedInsideTree,
   payloadLandingOf,
   payloadFrontendOf,
   payloadFrontendRoot,

@@ -1,23 +1,9 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "anchors": [
+  "lands": [
     {
       "file": "src/hooks/usePageTitle.ts",
-      "name": "import { useEffect } from 'react'\nimport { useLocation } from 'react-router'",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/pageTitle.import"
-    },
-    {
-      "file": "src/hooks/usePageTitle.ts",
-      "name": "getPageTitle",
-      "kind": "ts-fn",
       "writes": "crates/seams/openalgo-words/usePageTitle.ts"
-    },
-    {
-      "file": "src/hooks/usePageTitle.ts",
-      "name": "document.title = title === 'OpenAlgo' ? 'OpenAlgo' : `${title} | OpenAlgo`",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/pageTitle.document"
     }
   ]
 }

@@ -1,2 +1,2 @@
+            chrome: app.chrome.clone(),
             backend: app.backend.clone(),
-        }

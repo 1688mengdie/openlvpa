@@ -13,6 +13,8 @@ pub enum Located {
     TsType,
     JsonKey,
     JsxElement,
+    UnitMember,
+    Use,
     Path,
     Filename,
 }
@@ -30,6 +32,8 @@ impl Located {
             Located::TsType => "ts-type",
             Located::JsonKey => "json-key",
             Located::JsxElement => "jsx-element",
+            Located::UnitMember => "unit-member",
+            Located::Use => "rs-use",
             Located::Path => "path",
             Located::Filename => "filename",
         }
@@ -57,8 +61,8 @@ impl std::fmt::Display for Missing {
 }
 
 /// The one place a named unit of a landed source is found: `seed` is the text a declaration lays there, `source` the
-/// text the unit is read off, and `name`/`kind` the unit itself.
-pub fn state_at(seed: &str, source: &str, name: &str, kind: Located) -> Result<Range<usize>, Missing> {
+/// text the unit is read off, `name`/`kind` the unit itself, and `host` the unit a member of that kind stands in.
+pub fn state_at(seed: &str, source: &str, name: &str, kind: Located, host: Option<&str>) -> Result<Range<usize>, Missing> {
     let _ = seed;
     let held = match kind {
         Located::Path | Located::Filename => Vec::new(),
@@ -66,6 +70,8 @@ pub fn state_at(seed: &str, source: &str, name: &str, kind: Located) -> Result<R
         Located::JsonKey => json_keys(source, name),
         Located::JsxElement => jsx_elements(source, name),
         Located::TsFn | Located::TsType => ts_units(source, name),
+        Located::UnitMember => host.map_or_else(Vec::new, |host| members_in(source, host, name)),
+        Located::Use => use_statements(source, name),
         _ => rust_units(source, name, kind),
     };
     match held.len() {
@@ -73,6 +79,64 @@ pub fn state_at(seed: &str, source: &str, name: &str, kind: Located) -> Result<R
         1 => Ok(held.remove(0)),
         count => Err(Missing::Repeated { name: name.to_string(), kind, count }),
     }
+}
+
+/// A statement a module writes to introduce a name: the binding it states is the name, and the range is the whole
+/// statement, so a seam takes its place and every name the statement introduces with it.
+fn use_statements(source: &str, name: &str) -> Vec<Range<usize>> {
+    let Ok(parsed) = syn::parse_file(source) else {
+        return Vec::new();
+    };
+    let mut held = Vec::new();
+    for item in &parsed.items {
+        let syn::Item::Use(statement) = item else { continue };
+        if !names_in(&statement.tree, name) {
+            continue;
+        }
+        held.push(statement.span().byte_range());
+    }
+    held
+}
+
+fn names_in(tree: &syn::UseTree, name: &str) -> bool {
+    match tree {
+        syn::UseTree::Path(path) => path.ident == name || names_in(&path.tree, name),
+        syn::UseTree::Name(leaf) => leaf.ident == name,
+        syn::UseTree::Rename(leaf) => leaf.ident == name || leaf.rename == name,
+        syn::UseTree::Group(group) => group.items.iter().any(|one| names_in(one, name)),
+        syn::UseTree::Glob(_) => false,
+    }
+}
+
+/// A member stands once inside the named unit it belongs to: the unit carries exactly the one reading of its own name,
+/// and the range is the member alone, so the text a seam states takes the member's place and not the unit's.
+fn members_in(source: &str, host: &str, name: &str) -> Vec<Range<usize>> {
+    let mut owners = rust_units(source, host, Located::Fn);
+    owners.extend(rust_units(source, host, Located::Type));
+    let mut held = Vec::new();
+    for owner in owners {
+        let inner = &source[owner.clone()];
+        for reading in readings(inner, name) {
+            held.push(owner.start + reading.start..owner.start + reading.end);
+        }
+    }
+    held
+}
+
+fn readings(text: &str, name: &str) -> Vec<Range<usize>> {
+    let mut held = Vec::new();
+    let mut from = 0;
+    while let Some(found) = text[from..].find(name) {
+        let at = from + found;
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        let whole = |one: Option<char>| !matches!(one, Some(c) if c.is_alphanumeric() || c == '_');
+        if whole(before) && whole(after) {
+            held.push(at..at + name.len());
+        }
+        from = at + name.len();
+    }
+    held
 }
 
 fn rust_units(source: &str, name: &str, kind: Located) -> Vec<Range<usize>> {
@@ -95,7 +159,7 @@ fn walk_items(items: &[syn::Item], owner: Option<&str>, name: &str, kind: Locate
                 walk_items(&block.items, stated.as_deref(), name, kind, held);
             }
             syn::Item::Fn(function) if matches!(kind, Located::Fn) && function.sig.ident == name => {
-                if owner.is_none_or(|stated| stated == name) {
+                if owner.map_or(true, |stated| stated == name) {
                     held.push(function.sig.ident.span().byte_range());
                 }
             }

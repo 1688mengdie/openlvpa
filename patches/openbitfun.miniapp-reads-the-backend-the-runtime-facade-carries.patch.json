@@ -3,26 +3,26 @@
   "anchors": [
     {
       "file": "src/miniapp/runtime_facade.rs",
-      "name": "imported_app",
-      "kind": "rs-fn",
-      "writes": "crates/seams/openbitfun-miniapp/facade.imported"
-    },
-    {
-      "file": "src/miniapp/runtime_facade.rs",
-      "name": "            i18n: None,\n        }\n    }\n\n    #[test]\n    fn import_runtime_state_facade_applies_state_and_persists_once() {",
-      "kind": "scalar",
+      "name": "i18n",
+      "kind": "unit-member",
+      "host": "imported_app",
+      "through": 2,
       "writes": "crates/seams/openbitfun-miniapp/facade.importedEnd"
     },
     {
       "file": "src/miniapp/runtime_facade.rs",
-      "name": "                ai_context: None,\n            },\n            compiled_html,\n            now,\n        );\n        next.i18n = i18n;",
-      "kind": "scalar",
+      "name": "ai_context",
+      "kind": "unit-member",
+      "host": "update_market_app",
+      "through": 1,
       "writes": "crates/seams/openbitfun-miniapp/facade.stateBackend"
     },
     {
       "file": "src/miniapp/runtime_facade.rs",
-      "name": "                ai_context: None,\n            },\n            compiled_html,\n            now,\n        );\n        app.version = version;",
-      "kind": "scalar",
+      "name": "ai_context",
+      "kind": "unit-member",
+      "host": "install_strict_package",
+      "through": 1,
       "writes": "crates/seams/openbitfun-miniapp/facade.versionBackend"
     }
   ]

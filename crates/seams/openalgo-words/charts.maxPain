@@ -1,5 +1,1 @@
-    const maxPainIndex = maxPainStrike
-      ? painData.findIndex((item) => item.strike === maxPainStrike)
-      : -1
-
     const annotations: PlotAnnotations[] =

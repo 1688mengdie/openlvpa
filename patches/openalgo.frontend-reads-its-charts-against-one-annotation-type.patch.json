@@ -4,7 +4,6 @@
     {
       "files": [
         "src/components/strategy-builder/PayoffChart.tsx",
-        "src/pages/GEXDashboard.tsx",
         "src/pages/GammaDensity.tsx",
         "src/pages/IVSmile.tsx",
         "src/pages/MaxPain.tsx",
@@ -13,67 +12,57 @@
         "src/pages/OITracker.tsx",
         "src/pages/StrikeProfile.tsx"
       ],
-      "name": "import type * as PlotlyTypes from 'plotly.js'",
-      "kind": "scalar",
+      "name": "PlotlyTypes",
+      "kind": "ts-import",
       "writes": "crates/seams/openalgo-words/charts.import"
     },
     {
-      "files": [
-        "src/pages/GEXDashboard.tsx"
-      ],
-      "name": "        showlegend: false,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] =",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/charts.annotationsAtmIndex"
-    },
-    {
-      "files": [
-        "src/components/strategy-builder/PayoffChart.tsx",
-        "src/pages/GammaDensity.tsx",
-        "src/pages/IVSmile.tsx"
-      ],
-      "name": "const annotations: Partial<PlotlyTypes.Annotations>[] = []",
-      "kind": "scalar",
+      "files": ["src/components/strategy-builder/PayoffChart.tsx", "src/pages/IVSmile.tsx"],
+      "name": "annotations",
+      "kind": "const-item",
       "writes": "crates/seams/openalgo-words/charts.annotationsEmpty"
     },
     {
-      "files": [
-        "src/pages/MaxPain.tsx"
-      ],
-      "name": "    const annotations: Partial<PlotlyTypes.Annotations>[] =",
-      "kind": "scalar",
-      "writes": "crates/seams/openalgo-words/charts.maxPain"
+      "files": ["src/pages/GammaDensity.tsx"],
+      "name": "annotations",
+      "kind": "const-item",
+      "writes": "crates/seams/openalgo-words/charts.annotationsEmptyDeep"
     },
     {
-      "files": [
-        "src/pages/OIProfile.tsx"
-      ],
-      "name": "const annotations: Partial<PlotlyTypes.Annotations>[] = atmStrike",
-      "kind": "scalar",
+      "files": ["src/pages/OIProfile.tsx"],
+      "name": "annotations",
+      "kind": "const-item",
       "writes": "crates/seams/openalgo-words/charts.annotationsAtmStrike"
     },
     {
-      "files": [
-        "src/pages/OIRange.tsx"
-      ],
-      "name": "const annotations: Partial<PlotlyTypes.Annotations>[] =",
-      "kind": "scalar",
+      "files": ["src/pages/OIRange.tsx"],
+      "name": "annotations",
+      "kind": "const-item",
       "writes": "crates/seams/openalgo-words/charts.oiRange"
     },
     {
-      "files": [
-        "src/pages/OITracker.tsx"
-      ],
-      "name": "const annotations: Partial<PlotlyTypes.Annotations>[] =",
-      "kind": "scalar",
+      "files": ["src/pages/OITracker.tsx"],
+      "name": "annotations",
+      "kind": "const-item",
       "writes": "crates/seams/openalgo-words/charts.oiTracker"
     },
     {
-      "files": [
-        "src/pages/StrikeProfile.tsx"
-      ],
-      "name": "const annotations: Partial<PlotlyTypes.Annotations>[] = [",
-      "kind": "scalar",
+      "files": ["src/pages/MaxPain.tsx"],
+      "name": "annotations",
+      "kind": "const-item",
+      "writes": "crates/seams/openalgo-words/charts.maxPain"
+    },
+    {
+      "files": ["src/pages/StrikeProfile.tsx"],
+      "name": "annotations",
+      "kind": "const-item",
       "writes": "crates/seams/openalgo-words/charts.annotationsList"
+    }
+  ],
+  "lands": [
+    {
+      "file": "src/pages/GEXDashboard.tsx",
+      "writes": "crates/seams/openalgo-words/GEXDashboard.tsx"
     }
   ]
 }

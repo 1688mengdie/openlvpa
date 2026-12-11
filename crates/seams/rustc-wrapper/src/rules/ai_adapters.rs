@@ -75,6 +75,7 @@ pub static SPEC: CrateSpec = CrateSpec {
                 kind: Located::Fn,
                 seam: QODER,
                 entry: None,
+                host: None,
             }),
         },
         Rule {
@@ -86,6 +87,7 @@ pub static SPEC: CrateSpec = CrateSpec {
                 kind: Located::Fn,
                 seam: CODEBUDDY,
                 entry: None,
+                host: None,
             }),
         },
         Rule {
@@ -97,6 +99,7 @@ pub static SPEC: CrateSpec = CrateSpec {
                 kind: Located::Fn,
                 seam: QODER,
                 entry: None,
+                host: None,
             }),
         },
         Rule {
@@ -108,6 +111,7 @@ pub static SPEC: CrateSpec = CrateSpec {
                 kind: Located::Fn,
                 seam: QODER,
                 entry: None,
+                host: None,
             }),
         },
     ],

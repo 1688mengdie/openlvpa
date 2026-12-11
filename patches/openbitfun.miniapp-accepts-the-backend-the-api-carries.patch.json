@@ -1,5 +1,11 @@
 {
   "landed": "member:openbitfun/src/apps/desktop",
+  "lands": [
+    {
+      "file": "src/openbitfun_control_host/miniapps.rs",
+      "writes": "crates/seams/openbitfun-miniapp/miniapps.rs"
+    }
+  ],
   "anchors": [
     {
       "file": "src/api/miniapp_api.rs",
@@ -15,39 +21,19 @@
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "                ai_context: request.ai_context,\n                chrome: request.chrome,\n            },\n            workspace_root.as_deref(),\n        )\n        .await\n        .map_err(|e| e.to_string())?;\n    emit_miniapp_event(\n        \"miniapp-created\",",
-      "kind": "scalar",
+      "name": "ai_context",
+      "kind": "unit-member",
+      "host": "create_miniapp",
+      "through": 2,
       "writes": "crates/seams/openbitfun-miniapp/api.createdBackend"
     },
     {
       "file": "src/api/miniapp_api.rs",
-      "name": "                ai_context: request.ai_context,\n                chrome: request.chrome,\n            },\n            workspace_root.as_deref(),\n        )\n        .await\n        .map_err(|e| e.to_string())?;\n    maybe_stop_worker(&state, &app).await;",
-      "kind": "scalar",
+      "name": "ai_context",
+      "kind": "unit-member",
+      "host": "update_miniapp",
+      "through": 2,
       "writes": "crates/seams/openbitfun-miniapp/api.updatedBackend"
-    },
-    {
-      "file": "src/openbitfun_control_host/miniapps.rs",
-      "name": "    esm_dependencies: Option<Vec<EsmDep>>,",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/host.inputBackend"
-    },
-    {
-      "file": "src/openbitfun_control_host/miniapps.rs",
-      "name": "                    permissions: input.permissions,\n                    chrome: input.chrome,",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/host.createdBackend"
-    },
-    {
-      "file": "src/openbitfun_control_host/miniapps.rs",
-      "name": "                    permissions: input.permissions.unwrap_or_default(),\n                    chrome: input.chrome,",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/host.updatedBackend"
-    },
-    {
-      "file": "src/openbitfun_control_host/miniapps.rs",
-      "name": "    let source = input.patch_source(",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/host.carriedAt"
     }
   ]
 }

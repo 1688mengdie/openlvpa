@@ -1,41 +1,31 @@
 {
   "landed": "member:openbitfun/src/crates/contracts/product-domains",
+  "lands": [
+    {
+      "file": "src/miniapp/types.rs",
+      "writes": "crates/seams/openbitfun-miniapp/types.rs"
+    }
+  ],
   "anchors": [
     {
-      "file": "src/miniapp/types.rs",
-      "name": "    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\n/// MiniApp metadata only (for list views; no source/compiled_html).",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/types.miniappBackend"
-    },
-    {
-      "file": "src/miniapp/types.rs",
-      "name": "    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,\n}\n\nimpl From<&MiniApp> for MiniAppMeta {\n    fn from(app: &MiniApp) -> Self {\n        Self {\n            id: app.id.clone(),",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/types.metaBackend"
-    },
-    {
       "file": "src/miniapp/lifecycle.rs",
-      "name": "use crate::miniapp::types::{",
-      "kind": "scalar",
+      "name": "crate",
+      "kind": "rs-use",
       "writes": "crates/seams/openbitfun-miniapp/lifecycle.importBackend"
     },
     {
       "file": "src/miniapp/lifecycle.rs",
-      "name": "MiniAppCreateInput",
+      "name": "MiniAppUpdatePatch",
       "kind": "rs-type",
-      "writes": "crates/seams/openbitfun-miniapp/lifecycle.createInputBackend"
-    },
-    {
-      "file": "src/miniapp/lifecycle.rs",
-      "name": "pub struct MiniAppUpdatePatch {",
-      "kind": "scalar",
       "writes": "crates/seams/openbitfun-miniapp/lifecycle.patchBackend"
     },
     {
       "file": "src/miniapp/lifecycle.rs",
-      "name": "    if let Some(chrome) = patch.chrome {",
-      "kind": "scalar",
-      "writes": "crates/seams/openbitfun-miniapp/lifecycle.applyBackend"
+      "name": "chrome",
+      "kind": "unit-member",
+      "host": "apply_update_patch",
+      "writes": "crates/seams/openbitfun-miniapp/lifecycle.applyBackend",
+      "through": 2
     }
   ]
 }

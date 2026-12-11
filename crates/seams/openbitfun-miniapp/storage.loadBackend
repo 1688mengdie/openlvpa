@@ -2,6 +2,3 @@
             backend: meta.backend,
         })
     }
-
-    /// Load only metadata (for list views).
-    pub async fn load_meta(

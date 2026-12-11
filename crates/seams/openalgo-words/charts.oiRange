@@ -1,6 +1,1 @@
-    const expiryLabel = convertExpiryForAPI(selectedExpiry)
-
-    // ATM marker only when the ATM strike is within the visible range
-    const atmIndex = atmStrike != null ? chain.findIndex((item) => item.strike === atmStrike) : -1
-
     const annotations: PlotAnnotations[] =
