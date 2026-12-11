@@ -1,5 +1,5 @@
 {
-  "_comment": "The one app this repository lands: the identity card the host opens, the assets it embeds, the closure it stages, and the patches it carries.",
+  "_comment": "The one app this repository lands: the identity card the host opens, the assets it embeds, and the closure it stages.",
   "appId": "openalgo",
   "source": "openalgo",
   "version": 1,
