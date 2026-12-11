@@ -149,12 +149,17 @@ export function writtenPlaceOf(name) {
 }
 
 /**
- * The directory the host opens an app under: `miniapps_dir` is `user_data_dir().join("miniapps")`, which is this
- * reader's root below `data`. The joins are read off the reader rather than restated, so the seed lands a payload where
- * the host opens one and a second landing of the same directory stands nowhere.
+ * The directory the host opens an app under: `miniapps_dir` is `user_data_dir().join("miniapps")`, which is the user
+ * root this installation keeps below `data`. The joins are read off the reader rather than restated, so the seed lands a
+ * payload where the host opens one and a second landing of the same directory stands nowhere.
  */
 export function miniappsDirectory() {
-  return join(targetPath(), 'data', MINIAPPS_DIRECTORY);
+  return join(userDataDirectory(), MINIAPPS_DIRECTORY);
+}
+
+/** The data root this installation opens an app under: the user root, and the `data` directory `user_data_dir` joins it to. */
+export function userDataDirectory() {
+  return join(targetPath(), 'data');
 }
 
 const MINIAPPS_DIRECTORY = 'miniapps';
