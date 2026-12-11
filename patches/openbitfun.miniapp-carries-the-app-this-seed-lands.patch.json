@@ -1,13 +1,5 @@
 {
   "landed": "member:openbitfun/src/crates/contracts/product-domains/src/miniapp",
-  "anchors": [
-    {
-      "file": "builtin.rs",
-      "name": "BUILTIN_APPS",
-      "kind": "rs-item",
-      "writes": "crates/seams/openbitfun-miniapp/builtin-apps.rs"
-    }
-  ],
   "lands": [
     {
       "file": "builtin/assets/openalgo/meta.json",

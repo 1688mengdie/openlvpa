@@ -2,7 +2,7 @@
 
 import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { MEMBER_KINDS, applyAnchors, onlyOne, seedText, seedUnitText } from './located.mjs';
+import { applyAnchors, onlyOne, seedText, seedUnitText } from './located.mjs';
 import { readJsonText, readStringArray, tableHead } from './toml-lines.mjs';
 import { SEAM_CRATES } from './own-crates.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
@@ -389,8 +389,8 @@ export function seedAt(writes) {
   if (typeof writes.name !== 'string' || writes.name === '') {
     throw new Error(`a declaration names ${JSON.stringify(held)} and no unit of it, and a seed file carries the unit a site lands`);
   }
-  const host = MEMBER_KINDS.includes(writes.kind) && typeof writes.host === 'string' && writes.host !== '' ? writes.host : undefined;
-  return seedUnitText(text, writes.name, writes.kind, held, writes.through, host);
+  const host = typeof writes.host === 'string' && writes.host !== '' ? writes.host : undefined;
+  return seedUnitText(text, writes.name, writes.kind, held, host);
 }
 
 /** `member:` names a tree, `frontend:` names a root inside a tree, and the rest of the name is the path inside it. */
@@ -442,8 +442,8 @@ export function siteFile(place, stated) {
 /** The text a declaration lays on one upstream file: every site it states stands in that file. */
 export function anchorsOneAt(name, entry, source) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
-  const text = applyAnchors(entry, source, where, (writes, from, unit, kind, site, host, file) => {
-    const one = onlyOne(from, unit, kind, site, host);
+  const text = applyAnchors(entry, source, where, (writes, from, unit, kind, site, file) => {
+    const one = onlyOne(from, unit, kind, site);
     return { ...one, written: writes === undefined ? from.slice(one.start, one.end) : seedAt(writes) };
   });
   return { text, stated: [...(entry.anchors ?? []), ...(entry.removes ?? [])].length };

@@ -103,18 +103,22 @@ function patchOne(name, place, site, face) {
 
 /**
  * A card that states a list of what it carries, with this repository's own rows appended: the rows stand once in a card
- * read at compile time, and a second landing of the same list stands nowhere. The seed file states the rows whole, so the
- * rows take the list's place rather than standing beside the rows the tree already carries.
+ * read at compile time, and a second landing of the same list stands nowhere. The seed file states the rows whole, and the
+ * list they stand in is the first one the card states, so the rows take that list's place.
  */
 function restateRows(text, { rows }) {
   const open = text.indexOf(' = &[');
-  const close = text.indexOf('];', open);
-  if (open === -1 || close === -1) {
+  if (open === -1) {
     throw new Error(`[sync-upstream] ${rows} states the rows a card carries, and the card the take laid opens no such list`);
   }
   const listed = seedAt({ file: rows });
-  const body = listed.replace(/^\s*\[/u, '').replace(/\],?\s*$/u, '').replace(/\},?\s*$/u, '}').trim();
-  return `${text.slice(0, open + 4)}\n${body}\n${text.slice(close)}`;
+  const body = listed
+    .trim()
+    .replace(/^&\[/u, '')
+    .replace(/^\[/u, '')
+    .replace(/\]$/u, '')
+    .trim();
+  return `${text.slice(0, open)} = &[\n${body}\n];\n${text.slice(text.indexOf('];', open) + 2).replace(/^\n/u, '')}`;
 }
 
 /** One table of the root card, replaced whole by the rows the trees state under it. */
