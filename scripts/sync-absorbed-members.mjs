@@ -1609,7 +1609,7 @@ function packageDataLines() {
 }
 
 function seedPackageData() {
-  const card = rootCardPath();
+  const card = join(REPOSITORY_ROOT, TREE_MANIFEST);
   const lines = textLines(readFileSync(card, 'utf8'));
   const live = lines.map(contentOf).filter((line) => !SNAPSHOT_MARKER.test(line));
   return tableEntries(lineText(live), 'workspace.package', card)
