@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { speakRun } from './target-dir.mjs';
 import { hostEnvironment, chainOf } from './build-environment.mjs';
@@ -11,14 +10,14 @@ async function spoken(command, args, cwd, environment) {
   return speakRun(command, args, { cwd, environment, stdio: 'inherit', windowsHide: true });
 }
 
-async function pack(environment) {
-  const { entry, profile } = packageScript();
-  await spoken(process.execPath, [entry, '--profile', profile], dirname(entry), environment);
+async function dev(environment) {
+  await spoken(process.execPath, [pnpmEntry(environment), 'run', 'desktop:dev'], productRoot(), environment);
   return 0;
 }
 
-async function dev(environment) {
-  await spoken(process.execPath, [pnpmEntry(environment), 'run', 'desktop:dev'], productRoot(), environment);
+async function pack(environment) {
+  const { entry, profile } = packageScript();
+  await spoken(process.execPath, [entry, '--profile', profile], productRoot(), environment);
   return 0;
 }
 

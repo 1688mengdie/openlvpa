@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { rootCardPath, productRoot } from './absorbed-sources.mjs';
-import { chainBuildingWrapper, hostEnvironment, chainOf, productWrapper, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
+import { hostEnvironment, chainOf, productWrapper, wrapperCard, WRAPPER_PROFILE, WRAPPER_VARIABLE } from './build-environment.mjs';
 import { CARRIED_CRATES, EDGE_CRATE } from './own-crates.mjs';
 import { liveTableEntries, readStringArray } from './toml-lines.mjs';
 
@@ -39,14 +39,20 @@ export function carryWrapper() {
  * wrapper hands to every compiler invocation of the product.
  */
 export function buildEdge(environment) {
-  standRun('cargo', ['build', '--package', 'lvpa_edge', '--manifest-path', rootCardPath()], { cwd: dirname(rootCardPath()), environment });
+  standRun('cargo', ['build', '--package', 'lvpa_edge', '--manifest-path', rootCardPath()], { cwd: dirname(rootCardPath()), environment: bare(environment) });
   process.stdout.write(`[install-rustc-wrapper] the module ${EDGE_CRATE} states stands built from ${rootCardPath()}\n`);
 }
 
 /** The wrapper every build of the product runs, built out of the product's own card. */
 export function buildWrapper(environment) {
-  standRun('cargo', ['build', '--package', WRAPPER, '--bins', '--profile', WRAPPER_PROFILE], { cwd: dirname(rootCardPath()), environment });
+  standRun('cargo', ['build', '--package', WRAPPER, '--bins', '--profile', WRAPPER_PROFILE], { cwd: dirname(rootCardPath()), environment: bare(environment) });
   process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} into the product as ${productWrapper()}\n`);
+}
+
+/** A build of the two crates the product carries reads no wrapper: the wrapper is one of them, and the other stands built for it. */
+function bare(environment) {
+  const { [WRAPPER_VARIABLE]: _unrun, ...rest } = environment;
+  return rest;
 }
 
 function pinnedEntry(key) {
@@ -70,7 +76,7 @@ function pinnedTargets() {
 export function cratesLock(environment) {
   const card = rootCardPath();
   const members = readStringArray(readFileSync(card, 'utf8'), 'members', card);
-  const own = Object.freeze({ ...environment, ...chainBuildingWrapper(), RUSTUP_TOOLCHAIN: pinnedChannel() });
+  const own = Object.freeze({ ...bare(environment), RUSTUP_TOOLCHAIN: pinnedChannel() });
   standRun('rustup', ['toolchain', 'install', pinnedChannel(), ...pinnedTargets().flatMap((target) => ['--target', target])], { cwd: REPOSITORY_ROOT, environment: own });
   standRun('cargo', ['generate-lockfile'], { cwd: dirname(card), environment: own });
   const cargo = join(dirname(card), 'Cargo.lock');

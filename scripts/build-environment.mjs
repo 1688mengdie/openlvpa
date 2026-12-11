@@ -1,9 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { REPOSITORY_NAME, productRoot, segmentsOf, targetDir } from "./absorbed-sources.mjs";
+import { REPOSITORY_NAME, productRoot, segmentsOf } from "./absorbed-sources.mjs";
 import { CARRIED_CRATES } from "./own-crates.mjs";
 
-const WRAPPER = "lvpa-rustc-wrapper";
+const WRAPPER_NAME = "lvpa-rustc-wrapper";
+
+/** The binary the wrapper crate lays below itself in the product, at the profile every build of it runs. */
+const WRAPPER = `${WRAPPER_NAME}.exe`;
 
 const CARGO_DIRECTORY = ".cargo";
 
@@ -49,7 +52,6 @@ const HOST_VARIABLES = [
   ["COMPUTERNAME", "ComputerName"],
   ["CARGO_HOME", "CargoHome"],
   ["RUSTUP_HOME", "RustupHome"],
-  ["CARGO_TARGET_DIR", "CargoTargetDir"],
   ["RUSTC_WRAPPER", "RustcWrapper"],
   ["LANG", "Lang"],
   ["CI", "Ci"],
@@ -75,34 +77,21 @@ export function chainOf(host) {
 }
 
 /**
- * The values a build of the product runs under, and nothing of this repository: the target directory stands inside the
- * product, and the wrapper is the one the product carries, named by the crate that carries it. The product reads neither
- * this repository nor a take.
+ * The one value a build of the product runs under, and nothing of this repository: the wrapper is the one the product
+ * carries, named relative to the crate that carries it. A pass of the chain that runs the wrapper is a pass over the
+ * product, and it reads neither this repository nor a take.
  */
 function carriedChain() {
-  return {
-    CARGO_TARGET_DIR: targetDir(),
-    [WRAPPER_VARIABLE]: wrapperBinary(),
-  };
-}
-
-/** The chain a build that lays the wrapper runs under: the same values, without the wrapper it stands building. */
-export function chainBuildingWrapper() {
-  const { [WRAPPER_VARIABLE]: _building, ...rest } = carriedChain();
-  return rest;
+  return { [WRAPPER_VARIABLE]: productWrapper() };
 }
 
 export function productWrapper() {
   return join(REPOSITORY_NAME, ...segmentsOf(CARRIED_CRATES.lvpa_rustc_wrapper), TARGET_DIRECTORY, WRAPPER_PROFILE, WRAPPER).replace(/\\/g, "/");
 }
 
-export function wrapperBinary() {
-  return join(targetDir(), WRAPPER_PROFILE, `${WRAPPER}.exe`);
-}
-
 /**
- * The card a build of the product reads the wrapper off: stated at the product root, the wrapper stands named relative to
- * the card, which is the one row of it that carries no path of this repository.
+ * The wrapper every build of the product runs, stated at the product root and named relative to that one card: the row
+ * carries no path of this repository, so the product builds where it stands and nowhere else.
  */
 export function wrapperCard() {
   const card = join(productRoot(), CARGO_DIRECTORY, CARD);
