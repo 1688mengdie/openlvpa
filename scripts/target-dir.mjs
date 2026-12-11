@@ -110,11 +110,6 @@ function program(command, args, environment) {
   };
 }
 
-export function spawnCommand(command, args, { environment, ...options } = {}) {
-  const { file, argv, opts } = program(command, args, environment);
-  return spawn(file, argv, { ...opts, ...options, env: environment });
-}
-
 function statedAt(cwd, environment) {
   const held = ['CARGO_HOME', 'RUSTUP_HOME', 'CARGO_TARGET_DIR', 'RUSTC_WRAPPER']
     .map((name) => `${name}=${environment[name] ?? ''}`)

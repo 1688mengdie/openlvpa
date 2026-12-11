@@ -10,20 +10,8 @@ export function contentOf(line) {
   return line.endsWith('\r') ? line.slice(0, -1) : line;
 }
 
-export function lineTerminator(text) {
-  return text.includes('\r\n') ? '\r\n' : '\n';
-}
-
 export function splitLines(text) {
   return text.split('\n');
-}
-
-export function textLines(text) {
-  return splitLines(text).map(contentOf);
-}
-
-export function lineText(lines, terminator = '\n') {
-  return `${lines.join(terminator)}${terminator}`;
 }
 
 export function tableHead(stated) {
@@ -76,16 +64,6 @@ export function tableEntries(text, table, sourceName) {
       value,
       lines: [line],
     });
-  }
-  return entries;
-}
-
-export function entriesOfTables(text, named, sourceName) {
-  const entries = [];
-  for (const line of splitLines(text).map(contentOf)) {
-    const header = line.match(/^\s*\[([^\]]+)\]\s*$/);
-    if (header === null || !named.test(header[1].trim())) continue;
-    entries.push(...tableEntries(text, header[1].trim(), sourceName));
   }
   return entries;
 }

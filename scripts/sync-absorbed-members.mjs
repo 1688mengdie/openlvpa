@@ -187,11 +187,8 @@ export function rootCard() {
   return `${kept.join('\n')}\n`;
 }
 
-/** The tables the seed's own root card states and no tree does: the package data every crate inherits, and the profiles. */
-export function rootTables() {
-  return [...packageDataLines(), ...dependencyLines(), ...patchLines()];
-}
-
+/** The tables the seed's own root card states and no tree does: the package data every crate inherits, the dependency
+ * rows the trees carry, and the profiles. */
 export function rootTableOf(table) {
   if (table === PACKAGE_TABLE) return packageDataLines();
   if (table === DEPENDENCIES_TABLE) return dependencyLines();

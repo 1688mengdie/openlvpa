@@ -302,11 +302,6 @@ export function writesWholeFiles(face) {
   return Array.isArray(face?.lands) && face.lands.some((entry) => typeof entry?.file === 'string' && entry.file !== '');
 }
 
-/** The file a declaration lands on, inside the tree it names. */
-export function laidFileOf(place, file) {
-  return join(mirrorRoot({ id: place.tree }), ...segmentsOf(file));
-}
-
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 export function hiddenFromWalk(where) {
