@@ -1,12 +1,21 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { productRoot, targetDir } from "./absorbed-sources.mjs";
+import { REPOSITORY_NAME, productRoot, segmentsOf, targetDir } from "./absorbed-sources.mjs";
+import { CARRIED_CRATES } from "./own-crates.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
 const CARGO_DIRECTORY = ".cargo";
 
 const CARD = "config.toml";
+
+/** The directory `cargo` lays a crate's binary in below the crate, which the card of a build names the wrapper below. */
+const TARGET_DIRECTORY = "target";
+
+/** The package directory and the crate of it, stated beside each other: a relative wrapper reads a crate of the product. */
+const PACKAGE_MARKER = "[build.lvpa-package]";
+
+const PACKAGE_ROW = `package = ${JSON.stringify(`${REPOSITORY_NAME}/${segmentsOf(CARRIED_CRATES.lvpa_edge).join("/")}`)}`;
 
 export const WRAPPER_VARIABLE = "RUSTC_WRAPPER";
 
@@ -67,7 +76,8 @@ export function chainOf(host) {
 
 /**
  * The values a build of the product runs under, and nothing of this repository: the target directory stands inside the
- * product, and the wrapper is the one the product carries. The product reads neither this repository nor a take.
+ * product, and the wrapper is the one the product carries, named by the crate that carries it. The product reads neither
+ * this repository nor a take.
  */
 function carriedChain() {
   return {
@@ -82,13 +92,21 @@ export function chainBuildingWrapper() {
   return rest;
 }
 
+export function productWrapper() {
+  return join(REPOSITORY_NAME, ...segmentsOf(CARRIED_CRATES.lvpa_rustc_wrapper), TARGET_DIRECTORY, WRAPPER_PROFILE, WRAPPER).replace(/\\/g, "/");
+}
+
 export function wrapperBinary() {
   return join(targetDir(), WRAPPER_PROFILE, `${WRAPPER}.exe`);
 }
 
+/**
+ * The card a build of the product reads the wrapper off: stated at the product root, the wrapper stands named relative to
+ * the card, which is the one row of it that carries no path of this repository.
+ */
 export function wrapperCard() {
   const card = join(productRoot(), CARGO_DIRECTORY, CARD);
   mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperBinary().replace(/\\/g, "/"))}\n`, "utf8");
+  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(productWrapper())}\n${PACKAGE_MARKER}\n${PACKAGE_ROW}\n`, "utf8");
   return card;
 }

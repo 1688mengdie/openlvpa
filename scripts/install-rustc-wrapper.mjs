@@ -1,20 +1,16 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPOSITORY_ROOT, bench, standRun } from './target-dir.mjs';
-import { rootCardPath, targetDir } from './absorbed-sources.mjs';
-import { chainBuildingWrapper, hostEnvironment, chainOf, wrapperBinary, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
-import { EDGE_CRATE, SEAM_CRATES } from './own-crates.mjs';
+import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
+import { rootCardPath, productRoot } from './absorbed-sources.mjs';
+import { chainBuildingWrapper, hostEnvironment, chainOf, productWrapper, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
+import { CARRIED_CRATES, EDGE_CRATE } from './own-crates.mjs';
 import { liveTableEntries, readStringArray } from './toml-lines.mjs';
 
 const PINNED = 'rust-toolchain.toml';
 
 const WRAPPER = 'lvpa-rustc-wrapper';
-
-const HOST_CARD = 'Cargo.toml';
-
-const PACKAGE_HEAD = '[workspace.package]';
 
 function copyTree(from, into) {
   if (!statSync(from).isDirectory()) {
@@ -29,41 +25,28 @@ function copyTree(from, into) {
   }
 }
 
-/** The bench the wrapper is built on: the crates this repository owns, and the package data the seed's card states. */
-function benchCard(at) {
-  for (const crate of SEAM_CRATES) copyTree(join(REPOSITORY_ROOT, ...crate.split('/')), join(at, ...crate.split('/')));
-  const rows = ['[workspace]', 'members = [', ...SEAM_CRATES.map((crate) => `"${crate}",`), ']', ''];
-  const card = readFileSync(join(REPOSITORY_ROOT, HOST_CARD), 'utf8').split('\n');
-  const opened = card.findIndex((line) => line.trim() === PACKAGE_HEAD);
-  const closed = card.findIndex((line, index) => index > opened && /^\s*\[/u.test(line));
-  rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/u.test(line)));
-  writeFileSync(join(at, HOST_CARD), `${rows.join('\n')}\n`, 'utf8');
-  writeFileSync(join(at, PINNED), readFileSync(join(REPOSITORY_ROOT, PINNED)), 'utf8');
-}
-
-export function buildWrapper(environment) {
-  const seam = bench('seam');
-  try {
-    benchCard(seam);
-    standRun('cargo', ['build', '--package', WRAPPER, '--bins', '--profile', WRAPPER_PROFILE], {
-      cwd: seam,
-      environment: Object.freeze({ ...environment, ...chainBuildingWrapper() }),
-    });
-  } finally {
-    rmSync(seam, { recursive: true, force: true });
-  }
-  if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${WRAPPER} is built at the profile ${WRAPPER_PROFILE}, and the next step reads it there`);
-  if (!existsSync(wrapperCard())) throw new Error(`[install-rustc-wrapper] ${wrapperCard()} states no rustc-wrapper once ${WRAPPER} is built, and the builds that read a card carry none`);
-  process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
+/**
+ * The wrapper crate of this repository laid whole into the product at the path it states, so a build of the product reads
+ * it there and never here.
+ */
+export function carryWrapper() {
+  const carried = CARRIED_CRATES.lvpa_rustc_wrapper;
+  copyTree(join(REPOSITORY_ROOT, ...carried.split('/')), join(productRoot(), ...carried.split('/')));
 }
 
 /**
- * The one module every crate of the product is built with: the crate stands with the crates this repository adds, so
- * the build of the product lays it beside them before the first crate of the product is compiled.
+ * The crate every crate of the product is built with, built out of the product's own card: its output is the module the
+ * wrapper hands to every compiler invocation of the product.
  */
 export function buildEdge(environment) {
   standRun('cargo', ['build', '--package', 'lvpa_edge', '--manifest-path', rootCardPath()], { cwd: dirname(rootCardPath()), environment });
   process.stdout.write(`[install-rustc-wrapper] the module ${EDGE_CRATE} states stands built from ${rootCardPath()}\n`);
+}
+
+/** The wrapper every build of the product runs, built out of the product's own card. */
+export function buildWrapper(environment) {
+  standRun('cargo', ['build', '--package', WRAPPER, '--bins', '--profile', WRAPPER_PROFILE], { cwd: dirname(rootCardPath()), environment });
+  process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} into the product as ${productWrapper()}\n`);
 }
 
 function pinnedEntry(key) {
@@ -99,9 +82,16 @@ export function cratesLock(environment) {
   process.stdout.write(`[install-rustc-wrapper] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}\n`);
 }
 
+/** The rustc wrapper of the product, laid there and built there, so a host the chain runs on may build the product with it. */
+export function installWrapper(environment) {
+  carryWrapper();
+  buildWrapper(environment);
+  process.stdout.write(`[install-rustc-wrapper] ${wrapperCard()} names ${productWrapper()}\n`);
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    buildWrapper(chainOf(hostEnvironment(process.env)));
+    installWrapper(chainOf(hostEnvironment(process.env)));
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;

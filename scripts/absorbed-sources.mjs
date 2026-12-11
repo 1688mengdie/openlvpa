@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
-import { seedText } from './located.mjs';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { readJsonText, readStringArray } from './toml-lines.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
+
+export const REPOSITORY_NAME = basename(REPOSITORY_ROOT);
 
 /** The one card of this repository that states the crates it adds to the tree whose workspace it composes. */
 export const SEAM_ROOT = join(REPOSITORY_ROOT, 'crates', 'wiring');
@@ -345,12 +346,4 @@ export function frontendProduct(project) {
     stated[key] = segmentsOf(value).join('/');
   }
   return { ...stated, root: join(payloadFrontendOf(project), ...segmentsOf(stated.source)) };
-}
-
-/** The text one seed file states, read whole: a seed file states the body a site lands, and never the source around it. */
-export function seedAt(writes) {
-  if (typeof writes !== 'string' || writes === '') {
-    throw new Error(`a site states ${JSON.stringify(writes)} where the body it lands stands, and a site names a seed file`);
-  }
-  return seedText(join(REPOSITORY_ROOT, ...segmentsOf(writes)));
 }

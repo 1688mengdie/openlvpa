@@ -1,10 +1,9 @@
 use std::env;
 use std::ffi::OsString;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
 
-use lvpa_rustc_wrapper::{EDGE, edge_module, in_product, product_root};
+use lvpa_rustc_wrapper::{EDGE, edge_module, in_product, package_dir, product_root};
 
 fn main() {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
@@ -14,16 +13,13 @@ fn main() {
     let rest: Vec<OsString> = args.iter().skip(1).cloned().collect();
     let edge = crate_root(&rest)
         .filter(|at| in_product(at))
-        .and_then(|at| product_root(&at))
-        .map(|root| {
-            let out = out_dir(&rest).filter(|at| at.starts_with(&root));
-            (root, out)
-        });
-    let Some((root, out)) = edge else {
+        .and_then(|at| product_root(&at));
+    let Some(root) = edge else {
         forward(&program, &rest, None);
         return;
     };
-    let Some(module) = edge_module(&root, out.as_deref()) else {
+    let package = package_dir(&current_dir(), &root);
+    let Some(module) = edge_module(out_dir(&rest).as_deref(), package.as_deref()) else {
         eprintln!("[lvpa-wrapper] {} stands built with no {}, and the crates of it read the faces of two providers through that one module", root.display(), EDGE);
         exit(93);
     };
@@ -48,9 +44,18 @@ fn crate_root(rest: &[OsString]) -> Option<PathBuf> {
         .iter()
         .rev()
         .filter_map(|arg| arg.to_str())
-        .find(|arg| arg.ends_with(".rs") && !arg.starts_with('-'))?;
+        .find(|arg| !arg.starts_with('-') && Path::new(arg).extension().is_some_and(|kind| kind == "rs"))?;
     let at = PathBuf::from(source);
-    fs::canonicalize(&at).unwrap_or(at).parent().map(Path::to_path_buf)
+    canonical(&at).parent().map(Path::to_path_buf)
+}
+
+/// The directory a build runs in: the source it names stands relative to it, and the card of that build states the crate.
+fn current_dir() -> PathBuf {
+    env::current_dir().map_or_else(|_| PathBuf::from("."), |at| canonical(&at))
+}
+
+fn canonical(at: &Path) -> PathBuf {
+    std::fs::canonicalize(at).unwrap_or_else(|_| at.to_path_buf())
 }
 
 /// The directory the invocation writes its artefacts into, as the compiler of it was told.

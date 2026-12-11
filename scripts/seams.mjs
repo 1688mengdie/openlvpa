@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { productRoot, readJsonIn, rootCardPath, segmentsOf } from './absorbed-sources.mjs';
+import { CARRIED_CRATES } from './own-crates.mjs';
 
 /** The one card this repository states of the crates it adds to the tree whose workspace it composes. */
 const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
@@ -43,8 +44,7 @@ export function composedCard() {
   const { lines, open, close } = memberRowsOf(text);
   if (open === -1 || close === -1) throw new Error(`[seams] ${rootCardPath()} states no members, and a crate this repository adds is a member of it`);
   const held = new Set([...lines.slice(open, close).join('\n').matchAll(/"([^"]*)"/gu)].map((found) => found[1]));
-  const rows = adapterCrates()
-    .map((crate) => crate.at)
+  const rows = [...adapterCrates().map((crate) => crate.at), ...Object.values(CARRIED_CRATES)]
     .filter((at) => !held.has(at))
     .map((at) => `    ${JSON.stringify(at)},`);
   lines.splice(close, 0, ...rows);
