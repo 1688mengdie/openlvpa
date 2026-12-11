@@ -38,7 +38,8 @@ export async function runChain(entranceName, host = process.env) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  runChain(process.argv[2] ?? 'dev').catch((error) => {
+  const entrance = process.argv[2];
+  runChain(entrance).catch((error) => {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;
   });

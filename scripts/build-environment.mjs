@@ -1,7 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { REPOSITORY_NAME, productRoot, segmentsOf } from "./absorbed-sources.mjs";
-import { CARRIED_CRATES } from "./own-crates.mjs";
+import { REPOSITORY_NAME, productRoot, rootCardPath, segmentsOf } from "./absorbed-sources.mjs";
+import { EDGE_CRATE } from "./own-crates.mjs";
+import { transportSites } from "./seams.mjs";
+import { standRun } from "./target-dir.mjs";
 
 const WRAPPER_NAME = "lvpa-rustc-wrapper";
 
@@ -14,15 +16,19 @@ const CARGO_DIRECTORY = ".cargo";
 
 const CARD = "config.toml";
 
-/** The directory `cargo` lays a crate's binary in below the crate, which the card of a build names the wrapper below. */
-const TARGET_DIRECTORY = "target";
-
-/** The package directory and the crate of it, stated beside each other: a relative wrapper reads a crate of the product. */
+/** The package directory the wrapper reads the crate it hands every compiler invocation off, stated beside the card. */
 const PACKAGE_MARKER = "[build.lvpa-package]";
 
-const PACKAGE_ROW = `package = ${JSON.stringify(`${REPOSITORY_NAME}/${segmentsOf(CARRIED_CRATES.lvpa_edge).join("/")}`)}`;
-
 export const WRAPPER_VARIABLE = "RUSTC_WRAPPER";
+
+/** The directory every crate of the product reads the adapters at: the one value its card states of them. */
+export const PACKAGE_VARIABLE = "LVPA_PACKAGE";
+
+/** The sites the wrapper carries, stated to the pass that builds it as the one value it inlines. */
+export const SEAM_VARIABLE = "LVPA_SEAMS";
+
+/** The one value the pass that builds the adapters runs under: the relay the product itself publishes behind, or none. */
+export const RELAY_VARIABLE = "LVPA_RELAY";
 
 const HOST_VARIABLES = [
   ["PATH", "Path"],
@@ -76,29 +82,71 @@ export function chainOf(host) {
   return Object.freeze({ ...host, ...wrapperRow() });
 }
 
-/** The one value a build of the product runs under: the wrapper the product carries, which is the value its own card states. */
+/** The one value a build of the product runs under, and the directory it reads the adapters at. */
 function wrapperRow() {
-  return { [WRAPPER_VARIABLE]: wrapperPath() };
+  return { [WRAPPER_VARIABLE]: wrapperPath(), [PACKAGE_VARIABLE]: packageDir() };
 }
 
 /** Every value a pass of the chain that builds the product itself runs under: no wrapper, and nothing of this repository. */
 export function chainBuildingProduct(environment) {
-  const { [WRAPPER_VARIABLE]: _unrun, ...rest } = environment;
+  const { [WRAPPER_VARIABLE]: _unrun, [PACKAGE_VARIABLE]: _unread, ...rest } = environment;
   return rest;
 }
 
-/** The binary the wrapper crate lays below itself in the product, as cargo lays one, which its own card names relative to it. */
+/** The binary the wrapper crate lays below itself in the product, as an invocation of the product names one. */
 export function wrapperPath() {
-  return join(REPOSITORY_NAME, ...segmentsOf(CARRIED_CRATES.lvpa_rustc_wrapper), TARGET_DIRECTORY, WRAPPER_PROFILE, WRAPPER).replace(/\\/g, "/");
+  return [WRAPPER_PROFILE, WRAPPER].join("/");
+}
+
+/** The directory the adapters stand in: the crate every invocation of the product is handed them through. */
+function packageDir() {
+  return segmentsOf(EDGE_CRATE).join("/");
 }
 
 /**
- * The wrapper every build of the product runs, stated at the product root and named relative to that one card: the row
- * carries no path of this repository, so the product builds where it stands and nowhere else.
+ * The wrapper every build of the product runs, stated at the product root and named relative to that card: neither row
+ * carries a path of this repository, so the product builds where it stands and nowhere else.
  */
 export function wrapperCard() {
   const card = join(productRoot(), CARGO_DIRECTORY, CARD);
   mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperPath())}\n${PACKAGE_MARKER}\n${PACKAGE_ROW}\n`, "utf8");
+  writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(`${REPOSITORY_NAME}/${wrapperPath()}`)}\n${PACKAGE_MARKER}\npackage = ${JSON.stringify(`${REPOSITORY_NAME}/${packageDir()}`)}\n`, "utf8");
   return card;
+}
+
+/** The pass that builds the wrapper, with the sites it carries handed to it as the one value it inlines. */
+export function wrapperEnvironment(environment) {
+  return Object.freeze({ ...chainBuildingProduct(environment), [SEAM_VARIABLE]: seamRows() });
+}
+
+/**
+ * The pass that builds the adapters: the wrapper the product carries runs over every crate of the product, and the one
+ * relay this repository publishes behind is the route the adapters answer at.
+ */
+export function adapterEnvironment(environment) {
+  return Object.freeze({ ...chainOf(environment), [RELAY_VARIABLE]: environment[RELAY_VARIABLE] ?? '' });
+}
+
+/**
+ * Every crate of the product built through the wrapper it carries, so no site of the transport face any crate of the
+ * product states stands as the host wrote it. The pass holds no other value: a site and the body it is answered by are
+ * stated once in this repository, and read by the crate the wrapper is built out of.
+ */
+export function buildAdapters(environment) {
+  standRun('cargo', ['build', '--workspace', '--manifest-path', rootCardPath()], { cwd: dirname(rootCardPath()), environment: adapterEnvironment(environment) });
+  process.stdout.write(`[build-environment] every crate of ${rootCardPath()} stands built with the transport face of the product taken over\n`);
+}
+
+/** The body each site is answered by, stated as the Rust string the wrapper carries: one row per crate, one row per site. */
+function seamRows() {
+  const crates = transportSites();
+  const rows = crates.map(({ crate, sites }) => {
+    const taken = sites.map(({ at, item, body }) => `        Seam { at: ${quoted(at)}, item: ${quoted(item)}, body: ${quoted(body)} },`);
+    return `    (${quoted(crate)}, &[\n${taken.join("\n")}\n    ]),`;
+  });
+  return `pub static CARD: [(&str, &[Seam]); ${crates.length}] = [\n${rows.join("\n")}\n];\n`;
+}
+
+function quoted(text) {
+  return JSON.stringify(text);
 }

@@ -129,6 +129,12 @@ export function takeRoot(project) {
   return join(statedPlace('取料处'), project.id);
 }
 
+/** The root a tree's own card is read at: the take of it while the chain runs, which is the one place the two trees stand
+ *  beside each other under a card this repository states. */
+export function seedRoot(project) {
+  return takeRoot(project);
+}
+
 /** The one card that states every place of the chain, in the order it states them. */
 function statesPlaces() {
   const chain = readJsonIn(SHAPE_PATH);

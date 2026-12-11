@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { rootCardPath, productRoot } from './absorbed-sources.mjs';
-import { chainBuildingProduct, hostEnvironment, chainOf, wrapperPath, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
+import { chainBuildingProduct, hostEnvironment, chainOf, wrapperPath, wrapperCard, wrapperEnvironment, WRAPPER_PROFILE } from './build-environment.mjs';
 import { CARRIED_CRATES, EDGE_CRATE } from './own-crates.mjs';
 import { liveTableEntries, readStringArray } from './toml-lines.mjs';
 
@@ -43,9 +43,9 @@ export function buildEdge(environment) {
   process.stdout.write(`[install-rustc-wrapper] the module ${EDGE_CRATE} states stands built from ${rootCardPath()}\n`);
 }
 
-/** The wrapper every build of the product runs, built out of the product's own card. */
+/** The wrapper every build of the product runs, built out of the product's own card, carrying the sites it takes over. */
 export function buildWrapper(environment) {
-  standRun('cargo', ['build', '--package', WRAPPER, '--bins', '--profile', WRAPPER_PROFILE], { cwd: dirname(rootCardPath()), environment: chainBuildingProduct(environment) });
+  standRun('cargo', ['build', '--package', WRAPPER, '--bins', '--profile', WRAPPER_PROFILE], { cwd: dirname(rootCardPath()), environment: wrapperEnvironment(environment) });
   process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} into the product as ${wrapperPath()}\n`);
 }
 

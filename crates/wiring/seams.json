@@ -1,0 +1,24 @@
+{
+  "crates": [
+    {
+      "crate": "src/crates/adapters/ai-adapters",
+      "bodies": "crates/seams/edge/sites/ai-adapters",
+      "sites": [
+        { "at": "src/lib.rs", "item": "create_model_http_client" },
+        { "at": "src/lib.rs", "item": "create_http_client" },
+        { "at": "src/lib.rs", "item": "execute_sse_request_with_http_fallback" },
+        { "at": "src/lib.rs", "item": "execute_sse_request" }
+      ]
+    },
+    {
+      "crate": "src/apps/desktop",
+      "bodies": "crates/seams/edge/sites/desktop",
+      "sites": [
+        { "at": "src/crates/adapters/ai-adapters/src/lib.rs", "item": "create_model_http_client" },
+        { "at": "src/crates/adapters/ai-adapters/src/lib.rs", "item": "create_http_client" },
+        { "at": "src/crates/adapters/ai-adapters/src/lib.rs", "item": "execute_sse_request_with_http_fallback" },
+        { "at": "src/crates/adapters/ai-adapters/src/lib.rs", "item": "execute_sse_request" }
+      ]
+    }
+  ]
+}

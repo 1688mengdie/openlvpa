@@ -1,3 +1,5 @@
+pub mod rewrite;
 mod sources;
 
-pub use sources::{EDGE, edge_module, in_product, package_dir, product_root};
+pub use rewrite::forward;
+pub use sources::{in_product, product_root, seams_of};

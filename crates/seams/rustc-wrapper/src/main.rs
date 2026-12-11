@@ -1,9 +1,9 @@
 use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, exit};
+use std::process::exit;
 
-use lvpa_rustc_wrapper::{EDGE, edge_module, in_product, package_dir, product_root};
+use lvpa_rustc_wrapper::{forward, in_product, product_root, rewrite, seams_of};
 
 fn main() {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
@@ -11,31 +11,21 @@ fn main() {
         exit(1);
     };
     let rest: Vec<OsString> = args.iter().skip(1).cloned().collect();
-    let edge = crate_root(&rest)
+    let held = crate_root(&rest)
         .filter(|at| in_product(at))
-        .and_then(|at| product_root(&at));
-    let Some(root) = edge else {
-        forward(&program, &rest, None);
-        return;
+        .and_then(|at| product_root(&at).map(|root| (at, root)));
+    let Some((root, product)) = held else {
+        exit(forward(&program, &rest).unwrap_or(1));
     };
-    let package = package_dir(&current_dir(), &root);
-    let Some(module) = edge_module(out_dir(&rest).as_deref(), package.as_deref()) else {
-        eprintln!("[lvpa-wrapper] {} stands built with no {}, and the crates of it read the faces of two providers through that one module", root.display(), EDGE);
+    let seams = seams_of(&root).unwrap_or(&[]);
+    if seams.is_empty() {
+        exit(forward(&program, &rest).unwrap_or(1));
+    }
+    if let Err(error) = rewrite::apply(&root, seams) {
+        eprintln!("[lvpa-wrapper] {} stands handed over with no site of it taken: {error}", product.display());
         exit(93);
-    };
-    forward(&program, &rest, Some((&module, &root)));
-}
-
-fn forward(program: &OsString, rest: &[OsString], edge: Option<(&Path, &Path)>) {
-    let mut command = Command::new(program);
-    command.args(rest);
-    if let Some((module, root)) = edge {
-        command.args(["--extern", &format!("{EDGE}={}", module.display())]);
-        command.args(["--cfg", &format!("lvpa_product=\"{}\"", root.to_string_lossy().replace('\\', "/"))]);
     }
-    if let Some(code) = command.status().ok().and_then(|status| status.code()) {
-        exit(code);
-    }
+    exit(forward(&program, &rest).unwrap_or(1));
 }
 
 /// The directory the source a compiler invocation was handed stands in: the last source it names, and its parent.
@@ -49,25 +39,6 @@ fn crate_root(rest: &[OsString]) -> Option<PathBuf> {
     canonical(&at).parent().map(Path::to_path_buf)
 }
 
-/// The directory a build runs in: the source it names stands relative to it, and the card of that build states the crate.
-fn current_dir() -> PathBuf {
-    env::current_dir().map_or_else(|_| PathBuf::from("."), |at| canonical(&at))
-}
-
 fn canonical(at: &Path) -> PathBuf {
     std::fs::canonicalize(at).unwrap_or_else(|_| at.to_path_buf())
-}
-
-/// The directory the invocation writes its artefacts into, as the compiler of it was told.
-fn out_dir(rest: &[OsString]) -> Option<PathBuf> {
-    let mut held = rest.iter().filter_map(|arg| arg.to_str());
-    while let Some(arg) = held.next() {
-        if let Some(at) = arg.strip_prefix("--out-dir=") {
-            return Some(PathBuf::from(at));
-        }
-        if arg == "--out-dir" {
-            return held.next().map(PathBuf::from);
-        }
-    }
-    None
 }

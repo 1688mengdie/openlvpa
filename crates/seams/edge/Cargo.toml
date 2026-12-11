@@ -5,16 +5,24 @@ edition = "2021"
 rust-version = "1.88"
 license = "AGPL-3.0-only"
 publish = false
-description = "The one module every crate of the product is built with: the two providers it answers for"
+description = "The module every crate of the product is built with: the providers it answers for, on the transport it owns"
 
 [lib]
 name = "lvpa_edge"
 crate-type = ["rlib"]
 
 [dependencies]
+anyhow = "1"
+bytes = "1"
+futures = "0.3"
 lvpa-codebuddy-adapter = { path = "../codebuddy-adapter" }
 lvpa-qoder-adapter = { path = "../qoder-adapter" }
+reqwest = { version = "0.12", default-features = false }
 serde_json = "1"
+tokio = { version = "1", features = ["time"] }
 
 [lints.rust]
 unexpected_cfgs = "allow"
+
+[dev-dependencies]
+obf-agent-providers = { path = "../../../third_party/agent-sdk/src/crates/providers" }
