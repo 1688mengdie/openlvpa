@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { MEMBER_KINDS, applyAnchors, onlyOne, seedText, seedUnitText } from './located.mjs';
 import { readJsonText, readStringArray, tableHead } from './toml-lines.mjs';
 import { SEAM_CRATES } from './own-crates.mjs';
@@ -510,14 +510,22 @@ export function wordsLanding() {
   if (typeof under !== 'string' || under === '' || under.startsWith('/') || under.includes('..')) {
     throw new Error(`[absorbed-sources] patches/${held[0].name} states \`words.under\` as ${JSON.stringify(under)}, and the words stand below a directory of the tree they are read from`);
   }
-  const at = (key) => {
+  const inside = (key) => {
     const stated = declared[key];
     if (typeof stated !== 'string' || stated === '' || stated.startsWith('/') || stated.includes('..')) {
       throw new Error(`[absorbed-sources] patches/${held[0].name} states \`words.${key}\` as ${JSON.stringify(stated)}, and a file of the words stands inside the tree they are read from`);
     }
     return join(mirrorRoot({ id: place.tree }), ...segmentsOf(under), ...segmentsOf(stated));
   };
-  return Object.freeze({ root: join(mirrorRoot({ id: place.tree }), ...segmentsOf(under)), table: at('table'), reader: at('reader') });
+  const table = inside('table');
+  const reader = inside('reader');
+  const specifier = relative(dirname(reader), table).split(sep).join('/');
+  return Object.freeze({
+    root: join(mirrorRoot({ id: place.tree }), ...segmentsOf(under)),
+    table,
+    reader,
+    specifier: specifier.startsWith('.') ? specifier : `./${specifier}`,
+  });
 }
 
 function payloadLands() {

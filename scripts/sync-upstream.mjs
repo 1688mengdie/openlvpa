@@ -23,7 +23,7 @@ import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { buildMiniApp, payloadBundles, payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
-import { readingText, tableOf, tableText } from '../crates/seams/openalgo-words/table.mjs';
+import { tableOf, tableText } from '../crates/seams/openalgo-words/table.mjs';
 import { seedText } from './located.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
@@ -73,7 +73,6 @@ function patchOne(name, place, site, face) {
     return;
   }
   if (writesWholeFiles(face)) {
-    if (!existsSync(seedAt(site.writes))) return;
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, seedAt(site.writes), 'utf8');
     return;
@@ -150,7 +149,7 @@ function words() {
   const landing = wordsLanding();
   const rows = tableOf(join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-words', 'zh'));
   writeFileSync(landing.table, tableText(rows), 'utf8');
-  writeFileSync(landing.reader, readingText(seedText('crates/seams/openalgo-words/i18n.ts')), 'utf8');
+  writeFileSync(landing.reader, seedText('crates/seams/openalgo-words/i18n.ts'), 'utf8');
   console.log(`[sync-upstream] words: ${rows.size} word(s) stand in ${relative(REPOSITORY_ROOT, landing.table)} and ${relative(REPOSITORY_ROOT, landing.reader)}`);
 }
 

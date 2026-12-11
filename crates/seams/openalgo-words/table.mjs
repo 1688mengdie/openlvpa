@@ -23,15 +23,23 @@ export function tableOf(root) {
   return rows;
 }
 
-/** The table as the module a view imports: every row this repository states, under the key it is read by. */
+/**
+ * The table as the module every view reads: its one row set, the key type that names a row, and the one function that
+ * takes a row off it. Both the table and the key type stand here, so a view importing either reaches one module.
+ */
 export function tableText(rows) {
   const held = [...rows].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0));
-  return `export const WORDS = {\n${held
-    .map(([key, word]) => `  '${key}': '${word.replace(/\\/gu, '\\\\').replace(/'/gu, "\\'").replace(/\r?\n/gu, '\\n')}',`)
-    .join('\n')}\n} as const\n`;
-}
+  const stated = held
+    .map(([key, word]) => `  ${JSON.stringify(key)}: ${JSON.stringify(word)},`)
+    .join('\n');
+  return `export const WORDS = {\n${stated}\n} as const
 
-/** The reader the views name a key through: the table beside it, and the one function that reads a row off it. */
-export function readingText(seed) {
-  return `import { WORDS } from './words'\n${seed.slice(seed.indexOf('\n'))}`;
+export type Word = keyof typeof WORDS
+
+const SLOTS = /\\{([^}]+)\\}/gu
+
+export function wordFor(key: Word, values: Record<string, string | number> = {}): string {
+  return WORDS[key].replace(SLOTS, (whole, slot) => (slot in values ? String(values[slot]) : whole))
+}
+`;
 }
