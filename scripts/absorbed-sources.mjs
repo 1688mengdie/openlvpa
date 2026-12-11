@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, textLines } from './toml-lines.mjs';
+import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
 const SCRIPT_DIR = join(REPOSITORY_ROOT, 'scripts');
@@ -1020,6 +1020,43 @@ const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 export function directoryOf(where) {
   return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
+}
+
+function statesAWorkspace(at, text) {
+  return at !== null && splitLines(text).some((line) => tableHead(line.trim()) === 'workspace');
+}
+
+export function independentCrateRoots(project, cards) {
+  const product = directoryOf(crateCardOf(project));
+  const held = new Map([...cards].map(([where]) => [where, product]));
+  if (statesAWorkspace(product, cards.get(crateCardOf(project)) ?? '')) return held;
+  for (const [where, text] of cards) {
+    if (where === crateCardOf(project)) continue;
+    const at = directoryOf(where);
+    if (!statesAWorkspace(at, text)) continue;
+    if (!excludedFromProduct(project, at, cards)) continue;
+    for (const [below, above] of held) {
+      if (above === product && inDirectory(directoryOf(below), at)) held.set(below, at);
+    }
+  }
+  return held;
+}
+
+function inDirectory(at, root) {
+  return (root === '' && at !== '') || (root !== '' && (at === root || at.startsWith(`${root}/`)));
+}
+
+function excludedFromProduct(project, at, cards) {
+  const root = (cards.get(crateCardOf(project)) ?? '').split(/\r|\n/u);
+  const open = root.findIndex((line) => /^\s*exclude\s*=\s*\[/u.test(line));
+  if (open === -1) return false;
+  const named = at.split('/').filter((part) => part !== '').join('/');
+  for (const line of root.slice(open + 1)) {
+    if (/^[ \t]*\]/u.test(line)) return false;
+    const entry = /^[ \t]*"([^"]*)"/u.exec(line);
+    if (entry !== null && entry[1].replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.').join('/') === named) return true;
+  }
+  return false;
 }
 
 export const EXCLUDED_CRATES = 'excludedCrates';

@@ -26,6 +26,7 @@ import {
   directoryOf,
   featureNames,
   frontendRoots,
+  independentCrateRoots,
   mechanism,
   memberCard,
   mirrorRoot,
@@ -2098,12 +2099,13 @@ function settleCards(project) {
     }
   };
   if (existsSync(root)) walk(root, '');
+  const treeRoots = independentCrateRoots(project, mirrorTomlCards(project));
   let written = 0;
   for (const where of walked) {
     const place = join(root, ...where.split('/'));
     const seeded = readFileSync(treeFile(project, 'seed', where), 'utf8');
     const read = where === crateCardOf(project) ? treeRootText(project) : readFileSync(place, 'utf8');
-    const held = treeRowsResolved(project, workspaceCardsResolved(where, seeded, read));
+    const held = treeRowsResolved(project, workspaceCardsResolved(where, seeded, read, treeRoots.has(where)));
     if (readFileSync(place, 'utf8') === held) continue;
     writeFileSync(place, held, 'utf8');
     written += 1;
@@ -2140,7 +2142,7 @@ function statedOnce(where, key, held, also) {
   );
 }
 
-function workspaceCardsResolved(where, seeded, read) {
+function workspaceCardsResolved(where, seeded, read, independent) {
   const stated = statedPackageRows(seeded);
   if (stated === null) return read;
   const seated = statedPackageRows(read);
@@ -2151,6 +2153,7 @@ function workspaceCardsResolved(where, seeded, read) {
     }
     return read;
   }
+  if (independent) return read;
   const seededLines = splitLines(seeded);
   const head = seededLines.findIndex((line) => contentOf(line) === PACKAGE_TABLE);
   const end = headAt(seededLines, head + 1);

@@ -14,7 +14,9 @@ import {
   crateCardOf,
   crateEntryOf,
   declaredPatchFiles,
+  directoryOf,
   hiddenFromWalk,
+  independentCrateRoots,
   installStepFileOf,
   isDirectoryEntry,
   mechanism,
@@ -41,7 +43,7 @@ import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { fetchNsh } from './nsh-tool.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { readJsonText, splitLines, tableHead, textLines } from './toml-lines.mjs';
+import { readJsonText, splitLines, tableHead } from './toml-lines.mjs';
 
 const BENCH = writtenPlaceOf('lvpa-build-bench');
 
@@ -193,7 +195,7 @@ const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
 function strippedCards(project, root, cards) {
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
   const stated = new Map(cards);
-  const roots = mechanism(project) === 'cargo-workspace' ? workspaceRoots(project, stated) : new Map();
+  const roots = mechanism(project) === 'cargo-workspace' ? independentCrateRoots(project, stated) : new Map();
   const stored = [];
   for (const [where, text] of stated) {
     if (!roots.has(where)) {
@@ -273,62 +275,6 @@ function treeRootStated(text) {
     if (!taken) kept.push(line);
   }
   return kept.join('\n');
-}
-
-const LISTED_ROW = /^"([^"]*)"\s*,?\s*(?:#.*)?$/u;
-
-function listedRows(text, key) {
-  const lines = textLines(text);
-  const opened = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=\\s*\\[`, 'u').test(line));
-  if (opened === -1) return [];
-  const rows = [];
-  for (const line of lines.slice(opened + 1)) {
-    if (/^\s*\]/u.test(line)) return rows;
-    const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith('#')) continue;
-    const named = trimmed.match(LISTED_ROW);
-    if (named === null) {
-      throw new Error(`[sync-upstream] \`${key}\` states ${JSON.stringify(trimmed)}, which reads as no entry of that list`);
-    }
-    rows.push(named[1]);
-  }
-  throw new Error(`[sync-upstream] \`${key}\` opens a list no line closes`);
-}
-
-export function workspaceRoots(project, cards) {
-  const product = directoryOf(crateCardOf(project));
-  const held = new Map([...cards].map(([where]) => [where, product]));
-  for (const [where, text] of cards) {
-    if (where === crateCardOf(project)) continue;
-    const at = directoryOf(where);
-    if (!statesAWorkspace(at, text) || !excludedFromProduct(project, at, cards)) continue;
-    for (const [below, above] of held) {
-      if (above === product && inDirectory(directoryOf(below), at)) held.set(below, at);
-    }
-  }
-  return held;
-}
-
-function inDirectory(at, root) {
-  return (root === '' && at !== '') || (root !== '' && (at === root || at.startsWith(`${root}/`)));
-}
-
-function excludedFromProduct(project, at, cards) {
-  const listed = listedRows(cards.get(crateCardOf(project)) ?? '', 'exclude');
-  const named = at.split('/').filter((part) => part !== '');
-  return listed.some((entry) => {
-    const stated = entry.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
-    return stated.length === named.length && stated.every((part, index) => named[index] === part);
-  });
-}
-
-function statesAWorkspace(at, text) {
-  return at !== null && splitLines(text).some((line) => tableHead(line.trim()) === 'workspace');
-}
-
-function directoryOf(where) {
-  const at = where.lastIndexOf('/');
-  return at === -1 ? '' : where.slice(0, at);
 }
 
 function strippedCard(project, where, text, taken) {
