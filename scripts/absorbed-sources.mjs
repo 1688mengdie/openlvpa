@@ -103,7 +103,8 @@ function nshComponents() {
         'release archives state no digest of it: that digest is this repository to state',
     );
   }
-  return Object.freeze({ [NSH_COMPONENT]: { asset: named, directory: NSH_COMPONENT, sha256 } });
+  const packed = `nsh/runtime/${NSH_COMPONENT}`;
+  return Object.freeze({ [NSH_COMPONENT]: { asset: named, packed, directory: NSH_COMPONENT, sha256 } });
 }
 
 function nshAssets(tree) {

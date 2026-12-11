@@ -97,13 +97,13 @@ function laidComponents(release) {
 }
 
 function carryComponent(work, environment, release) {
-  const { asset, directory, sha256 } = release.components[WEB];
+  const { asset, packed, sha256 } = release.components[WEB];
   const archive = download(asset, work, environment, release);
   settle(archive, sha256);
   const unpacked = join(work, `component-${release.version}`);
   mkdirSync(unpacked, { recursive: true });
   standRun('tar', ['-xf', archive, '-C', unpacked], { environment, stdio: 'inherit', windowsHide: true });
-  for (const runtimeOf of NshRuntimes) carried(join(unpacked, directory), runtimeOf(release.root));
+  for (const runtimeOf of NshRuntimes) carried(join(unpacked, packed), runtimeOf(release.root));
 }
 
 function laidWhere(work) {
