@@ -526,9 +526,14 @@ function readEntry(project, stated) {
 function landingPlaces(project, backend, built) {
   const places = new Map();
   for (const [name, body] of built) places.set(`${LANDED.source}/${name}`, body);
-  places.set(`${backend.served ?? ''}/${backend.entry}`.replace(/^\/+/u, ''), readEntry(project, backend.entry));
-  places.set(`${backend.served ?? ''}/${backend.requirements}`.replace(/^\/+/u, ''), readEntry(project, backend.requirements));
+  places.set(servedOf(backend, backend.entry), readEntry(project, backend.entry));
+  places.set(servedOf(backend, backend.requirements), readEntry(project, backend.requirements));
   return places;
+}
+
+/** The place a file of the program stands at below the app directory: the root the card names, and the file it names below it. */
+function servedOf(backend, name) {
+  return [backend.served, name].filter((part) => part !== '').join('/');
 }
 
 /** One card the landing carries: the seed's own text, with the card's `backend` segment stating the one place the start card names. */
@@ -540,8 +545,7 @@ function cardOf(payload, name, backend) {
     throw new Error(`[sync-openalgo-frontend] ${name} reads as ${JSON.stringify(card)}, and a card the host opens is an object`);
   }
   const chrome = card.chrome ?? {};
-  const served = backend.served ?? '';
-  return `${JSON.stringify({ ...card, chrome: { ...chrome, backend: { ...chrome.backend, root: served, entry: backend.entry, command: [payload[DECLARED.closure[1]]] } } }, null, 2)}\n`;
+  return `${JSON.stringify({ ...card, chrome: { ...chrome, backend: { ...chrome.backend, root: backend.served, entry: backend.entry, command: [payload[DECLARED.closure[1]]] } } }, null, 2)}\n`;
 }
 
 function landAndReleasePayload(project) {
@@ -563,7 +567,7 @@ function landAndReleasePayload(project) {
   for (const name of ['backend.py', '__main__.py']) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));
   }
-  const requirements = `${backend.served}/${backend.requirements}`.replace(/^\/+/u, '').replace(/\/\.\//gu, '/');
+  const requirements = servedOf(backend, backend.requirements);
   return [{ id: project.id, at: payloadBundles(project, { places, requirements: places.get(requirements) }) }];
 }
 
