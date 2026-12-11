@@ -1575,26 +1575,45 @@ function outsideShell(project, entries) {
   return entries.filter((entry) => (entry === '.' ? '' : entry).replace(/\/+$/, '') !== directory);
 }
 
-function packageDataLines(expected) {
+function packageDataLines() {
   const rows = [];
   const carried = new Map();
-  for (const { project, segments } of expected) {
-    for (const [key, value] of segments.package ?? []) {
-      const other = carried.get(key);
-      if (other !== undefined && other.from !== project.id && !sameValue(other.value, value)) {
-        throw new Error(
-          `[sync-absorbed-members] ${project.id} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
-            `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
-        );
-      }
-      if (!carried.has(key)) carried.set(key, { value, from: project.id });
+  const seed = seedPackageData();
+  const taken = expectedSegments().flatMap(({ project, segments }) => (segments.package ?? []).map(([key, value]) => ({ key, value, from: project.id })));
+  for (const [key, value] of seed) {
+    const stated = taken.filter((row) => row.key === key);
+    const kept = stated.find((row) => sameValue(value, row.value));
+    if (stated.length !== 0 && kept === undefined) {
+      throw new Error(
+        `[sync-absorbed-members] ${stated[0].from} states \`${key}\` as ${stated[0].value} under \`[workspace.package]\`, and the seed card ` +
+          `states it as ${value}: one key is one value every inheriting crate reads`,
+      );
     }
+    carried.set(key, { value, from: stated.length === 0 ? 'the seed card' : stated[0].from });
+  }
+  for (const { key, value, from } of taken) {
+    const other = carried.get(key);
+    if (other !== undefined && !sameValue(other.value, value)) {
+      throw new Error(
+        `[sync-absorbed-members] ${from} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
+          `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
+      );
+    }
+    if (!carried.has(key)) carried.set(key, { value, from });
   }
   for (const [key, { value, from: tree }] of carried) {
     rows.push(`# [upstream-sync] carried by ${tree}, whose cards read it from the root`);
     rows.push(`${key} = ${value}`);
   }
   return rows;
+}
+
+function seedPackageData() {
+  const card = rootCardPath();
+  const lines = textLines(readFileSync(card, 'utf8'));
+  const live = lines.map(contentOf).filter((line) => !SNAPSHOT_MARKER.test(line));
+  return tableEntries(lineText(live), 'workspace.package', card)
+    .map((entry) => [entry.key, entry.value.trim()]);
 }
 
 const LEAVING_ROW = /^\s*"([^"]+)"\s*,?\s*(?:#.*)?$/u;
@@ -1706,7 +1725,8 @@ function buildExpectedSegments(project, snapshotMemberTextValue) {
   const packageName = commands ? nameInTable(memberText, 'workspace.package') : null;
   const packageRows = commands
     ? entriesOfTables(memberText, /^workspace\.package$/, snapshotName)
-      .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))      .map((entry) => [entry.key, entry.value.trim()])
+      .filter((entry) => !(entry.key === 'name' && packageName !== null) && !LICENCE_KEYS.has(entry.key))
+      .map((entry) => [entry.key, entry.value.trim()])
     : [];
   const depended = statedDependencyKeys(edgesText, snapshotName);
   const patchLines = buildPatchLines(edgesText);
@@ -2277,7 +2297,7 @@ export function rootCard() {
     ...ownCrateMembers(),
   ]);
   const parts = [
-    { at: 'workspace.package', rows: packageDataLines(expected) },
+    { at: 'workspace.package', rows: packageDataLines() },
     { at: 'workspace', rows: [...members, ...workspaceExcludes(expected)] },
     ...lintsParts(),
     { at: DEPENDENCIES_TABLE, rows: dependencyLines(data) },
@@ -2335,7 +2355,10 @@ export function inheritedPackageFields(project, where, workspaceRoot) {
   const sourceName = `${project.id}/${holder}`;
   const written = readFileSync(treeFile(project, 'seed', holder), 'utf8');
   const memberText = prunedSnapshot(written, staleSnapshotEntries(project, written, sourceName), sourceName);
-  const answers = new Map(buildExpectedSegments(project, memberText).package ?? []);
+  const answers = new Map([
+    ...seedPackageData(),
+    ...(buildExpectedSegments(project, memberText).package ?? []),
+  ]);
   const fields = new Map();
   for (const field of inheritedFields(readFileSync(treeFile(project, 'seed', where), 'utf8')).keys()) {
     const held = answers.get(field);
