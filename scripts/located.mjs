@@ -603,8 +603,7 @@ export function applyAnchors(entry, source, where, find) {
   let last = 0;
   for (const site of sites) {
     out += source.slice(last, site.start);
-    const opened = site.opened !== undefined && site.opens !== undefined && site.opens >= last && site.opens <= site.start ? `${site.opened}\n` : '';
-    out += opened + site.written;
+    out += site.written;
     last = site.end;
   }
   return out + source.slice(last);

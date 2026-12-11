@@ -5,7 +5,7 @@
       "file": "src/components/layout/AccountControls.tsx",
       "name": "AccountControls",
       "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openalgo-words/accountControl.ts", "name": "AccountControls", "kind": "ts-fn", "at": "imports" }
+      "writes": { "file": "crates/seams/openalgo-words/accountControl.ts", "name": "AccountControls", "kind": "ts-fn" }
     }
   ]
 }

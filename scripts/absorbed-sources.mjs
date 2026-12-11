@@ -764,12 +764,6 @@ export function anchorsOneAt(name, entry, source) {
       );
     }
   }
-  for (const site of sites) {
-    if (site.writes === undefined || typeof site.writes !== 'object' || site.writes?.at !== 'imports') continue;
-    const seed = seedText(join(REPOSITORY_ROOT, ...namedInsideTree(typeof site.writes === 'string' ? site.writes : site.writes.file).split('/')));
-    site.opened = readImports(seed).map((one) => one.text).join('\n');
-    site.opens = readImports(source).reduce((at, one) => Math.max(at, one.end), 0);
-  }
   const text = applyAnchors(entry, source, where, anchorAt);
   return { text, stated: sites.length };
 }
@@ -812,8 +806,7 @@ export function importLanded(standing, seed) {
 /// while the seed's own head leaves the body alone.
 function carryNames(standing, seed) {
   const seedHead = readImports(seed);
-  const body = seedHead.length === 0 ? seed : seed.slice(seedHead[seedHead.length - 1].end).replace(/^\n/u, '');
-  if (standing.length === 0) return seed;
+  const body = seedHead.length === 0 ? seed : seed.slice(seedHead[seedHead.length - 1].end).replace(/^\n+/u, '');
   const bound = new Set(standing.flatMap((one) => one.names));
   const kept = [];
   for (const one of seedHead) {
@@ -822,7 +815,7 @@ function carryNames(standing, seed) {
     kept.push(one.text);
   }
   const head = standing.map((one) => one.text).concat(kept).join('\n');
-  return `${head}\n\n${body.replace(/^\n+/u, '')}`;
+  return head === '' ? body : `${head}\n\n${body.replace(/^\n+/u, '')}`;
 }
 
 /// The import statements a text opens with, each with the names it binds: the run of statements at the head of the file,
