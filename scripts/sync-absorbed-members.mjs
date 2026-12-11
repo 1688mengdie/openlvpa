@@ -37,7 +37,6 @@ import {
   rootDependencyKeys,
   rootEdgeOf,
   sectionText,
-  seriesHome,
   shellDirectory,
   snapshotMemberOf,
   snapshotSections,
@@ -46,6 +45,7 @@ import {
   treeMember,
   workspaceEntry,
   workspaceRow,
+  writtenPlaceOf,
 } from './absorbed-sources.mjs';
 
 const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
@@ -1392,7 +1392,7 @@ export function memberDirectories() {
 }
 
 function treeMemberDirectories(projects) {
-  const base = cardBase(mirrorRoot(seriesHome()));
+  const base = cardBase(writtenPlaceOf('成品仓'));
   const fronts = projects.flatMap((project) => frontendRoots(project).map((one) => joinAside(base, one)));
   const held = new Set();
   for (const project of projects) {

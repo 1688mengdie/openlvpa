@@ -59,13 +59,13 @@ export function landTree(project, environment) {
   rmSync(at, { recursive: true, force: true });
   run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
   run('git', ['-C', at, 'sparse-checkout', 'disable'], REPOSITORY_ROOT, environment);
-  landTakeRootCard(seriesHome(), at);
-  return at;
+  const payload = payloadTree(project);
+  landTakeRootCard(seriesHome(), at, payload);
+  return { at, payload };
 }
 
-/** The tree root card states the keys every card below it inherits, and the install of that tree's closure reads them off the take it stands in. */
-function landTakeRootCard(project, at) {
-  if (payloadTree(project)) return;
+function landTakeRootCard(project, at, payload) {
+  if (payload) return;
   const place = join(at, ...crateCardOf(project).split('/'));
   mkdirSync(dirname(place), { recursive: true });
   writeFileSync(place, carriedCardText(project, crateCardOf(project)), 'utf8');
@@ -420,19 +420,21 @@ function carriedLocks(root) {
 const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
 
 export function take(projects, environment) {
-  for (const project of projects) landTree(project, environment);
+  return new Map(projects.map((project) => [project.id, landTree(project, environment)]));
 }
 
-function landMirror(project, projects) {
+function landMirror(project, projects, payload) {
   const homes = mirroredHomes(projects);
   const take = takeRoot(project);
   writeDerivedFace(project, take);
   takeLocks(project);
   mirrorTake(project, take, homes);
   stripOne(project, homes);
+  if (payload) return;
   for (const stated of buildConfigFiles(project)) {
     installStepFileOf(project.id, stated);
-  }}
+  }
+}
 
 function landPayload(project) {
   const to = payloadLandingOf(project);
@@ -494,12 +496,13 @@ function payload(projects, environment) {
 
 /** @returns {Promise<void>} */
 export async function compose(projects, environment) {
+  const takes = take(projects, environment);
   for (const project of projects) {
-    if (payloadTree(project)) {
+    if (takes.get(project.id).payload) {
       landPayload(project);
       continue;
     }
-    landMirror(project, projects);
+    landMirror(project, projects, takes.get(project.id).payload);
   }
   await fetchNsh(environment);
   payload(projects, environment);
