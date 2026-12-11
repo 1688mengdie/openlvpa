@@ -52,6 +52,8 @@ const LANDED_EDGES = join(REPOSITORY_ROOT, 'scripts', 'extended-dependencies.jso
 
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
+let memberCache = null;
+
 const ATTRIBUTES_SENTINEL = '# [upstream-sync]';
 
 const COMMENTED = '//lvpa-commented//';
@@ -76,7 +78,7 @@ const CARD_SECTION = /^\s*\[/;
 
 const CARD_TABLE = /^\[{1,2}\s*([^[\]]+?)\s*\]{1,2}$/;const TREE_EDGE = /^([\w-]+)\s*=\s*(.+)$/;
 
-const TREE_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-)?dependencies$/;
+const TREE_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
 
 const TAKEN_CARD = `${ATTRIBUTES_SENTINEL} tables the root card holds in place of the tree's`;
 
@@ -1429,6 +1431,15 @@ function takeDependencyRows(project) {
   return rows;
 }
 
+function memberDirectories() {
+  if (memberCache === null) memberCache = new Set(compiledProjects().map((project) => foldAside(crateMemberEntry(project))));
+  return memberCache;
+}
+
+function memberBelow(directory) {
+  return directory !== null && memberDirectories().has(directory);
+}
+
 function carryDependencyRow(key, value, trail, project) {
   const held = tomlValue(value);
   if (held.at === 'array') throw new Error(`[sync-absorbed-members] \`${key}\` states ${renderDependencyValue(held)}, and a dependency row states a series or a table`);
@@ -1439,12 +1450,13 @@ function carryDependencyRow(key, value, trail, project) {
 
 function landedPath(held, project) {
   if (held.at !== 'table') return held;
-  const fields = [...held.fields].map(([field, value]) => (
-    field === 'path' && value.at === 'string'
-      ? [field, producedText(landedPlace(project, value.text))]
-      : [field, value]
-  ));
-  return { ...held, fields };
+  const place = held.fields.get('path');
+  if (place === undefined || place.at !== 'string') return held;
+  const at = landedPlace(project, place.text);
+  if (held.fields.has('version') && memberBelow(foldAside(at))) {
+    return { ...held, fields: [...held.fields].filter(([field]) => field !== 'path' && field !== 'version') };
+  }
+  return { ...held, fields: [...held.fields].map(([field, value]) => (field === 'path' ? [field, producedText(at)] : [field, value])) };
 }
 
 function landedPlace(project, stated) {
@@ -1646,9 +1658,9 @@ function droppedByExclusion(project, memberText) {
   return marks;
 }
 
-function treeCardWithoutLeftovers(project, text) {
+function treeCardWithoutLeftovers(project, text, belowCard) {
   const marks = droppedByExclusion(project, text);
-  return treeCard(splitLines(text).map((line) => marks.get(contentOf(line)) ?? line).join('\n'));
+  return treeCard(splitLines(text).map((line) => marks.get(contentOf(line)) ?? line).join('\n'), belowCard);
 }
 
 function lintsParts() {
@@ -1798,7 +1810,7 @@ function treeTablesResolved(project, where, text) {
 
 function memberEdgesText(project, commands, memberText, crateCard) {
   const where = crateCardOf(project);
-  if (commands) return treeRowsResolved(project, treeTablesResolved(project, where, treeCardWithoutLeftovers(project, memberText)));
+  if (commands) return treeRowsResolved(project, treeTablesResolved(project, where, treeCardWithoutLeftovers(project, memberText, where)));
   if (!/^[ \t]*\[patch\.crates-io\]/m.test(memberText)) return treeRowsResolved(project, treeTablesResolved(project, where, crateCard));
   if (!/^[ \t]*\[patch\.crates-io\]/m.test(crateCard)) {
     throw new Error(
@@ -1834,13 +1846,13 @@ function unquotedTree(text) {
   }).join('\n');
 }
 
-function treeCard(text) {
-  return treeRowsOfHeads(treeCardRows(text)).join('');
+function treeCard(text, belowCard) {
+  return treeRowsOfHeads(treeCardRows(text, belowCard)).join('');
 }
 
-function treeCardRows(text) {
+function treeCardRows(text, belowCard) {
   const held = treeLines(unquotedTree(text)).filter((line) => !LICENCE_KEYS.has(rowKey(CARD_LINE(line))));
-  return treeLines(pathRequestsOff(held.join('')));
+  return treeLines(pathRequestsOff(held.join(''), belowCard));
 }
 
 function cardHeadOf(line) {
@@ -1996,6 +2008,12 @@ function cardEdgesOff(text, edges) {
 
 const PATH_FIELD = /^path\s*=/u;
 
+const VERSION_FIELD = /^version\s*=/u;
+
+const REQUEST_FIELDS = [PATH_FIELD, VERSION_FIELD];
+
+const LOCAL_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
+
 function splitDeclarations(body) {
   const fields = [];
   let depth = 0;
@@ -2021,10 +2039,10 @@ function splitDeclarations(body) {
   return fields.map((held) => held.trim()).filter((held) => held !== '');
 }
 
-function withoutPathRequest(value) {
+function withoutRequestFields(value) {
   const held = value.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
   const fields = held === null ? [value] : splitDeclarations(held[1]);
-  return `{ ${fields.filter((field) => !PATH_FIELD.test(field)).join(', ')} }`;
+  return `{ ${fields.filter((field) => !REQUEST_FIELDS.some((pattern) => pattern.test(field))).join(', ')} }`;
 }
 
 function rowKeyOf(stated) {
@@ -2032,26 +2050,52 @@ function rowKeyOf(stated) {
   return assigned === null ? null : { key: assigned[1], value: assigned[2] };
 }
 
-function requestTable(stated) {
-  const assigned = rowKeyOf(stated);
-  return assigned !== null && TREE_EDGE_TABLE.test(assigned.key);
+const DETACHED = 'detached';
+
+function joinAside(below, stated) {
+  const parts = below === '' ? [] : below.split('/');
+  return foldAside([...parts, ...stated.replace(/\\/gu, '/').split('/')].join('/'));
 }
 
-function pathRequestOff(stated) {
+function requestTable(stated, below) {
   const assigned = rowKeyOf(stated);
-  if (assigned === null || !/\bpath\s*=/u.test(assigned.value)) return stated;
-  const kept = withoutPathRequest(assigned.value);
-  return kept === '{  }' ? stated : `${assigned.key} = ${kept}`;
+  return assigned !== null && LOCAL_EDGE_TABLE.test(assigned.key) && memberBelow(below);
 }
 
-function pathRequestsOff(text) {
+function pathRequestOff(stated, below) {
+  const assigned = rowKeyOf(stated);
+  if (assigned === null) return stated;
+  const landed = requestFieldsOff(assigned.value, below);
+  return landed === DETACHED ? stated : `${assigned.key} = ${landed}`;
+}
+
+function requestFieldsOff(value, below) {
+  if (value === undefined) return DETACHED;
+  const held = value.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
+  if (held === null) return value;
+  const fields = splitDeclarations(held[1]);
+  const inside = fields.find((field) => PATH_FIELD.test(field));
+  if (inside === undefined) return value;
+  const stated = fields.find((field) => VERSION_FIELD.test(field));
+  if (stated === undefined) return value;
+  const edge = pathStated(inside.slice(inside.indexOf('=') + 1).trim());
+  if (!memberBelow(joinAside(below, edge))) return value;
+  const kept = withoutRequestFields(value);
+  return kept === `{ ${fields.join(', ')} }` ? DETACHED : kept;
+}
+
+function pathRequestsOff(text, belowCard) {
   let head = '';
+  const below = directoryOf(belowCard);
   return treeLines(text)
     .map((line) => {
       const stated = CARD_LINE(line);
-      if (CARD_SECTION.test(stated)) head = lineHead(stated);
-      if (!requestTable(head)) return line;
-      return `${pathRequestOff(stated)}${line.slice(stated.length)}`;
+      if (CARD_SECTION.test(stated)) {
+        head = lineHead(stated);
+        return line;
+      }
+      if (!requestTable(stated, below)) return line;
+      return `${pathRequestOff(stated, below)}${line.slice(stated.length)}`;
     })
     .join('');
 }
@@ -2063,7 +2107,7 @@ function cardFieldsWithoutLicenceFile(text) {
 function rootTablesCard(project) {
   const card = treeRowsResolved(project, readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
   const stated = rootDependencyKeys(card);
-  const facets = treeCard(treeTablesResolved(project, crateCardOf(project), pathRequestsOff(card)));
+  const facets = treeCard(treeTablesResolved(project, crateCardOf(project), pathRequestsOff(card, crateCardOf(project))), crateCardOf(project));
   const tables = splitLines(facets).map(contentOf);
   const open = tables.findIndex((line) => line.trim() === `[${DEPENDENCIES_TABLE}]`);
   const close = open === -1 ? -1 : nextHeader(tables, open + 1);
@@ -2087,7 +2131,7 @@ function cardHead(text, at) {
 function writtenCard(project, where, text, crates) {
   if (where === crateCardOf(project)) return patchedReach(rootTablesCard(project), crates, project);
   const at = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
-  const stated = treeCard(text);
+  const stated = treeCard(text, where);
   const card = cardFieldsWithoutLicenceFile(stated);
   const drawn = oneSeriesCard(
     where,
@@ -2100,7 +2144,7 @@ function writtenCard(project, where, text, crates) {
 
 function treeRootText(project) {
   const card = treeRowsResolved(project, readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
-  return `${treeCard(treeTablesResolved(project, crateCardOf(project), card))}\n`;
+  return `${treeCard(treeTablesResolved(project, crateCardOf(project), card), crateCardOf(project))}\n`;
 }
 
 function writeMemberCards() {
@@ -2404,6 +2448,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   });
   buildRoot();
   landSeamSources();
+  memberCache = null;
   rootCard();
   if (!quiet) {
     console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);
