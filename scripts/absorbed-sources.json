@@ -22,20 +22,21 @@
       "sync": {
         "mechanism": "cargo-workspace",
         "packageScript": {
-          "entry": "scripts/desktop-build.mjs",
+          "entry": "scripts/desktop-nsh-package.mjs",
           "profile": "release"
+        },
+        "shell": {
+          "entry": "src/apps/desktop-nsh/native"
         },
         "buildConfigFiles": [
           "package.json",
-          "src/web-ui/tsconfig.json",
-          "src/web-ui/vite.config.ts"
+          "pnpm-workspace.yaml",
+          "src/nsh-ui/tsconfig.json",
+          "src/apps/desktop-nsh/tsconfig.json",
+          "src/apps/desktop-nsh/nsh.json"
         ],
         "frontend": {
           "roots": [
-            {
-              "path": "src/web-ui",
-              "membership": "pnpm-closure"
-            },
             {
               "path": "src/apps/extension-host",
               "membership": "own-resolver"
