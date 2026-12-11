@@ -14,12 +14,10 @@ if (own !== null) {
   };
   const from = { pushState: history.pushState, replaceState: history.replaceState };
   history.pushState = function pushState(state, unused, url) {
-    const target = record(state, url);
-    return from.pushState.call(history, state, '', target);
+    return from.pushState.call(history, state, '', record(state, url));
   };
   history.replaceState = function replaceState(state, unused, url) {
-    const target = record(state, url);
-    return from.replaceState.call(history, state, '', target);
+    return from.replaceState.call(history, state, '', record(state, url));
   };
   const view = (name, read) => Object.defineProperty(location, name, { configurable: true, get: read });
   Object.defineProperty(history, 'state', { configurable: true, get: () => kept.state });
