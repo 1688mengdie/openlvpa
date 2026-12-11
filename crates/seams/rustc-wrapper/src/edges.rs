@@ -94,6 +94,31 @@ pub fn same_crate(card_name: &str, table_name: &str) -> bool {
     card_name.replace('-', "_") == table_name.replace('-', "_")
 }
 
+/// The keys a card states for one crate, read under every dependency table it carries: `[dependencies]` and the
+/// per-target and per-kind tables beside it all reach the same build, so a card that states the crate under two of them
+/// states it twice.
+pub fn rows_naming(card: &str, name: &str) -> Vec<String> {
+    let mut under = false;
+    let mut held = Vec::new();
+    for line in card.lines() {
+        let body = line.trim();
+        if body.starts_with('[') {
+            under = matches!(body, "[dependencies]" | "[dev-dependencies]" | "[build-dependencies]")
+                || (body.starts_with("[target.") && body.ends_with(".dependencies]"));
+            continue;
+        }
+        if !under {
+            continue;
+        }
+        if let Some(key) = key_of(line) {
+            if same_crate(&key, name) {
+                held.push(key);
+            }
+        }
+    }
+    held
+}
+
 pub fn declared() -> Vec<TableEdge> {
     let Some(root) = crate::sources::workspace_root() else {
         return Vec::new();

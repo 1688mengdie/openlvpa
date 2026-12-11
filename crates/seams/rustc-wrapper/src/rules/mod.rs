@@ -279,23 +279,14 @@ impl HostedSeam {
         Self { seam, tree, path }
     }
 
-    pub const fn edge(&self) -> SeamDependency {
-        SeamDependency {
-            name: self.seam.owned.package,
-            package: self.seam.owned.package,
-            version: None,
-            path: self.seam.owned.path,
-            declared: "",
-            features: &[],
-            stands_down: false,
-            read_by: None,
-            landing: Landing::MemberManifest {
-                tree: self.tree,
-                path: self.path,
-                read_by: ReadBy::Crate,
-            },
-            managed: Managed::Consolidated,
-        }
+    /// The one statement of an edge onto a crate of this repository: the card of the crate of the tree that reads it, and the
+    /// key it stands under there — the package's name as the crate is written, since that is what the card joins as a path
+    /// dependency.
+    pub fn edge(&self) -> (String, &'static str) {
+        (
+            format!("{}/{}", self.path.trim_end_matches('/'), crate::sources::HOST_MANIFEST),
+            self.seam.owned.package,
+        )
     }
 }
 

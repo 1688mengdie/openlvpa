@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readStringArray, tableHead, tableLines } from './toml-lines.mjs';
-import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
+import { SEAM_CRATES } from './own-crates.mjs';
 import { frontendEntries, hostWorkspace } from './sync-absorbed-frontend.mjs';
 import { REPOSITORY_ROOT, targetDir } from './target-dir.mjs';
 import {
@@ -216,16 +216,14 @@ function landSeamSources() {
   }
 }
 
-/**
- * The seam crates this repository owns stand as members of the workspace card the trees state, and the crate a seam's body
- * is pasted into states the edge onto it. That crate is the one the wrapper's declaration names as the crate a seam is
- * hosted by, so this step reads it off that declaration rather than restating a place beside it.
- */
+/** The seam crates this repository owns stand as members of the workspace card the trees state, and each card states the
+ * edge onto the crate it carries itself: the edge is laid where the wrapper puts the seam body, so nothing here states it. */
 function seamHostCard() {
-  const card = workspaceCardAbove(join(mirrorRoot(seriesHome()), ...SEAM_HOST.split('/')));
+  const home = seriesHome();
+  const card = workspaceCardAbove(join(mirrorRoot(home), shellCardOf(home)));
   if (card === null) {
     throw new Error(
-      `[sync-absorbed-members] no card stands above ${SEAM_HOST} in the mirror and states a workspace, and the ${SEAM_CRATES.length} crate(s) this repository owns stand as members of the workspace the trees state`,
+      `[sync-absorbed-members] the card above ${shellCardOf(home)} in ${home.id} states no workspace, and the ${SEAM_CRATES.length} crate(s) this repository owns stand as members of the workspace the trees state`,
     );
   }
   let text = readFileSync(card, 'utf8');
@@ -277,17 +275,6 @@ function insertMembers(text, paths) {
     throw new Error('[sync-absorbed-members] the workspace card opens `members` and never closes it, so no member stands below the last one');
   }
   lines.splice(close, 0, ...paths.map((path) => `    ${JSON.stringify(path)},`));
-  return lines.join(run);
-}
-
-function insertDependencies(text, rows) {
-  const run = text.includes('\r\n') ? '\r\n' : '\n';
-  const lines = text.split('\n');
-  const open = lines.findIndex((line) => line.trim() === '[dependencies]');
-  if (open === -1) return `${text.replace(/\n?$/u, '')}${run}${run}[dependencies]${run}${rows.join(run)}${run}`;
-  let last = open;
-  for (let at = open + 1; at < lines.length && !/^\s*\[/u.test(lines[at]); at += 1) if (lines[at].trim() !== '') last = at;
-  lines.splice(last + 1, 0, ...rows);
   return lines.join(run);
 }
 

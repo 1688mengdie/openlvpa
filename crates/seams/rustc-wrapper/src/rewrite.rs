@@ -104,10 +104,18 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             restore_then_exit(&report, 93);
         }
     };
+    let mut footprint = injected.footprint;
+    if let Err(error) = write_member_edges(&injected.hosted_edges, &mut footprint) {
+        eprintln!(
+            "[lvpa-wrapper] FATAL: could not lay the edges onto this repository's crates for {}: {error}",
+            crate_src.display()
+        );
+        restore_then_exit(&report, 93);
+    }
     report
         .rewrote
         .extend(injected.rules.iter().map(|id| qualified_id(spec, id)));
-    for entry in injected.footprint.files {
+    for entry in footprint.files {
         if report
             .footprint
             .files
@@ -118,7 +126,7 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         }
         report.footprint.files.push(entry);
     }
-    report.footprint.dirs.extend(injected.footprint.dirs);
+    report.footprint.dirs.extend(footprint.dirs);
     LIVE_LOCKS.with(|cell| cell.borrow_mut().push(injected.lock));
 
     report
@@ -131,10 +139,13 @@ fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {
     }
 }
 
+/// What one seam injection leaves behind: the rules it rewrote, the files it touched, the lock it held, and the edge each
+/// seam's body stands on once it lands in a crate of a tree.
 struct InjectResult {
     rules: Vec<String>,
     footprint: Footprint,
     lock: InjectionLock,
+    hosted_edges: Vec<(PathBuf, String)>,
 }
 
 fn inject(
@@ -161,17 +172,21 @@ fn inject(
 
     let mut seam_modules: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
-    let held: Vec<&'static SeamDependency> = seams.iter().flat_map(|seam| seam.edges.iter()).collect();
-    let mut cards: BTreeMap<PathBuf, Vec<rules::SeamDependency>> = BTreeMap::new();
-    let hosted: Vec<rules::SeamDependency> = spec.hosted.iter().map(|hosted| hosted.edge()).collect();
-    for dependency in hosted.iter().chain(held.iter().copied().filter(|dependency| {
-        !dependency.stands_down
-            && dependency.managed.adds_an_edge()
-            && !matches!(dependency.landing, rules::Landing::SeamModule { .. })
-    })) {
-        let card = edge_card(crate_src, dependency, &host_manifest, trees);
-        cards.entry(card).or_default().push(dependency.clone());
-    }
+    let hosted_edges: Vec<(PathBuf, String)> = spec
+        .hosted
+        .iter()
+        .map(|hosted| {
+            let (card, key) = hosted.edge();
+            let card = trees.root(hosted.tree).map(|root| root.join(card)).unwrap_or_else(|| {
+                unreachable_landing(
+                    crate_src,
+                    None,
+                    &format!("`{}` lands in a tree this pass resolved no root for", hosted.seam.owned.package),
+                )
+            });
+            (card, key.to_string())
+        })
+        .collect();
     for seam in seams {
         match write_seam_module(crate_src, seam, &mut footprint) {
             Ok((dir, module)) => {
@@ -182,15 +197,17 @@ fn inject(
         }
     }
 
-    let mut cards: Vec<(PathBuf, Vec<rules::SeamDependency>)> = cards.into_iter().collect();
-    for (_, dependencies) in &mut cards {
-        dependencies.sort_by(|one, other| one.package.cmp(other.package));
-        dependencies.dedup_by(|one, other| one.package == other.package && one.kind() == other.kind());
+    let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
+    for dependency in seam_dependencies.iter().copied().flatten() {
+        if matches!(dependency.landing, rules::Landing::MemberManifest { read_by: rules::ReadBy::Crate, .. }) {
+            let card = edge_card(crate_src, dependency, &host_manifest, trees);
+            cards.entry(card).or_default().push(dependency);
+        }
     }
     for (card, dependencies) in cards {
         let mut text = normalize(&fs::read_to_string(&card)?);
         for dependency in dependencies {
-            text = match state_the_edge(&text, &dependency, &card) {
+            text = match state_the_edge(&text, dependency, &card) {
                 Ok(text) => text,
                 Err(error) => unreachable_landing(
                     crate_src,
@@ -279,7 +296,46 @@ fn inject(
         rules: applied,
         footprint,
         lock: injection_lock,
+        hosted_edges,
     })
+}
+
+/// Every edge onto a crate of this repository, laid in the card of the crate of the tree a seam is pasted into, right after
+/// the seam's own body lands there. The path is laid from the reader's card and the key is the name the crate is spelled by,
+/// so nothing outside this pass states who reads whom.
+fn write_member_edges(edges: &[(PathBuf, String)], footprint: &mut Footprint) -> std::io::Result<()> {
+    let mut by_card: BTreeMap<&Path, Vec<&str>> = BTreeMap::new();
+    for (card, name) in edges {
+        by_card.entry(card.as_path()).or_default().push(name.as_str());
+    }
+    for (card, names) in by_card {
+        let mut text = normalize(&fs::read_to_string(card)?);
+        for name in names {
+            let stated = crate::edges::rows_naming(&text, name);
+            if stated.len() > 1 {
+                unreachable_landing(
+                    card,
+                    None,
+                    &format!("`{name}` is stated more than once across the sections of this card"),
+                );
+            }
+            if !stated.is_empty() {
+                continue;
+            }
+            let path = relative_manifest_path(&crate::sources::repository_root().join("crates").join(name), card);
+            let row = format!("{name} = {{ path = {path:?} }}");
+            text = match section_end(&text, "dependencies") {
+                Some(at) => {
+                    let mut landed = text;
+                    landed.insert_str(at, &format!("{row}\n"));
+                    landed
+                }
+                None => format!("{text}[dependencies]\n{row}\n"),
+            };
+        }
+        write_in_place(card, text.into_bytes(), footprint)?;
+    }
+    Ok(())
 }
 
 /// The card an edge lands in, or the pass stopped: a tree an edge is read by stands in the one resolution this pass took,
