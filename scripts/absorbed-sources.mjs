@@ -118,11 +118,11 @@ export function seriesHome() {
  * `openbitfun/src/crates/services/services-core`，没有第二处推导。
  */
 export function mirrorRoot(project) {
-  return join(writtenPlaceOf('成品仓'), project.id);
+  return join(targetDir(), project.id);
 }
 
 export function takeRoot(project) {
-  return join(writtenPlaceOf('取料处'), project.id);
+  return join(statedPlace('取料处'), project.id);
 }
 
 function readChain() {
@@ -133,12 +133,9 @@ export function writtenProducts() {
   return readChain().products ?? [];
 }
 
-export function midwayPlaces() {
-  return readChain().midway ?? [];
-}
-
-export function writtenPlaceOf(name) {
-  const places = [...writtenProducts(), ...midwayPlaces()];
+/** The one place the chain states: the product root it writes, and every midway place it dissolves at the end. */
+export function statedPlace(name) {
+  const places = [...writtenProducts(), ...(readChain().midway ?? [])];
   const held = places.find((place) => place.name === name);
   if (held === undefined) {
     throw new Error(
@@ -146,6 +143,13 @@ export function writtenPlaceOf(name) {
     );
   }
   return join(targetDir(), ...segmentsOf(held.at));
+}
+
+/** The midway places the card states, deepest first: what a run lays on the way and no product carries. */
+export function midwayPlaces() {
+  return (readChain().midway ?? [])
+    .map(({ name, at }) => ({ name, at: join(targetDir(), ...segmentsOf(at)) }))
+    .sort((left, right) => right.at.length - left.at.length || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 }
 
 /**

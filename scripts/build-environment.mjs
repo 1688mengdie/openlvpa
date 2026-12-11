@@ -1,17 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { readJsonText } from "./toml-lines.mjs";
-import { REPOSITORY_ROOT, targetDir, targetPath } from "./target-dir.mjs";
+import { REPOSITORY_ROOT, targetDir } from "./target-dir.mjs";
+import { statedPlace } from "./absorbed-sources.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
 const CARGO_DIRECTORY = ".cargo";
 
 const CARD = "config.toml";
-
-const MIRROR_PLACE = "成品仓";
-
-const CHAIN_CARD = join(REPOSITORY_ROOT, "crates", "wiring", "shape", "chain.json");
 
 const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
 
@@ -89,31 +85,7 @@ export function chainBuildingWrapper() {
 }
 
 function mirrorDirectory() {
-  const chain = readChainCard();
-  return targetPath(...statedPlace(chain, MIRROR_PLACE).at.split("/").filter((part) => part !== ""));
-}
-
-function readChainCard() {
-  if (!existsSync(CHAIN_CARD)) {
-    throw new Error(`[build-environment] ${CHAIN_CARD} stands nowhere, and it is the one card that states where this chain lands its products`);
-  }
-  const held = readJsonText(readFileSync(CHAIN_CARD, "utf8"), CHAIN_CARD);
-  if (typeof held !== "object" || held === null || Array.isArray(held)) {
-    throw new Error(`[build-environment] ${CHAIN_CARD} states no table of places`);
-  }
-  return held;
-}
-
-function statedPlace(chain, name) {
-  const places = [...(chain.products ?? []), ...(chain.midway ?? [])];
-  const held = places.find((place) => place?.name === name);
-  if (held === undefined || typeof held.at !== "string" || held.at === "") {
-    throw new Error(
-      `[build-environment] ${CHAIN_CARD} states no place named ${name}, and a place below the working root opens on the name ` +
-        `that card states: ${places.map((place) => place?.name).join(", ")}`,
-    );
-  }
-  return held;
+  return statedPlace("成品仓");
 }
 
 export function wrapperBinary() {

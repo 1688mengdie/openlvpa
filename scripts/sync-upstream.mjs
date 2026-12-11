@@ -15,12 +15,11 @@ import {
   payloadLandingOf,
   seedAt,
   seriesHome,
+  statedPlace,
   takeRoot,
   userDataDirectory,
   wordsLanding,
   writesWholeFiles,
-  writtenPlaceOf,
-  writtenProducts,
 } from './absorbed-sources.mjs';
 import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
@@ -198,15 +197,8 @@ function landCarried(project, declared, environment) {
 }
 
 export function dissolve() {
-  const products = writtenProducts();
-  const inside = (at) => products.some(({ name }) => {
-    const root = writtenPlaceOf(name);
-    return at === root || at.startsWith(`${root}${sep}`);
-  });
-  const gone = midwayPlaces()
-    .map(({ name }) => ({ name, at: writtenPlaceOf(name) }))
-    .filter(({ at }) => !inside(at))
-    .sort((left, right) => right.at.length - left.at.length || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  const product = statedPlace('成品仓');
+  const gone = midwayPlaces().filter(({ at }) => at !== product && !at.startsWith(`${product}${sep}`));
   for (const { at } of gone) rmSync(at, { recursive: true, force: true });
   console.log(`[sync-upstream] 消融: ${gone.map(({ name }) => name).join(', ')} leave the working root`);
 }

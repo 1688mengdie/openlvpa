@@ -7,7 +7,8 @@ export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
   ? resolve(process.env.OPENLVPA_REPO_ROOT)
   : dirname(dirname(fileURLToPath(import.meta.url)));
 
-export const TARGET_DIR = join(REPOSITORY_ROOT, '.lvpa');
+/** The working root every place of the chain stands below, stated once here and nowhere else. */
+const WORKING_ROOT = join(REPOSITORY_ROOT, '.lvpa');
 
 export const PNPM_STORE_DIR = 'lvpa-pnpm-store';
 
@@ -34,7 +35,7 @@ export function pnpmEnvironment(environment) {
 }
 
 export function targetDir() {
-  return TARGET_DIR;
+  return WORKING_ROOT;
 }
 
 export function targetPath(...segments) {
