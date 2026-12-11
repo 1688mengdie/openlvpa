@@ -1,20 +1,17 @@
-# Seed file. Hand-written sections stay; the regions between a marker pair are written
-# into the mirror root card at .lvpa/Cargo.toml by the merge step, and stand here as markers.
+# Seed card. Every table here is the product root card's; each marker below stands where the rows of the trees take over,
+# and nothing else in this file is a tree's.
 
 [workspace]
 resolver = "2"
 members = [
-# [upstream-sync] absorbed members: .lvpa/mirror/openbitfun end
-# [upstream-sync] seam members end
+# [upstream-sync] absorbed members end
 ]
 exclude = [
-# [upstream-sync] absorbed excludes: .lvpa/mirror/openbitfun end
+# [upstream-sync] absorbed excludes end
 ]
-# [upstream-sync] seam excludes absent
 
 [workspace.package]
 version = "0.1.0"
-# [upstream-sync] absorbed package data absent
 authors = ["1688mengdie"]
 edition = "2021"
 rust-version = "1.88"
@@ -40,10 +37,9 @@ unimplemented = "warn"
 undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
-# [upstream-sync] absorbed workspace data: .lvpa/mirror/openbitfun end
-# [upstream-sync] own workspace data end
+# [upstream-sync] workspace.dependencies end
 
 [patch.crates-io]
-# [upstream-sync] absorbed patches: .lvpa/mirror/openbitfun end
+# [upstream-sync] patches end
 
-# [upstream-sync] absorbed profiles end
+# [upstream-sync] profiles end

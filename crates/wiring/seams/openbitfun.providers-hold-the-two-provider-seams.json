@@ -1,10 +1,18 @@
 {
   "landed": "member:openbitfun/third_party/agent-sdk/src/crates/providers",
-  "lands": [
-    { "file": "src/providers/shared.rs", "holds": "call:apply_custom_headers" }
+  "holds": [
+    {
+      "file": "src/providers/shared.rs",
+      "form": "call",
+      "name": "apply_custom_headers",
+      "writes": "crates/wiring/seams/providers.headers.rs"
+    }
   ],
   "crates": [
-    { "key": "lvpa_codebuddy_adapter", "path": "crates/seams/codebuddy-adapter" },
-    { "key": "lvpa_qoder_adapter", "path": "crates/seams/qoder-adapter" }
+    { "path": "crates/seams/codebuddy-adapter", "reads": ["serde_json"] },
+    {
+      "path": "crates/seams/qoder-adapter",
+      "reads": ["anyhow", "getrandom", "hex", "reqwest", "rustls", "serde_json", "sha2", "tokio", "wasmi"]
+    }
   ]
 }

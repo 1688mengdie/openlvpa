@@ -1,9 +1,10 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "lands": [
+  "holds": [
     {
       "file": "src/hooks/usePageTitle.ts",
-      "holds": "const:PAGE_TITLES",
+      "form": "const",
+      "name": "PAGE_TITLES",
       "writes": "crates/wiring/seams/openalgo.page-titles.ts"
     }
   ]

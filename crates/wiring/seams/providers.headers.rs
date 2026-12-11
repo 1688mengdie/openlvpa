@@ -1,30 +1,28 @@
 use lvpa_codebuddy_adapter as codebuddy;
 use lvpa_qoder_adapter as qoder;
 
-/// The two providers this product answers for, each one a crate this repository carries beside the crate it lands in. A
-/// request addressed to a provider's own host is the one that provider signs: CodeBuddy states the headers it fixes for a
-/// conversation, and Qoder states the headers its gateway route signs, together with the body its signer states. Both land
-/// on the request the host was already building, and no unit of the host is rewritten.
+/// The headers the transport states of its own, and the body it states in their place: a request addressed to a provider
+/// this product carries a face for goes on the wire as that face states it, and every other request keeps the builder and
+/// the body the transport was handed. A body stands replaced only where the face states one.
 pub(crate) fn signed_by_provider(
     client: &AIClient,
+    builder: RequestBuilder,
     url: &str,
-    body: Option<&Value>,
-    mut builder: RequestBuilder,
-) -> (RequestBuilder, Option<String>) {
-    let stated = body.map(Value::to_string).unwrap_or_default();
+    body: &mut serde_json::Value,
+) -> RequestBuilder {
+    let stated = body.to_string();
     let custom = client.config.custom_headers.as_ref();
     if codebuddy::is_codebuddy_url(url) {
         let facts = codebuddy::Headers {
             custom_headers: custom,
             api_key: client.config.api_key.as_str(),
         };
-        for (name, value) in codebuddy::headers(facts, &stated) {
-            builder = builder.header(name, value);
-        }
-        return (builder, None);
+        return codebuddy::headers(facts, &stated)
+            .into_iter()
+            .fold(builder, |held, (name, value)| held.header(name, value));
     }
     if !qoder::is_qoder_url(url) {
-        return (builder, None);
+        return builder;
     }
     let signing = qoder::Signing {
         model: client.config.model.as_str(),
@@ -33,8 +31,11 @@ pub(crate) fn signed_by_provider(
         request: qoder::UnsignedRequest { url, body: &stated },
     };
     let signed = qoder::signed_outgoing(&signing, Some(&stated));
-    for (name, value) in signed.headers {
-        builder = builder.header(name, value);
+    if let Ok(wire) = serde_json::from_str::<serde_json::Value>(&signed.body) {
+        *body = wire;
     }
-    (builder, Some(signed.body))
+    signed
+        .headers
+        .into_iter()
+        .fold(builder, |held, (name, value)| held.header(name, value))
 }

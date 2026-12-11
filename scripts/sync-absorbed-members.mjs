@@ -1,133 +1,120 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readStringArray, tableHead, tableLines } from './toml-lines.mjs';
-import { SEAM_CRATES } from './own-crates.mjs';
-import { frontendEntries, hostWorkspace } from './sync-absorbed-frontend.mjs';
-import { REPOSITORY_ROOT } from './target-dir.mjs';
+import { readStringArray, tableHead } from './toml-lines.mjs';
 import {
+  PRODUCT_PLACE,
   TREE_MANIFEST,
   compiledProjects,
   crateCardOf,
-  hiddenFromWalk,
   landTreeCards,
   memberRows,
   mirrorRoot,
   rootCardPath,
+  seatOf,
   seriesHome,
   shellCardOf,
+  statedPlace,
   takeRoot,
   targetDir,
 } from './absorbed-sources.mjs';
+import { REPOSITORY_ROOT } from './target-dir.mjs';
+import { seamCards } from './seams.mjs';
 
 /** The files this repository states at its own root and the product carries at its root, none of them a tree's. */
 const SEED_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 
+/** The files this repository states for a product whose tree states none: a lockfile it holds, read by that tree's cards. */
+const PRODUCT_LOCK = 'Cargo.lock';
+
 const VENDOR_DIRECTORY = 'vendor';
 
-const DEPENDENCIES_TABLE = 'workspace.dependencies';
+const ROW = /^\s*"?([A-Za-z0-9_-]+)"?\s*=\s*(.+)$/u;
 
-const PACKAGE_TABLE = 'workspace.package';
+const MEMBERS = /^\s*members\s*=\s*\[/u;
 
-const PATCH_TABLE = 'patch.crates-io';
+const EXCLUDES = /^\s*exclude\s*=\s*\[/u;
 
-const PROFILE_TABLE = /^\[profile\./u;
+const PROFILE_TABLE = /^profile\./u;
 
-const ROW = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.+)$/u;
+const SEED_CARD = join(REPOSITORY_ROOT, TREE_MANIFEST);
 
 function takeCard(project) {
   return join(takeRoot(project), ...crateCardOf(project).split('/'));
 }
 
-function blocks(text, headPattern) {
+/** The rows of every table a card states under the heads a pattern names, each row as the card writes it. */
+function rowsUnder(text, headPattern) {
   const held = [];
-  let current = null;
+  let current = false;
   for (const line of text.split('\n')) {
     const trimmed = line.trim();
     if (/^\s*\[/u.test(trimmed)) {
-      current = headPattern.test(trimmed) ? { head: trimmed, rows: [] } : null;
-      if (current !== null) held.push(current);
+      current = headPattern.test(tableHead(trimmed) ?? '');
       continue;
     }
-    const named = current === null ? null : ROW.exec(line);
-    if (named !== null) current.rows.push([named[1], named[2].trim()]);
+    if (current && ROW.test(line) && !trimmed.startsWith('#')) held.push(trimmed);
   }
   return held;
 }
 
-/** The rows a root card carries from a table of a tree card: one key, one value, and a disagreement stops the run. */
-function statedTable(collected, head) {
-  const merged = new Map();
-  for (const { from, rows } of collected) {
-    for (const [key, value] of rows) {
-      const stated = merged.get(key);
-      if (stated !== undefined && stated.value !== value) {
-        throw new Error(
-          `[sync-absorbed-members] ${from} states \`${key}\` as ${value} under \`${head}\` and ${stated.from} states it as ${stated.value}: one key is one value every inheriting crate reads`,
-        );
-      }
-      if (stated === undefined) merged.set(key, { value, from });
-    }
-  }
-  return [...merged].flatMap(([key, { value, from }]) => [
-    `# [upstream-sync] carried by ${from}, whose cards read it from the root`,
-    `${key} = ${value}`,
-  ]);
-}
-
-function collectedOf(headPattern) {
-  const collected = new Map();
-  for (const project of compiledProjects()) {
-    for (const block of blocks(readFileSync(takeCard(project), 'utf8'), headPattern)) {
-      collected.set(block.head, [...(collected.get(block.head) ?? []), { from: project.id, rows: block.rows }]);
-    }
-  }
-  return [...collected].map(([head, tables]) => ({ at: head.replace(/^\[|\]$/gu, ''), rows: statedTable(tables, head) }));
-}
-
-function packageDataLines() {
-  const carried = new Map(tableLines(readFileSync(join(REPOSITORY_ROOT, TREE_MANIFEST), 'utf8'), PACKAGE_TABLE, TREE_MANIFEST)
-    .map((line) => ROW.exec(line))
-    .filter((named) => named !== null)
-    .map((named) => [named[1], { value: named[2].trim(), from: 'the seed card' }]));
-  for (const project of compiledProjects()) {
-    for (const [key, value] of blocks(readFileSync(takeCard(project), 'utf8'), new RegExp(`^\\[${PACKAGE_TABLE}\\]$`, 'u')).flatMap((block) => block.rows)) {
-      if (key === 'name' || key === 'license-file' || carried.has(key)) continue;
-      carried.set(key, { value, from: project.id });
-    }
-  }
-  return [...carried].flatMap(([key, { value, from }]) => (from === 'the seed card' ? [`${key} = ${value}`] : [`# [upstream-sync] carried by ${from}, whose cards read it from the root`, `${key} = ${value}`]));
-}
-
-function dependencyLines() {
+/** One key, one row: the first tree to state a key states it, and a later tree stating it again stands aside. */
+function firstByKey(rows) {
   const held = new Map();
-  for (const project of compiledProjects()) {
-    for (const line of tableLines(readFileSync(takeCard(project), 'utf8'), DEPENDENCIES_TABLE, crateCardOf(project))) {
-      const named = ROW.exec(line);
-      if (named !== null && !held.has(named[1])) held.set(named[1], `${named[1]} = ${named[2].trim()}`);
-    }
+  for (const row of rows) {
+    const key = ROW.exec(row)?.[1];
+    if (!held.has(key)) held.set(key, row);
   }
   return [...held.values()];
+}
+
+function segments(place) {
+  return String(place).replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
 }
 
 /** `[patch.crates-io]` as the trees state it, with every path laid under the tree's own place in the product. */
-function patchLines() {
+function patchRows() {
   const held = new Map();
   for (const project of compiledProjects()) {
-    for (const line of tableLines(readFileSync(takeCard(project), 'utf8'), PATCH_TABLE, crateCardOf(project))) {
-      const named = ROW.exec(line);
-      if (named === null || held.has(named[1])) continue;
-      const stated = /\bpath\s*=\s*"([^"]*)"/u.exec(line);
-      held.set(named[1], (stated === null ? line : line.replace(stated[0], `path = ${JSON.stringify(`${project.id}/${segmentsOfPath(stated[1])}`)}`)).trim());
+    for (const row of rowsUnder(readFileSync(takeCard(project), 'utf8'), (head) => head === 'patch.crates-io')) {
+      const key = ROW.exec(row)?.[1];
+      if (key === undefined || held.has(key)) continue;
+      const stated = /\bpath\s*=\s*"([^"]*)"/u.exec(row);
+      held.set(key, stated === null ? row : row.replace(stated[0], `path = ${JSON.stringify(`${project.id}/${segments(stated[1]).join('/')}`)}`));
     }
   }
   return [...held.values()];
 }
 
-function segmentsOfPath(place) {
-  return place.replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
+/** Every profile table the trees state, each head whole, the first tree that states a head stating it. */
+function profileRows() {
+  const held = new Map();
+  for (const project of compiledProjects()) {
+    const text = readFileSync(takeCard(project), 'utf8');
+    for (const line of text.split('\n')) {
+      const head = tableHead(line.trim());
+      if (head !== null && PROFILE_TABLE.test(head) && !held.has(head)) held.set(head, rowsUnder(text, (one) => one === head));
+    }
+  }
+  return [...held].flatMap(([head, rows]) => [`[${head}]`, ...rows]);
+}
+
+/**
+ * The rows a marker of the seed card stands for: `patches` and `profiles` name a family of heads the trees state one after
+ * another, and any other marker names one head of one table, whose rows stand there as the trees write them.
+ */
+function markerRows(marker) {
+  const head = marker.replace(/^absorbed /u, '').trim();
+  if (head === 'patches') return patchRows();
+  if (head === 'profiles') return profileRows();
+  return firstByKey(compiledProjects().flatMap((project) => rowsUnder(readFileSync(takeCard(project), 'utf8'), (one) => one === head)));
+}
+
+/** The native shell carries a workspace of its own, so the root card excludes it and the shell's card says its members. */
+function shellExclude() {
+  return `"${seriesHome().id}/${shellCardOf(seriesHome())}/",`;
 }
 
 function excludeRows() {
@@ -135,144 +122,122 @@ function excludeRows() {
   for (const project of compiledProjects()) {
     const text = readFileSync(takeCard(project), 'utf8');
     if (!EXCLUDES.test(text)) continue;
-    for (const entry of readStringArray(text, 'exclude', crateCardOf(project))) {
-      collected.push(`"${project.id}/${segmentsOfPath(entry).join('/')}",`);
-    }
+    for (const entry of readStringArray(text, 'exclude', crateCardOf(project))) collected.push(`"${project.id}/${segments(entry).join('/')}",`);
   }
-  const held = [...new Set([...collected, `"${shellExcluded()}",`])];
-  return held.length === 0 ? [] : ['exclude = [', ...held, ']'];
-}
-
-const MEMBERS = /^\s*members\s*=\s*\[/u;
-
-const EXCLUDES = /^\s*exclude\s*=\s*\[/u;
-
-/**
- * The native shell the series home states carries a workspace of its own, so the root card excludes it and the shell's
- * card keeps saying who its members are. One shell, one workspace, stated by the shell.
- */
-function shellExcluded() {
-  const home = seriesHome();
-  return `${home.id}/${shellCardOf(home)}/`;
+  return [...new Set([...collected, shellExclude()])];
 }
 
 /**
- * The one root workspace card: the members and excludes the trees state, laid under the place each tree stands at,
- * and every other table as the seed's own card states it. A row the root card states is a row one of those two states.
+ * The one root workspace card of the product: the seed card whole, with `members` and `exclude` as the trees state them under
+ * the place each tree stands at, and every marker replaced in place by the rows of the tables it names.
  */
 export function rootCard() {
-  const lines = readFileSync(join(mirrorRoot(seriesHome()), TREE_MANIFEST), 'utf8').split('\n');
-  const members = memberRows();
-  const excludes = excludeRows();
   const kept = [];
-  let skipping = null;
-  for (const line of lines) {
+  for (const line of readFileSync(SEED_CARD, 'utf8').split('\n')) {
     const trimmed = line.trim();
-    if (skipping !== null) {
-      if (/^\s*\]/u.test(trimmed)) skipping = null;
+    if (MEMBERS.test(trimmed)) {
+      kept.push('members = [', ...memberRows(), ']');
       continue;
     }
-    if (MEMBERS.test(line)) {
-      kept.push('members = [', ...members, ']');
-      if (!trimmed.endsWith(']')) skipping = 'members';
+    if (EXCLUDES.test(trimmed)) {
+      kept.push('exclude = [', ...excludeRows(), ']');
       continue;
     }
-    if (EXCLUDES.test(line)) {
-      kept.push(...excludes);
-      if (!trimmed.endsWith(']')) skipping = 'exclude';
+    const marker = /^# \[upstream-sync\] (.+?)(?: end)?$/u.exec(trimmed);
+    if (marker === null) {
+      kept.push(line);
       continue;
     }
-    kept.push(line);
+    kept.push(...markerRows(marker[1]));
   }
-  return `${kept.join('\n')}\n`;
-}
-
-/** The tables the seed's own root card states and no tree does: the package data every crate inherits, the dependency
- * rows the trees carry, and the profiles. */
-export function rootTableOf(table) {
-  if (table === PACKAGE_TABLE) return packageDataLines();
-  if (table === DEPENDENCIES_TABLE) return dependencyLines();
-  if (table === PATCH_TABLE) return patchLines();
-  if (table === 'profile') return collectedOf(PROFILE_TABLE).flatMap(({ at, rows }) => [`[${at}]`, ...rows]);
-  throw new Error(`[sync-absorbed-members] \`${table}\` is no table the root card carries from a tree`);
-}
-
-function buildRoot() {
-  mkdirSync(targetDir(), { recursive: true });
-  for (const name of SEED_ROOT_FILES) {
-    cpSync(join(REPOSITORY_ROOT, name), join(targetDir(), name));
-  }
-}
-
-function landSeamSources() {
-  for (const crate of SEAM_CRATES) {
-    cpSync(join(REPOSITORY_ROOT, ...crate.split('/')), join(targetDir(), ...crate.split('/')), {
-      recursive: true,
-      filter: (at) => !hiddenFromWalk(relative(join(REPOSITORY_ROOT, ...crate.split('/')), at).split(sep).join('/')),
-    });
-  }
-}
-
-/** The seam crates this repository owns stand as members of the workspace card the trees state, and each card states the
- * edge onto the crate it carries itself: the edge is laid where the wrapper puts the seam body, so nothing here states it. */
-function seamHostCard() {
-  const home = seriesHome();
-  const card = workspaceCardAbove(join(mirrorRoot(home), shellCardOf(home)));
-  if (card === null) {
-    throw new Error(
-      `[sync-absorbed-members] the card above ${shellCardOf(home)} in ${home.id} states no workspace, and the ${SEAM_CRATES.length} crate(s) this repository owns stand as members of the workspace the trees state`,
-    );
-  }
-  let text = readFileSync(card, 'utf8');
-  const rows = seamRows(card);
-  const held = memberEntries(text);
-  const absent = rows.map(({ path }) => path).filter((path) => !held.has(path));
-  if (absent.length > 0) text = insertMembers(text, absent);
-  writeFileSync(card, text, 'utf8');
-}
-
-function workspaceCardAbove(host) {
-  for (let at = host; ; at = dirname(at)) {
-    const card = join(at, TREE_MANIFEST);
-    if (existsSync(card) && /^[ \t]*\[workspace\][ \t]*$/mu.test(readFileSync(card, 'utf8'))) return card;
-    if (dirname(at) === at) return null;
-  }
+  return `${kept.join('\n').replace(/\n{3,}/gu, '\n\n').trimEnd()}\n`;
 }
 
 function memberEntries(text) {
-  const held = new Set();
   const lines = text.split('\n');
   const open = lines.findIndex((line) => MEMBERS.test(line));
-  if (open === -1) return held;
+  if (open === -1) return new Set();
   const close = lines[open].trim().endsWith(']') ? open + 1 : lines.findIndex((line, at) => at > open && /^\s*\]/u.test(line));
-  for (const found of lines.slice(open, close === -1 ? lines.length : close).join('\n').matchAll(/"([^"]*)"/gu)) held.add(found[1]);
-  return held;
-}
-
-function seamRows(card) {
-  return SEAM_CRATES.map((crate) => {
-    const name = `lvpa-${crate.split('/').pop()}`;
-    const path = relative(dirname(card), join(targetDir(), ...crate.split('/'))).split(sep).join('/');
-    return { name, path };
-  });
+  return new Set([...lines.slice(open, close === -1 ? lines.length : close).join('\n').matchAll(/"([^"]*)"/gu)].map((found) => found[1]));
 }
 
 function insertMembers(text, paths) {
   const run = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split('\n');
   const open = lines.findIndex((line) => MEMBERS.test(line));
+  if (open === -1) throw new Error('[sync-absorbed-members] a tree states no `members`, and a crate this repository carries is a member of it');
   if (lines[open].trim().endsWith(']')) {
     const at = lines[open].lastIndexOf(']');
-    const held = lines[open].slice(0, at).trimEnd();
-    lines[open] = `${held}${held.endsWith('[') ? '' : ', '}${paths.map((path) => JSON.stringify(path)).join(', ')}]`;
+    const head = lines[open].slice(0, at).trimEnd();
+    lines[open] = `${head}${head.endsWith('[') ? '' : head.endsWith(',') ? ' ' : ', '}${paths.map((path) => JSON.stringify(path)).join(', ')}]`;
     return lines.join(run);
   }
   const close = lines.findIndex((line, at) => at > open && /^\s*\]/u.test(line));
-  if (close === -1) {
-    throw new Error('[sync-absorbed-members] the workspace card opens `members` and never closes it, so no member stands below the last one');
-  }
+  if (close === -1) throw new Error('[sync-absorbed-members] the workspace card opens `members` and never closes it');
   lines.splice(close, 0, ...paths.map((path) => `    ${JSON.stringify(path)},`));
   return lines.join(run);
+}
+
+/**
+ * The place one crate this repository states stands in the product: the crate keeps the key its own card states, and it
+ * stands at the crates directory the tree it lands in keeps, below the place the declaration names.
+ */
+function crateBelow(name, card, crate) {
+  const held = segments(String(crate?.path ?? ''));
+  const at = join(REPOSITORY_ROOT, ...held, TREE_MANIFEST);
+  if (held.length === 0 || !existsSync(at)) throw new Error(`crates/wiring/seams/${name} names ${JSON.stringify(crate?.path)}, and ${at} states no card`);
+  const key = held[held.length - 1];
+  const seat = seatOf(name, card?.landed);
+  return { key, seat, at, place: join(mirrorRoot({ id: seat.tree }), ...segments(seat.path), 'crates', 'wiring', key) };
+}
+
+function landSeamSources() {
+  for (const { name, card } of seamCards()) {
+    for (const crate of Array.isArray(card?.crates) ? card.crates : []) {
+      const { key, seat, at } = crateBelow(name, card, crate);
+      cpSync(join(at, '..'), join(mirrorRoot({ id: seat.tree }), ...segments(seat.path), 'crates', 'wiring', key), {
+        recursive: true,
+        filter: (one) => !one.split(sep).includes('node_modules') && !one.split(sep).includes('target'),
+      });
+    }
+  }
+}
+
+/** Every crate this repository carries into a tree, at the place the tree keeps the crates it builds. */
+function carried() {
+  const trees = memberTrees();
+  for (const { name, card } of seamCards()) {
+    for (const crate of Array.isArray(card?.crates) ? card.crates : []) {
+      const { key, seat } = crateBelow(name, card, crate);
+      const entry = `${seat.path.replace(/\/+$/u, '')}/crates/wiring/${key}`;
+      const text = trees.get(seat.tree);
+      if (text === undefined) throw new Error(`[sync-absorbed-members] ${seat.tree} stands nowhere, and a crate this repository carries is a member of it`);
+      if (memberEntries(text).has(entry)) continue;
+      trees.set(seat.tree, insertMembers(text, [entry]));
+    }
+  }
+  for (const [tree, text] of trees) writeFileSync(join(mirrorRoot({ id: tree }), TREE_MANIFEST), text, 'utf8');
+}
+
+/** The workspace card of every tree this run laid, read once, and the one card of the product root is no tree's. */
+function memberTrees() {
+  const held = new Map();
+  for (const project of compiledProjects()) {
+    const at = join(mirrorRoot(project), TREE_MANIFEST);
+    if (existsSync(at)) held.set(project.id, readFileSync(at, 'utf8'));
+  }
+  return held;
+}
+
+function buildRoot() {
+  mkdirSync(targetDir(), { recursive: true });
+  for (const name of SEED_ROOT_FILES) {
+    const at = join(REPOSITORY_ROOT, name);
+    if (existsSync(at)) cpSync(at, join(targetDir(), name));
+  }
+  const lock = join(statedPlace(PRODUCT_PLACE), PRODUCT_LOCK);
+  const seedLock = join(REPOSITORY_ROOT, PRODUCT_LOCK);
+  if (!existsSync(lock) && existsSync(seedLock)) copyFileSync(seedLock, lock);
 }
 
 function pruneVendor() {
@@ -289,8 +254,7 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   landSeamSources();
   mkdirSync(dirname(rootCardPath()), { recursive: true });
   writeFileSync(rootCardPath(), rootCard(), 'utf8');
-  writeFileSync(hostWorkspace(), frontendEntries().nextText, 'utf8');
-  seamHostCard();
+  carried();
   pruneVendor();
   if (!quiet) console.log('[sync-absorbed-members] wrote the root card, the closure card, and the cards the trees state');
   return { cards: compiledProjects().length };

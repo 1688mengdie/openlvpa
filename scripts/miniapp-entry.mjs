@@ -2,7 +2,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { declaredSeams, faceFiles, frontendProduct, mirrorRoot, payloadLandingOf, seriesHome, sourceTree, treeMember } from './absorbed-sources.mjs';
+import { absorbedProjects, declaredSeams, frontendProduct, mirrorRoot, payloadLandingOf, seriesHome, sourceTree, treeMember } from './absorbed-sources.mjs';
 import { readJsonText } from './toml-lines.mjs';
 import { stagedClosure } from '../crates/wiring/python-runtime.mjs';
 
@@ -18,6 +18,10 @@ const LANDED = Object.freeze({
   worker: 'worker.js',
   importMap: 'esm_dependencies.json',
   source: 'source',
+  words: '-words.js',
+  wordsTable: 'WORDS',
+  locale: 'zh-CN',
+  brand: 'OpenAlgo',
 });
 
 const BUNDLE_FILES = Object.freeze([LANDED.page, LANDED.style, LANDED.script, LANDED.importMap]);
@@ -57,7 +61,9 @@ const DECLARED = Object.freeze({
 
 export const payloadDeclaration = readPayloadDeclaration;
 
-export const syncOpenAlgoFrontend = landAndReleasePayload;
+export function syncOpenAlgoFrontend(project, environment, laid) {
+  return landAndReleasePayload(project, environment, laid);
+}
 
 function readPayloadDeclaration() {
   if (!existsSync(DECLARATION)) {
@@ -190,14 +196,29 @@ function stripped(page) {
   return document + page.slice(last);
 }
 
-/** The page the host runs: the one the tree built, every file it names at the name the app carries it under. */
-function pageOf(product, page) {
-  return stripped(page).replace(MARKUP_REFERENCE, (whole, attribute, quoted) => {
-    const reference = quoted.slice(1, -1);
-    if (!isBuilt(reference)) return whole;
-    builtFile(product, reference);
-    return ` ${attribute}="${carried(reference)}"`;
-  });
+/**
+ * The page the host runs: the one the tree built, every file it names at the name the app carries it under, in the language
+ * the app speaks, with the words a page speaks read from the table this repository states.
+ */
+function pageOf(product, page, id) {
+  return stripped(page)
+    .replace(MARKUP_REFERENCE, (whole, attribute, quoted) => {
+      const reference = quoted.slice(1, -1);
+      if (!isBuilt(reference)) return whole;
+      builtFile(product, reference);
+      return ` ${attribute}="${carried(reference)}"`;
+    })
+    .replace(/<html\b([^>]*)>/i, (whole, stated) => `<html${stated.replace(/\slang\s*=\s*(?:"[^"]*"|'[^']*')/i, '')} lang="${LANDED.locale}">`)
+    .replace(/<title>[^<]*<\/title>/i, `<title>${LANDED.brand}</title>`)
+    .replace(/<\/body>/i, `<script src="${id}-words.js"></script></body>`);
+}
+
+/**
+ * The words a built page speaks, as the script the landed page reads first: one table of the app, stated by the bundle and
+ * the page together, so a chunk of the built frontend reads its words from the one place they are stated.
+ */
+function wordsOf(table) {
+  return `globalThis.__openalgoWords = Object.freeze(JSON.parse(${JSON.stringify(JSON.stringify(table))}));\n`;
 }
 
 /** The one stylesheet the built page states, held at the name a MiniApp carries. */
@@ -320,13 +341,13 @@ function cardOf(payload, name) {
 }
 
 /**
- * The view of the tree that states the words a page speaks: the one declaration landing in the tree the payload is taken
- * from states that file, and a page landed from a tree whose words stand nowhere is no page this chain lands.
+ * The view of the tree that states the words a page speaks: the declaration landing in the tree the payload is taken from
+ * states that file, and a page landed from a tree whose words stand nowhere is no page this chain lands.
  */
 function wordsSite(project) {
   const sites = declaredSeams()
-    .filter(({ place }) => place.tree === project.id)
-    .flatMap(({ face, place }) => faceFiles(face, place).filter((file) => file.writes !== undefined));
+    .filter(({ seat }) => seat.tree === project.id)
+    .flatMap(({ face }) => (Array.isArray(face?.holds) ? face.holds : []));
   if (sites.length !== 1) {
     throw new Error(
       `[sync-openalgo-frontend] ${sites.length} file(s) of ${project.id} stand declared with the words a page speaks, and the view of one tree states them once`,
@@ -338,15 +359,18 @@ function wordsSite(project) {
 function landAndReleasePayload(project, environment, laid) {
   const payload = payloadDeclaration();
   const product = landingProduct(project);
-  const page = laid(project, wordsSite(project));
-  const assets = modulesOf(product, page);
+  const tree = landingPage(product);
+  const words = wordsTable(laid(project, wordsSite(project)));
+  const page = pageOf(product, tree, payload.appId);
+  const assets = modulesOf(product, tree);
   const backend = resolvedBackend(project);
   const entry = servedOf(backend, backend.entry);
   const requirements = servedOf(backend, backend.requirements);
   const landing = new Map([
-    [LANDED.page, pageOf(product, page)],
-    [LANDED.style, stylesheetOf(product, page)],
-    // The host reads its own assets for these two, and an app carries the names they stand at.
+    [LANDED.page, page],
+    [LANDED.style, stylesheetOf(product, tree)],
+    [`${payload.appId}${LANDED.words}`, wordsOf(words)],
+    // The host reads its own assets for this one, and an app carries the name it stands at.
     [LANDED.script, ''],
     [LANDED.importMap, JSON.stringify(importMapOf(product))],
     [entry, readEntry(project, backend.entry)],
@@ -357,6 +381,33 @@ function landAndReleasePayload(project, environment, laid) {
   for (const name of payload[DECLARED.cards]) landing.set(name, cardOf(payload, name));
   landPayload(project, payload, landing, assets, requirements, environment);
   return [{ id: project.id, at: payloadLandingOf(project) }];
+}
+
+/** The page the tree built into its artifact, read as the app carries it. */
+function landingPage(product) {
+  const at = join(frontendProduct(payloadProject(absorbedProjects(), payloadDeclaration())).artifact, LANDED.page);
+  if (!existsSync(at)) throw new Error(`[sync-openalgo-frontend] ${at} stands nowhere, and the app this chain lands is read off the page its tree built`);
+  return readFileSync(at, 'utf8');
+}
+
+/** The words a page speaks, read off the table the declaration of that frontend states. */
+function wordsTable(seed) {
+  const stated = new RegExp(`(?:export\\s+)?const\\s+${LANDED.wordsTable}\\s*:\\s*Record<[^>]*>\\s*=\\s*\\{`, 'u').exec(seed);
+  if (stated === null) throw new Error(`[sync-openalgo-frontend] ${LANDED.wordsTable} stands nowhere in the words the declaration states`);
+  const held = {};
+  let depth = 1;
+  let line = '';
+  for (const one of seed.slice(stated.index + stated[0].length)) {
+    if (one === '{') depth += 1;
+    if (one === '}') depth -= 1;
+    if (depth === 0) break;
+    line += one;
+    if (one !== '\n') continue;
+    const found = /^\s*'([^']+)'\s*:\s*'([^']*)'\s*,?\s*$/u.exec(line);
+    if (found !== null) held[found[1]] = found[2];
+    line = '';
+  }
+  return held;
 }
 
 /**
