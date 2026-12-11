@@ -11,6 +11,7 @@
     "openalgo.frontend-writes-the-account-menu-in-the-word-it-states.patch.json",
     "openalgo.frontend-writes-the-footer-in-the-word-it-states.patch.json",
     "openalgo.frontend-writes-the-home-screen-in-the-word-it-states.patch.json",
-    "openalgo.frontend-names-every-screen-in-one-word-table.patch.json"
+    "openalgo.frontend-names-every-screen-in-one-word-table.patch.json",
+    "openalgo.frontend-writes-the-error-pages-in-the-word-it-states.patch.json"
   ]
 }

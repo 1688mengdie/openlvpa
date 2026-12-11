@@ -785,7 +785,9 @@ export function faceFiles(face, place) {
   const own = (Array.isArray(face?.anchors) ? face.anchors : []).filter((entry) => typeof entry?.file === 'string' && entry.file !== '').map((entry) => ({ file: strippedName(place, entry.file), ...namedSites(entry) }));
   const lands = (Array.isArray(face?.lands) ? face.lands : []).filter((entry) => typeof entry?.file === 'string' && entry.file !== '').map((entry) => ({ file: strippedName(place, entry.file), writes: entry.writes }));
   const removes = (Array.isArray(face?.removes) ? face.removes : []).filter((entry) => typeof entry?.file === 'string' && entry.file !== '').map((entry) => ({ file: strippedName(place, entry.file), ...namedSites({ removes: entry.removes }) }));
-  return applies.concat(own, lands, removes);
+  const heads = Array.isArray(face?.heads) ? face.heads.filter((one) => typeof one === 'string' && one !== '') : [];
+  const held = applies.concat(own, lands, removes).map((entry) => (heads.length === 0 ? entry : { ...entry, heads }));
+  return held;
 }
 
 function namedSites(entry) {

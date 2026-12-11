@@ -599,12 +599,50 @@ export function applyAnchors(entry, source, where, find) {
       );
     }
   }
-  let out = '';
-  let last = 0;
-  for (const site of sites) {
-    out += source.slice(last, site.start);
-    out += site.written;
-    last = site.end;
-  }
-  return out + source.slice(last);
+  return insertHeads(out + source.slice(last), headsOf(entry, source));
 }
+
+/// The lines a declaration states the file itself opens with: each stands among the file's own imports and takes no
+/// unit of it, so a name a landed body reads is bound once where the file binds its other names.
+function headsOf(entry, source) {
+  if (entry.head !== undefined) return entry.head;
+  const bound = new Set(importNames(source));
+  return (entry.heads ?? []).filter((one) => one.split(',').map((name) => name.trim()).some((name) => name !== '' && !bound.has(name)));
+}
+
+/// Where a file's own imports stop: the line end of the last statement the file opens with, so a line added here stands
+/// among them, and a file that opens with none takes it on its first line.
+function insertHeads(text, heads) {
+  if (!Array.isArray(heads)) return text;
+  const added = heads.filter((one) => typeof one === 'string' && one !== '').join('\n');
+  if (added === '') return text;
+  const run = importsOf(text);
+  return run === null ? `${added}\n${text}` : `${text.slice(0, run)}\n${added}${text.slice(run)}`;
+}
+
+function importsOf(text) {
+  let at = 0;
+  let end = null;
+  for (const row of text.matchAll(OPENING_IMPORT)) {
+    if (!/^[\s;]*$/u.test(text.slice(at, row.index))) break;
+    const stop = text.indexOf('\n', row.index + row[0].length);
+    end = stop === -1 ? text.length : stop;
+    at = end;
+  }
+  return end;
+}
+
+function importNames(text) {
+  const whole = text.slice(0, importsOf(text) ?? 0);
+  const held = [];
+  for (const one of whole.matchAll(/\{[^}]*\}/gu)) {
+    for (const name of one[0].slice(1, -1).split(',')) {
+      const bare = name.trim().split(/\s+as\s+/u).pop().replace(/^type\s+/u, '').trim();
+      if (bare !== '') held.push(bare);
+    }
+  }
+  for (const one of whole.matchAll(/(?:^|\n)[ \t]*import[ \t]+([A-Za-z_$][\w$]*)[ \t]*,/gu)) held.push(one[1]);
+  return held;
+}
+
+const OPENING_IMPORT = /(?:^|\n)[ \t]*import[ \t]+[^\n]*/gu;

@@ -1,0 +1,17 @@
+{
+  "landed": "frontend:openalgo/frontend",
+  "lands": [
+    {
+      "file": "src/pages/NotFound.tsx",
+      "writes": "crates/seams/openalgo-words/notFound.ts"
+    },
+    {
+      "file": "src/pages/RateLimited.tsx",
+      "writes": "crates/seams/openalgo-words/rateLimited.ts"
+    },
+    {
+      "file": "src/pages/ServerError.tsx",
+      "writes": "crates/seams/openalgo-words/serverError.ts"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 {
   "landed": "frontend:openalgo/frontend",
+  "heads": ["import { wordFor } from '@/i18n/words'"],
   "anchors": [
     {
       "file": "src/components/layout/Footer.tsx",
