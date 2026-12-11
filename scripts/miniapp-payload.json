@@ -7,6 +7,10 @@
   "locale": "zh-CN",
   "bundleRoot": "src/crates/contracts/product-domains/src/assets/openalgo",
   "bundles": "src/crates/contracts/product-domains/src/miniapp/builtin.rs",
+  "cards": [
+    "meta.json",
+    "layout.json"
+  ],
   "closure": "python-packages",
   "interpreter": "python",
   "lands": [
