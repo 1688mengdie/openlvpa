@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { statedPlace, targetPath } from './absorbed-sources.mjs';
 
 export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
   ? resolve(process.env.OPENLVPA_REPO_ROOT)
@@ -32,7 +33,7 @@ export function pnpmEnvironment(environment) {
 }
 
 export function bench(name) {
-  const root = targetPath('bench');
+  const root = statedPlace('bench');
   mkdirSync(root, { recursive: true });
   return mkdtempSync(join(root, `${name}-`));
 }

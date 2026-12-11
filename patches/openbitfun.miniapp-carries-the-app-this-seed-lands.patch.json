@@ -2,7 +2,7 @@
   "landed": "member:openbitfun/src/crates/contracts/product-domains/src/miniapp",
   "lands": [
     {
-      "file": "../assets/openalgo/meta.json",
+      "file": "builtin/assets/openalgo/meta.json",
       "writes": "crates/seams/openbitfun-miniapp/openalgo-meta.json"
     }
   ],
@@ -10,8 +10,7 @@
     {
       "file": "builtin.rs",
       "name": "BUILTIN_APPS",
-      "kind": "rs-fn",
-      "through": "builtin_content_hash",
+      "kind": "rs-const",
       "writes": "crates/seams/openbitfun-miniapp/builtin-app.js"
     }
   ]

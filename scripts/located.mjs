@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 export const LOCATED_KINDS = Object.freeze([
-  'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call', 'rs-use',
+  'rs-fn', 'rs-type', 'rs-const', 'rs-field', 'rs-variant', 'rs-call', 'rs-use',
   'toml-key', 'ts-fn', 'ts-type', 'ts-const', 'ts-use', 'json-key', 'unit-member',
 ]);
 
@@ -119,37 +119,30 @@ export function blockAt(text, from) {
 function unitSpan(text, at, bound) {
   const bare = bodyBrace(text, at);
   const opened = bare !== -1 && bound ? deeperBrace(text, at) : bare;
-  const brace = opened === -1 ? bare : opened;
-  if (brace !== -1) {
-    const block = blockAt(text, brace);
+  const opening = opened === -1 ? bare : opened;
+  if (opening !== -1) {
+    const block = blockAt(text, opening.at);
     return block === null ? text.length : block.closes + 1;
   }
   const stop = [text.indexOf(';', at), text.indexOf('\n', at)].filter((one) => one !== -1).sort((one, two) => one - two)[0];
   return stop === undefined ? text.length : stop + 1;
 }
 
-/// The brace that opens the body of the unit whose head starts at `at`: the one standing outside every parameter list,
-/// so a type a parameter states in braces is no body of the unit.
+/// The opening that holds the body of the unit whose head starts at `at`, with the delimiter it opens: a block a `{`
+/// opens, a list a `[` opens, or `;` for a unit that states its whole self on its head. Which one it is, the delimiters
+/// between the head and it state: one standing between the head and it is where the unit begins, so a head that reaches
+/// nothing outside its own delimiters states no block at all.
 function bodyBrace(text, at) {
-  let scan = at;
-  while (scan < text.length) {
-    const character = text[scan];
-    if (character === '(' || character === '[') {
-      const block = blockAt(text, scan);
-      if (block === null) return -1;
-      scan = block.closes + 1;
-      continue;
-    }
-    if (character === '{') return scan;
-    if (character === ';') return -1;
-    scan += 1;
-  }
-  return -1;
+  return openerAt(text, at, false);
 }
 
-/// The brace a `const` states as its first value: the one that opens after the annotation the name carries, which a
-/// `const` of a table or an array type states in braces of its own.
+/// The opening a `const` states as its first value: the one that opens after the annotation the name carries, which a
+/// `const` of a table or an array type states in delimiters of its own.
 function deeperBrace(text, at) {
+  return openerAt(text, at, true);
+}
+
+function openerAt(text, at, beyondEquals) {
   let scan = at;
   while (scan < text.length) {
     const character = text[scan];
@@ -159,17 +152,12 @@ function deeperBrace(text, at) {
       scan = block.closes + 1;
       continue;
     }
-    if (character === '=') break;
-    if (character === '{') {
-      const block = blockAt(text, scan);
-      if (block === null) return -1;
-      scan = block.closes + 1;
-      continue;
-    }
+    if (character === '=' && beyondEquals) break;
+    if (OPENING.has(character)) return { at: scan, opens: character };
     if (character === ';') return -1;
     scan += 1;
   }
-  return bodyBrace(text, scan);
+  return beyondEquals ? openerAt(text, scan, false) : -1;
 }
 
 function tsUnits(text, name, kind) {
@@ -180,7 +168,9 @@ function tsUnits(text, name, kind) {
     if (kind === 'ts-const' && !/^[ \t]*(?:export[ \t]+)?const[ \t]+/u.test(head.replace(/^\n/u, ''))) continue;
     const named = text.slice(at).match(/^[A-Za-z_$][A-Za-z0-9_$]*/u);
     if (named === null || named[0] !== name) continue;
-    const end = unitEnd(text, at, /\b(?:const|let|var)[ \t]+$/u.test(head));
+    const before = text.slice(lead.index + lead[0].lastIndexOf('\n'), at);
+    const belowBare = /^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+/u.test(before.replace(/^\n/u, ''));
+    const end = unitEnd(text, at, belowBare);
     if (end === -1) continue;
     found.push({ start: at, end });
   }
@@ -195,14 +185,14 @@ function unitEnd(text, at, belowBare = false) {
   return rest === ';' ? span + 1 : span;
 }
 
-/// A Rust item's head states no terminator, so a head run into the statement above it is no head this text opens. A head
-/// whose lead states its own line stands on that line, so nothing above it states a statement it runs into.
+/// A Rust item's head states no terminator and runs to the delimiters that hold its body, so a head standing inside a
+/// statement above it is an item of that statement's body until a line delimiter closes it.
 function opensAt(text, at, lead) {
   if (/^(?:pub(?:\([^)]*\))?[ \t]+)?(?:async[ \t]+)?(?:unsafe[ \t]+)?(?:struct|enum|trait|type|use|fn|const|static|mod|impl)[ \t]+$/u.test(lead.replace(/^\n[ \t]*/u, ''))) return true;
   const before = text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
   if (/^[ \t]*$/u.test(before)) return true;
   const above = text.slice(0, text.lastIndexOf('\n', at - 1) + 1).split('\n').filter((one) => one.trim() !== '').pop();
-  return /[;{}]$/u.test((above ?? '').trimEnd());
+  return /[;]$/u.test((above ?? '').trimEnd());
 }
 
 function rsUnits(text, name, kind = 'any') {
@@ -228,7 +218,7 @@ function rsUnits(text, name, kind = 'any') {
     const named = text.slice(at).match(/^[A-Za-z_][A-Za-z0-9_]*/u);
     if (named === null || named[0] !== held) continue;
     if (!opensAt(text, at, lead[0])) continue;
-    found.push({ start: at, end: unitSpan(text, at) });
+    found.push({ start: at, end: unitSpan(text, at, kind === 'rs-const') });
   }
   return found;
 }
@@ -237,7 +227,8 @@ function rsUnits(text, name, kind = 'any') {
 /// a type alias, a function as a fn, and neither reads the other's head.
 export const RS_HEADS = Object.freeze({
   'rs-type': 'struct|enum|trait|type',
-  'rs-fn': 'fn|const|static|mod',
+  'rs-fn': 'fn',
+  'rs-const': 'const|static',
   any: 'fn|struct|enum|trait|mod|const|static|type|impl',
 });
 
@@ -367,6 +358,7 @@ export function stateAt(source, name, kind, host, file, through) {
   switch (kind) {
     case 'rs-fn':
     case 'rs-type':
+    case 'rs-const':
     case 'rs-call':
     case 'rs-variant':
       return rsUnits(source, name, kind);
@@ -496,10 +488,10 @@ export function hostUnits(text, host, file) {
 /// members the host carries.
 function scopesIn(text, host, unitsOf) {
   const held = [...unitsOf(text, host), ...unitsOf(text, host, 'rs-type')];
-  for (const module of unitsOf(text, host, 'rs-fn')) {
+  for (const module of unitsOf(text, host, 'rs-const')) {
     if (!/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?(?:export[ \t]+)?(?:mod|namespace)[ \t]+$/u.test(text.slice(text.lastIndexOf('\n', module.start) + 1, module.start))) continue;
-    const brace = bodyBrace(text, module.start);
-    const block = brace === -1 ? null : blockAt(text, brace);
+    const opening = bodyBrace(text, module.start);
+    const block = opening === -1 ? null : blockAt(text, opening.at);
     if (block !== null) held.push({ start: block.opens, end: block.closes + 1 });
   }
   return held;
@@ -537,7 +529,7 @@ function unitHeads(text, name) {
     throw new Error(`${JSON.stringify(name)} states no unit a member stops at, and a member runs to the head of a unit`);
   }
   const found = [];
-  for (const kind of Object.keys(RS_HEADS)) {
+  for (const kind of ['any', ...Object.keys(RS_HEADS)]) {
     for (const one of rsUnits(text, name, kind)) found.push({ start: one.start, end: one.start + name.length });
   }
   for (const one of tsUnits(text, name)) found.push({ start: one.start, end: one.start + name.length });
