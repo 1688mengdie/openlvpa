@@ -22,7 +22,7 @@ import {
 import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
-import { buildMiniApp, payloadBundles, payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
+import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { tableOf, tableText } from '../crates/seams/openalgo-words/table.mjs';
 import { seedText } from './located.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -44,18 +44,19 @@ function take(projects, environment) {
   console.log(`[sync-upstream] take: ${projects.map((project) => project.id).join(', ')} stand taken`);
 }
 
-function payload(projects, environment) {
+function payload(projects) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
-  const product = buildMiniApp(project, declared, environment);
-  console.log(`[sync-upstream] payload: ${project.id} stands built at ${product}, and the bundle the host embeds stands laid from it`);
+  for (const { id, at } of syncOpenAlgoFrontend(project)) {
+    console.log(`[sync-upstream] payload: ${id} stands landed, and the bundle the host embeds stands at ${relative(REPOSITORY_ROOT, at)}`);
+  }
 }
 
 export async function compose(projects, environment) {
   take(projects, environment);
   syncAbsorbedMembers();
   patches();
-  payload(projects, environment);
+  payload(projects);
   buildWrapper(environment);
   wrapperCard();
   cratesLock(environment);

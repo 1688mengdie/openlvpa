@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { REPOSITORY_ROOT, pnpmEnvironment } from './target-dir.mjs';
+import { REPOSITORY_ROOT } from './target-dir.mjs';
 import {
   LANDING_TREES,
   absorbedProjects,
@@ -10,14 +10,11 @@ import {
   frontendRoots,
   landedPlace,
   mirrorRoot,
-  payloadFrontendOf,
   payloadFrontendRoot,
   payloadLandingOf,
   seriesHome,
   treeMember,
 } from './absorbed-sources.mjs';
-import { pnpmEntry } from './pnpm-entry.mjs';
-import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 import { stagedClosure } from '../crates/wiring/python-runtime.mjs';
 
@@ -27,25 +24,18 @@ const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
 const BACKEND_ADAPTER = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-backend');
 
+/** The assets one built-in app carries, each read off the place the landing holds it: the five names `builtin_source_files` writes. */
 const LANDED = Object.freeze({
   page: 'index.html',
+  style: 'style.css',
   script: 'ui.js',
   worker: 'worker.js',
-  style: 'style.css',
   importMap: 'esm_dependencies.json',
   card: 'package.json',
-  meta: 'meta.json',
   source: 'source',
 });
 
-/** The assets one built-in app carries, each read off the place the landing holds it: the five names `builtin_source_files` writes. */
-const BUNDLE_FILES = Object.freeze({
-  [LANDED.page]: `${LANDED.source}/${LANDED.page}`,
-  [LANDED.style]: `${LANDED.source}/${LANDED.style}`,
-  [LANDED.script]: `${LANDED.source}/${LANDED.script}`,
-  [LANDED.worker]: `${LANDED.source}/${LANDED.worker}`,
-  [LANDED.importMap]: `${LANDED.source}/${LANDED.importMap}`,
-});
+const BUNDLE_FILES = Object.freeze([LANDED.page, LANDED.style, LANDED.script, LANDED.worker, LANDED.importMap]);
 
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],
@@ -77,70 +67,29 @@ const REFERENCE_SCHEMES = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const MARKUP_REFERENCE = new RegExp(`\\s(${REFERENCE_ATTRIBUTES.join('|')})\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)`, 'g');
 const STYLE_REFERENCE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/g;
 
+const MODULE_SCRIPT = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*>/i;
+
+const WORKER_START = /new Worker\(/;
+const WORKER_ENTRY = /new Worker\(\s*new URL\(\s*(["'`])([^"'`]+)\1/;
+
+/**
+ * The specifier of a module read: a relative one a static import, an export, or a dynamic import states. The same shape
+ * stands in the runtime the landed module carries, spelled over the source as it is.
+ */
+const MODULE_READ_SOURCE = String.raw`(?<!\w)(?:import\s*\(\s*|export\s+[^'"]*?from\s+|from\s+)(['"])(\.{1,2}\/[^'"]*)\1`;
+const MODULE_READ = new RegExp(MODULE_READ_SOURCE, 'g');
+
+const IMPORT_MAP = /<script\b[^>]*type\s*=\s*["']importmap["'][^>]*>([\s\S]*?)<\/script>/i;
+const KEYED_IMPORTS = /"([^"]+)"\s*:\s*"([^"]+)"/g;
+
 const MODULE_TAG =
   /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*>[\s\S]*?<\/script>|<link\b[^>]*\brel\s*=\s*["'](?:module)?preload["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bstylesheet\b[^"']*["'][^>]*>|<link\b[^>]*\brel\s*=\s*["'][^"']*\bicon\b[^"']*["'][^>]*>/gi;
 
-const MODULE_SCRIPT = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*>/i;
-
-const QUOTED = '(?<quote>["\'`])(?<specifier>[^"\'`]+)\\k<quote>';
-const CELL = '__openalgo_modules__';
-const STATEMENT_LEAD = '(?:\\bfrom|\\bimport|\\bexport\\s*\\*\\s*from)';
-const DYNAMIC_LEAD = '\\bimport\\s*\\(\\s*';
-const PROGRAM_IMPORT = new RegExp(`(?<![\\w$.])(?<lead>${STATEMENT_LEAD})\\s*${QUOTED}`, 'g');
-const PROGRAM_TAKE = new RegExp(`(?<![\\w$.])(?<lead>\\bfrom)\\s*${QUOTED}`, 'g');
-const DYNAMIC_IMPORT = new RegExp(`(?<![\\w$.])${DYNAMIC_LEAD}${QUOTED}\\s*\\)`, 'g');
-const CELL_READ = new RegExp(`(?<![\\w$.])${CELL}\\s*\\[`, 'g');
-const WORKER_START = /new Worker\(/;
-const WORKER_ENTRY = /new Worker\(\s*new URL\(\s*(["'`])([^"'`]+)\1/;
-const IMPORT_MAP = /<script\b[^>]*\btype\s*=\s*["']importmap["'][^>]*>([\s\S]*?)<\/script>/i;
-const KEYED_IMPORTS = /["']([^"'\s]+)["']\s*:\s*["']([^"']+)["']/g;
-
-const META_URL = /\bimport\s*\.\s*meta\s*\.\s*url\b/g;
-const META_RESOLVE = /\bimport\s*\.\s*meta\s*\.\s*resolve\s*(?=[?.\w$])/g;
-const SPECIFIER_SHAPE = /^(?:\.{0,2}\/)?[\w@~][^\s"']*\.m?js$/;
-
-const TAKING_SHAPE = /\bexport\s*\*\s*(?:as\s+([\w$]+)\s*)?from\s*(["'`])([^"'`]+)\2/g;
-const DECLARING_SHAPE = /\bexport\s+(?=(?:const|let|var|function|class|async\s+function)\b)/g;
-const EXPORT_DEFAULT = /\bexport\s+default\s+/g;
-const LEADING_SEMICOLONS = /^;+/g;
-
-const SPLIT =
-  /(?<![\w$])(?<!\.)import\s*(?<named>\{[^}]*\}|[\w$]+|\*)\s*from\s*(?<take>["'`])(?<takeSpecifier>[^"'`]+)\k<take>|(?<![\w$])(?<!\.)import\s*(?<bare>["'`])(?<bareSpecifier>[^"'`]+)\k<bare>|\bexport\s*\*\s*(?:as\s+(?<namespace>[\w$]+)\s*)?from\s*(?<star>["'`])(?<starSpecifier>[^"'`]+)\k<star>|\bexport\s*\{(?<list>[^}]*)\}\s*(?:from\s*(?<quote>["'`])(?<handed>[^"'`]+)\k<quote>)?/g;
-
-const BINDINGS = /\bexport\s*\{([^}]*)\}|\bexport\s+(?:const|let|var)\s+([\w$]+)/g;
-const MAPPED = /const\s+([\w$]+)\s*=\s*\{((?:\s*[\w$]+\s*:\s*[\w$]+,?)*)\s*\}/g;
-const REPLY_SHAPE = /\)\)\n(?=[?:,)\]};\s])/g;
-
-function specifiersOf(body, pattern) {
-  return [...body.matchAll(pattern)]
-    .filter((match) => match.groups !== undefined && match.groups.specifier !== undefined)
-    .map((match) => [match.groups.specifier, match.groups.lead, match.index]);
-}
-
-function topLevelReads(chunk, moduleOf, patterns = null) {
-  const reads = [];
-  for (const pattern of patterns === null ? [PROGRAM_IMPORT, DYNAMIC_IMPORT] : [patterns]) {
-    for (const [specifier, lead, at] of specifiersOf(chunk.body, pattern)) {
-      if (!SPECIFIER_SHAPE.test(specifier)) continue;
-      if (lead !== undefined && lead !== 'import') continue;
-      if (pattern === PROGRAM_TAKE && touched(chunk.body, at, CELL_READ)) continue;
-      const hit = moduleOf(chunk.at, specifier);
-      if (hit === null || reads.includes(hit)) continue;
-      reads.push(hit);
-    }
-  }
-  return reads;
-}
-
-function touched(body, at, pattern) {
-  return [...body.slice(0, at).matchAll(pattern)].some((cell) => at - (cell.index + cell[0].length) <= 2);
-}
-
-function entries(stated) {
-  return (stated ?? '')
-    .split(',')
-    .map((one) => one.trim())
-    .filter((one) => one !== '');
+/** The module the page's own script tags name: the one the host runs, and the one it carries no source for. */
+function pageEntry(page) {
+  const scripts = (page.match(MODULE_TAG) ?? []).filter((tag) => /^<script\b/i.test(tag));
+  const reached = scripts.map((tag) => moduleSpecifier(tag)).filter((reference) => reference !== null);
+  return reached[0] ?? null;
 }
 
 function readJson(at) {
@@ -157,6 +106,7 @@ const DECLARED = Object.freeze({
   ignored: ['_comment'],
   backend: ['entry', 'requirements', 'served'],
   bundle: ['bundles', 'bundleRoot'],
+  cards: 'cards',
   closure: ['closure', 'interpreter'],
   version: 'version',
 });
@@ -183,7 +133,7 @@ function readPayloadDeclaration() {
         'payload states is python',
     );
   }
-  const known = [...DECLARED.ignored, ...DECLARED.identity, DECLARED.carried, ...DECLARED.bundle, ...DECLARED.closure, DECLARED.version];
+  const known = [...DECLARED.ignored, ...DECLARED.identity, DECLARED.carried, ...DECLARED.bundle, DECLARED.cards, ...DECLARED.closure, DECLARED.version];
   const extra = Object.keys(payload).filter((key) => !known.includes(key));
   if (extra.length > 0) {
     throw new Error(
@@ -212,6 +162,16 @@ function readPayloadDeclaration() {
     if (typeof payload[key] !== 'string' || payload[key] === '' || payload[key].startsWith('/') || payload[key].includes('..')) {
       throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`${key}\` as ${JSON.stringify(payload[key])}, and the closure a payload carries stands inside it`);
     }
+  }
+  if (
+    !Array.isArray(payload[DECLARED.cards]) ||
+    payload[DECLARED.cards].length === 0 ||
+    payload[DECLARED.cards].some((name) => typeof name !== 'string' || name === '' || name.startsWith('/') || name.includes('..'))
+  ) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${DECLARATION} names \`${DECLARED.cards}\` as ${JSON.stringify(payload[DECLARED.cards])}, and the cards a ` +
+        'built-in app carries stand named, each one a file beside the app id below the bundle root',
+    );
   }
   return payload;
 }
@@ -365,227 +325,6 @@ function isStylesheet(tag) {
   return rel !== null && /\bstylesheet\b/i.test(referenceOf(rel[1]));
 }
 
-function statedBindings(body) {
-  const found = new Map();
-  for (const match of String(body ?? '').matchAll(MAPPED)) {
-    for (const pair of match[2].split(',').map((one) => one.trim()).filter((one) => one !== '')) {
-      const [local, stated] = pair.split(':').map((one) => one.trim());
-      found.set(stated, local);
-    }
-  }
-  if (found.size === 0) return null;
-  for (const match of String(body ?? '').matchAll(BINDINGS)) {
-    const names = match[1] === undefined ? [match[2]] : entries(match[1]).map((one) => one.split(/\s+as\s+/).pop().trim());
-    for (const name of names) found.set(name, name);
-  }
-  return found;
-}
-
-function handedOver(body, stated) {
-  const bindings = statedBindings(body);
-  if (bindings === null) return null;
-  return bindings.has(stated) ? bindings.get(stated) : null;
-}
-
-function withoutExports(body, read, chunkOf = () => null, bodyOf = () => null, nameOf = () => null) {
-  const names = [];
-  const defaults = [];
-  const sourceOf = (specifier) => chunkOf(specifier) ?? null;
-  const taking = (named, specifier) => {
-    const same = sourceOf(specifier);
-    if (same !== null) {
-      const body = bodyOf(same);
-      const lines = [];
-      for (const entry of entries(/\{([^}]*)\}/.exec(named)?.[1])) {
-        const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
-        const over = handedOver(body, local);
-        if (over === null) continue;
-        lines.push(`const ${stated ?? local} = ${over};`);
-      }
-      const namespace = /\*\s*as\s+([\w$]+)/.exec(named);
-      if (namespace !== null) lines.push(`const ${namespace[1]} = ${CELL}[${JSON.stringify(nameOf(same))}];`);
-      const own = /^([\w$]+)$/.exec(named);
-      if (own !== null) lines.push(`const ${own[1]} = ${CELL}[${JSON.stringify(nameOf(same))}].default;`);
-      return lines.length === 0 ? '' : `{\n${lines.join('\n')}\n}`;
-    }
-    const lines = [];
-    for (const entry of entries(/\{([^}]*)\}/.exec(named)?.[1])) {
-      const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
-      lines.push(`const ${stated ?? local} = cell[${JSON.stringify(local)}];`);
-    }
-    const namespace = /\*\s*as\s+([\w$]+)/.exec(named);
-    if (namespace !== null) lines.push(`const ${namespace[1]} = cell;`);
-    const own = /^([\w$]+)$/.exec(named);
-    if (own !== null) lines.push(`const ${own[1]} = cell.default;`);
-    return lines.length === 0 ? '' : `{\nconst cell = await ${CELL}[${JSON.stringify(specifier)}];\n${lines.join('\n')}\n}`;
-  };
-  const handing = (stated, specifier) => {
-    const same = sourceOf(specifier);
-    if (same !== null) return '';
-    return entries(stated)
-      .map((entry) => {
-        const [local, as] = entry.split(/\s+as\s+/).map((one) => one.trim());
-        return `__openalgo_exports__[${JSON.stringify(as ?? local)}] = ${CELL}[${JSON.stringify(specifier)}][${JSON.stringify(local)}];`;
-      })
-      .join('\n');
-  };
-  let text = body;
-  text = text.replace(EXPORT_DEFAULT, () => {
-    defaults.push(`__openalgo_default__${defaults.length}`);
-    return `const __openalgo_default__${defaults.length - 1} = `;
-  });
-  for (const [index, local] of defaults.entries()) names.push([index === 0 ? 'default' : `default${index}`, local]);
-  const returns = [];
-  text = text.replace(DECLARING_SHAPE, (whole, declaring, declared) => {
-    for (const one of declared.split(',')) {
-      const hit = /^([\w$]+)/.exec(one.trim());
-      if (hit !== null) names.push([hit[1], hit[1]]);
-    }
-    return '';
-  });
-  text = text.replace(TAKING_SHAPE, (whole, namespace, quote, specifier) => (sourceOf(specifier) === null ? `__openalgo_exports__[${JSON.stringify(namespace ?? 'default')}] = await ${CELL}[${JSON.stringify(specifier)}];` : ''));
-  text = text.replace(SPLIT, (whole, ...splits) => {
-    const { named, takeSpecifier, bareSpecifier, starSpecifier, list, handed } = splits.at(-1).groups ?? {};
-    if (named !== undefined) return taking(named, takeSpecifier);
-    if (bareSpecifier !== undefined) return `await ${CELL}[${JSON.stringify(bareSpecifier)}];`;
-    if (starSpecifier !== undefined) return '';
-    if (handed !== undefined) {
-      returns.push(handing(list, handed));
-      return '';
-    }
-    for (const entry of entries(list)) {
-      const [local, stated] = entry.split(/\s+as\s+/).map((one) => one.trim());
-      names.push([stated ?? local, local]);
-    }
-    return '';
-  });
-  text = text.replace(LEADING_SEMICOLONS, () => '');
-  const rest = [
-    ...names.map(([stated, local]) => `__openalgo_exports__[${JSON.stringify(stated)}] = ${local};`),
-    ...returns,
-  ].filter((one) => one !== '').join('\n');
-  return rest === '' ? text : `${text}\n${rest}`;
-}
-
-function pageEntry(page) {
-  const scripts = (page.match(MODULE_TAG) ?? []).filter((tag) => /^<script\b/i.test(tag));
-  const reached = scripts.map((tag) => moduleSpecifier(tag)).filter((reference) => reference !== null);
-  return reached[0] ?? null;
-}
-
-function blanked(text) {
-  return text.replace(/[^\n]/g, ' ');
-}
-
-function metaText(name, text) {
-  return text
-    .replace(META_RESOLVE, () => `__openalgo_resolve__.bind(null, ${JSON.stringify(name)}, `)
-    .replace(META_URL, () => `__openalgo_base__[${JSON.stringify(name)}]`)
-    .replace(REPLY_SHAPE, '))');
-}
-
-const RESOLVE_DEFINITION =
-  'const __openalgo_resolve__ = (from, specifier) => new URL(specifier, new URL(__openalgo_base__[from]).origin + "/");';
-
-function selfContainedModule(project, page, written) {
-  const product = landingProduct(project);
-  const productRoot = resolve(product);
-  const moduleName = (at) => relative(productRoot, resolve(at)).split(sep).join('/');
-  const held = [];
-  const indexAt = new Map();
-  const moduleOf = (from, specifier) => {
-    if (REFERENCE_SCHEMES.test(specifier) || specifier.startsWith('//') || specifier.startsWith('#')) return null;
-    const at = builtPath(productRoot, from, specifier);
-    if (at === null) return null;
-    const known = indexAt.get(at);
-    if (known !== undefined) return known;
-    if (!existsSync(at) || !statSync(at).isFile()) {
-      throw new Error(
-        `[sync-openalgo-frontend] ${at} stands nowhere, and ${from} names it as the module the frontend it was built into reads`,
-      );
-    }
-    const index = held.length;
-    indexAt.set(at, index);
-    held.push({ at, name: moduleName(at), body: readFileSync(at, 'utf8'), reaches: [], later: [] });
-    return index;
-  };
-  const named = (from, specifier) => {
-    if (!SPECIFIER_SHAPE.test(specifier)) return null;
-    const hit = moduleOf(from, specifier);
-    return hit === null ? null : held[hit].name;
-  };
-  const stated = page.stated;
-  const pageModule = pageEntry(stated);
-  if (pageModule === null) {
-    throw new Error(
-      `[sync-openalgo-frontend] ${LANDED.page} states no module the frontend it was built into reads, so the page this chain ` +
-        'would land runs nothing',
-    );
-  }
-  const entry = moduleOf(join(productRoot, LANDED.page), pageModule);
-  for (let index = 0; index < held.length; index += 1) {
-    for (const pattern of [PROGRAM_IMPORT, DYNAMIC_IMPORT]) {
-      for (const [specifier] of specifiersOf(held[index].body, pattern)) {
-        if (SPECIFIER_SHAPE.test(specifier)) moduleOf(held[index].at, specifier);
-      }
-    }
-  }
-  for (const chunk of held) {
-    chunk.reaches = topLevelReads(chunk, moduleOf, PROGRAM_TAKE);
-    chunk.later = topLevelReads(chunk, moduleOf, DYNAMIC_IMPORT);
-  }
-  const ordered = [];
-  const placed = new Set();
-  const placing = new Set();
-  const place = (index) => {
-    if (placed.has(index) || placing.has(index)) return;
-    placing.add(index);
-    for (const reached of held[index].reaches) place(reached);
-    placing.delete(index);
-    placed.add(index);
-    ordered.push(held[index]);
-  };
-  for (let index = 0; index < held.length; index += 1) place(index);
-  const later = new Set();
-  for (const chunk of held) {
-    for (const reached of chunk.later) {
-      if (reached !== entry) later.add(reached);
-    }
-  }
-  const handedOut = (index) =>
-    withoutExports(
-      held[index].body,
-      (specifier) => named(held[index].at, specifier),
-      (specifier) => moduleOf(held[index].at, specifier),
-      (same) => held[same].body,
-      (same) => held[same].name,
-    );
-  const texts = new Map(held.map((chunk, index) => [index, handedOut(index)]));
-  const entryName = held[entry].name;
-  let hand = 0;
-  let pageText = '';
-  for (const [from, to] of page.indices) {
-    pageText += `${written.slice(hand, hand + (to - from))}${stated.slice(from, to)}`;
-    hand += to - from;
-  }
-  pageText += written.slice(hand);
-  const cellOf = (chunk) => {
-    const index = held.indexOf(chunk);
-    return `${CELL}[${JSON.stringify(moduleName(chunk.at))}] = (() => {\n${metaText(chunk.name, texts.get(index))}\nreturn __openalgo_exports__;\n})();`;  };
-  return {
-    chunks: held,
-    text: [
-      'const __openalgo_exports__ = {};',
-      'const __openalgo_modules__ = {};',
-      `const __openalgo_base__ = { ${JSON.stringify(entryName)}: ${JSON.stringify(`data:text/javascript;base64,${Buffer.from(pageText, 'utf8').toString('base64')}`)} };`,
-      RESOLVE_DEFINITION,
-      ...ordered.filter((chunk) => !later.has(held.indexOf(chunk))).map(cellOf),
-      ...ordered.filter((chunk) => later.has(held.indexOf(chunk))).map(cellOf),
-      `const __openalgo_entry__ = await ${CELL}[${JSON.stringify(entryName)}];`,
-    ].join('\n'),
-  };
-}
-
 function builtModules(product) {
   const found = [];
   const walk = (dir) => {
@@ -599,17 +338,22 @@ function builtModules(product) {
   return found;
 }
 
+/**
+ * The worker the built tree starts, as the two files a MiniApp carries: the module the page starts it from, and the
+ * module that module reads. A worker entry the build split out reaches no origin of the app, so it stands inside the
+ * worker as the data URL it is started from. A frontend that starts no worker carries none.
+ */
 function workerModule(product) {
   const grounded = groundedWorker(product);
-  if (grounded === null) return '';
+  if (grounded === null) return [];
   const [at, specifier] = grounded;
   const body = readFileSync(at, 'utf8');
   const spelled = JSON.stringify(specifier);
-  const rewritten = REFERENCE_SCHEMES.test(specifier) ? body : body.split(spelled).join(JSON.stringify(dataModuleOf(product, at, specifier)));
+  const rewritten = body.split(spelled).join(JSON.stringify(dataModuleOf(product, at, specifier)));
   if (rewritten === body) {
     throw new Error(`[sync-openalgo-frontend] ${at} states no ${spelled}, and the module it reads stands beside it`);
   }
-  return `${rewritten}\nexport {};\n`;
+  return [[LANDED.worker, `${rewritten}\nexport {};\n`]];
 }
 
 /** The module a worker reads, carried as the data URL it is started from: the worker reaches it without leaving its own origin. */
@@ -622,9 +366,8 @@ function dataModuleOf(product, at, specifier) {
 }
 
 /**
- * The one module the built frontend starts a worker from, and the entry it reads. A MiniApp carries a worker the built
- * tree states, and a frontend that states none carries none. A worker reading an entry the build split out cannot reach
- * it across the app's origin, so that entry stands inside the worker itself.
+ * The one module the built frontend starts a worker from, and the module it reads: the worker entry the build wrote below
+ * the product root. A MiniApp carries a worker the built tree states, and a frontend that states none carries none.
  */
 function groundedWorker(product) {
   const workers = builtModules(product).filter((at) => WORKER_START.test(readFileSync(at, 'utf8')));
@@ -647,14 +390,14 @@ function importMapOf(product) {
     .map((at) => IMPORT_MAP.exec(readFileSync(at, 'utf8')))
     .filter((held) => held !== null)
     .map((held) => [...held[1].matchAll(KEYED_IMPORTS)].map((one) => [one[1], one[2]]));
-  if (maps.length === 0) return '[]';
+  if (maps.length === 0) return [];
   if (maps.length > 1) {
     throw new Error(
       `[sync-openalgo-frontend] ${product} states ${maps.length} import maps, and a MiniApp carries the one the page it was built ` +
         'into states',
     );
   }
-  return JSON.stringify(maps[0].map(([name, url]) => ({ name, url })));
+  return maps[0].map(([name, url]) => ({ name, url }));
 }
 
 function stylesheetsOf(root, text) {
@@ -668,28 +411,102 @@ function stylesheetsOf(root, text) {
 }
 
 function splitPage(stated) {
-  const spans = [...stated.matchAll(MODULE_TAG)].map((tag) => ({ from: tag.index, to: tag.index + tag[0].length, tag: tag[0] }));
+  const spans = [...stated.matchAll(MODULE_TAG)].map((tag) => ({ at: tag.index, tag: tag[0] }));
   if (!spans.some((span) => MODULE_SCRIPT.test(span.tag))) {
     throw new Error(
       `[sync-openalgo-frontend] ${LANDED.page} states no module for the frontend it was built into, so the page this chain ` +
         'would land runs nothing',
     );
   }
-  return { stated, indices: spans.map((span) => [span.from, span.to]) };
+  return { stated, tags: spans };
 }
 
+/** The page without the tags the host cannot resolve: every resource it names stands inside it, and the document tag it carries holds no source. */
 function pageFor(product, page) {
   let document = '';
   let last = 0;
-  for (const [from, to] of page.indices) {
-    document += inlineMarkupReferences(product, product, page.stated.slice(last, from));
-    document += blanked(page.stated.slice(from, to));
-    last = to;
+  for (const { at, tag } of page.tags) {
+    document += inlineMarkupReferences(product, product, page.stated.slice(last, at));
+    document += MODULE_SCRIPT.test(tag) ? '<script type="module"></script>' : '';
+    last = at + tag.length;
   }
   document += inlineMarkupReferences(product, product, page.stated.slice(last));
   return inlineStyleReferences(product, product, document);
 }
 
+/**
+ * The module tree the page runs, carried as one file: the module the page's script tag names, the entry chunk the build
+ * wrote beside it, and every local chunk those read through a relative import. The host runs one module tag, so the tree
+ * stands in the module itself.
+ */
+function selfContainedModule(project, page) {
+  const product = resolve(landingProduct(project));
+  const pageModule = pageEntry(page.stated);
+  if (pageModule === null) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${LANDED.page} states no module the frontend it was built into reads, so the page this chain ` +
+        'would land runs nothing',
+    );
+  }
+  const held = new Map();
+  const collect = (at) => {
+    if (held.has(at)) return;
+    if (!existsSync(at) || !statSync(at).isFile()) {
+      throw new Error(`[sync-openalgo-frontend] ${at} stands nowhere, and the page the frontend was built into reads it`);
+    }
+    const body = readFileSync(at, 'utf8');
+    held.set(at, body);
+    for (const found of body.matchAll(MODULE_READ)) collect(builtPath(product, at, found[2]));
+  };
+  collect(builtPath(product, join(product, LANDED.page), pageModule));
+  const entry = [...held.keys()][0];
+  const name = (at) => relative(product, at).split(sep).join('/');
+  const carried = new Map(
+    [...held].filter(([at]) => at !== entry).map(([at, body]) => [name(at), { body, reads: readsOf(product, at, body, name) }]),
+  );
+  return { entry: name(entry), carried };
+}
+
+function readsOf(product, at, body, name) {
+  const read = [...body.matchAll(MODULE_READ)]
+    .map((found) => builtPath(product, at, found[2]))
+    .filter((one) => one !== null)
+    .map(name);
+  return [...new Set(read)];
+}
+
+/**
+ * The one file the host runs as the app's module: the carried chunks below the runtime that reads them in turn, and the
+ * entry the page's own script tag names.
+ */
+function chunkModule(chunks) {
+  const rows = [...chunks.carried].map(
+    ([at, chunk]) => `${JSON.stringify(at)}: { body: ${JSON.stringify(chunk.body)}, reads: ${JSON.stringify(chunk.reads)} }`,
+  );
+  return [
+    [
+      LANDED.script,
+      [
+        `const __openalgo_chunks__ = {\n${rows.join(',\n')}\n};`,
+        'const __openalgo_urls__ = {};',
+        'const __openalgo_url__ = (at) => {',
+        '  const held = __openalgo_chunks__[at];',
+        '  if (held === undefined) throw new Error(`openalgo reads ${at}, and the page it was built into carries no such chunk`);',
+        '  if (__openalgo_urls__[at] !== undefined) return __openalgo_urls__[at];',
+        `  const body = held.body.replace(/${MODULE_READ_SOURCE}/g, (whole, quote, specifier) => {`,
+        '    const read = new URL(specifier, `openalgo:///${at}`).pathname.slice(1);',
+        '    return __openalgo_chunks__[read] === undefined ? whole : `from ${quote}${__openalgo_url__(read)}${quote}`;',
+        '  });',
+        '  __openalgo_urls__[at] = URL.createObjectURL(new Blob([body], { type: "text/javascript" }));',
+        '  return __openalgo_urls__[at];',
+        '};',
+        `await import(__openalgo_url__(${JSON.stringify(chunks.entry)}));`,
+      ].join('\n'),
+    ],
+  ];
+}
+
+/** The tree the frontend was built from, and the page it stands built into: nothing is built here, and a product the host reads is one the take laid. */
 function landingProduct(project) {
   const { root } = frontendProduct(project);
   if (!existsSync(join(root, LANDED.page))) {
@@ -701,23 +518,11 @@ function landingProduct(project) {
   return root;
 }
 
-export function buildMiniApp(project, payload, environment) {
-  const tree = payloadFrontendOf(project);
-  const { command, root } = frontendProduct(project);
-  const held = pnpmEnvironment(environment);
-  const entry = pnpmEntry(held);
-  run(process.execPath, [entry, 'install', '--config.node-linker=hoisted', '--ignore-scripts'], tree, held);
-  rmSync(root, { recursive: true, force: true });
-  run(process.execPath, [entry, 'run', command], tree, held);
-  if (!existsSync(join(root, LANDED.page)) || readdirSync(root).length === 0) {
-    throw new Error(
-      `[sync-openalgo-frontend] ${root} carries no page or no file once \`${command}\` ran in it, and the product the host reads is ` +
-        'one that step lays',
-    );
-  }
-  return root;
-}
-
+/**
+ * The program a landing carries: the entry the card names, the requirements its closure is read off, and the directory of
+ * the tree kept whole beside them. Every place it states stands below the tree the take laid, and the card names each by
+ * its path below that tree.
+ */
 function resolvedBackend(project) {
   const declared = project?.sync?.backend;
   if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) {
@@ -736,137 +541,69 @@ function resolvedBackend(project) {
   if (held.entry === undefined || held.requirements === undefined) {
     throw new Error(`[sync-openalgo-frontend] ${project.id} states the backend it carries on no entry or no requirements file`);
   }
-  const interpreter = payloadDeclaration()[DECLARED.closure[1]];
-  return Object.freeze({ ...held, root: '', interpreter });
-}
-
-function carriedPlace(project, place) {
-  const root = landingRoot(project);
-  const at = resolve(join(root, ...String(place).split(/[\\/]/).filter((part) => part !== '' && part !== '.')));
-  const listed = relative(resolve(root), at).split('\\').join('/');
-  if (listed === '..' || listed.startsWith('../') || isAbsolute(listed)) {
-    throw new Error(`[sync-openalgo-frontend] ${project.id} states ${JSON.stringify(place)} beside its backend, which stands outside the tree`);
-  }
-  const frontends = new Set(frontendRoots(project));
-  const kept = [];
-  const walk = (dir, here) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = here === '' ? entry.name : `${here}/${entry.name}`;
-      if (frontends.has(named)) continue;
-      if (entry.isDirectory()) walk(join(dir, entry.name), named);
-      else kept.push(named);
-    }
-  };
-  walk(at, '');
-  return kept;
-}
-
-function identityCard(payload, backend) {
-  return JSON.stringify(
-    {
-      id: payload.appId,
-      name: payload.appId,
-      description: `${payload.appId}, a MiniApp landed from the tree it names.`,
-      icon: 'ChartCandlestick',
-      category: 'finance',
-      tags: [payload.appId],
-      version: payload[DECLARED.version],
-      created_at: 0,
-      updated_at: 0,
-      backend: {
-        entry: backend.entry,
-        root: backend.root,
-        command: [backend.interpreter, `.${path.sep}backend`, backend.entry.split('/').pop()],
-      },
-      permissions: {
-        fs: { read: ['{appdata}'], write: ['{appdata}'] },
-        shell: { allow: [backend.interpreter] },
-        net: { allow: [] },
-        node: { enabled: true, max_memory_mb: 128, timeout_ms: 5000 },
-      },
-      ai_context: null,
-      runtime: {
-        source_revision: `src:1:0`,
-        content_hash: '',
-        deps_revision: '',
-        deps_dirty: false,
-        worker_restart_required: false,
-        ui_recompile_required: false,
-      },
-      runtime_profile: 'compatibility',
-      i18n: { locales: { [payload.locale]: { name: payload.appId, description: `${payload.appId}, a MiniApp landed from the tree it names.` } } },
-    },
-    null,
-    2,
-  );
+  return Object.freeze(held);
 }
 
 function readEntry(project, stated) {
   const at = join(landingRoot(project), ...stated.split('/'));
   if (!existsSync(at) || !statSync(at).isFile()) {
     throw new Error(
-      `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the identity card names it as a place of the backend ` +
-        'the host starts',
+      `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the card names it as a place of the program the host ` +
+        'starts',
     );
   }
   return readFileSync(at, 'utf8');
 }
 
 /**
- * The places a landing holds: the program the card names, the requirements the closure reads, the rest of the tree
- * kept beside them, and the page the host renders. `meta.json` names each by its path below the app directory, which
- * is the directory `PathManager::miniapp_dir` opens and the one `worker_host.js` starts in.
+ * Every place of the landing, by its path below the app directory `PathManager::miniapps_dir` seeds the app into: the
+ * program the card names, the requirements its closure is read off, the tree kept beside it under `served`, and the five
+ * assets `builtin_source_files` reads below `source`.
  */
-function backendPlaces(project, backend) {
+function landingPlaces(project, backend, built) {
   const places = new Map();
-  for (const stated of [backend.entry, backend.requirements]) {
-    places.set(placeInLanding(stated, backend.root), readEntry(project, stated));
+  places.set(backend.entry, readEntry(project, backend.entry));
+  places.set(backend.requirements, readEntry(project, backend.requirements));
+  const served = String(backend.served ?? '').trim();
+  if (served !== '') {
+    const frontends = new Set(frontendRoots(project));
+    const kept = [];
+    const walk = (dir, here) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const named = here === '' ? entry.name : `${here}/${entry.name}`;
+        if (frontends.has(named)) continue;
+        if (entry.isDirectory()) walk(join(dir, entry.name), named);
+        else kept.push(named);
+      }
+    };
+    walk(join(landingRoot(project), ...served.split('/')), '');
+    for (const name of kept) {
+      places.set(`${served}/${name}`, readFileSync(join(landingRoot(project), ...served.split('/'), ...name.split('/'))));
+    }
   }
-  for (const name of carriedPlace(project, backend.served ?? '.')) {
-    const place = placeInLanding(name, backend.root);
-    if (places.has(place)) continue;
-    const at = join(landingRoot(project), ...name.split('/'));
-    places.set(place, readFileSync(at, 'utf8'));
-  }
+  for (const name of BUNDLE_FILES) places.set(`${LANDED.source}/${name}`, built.get(name));
   return places;
-}
-
-function placeInLanding(name, root) {
-  const held = String(name).split(/[\\/]/).filter((part) => part !== '' && part !== '.');
-  if (held.includes('..')) {
-    throw new Error(`[sync-openalgo-frontend] ${JSON.stringify(name)} climbs out of the landing, and the backend stands inside it`);
-  }
-  const stated = held.join('/');
-  if (stated === root || stated.startsWith(`${root}/`)) return stated;
-  return `${root}/${stated}`;
-}
-
-/** The directory the landing stands in: the app root, read off the tree the take laid rather than off a place of its own. */
-function landingRoot(project) {
-  return mirrorRoot(project);
 }
 
 function landAndReleasePayload(project) {
   const payload = payloadDeclaration();
   const product = landingProduct(project);
   const page = splitPage(readFileSync(join(product, LANDED.page), 'utf8').replace(/\r\n/g, '\n'));
-  const written = pageFor(product, page);
-  const built = selfContainedModule(project, page, written);
+  const built = new Map([
+    [LANDED.page, pageFor(product, page)],
+    [LANDED.style, stylesheetsOf(product, page.stated)],
+    [LANDED.importMap, JSON.stringify(importMapOf(product))],
+  ]);
+  for (const [name, body] of workerModule(product)) built.set(name, body);
+  for (const [name, body] of chunkModule(selfContainedModule(project, page))) built.set(name, body);
   const backend = resolvedBackend(project);
-  const places = backendPlaces(project, backend);
+  const places = landingPlaces(project, backend, built);
+  for (const name of payload[DECLARED.cards]) {
+    places.set(name, readFileSync(join(payloadBundleRoot(payload), name), 'utf8'));
+  }
   places.set(LANDED.card, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
   for (const name of ['backend.py', '__main__.py']) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));
-  }
-  places.set(LANDED.meta, identityCard(payload, backend));
-  for (const [name, body] of [
-    [LANDED.page, written],
-    [LANDED.style, stylesheetsOf(product, page.stated)],
-    [LANDED.script, built.text],
-    [LANDED.worker, workerModule(product)],
-    [LANDED.importMap, importMapOf(product)],
-  ]) {
-    places.set(`${LANDED.source}/${name}`, body);
   }
   return [{ id: project.id, at: payloadBundles(project, { places, requirements: places.get(backend.requirements) }) }];
 }
@@ -881,7 +618,8 @@ export function payloadBundles(project, { places, requirements }) {
   const payload = payloadDeclaration();
   const bundle = join(payloadBundleRoot(payload), payload.appId);
   rmSync(bundle, { recursive: true, force: true });
-  for (const [name, place] of Object.entries(BUNDLE_FILES)) {
+  for (const name of BUNDLE_FILES) {
+    const place = `${LANDED.source}/${name}`;
     const body = places.get(place);
     if (typeof body !== 'string') {
       throw new Error(`[sync-openalgo-frontend] the landing holds no ${JSON.stringify(place)}, and ${name} of a built-in app is read off it`);
