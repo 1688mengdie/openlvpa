@@ -147,24 +147,14 @@ function payload(projects, environment) {
 }
 
 /**
- * What one package carries beside its executable, laid at the root the host reads it back from: the app where
+ * What one package carries beside its executable, laid where `release_carried` reads it back: the app where
  * `PathManager::miniapps_dir` opens one, and the python the payload's closure runs on below the component root
- * `ManagedRuntimeResolver` reads. That root is the executable's `resources/<data namespace>`, the one place the release
- * writes and `packaged_resource_root` looks.
+ * `ManagedRuntimeResolver` reads. No value of the product is read here — the host resolves the carried root from its own
+ * compile-time identity, so this chain names only the path from `resources/` down.
  */
-function resourcePlace(carried) {
-  const registry = join(mirrorRoot(seriesHome()), 'src', 'crates', 'contracts', 'core-types', 'src', 'product_identity.rs');
-  const text = readFileSync(registry, 'utf8');
-  const held = /pub const fn data_namespace\(\)\s*->\s*&'static str\s*\{\s*match option_env!"OPENBITFUN_DATA_NAMESPACE"\s*\{\s*Some\(value\) => value,\s*None => "([^"]+)"/u.exec(text);
-  if (held === null) {
-    throw new Error(`[sync-upstream] ${registry} states no data namespace, and the place a package carries its resources at is the place that registry names`);
-  }
-  return join(carried, held[1]);
-}
-
 function landCarried(project, declared) {
   carriedResources({
-    resourceRoot: resourcePlace(join(mirrorRoot(seriesHome()), 'src', 'apps', 'desktop', CARRIED_ROOT)),
+    resourceRoot: join(mirrorRoot(seriesHome()), 'src', 'apps', 'desktop', CARRIED_ROOT),
     python: snapshotPython(declared.python),
     landing: payloadLandingOf(project),
   });

@@ -2,20 +2,24 @@ use std::path::{Path, PathBuf};
 
 use crate::util::errors::*;
 
-use super::MINIAPPS_DIR;
+/// The tree this package carries, read at the one place the product's own identity puts it: `data_namespace()` is the
+/// directory name under the resources the executable stands beside, so no copy of that value stands here.
+pub fn carried_resource_root() -> PathBuf {
+    resource_root(openbitfun_services_core::product_identity::data_namespace())
+}
 
-pub fn packaged_resource_root() -> PathBuf {
+fn resource_root(carried: &str) -> PathBuf {
     let Ok(exe) = std::env::current_exe() else {
-        return PathBuf::from(MINIAPPS_DIR);
+        return PathBuf::from(carried);
     };
     let Some(exe_dir) = exe.parent() else {
-        return PathBuf::from(MINIAPPS_DIR);
+        return PathBuf::from(carried);
     };
-    let beside = exe_dir.join(MINIAPPS_DIR);
+    let beside = exe_dir.join(carried);
     if beside.is_dir() {
         return beside;
     }
-    if let Some(shared) = exe_dir.parent().map(|parent| parent.join(MINIAPPS_DIR)) {
+    if let Some(shared) = exe_dir.parent().map(|parent| parent.join(carried)) {
         if shared.is_dir() {
             return shared;
         }
@@ -23,9 +27,9 @@ pub fn packaged_resource_root() -> PathBuf {
     beside
 }
 
-/// The whole of what this package carries, laid where the installation reads it back: every directory the release
-/// writes below the carried root keeps its name below the user root, so the interpreter a managed runtime resolves
-/// and the app directories `PathManager` opens are one layout, written once.
+/// The whole of what this package carries, laid where this installation opens an app and resolves a runtime: every
+/// directory of the carried root keeps its relative path below the user root, so `miniapps/<id>` and
+/// `runtimes/<component>/current` are read back at the names their readers already use.
 pub fn release_carried(from: &Path, into: &Path) -> OpenBitFunResult<()> {
     copy_tree(from, into)
 }

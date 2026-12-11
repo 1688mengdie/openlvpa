@@ -1,5 +1,5 @@
     pub fn release_carried_resources(&self) -> OpenBitFunResult<()> {
-        let carried = super::packaged_resource_root();
+        let carried = super::carried_resource_root();
         if !carried.is_dir() {
             warn!(
                 "The package carries no resource at {}: no MiniApp of it runs on this installation",

@@ -7,10 +7,12 @@ const COMPONENT = "python";
 const CURRENT = "current";
 
 /**
- * The carried root of one package: what the host reads back once it stands beside the executable, laid under the one
- * root `packaged_resource_root` names. The app lands at `miniapps/<app id>`, the place `PathManager::miniapps_dir`
- * opens, and the interpreter below `runtimes/python/current`, the component root `ManagedRuntimeResolver` reads. A
- * landing that never came to stand throws rather than shipping a package that answers by nothing.
+ * The carried root of one package: what the host reads back once it stands beside the executable. No value of the
+ * product stands here — the host names the root from its own compile-time identity and `release_carried` lays it below
+ * the user root, so this chain writes only the path from `resources/` down. The app lands at `miniapps/<app id>`, where
+ * `PathManager::miniapps_dir` opens one, and the interpreter below `runtimes/python/current`, where
+ * `ManagedRuntimeResolver` reads a component. A landing that never came to stand throws rather than shipping a package
+ * that answers by nothing.
  */
 export function carriedResources({ resourceRoot, python, landing }) {
   for (const [from] of [[landing], [python]]) {
