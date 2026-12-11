@@ -1,7 +1,7 @@
 """Runs the backend a MiniApp carries.
 
-The manifest beside this module states the program the identity card names and the closure it installs; this module
-starts that program from the directory the app stands in, with the closure's packages first on the path and a port of
+The manifest beside this module states the program the identity card names and the requirements it was staged from; this
+module starts that program from the directory the app stands in, with the staged closure first on the path and a port of
 its own, so that a second host opening the same app contends with nobody.
 """
 
@@ -23,7 +23,7 @@ def program_of(work_dir):
     entry = held.get("entry")
     if not entry:
         raise SystemExit(f"{MANIFEST} names no backend entry, and the one program this MiniApp runs is the one it names")
-    return os.path.join(work_dir, entry), held.get("requirements")
+    return os.path.join(work_dir, entry)
 
 
 def free_port():
@@ -34,13 +34,9 @@ def free_port():
 
 def main():
     work_dir = os.path.join(SOURCE_DIR, "..")
-    entry, requirements = program_of(work_dir)
+    entry = program_of(work_dir)
     os.chdir(work_dir)
     sys.path[:0] = [PACKAGES, work_dir]
-    if requirements:
-        import closure
-
-        closure.install(os.path.join(work_dir, requirements), PACKAGES)
     os.environ[PORT_ENV] = str(free_port())
     runpy.run_path(entry, run_name="__main__")
 

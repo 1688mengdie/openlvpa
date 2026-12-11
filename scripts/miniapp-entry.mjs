@@ -9,17 +9,16 @@ import {
   frontendProduct,
   frontendRoots,
   landedPlace,
-  payloadLandingOf,
+  mirrorRoot,
   payloadFrontendOf,
   payloadFrontendRoot,
-  anchorsOneAt,
-  seedAt,
+  seriesHome,
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { seedText } from './located.mjs';
 import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
+import { stagedClosure } from '../crates/wiring/python-runtime.mjs';
 import { headText, keysIn, sentencesOf, tableOf } from '../crates/seams/openalgo-words/assemble.mjs';
 import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
 import { translated } from '../crates/seams/openalgo-words/generate.mjs';
@@ -41,6 +40,16 @@ const LANDED = Object.freeze({
   card: 'package.json',
   meta: 'meta.json',
   source: 'source',
+});
+
+/** The six files one built-in app carries, each read off the place the landing holds it: the names `builtin_source_files` writes. */
+const BUNDLE_FILES = Object.freeze({
+  [LANDED.meta]: LANDED.meta,
+  [LANDED.page]: `${LANDED.source}/${LANDED.page}`,
+  [LANDED.style]: `${LANDED.source}/${LANDED.style}`,
+  [LANDED.script]: `${LANDED.source}/${LANDED.script}`,
+  [LANDED.worker]: `${LANDED.source}/${LANDED.worker}`,
+  [LANDED.importMap]: `${LANDED.source}/${LANDED.importMap}`,
 });
 
 const RESOURCE_TYPES = new Map([
@@ -147,10 +156,13 @@ function readJson(at) {
 }
 
 const DECLARED = Object.freeze({
-  identity: ['appId', 'source', 'entry', 'runtime', 'locale'],
+  identity: ['appId', 'source', 'runtime', 'locale'],
   carried: 'lands',
   ignored: ['_comment'],
   backend: ['entry', 'requirements', 'served'],
+  bundle: ['bundles', 'bundleRoot'],
+  closure: ['closure', 'interpreter'],
+  version: 'version',
 });
 
 export const payloadDeclaration = readPayloadDeclaration;
@@ -175,7 +187,7 @@ function readPayloadDeclaration() {
         'payload states is python',
     );
   }
-  const known = [...DECLARED.ignored, ...DECLARED.identity, DECLARED.carried];
+  const known = [...DECLARED.ignored, ...DECLARED.identity, DECLARED.carried, ...DECLARED.bundle, ...DECLARED.closure, DECLARED.version];
   const extra = Object.keys(payload).filter((key) => !known.includes(key));
   if (extra.length > 0) {
     throw new Error(
@@ -189,7 +201,33 @@ function readPayloadDeclaration() {
         'are the list of those names',
     );
   }
+  if (!Number.isInteger(payload[DECLARED.version]) || payload[DECLARED.version] < 1) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${DECLARATION} names \`${DECLARED.version}\` as ${JSON.stringify(payload[DECLARED.version])}, and the version a built-in ` +
+        'app states is the one a reseed reads it against',
+    );
+  }
+  for (const key of DECLARED.bundle) {
+    if (typeof payload[key] !== 'string' || payload[key] === '' || payload[key].startsWith('/') || payload[key].includes('..')) {
+      throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`${key}\` as ${JSON.stringify(payload[key])}, and a place of the host build stands inside it`);
+    }
+  }
+  for (const key of DECLARED.closure) {
+    if (typeof payload[key] !== 'string' || payload[key] === '' || payload[key].startsWith('/') || payload[key].includes('..')) {
+      throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`${key}\` as ${JSON.stringify(payload[key])}, and the closure a payload carries stands inside it`);
+    }
+  }
   return payload;
+}
+
+/** The directory below the product's own `src/` where the host build reads the assets it embeds. */
+function payloadBundleRoot(payload) {
+  return join(mirrorRoot(seriesHome()), ...String(payload[DECLARED.bundle[1]]).split('/'));
+}
+
+/** The directory below the app root where the closure `requirements.txt` states stands staged. */
+export function closureDirectory(project, payload) {
+  return join(mirrorRoot(project), ...String(payload[DECLARED.closure[0]]).split('/'));
 }
 
 function carriedDeclarations(payload) {
@@ -708,7 +746,7 @@ function resolvedBackend(project) {
 }
 
 function carriedPlace(project, place) {
-  const root = payloadLandingOf(project);
+  const root = landingRoot(project);
   const at = resolve(join(root, ...String(place).split(/[\\/]/).filter((part) => part !== '' && part !== '.')));
   const listed = relative(resolve(root), at).split('\\').join('/');
   if (listed === '..' || listed.startsWith('../') || isAbsolute(listed)) {
@@ -737,7 +775,7 @@ function identityCard(payload, backend) {
       icon: 'ChartCandlestick',
       category: 'finance',
       tags: [payload.appId],
-      version: 1,
+      version: payload[DECLARED.version],
       created_at: 0,
       updated_at: 0,
       backend: {
@@ -769,7 +807,7 @@ function identityCard(payload, backend) {
 }
 
 function readEntry(project, stated) {
-  const at = join(payloadLandingOf(project), ...stated.split('/'));
+  const at = join(landingRoot(project), ...stated.split('/'));
   if (!existsSync(at) || !statSync(at).isFile()) {
     throw new Error(
       `[sync-openalgo-frontend] ${project.id}: ${at} stands nowhere, and the identity card names it as a place of the backend ` +
@@ -792,7 +830,7 @@ function backendPlaces(project, backend) {
   for (const name of carriedPlace(project, backend.served ?? '.')) {
     const place = placeInLanding(name, backend.root);
     if (places.has(place)) continue;
-    const at = join(payloadLandingOf(project), ...name.split('/'));
+    const at = join(landingRoot(project), ...name.split('/'));
     places.set(place, readFileSync(at, 'utf8'));
   }
   return places;
@@ -808,34 +846,60 @@ function placeInLanding(name, root) {
   return `${root}/${stated}`;
 }
 
-function landAndReleasePayload(project, target) {
+/** The directory the landing stands in: the app root, read off the tree the take laid rather than off a place of its own. */
+function landingRoot(project) {
+  return mirrorRoot(project);
+}
+
+function landAndReleasePayload(project) {
   const payload = payloadDeclaration();
   const product = landingProduct(project);
   const page = splitPage(readFileSync(join(product, LANDED.page), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
   const built = selfContainedModule(project, page, written);
-  const text = built.text;
   const backend = resolvedBackend(project);
   const places = backendPlaces(project, backend);
-  places.set(LANDED.meta, identityCard(payload, backend));
   places.set(LANDED.card, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
-  for (const name of ['backend.py', 'closure.py']) {
+  for (const name of ['backend.py', 'closure.py', '__main__.py']) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));
   }
+  places.set(LANDED.meta, identityCard(payload, backend));
   for (const [name, body] of [
     [LANDED.page, written],
     [LANDED.style, stylesheetsOf(product, page.stated)],
-    [LANDED.script, text],
+    [LANDED.script, built.text],
     [LANDED.worker, workerModule(product)],
     [LANDED.importMap, importMapOf(product)],
   ]) {
     places.set(`${LANDED.source}/${name}`, body);
   }
-  rmSync(target, { recursive: true, force: true });
-  for (const [place, body] of places) {
-    const at = join(target, ...place.split('/'));
+  return [{ id: project.id, at: payloadBundles(project, { places, requirements: places.get(backend.requirements) }) }];
+}
+
+/**
+ * The assets the host embeds into its own build: one directory per app id below the bundle root the card names, holding
+ * the six files `BuiltinMiniAppBundle` carries, so `BUILTIN_APPS` reads each of them off an `include_str!` and the host
+ * seeds the app into `PathManager::miniapps_dir` on first launch. The closure the app runs on is staged beside it once,
+ * read off the requirements file the same landing carries.
+ */
+export function payloadBundles(project, { places, requirements }) {
+  const payload = payloadDeclaration();
+  const bundle = join(payloadBundleRoot(payload), payload.appId);
+  rmSync(bundle, { recursive: true, force: true });
+  for (const [name, place] of Object.entries(BUNDLE_FILES)) {
+    const body = places.get(place);
+    if (typeof body !== 'string') {
+      throw new Error(`[sync-openalgo-frontend] the landing holds no ${JSON.stringify(place)}, and ${name} of a built-in app is read off it`);
+    }
+    const at = join(bundle, name);
     mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, body);
+    writeFileSync(at, body, 'utf8');
   }
-  return [{ id: project.id, target }];
+  stagedClosure({
+    interpreter: payload[DECLARED.closure[1]],
+    requirements,
+    packages: closureDirectory(project, payload),
+    environment: process.env,
+  });
+  return bundle;
 }

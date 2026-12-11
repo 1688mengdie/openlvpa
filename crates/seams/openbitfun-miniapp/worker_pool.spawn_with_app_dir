@@ -1,6 +1,0 @@
-        let work_dir = self.miniapp_dir(app_id);
-
-        let worker = JsWorker::spawn(
-            &self.runtime,
-            &self.worker_host_path,
-            &work_dir,

@@ -431,7 +431,8 @@ export function faceFiles(face, place) {
   for (const key of ['anchors', 'lands', 'removes']) {
     for (const entry of Array.isArray(face?.[key]) ? face[key] : []) {
       if (typeof entry?.file !== 'string' || entry.file === '') continue;
-      held.push({ file: siteFile(place, entry.file), ...namedSites(siteOf(place, entry)) });
+      const site = siteOf(place, entry);
+      held.push({ file: site.file, ...namedSites({ ...site, rows: entry.rows }) });
     }
   }
   const heads = Array.isArray(face?.heads) ? face.heads.filter((one) => typeof one === 'string' && one !== '') : [];
@@ -445,10 +446,12 @@ function namedSites(entry) {
     ...(site.host === undefined ? {} : { host: site.host }),
     ...(site.through === undefined ? {} : { through: site.through }),
     ...(site.writes === undefined ? {} : { writes: site.writes }),
+    ...(site.rows === undefined ? {} : { rows: site.rows }),
     ...(site.file === undefined ? {} : { file: site.file }),
   }));
   return {
     ...(entry.writes === undefined ? {} : { writes: entry.writes }),
+    ...(entry.rows === undefined ? {} : { rows: entry.rows }),
     ...(entry.anchors === undefined ? {} : { anchors: sites('anchors') }),
     ...(entry.removes === undefined ? {} : { removes: sites('removes') }),
   };

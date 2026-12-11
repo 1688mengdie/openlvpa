@@ -1,3 +1,0 @@
-    '--fail', '--location', '--silent', '--show-error',
-    '--ssl-revoke-best-effort',
-    '--proto', '=https', '--proto-redir', '=https',

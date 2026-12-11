@@ -1,0 +1,9 @@
+{
+  "landed": "member:openbitfun/src/crates/contracts/product-domains/src/miniapp",
+  "lands": [
+    {
+      "file": "builtin.rs",
+      "rows": "crates/seams/openbitfun-miniapp/builtin-app.js"
+    }
+  ]
+}

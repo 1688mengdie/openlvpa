@@ -12,36 +12,22 @@ import {
   mechanism,
   midwayPlaces,
   mirrorRoot,
-  payloadLandingOf,
   seedAt,
   seriesHome,
   statedPlace,
   takeRoot,
-  userDataDirectory,
   wordsLanding,
   writesWholeFiles,
 } from './absorbed-sources.mjs';
 import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
-import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { carriedResources } from '../crates/seams/openbitfun-miniapp/carried-resources.mjs';
-import { carriedPython, pythonMinor } from '../crates/wiring/python-runtime.mjs';
+import { buildMiniApp, payloadBundles, payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
 import { readingText, sourcesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
 import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
 import { translated } from '../crates/seams/openalgo-words/generate.mjs';
 import { seedText } from './located.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-
-const CARRIED_ROOT = 'resources';
-
-const CARRIED_RUNTIMES = 'runtimes';
-
-const RUNTIME_PYTHON = 'python';
-
-const RUNTIME_CURRENT = 'current';
-
-const RUNTIME_REQUIREMENTS = 'requirements.txt';
 
 const CARRIED_TABLES = [
   { table: 'workspace.package', head: /^\s*\[workspace\.package\]/u },
@@ -60,18 +46,11 @@ function take(projects, environment) {
   console.log(`[sync-upstream] take: ${projects.map((project) => project.id).join(', ')} stand taken`);
 }
 
-function release(project, target) {
-  return syncOpenAlgoFrontend(project, target);
-}
-
 function payload(projects, environment) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
   const product = buildMiniApp(project, declared, environment);
-  for (const held of release(project, payloadLandingOf(project))) {
-    console.log(`[sync-upstream] payload: ${held.id} stands released from the product at ${product} into ${held.target}`);
-  }
-  landCarried(project, declared, environment);
+  console.log(`[sync-upstream] payload: ${project.id} stands built at ${product}, and the bundle the host embeds stands laid from it`);
 }
 
 export async function compose(projects, environment) {
@@ -88,6 +67,13 @@ export async function compose(projects, environment) {
 
 function patchOne(name, place, site, face) {
   const at = join(mirrorRoot({ id: place.tree }), ...site.file.split('/'));
+  if (site.rows !== undefined) {
+    if (!existsSync(at)) {
+      throw new Error(`[sync-upstream] patches/${name} states the rows ${place.tree}/${site.file} carries, and no file the take laid stands there`);
+    }
+    writeFileSync(at, restateRows(readFileSync(at, 'utf8'), site), 'utf8');
+    return;
+  }
   if (writesWholeFiles(face)) {
     if (!existsSync(seedAt(site.writes))) return;
     mkdirSync(dirname(at), { recursive: true });
@@ -103,6 +89,22 @@ function patchOne(name, place, site, face) {
   const source = readFileSync(at, 'utf8').replace(/\r\n/gu, '\n');
   const landed = anchorsOneAt(name, { ...site, tree: place.tree }, source);
   if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
+}
+
+/**
+ * A card that states a list of what it carries, with this repository's own rows appended: the rows stand once in a card
+ * read at compile time, and a second landing of the same list stands nowhere.
+ */
+function restateRows(text, { rows }) {
+  const read = readFileSync(join(REPOSITORY_ROOT, ...rows.split('/')), 'utf8');
+  const open = text.indexOf(' = &[');
+  const close = text.indexOf('];', open);
+  if (open === -1 || close === -1) {
+    throw new Error(`[sync-upstream] ${rows} states the rows a card carries, and the card the take laid opens no such list`);
+  }
+  const appended = read.replace(/^\s*\[/u, '').replace(/\],?\s*$/u, '').replace(/\},?\s*$/u, '}').trim();
+  const body = text.slice(open + 4, close).trimEnd();
+  return `${text.slice(0, open + 4)}\n${body === '' ? '' : `${body}\n`}${appended},\n${text.slice(close)}`;
 }
 
 /** One table of the root card, replaced whole by the rows the trees state under it. */
@@ -174,26 +176,6 @@ function fronts(projects, environment) {
     const held = pnpmEnvironment(environment);
     run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', `--dir=${mirrorRoot(project)}`], mirrorRoot(project), held);
   }
-}
-
-/**
- * What one package carries beside its executable, laid where `release_carried` reads it back: the app where
- * `PathManager::miniapps_dir` opens one, and the python the payload's closure runs on below the component root
- * `ManagedRuntimeResolver` reads. The interpreter is built at the minor the closure the backend installs states, and it
- * stands on a host that holds no python of its own. No value of the product is read here — the host resolves the carried
- * root from its own compile-time identity, so this chain names only the path from `resources/` down.
- */
-function landCarried(project, declared, environment) {
-  const held = payloadLandingOf(project);
-  carriedResources({
-    resourceRoot: join(mirrorRoot(seriesHome()), 'src', 'apps', 'desktop', CARRIED_ROOT),
-    python: carriedPython({
-      root: join(userDataDirectory(), CARRIED_RUNTIMES, RUNTIME_PYTHON, RUNTIME_CURRENT),
-      minor: pythonMinor(readFileSync(join(held, RUNTIME_REQUIREMENTS), 'utf8')),
-      environment,
-    }),
-    landing: held,
-  });
 }
 
 export function dissolve() {
