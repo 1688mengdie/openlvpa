@@ -6,16 +6,10 @@ import { seedText } from './located.mjs';
 import { readJsonText, readStringArray } from './toml-lines.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
-/** The one card of this repository that states the crates it carries into every tree it composes. */
+/** The one card of this repository that states the crates it adds to the tree whose workspace it composes. */
 export const SEAM_ROOT = join(REPOSITORY_ROOT, 'crates', 'wiring');
 
-export const SEAM_DIRECTORY = join(SEAM_ROOT, 'seams');
-
-export const SEAM_SUFFIX = '.json';
-
 export const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
-
-export const SEAT_TREES = Object.freeze({ member: 'member:', frontend: 'frontend:' });
 
 export const TREE_MANIFEST = 'Cargo.toml';
 
@@ -136,12 +130,11 @@ export function seriesHome() {
 }
 
 /**
- * 落位只有一条：原料树内的相对路径在成品中原样保持。一棵树站在成品仓的 `<树 id>` 下，
- * 于是 `src/crates/services/services-core` 在原料树里是什么，在成品里就是
- * `openbitfun/src/crates/services/services-core`，没有第二处推导。
+ * 成品即镜像仓根：一棵树站在成品的 `<树 id>` 下，于是 `src/crates/services/services-core` 在原料树里是什么，
+ * 在成品里就是 `<树 id>/src/crates/services/services-core`，没有第二处推导。成品之间由根卡连成一份。
  */
 export function mirrorRoot(project) {
-  return join(statedPlace(PRODUCT_PLACE), project.id);
+  return productRoot().join(project.id);
 }
 
 export function takeRoot(project) {
@@ -156,20 +149,25 @@ function statesPlaces() {
     throw new Error(`[absorbed-sources] ${SHAPE_PATH} states no place, and this chain writes none it does not state there`);
   }
   for (const place of places) {
-    if (typeof place?.name !== 'string' || place.name === '' || typeof place?.at !== 'string' || segmentsOf(place.at).length === 0) {
-      throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${JSON.stringify(place)} as a place, and a place states a name and a path below the working root`);
+    if (typeof place?.name !== 'string' || place.name === '' || typeof place?.at !== 'string' || place.at.replace(/\\/gu, '/').split('/').includes('..')) {
+      throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${JSON.stringify(place)} as a place, and a place states a name and a path at or below the working root`);
     }
   }
   return places;
 }
 
-/** The one place the chain states by a name: the product root it writes, and every midway place of the run. */
+/** The one place the chain states by a name: every tree of the product stands below it, and the user root is one of them. */
 export function statedPlace(name) {
   const held = statesPlaces().find((place) => place.name === name);
   if (held === undefined) {
     throw new Error(`[absorbed-sources] ${name} is no place crates/wiring/shape/chain.json states: ${statesPlaces().map((place) => place.name).join(', ')}`);
   }
   return join(targetDir(), ...segmentsOf(held.at));
+}
+
+/** The product root: the mirror the trees stand in, which is the directory the two entrances run at. */
+export function productRoot() {
+  return statedPlace(PRODUCT_PLACE);
 }
 
 /**
@@ -355,46 +353,4 @@ export function seedAt(writes) {
     throw new Error(`a site states ${JSON.stringify(writes)} where the body it lands stands, and a site names a seed file`);
   }
   return seedText(join(REPOSITORY_ROOT, ...segmentsOf(writes)));
-}
-
-/**
- * The seat a declaration names: the tree it composes into, and the file of that tree it holds. `member:` names a tree and
- * the path a site stands at inside it, `frontend:` names a tree and one of the frontend roots it states.
- */
-export function seatOf(declarationName, stated, projects) {
-  const name = `crates/wiring/seams/${declarationName}`;
-  if (typeof stated !== 'string' || stated.trim() === '') {
-    throw new Error(`[absorbed-sources] ${name} states no \`landed\`, and a declaration names the place it lands as \`member:<tree>/<path>\` or \`frontend:<tree>/<path>\``);
-  }
-  const held = stated.trim();
-  const form = Object.entries(SEAT_TREES).find(([, prefix]) => held.startsWith(prefix));
-  if (form === undefined) {
-    throw new Error(`[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and a declaration lands at ${Object.values(SEAT_TREES).map((prefix) => `\`${prefix}<tree>/<path>\``).join(' or ')}`);
-  }
-  const [landing, prefix] = form;
-  const named = segmentsOf(held.slice(prefix.length));
-  if (named.length === 0) {
-    throw new Error(`[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and a declaration names the tree it lands in first`);
-  }
-  const tree = projects.find((entry) => entry.id === named[0]);
-  if (tree === undefined) {
-    throw new Error(`[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and no declared tree stands at ${JSON.stringify(named[0])}`);
-  }
-  if (landing === 'member') return { name, landing, landed: held, tree: tree.id, root: '', path: named.slice(1).join('/') };
-  const inside = named.slice(1);
-  const root = frontendRoots(tree).map(segmentsOf).sort((one, two) => two.length - one.length).find((one) => one.every((part, at) => inside[at] === part));
-  if (root === undefined) {
-    throw new Error(`[absorbed-sources] ${name} lands ${JSON.stringify(held)}, and the tree \`${tree.id}\` states the roots ${frontendRoots(tree).map((one) => JSON.stringify(one)).join(', ')}`);
-  }
-  return { name, landing, landed: held, tree: tree.id, root: root.join('/'), path: inside.slice(root.length).join('/') };
-}
-
-/** Every declaration this repository states, read off the one directory they stand in. */
-export function declaredSeams(projects = absorbedProjects()) {
-  if (!existsSync(SEAM_DIRECTORY)) return [];
-  return readdirSync(SEAM_DIRECTORY)
-    .filter((entry) => entry.endsWith(SEAM_SUFFIX))
-    .sort()
-    .map((name) => ({ name, face: readJsonIn(join(SEAM_DIRECTORY, name)) }))
-    .map(({ name, face }) => ({ name, face, seat: seatOf(name, face?.landed, projects) }));
 }

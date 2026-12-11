@@ -1,27 +1,25 @@
 #!/usr/bin/env node
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readStringArray, tableHead } from './toml-lines.mjs';
 import {
-  PRODUCT_PLACE,
   TREE_MANIFEST,
   compiledProjects,
   crateCardOf,
   landTreeCards,
   memberRows,
   mirrorRoot,
+  productRoot,
   rootCardPath,
-  seatOf,
   seriesHome,
   shellCardOf,
-  statedPlace,
   takeRoot,
   targetDir,
 } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { seamCards } from './seams.mjs';
+import { landAdapters } from './seams.mjs';
 
 /** The files this repository states at its own root and the product carries at its root, none of them a tree's. */
 const SEED_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
@@ -161,64 +159,6 @@ function memberEntries(text) {
   return new Set([...lines.slice(open, close === -1 ? lines.length : close).join('\n').matchAll(/"([^"]*)"/gu)].map((found) => found[1]));
 }
 
-function insertMembers(text, paths) {
-  const run = text.includes('\r\n') ? '\r\n' : '\n';
-  const lines = text.split('\n');
-  const open = lines.findIndex((line) => MEMBERS.test(line));
-  if (open === -1) throw new Error('[sync-absorbed-members] a tree states no `members`, and a crate this repository carries is a member of it');
-  if (lines[open].trim().endsWith(']')) {
-    const at = lines[open].lastIndexOf(']');
-    const head = lines[open].slice(0, at).trimEnd();
-    lines[open] = `${head}${head.endsWith('[') ? '' : head.endsWith(',') ? ' ' : ', '}${paths.map((path) => JSON.stringify(path)).join(', ')}]`;
-    return lines.join(run);
-  }
-  const close = lines.findIndex((line, at) => at > open && /^\s*\]/u.test(line));
-  if (close === -1) throw new Error('[sync-absorbed-members] the workspace card opens `members` and never closes it');
-  lines.splice(close, 0, ...paths.map((path) => `    ${JSON.stringify(path)},`));
-  return lines.join(run);
-}
-
-/**
- * The place one crate this repository states stands in the product: the crate keeps the key its own card states, and it
- * stands at the crates directory the tree it lands in keeps, below the place the declaration names.
- */
-function crateBelow(name, card, crate) {
-  const held = segments(String(crate?.path ?? ''));
-  const at = join(REPOSITORY_ROOT, ...held, TREE_MANIFEST);
-  if (held.length === 0 || !existsSync(at)) throw new Error(`crates/wiring/seams/${name} names ${JSON.stringify(crate?.path)}, and ${at} states no card`);
-  const key = held[held.length - 1];
-  const seat = seatOf(name, card?.landed);
-  return { key, seat, at, place: join(mirrorRoot({ id: seat.tree }), ...segments(seat.path), 'crates', 'wiring', key) };
-}
-
-function landSeamSources() {
-  for (const { name, card } of seamCards()) {
-    for (const crate of Array.isArray(card?.crates) ? card.crates : []) {
-      const { key, seat, at } = crateBelow(name, card, crate);
-      cpSync(join(at, '..'), join(mirrorRoot({ id: seat.tree }), ...segments(seat.path), 'crates', 'wiring', key), {
-        recursive: true,
-        filter: (one) => !one.split(sep).includes('node_modules') && !one.split(sep).includes('target'),
-      });
-    }
-  }
-}
-
-/** Every crate this repository carries into a tree, at the place the tree keeps the crates it builds. */
-function carried() {
-  const trees = memberTrees();
-  for (const { name, card } of seamCards()) {
-    for (const crate of Array.isArray(card?.crates) ? card.crates : []) {
-      const { key, seat } = crateBelow(name, card, crate);
-      const entry = `${seat.path.replace(/\/+$/u, '')}/crates/wiring/${key}`;
-      const text = trees.get(seat.tree);
-      if (text === undefined) throw new Error(`[sync-absorbed-members] ${seat.tree} stands nowhere, and a crate this repository carries is a member of it`);
-      if (memberEntries(text).has(entry)) continue;
-      trees.set(seat.tree, insertMembers(text, [entry]));
-    }
-  }
-  for (const [tree, text] of trees) writeFileSync(join(mirrorRoot({ id: tree }), TREE_MANIFEST), text, 'utf8');
-}
-
 /** The workspace card of every tree this run laid, read once, and the one card of the product root is no tree's. */
 function memberTrees() {
   const held = new Map();
@@ -233,9 +173,9 @@ function buildRoot() {
   mkdirSync(targetDir(), { recursive: true });
   for (const name of SEED_ROOT_FILES) {
     const at = join(REPOSITORY_ROOT, name);
-    if (existsSync(at)) cpSync(at, join(targetDir(), name));
+    if (existsSync(at)) cpSync(at, join(productRoot(), name));
   }
-  const lock = join(statedPlace(PRODUCT_PLACE), PRODUCT_LOCK);
+  const lock = join(productRoot(), PRODUCT_LOCK);
   const seedLock = join(REPOSITORY_ROOT, PRODUCT_LOCK);
   if (!existsSync(lock) && existsSync(seedLock)) copyFileSync(seedLock, lock);
 }
@@ -251,13 +191,11 @@ function pruneVendor() {
 export function syncAbsorbedMembers({ quiet = false } = {}) {
   landTreeCards(compiledProjects());
   buildRoot();
-  landSeamSources();
-  mkdirSync(dirname(rootCardPath()), { recursive: true });
   writeFileSync(rootCardPath(), rootCard(), 'utf8');
-  carried();
+  const adapters = landAdapters();
   pruneVendor();
-  if (!quiet) console.log('[sync-absorbed-members] wrote the root card, the closure card, and the cards the trees state');
-  return { cards: compiledProjects().length };
+  if (!quiet) console.log(`[sync-absorbed-members] wrote the root card, the closure card, and the cards the trees state; ${adapters.join(', ')} stand as members`);
+  return { cards: compiledProjects().length, adapters };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

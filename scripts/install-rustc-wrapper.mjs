@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPOSITORY_ROOT, bench, standRun } from './target-dir.mjs';
 import { rootCardPath, targetDir } from './absorbed-sources.mjs';
 import { chainBuildingWrapper, hostEnvironment, chainOf, wrapperBinary, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
-import { SEAM_CRATES } from './own-crates.mjs';
+import { EDGE_CRATE, SEAM_CRATES } from './own-crates.mjs';
 import { liveTableEntries, readStringArray } from './toml-lines.mjs';
 
 const PINNED = 'rust-toolchain.toml';
@@ -35,7 +35,7 @@ function benchCard(at) {
   const rows = ['[workspace]', 'members = [', ...SEAM_CRATES.map((crate) => `"${crate}",`), ']', ''];
   const card = readFileSync(join(REPOSITORY_ROOT, HOST_CARD), 'utf8').split('\n');
   const opened = card.findIndex((line) => line.trim() === PACKAGE_HEAD);
-  const closed = card.findIndex((line, at2) => at2 > opened && /^\s*\[/u.test(line));
+  const closed = card.findIndex((line, index) => index > opened && /^\s*\[/u.test(line));
   rows.push(PACKAGE_HEAD, ...card.slice(opened + 1, closed === -1 ? card.length : closed).filter((line) => !/^#\s*\[upstream-sync\]/u.test(line)));
   writeFileSync(join(at, HOST_CARD), `${rows.join('\n')}\n`, 'utf8');
   writeFileSync(join(at, PINNED), readFileSync(join(REPOSITORY_ROOT, PINNED)), 'utf8');
@@ -55,6 +55,15 @@ export function buildWrapper(environment) {
   if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${WRAPPER} is built at the profile ${WRAPPER_PROFILE}, and the next step reads it there`);
   if (!existsSync(wrapperCard())) throw new Error(`[install-rustc-wrapper] ${wrapperCard()} states no rustc-wrapper once ${WRAPPER} is built, and the builds that read a card carry none`);
   process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
+}
+
+/**
+ * The one module every crate of the product is built with: the crate stands with the crates this repository adds, so
+ * the build of the product lays it beside them before the first crate of the product is compiled.
+ */
+export function buildEdge(environment) {
+  standRun('cargo', ['build', '--package', 'lvpa_edge', '--manifest-path', rootCardPath()], { cwd: dirname(rootCardPath()), environment });
+  process.stdout.write(`[install-rustc-wrapper] the module ${EDGE_CRATE} states stands built from ${rootCardPath()}\n`);
 }
 
 function pinnedEntry(key) {

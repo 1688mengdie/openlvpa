@@ -3,10 +3,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { REPOSITORY_ROOT, pnpmEnvironment, run } from './target-dir.mjs';
-import { absorbedProjects, mechanism, mirrorRoot, seedAt, takeRoot, userRoot } from './absorbed-sources.mjs';
+import { absorbedProjects, mechanism, mirrorRoot, takeRoot, userRoot } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { layHarness } from './seams.mjs';
-import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
+import { buildEdge, buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { noticeText } from './notice.mjs';
@@ -42,18 +41,11 @@ function hostEnvironment() {
   return { OPENBITFUN_USER_ROOT: userRoot() };
 }
 
-function payload(projects, environment) {
+function payload(projects) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
-  const laid = (view, site) => {
-    const at = join(mirrorRoot({ id: view.id }), ...site.file.split('/'));
-    if (!existsSync(at)) {
-      throw new Error(`[sync-upstream] ${view.id}/${site.file} states the words a page speaks, and no file the take laid stands there`);
-    }
-    return seedAt(site.writes);
-  };
-  for (const { id, at } of syncOpenAlgoFrontend(project, environment, laid)) {
-    console.log(`[sync-upstream] payload: ${id} stands landed, and the bundle the host embeds stands at ${relative(REPOSITORY_ROOT, at)}`);
+  for (const { id, at } of syncOpenAlgoFrontend(project)) {
+    console.log(`[sync-upstream] payload: ${id} stands landed at ${relative(REPOSITORY_ROOT, at)}`);
   }
 }
 
@@ -65,16 +57,22 @@ function fronts(projects, environment) {
   }
 }
 
+/**
+ * The chain, in the one order the product reads it: the trees stand taken, the card of every workspace of them stands
+ * written, every front end of them stands installed, the lock of the product stands resolved, the module every crate of
+ * the product is built with stands built from that lock, and the wrapper that hands the module to the compiler stands
+ * built from it too.
+ */
 export async function compose(projects, environment) {
   notice();
   take(projects, environment);
-  syncAbsorbedMembers();
-  const held = layHarness(projects);
-  console.log(`[sync-upstream] seams: ${held.declarations} declaration(s) stand laid, and ${held.units.length} unit(s) of the trees stand held`);
+  const held = syncAbsorbedMembers();
+  console.log(`[sync-upstream] members: ${held.adapters.length} crate(s) this repository adds stand as members beside the ${held.cards} tree(s) taken`);
+  fronts(projects, environment);
+  cratesLock(environment);
   buildWrapper(environment);
   wrapperCard();
-  cratesLock(environment);
+  buildEdge(environment);
   console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPOSITORY_ROOT, wrapperCard())} is the same value for the builds that read a card`);
-  fronts(projects, environment);
-  payload(projects, hostEnvironment());
+  payload(projects);
 }

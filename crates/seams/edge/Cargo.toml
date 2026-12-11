@@ -1,0 +1,20 @@
+[package]
+name = "lvpa_edge"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "AGPL-3.0-only"
+publish = false
+description = "The one module every crate of the product is built with: the two providers it answers for"
+
+[lib]
+name = "lvpa_edge"
+crate-type = ["rlib"]
+
+[dependencies]
+lvpa-codebuddy-adapter = { path = "../codebuddy-adapter" }
+lvpa-qoder-adapter = { path = "../qoder-adapter" }
+serde_json = "1"
+
+[lints.rust]
+unexpected_cfgs = "allow"

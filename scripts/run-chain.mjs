@@ -3,16 +3,12 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { speakRun } from './target-dir.mjs';
 import { hostEnvironment, chainOf } from './build-environment.mjs';
-import { absorbedProjects, mirrorRoot, packageScript, seriesHome } from './absorbed-sources.mjs';
+import { absorbedProjects, packageScript, productRoot } from './absorbed-sources.mjs';
 import { compose } from './sync-upstream.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
 async function spoken(command, args, cwd, environment) {
   return speakRun(command, args, { cwd, environment, stdio: 'inherit', windowsHide: true });
-}
-
-function hostRoot() {
-  return mirrorRoot(seriesHome());
 }
 
 async function pack(environment) {
@@ -22,7 +18,7 @@ async function pack(environment) {
 }
 
 async function dev(environment) {
-  await spoken(process.execPath, [pnpmEntry(environment), 'run', 'desktop:dev'], hostRoot(), environment);
+  await spoken(process.execPath, [pnpmEntry(environment), 'run', 'desktop:dev'], productRoot(), environment);
   return 0;
 }
 

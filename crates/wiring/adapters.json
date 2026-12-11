@@ -1,0 +1,6 @@
+{
+  "crates": [
+    { "at": "crates/seams/codebuddy-adapter" },
+    { "at": "crates/seams/qoder-adapter" }
+  ]
+}

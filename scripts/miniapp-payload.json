@@ -1,18 +1,9 @@
 {
-  "_comment": "The one app this repository lands: the identity card the host opens, the assets it embeds, and the closure it stages.",
+  "_comment": "The one app this repository lands: the page the build wrote, the Chinese the app speaks, and the meta card it stands opened by.",
   "appId": "openalgo",
   "source": "openalgo",
   "version": 1,
-  "runtime": "python",
   "locale": "zh-CN",
   "bundleRoot": "src/crates/contracts/product-domains/src/assets/openalgo",
-  "bundles": "src/crates/contracts/product-domains/src/miniapp/builtin.rs",
-  "cards": [
-    "meta.json"
-  ],
-  "startCard": [
-    "meta.json"
-  ],
-  "closure": "python-packages",
-  "interpreter": "python"
+  "words": "crates/seams/openalgo-words/words.ts"
 }

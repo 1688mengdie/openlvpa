@@ -1,15 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { REPOSITORY_ROOT } from "./target-dir.mjs";
-import { statedPlace, targetDir } from "./absorbed-sources.mjs";
+import { productRoot, targetDir } from "./absorbed-sources.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
 const CARGO_DIRECTORY = ".cargo";
 
 const CARD = "config.toml";
-
-const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
 
 export const WRAPPER_VARIABLE = "RUSTC_WRAPPER";
 
@@ -68,12 +65,13 @@ export function chainOf(host) {
   return Object.freeze({ ...host, ...carriedChain() });
 }
 
+/**
+ * The values a build of the product runs under, and nothing of this repository: the target directory stands inside the
+ * product, and the wrapper is the one the product carries. The product reads neither this repository nor a take.
+ */
 function carriedChain() {
   return {
     CARGO_TARGET_DIR: targetDir(),
-    LVPA_REPO_ROOT: REPOSITORY_ROOT,
-    LVPA_MIRROR_ROOT: mirrorDirectory(),
-    LVPA_ABSORBED_SOURCES: DECLARATION,
     [WRAPPER_VARIABLE]: wrapperBinary(),
   };
 }
@@ -84,16 +82,12 @@ export function chainBuildingWrapper() {
   return rest;
 }
 
-function mirrorDirectory() {
-  return statedPlace("成品仓");
-}
-
 export function wrapperBinary() {
   return join(targetDir(), WRAPPER_PROFILE, `${WRAPPER}.exe`);
 }
 
 export function wrapperCard() {
-  const card = join(mirrorDirectory(), CARGO_DIRECTORY, CARD);
+  const card = join(productRoot(), CARGO_DIRECTORY, CARD);
   mkdirSync(dirname(card), { recursive: true });
   writeFileSync(card, `[build]\nrustc-wrapper = ${JSON.stringify(wrapperBinary().replace(/\\/g, "/"))}\n`, "utf8");
   return card;
