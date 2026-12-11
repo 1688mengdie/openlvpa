@@ -670,13 +670,14 @@ function landingProduct(project) {
   return root;
 }
 
-export function buildMiniApp(project, payload, environment) {
+export async function buildMiniApp(project, payload, environment) {
   const tree = payloadFrontendOf(project);
   const { command, root } = frontendProduct(project);
   const held = pnpmEnvironment(environment);
-  run(process.execPath, [pnpmEntry(held), 'install', '--config.node-linker=hoisted', '--ignore-scripts'], tree, held);
+  const entry = await pnpmEntry(held);
+  run(process.execPath, [entry, 'install', '--config.node-linker=hoisted', '--ignore-scripts'], tree, held);
   rmSync(root, { recursive: true, force: true });
-  run(process.execPath, [pnpmEntry(held), 'run', command], tree, held);
+  run(process.execPath, [entry, 'run', command], tree, held);
   if (!existsSync(join(root, LANDED.page)) || readdirSync(root).length === 0) {
     throw new Error(
       `[sync-openalgo-frontend] ${root} carries no page or no file once \`${command}\` ran in it, and the product the host reads is ` +

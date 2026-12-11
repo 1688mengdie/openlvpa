@@ -51,10 +51,10 @@ function release(project, target) {
   return syncOpenAlgoFrontend(project, target);
 }
 
-function payload(projects, environment) {
+async function payload(projects, environment) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
-  const product = buildMiniApp(project, declared, environment);
+  const product = await buildMiniApp(project, declared, environment);
   for (const held of release(project, payloadLandingOf(project))) {
     console.log(`[sync-upstream] payload: ${held.id} stands released from the product at ${product} into ${held.target}`);
   }
@@ -65,12 +65,12 @@ export async function compose(projects, environment) {
   take(projects, environment);
   syncAbsorbedMembers();
   patches();
-  payload(projects, environment);
+  await payload(projects, environment);
   buildWrapper(environment);
   wrapperCard();
   cratesLock(environment);
   console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPOSITORY_ROOT, wrapperCard())} is the same value for the builds that read a card`);
-  fronts(projects, environment);
+  await fronts(projects, environment);
 }
 
 function patchOne(name, place, site, face) {
@@ -124,11 +124,11 @@ function patches() {
   console.log(`[sync-upstream] patches: ${declared.length} declaration(s) stand laid, and the root card carries the tables they add to`);
 }
 
-function fronts(projects, environment) {
+async function fronts(projects, environment) {
   for (const project of projects) {
     if (mechanism(project) === 'python-payload') continue;
     const held = pnpmEnvironment(environment);
-    run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', `--dir=${mirrorRoot(project)}`], mirrorRoot(project), held);
+    run(process.execPath, [await pnpmEntry(held), 'install', '--ignore-scripts', `--dir=${mirrorRoot(project)}`], mirrorRoot(project), held);
   }
 }
 
