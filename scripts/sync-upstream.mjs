@@ -17,7 +17,6 @@ import {
   directoryOf,
   faceFiles,
   hiddenFromWalk,
-  importLanded,
   independentCrateRoots,
   installStepFileOf,
   isDirectoryEntry,
@@ -432,8 +431,7 @@ function applyPatch(name, entry, project) {
   const at = join(landedRoot(project), ...treeMember(entry.file).split('/'));
   if (entry.writes !== undefined && entry.anchors === undefined && entry.removes === undefined) {
     mkdirSync(dirname(at), { recursive: true });
-    const standing = existsSync(at) ? readFileSync(at, 'utf8').replace(/\r\n/g, '\n') : null;
-    writeFileSync(at, importLanded(standing, seedAt(entry.writes)), 'utf8');
+    writeFileSync(at, seedAt(entry.writes), 'utf8');
     return { laid: true, said: `lays ${entry.file}` };
   }
   if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the tree carries no such source` };

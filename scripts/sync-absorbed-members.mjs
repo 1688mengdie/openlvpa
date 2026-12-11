@@ -54,8 +54,6 @@ const LANDED_EDGES = join(REPOSITORY_ROOT, 'scripts', 'extended-dependencies.jso
 
 const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
-let memberCache = null;
-
 const ATTRIBUTES_SENTINEL = '# [upstream-sync]';
 
 const COMMENTED = '//lvpa-commented//';
@@ -1460,10 +1458,7 @@ function takeDependencyRows(project) {
 }
 
 export function memberDirectories() {
-  if (memberCache !== null) return memberCache;
-  const held = expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
-  memberCache = held.some((directories) => directories.size !== 0) ? held : memberCache;
-  return memberCache;
+  return expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
 }
 
 function treeMemberDirectories(project, rows) {
@@ -2543,7 +2538,6 @@ export function syncAbsorbedMembers({ quiet = false } = {}) {
   });
   buildRoot();
   landSeamSources();
-  memberCache = null;
   rootCard();
   if (!quiet) {
     console.log(`[sync-absorbed-members] wrote the mirror card; ${landed.cards} member card(s) stand as their trees state them`);

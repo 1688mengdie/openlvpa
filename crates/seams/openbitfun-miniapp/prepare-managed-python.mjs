@@ -29,12 +29,6 @@ const matches = (archive, expected) => {
   }
 };
 
-/**
- * The python a package carries, as `[tree, destination, carried]` for `backendResources`: the interpreter a MiniApp
- * backend runs on, unpacked once from the asset the card states for the triple this package is built for, below the
- * resource root the backend releases it out of. A triple the card states no asset for throws, and the digest is
- * checked against the one the asset states.
- */
 export function managedPythonResource(target) {
   const card = managedPythonCard();
   const buildRoot = join(root, "target/managed-python");
