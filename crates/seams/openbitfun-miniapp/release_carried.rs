@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use crate::util::errors::*;
 
-const MANAGED_RESOURCES_DIR: &str = "resources";
+use super::{MANAGED_PYTHON_DIR, MANAGED_RESOURCES_DIR};
 
 pub fn packaged_resource_root() -> PathBuf {
     let Ok(exe) = std::env::current_exe() else {
@@ -23,7 +23,7 @@ pub fn packaged_resource_root() -> PathBuf {
     beside
 }
 
-fn overlay_tree(from: &Path, into: &Path) -> OpenBitFunResult<()> {
+pub(super) fn overlay_tree(from: &Path, into: &Path) -> OpenBitFunResult<()> {
     std::fs::create_dir_all(into)
         .map_err(|error: std::io::Error| OpenBitFunError::io(format!("create {} failed: {error}", into.display())))?;
     let entries = std::fs::read_dir(from)
