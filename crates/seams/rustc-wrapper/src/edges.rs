@@ -259,7 +259,7 @@ pub struct TableEdge {
     pub table: TableName,
     pub key: Key,
     pub version: Stated<Version>,
-    pub features: Stated<Vec<String>>,
+    pub features: Vec<String>,
     pub path: Option<String>,
 }
 
@@ -273,7 +273,7 @@ impl TableEdge {
             table: Header::of_a_name(table)?.table()?,
             key,
             version: Stated::None,
-            features: Stated::None,
+            features: Vec::new(),
             path: None,
         })
     }
@@ -329,7 +329,7 @@ pub fn declared() -> Vec<TableEdge> {
             };
             let package = field("package").as_deref().and_then(Package::of).unwrap_or(Package(key.as_str().to_string()));
             let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
-            let features = features_of_a_row(&row);
+            let features = features_of_a_row(&row.to_string());
             let (version, path) = crate::edges::stated_in(&tree, &crate_card, &scope);
             let version = Stated::from(version.as_deref());
             match out.entry((card.as_ref().map(|one| one.as_str().to_string()), package.as_str().to_string())) {
@@ -338,9 +338,10 @@ pub fn declared() -> Vec<TableEdge> {
                     if edge.version.given().is_none() {
                         edge.version = version;
                     }
-                    match edge.features.given_mut().filter(|_| matches!(features, Stated::Given(_))) {
-                        Some(stated) => stated.extend(features.given().cloned().unwrap_or_default()),
-                        None => edge.features = features,
+                    for name in features {
+                        if !edge.features.iter().any(|one| one == &name) {
+                            edge.features.push(name);
+                        }
                     }
                 }
                 std::collections::btree_map::Entry::Vacant(none) => {
@@ -365,11 +366,20 @@ fn rows_of(face: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     rows
 }
 
-fn features_of_a_row(row: &serde_json::Value) -> Stated<Vec<String>> {
-    match row.get("features").and_then(|one| one.as_array()) {
-        Some(names) => Stated::Given(names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect()),
-        None => Stated::None,
-    }
+fn features_of_a_row(row: &str) -> Vec<String> {
+    let Some(table) = row.strip_prefix('{') else {
+        return Vec::new();
+    };
+    let features = stated_field(&format!("{{ {table}"), "features");
+    let Some(names) = features.strip_prefix('[') else {
+        return Vec::new();
+    };
+    names
+        .trim_end_matches(']')
+        .split(',')
+        .map(|one| one.trim().trim_matches(|one| one == '"' || one == '\'').to_string())
+        .filter(|one| !one.is_empty())
+        .collect()
 }
 
 pub fn card_name(card: &Path) -> Option<String> {

@@ -1,7 +1,7 @@
-import type { Word } from './index'
-import { wordFor } from './index'
+import type { Word } from './words'
+import { wordFor } from './words'
 
-export const PAGE_TITLES: Record<string, Word> = {
+const PAGE_WORDS = {
   '/': 'page.home',
   '/faq': 'page.faq',
   '/setup': 'page.setup',
@@ -74,9 +74,9 @@ export const PAGE_TITLES: Record<string, Word> = {
   '/playground': 'page.playground',
   '/historify': 'page.historify',
   '/historify/charts': 'page.historifyCharts',
-}
+} as const satisfies Record<string, Word>
 
-export const DYNAMIC_TITLES: Array<{ pattern: RegExp; title: Word }> = [
+const PATTERN_WORDS = [
   { pattern: /^\/python\/[^/]+\/edit$/, title: 'page.editStrategy' },
   { pattern: /^\/python\/[^/]+\/logs$/, title: 'page.strategyLogs' },
   { pattern: /^\/python\/[^/]+\/schedule$/, title: 'page.scheduleStrategy' },
@@ -87,13 +87,11 @@ export const DYNAMIC_TITLES: Array<{ pattern: RegExp; title: Word }> = [
   { pattern: /^\/flow\/editor\/[^/]+$/, title: 'page.flowEditor' },
   { pattern: /^\/historify\/charts\/[^/]+$/, title: 'page.historifyCharts' },
   { pattern: /^\/websocket\/test\/\d+$/, title: 'page.websocketTest' },
-]
+] as const satisfies ReadonlyArray<{ pattern: RegExp; title: Word }>
 
-export function titleFor(pathname: string): string | null {
-  const held = PAGE_TITLES[pathname]
-  if (held !== undefined) return wordFor(held)
-  for (const { pattern, title } of DYNAMIC_TITLES) {
-    if (pattern.test(pathname)) return wordFor(title)
-  }
-  return null
+export function titleFor(pathname: string): string {
+  const held: Word | undefined =
+    PAGE_WORDS[pathname as keyof typeof PAGE_WORDS] ??
+    PATTERN_WORDS.find((one) => one.pattern.test(pathname))?.title
+  return wordFor(held ?? 'brand.name')
 }

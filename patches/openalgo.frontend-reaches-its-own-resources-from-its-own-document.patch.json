@@ -1,0 +1,23 @@
+{
+  "landed": "frontend:openalgo/frontend",
+  "anchors": [
+    {
+      "file": "src/pages/NotFound.tsx",
+      "name": "NotFound",
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openalgo-words/notFound.ts", "name": "NotFound", "kind": "ts-fn" }
+    },
+    {
+      "file": "src/pages/RateLimited.tsx",
+      "name": "RateLimited",
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openalgo-words/rateLimited.ts", "name": "RateLimited", "kind": "ts-fn" }
+    },
+    {
+      "file": "src/pages/ServerError.tsx",
+      "name": "ServerError",
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openalgo-words/serverError.ts", "name": "ServerError", "kind": "ts-fn" }
+    }
+  ]
+}

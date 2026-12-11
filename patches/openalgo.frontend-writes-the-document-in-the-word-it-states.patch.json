@@ -1,9 +1,10 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "applies": [
+  "removes": [
     {
-      "files": ["src/hooks/usePageTitle.ts"],
-      "writes": "crates/seams/openalgo-words/usePageTitle.ts"
+      "name": "usePageTitle",
+      "kind": "ts-fn",
+      "file": "src/hooks/usePageTitle.ts"
     }
   ]
 }

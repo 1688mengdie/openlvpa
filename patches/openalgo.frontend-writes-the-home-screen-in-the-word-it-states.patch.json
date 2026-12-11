@@ -1,0 +1,28 @@
+{
+  "landed": "frontend:openalgo/frontend",
+  "removes": [
+    {
+      "name": "integrations",
+      "kind": "ts-const",
+      "file": "src/pages/Home.tsx"
+    },
+    {
+      "name": "VARSITY_COURSES",
+      "kind": "ts-const",
+      "file": "src/pages/Home.tsx"
+    },
+    {
+      "name": "platformDesks",
+      "kind": "ts-const",
+      "file": "src/pages/Home.tsx"
+    }
+  ],
+  "anchors": [
+    {
+      "file": "src/pages/Home.tsx",
+      "name": "Home",
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openalgo-words/home.ts", "name": "Home", "kind": "ts-fn" }
+    }
+  ]
+}

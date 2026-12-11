@@ -1,0 +1,11 @@
+{
+  "landed": "frontend:openalgo/frontend",
+  "anchors": [
+    {
+      "file": "src/components/layout/Navbar.tsx",
+      "name": "Navbar",
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openalgo-words/navbar.ts", "name": "Navbar", "kind": "ts-fn" }
+    }
+  ]
+}

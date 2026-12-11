@@ -40,14 +40,14 @@
       "name": "ai_context",
       "kind": "unit-member",
       "host": "MiniAppUpdatePatch",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/lifecycle.patchBackend", "name": "backend", "kind": "rs-field" }
+      "writes": { "file": "crates/seams/openbitfun-miniapp/lifecycle.patchBackend", "name": "backend", "kind": "rs-field", "host": "MiniAppUpdatePatch" }
     },
     {
       "file": "src/miniapp/lifecycle.rs",
       "name": "ai_context",
       "kind": "unit-member",
       "host": "MiniAppCreateInput",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/lifecycle.createInputBackend", "name": "backend", "kind": "rs-field" }
+      "writes": { "file": "crates/seams/openbitfun-miniapp/lifecycle.createInputBackend", "name": "backend", "kind": "rs-field", "host": "MiniAppCreateInput" }
     },
     {
       "file": "src/miniapp/lifecycle.rs",

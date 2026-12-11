@@ -4,6 +4,10 @@
     {
       "file": "src/i18n/index.ts",
       "writes": "crates/seams/openalgo-words/index.ts"
+    },
+    {
+      "file": "src/i18n/words.ts",
+      "writes": "crates/seams/openalgo-words/words.ts"
     }
   ]
 }

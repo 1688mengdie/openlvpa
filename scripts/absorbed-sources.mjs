@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { applyAnchors, assertKind, onlyOne, seedText, seedUnitText } from './located.mjs';
+import { MEMBER_KINDS, applyAnchors, assertKind, onlyOne, seedText, seedUnitText } from './located.mjs';
 import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
@@ -258,7 +258,8 @@ function unitTextAt(text, writes, held) {
   if (typeof writes.name !== 'string' || writes.name === '') {
     throw new Error(`a declaration names ${JSON.stringify(held)} and no unit of it, and a seed file carries the unit a site lands`);
   }
-  return seedUnitText(text, writes.name, writes.kind, held, writes.through);
+  const host = MEMBER_KINDS.includes(writes.kind) && typeof writes.host === 'string' && writes.host !== '' ? writes.host : undefined;
+  return seedUnitText(text, writes.name, writes.kind, held, writes.through, host);
 }
 
 const rootedAt = (one, base) => base === '' || one === base || one.startsWith(`${base}/`);
@@ -787,7 +788,8 @@ export function faceFiles(face, place) {
 function namedSites(entry) {
   const sites = (key) => (Array.isArray(entry?.[key]) ? entry[key] : []).map((site) => {
     assertKind(site?.name, site?.kind);
-    return { name: site.name, kind: site.kind, ...(site.host === undefined ? {} : { host: site.host }), ...(site.through === undefined ? {} : { through: site.through }), writes: site.writes };
+    const writes = typeof site.writes === 'object' && site.writes !== null && site.host !== undefined ? { ...site.writes, host: site.host } : site.writes;
+    return { name: site.name, kind: site.kind, ...(site.host === undefined ? {} : { host: site.host }), ...(site.through === undefined ? {} : { through: site.through }), writes };
   });
   return { ...(entry.writes === undefined ? {} : { writes: entry.writes }), ...(entry.anchors === undefined ? {} : { anchors: sites('anchors') }), ...(entry.removes === undefined ? {} : { removes: sites('removes') }) };
 }

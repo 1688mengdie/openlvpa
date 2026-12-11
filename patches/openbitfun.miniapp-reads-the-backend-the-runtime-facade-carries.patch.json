@@ -3,11 +3,9 @@
   "anchors": [
     {
       "file": "src/miniapp/runtime_facade.rs",
-      "name": "i18n",
-      "kind": "unit-member",
-      "host": "imported_app",
-      "through": "END",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/facade.importedEnd", "name": "backend", "kind": "rs-field" }
+      "name": "imported_app",
+      "kind": "rs-fn",
+      "writes": { "file": "crates/seams/openbitfun-miniapp/facade.imported", "name": "imported_app", "kind": "rs-fn" }
     },
     {
       "file": "src/miniapp/runtime_facade.rs",

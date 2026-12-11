@@ -69,8 +69,11 @@ function codeOffsets(text) {
       if (character === quote) quote = null;
       continue;
     }
-    if (character === '/' && text[at + 1] === '/') {
-      while (at < text.length && text[at] !== '\n') marked[at++] = 1;
+    if (character === '/' && text[at + 1] === '/' && marked[at - 1] !== 2) {
+      const stop = text.indexOf('\n', at);
+      const end = stop === -1 ? text.length : stop;
+      for (let scan = at; scan < end; scan += 1) marked[scan] = 1;
+      at = end - 1;
       continue;
     }
     if (character === '/' && text[at + 1] === '*') {
@@ -80,10 +83,13 @@ function codeOffsets(text) {
       at += 1;
       continue;
     }
-    if (character === "'" && /^'[A-Za-z_]/u.test(text.slice(at, at + 2))) {
-      at += 1;
-      while (at < text.length && /[A-Za-z0-9_]/u.test(text[at])) at += 1;
-      continue;
+    if (character === "'" && /^'[A-Za-z_]/u.test(text.slice(at, at + 2)) && marked[at - 1] !== 2 && text[at - 1] !== "'") {
+      const stop = text.indexOf("'", at + 1);
+      if (stop !== -1 && !/[\r\n]/u.test(text.slice(at, stop))) {
+        for (let scan = at; scan <= stop; scan += 1) marked[scan] = 1;
+        at = stop;
+        continue;
+      }
     }
     if (character === '"' || character === "'" || character === '`') {
       quote = character;
@@ -94,7 +100,10 @@ function codeOffsets(text) {
   return marked;
 }
 
+/// The block whose opens is `from`, its braces counted from the text itself: the one opened at `from`, so the search
+/// starts on the character the caller states as the opening.
 export function blockAt(text, from) {
+  if (!OPENING.has(text[from])) return null;
   const marked = codeOffsets(text);
   const holds = [];
   for (let at = from; at < text.length; at += 1) {
@@ -106,20 +115,21 @@ export function blockAt(text, from) {
     }
     if (holds.length === 0 || OPENING.get(holds[holds.length - 1]) !== character) continue;
     holds.pop();
-    if (holds.length === 0) return { opens: at, closes: at };
+    if (holds.length === 0) return { opens: from, closes: at };
   }
   return null;
 }
 
-function unitSpan(text, at) {
-  const head = text.slice(at);
-  const brace = bodyBrace(text, at);
+function unitSpan(text, at, bound) {
+  const bare = bodyBrace(text, at);
+  const opened = bare !== -1 && bound ? deeperBrace(text, at) : bare;
+  const brace = opened === -1 ? bare : opened;
   if (brace !== -1) {
     const block = blockAt(text, brace);
-    return block === null ? at + head.length : block.closes + 1;
+    return block === null ? text.length : block.closes + 1;
   }
-  const stop = [head.search(/;/u), head.search(/\n/u)].filter((one) => one !== -1).sort((one, two) => one - two)[0];
-  return at + (stop === undefined ? head.length : stop + 1);
+  const stop = [text.indexOf(';', at), text.indexOf('\n', at)].filter((one) => one !== -1).sort((one, two) => one - two)[0];
+  return stop === undefined ? text.length : stop + 1;
 }
 
 /// The brace that opens the body of the unit whose head starts at `at`: the one standing outside every parameter list,
@@ -135,22 +145,64 @@ function bodyBrace(text, at) {
       continue;
     }
     if (character === '{') return scan;
-    if (character === ';' || character === '"') return -1;
+    if (character === ';') return -1;
     scan += 1;
   }
   return -1;
 }
 
+/// The brace a `const` states as its first value: the one that opens after the annotation the name carries, which a
+/// `const` of a table or an array type states in braces of its own.
+function deeperBrace(text, at) {
+  let scan = at;
+  while (scan < text.length) {
+    const character = text[scan];
+    if (character === '(' || character === '[') {
+      const block = blockAt(text, scan);
+      if (block === null) return -1;
+      scan = block.closes + 1;
+      continue;
+    }
+    if (character === '=') break;
+    if (character === '{') {
+      const block = blockAt(text, scan);
+      if (block === null) return -1;
+      scan = block.closes + 1;
+      continue;
+    }
+    if (character === ';') return -1;
+    scan += 1;
+  }
+  return bodyBrace(text, scan);
+}
+
 function tsUnits(text, name, kind) {
   const found = [];
   for (const lead of text.matchAll(TS_LEAD)) {
-    if (kind === 'ts-const' && !/^[ \t]*(?:export[ \t]+)?const[ \t]+/u.test(lead[0])) continue;
-    const at = lead.index + lead[0].length;
+    const head = lead[0];
+    const at = lead.index + head.length;
+    if (kind === 'ts-const' && !/^[ \t]*(?:export[ \t]+)?const[ \t]+/u.test(head.replace(/^\n/u, ''))) continue;
     const named = text.slice(at).match(/^[A-Za-z_$][A-Za-z0-9_$]*/u);
     if (named === null || named[0] !== name) continue;
-    found.push({ start: at, end: unitSpan(text, at) });
+    const end = unitEnd(text, at, /\b(?:const|let|var)[ \t]+$/u.test(head));
+    if (end === -1) continue;
+    found.push({ start: at, end });
   }
   return found;
+}
+
+/// Where the unit whose head starts at `at` stops: the unit's whole statement, so a declaration that writes a unit back
+/// takes away the terminator the source stated with it.
+function unitEnd(text, at, belowBare = false) {
+  const span = unitSpan(text, at, belowBare);
+  const rest = text.slice(span, span + 1);
+  return rest === ';' ? span + 1 : span;
+}
+
+/// A Rust item's head states no terminator, so a head run into the statement above it is no head this text opens.
+function opensAt(text, at) {
+  const before = text.slice(0, at).split('\n').pop();
+  return /^[ \t]*$/u.test(before === undefined ? '' : before) || /[;{}]$/u.test((before ?? '').trimEnd());
 }
 
 function rsUnits(text, name, kind = 'any') {
@@ -174,6 +226,7 @@ function rsUnits(text, name, kind = 'any') {
     const at = lead.index + lead[0].length;
     const named = text.slice(at).match(/^[A-Za-z_][A-Za-z0-9_]*/u);
     if (named === null || named[0] !== held) continue;
+    if (!opensAt(text, at)) continue;
     found.push({ start: at, end: unitSpan(text, at) });
   }
   return found;
@@ -181,7 +234,7 @@ function rsUnits(text, name, kind = 'any') {
 
 /// The words a Rust item opens with, by the kind a declaration names: a type stands as a struct, an enum, a trait or
 /// a type alias, a function as a fn, and neither reads the other's head.
-const RS_HEADS = Object.freeze({
+export const RS_HEADS = Object.freeze({
   'rs-type': 'struct|enum|trait|type',
   'rs-fn': 'fn|const|static|mod',
   any: 'fn|struct|enum|trait|mod|const|static|type|impl',
@@ -278,7 +331,7 @@ export function stateAt(source, name, kind, host, file, through) {
     case 'toml-key':
       return tomlRows(source, name);
     case 'json-key':
-      return [...source.matchAll(new RegExp(`"${name}"\\s*:`, 'gu'))].map((row) => ({ start: row.index, end: row.index + row[0].length }));
+      return jsonSpans(source);
     case 'jsx-element':
       return [...source.matchAll(new RegExp(`<(/?)${name}(?=[\\s/>])`, 'gu'))].map((row) => ({ start: row.index, end: row.index + row[0].length }));
     case 'unit-member':
@@ -291,15 +344,43 @@ export function stateAt(source, name, kind, host, file, through) {
   }
 }
 
-/// A member stands once inside the named unit it belongs to: the unit carries exactly the one reading of its own name,
-/// and the range is the member alone, so the text a seam states takes the member's place and not the unit's.
+/// The keys of a JSON text, each with the value it states: a member is a key and the value under it, so the range reaches
+/// from the key to where its value ends.
+function jsonSpans(source) {
+  const spans = [];
+  for (const row of source.matchAll(/"[^"]*"\s*:/gu)) {
+    const start = row.index;
+    let at = row.index + row[0].length;
+    while (at < source.length && /\s/u.test(source[at])) at += 1;
+    spans.push({ start, end: jsonValueEnd(source, at) });
+  }
+  return spans;
+}
+
+function jsonValueEnd(source, at) {
+  const opening = source[at];
+  if (opening === '{' || opening === '[') {
+    const block = blockAt(source, at);
+    return block === null ? at : block.closes + 1;
+  }
+  if (opening === '"') {
+    let scan = at + 1;
+    while (scan < source.length && source[scan] !== '"') scan += source[scan] === '\\' ? 2 : 1;
+    return scan + 1;
+  }
+  let scan = at;
+  while (scan < source.length && !/[,\]}\n]/u.test(source[scan])) scan += 1;
+  return scan;
+}
+
+/// A member stands once inside the unit it belongs to, so the range is the member alone and the text a seam states takes
+/// the member's place and not the unit's.
 function membersIn(text, host, name, file, through) {
   if (typeof host !== 'string' || host === '') {
     throw new Error(`\`${name}\` stands inside another unit, and a declaration naming it states that unit`);
   }
-  const owners = [...new Set(hostUnits(text, host, file))];
   const found = [];
-  for (const owner of owners) {
+  for (const owner of innermost(hostUnits(text, host, file))) {
     const inner = text.slice(owner.start, owner.end);
     const hits = readings(inner, name);
     for (let index = 0; index < hits.length; index += 1) {
@@ -313,6 +394,13 @@ function membersIn(text, host, name, file, through) {
     }
   }
   return found;
+}
+
+/// The units that stand in no other unit of the same set: a `mod` carries the file's own items and an item of it carries
+/// the fields inside it, so a member read off a unit standing inside another reads once, off the one that stands outer.
+function innermost(owned) {
+  const unique = [...new Map(owned.map((one) => [`${one.start}:${one.end}`, one])).values()];
+  return unique.filter((one) => !unique.some((other) => other.start <= one.start && one.end <= other.end && other.start !== one.start));
 }
 
 /// Where the lines a member spans stop: `through` names an identifier the member runs through, a unit the member runs
@@ -349,9 +437,22 @@ function fieldHeads(text, name) {
   return found;
 }
 
-function hostUnits(text, host, file) {
-  const held = file === undefined ? [...tsUnits(text, host), ...rsUnits(text, host)] : (rustFile(file) ? rsUnits(text, host) : tsUnits(text, host));
-  return held.length > 0 ? held : (rustFile(file) ? tsUnits(text, host) : rsUnits(text, host));
+export function hostUnits(text, host, file) {
+  const rust = file === undefined ? (rsUnits(text, host).length > 0 ? true : tsUnits(text, host).length === 0) : rustFile(file);
+  return rust ? rsScopes(text, host) : tsUnits(text, host);
+}
+
+/// The units a member stands in, read off a Rust source: the item the name states, and the `mod` of that name, whose body
+/// is the area of the file it stands in — through it the file's own items are the members the host carries.
+function rsScopes(text, host) {
+  const held = rsUnits(text, host);
+  for (const module of rsUnits(text, host, 'rs-fn')) {
+    if (!/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+$/u.test(text.slice(text.lastIndexOf('\n', module.start) + 1, module.start))) continue;
+    const brace = bodyBrace(text, module.start);
+    const block = brace === -1 ? null : blockAt(text, brace);
+    if (block !== null) held.push({ start: block.opens, end: block.closes + 1 });
+  }
+  return held;
 }
 
 function rustFile(file) {
@@ -414,20 +515,9 @@ export function seedText(seed) {
 
 /// The body of one unit a seed file carries under its own name: a member stands inside the unit it belongs to and every
 /// other unit stands whole, so a seed file states the unit it lands and never the source around it.
-export function seedUnitText(text, name, kind, file, through) {
-  const host = MEMBER_KINDS.includes(kind) ? hostOf(text, name) : undefined;
-  const site = onlyOne(text, name, kind, file, host, file, through);
+export function seedUnitText(text, name, kind, file, through, host) {
+  const site = onlyOne(text, name, kind, file, MEMBER_KINDS.includes(kind) ? host : undefined, file, through);
   return text.slice(site.start, site.end);
-}
-
-/// The unit a member stands in: the one unit of the seed file carrying exactly one reading of the member's own name.
-function hostOf(text, name) {
-  const held = [];
-  for (const kind of Object.keys(RS_HEADS)) {
-    if (rsUnits(text, name, kind).length > 0) held.push(name);
-  }
-  if (tsUnits(text, name).length > 0) held.push(name);
-  return held.find((one) => hostUnits(text, one, undefined).length === 1);
 }
 
 /// The text a declaration lays: every anchor reads one named unit, a member standing inside the unit it belongs to and

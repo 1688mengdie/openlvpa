@@ -68,7 +68,7 @@ const HOST_ATTRIBUTES = join(REPOSITORY_ROOT, ATTRIBUTES_HOME);
 
 const VENDOR_DIRECTORY = 'vendor';
 
-const LANDED_FACES = ['series', 'features'];
+const LANDED_FACES = ['series'];
 
 const DEPENDENCIES_TABLE = 'workspace.dependencies';
 
@@ -1371,8 +1371,8 @@ function landedTable() {
     if (!LANDED_FACES.includes(name)) {
       throw new Error(
         `[sync-absorbed-members] ${at} carries \`${name}\`, and that table settles crates on ` +
-          `\`${LANDED_FACES.join('` and `')}\` alone: \`series\` states the one series the mirror resolves and \`features\` the ` +
-          'features the mirror adds to the series its cards state',
+          `\`${LANDED_FACES.join('` and `')}\` alone: \`series\` states the one series the mirror resolves, and a feature the mirror ` +
+          'adds to a series is written there beside the row the tree states',
       );
     }
   }
@@ -2334,8 +2334,43 @@ function writeTreeCards(project, writtenWheres) {
   return written;
 }
 
+function seriesEdges(project, crates) {
+  const stated = rowFeatures(readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8'));
+  for (const crate of crates) {
+    if (!stated.has(crate.key)) {
+      throw new Error(
+        `[sync-absorbed-members] patches/ requires \`${crate.key}\` of ${project.id}, and the card at ${crateCardOf(project)} states no row of ` +
+          'it: a feature the mirror adds to a series is a feature of the row the tree states, so the tree states the row',
+      );
+    }
+  }
+  return crates.map((crate) => {
+    const features = crate.features.filter((name) => !(stated.get(crate.key)?.has(name) ?? false));
+    return features.length === 0 ? crate : { ...crate, features };
+  });
+}
+
+function rowFeatures(text) {
+  const held = new Map();
+  for (const table of dependencyNames(text)) {
+    for (const entry of tableEntries(text, table, TREE_MANIFEST)) {
+      if (!held.has(entry.key)) held.set(entry.key, new Set());
+      const stated = entry.value.match(/features\s*=\s*\[([^\]]*)\]/u);
+      if (stated === null) continue;
+      for (const name of featureNames(`[${stated[1]}]`)) held.get(entry.key).add(name);
+    }
+  }
+  return held;
+}
+
+function dependencyNames(text) {
+  return [...new Set(contentLines(text)
+    .map((line) => line.trim().match(/^\[([^[\]]+)\]$/u)?.[1].trim() ?? '')
+    .filter((head) => DEMANDED_TABLE.test(head)))];
+}
+
 function patchedCrates(projects) {
-  return projects.flatMap((project) => patchedCrateEdges(project));
+  return projects.flatMap((project) => seriesEdges(project, patchedCrateEdges(project)));
 }
 
 function patchedReach(text, crates, project) {
