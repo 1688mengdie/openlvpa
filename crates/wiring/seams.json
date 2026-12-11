@@ -1,6 +1,6 @@
 {
   "crates": [
-    { "crate": "src/crates/adapters/ai-adapters", "bodies": "crates/seams/edge/sites/ai-adapters" },
-    { "crate": "src/apps/desktop", "bodies": "crates/seams/edge/sites/desktop" }
+    { "crate": "src/crates/adapters/ai-adapters", "takes": ["client/sse.rs", "client/http.rs"], "bodies": "crates/seams/edge/sites/ai-adapters" },
+    { "crate": "src/apps/desktop", "takes": ["client/sse.rs", "client/http.rs"], "bodies": "crates/seams/edge/sites/desktop" }
   ]
 }

@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
-use lvpa_rustc_wrapper::{forward, in_product, product_root, rewrite, seams_of};
+use lvpa_rustc_wrapper::{forward, in_product, product_root, seams_applied, seams_of};
 
 fn main() {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
@@ -21,7 +21,7 @@ fn main() {
     if seams.is_empty() {
         exit(forward(&program, &rest).unwrap_or(1));
     }
-    if let Err(error) = rewrite::apply(&root, seams) {
+    if let Err(error) = seams_applied(&root, seams) {
         eprintln!("[lvpa-wrapper] {} stands handed over with no site of it taken: {error}", product.display());
         exit(93);
     }

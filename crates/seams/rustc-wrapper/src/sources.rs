@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use crate::rewrite::Seam;
 
@@ -42,6 +43,31 @@ pub fn product_root(crate_root: &Path) -> Option<PathBuf> {
         root.push_str(one);
     }
     Some(PathBuf::from(if root.is_empty() { "/".to_string() } else { root }))
+}
+
+/// The sites of this crate written, per root: a card holds one row per module, so a crate stands written once and the other
+/// invocations the same build runs over it read what this one left rather than a second answer of the same site.
+fn taken() -> &'static Mutex<Vec<PathBuf>> {
+    static TAKEN: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+    TAKEN.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Write every site the card states of the crate standing at `crate_root`, once per root.
+pub fn seams_applied(crate_root: &Path, seams: &[Seam]) -> Result<(), String> {
+    let root = crate_root.to_path_buf();
+    if taken()
+        .lock()
+        .map_err(|_| "the sites this build carries stand held by a lock no pass of it released".to_string())?
+        .contains(&root)
+    {
+        return Ok(());
+    }
+    crate::rewrite::apply(crate_root, seams)?;
+    taken()
+        .lock()
+        .map_err(|_| "the sites this build carries stand held by a lock no pass of it released".to_string())?
+        .push(root);
+    Ok(())
 }
 
 /// The sites the crate standing at `crate_root` carries, when it is one this build takes over.

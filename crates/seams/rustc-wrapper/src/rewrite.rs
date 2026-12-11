@@ -9,8 +9,10 @@ pub struct Seam {
     pub body: &'static str,
 }
 
-/// Write every module this card states, each file once: a module is a unit of the tree, so two rows naming one file would be
-/// two writers of it, and the card is read as one map before a byte is written.
+/// Write every module this card states, each file once, and only a file still holding the host's text: a module is a unit
+/// of the tree, so two rows naming one file would be two writers of it, and a file already carrying its body is read as
+/// taken rather than written again — a compiler pass runs once per invocation, and the second one over a tree this pass
+/// already answered writes nothing.
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     let mut held: HashMap<&str, &str> = HashMap::new();
     for seam in seams {
@@ -20,8 +22,10 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     }
     for (at, body) in held {
         let file = root.join(at);
-        if !file.exists() {
-            return Err(format!("{} stands in the card and nowhere in the crate", file.display()));
+        let standing = fs::read_to_string(&file)
+            .map_err(|error| format!("{} stands in the card and nowhere in the crate ({error})", file.display()))?;
+        if standing == body {
+            continue;
         }
         fs::write(&file, body).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
     }

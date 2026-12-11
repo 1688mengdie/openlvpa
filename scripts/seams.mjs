@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { mirrorRoot, productRoot, readJsonIn, rootCardPath, segmentsOf, seedRoot, seriesHome } from './absorbed-sources.mjs';
@@ -136,32 +136,18 @@ export function seamSites() {
   return crates.map((crate) => {
     const card = join(tree, ...segmentsOf(crate.crate), CARD);
     if (!existsSync(card)) throw new Error(`[seams] ${SEAM_CARD} names ${JSON.stringify(crate.crate)}, and ${card} states no package`);
-    const root = join(tree, ...segmentsOf(crate.crate));
     const bodies = segmentsOf(crate.bodies).join('/');
-    const sites = modulesUnder(root).map((at) => {
+    const takes = (crate.takes ?? []).map((at) => segmentsOf(at).join('/'));
+    const sites = takes.map((at) => {
+      if (!existsSync(join(tree, ...segmentsOf(crate.crate), ...segmentsOf(at)))) {
+        throw new Error(`[seams] ${crate.crate} states ${at}, and the tree holds no such module`);
+      }
       const file = join(REPOSITORY_ROOT, ...segmentsOf(bodies), ...segmentsOf(at));
       if (!existsSync(file)) throw new Error(`[seams] ${crate.crate} states ${at}, and ${file} states no body for it`);
       return { at, body: readFileSync(file, 'utf8') };
     });
     return { crate: crate.crate, sites };
   });
-}
-
-/** Every module file of the tree's crate, as the relative path the product answers beside itself. */
-function modulesUnder(root) {
-  const held = [];
-  const walk = (at) => {
-    for (const entry of readdirSync(join(root, ...segmentsOf(at)), { withFileTypes: true })) {
-      const where = at === '' ? entry.name : `${at}/${entry.name}`;
-      if (entry.isDirectory()) {
-        walk(where);
-        continue;
-      }
-      if (entry.name.endsWith('.rs')) held.push(where);
-    }
-  };
-  walk('');
-  return held.sort();
 }
 
 /**
