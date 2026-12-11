@@ -128,10 +128,9 @@ function unitSpan(text, at, bound) {
   return stop === undefined ? text.length : stop + 1;
 }
 
-/// The opening that holds the body of the unit whose head starts at `at`, with the delimiter it opens: a block a `{`
-/// opens, a list a `[` opens, or `;` for a unit that states its whole self on its head. Which one it is, the delimiters
-/// between the head and it state: one standing between the head and it is where the unit begins, so a head that reaches
-/// nothing outside its own delimiters states no block at all.
+/// The opening that holds the body of the unit whose head starts at `at`: the first block delimiter the head reaches, a
+/// block a `{` opens or a parameter list a `(` opens, so a unit is as wide as the body it opens whether that body is a
+/// block, a list or a signature. `beyondEquals` reads the value a declaration states rather than the type its name carries.
 function bodyBrace(text, at) {
   return openerAt(text, at, false);
 }
@@ -146,18 +145,16 @@ function openerAt(text, at, beyondEquals) {
   let scan = at;
   while (scan < text.length) {
     const character = text[scan];
-    if (character === '(' || character === '[') {
+    if (beyondEquals && character === '=') return openerAt(text, scan, false);
+    if (character === '(' || character === '{') {
       const block = blockAt(text, scan);
       if (block === null) return -1;
-      scan = block.closes + 1;
-      continue;
+      return { at: scan, opens: character };
     }
-    if (character === '=' && beyondEquals) break;
-    if (OPENING.has(character)) return { at: scan, opens: character };
     if (character === ';') return -1;
     scan += 1;
   }
-  return beyondEquals ? openerAt(text, scan, false) : -1;
+  return -1;
 }
 
 function tsUnits(text, name, kind) {
