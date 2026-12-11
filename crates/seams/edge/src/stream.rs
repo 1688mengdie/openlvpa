@@ -16,7 +16,7 @@ where
 {
     let (tx, rx) = mpsc::unbounded_channel();
     let (tx_raw, rx_raw) = mpsc::unbounded_channel();
-    tokio::spawn(read(crate::Unfolding::new(answer, unfolding), tx, Some(tx_raw)));
+    tokio::spawn(read(crate::transport::Unfolding::new(answer, unfolding), tx, Some(tx_raw)));
     StreamResponse {
         stream: Box::pin(Funnel(rx)),
         raw_sse_rx: Some(rx_raw),

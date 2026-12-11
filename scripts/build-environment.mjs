@@ -137,11 +137,11 @@ export function buildAdapters(environment) {
   process.stdout.write(`[build-environment] every crate of ${rootCardPath()} stands built with the transport face of the product taken over\n`);
 }
 
-/** The body each site is answered by, stated as the Rust string the wrapper carries: one row per crate, one row per site. */
+/** The body each site is answered by, stated as the Rust string the wrapper carries: one row per crate, one row per module. */
 function seamRows() {
   const crates = transportSites();
   const rows = crates.map(({ crate, sites }) => {
-    const taken = sites.map(({ at, item, body }) => `        Seam { at: ${quoted(at)}, item: ${quoted(item)}, body: ${quoted(body)} },`);
+    const taken = sites.map(({ at, body }) => `        Seam { at: ${quoted(at)}, body: ${quoted(body)} },`);
     return `    (${quoted(crate)}, &[\n${taken.join("\n")}\n    ]),`;
   });
   return `pub static CARD: [(&str, &[Seam]); ${crates.length}] = [\n${rows.join("\n")}\n];\n`;

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { mirrorRoot, productRoot, readJsonIn, rootCardPath, segmentsOf, seedRoot, seriesHome } from './absorbed-sources.mjs';
@@ -124,8 +124,8 @@ export function landAdapters() {
 
 /**
  * The sites the product takes over, read off the take of the tree it composes: every crate the card names is looked for in
- * that tree, and every site the crate states is looked for by the function the host states its transport face in. A site the
- * tree no longer holds is a build stop rather than a seam that quietly stands absent.
+ * that tree, and every module of it the host states the transport face in is answered by this repository's own file of the
+ * same relative path. A module the tree no longer holds is a build stop rather than a seam that quietly stands absent.
  */
 export function seamSites() {
   if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the sites this product takes over`);
@@ -136,36 +136,42 @@ export function seamSites() {
   return crates.map((crate) => {
     const card = join(tree, ...segmentsOf(crate.crate), CARD);
     if (!existsSync(card)) throw new Error(`[seams] ${SEAM_CARD} names ${JSON.stringify(crate.crate)}, and ${card} states no package`);
-    if (!Array.isArray(crate.sites) || crate.sites.length === 0) throw new Error(`[seams] ${SEAM_CARD} names no site of ${crate.crate}`);
-    const sites = crate.sites.map((site) => {
-      const at = segmentsOf(site.at).join('/');
-      const source = join(tree, ...segmentsOf(crate.crate), ...segmentsOf(at));
-      if (!existsSync(source)) throw new Error(`[seams] ${SEAM_CARD} names ${JSON.stringify(site.at)} of ${crate.crate}, and ${source} stands nowhere in the take`);
-      if (!readFileSync(source, 'utf8').includes(site.item)) throw new Error(`[seams] ${SEAM_CARD} takes over ${site.item} of ${crate.crate}, and ${at} names no such function`);
-      const file = join(REPOSITORY_ROOT, ...segmentsOf(crate.bodies), `${site.item}.rs`);
-      if (!existsSync(file)) throw new Error(`[seams] ${SEAM_CARD} takes over ${site.item} of ${crate.crate}, and ${file} states no body for it`);
-      const body = readFileSync(file, 'utf8');
-      if (!body.includes(site.item)) throw new Error(`[seams] ${file} states no ${site.item}, and the name a site answers by is the body's own`);
-      return { at, item: site.item, body };
+    const root = join(tree, ...segmentsOf(crate.crate));
+    const bodies = segmentsOf(crate.bodies).join('/');
+    const sites = modulesUnder(root).map((at) => {
+      const file = join(REPOSITORY_ROOT, ...segmentsOf(bodies), ...segmentsOf(at));
+      if (!existsSync(file)) throw new Error(`[seams] ${crate.crate} states ${at}, and ${file} states no body for it`);
+      return { at, body: readFileSync(file, 'utf8') };
     });
     return { crate: crate.crate, sites };
   });
 }
 
-/**
- * The four sites of the product's one transport face, as the wrapper carries them: the crate they land in, the file, the
- * function taken over, and the body written in its place. Every body is one file of this repository, laid whole where the
- * host states the transport for that build.
- */
-export function transportSites() {
-  const crates = seamSites();
-  const face = crates.find((crate) => crate.sites.length > 0 && crate.sites.every((site) => TAKEN.includes(site.item)));
-  if (face === undefined) throw new Error(`[seams] ${SEAM_CARD} states no crate carrying the four sites of the transport face`);
-  const arms = crates.filter((crate) => crate.crate !== face.crate).map((crate) => ({ crate: crate.crate, sites: face.sites }));
-  return [face, ...arms];
+/** Every module file of the tree's crate, as the relative path the product answers beside itself. */
+function modulesUnder(root) {
+  const held = [];
+  const walk = (at) => {
+    for (const entry of readdirSync(join(root, ...segmentsOf(at)), { withFileTypes: true })) {
+      const where = at === '' ? entry.name : `${at}/${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(where);
+        continue;
+      }
+      if (entry.name.endsWith('.rs')) held.push(where);
+    }
+  };
+  walk('');
+  return held.sort();
 }
 
-const TAKEN = Object.freeze(['create_model_http_client', 'create_http_client', 'execute_sse_request', 'execute_sse_request_with_http_fallback']);
+/**
+ * The sites of the product's one transport face, as the wrapper carries them: the crate they land in, the module file, and
+ * the body written in its place. Every body is one file of this repository, laid whole where the host states the transport
+ * for that build.
+ */
+export function transportSites() {
+  return seamSites();
+}
 
 /**
  * The card the wrapper reads its sites off, written at the product root so a build of the product carries them there and
@@ -175,7 +181,7 @@ export function seamCard() {
   const crates = transportSites();
   const stated = crates.map((crate) => ({
     crate: crate.crate,
-    sites: crate.sites.map((site) => ({ at: site.at, item: site.item, body: site.body })),
+    sites: crate.sites.map((site) => ({ at: site.at, body: site.body })),
   }));
   const card = join(productRoot(), ...segmentsOf(SEAM_CARD_PATH));
   mkdirSync(dirname(card), { recursive: true });

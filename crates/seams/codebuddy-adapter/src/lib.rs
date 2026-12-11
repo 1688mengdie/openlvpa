@@ -1409,6 +1409,8 @@ mod tests {
             "X-User-Id",
             "X-Product",
             "User-Agent",
+            "Content-Type",
+            "Authorization",
         ];
         for name in captured {
             assert!(names.contains(name), "missing wire header: {name}");
@@ -1469,9 +1471,11 @@ mod tests {
                 "X-User-Id",
                 "X-Product",
                 "User-Agent",
+                "Content-Type",
+                "Authorization",
             ]
         );
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 34);
     }
 
     #[test]

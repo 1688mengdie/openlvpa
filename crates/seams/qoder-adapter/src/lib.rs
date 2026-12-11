@@ -228,6 +228,14 @@ pub fn qoder_body_override_input(
     qoder_body_override(&input.as_config(), url, body)
 }
 
+pub fn signed_request(
+    input: &QoderSigningInput,
+    url: &str,
+    body: &str,
+) -> Option<QoderSignedRequest> {
+    request::signed_request(&input.as_config(), url, body, &input.model)
+}
+
 /// Live Qoder model catalog decoded from the gateway response. Decryption
 /// failure falls back to plaintext (mirrors the source adapter's fallback).
 /// Returns `None` when the payload has no recognizable model list.
@@ -238,9 +246,9 @@ pub fn qoder_model_catalog(raw_body: &str) -> Option<Vec<String>> {
 /// Signed request produced by the crate's own signing path
 /// ([`request::signed_request`]).
 ///
-/// Crate-private: the value is consumed inside this crate's own signing path,
-/// never handed across the seam boundary.
-pub(crate) struct QoderSignedRequest {
+/// Boundary value: the transport crate consumes it and never constructs or
+/// re-reads it, so the fields stay crate-private and only the type crosses.
+pub struct QoderSignedRequest {
     pub(crate) url: String,
     pub(crate) headers: Vec<(&'static str, String)>,
     pub(crate) body: Vec<u8>,
