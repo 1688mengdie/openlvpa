@@ -29,6 +29,7 @@ import {
   independentCrateRoots,
   mechanism,
   memberCard,
+  mirrorCards,
   mirrorRoot,
   mirrorTomlCards,
   nativeOnlyCards,
@@ -2099,7 +2100,7 @@ function settleCards(project) {
     }
   };
   if (existsSync(root)) walk(root, '');
-  const treeRoots = independentCrateRoots(project, mirrorTomlCards(project));
+  const treeRoots = independentCrateRoots(project, mirrorCards(project));
   let written = 0;
   for (const where of walked) {
     const place = join(root, ...where.split('/'));

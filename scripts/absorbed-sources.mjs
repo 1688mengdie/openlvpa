@@ -1027,14 +1027,15 @@ function statesAWorkspace(at, text) {
 }
 
 export function independentCrateRoots(project, cards) {
+  const texts = new Map([...cards].map(([where, card]) => [where, card.text]));
   const product = directoryOf(crateCardOf(project));
-  const held = new Map([...cards].map(([where]) => [where, product]));
-  if (statesAWorkspace(product, cards.get(crateCardOf(project)) ?? '')) return held;
-  for (const [where, text] of cards) {
+  const held = new Map([...texts].map(([where]) => [where, product]));
+  if (statesAWorkspace(product, texts.get(crateCardOf(project)) ?? '')) return held;
+  for (const [where, text] of texts) {
     if (where === crateCardOf(project)) continue;
     const at = directoryOf(where);
     if (!statesAWorkspace(at, text)) continue;
-    if (!excludedFromProduct(project, at, cards)) continue;
+    if (!excludedFromProduct(project, at, texts)) continue;
     for (const [below, above] of held) {
       if (above === product && inDirectory(directoryOf(below), at)) held.set(below, at);
     }
