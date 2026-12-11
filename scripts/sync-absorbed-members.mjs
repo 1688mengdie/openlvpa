@@ -1580,29 +1580,22 @@ function packageDataLines() {
   const carried = new Map();
   const seed = seedPackageData();
   const taken = expectedSegments().flatMap(({ project, segments }) => (segments.package ?? []).map(([key, value]) => ({ key, value, from: project.id })));
-  for (const [key, value] of seed) {
-    const stated = taken.filter((row) => row.key === key);
-    const kept = stated.find((row) => sameValue(value, row.value));
-    if (stated.length !== 0 && kept === undefined) {
-      throw new Error(
-        `[sync-absorbed-members] ${stated[0].from} states \`${key}\` as ${stated[0].value} under \`[workspace.package]\`, and the seed card ` +
-          `states it as ${value}: one key is one value every inheriting crate reads`,
-      );
-    }
-    carried.set(key, { value, from: stated.length === 0 ? 'the seed card' : stated[0].from });
-  }
+  for (const [key, value] of seed) carried.set(key, { value, from: 'the seed card' });
+  const trees = new Map();
   for (const { key, value, from } of taken) {
-    const other = carried.get(key);
-    if (other !== undefined && !sameValue(other.value, value)) {
+    const held = trees.get(key);
+    if (held !== undefined && !sameValue(held.value, value)) {
       throw new Error(
         `[sync-absorbed-members] ${from} states \`${key}\` as ${value} under \`[workspace.package]\`, and ` +
-          `${other.from} states it as ${other.value}: one key is one value every inheriting crate reads`,
+          `${held.from} states it as ${held.value}: one key is one value every inheriting crate reads`,
       );
     }
+    if (held !== undefined) continue;
+    trees.set(key, { value, from });
     if (!carried.has(key)) carried.set(key, { value, from });
   }
   for (const [key, { value, from: tree }] of carried) {
-    rows.push(`# [upstream-sync] carried by ${tree}, whose cards read it from the root`);
+    if (tree !== 'the seed card') rows.push(`# [upstream-sync] carried by ${tree}, whose cards read it from the root`);
     rows.push(`${key} = ${value}`);
   }
   return rows;
@@ -2146,30 +2139,27 @@ function statedPackageRows(text) {
   const lines = splitLines(text);
   const head = lines.findIndex((line) => contentOf(line) === PACKAGE_TABLE);
   if (head === -1) return null;
-  const rows = new Map();
-  for (const line of lines.slice(head + 1, headAt(lines, head + 1))) {
-    const key = rowKey(CARD_LINE(line));
-    if (key !== null) rows.set(key, line.trim());
-  }
-  return rows;
+  return tableEntries(lineText(lines), 'workspace.package', PACKAGE_TABLE);
 }
 
-function statedOnce(where, key, held, also) {
+function seedWins(where, key, held, also) {
   if (held === also) return;
   throw new Error(
-    `[sync-absorbed-members] ${where} states \`${key}\` in \`${PACKAGE_TABLE}\` as ${held} and the tree it is taken from states it as ` +
-      `${also}: one key is one value every inheriting crate reads`,
+    `[sync-absorbed-members] ${where} states \`${key}\` in \`${PACKAGE_TABLE}\` as ${held} and the seed card states it as ` +
+      `${also}: the card a tree root stands written as keeps the keys the seed card states, and a tree states its own only where ` +
+      'the seed card states none',
   );
 }
 
 function workspaceCardsResolved(where, seeded, read, independent) {
   const stated = statedPackageRows(seeded);
   if (stated === null) return read;
+  const seededRows = new Map(stated.map((entry) => [entry.key, entry.value]));
   const seated = statedPackageRows(read);
   if (seated !== null) {
-    for (const [key, held] of seated) {
-      const also = stated.get(key);
-      if (also !== undefined) statedOnce(where, key, held, also);
+    for (const entry of seated) {
+      const also = seededRows.get(entry.key);
+      if (also !== undefined) seedWins(where, entry.key, entry.value, also);
     }
     return read;
   }
@@ -2354,10 +2344,8 @@ export function inheritedPackageFields(project, where, workspaceRoot) {
   const sourceName = `${project.id}/${holder}`;
   const written = readFileSync(treeFile(project, 'seed', holder), 'utf8');
   const memberText = prunedSnapshot(written, staleSnapshotEntries(project, written, sourceName), sourceName);
-  const answers = new Map([
-    ...seedPackageData(),
-    ...(buildExpectedSegments(project, memberText).package ?? []),
-  ]);
+  const answers = new Map([...seedPackageData()]);
+  for (const [key, held] of buildExpectedSegments(project, memberText).package ?? []) if (!answers.has(key)) answers.set(key, held);
   const fields = new Map();
   for (const field of inheritedFields(readFileSync(treeFile(project, 'seed', where), 'utf8')).keys()) {
     const held = answers.get(field);
