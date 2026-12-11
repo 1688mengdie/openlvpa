@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { targetDir } from './target-dir.mjs';
 import {
   TREE_WORKSPACE_CARD,
   absorbedProjects,
@@ -9,6 +8,7 @@ import {
   mirrorRoot,
   payloadFrontendRoot,
   payloadLandingOf,
+  targetDir,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
 

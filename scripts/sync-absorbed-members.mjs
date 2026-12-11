@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { readStringArray, tableHead, tableLines } from './toml-lines.mjs';
 import { SEAM_CRATES } from './own-crates.mjs';
 import { frontendEntries, hostWorkspace } from './sync-absorbed-frontend.mjs';
-import { REPOSITORY_ROOT, targetDir } from './target-dir.mjs';
+import { REPOSITORY_ROOT } from './target-dir.mjs';
 import {
   TREE_MANIFEST,
   compiledProjects,
@@ -20,6 +20,7 @@ import {
   seriesHome,
   shellCardOf,
   takeRoot,
+  targetDir,
 } from './absorbed-sources.mjs';
 
 /** The files this repository states at its own root and the product carries at its root, none of them a tree's. */

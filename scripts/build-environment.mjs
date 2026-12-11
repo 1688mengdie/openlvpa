@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { REPOSITORY_ROOT, targetDir } from "./target-dir.mjs";
-import { statedPlace } from "./absorbed-sources.mjs";
+import { REPOSITORY_ROOT } from "./target-dir.mjs";
+import { statedPlace, targetDir } from "./absorbed-sources.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 

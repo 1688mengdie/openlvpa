@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import { MEMBER_KINDS, applyAnchors, onlyOne, seedText, seedUnitText } from './located.mjs';
 import { readJsonText, readStringArray, tableHead } from './toml-lines.mjs';
 import { SEAM_CRATES } from './own-crates.mjs';
-import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
+import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const SCRIPT_DIR = join(REPOSITORY_ROOT, 'scripts');
 
@@ -28,6 +28,17 @@ const PAYLOAD_MECHANISM = 'python-payload';
 const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
 const MECHANISMS = Object.freeze(['cargo-workspace', 'python-payload']);
+
+/** The place every write of this chain stands below: the repository's own working root, and no place has another base. */
+export function targetDir() {
+  return join(REPOSITORY_ROOT, WORKING_ROOT_SEGMENT);
+}
+
+const WORKING_ROOT_SEGMENT = '.lvpa';
+
+export function targetPath(...segments) {
+  return join(targetDir(), ...segments);
+}
 
 function declaration() {
   if (!existsSync(DECLARATION_PATH)) {
@@ -118,8 +129,10 @@ export function seriesHome() {
  * `openbitfun/src/crates/services/services-core`，没有第二处推导。
  */
 export function mirrorRoot(project) {
-  return join(targetDir(), project.id);
+  return join(statedPlace(PRODUCT_PLACE), project.id);
 }
+
+const PRODUCT_PLACE = '成品仓';
 
 export function takeRoot(project) {
   return join(statedPlace('取料处'), project.id);
@@ -129,17 +142,31 @@ function readChain() {
   return readJsonText(readFileSync(SHAPE_PATH, 'utf8'), SHAPE_PATH);
 }
 
+/** The one card that states every place of the chain, in the order it states them. */
+function statesPlaces() {
+  const chain = readChain();
+  const places = [...(chain.products ?? []), ...(chain.midway ?? [])];
+  if (places.length === 0) {
+    throw new Error(`[absorbed-sources] ${SHAPE_PATH} states no place, and this chain writes none it does not state there`);
+  }
+  for (const place of places) {
+    if (typeof place?.name !== 'string' || place.name === '' || typeof place?.at !== 'string' || segmentsOf(place.at).length === 0) {
+      throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${JSON.stringify(place)} as a place, and a place states a name and a path below the working root`);
+    }
+  }
+  return places;
+}
+
 export function writtenProducts() {
   return readChain().products ?? [];
 }
 
 /** The one place the chain states: the product root it writes, and every midway place it dissolves at the end. */
 export function statedPlace(name) {
-  const places = [...writtenProducts(), ...(readChain().midway ?? [])];
-  const held = places.find((place) => place.name === name);
+  const held = statesPlaces().find((place) => place.name === name);
   if (held === undefined) {
     throw new Error(
-      `[absorbed-sources] ${name} is no place crates/wiring/shape/chain.json states: ${places.map((place) => place.name).join(', ')}`,
+      `[absorbed-sources] ${name} is no place crates/wiring/shape/chain.json states: ${statesPlaces().map((place) => place.name).join(', ')}`,
     );
   }
   return join(targetDir(), ...segmentsOf(held.at));

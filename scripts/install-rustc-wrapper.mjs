@@ -2,8 +2,8 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPOSITORY_ROOT, bench, standRun, targetDir } from './target-dir.mjs';
-import { rootCardPath } from './absorbed-sources.mjs';
+import { REPOSITORY_ROOT, bench, standRun } from './target-dir.mjs';
+import { rootCardPath, targetDir } from './absorbed-sources.mjs';
 import { chainBuildingWrapper, hostEnvironment, chainOf, wrapperBinary, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
 import { SEAM_CRATES } from './own-crates.mjs';
 import { liveTableEntries, readStringArray } from './toml-lines.mjs';

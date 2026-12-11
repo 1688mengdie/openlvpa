@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { REPOSITORY_ROOT, onPath, standRun, targetPath } from './target-dir.mjs';
+import { REPOSITORY_ROOT, onPath, standRun } from './target-dir.mjs';
+import { targetPath } from './absorbed-sources.mjs';
 
 const PNPM_ENTRY = join('node_modules', 'pnpm', 'bin', 'pnpm.mjs');
 
