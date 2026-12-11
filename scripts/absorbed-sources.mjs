@@ -260,8 +260,8 @@ function crateMembers(project) {
 }
 
 /**
- * A tree laid whole under the place the chain gives its id, no path shortened, and the tree's own workspace card read off
- * the same rows the seed card carries: a tree that states no `members` drops that one table as it lands.
+ * A tree laid whole under the place the chain gives its id, no path shortened: a tree that states no `members` drops that
+ * one table as it lands, since the card the product carries states the rows of every tree it builds.
  */
 export function landTreeCards(projects) {
   for (const project of projects) {

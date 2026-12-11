@@ -125,16 +125,14 @@ function payloadBundleOf(payload) {
 }
 
 /**
- * The app the host seeds into `miniapps_dir` on first launch: every source file below the asset directory of its bundle,
- * at the name `builtin_source_files` reads it by, and the card the host opens it by. The card of the bundle is the one
- * statement of it, so the directory the app's own build wrote carries no file of it any more.
+ * The app the host seeds into `miniapps_dir` on first launch: every source file below `source` at the name
+ * `builtin_source_files` reads it by, and beside it the card the host opens it by.
  */
 function landPayload(payload, held) {
   const bundle = payloadBundleOf(payload);
-  const card = join(bundle, APP_CARD);
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(bundle, SOURCE), { recursive: true });
-  writeFileSync(card, metaOf(payload), 'utf8');
+  writeFileSync(join(bundle, APP_CARD), metaOf(payload), 'utf8');
   for (const [name, body] of held) {
     const target = join(bundle, SOURCE, ...segmentsOf(name));
     mkdirSync(dirname(target), { recursive: true });
