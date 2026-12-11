@@ -4,15 +4,16 @@
     {
       "file": "src/miniapp/worker.rs",
       "name": "arg",
-      "kind": "unit-member",
+      "kind": "rs-call",
       "host": "JsWorker::spawn",
-      "through": "arg",
       "writes": { "file": "crates/seams/openbitfun-miniapp/worker.spawn", "name": "arg", "kind": "rs-call" }
     },
     {
       "file": "src/miniapp/worker_pool.rs",
-      "name": "JsWorkerPool::new",
+      "name": "new",
       "kind": "rs-fn",
+      "host": "JsWorkerPool",
+      "through": "from_runtime",
       "writes": { "file": "crates/seams/openbitfun-miniapp/worker_pool.new", "name": "new", "kind": "rs-fn" }
     },
     {
@@ -29,8 +30,9 @@
     },
     {
       "file": "src/miniapp/worker_pool.rs",
-      "name": "JsWorkerPool::from_runtime",
+      "name": "from_runtime",
       "kind": "rs-fn",
+      "host": "JsWorkerPool",
       "through": "port",
       "writes": { "file": "crates/seams/openbitfun-miniapp/worker_pool.test_runtime", "name": "from_runtime", "kind": "rs-fn" }
     }

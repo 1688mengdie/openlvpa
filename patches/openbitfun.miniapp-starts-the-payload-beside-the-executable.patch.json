@@ -3,10 +3,8 @@
   "anchors": [
     {
       "file": "src/api/app_state.rs",
-      "name": "into_iter",
-      "kind": "unit-member",
-      "host": "resolve_worker_host_path",
-      "through": 1,
+      "name": "resolve_worker_host_path",
+      "kind": "rs-fn",
       "writes": "crates/seams/openbitfun-miniapp/app_state.workerHost"
     }
   ]
