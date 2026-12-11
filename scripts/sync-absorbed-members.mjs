@@ -16,7 +16,6 @@ import {
   seriesHome,
   shellCardOf,
   takeRoot,
-  targetDir,
 } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { landAdapters, landBuiltinApps } from './seams.mjs';
