@@ -27,7 +27,7 @@ pub struct CrateSpec {
     pub crate_root: &'static str,
     pub source_tree: &'static str,
     pub package: &'static str,
-    pub dependencies: &'static [SeamDependency],
+    pub hosted: &'static [HostedSeam],
     pub seams: &'static [Seam],
     pub rules: &'static [Rule],
 }
@@ -120,7 +120,11 @@ impl SeamDependency {
             features: &[],
             stands_down: false,
             read_by: None,
-            landing: Landing::MemberManifest { tree: "", path: "" },
+            landing: Landing::MemberManifest {
+                tree: "",
+                path: "",
+                read_by: ReadBy::Seam,
+            },
             managed: Managed::Replaced,
         }
     }
@@ -194,7 +198,7 @@ impl SeamDependency {
             Landing::SeamModule { .. } => self
                 .declared_crate_root(trees)?
                 .join(crate::sources::HOST_MANIFEST),
-            Landing::MemberManifest { tree, path } => trees
+            Landing::MemberManifest { tree, path, .. } => trees
                 .root(tree)
                 .ok_or(Unresolved::NoTree(tree))?
                 .join(path)
@@ -217,14 +221,26 @@ impl Managed {
     }
 }
 
+/// Who reads an edge: a seam of this repository, or a crate of the tree the seam lands in whose card is read above the seam's
+/// own. The second is a crate the seam is carried by, so the edge it reads onto the seam is a link down this repository's
+/// crate from the tree's own, never a link the tree's crate takes on this repository.
+pub enum ReadBy {
+    Seam,
+    Crate,
+}
+
 pub enum Landing {
     /// The card of the crate this pass writes.
     HostManifest,
     /// The card of a seam crate of this repository, at the place it states from the repository root, which lands the edge
     /// in its own `Cargo.toml`.
     SeamModule { path: &'static str },
-    /// The card of a crate of an absorbed tree, at `path` below the root of `tree`.
-    MemberManifest { tree: &'static str, path: &'static str },
+    /// The card of a crate of an absorbed tree, at `path` below the root of `tree`, read by the crate `read_by` states.
+    MemberManifest {
+        tree: &'static str,
+        path: &'static str,
+        read_by: ReadBy,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -247,6 +263,39 @@ impl Landing {
 impl PartialEq for Landing {
     fn eq(&self, other: &Self) -> bool {
         self.kind() == other.kind()
+    }
+}
+
+/// A seam whose body is pasted into a crate of a tree stands in that crate, so the crate's own card states the edge onto
+/// this repository's crate: the seam is read down from the tree, and the tree's crate reads this repository's crate.
+pub struct HostedSeam {
+    pub seam: &'static Seam,
+    pub tree: &'static str,
+    pub path: &'static str,
+}
+
+impl HostedSeam {
+    pub const fn of(seam: &'static Seam, tree: &'static str, path: &'static str) -> Self {
+        Self { seam, tree, path }
+    }
+
+    pub const fn edge(&self) -> SeamDependency {
+        SeamDependency {
+            name: self.seam.owned.package,
+            package: self.seam.owned.package,
+            version: None,
+            path: self.seam.owned.path,
+            declared: "",
+            features: &[],
+            stands_down: false,
+            read_by: None,
+            landing: Landing::MemberManifest {
+                tree: self.tree,
+                path: self.path,
+                read_by: ReadBy::Crate,
+            },
+            managed: Managed::Consolidated,
+        }
     }
 }
 

@@ -5,88 +5,6 @@ pub const TABLE: &str = "scripts/extended-dependencies.json";
 
 pub const PATCHES: &str = "patches";
 
-/// The version and the place one row of the table stands at, read off the card it names rather than stated a second time
-/// in the table: `tree` names the tree the card stands in, `crate` its place below that tree, and `scope` is
-/// `<table>.<key>` below the card.
-pub fn stated_in(tree: &str, crate_card: &str, scope: &str) -> (Option<String>, Option<String>) {
-    let resolved = crate::sources::Trees::resolve();
-    let root = match &resolved {
-        Ok(roots) => roots.root(tree),
-        Err(_) => unreachable_landing(format!(
-            "the trees this pass reads stand unresolved, and the table names `{tree}/{crate_card}` as the card the edge \
-             `{scope}` is read off. Nothing is rewritten."
-        )),
-    };
-    let Some(root) = root else {
-        unreachable_landing(format!(
-            "the table names `{tree}` as the tree the edge `{scope}` is read off, and no tree of that id stands declared. \
-             Nothing is rewritten."
-        ))
-    };
-    let text = std::fs::read_to_string(root.join(crate_card).join("Cargo.toml")).unwrap_or_else(|error| {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {tree}/{crate_card}/Cargo.toml stands unread ({error}), and the table names it as the card \
-             the edge `{scope}` is read off. Nothing is rewritten."
-        );
-        std::process::exit(97);
-    });
-    let (Some(table), Some(key)) = scope.rsplit_once('.') else {
-        return (None, None);
-    };
-    let Some(row) = card_row(&text, table, key) else {
-        eprintln!(
-            "[lvpa-wrapper] FATAL: {crate_card}/Cargo.toml states no `{key}` under [{table}], and the table names that key \
-             as the one the edge stands under. Nothing is rewritten."
-        );
-        std::process::exit(97);
-    };
-    (version_of(&row), path_of(&row))
-}
-
-fn unreachable_landing(why: String) -> ! {
-    eprintln!("[lvpa-wrapper] FATAL: {why}");
-    std::process::exit(97);
-}
-
-fn card_row(text: &str, table: &str, key: &str) -> Option<String> {
-    let mut inside = false;
-    let mut held = None;
-    for line in text.lines() {
-        let body = line.trim();
-        if body.starts_with('[') {
-            inside = body.trim_matches(|one| one == '[' || one == ']').trim() == table;
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        let Some((name, value)) = body.split_once('=') else {
-            continue;
-        };
-        if name.trim().trim_matches('"') != key {
-            continue;
-        }
-        held = Some(value.trim().to_string());
-        break;
-    }
-    held
-}
-
-fn version_of(row: &str) -> Option<String> {
-    let at = row.find("version")?;
-    quoted_after(&row[at..])
-}
-
-fn path_of(row: &str) -> Option<String> {
-    let at = row.find("path")?;
-    quoted_after(&row[at..])
-}
-
-fn quoted_after(text: &str) -> Option<String> {
-    let rest = text.split_once('"')?.1;
-    Some(rest.split_once('"')?.0.to_string())
-}
-
 #[derive(Clone, PartialEq, Eq)]
 pub struct CrateName(String);
 
@@ -116,101 +34,6 @@ impl Package {
 fn named(one: &str) -> Option<&str> {
     let one = one.trim();
     (!one.is_empty() && one.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')).then_some(one)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum TableName {
-    Dependencies,
-    DevDependencies,
-    BuildDependencies,
-    WorkspaceDependencies,
-}
-
-impl TableName {
-    fn of(name: &str) -> Option<Self> {
-        match name {
-            "dependencies" => Some(Self::Dependencies),
-            "dev-dependencies" => Some(Self::DevDependencies),
-            "build-dependencies" => Some(Self::BuildDependencies),
-            "workspace.dependencies" => Some(Self::WorkspaceDependencies),
-            _ => None,
-        }
-    }
-
-    fn holds(&self, header: &str) -> bool {
-        Header::of(header).is_some_and(|held| held.table().is_some_and(|table| table == *self))
-    }
-}
-
-pub enum Storage {
-    Target(String),
-    Workspace,
-}
-
-pub struct Header {
-    storage: Storage,
-    named: Vec<String>,
-    sub: Option<Key>,
-}
-
-impl Header {
-    pub fn of(header: &str) -> Option<Self> {
-        let name = header.trim_start_matches('\u{feff}').trim();
-        let name = match name.strip_prefix("[[") {
-            Some(array) => array.strip_suffix("]]")?,
-            None => name.strip_prefix('[')?.strip_suffix(']')?,
-        };
-        Self::of_a_name(name)
-    }
-
-    fn of_a_name(name: &str) -> Option<Self> {
-        let mut segments = name.split('.').map(segment_of).collect::<Option<Vec<String>>>()?.into_iter();
-        let head = segments.next()?;
-        let storage = match head.as_str() {
-            "target" => Storage::Target(segments.next()?),
-            "workspace" | "dependencies" | "dev-dependencies" | "build-dependencies" => Storage::Workspace,
-            _ => return None,
-        };
-        let mut named = vec![head];
-        let mut sub: Option<Key> = None;
-        for segment in segments {
-            match sub {
-                Some(_) => return None,
-                None if is_dependency_table(&named) => sub = Some(Key::of(&segment)?),
-                None => named.push(segment),
-            }
-        }
-        Some(Self { storage, named, sub })
-    }
-
-    fn table(&self) -> Option<TableName> {
-        match self.storage {
-            Storage::Target(_) => TableName::of(self.named.last()?),
-            Storage::Workspace => {
-                let stated = self.named.join(".");
-                let whole = matches!(stated.as_str(), "workspace.dependencies" | "dependencies");
-                let under = whole && (self.sub.is_some() || self.named.len() == 1);
-                under.then(|| TableName::of(&stated)).flatten()
-            }
-        }
-    }
-}
-
-fn scoped(name: &str) -> Option<String> {
-    (!name.is_empty()).then(|| name.to_string())
-}
-
-fn is_dependency_table(named: &[String]) -> bool {
-    let whole = named.join(".");
-    matches!(whole.as_str(), "dependencies" | "dev-dependencies" | "build-dependencies" | "workspace.dependencies")
-}
-
-fn segment_of(segment: &str) -> Option<String> {
-    let bare = segment.trim();
-    match bare.strip_prefix(['"', '\'']) {
-        Some(quoted) => quoted.strip_suffix(bare.get(..1)?).and_then(scoped),
-        None => named(bare).map(str::to_string),
-    }
 }
 
 pub struct Key(String);
@@ -257,39 +80,14 @@ impl<T> Stated<T> {
             Self::None => None,
         }
     }
-
-    fn given_mut(&mut self) -> Option<&mut T> {
-        match self {
-            Self::Given(held) => Some(held),
-            Self::None => None,
-        }
-    }
 }
 
 pub struct TableEdge {
     pub card: Option<CrateName>,
     pub package: Package,
-    pub table: TableName,
     pub key: Key,
     pub version: Stated<Version>,
     pub features: Vec<String>,
-    pub path: Option<String>,
-}
-
-impl TableEdge {
-    fn of_a_scope(scope: &str) -> Option<Self> {
-        let (table, key) = scope.rsplit_once('.')?;
-        let key = Key::of(key)?;
-        Some(Self {
-            card: None,
-            package: Package(key.as_str().to_string()),
-            table: Header::of_a_name(table)?.table()?,
-            key,
-            version: Stated::None,
-            features: Vec::new(),
-            path: None,
-        })
-    }
 }
 
 pub fn same_crate(card_name: &str, table_name: &str) -> bool {
@@ -319,23 +117,17 @@ pub fn declared() -> Vec<TableEdge> {
                 std::process::exit(97);
             };
             let held = |name: &str| origin.get(name).and_then(|one| one.as_str()).map(str::to_string);
-            let (Some(tree), Some(crate_card), Some(scope)) = (
-                held("tree"),
-                held("crate"),
-                held("table").zip(held("key")).map(|(table, key)| format!("{table}.{key}")),
-            ) else {
+            let (Some(_tree), Some(_crate_card), Some(key)) = (held("tree"), held("crate"), held("key")) else {
                 eprintln!(
-                    "[lvpa-wrapper] FATAL: a row of {} states {row} and no `source` naming a tree, a crate, a table and a \
-                     key, so nothing says which card it is read off. Nothing is rewritten.",
+                    "[lvpa-wrapper] FATAL: a row of {} states {row} and no `source` naming a tree, a crate and a key, so \
+                     nothing says which card it is read off. Nothing is rewritten.",
                     TABLE
                 );
                 std::process::exit(97);
             };
-            let handed = TableEdge::of_a_scope(&scope);
-            let Some(TableEdge { table, key, .. }) = handed else {
+            let Some(key) = Key::of(&key) else {
                 eprintln!(
-                    "[lvpa-wrapper] FATAL: a row of {} states {row} and no scope this pass can read, so nothing says \
-                     which card it lands on and which card it names. Nothing is rewritten.",
+                    "[lvpa-wrapper] FATAL: a row of {} states {row} and no key this pass can read. Nothing is rewritten.",
                     TABLE
                 );
                 std::process::exit(97);
@@ -343,22 +135,17 @@ pub fn declared() -> Vec<TableEdge> {
             let package = field("package").as_deref().and_then(Package::of).unwrap_or(Package(key.as_str().to_string()));
             let card = names_the_crate.then(|| field("crate")).flatten().as_deref().and_then(CrateName::of);
             let features = features_of_a_row(&row.to_string());
-            let (version, path) = crate::edges::stated_in(&tree, &crate_card, &scope);
-            let version = Stated::from(version.as_deref());
             match out.entry((card.as_ref().map(|one| one.as_str().to_string()), package.as_str().to_string())) {
                 std::collections::btree_map::Entry::Occupied(mut stood) => {
                     let edge = stood.get_mut();
-                    if edge.version.given().is_none() {
-                        edge.version = version;
-                    }
                     for name in features {
-                        if !edge.features.iter().any(|one| one == &name) {
+                        if !edge.features.iter().any(|one| &name == one) {
                             edge.features.push(name);
                         }
                     }
                 }
                 std::collections::btree_map::Entry::Vacant(none) => {
-                    none.insert(TableEdge { card, package, table, key, version, features, path });
+                    none.insert(TableEdge { card, package, key, version: Stated::None, features });
                 }
             }
         }

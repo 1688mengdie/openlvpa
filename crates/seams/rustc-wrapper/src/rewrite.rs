@@ -162,25 +162,15 @@ fn inject(
     let mut seam_modules: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut seam_dependencies: Vec<&'static [rules::SeamDependency]> = Vec::new();
     let held: Vec<&'static SeamDependency> = seams.iter().flat_map(|seam| seam.edges.iter()).collect();
-    let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
-    for dependency in spec.dependencies.iter().filter(|dependency| dependency.stands_down) {
-        cards.entry(edge_card(crate_src, dependency, &host_manifest, trees))
-            .or_default()
-            .push(dependency);
-    }
-    for dependency in held.iter().copied().filter(|dependency| {
+    let mut cards: BTreeMap<PathBuf, Vec<rules::SeamDependency>> = BTreeMap::new();
+    let hosted: Vec<rules::SeamDependency> = spec.hosted.iter().map(|hosted| hosted.edge()).collect();
+    for dependency in hosted.iter().chain(held.iter().copied().filter(|dependency| {
         !dependency.stands_down
             && dependency.managed.adds_an_edge()
             && !matches!(dependency.landing, rules::Landing::SeamModule { .. })
-    }) {
-        cards.entry(edge_card(crate_src, dependency, &host_manifest, trees))
-            .or_default()
-            .push(dependency);
-    }
-    let read = spec.dependencies.iter().filter(|dependency| dependency.reads_a_crate());
-    for dependency in read {
+    })) {
         let card = edge_card(crate_src, dependency, &host_manifest, trees);
-        cards.entry(card).or_default().push(dependency);
+        cards.entry(card).or_default().push(dependency.clone());
     }
     for seam in seams {
         match write_seam_module(crate_src, seam, &mut footprint) {
@@ -192,19 +182,7 @@ fn inject(
         }
     }
 
-    for dependency in spec.dependencies.iter().filter(|dependency| {
-        !dependency.stands_down
-            && dependency.managed.adds_an_edge()
-            && !matches!(dependency.landing, rules::Landing::SeamModule { .. })
-            && !seam_dependencies.iter().copied().flatten().any(|one| std::ptr::eq(one, *dependency))
-    }) {
-        let card = edge_card(crate_src, dependency, &host_manifest, trees);
-        if card == host_manifest {
-            continue;
-        }
-        cards.entry(card).or_default().push(dependency);
-    }
-    let mut cards: Vec<(PathBuf, Vec<&'static rules::SeamDependency>)> = cards.into_iter().collect();
+    let mut cards: Vec<(PathBuf, Vec<rules::SeamDependency>)> = cards.into_iter().collect();
     for (_, dependencies) in &mut cards {
         dependencies.sort_by(|one, other| one.package.cmp(other.package));
         dependencies.dedup_by(|one, other| one.package == other.package && one.kind() == other.kind());
@@ -212,7 +190,7 @@ fn inject(
     for (card, dependencies) in cards {
         let mut text = normalize(&fs::read_to_string(&card)?);
         for dependency in dependencies {
-            text = match state_the_edge(&text, dependency, &card) {
+            text = match state_the_edge(&text, &dependency, &card) {
                 Ok(text) => text,
                 Err(error) => unreachable_landing(
                     crate_src,

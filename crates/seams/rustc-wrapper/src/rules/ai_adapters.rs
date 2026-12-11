@@ -1,4 +1,4 @@
-use super::{CrateSpec, Located, OwnedCrate, Rule, Seam, SeamDependency};
+use super::{CrateSpec, HostedSeam, Located, OwnedCrate, Rule, Seam, SeamDependency};
 
 const CODEBUDDY_PACKAGE: &str = "lvpa-codebuddy-adapter";
 
@@ -20,6 +20,8 @@ const QODER_PATH: &str = "crates/seams/qoder-adapter";
 const SEAM_SOURCE: &str = "src/lib.rs";
 
 const CRATE_ROOT: &str = "third_party/agent-sdk/src/crates/providers";
+
+const ADAPTER_ROOT: &str = "src/crates/adapters/ai-adapters";
 
 const CODEBUDDY_MEMBER: SeamDependency = SeamDependency::seam_crate(CODEBUDDY_PACKAGE, CODEBUDDY_PATH, None);
 
@@ -55,11 +57,13 @@ static SEAMS: &[Seam] = &[
     },
 ];
 
+static HOSTED: &[HostedSeam] = &[HostedSeam::of(&SEAMS[0], "openbitfun", ADAPTER_ROOT), HostedSeam::of(&SEAMS[1], "openbitfun", ADAPTER_ROOT)];
+
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: CRATE_ROOT,
     source_tree: "openbitfun",
     package: "obf-agent-providers",
-    dependencies: &[CODEBUDDY_MEMBER.hosted(), QODER_MEMBER.hosted()],
+    hosted: HOSTED,
     seams: SEAMS,
     rules: &[
         Rule {

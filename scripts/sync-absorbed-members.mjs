@@ -22,7 +22,8 @@ import {
   takeRoot,
 } from './absorbed-sources.mjs';
 
-const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
+/** The files this repository states at its own root and the product carries at its root, none of them a tree's. */
+const SEED_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 
 const VENDOR_DIRECTORY = 'vendor';
 
@@ -201,8 +202,7 @@ export function rootTableOf(table) {
 
 function buildRoot() {
   mkdirSync(targetDir(), { recursive: true });
-  for (const name of HOST_ROOT_FILES) {
-    if (!existsSync(join(REPOSITORY_ROOT, name))) continue;
+  for (const name of SEED_ROOT_FILES) {
     cpSync(join(REPOSITORY_ROOT, name), join(targetDir(), name));
   }
 }
@@ -217,16 +217,15 @@ function landSeamSources() {
 }
 
 /**
- * The seam crates this repository owns stand as members of the crate the tree carries them in, and that crate's card
- * states the edge onto each. The crate is read off the tree by `SEAM_HOST`, and the card above it that states a
- * workspace is the one card that carries the members.
+ * The seam crates this repository owns stand as members of the workspace card the trees state, and the crate a seam's body
+ * is pasted into states the edge onto it. That crate is the one the wrapper's declaration names as the crate a seam is
+ * hosted by, so this step reads it off that declaration rather than restating a place beside it.
  */
 function seamHostCard() {
-  const host = join(mirrorRoot(seriesHome()), ...SEAM_HOST.split('/'));
-  const card = workspaceCardAbove(host);
+  const card = workspaceCardAbove(join(mirrorRoot(seriesHome()), ...SEAM_HOST.split('/')));
   if (card === null) {
     throw new Error(
-      `[sync-absorbed-members] no card above ${host} states a workspace, and the ${SEAM_CRATES.length} crate(s) this repository owns stand as members of the crate the tree carries them in`,
+      `[sync-absorbed-members] no card stands above ${SEAM_HOST} in the mirror and states a workspace, and the ${SEAM_CRATES.length} crate(s) this repository owns stand as members of the workspace the trees state`,
     );
   }
   let text = readFileSync(card, 'utf8');
@@ -234,8 +233,6 @@ function seamHostCard() {
   const held = memberEntries(text);
   const absent = rows.map(({ path }) => path).filter((path) => !held.has(path));
   if (absent.length > 0) text = insertMembers(text, absent);
-  const missing = rows.filter(({ name }) => !new RegExp(`^\\s*${name}\\s*=`, 'mu').test(text));
-  if (missing.length > 0) text = insertDependencies(text, missing.map(({ row }) => row));
   writeFileSync(card, text, 'utf8');
 }
 
@@ -261,7 +258,7 @@ function seamRows(card) {
   return SEAM_CRATES.map((crate) => {
     const name = `lvpa-${crate.split('/').pop()}`;
     const path = relative(dirname(card), join(targetDir(), ...crate.split('/'))).split(sep).join('/');
-    return { name, path, row: `${name} = { path = ${JSON.stringify(path)} }` };
+    return { name, path };
   });
 }
 
