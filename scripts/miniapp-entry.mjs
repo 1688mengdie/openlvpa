@@ -8,6 +8,7 @@ import {
   faceFiles,
   frontendProduct,
   frontendRoots,
+  importLanded,
   landedPlace,
   payloadLandingOf,
   payloadFrontendOf,
@@ -643,7 +644,8 @@ function landMiniApp(project, payload) {
       const at = join(tree, ...entry.file.split('/'));
       if (entry.writes !== undefined && entry.anchors === undefined) {
         mkdirSync(dirname(at), { recursive: true });
-        writeFileSync(at, seedAt(entry.writes), 'utf8');
+        const standing = existsSync(at) ? readFileSync(at, 'utf8').replace(/\r\n/g, '\n') : null;
+        writeFileSync(at, importLanded(standing, seedAt(entry.writes)), 'utf8');
         continue;
       }
       if (!existsSync(at)) {

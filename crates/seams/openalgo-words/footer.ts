@@ -1,3 +1,5 @@
+import { wordFor } from '@/i18n/words'
+
 export function Footer({ className }: FooterProps) {
   const [version, setVersion] = useState<string>('')
   const activeSessionCount = useSessionStore((s) => s.activeSessionCount)

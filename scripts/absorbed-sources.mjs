@@ -797,6 +797,61 @@ function namedSites(entry) {
   return { ...(entry.writes === undefined ? {} : { writes: entry.writes }), ...(entry.anchors === undefined ? {} : { anchors: sites('anchors') }), ...(entry.removes === undefined ? {} : { removes: sites('removes') }) };
 }
 
+export function importLanded(standing, seed) {
+  return standing === null ? seed : carryNames(readImports(standing), seed);
+}
+
+function carryNames(held, seed) {
+  const named = new Set(held.flatMap((one) => one.names));
+  const taken = new Set(held.map((one) => one.text));
+  const added = [];
+  for (const one of readImports(seed)) {
+    if (taken.has(one.text)) continue;
+    taken.add(one.text);
+    added.push(one.text);
+    const missing = one.names.filter((name) => !named.has(name) && name !== one.names[0]);
+    if (missing.length === 0) one.names.forEach((name) => named.add(name));
+    else taken.add(one.stated(missing[0]));
+  }
+  if (added.length === 0) return seed;
+  const head = added.join('\n');
+  if (held.length === 0) return `${head}\n${seed}`;
+  const below = held[held.length - 1].end;
+  return `${seed.slice(0, below)}\n${head}${seed.slice(below)}`;
+}
+
+/// The import statements a text opens with, each with the names it binds: the run of statements at the head of the file,
+/// so a statement a body states below that run is no import the file opens with.
+function readImports(text) {
+  const found = [];
+  for (const row of text.matchAll(IMPORT_LEAD)) {
+    if (!/^\s*$/u.test(text.slice(found.length === 0 ? 0 : found[found.length - 1].end, row.index))) break;
+    const end = lineEndOutsideGroups(text, row.index + row[0].length);
+    const whole = text.slice(row.index, end);
+    const names = importedNames(whole);
+    const [first] = names;
+    found.push({
+      start: row.index,
+      end,
+      text: whole.trim(),
+      names,
+      stated: first === undefined ? () => whole.trim() : (name) => whole.replace(first, name).trim(),
+    });
+  }
+  return found;
+}
+
+function importedNames(text) {
+  const held = text.match(/^[ \t]*import[ \t]+([\s\S]*?)[ \t\r\n]*$/u);
+  const clause = held === null ? '' : held[1];
+  const names = clause.includes('{')
+    ? clause.slice(clause.indexOf('{') + 1, clause.lastIndexOf('}')).split(',')
+    : clause.replace(/\{[^}]*\}/gu, '').replace(/\s+from\s+[\s\S]*$/u, '').split(',');
+  return names.map((part) => part.split(/\s+as\s+/u).pop().trim().replace(/^type\s+/u, '')).filter((name) => name !== '' && !name.startsWith('*'));
+}
+
+const IMPORT_LEAD = /(?:^|\n)[ \t]*import[ \t]+/gu;
+
 export function flatten(text) {
   return text.split('\r\n').join('\n');
 }

@@ -4,10 +4,8 @@
     {
       "file": "src/components/layout/Footer.tsx",
       "name": "Footer",
-      "kind": "unit-member",
-      "host": "Footer",
-      "through": "Footer",
-      "writes": { "file": "crates/seams/openalgo-words/footer.ts", "name": "Footer", "kind": "unit-member", "host": "Footer", "through": "Footer" }
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openalgo-words/footer.ts", "name": "Footer", "kind": "ts-fn" }
     }
   ]
 }

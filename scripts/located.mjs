@@ -19,7 +19,7 @@ const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 
 const TOML_KEY = /^(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)$/u;
 
-const TS_LEAD = /(?:^|\n)[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?(?:function[ \t]*\*?|const|let|var|type|interface|enum|class)[ \t]+/gu;
+const TS_LEAD = /(?:^|\n)[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?(?:function[ \t]*\*?|const|let|var|type|interface|enum|class)(?:[ \t]+|(?=[({]))/gu;
 
 const OPENING = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
 

@@ -4,10 +4,8 @@
     {
       "file": "src/components/layout/Navbar.tsx",
       "name": "Navbar",
-      "kind": "unit-member",
-      "host": "Navbar",
-      "through": "Navbar",
-      "writes": { "file": "crates/seams/openalgo-words/navbar.ts", "name": "Navbar", "kind": "unit-member", "host": "Navbar", "through": "Navbar" }
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openalgo-words/navbar.ts", "name": "Navbar", "kind": "ts-fn" }
     }
   ]
 }
