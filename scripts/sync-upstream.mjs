@@ -24,7 +24,6 @@ import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { tableOf, tableText } from '../crates/seams/openalgo-words/table.mjs';
-import { seedText } from './located.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
 const CARRIED_TABLES = [
