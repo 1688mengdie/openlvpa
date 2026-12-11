@@ -4,14 +4,10 @@
     {
       "file": "src/components/layout/Navbar.tsx",
       "name": "Navbar",
-      "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openalgo-words/navbar.ts", "name": "Navbar", "kind": "ts-fn" }
-    }
-  ],
-  "lands": [
-    {
-      "file": "src/components/layout/Navbar.tsx",
-      "writes": "crates/seams/openalgo-words/navbar.ts"
+      "kind": "unit-member",
+      "host": "Navbar",
+      "through": "Navbar",
+      "writes": { "file": "crates/seams/openalgo-words/navbar.ts", "name": "Navbar", "kind": "unit-member", "host": "Navbar", "through": "Navbar" }
     }
   ]
 }

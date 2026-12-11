@@ -21,14 +21,10 @@
     {
       "file": "src/pages/Home.tsx",
       "name": "Home",
-      "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openalgo-words/home.ts", "name": "Home", "kind": "ts-fn" }
-    }
-  ],
-  "lands": [
-    {
-      "file": "src/pages/Home.tsx",
-      "writes": "crates/seams/openalgo-words/home.ts"
+      "kind": "unit-member",
+      "host": "Home",
+      "through": "Home",
+      "writes": { "file": "crates/seams/openalgo-words/home.ts", "name": "Home", "kind": "unit-member", "host": "Home", "through": "Home" }
     }
   ]
 }

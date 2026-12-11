@@ -1,5 +1,4 @@
-import type { Word } from '@/i18n/words'
-import { wordFor } from '@/i18n/words'
+import { type Word, wordFor } from '@/i18n/words'
 
 const PAGE_WORDS = {
   '/': 'page.home',

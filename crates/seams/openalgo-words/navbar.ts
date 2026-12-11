@@ -1,5 +1,3 @@
-import { navWord, wordFor } from '@/i18n/words'
-
 export function Navbar({ fluid = false }: NavbarProps = {}) {
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)

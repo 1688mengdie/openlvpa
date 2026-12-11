@@ -1,5 +1,3 @@
-import { navWord, wordFor } from '@/i18n/words'
-
 export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | 'toolbar' }) {
   const navigate = useNavigate()
   const [showLogoutDialog, setShowLogoutDialog] = useState(false)

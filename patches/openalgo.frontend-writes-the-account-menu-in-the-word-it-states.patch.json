@@ -4,14 +4,10 @@
     {
       "file": "src/components/layout/AccountControls.tsx",
       "name": "AccountControls",
-      "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openalgo-words/accountControl.ts", "name": "AccountControls", "kind": "ts-fn" }
-    }
-  ],
-  "lands": [
-    {
-      "file": "src/components/layout/AccountControls.tsx",
-      "writes": "crates/seams/openalgo-words/accountControl.ts"
+      "kind": "unit-member",
+      "host": "AccountControls",
+      "through": "AccountControls",
+      "writes": { "file": "crates/seams/openalgo-words/accountControl.ts", "name": "AccountControls", "kind": "unit-member", "host": "AccountControls", "through": "AccountControls" }
     }
   ]
 }
