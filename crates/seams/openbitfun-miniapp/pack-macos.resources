@@ -1,7 +1,0 @@
-copyResources(
-  [
-    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource(), managedPython: managedPythonResource(target), miniapps: miniappsResource({ resourceRoot: join(contents, "Resources") }) }),
-    [productIcon(identity, "macos"), "AppIcon.icns"],
-  ],
-  join(contents, "Resources"),
-);

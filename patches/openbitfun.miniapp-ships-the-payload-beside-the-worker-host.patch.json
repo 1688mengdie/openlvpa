@@ -13,39 +13,17 @@
   "anchors": [
     {
       "file": "desktop-nsh-package-common.mjs",
-      "name": "backendResources",
-      "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/package-common.backendResources", "name": "backendResources", "kind": "ts-fn" }
+      "name": "miniapps",
+      "kind": "unit-member",
+      "host": "backendResources",
+      "through": "flashgrep",
+      "writes": "crates/seams/openbitfun-miniapp/package-common.backendResources"
     },
     {
       "file": "desktop-nsh-package-common.mjs",
       "name": "copyResources",
       "kind": "ts-fn",
       "writes": { "file": "crates/seams/openbitfun-miniapp/package-common.copyResources", "name": "copyResources", "kind": "ts-fn" }
-    },
-    {
-      "file": "package-desktop-nsh-macos.mjs",
-      "name": "backendResources",
-      "kind": "unit-member",
-      "host": "copyResources",
-      "through": "END",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/pack-macos.resources", "name": "backendResources", "kind": "ts-fn" }
-    },
-    {
-      "file": "package-desktop-nsh-linux.mjs",
-      "name": "backendResources",
-      "kind": "unit-member",
-      "host": "copyResources",
-      "through": "END",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/pack-linux.resources", "name": "backendResources", "kind": "ts-fn" }
-    },
-    {
-      "file": "package-desktop-nsh-windows.mjs",
-      "name": "backendResources",
-      "kind": "unit-member",
-      "host": "copyResources",
-      "through": "END",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/pack-windows.resources", "name": "backendResources", "kind": "ts-fn" }
     }
   ]
 }

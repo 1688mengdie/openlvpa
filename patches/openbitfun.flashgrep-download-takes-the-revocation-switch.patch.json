@@ -3,11 +3,11 @@
   "anchors": [
     {
       "file": "prepare-flashgrep-resource.mjs",
-      "name": "destination",
+      "name": "spawnSync",
       "kind": "unit-member",
       "host": "downloadFlashgrep",
-      "through": "destination",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/flashgrep.curl", "name": "destination", "kind": "ts-fn" }
+      "through": "spawnSync",
+      "writes": "crates/seams/openbitfun-miniapp/flashgrep.curl"
     }
   ]
 }
