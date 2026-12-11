@@ -24,7 +24,7 @@ export const WRAPPER_VARIABLE = "RUSTC_WRAPPER";
 /** The directory every crate of the product reads the adapters at: the one value its card states of them. */
 export const PACKAGE_VARIABLE = "LVPA_PACKAGE";
 
-/** The sites the wrapper carries, stated to the pass that builds it as the one value it inlines. */
+/** The statements the wrapper carries, stated to the pass that builds it as the one value it inlines. */
 export const SEAM_VARIABLE = "LVPA_SEAMS";
 
 /** The one value the pass that builds the adapters runs under: the relay the product itself publishes behind, or none. */
@@ -114,7 +114,7 @@ export function wrapperCard() {
   return card;
 }
 
-/** The pass that builds the wrapper, with the sites it carries handed to it as the one value it inlines. */
+/** The pass that builds the wrapper, with the statements it carries handed to it as the one value it inlines. */
 export function wrapperEnvironment(environment) {
   return Object.freeze({ ...chainBuildingProduct(environment), [SEAM_VARIABLE]: seamRows() });
 }
@@ -128,20 +128,23 @@ export function adapterEnvironment(environment) {
 }
 
 /**
- * Every crate of the product built through the wrapper it carries, so no site of the transport face any crate of the
- * product states stands as the host wrote it. The pass holds no other value: a site and the body it is answered by are
- * stated once in this repository, and read by the crate the wrapper is built out of.
+ * Every crate of the product built through the wrapper it carries, so no statement this repository takes over stands as the host
+ * wrote it. The pass holds no other value: a statement and the text written in its place are stated once in this repository, and
+ * read by the crate the wrapper is built out of.
  */
 export function buildAdapters(environment) {
   standRun('cargo', ['build', '--workspace', '--manifest-path', rootCardPath()], { cwd: dirname(rootCardPath()), environment: adapterEnvironment(environment) });
-  process.stdout.write(`[build-environment] every crate of ${rootCardPath()} stands built with the transport face of the product taken over\n`);
+  process.stdout.write(`[build-environment] every crate of ${rootCardPath()} stands built with the statements this product takes over written\n`);
 }
 
-/** The body each site is answered by, stated as the Rust string the wrapper carries: one row per crate, one row per module. */
+/** The text each statement is written by, stated as the Rust row the wrapper carries: one row per crate, one row per statement. */
 function seamRows() {
   const crates = transportSites();
-  const rows = crates.map(({ crate, sites }) => {
-    const taken = sites.map(({ at, body }) => `        Seam { at: ${quoted(at)}, body: ${quoted(body)} },`);
+  const rows = crates.map(({ crate, statements }) => {
+    const taken = statements.map(
+      ({ file, function: named, head, replacement }) =>
+        `        Seam { file: ${quoted(file)}, function: ${quoted(named)}, head: ${quoted(head)}, replacement: ${quoted(replacement)} },`,
+    );
     return `    (${quoted(crate)}, &[\n${taken.join("\n")}\n    ]),`;
   });
   return `pub static CARD: [(&str, &[Seam]); ${crates.length}] = [\n${rows.join("\n")}\n];\n`;

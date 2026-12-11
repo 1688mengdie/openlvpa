@@ -10,7 +10,7 @@ const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
 /** The one card this repository states of the apps it adds to the tree's own built-in manifest. */
 const BUILTIN_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'builtin-apps.json');
 
-/** The one card this repository states of the sites the product takes over, and of the bodies written in their place. */
+/** The one card this repository states of the statements the product takes over, and of the text written in their place. */
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
 const CARD = 'Cargo.toml';
@@ -123,55 +123,52 @@ export function landAdapters() {
 }
 
 /**
- * The sites the product takes over, read off the take of the tree it composes: every crate the card names is looked for in
- * that tree, and every module of it the host states the transport face in is answered by this repository's own file of the
- * same relative path. A module the tree no longer holds is a build stop rather than a seam that quietly stands absent.
+ * The statements the product takes over, read off the take of the tree it composes: every row is a file of the tree, the function
+ * it stands in, and the line that statement opens on. A file, a function or a statement the tree no longer holds is a build stop
+ * rather than a seam that quietly stands absent.
  */
 export function seamSites() {
-  if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the sites this product takes over`);
+  if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the statements this product takes over`);
   const held = readJsonIn(SEAM_CARD);
   const tree = seedRoot(seriesHome());
   const crates = held?.crates;
-  if (!Array.isArray(crates) || crates.length === 0) throw new Error(`[seams] ${SEAM_CARD} names no crate, and a site is taken over inside one`);
+  if (!Array.isArray(crates) || crates.length === 0) throw new Error(`[seams] ${SEAM_CARD} names no crate, and a statement is taken over inside one`);
   return crates.map((crate) => {
     const card = join(tree, ...segmentsOf(crate.crate), CARD);
     if (!existsSync(card)) throw new Error(`[seams] ${SEAM_CARD} names ${JSON.stringify(crate.crate)}, and ${card} states no package`);
-    const bodies = segmentsOf(crate.bodies).join('/');
-    const takes = (crate.takes ?? []).map((at) => segmentsOf(at).join('/'));
-    const sites = takes.map((at) => {
-      if (!existsSync(join(tree, ...segmentsOf(crate.crate), ...segmentsOf(at)))) {
-        throw new Error(`[seams] ${crate.crate} states ${at}, and the tree holds no such module`);
-      }
-      const file = join(REPOSITORY_ROOT, ...segmentsOf(bodies), ...segmentsOf(at));
-      if (!existsSync(file)) throw new Error(`[seams] ${crate.crate} states ${at}, and ${file} states no body for it`);
-      return { at, body: readFileSync(file, 'utf8') };
-    });
-    return { crate: crate.crate, sites };
+    const statements = crate.statements ?? [];
+    if (statements.length === 0) throw new Error(`[seams] ${SEAM_CARD} takes over no statement of ${crate.crate}`);
+    return {
+      crate: crate.crate,
+      statements: statements.map((row) => {
+        const file = segmentsOf(row.file).join('/');
+        if (file === '' || typeof row.function !== 'string' || row.function === '' || typeof row.head !== 'string' || row.head === '') {
+          throw new Error(`[seams] ${crate.crate} states ${JSON.stringify(row)}, and a statement is a file, a function and the line it opens on`);
+        }
+        if (!existsSync(join(tree, ...segmentsOf(crate.crate), ...segmentsOf(file)))) {
+          throw new Error(`[seams] ${crate.crate} states ${file}, and the tree holds no such file`);
+        }
+        if (typeof row.replacement !== 'string' || row.replacement === '') throw new Error(`[seams] ${file} stands addressed by ${row.function} and no text is written in its place`);
+        return { file, function: row.function, head: row.head, replacement: row.replacement };
+      }),
+    };
   });
 }
 
-/**
- * The sites of the product's one transport face, as the wrapper carries them: the crate they land in, the module file, and
- * the body written in its place. Every body is one file of this repository, laid whole where the host states the transport
- * for that build.
- */
+/** The statements of the product's two providers, as the wrapper carries them: the crate they land in and the text each is written by. */
 export function transportSites() {
   return seamSites();
 }
 
 /**
- * The card the wrapper reads its sites off, written at the product root so a build of the product carries them there and
- * never here: one row per crate, and the bodies inlined as the strings the wrapper writes.
+ * The card the wrapper reads its statements off, written at the product root so a build of the product carries them there and never
+ * here: one row per crate, and the replacements inlined as the strings the wrapper writes.
  */
 export function seamCard() {
   const crates = transportSites();
-  const stated = crates.map((crate) => ({
-    crate: crate.crate,
-    sites: crate.sites.map((site) => ({ at: site.at, body: site.body })),
-  }));
   const card = join(productRoot(), ...segmentsOf(SEAM_CARD_PATH));
   mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `${JSON.stringify({ crates: stated }, null, 2)}\n`, 'utf8');
+  writeFileSync(card, `${JSON.stringify({ crates }, null, 2)}\n`, 'utf8');
   return card;
 }
 
