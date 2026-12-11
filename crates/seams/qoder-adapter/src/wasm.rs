@@ -19,14 +19,13 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use wasmi::core::ValueType;
 use wasmi::{Caller, Engine, Linker, Memory, Module, Store, TypedFunc};
 
 /// Wasm bytes embedded from the extraction output (298,606 bytes, CLI 1.1.57).
 ///
-/// Re-exported from `glue_spec`, which owns the single `include_bytes!` site: the
-/// glue specification and the running instance are functions of the same bytes.
-pub use crate::glue_spec::QODER_AUTH_WASM;
+/// The crate's single `include_bytes!` site: the interpreter that runs the module
+/// and every reading taken off it are functions of these bytes.
+pub const QODER_AUTH_WASM: &[u8] = include_bytes!("../resources/qoder_auth_wasm_bg.wasm");
 
 /// Number of reference-table slots the wasm-bindgen glue preallocates before
 /// pushing `undefined/null/true/false`; first user object gets this index.
@@ -725,10 +724,6 @@ impl QoderWasm {
 }
 
 /// Registers the wasm-bindgen host imports the module declares.
-///
-/// Delegates to the installer table, so the thing that installs a host function
-/// and the thing whose type a reader compares against the module's declaration
-/// are one object: `registered_hosts` reads the same table one entry at a time.
 fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
     for (_, installer) in installers() {
         installer(linker)?;
@@ -736,88 +731,7 @@ fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
     Some(())
 }
 
-/// One host function as this seam registers it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RegisteredHost {
-    /// The import field name, as registered.
-    pub field: String,
-    /// Wasm param types, in order, in the spelling the glue artifact uses.
-    pub params: Vec<String>,
-    /// Wasm result types, in order.
-    pub results: Vec<String>,
-}
-
-/// Renders a wasm value type the way the glue artifact spells it.
-///
-/// The artifact is written in WebAssembly text-format names; this is that
-/// spelling, in one place.
-fn render_value_type(value_type: ValueType) -> String {
-    match value_type {
-        ValueType::I32 => "i32",
-        ValueType::I64 => "i64",
-        ValueType::F32 => "f32",
-        ValueType::F64 => "f64",
-        ValueType::FuncRef => "funcref",
-        ValueType::ExternRef => "externref",
-    }
-    .to_string()
-}
-
-/// Reads the type of the single host function a scratch linker holds.
-///
-/// `Linker::get` answers only for `Extern` items and returns `None` for
-/// linker-owned host functions, so the type is read through `Linker`'s own
-/// `Debug` rendering: the interner comes first (`"field": Symbol(n)`), then
-/// `definitions: { .. }` with one `HostFunc { ty: FuncType { params: [..],
-/// results: [..] } }` per definition.
-///
-/// The rendering carries no name beside the type, so this reads the *first*
-/// definition. Callers must therefore hand over a linker holding exactly one;
-/// [`registered_hosts`] does that.
-fn registered_type(linker: &Linker<QoderWasmHost>) -> Option<(Vec<String>, Vec<String>)> {
-    let rendered = format!("{linker:?}");
-    let definitions = &rendered[rendered.find("definitions: {")?..];
-    let params_marker = "params: [";
-    let params_at = definitions.find(params_marker)? + params_marker.len();
-    let params_end = params_at + definitions[params_at..].find(']')?;
-    let results_marker = "results: [";
-    let results_at =
-        definitions[params_end..].find(results_marker)? + params_end + results_marker.len();
-    let results_end = results_at + definitions[results_at..].find(']')?;
-
-    let read = |text: &str| -> Option<Vec<String>> {
-        text.split(',')
-            .map(str::trim)
-            .filter(|piece| !piece.is_empty())
-            .map(|piece| {
-                Some(
-                    match piece {
-                        "I32" => "i32",
-                        "I64" => "i64",
-                        "F32" => "f32",
-                        "F64" => "f64",
-                        "FuncRef" => "funcref",
-                        "ExternRef" => "externref",
-                        _ => return None,
-                    }
-                    .to_string(),
-                )
-            })
-            .collect()
-    };
-    Some((
-        read(&definitions[params_at..params_end])?,
-        read(&definitions[results_at..results_end])?,
-    ))
-}
-
-/// One installable host function, kept beside its name so a caller can build a
-/// registry holding exactly one definition.
-///
-/// The registry is a table of *installers*, not of closures: each entry installs
-/// its own function on a linker the caller supplies. That keeps one definition of
-/// every host function while letting `registered_hosts` hand `wasmi` a linker
-/// holding a single entry, which is what makes the type read unambiguous.
+/// One installable host function, kept beside its name in the registry below.
 type Installer = fn(&mut Linker<QoderWasmHost>) -> Option<()>;
 
 /// `(name, installer)` for every host function this seam registers.
@@ -859,30 +773,6 @@ pub const REGISTERED_HOST_FIELDS: &[&str] = &[
     "__wbindgen_cast_0000000000000002",
     "__wbindgen_add_to_stack_pointer",
 ];
-
-/// Every host function this seam registers, with the type `wasmi` resolved for
-/// it, in registration order.
-///
-/// Each name is read from a linker that installed that one function and nothing
-/// else, because the rendering a type comes out of does not carry a name beside
-/// it.
-///
-/// Returns `None` when a name has no installer or a type cannot be read.
-pub fn registered_hosts() -> Option<Vec<RegisteredHost>> {
-    let mut hosts = Vec::new();
-    for field in REGISTERED_HOST_FIELDS {
-        let engine = Engine::default();
-        let mut linker = <Linker<QoderWasmHost>>::new(&engine);
-        installer_for(field)?(&mut linker)?;
-        let (params, results) = registered_type(&linker)?;
-        hosts.push(RegisteredHost {
-            field: (*field).to_string(),
-            params,
-            results,
-        });
-    }
-    Some(hosts)
-}
 
 /// Registers one closure under `field` on `linker`, folding `wasmi`'s error into
 /// the `Option` the installer table shares.
@@ -1392,15 +1282,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
             )
         }),
     ]
-}
-
-/// The installer for one registered host function, or `None` when the name has
-/// none.
-fn installer_for(field: &str) -> Option<Installer> {
-    installers()
-        .iter()
-        .find(|(name, _)| *name == field)
-        .map(|(_, installer)| *installer)
 }
 
 /// The value the glue's stack register holds when the module starts.

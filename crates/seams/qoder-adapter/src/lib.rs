@@ -14,7 +14,6 @@
 //! from a wasm call and to render the host's endpoint profile.
 
 mod affinity;
-mod glue_spec;
 mod login;
 mod machine;
 mod request;
