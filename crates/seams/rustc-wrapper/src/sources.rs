@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 pub const DECLARATION_ENV: &str = "LVPA_ABSORBED_SOURCES";
@@ -29,8 +28,7 @@ fn named_repository_root() -> Option<PathBuf> {
     if !path.is_dir() {
         return None;
     }
-    let canonical = path.canonicalize().unwrap_or(path);
-    Some(PathBuf::from(strip_verbatim(&canonical.to_string_lossy()).into_owned()))
+    Some(path.canonicalize().unwrap_or(path))
 }
 
 pub fn workspace_root() -> Option<PathBuf> {
@@ -355,22 +353,9 @@ pub fn resolve_root(tree: &SourceTree, repository: &Path) -> PathBuf {
     repository.join(root)
 }
 
-const VERBATIM_PREFIX: &str = r"\\?\";
-const VERBATIM_UNC_PREFIX: &str = r"UNC\";
-
-fn strip_verbatim(text: &str) -> Cow<'_, str> {
-    let Some(rest) = text.strip_prefix(VERBATIM_PREFIX) else {
-        return Cow::Borrowed(text);
-    };
-    match rest.strip_prefix(VERBATIM_UNC_PREFIX) {
-        Some(authority) => Cow::Owned(format!(r"\\{authority}")),
-        None => Cow::Borrowed(rest),
-    }
-}
-
 pub fn normalize(path: &Path) -> String {
-    let lossy = path.to_string_lossy();
-    let text = strip_verbatim(&lossy).replace('\\', "/");
+    let text = path.to_string_lossy().replace('\\', "/");
+    let text = text.strip_prefix("//?/").unwrap_or(&text);
     let trimmed = text.trim_end_matches('/').to_string();
     if cfg!(windows) {
         trimmed.to_lowercase()
