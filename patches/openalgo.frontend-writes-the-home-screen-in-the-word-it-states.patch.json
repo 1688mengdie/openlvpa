@@ -1,23 +1,6 @@
 {
   "landed": "frontend:openalgo/frontend",
   "heads": ["import { wordFor } from '@/i18n/words'"],
-  "removes": [
-    {
-      "name": "integrations",
-      "kind": "ts-const",
-      "file": "src/pages/Home.tsx"
-    },
-    {
-      "name": "VARSITY_COURSES",
-      "kind": "ts-const",
-      "file": "src/pages/Home.tsx"
-    },
-    {
-      "name": "platformDesks",
-      "kind": "ts-const",
-      "file": "src/pages/Home.tsx"
-    }
-  ],
   "anchors": [
     {
       "file": "src/pages/Home.tsx",
