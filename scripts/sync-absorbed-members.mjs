@@ -170,7 +170,7 @@ function memberTrees() {
 }
 
 function buildRoot() {
-  mkdirSync(targetDir(), { recursive: true });
+  mkdirSync(productRoot(), { recursive: true });
   for (const name of SEED_ROOT_FILES) {
     const at = join(REPOSITORY_ROOT, name);
     if (existsSync(at)) cpSync(at, join(productRoot(), name));
