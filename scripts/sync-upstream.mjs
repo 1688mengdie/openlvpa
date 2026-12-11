@@ -9,6 +9,7 @@ import {
   absorbedProjects,
   anchorsOneAt,
   buildConfigFiles,
+  carriedCardText,
   compiledProjects,
   crateCardOf,
   crateEntryOf,
@@ -27,6 +28,7 @@ import {
   payloadRootOf,
   productFace,
   seedAt,
+  seriesHome,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
@@ -57,7 +59,16 @@ export function landTree(project, environment) {
   rmSync(at, { recursive: true, force: true });
   run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
   run('git', ['-C', at, 'sparse-checkout', 'disable'], REPOSITORY_ROOT, environment);
+  landTakeRootCard(seriesHome(), at);
   return at;
+}
+
+/** The tree root card states the keys every card below it inherits, and the install of that tree's closure reads them off the take it stands in. */
+function landTakeRootCard(project, at) {
+  if (payloadTree(project)) return;
+  const place = join(at, ...crateCardOf(project).split('/'));
+  mkdirSync(dirname(place), { recursive: true });
+  writeFileSync(place, carriedCardText(project, crateCardOf(project)), 'utf8');
 }
 
 function mirroredHomes(projects) {

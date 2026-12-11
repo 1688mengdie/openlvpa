@@ -3,7 +3,7 @@
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
+import { entriesOfTables, contentOf, lineTerminator, lineText, readJsonText, readStringArray, splitLines, tableEntries, tableHead, tableLines, textLines } from './toml-lines.mjs';
 import { SEAM_CRATES, SEAM_HOST } from './own-crates.mjs';
 import { REPOSITORY_ROOT, targetDir } from './target-dir.mjs';
 import {
@@ -12,7 +12,6 @@ import {
   EXCLUDED_FROM_VENDOR,
   NATIVE_ONLY_EDGES,
   SERIES_HOME,
-  TEXT,
   TREE_MANIFEST,
   absorbedProjects,
   assertMechanismPairing,
@@ -30,12 +29,14 @@ import {
   independentCrateRoots,
   mechanism,
   memberCard,
+  membersOfRootCard,
   mirrorRoot,
   nativeOnlyCards,
   patchedCrateEdges,
   rootCardPath,
   rootDependencyKeys,
   rootEdgeOf,
+  sectionText,
   seriesHome,
   shellDirectory,
   snapshotMemberOf,
@@ -612,31 +613,14 @@ function dataNote() {
   ];
 }
 
-function crateCardsBelow(project, membersOfRootCard) {
-  return [...snapshotSections(project).keys()].filter((at) => at.split('/').pop() === TREE_MANIFEST && !membersOfRootCard.has(at));
-}
-
-function readStringArray(text, key, sourceName) {
-  const lines = splitLines(text);
-  const opened = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=\\s*\\[`).test(line));
-  if (opened === -1) throw new Error(`${sourceName}: no "${key} = [" array found`);
-  const closed = lines.findIndex((line, at) => at > opened && /^\s*\]/.test(line));
-  if (closed === -1) throw new Error(`${sourceName}: "${key}" array is not closed`);
-  const entries = [];
-  for (let at = opened + 1; at < closed; at += 1) {
-    const trimmed = contentOf(lines[at]).trim();
-    if (trimmed === '' || trimmed.startsWith('#')) continue;
-    const match = trimmed.match(/^"([^"]+)"\s*,?$/);
-    if (!match) throw new Error(`${sourceName}:${at + 1}: expected a quoted path, found: ${trimmed}`);
-    entries.push(match[1]);
-  }
-  return entries;
+function crateCardsBelow(project, memberRows) {
+  const members = new Set(memberRows);
+  return [...snapshotSections(project).keys()].filter((at) => at.split('/').pop() === TREE_MANIFEST && !members.has(directoryOf(at)));
 }
 
 function staleSnapshotEntries(project, snapshotText, sourceName) {
   if (!snapshotDeclaresWorkspaceText(snapshotText)) return [];
-  const stated = buildExpectedSegments(project, snapshotText);
-  const tree = new Set(crateCardsBelow(project, new Set(stated?.members ?? [])).map((where) => where.split('/').slice(0, -1).join('/') || '.'));
+  const tree = new Set(crateCardsBelow(project, membersOfRootCard(project)).map((where) => directoryOf(where) || '.'));
   const stale = [];
   for (const array of ['members', 'exclude']) {
     for (const entry of readStringArray(snapshotText, array, sourceName)) {
@@ -797,10 +781,6 @@ function bare(value) {
 
 function pathStated(value) {
   return bare(value);
-}
-
-function rowStatedPath(row) {
-  return foldAside(pathStated(row.slice(row.indexOf('=') + 1).trim().replace(/,\s*$/u, ''))) ?? '';
 }
 
 function profileHeader(line) {
@@ -1408,17 +1388,18 @@ function takeDependencyRows(project) {
 }
 
 export function memberDirectories() {
-  return expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
+  return treeMemberDirectories(compiledProjects());
 }
 
-function treeMemberDirectories(project, rows) {
-  const base = cardBase(mirrorRoot(project));
-  const fronts = frontendRoots(project).map((one) => joinAside(base, one));
+function treeMemberDirectories(projects) {
+  const base = cardBase(mirrorRoot(seriesHome()));
+  const fronts = projects.flatMap((project) => frontendRoots(project).map((one) => joinAside(base, one)));
   const held = new Set();
-  for (const row of rows) {
-    const at = rowStatedPath(row);
-    const under = fronts.filter((front) => at === front || at.startsWith(`${front}/`)).length;
-    if (under === 0) held.add(asideOf(at, base));
+  for (const project of projects) {
+    for (const at of membersOfRootCard(project)) {
+      const under = fronts.filter((front) => at === front || at.startsWith(`${front}/`)).length;
+      if (under === 0) held.add(asideOf(at, base));
+    }
   }
   return held;
 }
@@ -1430,7 +1411,7 @@ function asideOf(at, base) {
 }
 
 function memberBelow(stated) {
-  return stated !== null && memberDirectories().some((directories) => directories.has(stated));
+  return stated !== null && memberDirectories().has(stated);
 }
 
 const NO_SERIES = null;
@@ -1830,8 +1811,8 @@ function treeCards(projects, sections) {
   const cards = new Map();
   for (const project of projects) {
     for (const [where, section] of sections.get(project.id)) {
-      if (section.at !== TEXT || where.split('/').pop() !== TREE_MANIFEST) continue;
-      cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
+      if (where.split('/').pop() !== TREE_MANIFEST) continue;
+      cards.set(`${project.id}\u0000${where}`, { project, where, text: sectionText(section) });
     }
   }
   return cards;
@@ -2167,7 +2148,8 @@ function writeMemberCards(projects) {
   }
   for (const project of projects) {
     for (const [where, section] of sections.get(project.id)) {
-      if (section.at === TEXT && where.split('/').pop() === TREE_MANIFEST) seat(project, where, treeRowsResolved(project, section.text));
+      if (where.split('/').pop() !== TREE_MANIFEST) continue;
+      seat(project, where, treeRowsResolved(project, sectionText(section)));
     }
   }
   let written = 0;
@@ -2307,8 +2289,8 @@ function patchSources(project) {
   const sources = [];
   for (const where of new Set([TREE_MANIFEST, crateCardOf(project)])) {
     const held = snapshotSections(project).get(where);
-    if (held === undefined || held.at !== TEXT) continue;
-    for (const row of patchTableRows(held.text)) {
+    if (held === undefined) continue;
+    for (const row of patchTableRows(sectionText(held))) {
       const stated = row.match(/\bpath\s*=\s*"([^"]*)"/);
       if (stated !== null) sources.push(stated[1].replace(/\\/g, '/').replace(/\/+$/, ''));
     }

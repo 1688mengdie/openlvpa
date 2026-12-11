@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { MEMBER_KINDS, applyAnchors, assertKind, onlyOne, seedText, seedUnitText } from './located.mjs';
-import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
+import { contentOf, lineTerminator, readJsonText, readStringArray, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
 const SCRIPT_DIR = join(REPOSITORY_ROOT, 'scripts');
@@ -922,12 +922,32 @@ function statedWheres(project) {
   return [...mirrorCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
 }
 
-export const TEXT = 'text';
+export const cardHolding = (kind, text) => Object.freeze({ kind, text });
 
-export const STRIPPED = 'stripped';
+export const cardStripped = (kind) => Object.freeze({ kind });
+
+/** A section either carries the text the mirror holds or names the card the take lays and the strip leaves empty. */
+export function sectionText(section) {
+  if ('text' in section) return section.text;
+  throw new Error(
+    `[absorbed-sources] the card of ${section.kind} stands stripped, so it carries no text any reader acts on: the take lays it and ` +
+      'the declaration states what it holds',
+  );
+}
 
 function rootCardText(project) {
   return readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8');
+}
+
+/** The text the mirror carries at a card's place: the mirror, and for the one card the take lays that the strip leaves empty, the tree root card it stands in place of. */
+export function carriedCardText(project, where) {
+  const declared = declarationOf(project);
+  const carried = mirrorCards(declared).get(where);
+  if (carried !== undefined) return carried.text;
+  if (where === snapshotMemberOf(declared)) return rootCardText(declared);
+  throw new Error(
+    `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where}, and the readers of a card open the text the mirror holds there`,
+  );
 }
 
 export function snapshotSections(project) {
@@ -939,13 +959,14 @@ export function snapshotSections(project) {
   const carried = mirrorCards(declared);
   const kept = [];
   for (const where of wheres.sort()) {
+    const kind = cardKindOf(where.split('/').pop());
     if (where === snapshotMemberOf(declared)) {
-      kept.push([where, { kind: cardKindOf(where.split('/').pop()), at: TEXT, text: rootCardText(declared) }]);
+      kept.push([where, cardHolding(kind, rootCardText(declared))]);
       continue;
     }
     const held = carried.get(where);
-    if (held !== undefined) kept.push([where, { kind: held.kind, at: TEXT, text: held.text }]);
-    else if (taken.has(where)) kept.push([where, { kind: cardKindOf(where.split('/').pop()), at: STRIPPED }]);
+    if (held !== undefined) kept.push([where, cardHolding(held.kind, held.text)]);
+    else if (taken.has(where)) kept.push([where, cardStripped(kind)]);
     else {
       throw new Error(
         `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
@@ -970,11 +991,44 @@ function memberCardProblem(project) {
     : `${TREE_MANIFEST} and ${own} both, and a tree states its dependencies in one crate`;
 }
 
-export function snapshotMemberOf(project) {
-  return mechanism(project) === 'python-payload' ? '' : crateCardOf(project);
+export const snapshotMemberOf = (project) => (mechanism(project) === 'python-payload' ? '' : crateCardOf(project));
+
+const MEMBERS_ROW = /^\s*members\s*=\s*\[/;
+
+/** The member rows of a workspace card, folded to a place below that card. */
+export function memberRowsOf(text, where, sourceName) {
+  const base = directoryOf(where);
+  return readStringArray(text, 'members', sourceName).flatMap((entry) => {
+    const at = foldedUnder(base, entry);
+    return at === null ? [] : [at];
+  });
+}
+
+/** The member rows a tree's own card states, read off the one card the take lays for it. */
+export function membersOfRootCard(project) {
+  const declared = declarationOf(project);
+  if (mechanism(declared) !== 'cargo-workspace') return [];
+  const where = crateCardOf(declared);
+  const text = carriedCardText(declared, where);
+  if (!MEMBERS_ROW.test(text)) return [];
+  return memberRowsOf(text, where, `${declared.id}/${where}`);
 }
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
+
+function foldedUnder(base, entry) {
+  const parts = base === '' ? [] : base.split('/');
+  for (const segment of entry.replace(/\\/gu, '/').split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment !== '..') {
+      parts.push(segment);
+      continue;
+    }
+    if (parts.length === 0) return null;
+    parts.pop();
+  }
+  return parts.join('/');
+}
 
 export function directoryOf(where) {
   return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
