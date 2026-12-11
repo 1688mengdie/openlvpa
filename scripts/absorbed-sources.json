@@ -14,49 +14,23 @@
   "rootCardMerges": [
     "devDependencies"
   ],
-  "strip": {
-    "excludedFromVendor": [
-      "dev",
-      "docs",
-      "examples"
-    ],
-    "excludedCrates": []
-  },
   "projects": [
     {
       "id": "openbitfun",
       "url": "https://github.com/GCWing/BitFun.git",
       "branch": "2.0.0-beta-prerelease",
-      "takenCard": "package.json",
       "sync": {
         "mechanism": "cargo-workspace",
-        "packageManifest": "package.json",
-        "packageScript": {
-          "entry": "scripts/desktop-nsh-package.mjs",
-          "profile": "release"
-        },
-        "gitEdges": {},
-        "workspaceDependencies": {
-          "openbitfun-services-core": { "path": "src/crates/services/services-core" }
-        },
         "buildConfigFiles": [
           "package.json",
-          "src/nsh-ui/tsconfig.json",
-          "src/apps/desktop-nsh/tsconfig.json"
+          "src/web-ui/tsconfig.json",
+          "src/web-ui/vite.config.ts"
         ],
         "frontend": {
           "roots": [
             {
-              "path": "src/nsh-ui",
-              "membership": "nsh-app"
-            },
-            {
-              "path": "src/apps/desktop-nsh",
-              "membership": "nsh-app"
-            },
-            {
-              "path": "src/apps/mobile-nsh",
-              "membership": "nsh-app"
+              "path": "src/web-ui",
+              "membership": "pnpm-closure"
             },
             {
               "path": "src/apps/extension-host",
@@ -75,11 +49,7 @@
         "backend": {
           "entry": "app.py",
           "requirements": "requirements.txt",
-          "served": ".",
-          "python": {
-            "owner": "openbitfun",
-            "release": "resources/python/managed-python.json"
-          }
+          "served": "."
         },
         "frontend": {
           "roots": [
@@ -90,12 +60,7 @@
           ],
           "source": "dist",
           "artifact": "dist",
-          "command": "build",
-          "workspaceSettings": [
-            "packages:",
-            "  - \".\"",
-            "confirmModulesPurge: false"
-          ]
+          "command": "build"
         }
       }
     }

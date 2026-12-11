@@ -1,438 +1,45 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, pnpmEnvironment, run } from './target-dir.mjs';
 import {
   TREE_MANIFEST,
-  TREE_WORKSPACE_CARD,
-  absorbedProjects,
   anchorsOneAt,
-  buildConfigFiles,
-  carriedCardText,
-  compiledProjects,
-  crateCardOf,
-  crateEntryOf,
+  carriedPatchEdges,
   declaredPatchFiles,
-  directoryOf,
   faceFiles,
   hiddenFromWalk,
-  independentCrateRoots,
-  installStepFileOf,
-  isDirectoryEntry,
   mechanism,
   midwayPlaces,
   mirrorRoot,
-  mirrorRootOf,
   payloadLandingOf,
-  payloadRootOf,
-  productFace,
   seedAt,
   seriesHome,
-  shellFace,
-  shellFrameDirectories,
-  shellIsGivenUp,
   takeRoot,
-  treeMember,
   writtenPlaceOf,
   writtenProducts,
 } from './absorbed-sources.mjs';
-import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
-import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
-import { buildWrapper, cratesLock, seamHostCards } from './install-rustc-wrapper.mjs';
+import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
-import { fetchNsh } from './nsh-tool.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { splitLines, tableHead } from './toml-lines.mjs';
 
-const BENCH = writtenPlaceOf('lvpa-build-bench');
+const CARRIED_TABLES = [
+  { table: 'workspace.package', head: /^\s*\[workspace\.package\]/u },
+  { table: 'workspace.dependencies', head: /^\s*\[workspace\.dependencies[.\]]/u },
+  { table: 'patch.crates-io', head: /^\s*\[patch\.crates-io[.\]]/u },
+  { table: 'profile', head: /^\s*\[profile[.\]]/u },
+];
 
-function copyTree(from, to) {
-  cpSync(from, to, { recursive: true, verbatimSymlinks: true });
-}
-
-export function landTree(project, environment) {
-  const at = takeRoot(project);
-  mkdirSync(dirname(at), { recursive: true });
-  rmSync(at, { recursive: true, force: true });
-  run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
-  run('git', ['-C', at, 'sparse-checkout', 'disable'], REPOSITORY_ROOT, environment);
-  const payload = payloadTree(project);
-  landTakeRootCard(seriesHome(), at, payload);
-  return { at, payload };
-}
-
-function landTakeRootCard(project, at, payload) {
-  if (payload) return;
-  const place = join(at, ...crateCardOf(project).split('/'));
-  mkdirSync(dirname(place), { recursive: true });
-  writeFileSync(place, carriedCardText(project, crateCardOf(project)), 'utf8');
-}
-
-function mirroredHomes(projects) {
-  return new Set(projects.filter((project) => !payloadTree(project)).map((project) => mirrorRoot(project)));
-}
-
-function stripOne(project, homes) {
-  const mirror = mirrorRoot(project);
-  if (!existsSync(mirror)) throw new Error(`[sync-upstream] ${mirror} stands nowhere, and the strip acts on the mirror alone`);
-  const removed = stripFace(project, mirror, homes, new Set());
-  if (removed.length > 0) {
-    console.log(`[sync-upstream] ${project.id}: removed ${removed.length} entr(ies) that speak on their own`);
-  }
-}
-
-function writeDerivedFace(project, tree) {
-  const face = shellFace();
-  if (face === null) return;
-  const at = join(tree, ...shellFrameDirectories(project));
-  const stated = face.card;
-  const window = derivedWindow(face, tree);
-  writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
-}
-
-function entriesOf(named) {
-  if (Array.isArray(named)) return named.map((value) => [value, undefined]);
-  return Object.entries(named);
-}
-
-function restated(named, at) {
-  return entriesOf(named).map(([source, target]) => [resourceAt(at, source), target]);
-}
-
-function resourceAt(at, source) {
-  const segments = String(source).split('/');
-  if (segments[0] === '' || segments[0] === '.' || segments[0] === '..') return String(source);
-  return relative(at, join(REPOSITORY_ROOT, ...segments)).split('\\').join('/');
-}
-
-function derivedWindow(face, tree) {
-  const { card } = face;
-  const resources = card.bundle?.resources;
-  if (resources === undefined) return card;
-  return {
-    ...card,
-    bundle: {
-      ...card.bundle,
-      resources: Object.fromEntries(restated(resources, resourceRoot(tree))),
-    },
-  };
-}
-
-function resourceRoot(tree) {
-  const [root] = String(Object.keys(shellFace().card.bundle.resources)[0] ?? '').split('/');
-  const declared = absorbedProjects().find((entry) => entry.id === root);
-  return join(BENCH, declared === undefined ? root : declared.id);
-}
-
-function mirrorTake(project, from, homes) {
-  const to = mirrorRoot(project);
-  mkdirSync(dirname(to), { recursive: true });
-  copyTree(from, to);
-  const cards = takenCards(project, to, homes);
-  strippedCards(project, to, cards);
-  console.log(`[sync-upstream] ${project.id}: ${from} stands mirrored at ${to}, carrying what the strip left`);
-}
-
-function takenCards(project, root, homes) {
-  const cards = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = where === '' ? entry.name : `${where}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (hiddenFromWalk(project, entry.name) || homes.has(resolve(dir, entry.name))) continue;
-        walk(join(dir, entry.name), named);
-        continue;
-      }
-      if (entry.name === TREE_MANIFEST && !hiddenFromWalk(project, entry.name)) cards.push([named, readFileSync(join(dir, entry.name), 'utf8')]);
-    }
-  };
-  if (existsSync(root)) walk(root, '');
-  return cards;
-}
-
-const STRIPPED_CARD = '# [upstream-sync]';
-
-const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
-
-function strippedCards(project, root, cards) {
-  const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
-  const stated = new Map(cards);
-  const roots = mechanism(project) === 'cargo-workspace' ? independentCrateRoots(project, stated) : new Map();
-  const stored = [];
-  for (const [where, text] of stated) {
-    if (!roots.has(where)) {
-      stored.push([where, { text, fields: new Map() }]);
-      continue;
-    }
-    stored.push([where, { text, fields: inheritedPackageFields(project, where, roots.get(where)) }]);
-  }
-  for (const [where, { text, fields }] of stored) {
-    const hole = where === crateCardOf(project) ? treeRootStated(text) : text;
-    const kept = tablesStated(strippedCard(project, where, hole, taken), fields, where === crateCardOf(project));
-    if (kept !== text) writeFileSync(join(root, ...where.split('/')), kept, 'utf8');
-  }
-  for (const [where] of cards) {
-    if (where.split('/').pop() !== TREE_MANIFEST) continue;
-    const held = readFileSync(join(root, ...where.split('/')), 'utf8');
-    for (const line of splitLines(held)) {
-      const stated = PATH_ROW.exec(line);
-      if (stated === null) continue;
-      const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated[1].split('/').filter((part) => part !== ''));
-      throw new Error(
-        `[sync-upstream] ${where} of ${project.id} states ${JSON.stringify(line.trim())}, which resolves to ${at}, and no take carries a tree ` +
-          'there: a card this run lays names only the directories the take lays',
-      );
-    }
-  }
-}
-
-function tablesStated(held, fields, sealed) {
-  const rows = [];
-  let head = '';
-  let sealing = false;
-  for (const line of splitLines(held)) {
-    const named = tableHead(line.trim());
-    if (named !== null) {
-      head = named;
-      sealing = sealed && /^workspace(?:\.dependencies)?$/u.test(head);
-      rows.push(line);
-      continue;
-    }
-    if (sealing && /^\s*[A-Za-z0-9_-]+\s*=/u.test(line)) continue;
-    if (head === 'package') {
-      const field = line.trim().match(/^"?([A-Za-z0-9_-]+)"?\s*=/u);
-      if (field !== null && fields.has(field[1])) {
-        rows.push(`${field[1]} = ${fields.get(field[1])}`);
-        continue;
-      }
-    }
-    rows.push(line);
-  }
-  return rows.join('\n');
-}
-
-const TAKEN_TABLE = /^[ \t]*\[(?:workspace\.|profile[.\]]|patch[.\]])/;
-
-function statesTheWorkspace(project, where) {
-  return where === crateCardOf(project);
-}
-
-function treeRootStated(text) {
-  const lines = splitLines(text);
-  const kept = [];
-  let taken = false;
-  for (const line of lines) {
-    if (/^[ \t]*\[/.test(line)) taken = TAKEN_TABLE.test(line);
-    if (!taken) kept.push(line);
-  }
-  return kept.join('\n');
-}
-
-function strippedCard(project, where, text, taken) {
-  const rows = splitLines(text).map((line) => {
-    const held = walkedRow(project, where, line, taken);
-    return held === null ? line : held;
-  });
-  return rows.join('\n');
-}
-
-function walkedRow(project, where, line, taken) {
-  const outside = outsideTheMirror(project, where, line, taken);
-  if (outside === null) return null;
-  const root = where === TREE_MANIFEST && /^\s*(members|default-members)\s*=/u.test(line);
-  return root ? `${STRIPPED_CARD} the member ${outside} leaves` : `${STRIPPED_CARD} ${outside} leaves, and a path row read it`;
-}
-
-const EXCLUDED = /^\s*exclude\s*=/u;
-
-function outsideTheMirror(project, where, line, taken) {
-  const stated = PATH_ROW.exec(line);
-  if (stated === null) return null;
-  const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated[1].split('/').filter((part) => part !== ''));
-  const under = relative(mirrorRoot(project), at);
-  if (under !== '' && (under.startsWith('..') || isAbsolute(under))) return null;
-  const named = (where === TREE_MANIFEST ? under : [where.split('/').slice(0, -1).join('/'), under].filter((part) => part !== '').join('/')).split(sep).join('/');
-  return taken.includes(named) || EXCLUDED.test(line) ? null : named;
-}
-
-function windowFace(project) {
-  const shell = productFace(project);
-  if (shell.face !== 'Window') return null;
-  return { directory: shell.directory.split('/').filter((part) => part !== ''), files: [] };
-}
-
-function stripFace(project, root, homes, taken) {
-  const window = windowFace(project);
-  const frame = shellIsGivenUp(project) ? shellFrameDirectories(project) : [];
-  const scripts = buildScriptHomes(root);
-  const removed = [];
-  removed.push(...cutWindowFace(project, root, window));
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (homes.has(resolve(dir, entry.name))) continue;
-      if (hiddenFromWalk(project, entry.name) && !taken.has(join(mirrorRoot(project), where, entry.name).split(sep).join('/'))) {
-        rmSync(join(dir, entry.name), { recursive: true, force: true });
-        removed.push(`${where}${entry.name}`);
-        continue;
-      }
-      if (isDirectoryEntry(entry) && crateEntryOf(project, entry.name, where)) continue;
-      if (givenUpFrame(entry, where, frame)) continue;
-      if (entry.isDirectory() && scripts.has(`${where}${entry.name}/`)) continue;
-      if (entry.isDirectory()) walk(join(dir, entry.name), `${where}${entry.name}/`);
-    }
-  };
-  walk(root, '');
-  return removed;
-}
-
-function givenUpFrame(entry, where, frame) {
-  return where.split('/').filter((part) => part !== '').length === 0 && frame.includes(entry.name);
-}
-
-function buildScriptHomes(root) {
-  const homes = new Set();
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = `${where}${entry.name}`;
-      if (entry.isDirectory()) {
-        walk(join(dir, entry.name), `${named}/`);
-        continue;
-      }
-      if (entry.name !== TREE_MANIFEST) continue;
-      const stated = readFileSync(join(dir, entry.name), 'utf8').match(/^\s*build\s*=\s*"([^"]+)"/m);
-      if (stated === null) continue;
-      const parts = stated[1].split(/[\\/]/).filter((part) => part !== '');
-      if (parts.length > 1) homes.add(`${where}${parts.slice(0, -1).join('/')}/`);
-    }
-  };
-  walk(root, '');
-  return homes;
-}
-
-function cutWindowFace(project, root, window) {
-  if (window === null) return [];
-  const dir = join(root, ...window.directory);
-  if (!existsSync(dir)) {
-    throw new Error(
-      `[sync-upstream] ${dir} stands nowhere, and ${project.id} gives up the window standing there: the input files an installer ` +
-        'carries of that window are read at no place',
-    );
-  }
-  const removed = [];
-  for (const inside of window.files) {
-    const at = join(dir, ...inside.split('/').filter((part) => part !== ''));
-    rmSync(at, { recursive: true, force: true });
-    removed.push(`${window.directory.join('/')}/${inside}`);
-  }
-  return removed;
-}
-
-function payloadTree(project) {
-  return mechanism(project) === 'python-payload';
-}
-
-function landedRoot(project) {
-  return payloadTree(project) ? payloadRootOf(project) : mirrorRootOf(project);
-}
-
-function patches(projects) {
-  const declared = declaredPatchFiles();
-  const claimed = new Set();
-  const landed = [];
-  for (const { name, place, face, carried } of declared) {
-    const files = faceFiles(face, place);
-    if (files.length === 0) {
-      landed.push(`${name}: names no source, so it is read by no step`);
-      continue;
-    }
-    if (carried) {
-      landed.push(`${name}: lands with the payload the MiniApp build reads`);
-      continue;
-    }
-    const project = projects.find((one) => one.id === place.tree);
-    if (project === undefined) {
-      throw new Error(`[sync-upstream] ${name} lands in ${JSON.stringify(place.tree)}, and no project of this run stands at that id`);
-    }
-    claimed.add(project.id);
-    const notes = files.map((entry) => applyPatch(name, entry, project));
-    const laid = notes.some((one) => one.laid);
-    if (!laid) {
-      throw new Error(
-        `[sync-upstream] ${name} lands in ${project.id} and lays nothing of it: ${notes.map((one) => one.said).join('; ')}. A declaration lands ` +
-          'whole or not at all, so a file of it that stands nowhere and states no body is a rewrite of a source the take does not carry',
-      );
-    }
-    for (const one of notes) landed.push(`${name} ${one.said}`);
-  }
-  console.log(
-    `[sync-upstream] patches: ${declared.length} declaration(s) stand under patches/, `
-      + `landing in ${[...claimed].join(', ') || 'no tree'}`,
-  );
-  for (const where of landed) console.log(`[sync-upstream] patches: ${where}`);
-}
-
-function applyPatch(name, entry, project) {
-  const at = join(landedRoot(project), ...treeMember(entry.file).split('/'));
-  if (entry.writes !== undefined && entry.anchors === undefined && entry.removes === undefined) {
-    mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, seedAt(entry.writes), 'utf8');
-    return { laid: true, said: `lays ${entry.file}` };
-  }
-  const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-  const landed = anchorsOneAt(name, { ...entry, tree: project.id }, source);
-  if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
-  return { laid: true, said: `lands ${landed.stated} unit(s) in ${entry.file}` };
-}
-
-function takeLocks(project) {
-  const root = takeRoot(project);
-  const locks = carriedLocks(root).filter((where) => CRATE_LOCK.test(where));
-  for (const where of locks) rmSync(join(root, ...where.split('/')), { force: true });
-  if (locks.length > 0) {
-    console.log(
-      `[sync-upstream] ${project.id}: ${locks.length} lock(s) leave the take, and the root resolves the one lock: ${locks.join(', ')}`,
-    );
-  }
-  return locks;
-}
-
-const CRATE_LOCK = /(?:^|\/)Cargo\.lock$/u;
-
-function carriedLocks(root) {
-  const held = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = where === '' ? entry.name : `${where}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (entry.name !== '.git' && entry.name !== 'node_modules') walk(join(dir, entry.name), named);
-        continue;
-      }
-      if (LOCK_FILE.test(entry.name)) held.push(named);
-    }
-  };
-  if (existsSync(root)) walk(root, '');
-  return held;
-}
-
-const LOCK_FILE = /^lock\.ya?ml$|^pnpm-lock\.ya?ml$|^package-lock\.json$|^npm-shrinkwrap\.json$|^yarn\.lock$|^bun\.lockb?$|^Cargo\.lock$/u;
-
+/** The take: each tree cloned at the branch the declaration names, into the one place the chain gives it. */
 export function take(projects, environment) {
-  return new Map(projects.map((project) => [project.id, landTree(project, environment)]));
-}
-
-function landMirror(project, projects, payload) {
-  const homes = mirroredHomes(projects);
-  const take = takeRoot(project);
-  writeDerivedFace(project, take);
-  takeLocks(project);
-  mirrorTake(project, take, homes);
-  stripOne(project, homes);
-  if (payload) return;
-  for (const stated of buildConfigFiles(project)) {
-    installStepFileOf(project.id, stated);
+  for (const project of projects) {
+    const at = takeRoot(project);
+    mkdirSync(dirname(at), { recursive: true });
+    rmSync(at, { recursive: true, force: true });
+    run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
   }
 }
 
@@ -440,76 +47,94 @@ function landPayload(project) {
   const to = payloadLandingOf(project);
   rmSync(to, { recursive: true, force: true });
   mkdirSync(dirname(to), { recursive: true });
-  carryVisible(takeRoot(project), to, project);
+  cpSync(takeRoot(project), to, {
+    recursive: true,
+    verbatimSymlinks: true,
+    filter: (at) => at === takeRoot(project) || !hiddenFromWalk(relative(takeRoot(project), at).split(sep).join('/')),
+  });
 }
 
-function carryVisible(from, to, project) {
-  mkdirSync(to, { recursive: true });
-  for (const entry of readdirSync(from, { withFileTypes: true })) {
-    if (hiddenFromWalk(project, entry.name)) continue;
-    const held = join(to, entry.name);
-    if (entry.isDirectory()) carryVisible(join(from, entry.name), held, project);
-    else if (entry.isFile()) copyTree(join(from, entry.name), held);
-    else cpSync(join(from, entry.name), held, { verbatimSymlinks: true });
+function patchOne(name, place, site) {
+  const at = join(mirrorRoot({ id: place.tree }), ...site.file.split('/'));
+  if (site.writes !== undefined && site.anchors === undefined && site.removes === undefined) {
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, seedAt(site.writes), 'utf8');
+    return;
   }
+  if (!existsSync(at)) {
+    throw new Error(
+      `[sync-upstream] patches/${name} lands on ${place.tree}/${site.file}, and no file the take laid stands there: a declaration lands whole ` +
+        'or not at all, so a site that stands nowhere is an anchor read off no tree',
+    );
+  }
+  const source = readFileSync(at, 'utf8').replace(/\r\n/gu, '\n');
+  const landed = anchorsOneAt(name, { ...site, tree: place.tree }, source);
+  if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
 }
 
-function writeCards() {
-  const card = frontendEntries();
-  syncAbsorbedMembers();
-  writeFrontendText(hostWorkspace(), card.nextText);
-  console.log(`[sync-upstream] 合成: ${card.packages} frontend member(s) stand in the workspace card this run laid`);
-  seamHostCards();
+/** One table of the root card, replaced whole by the rows the trees state under it. */
+function restated(text, { table, head }, rows) {
+  const lines = text.split('\n');
+  const first = lines.findIndex((line) => head.test(line));
+  if (first === -1) {
+    throw new Error(`[sync-upstream] the root card carries no \`[${table}]\`, and the rows the trees state stand under that one head`);
+  }
+  const close = lines.findIndex((line, at) => at > first && /^\s*\[/u.test(line));
+  const kept = table === 'profile' ? [] : [lines[first]];
+  return [...lines.slice(0, first), ...kept, ...rows, ...lines.slice(close === -1 ? lines.length : close)].join('\n');
 }
 
-const APP = 'src/apps/desktop-nsh';
-
-function installWrapper(environment) {
-  buildWrapper(environment);
-  wrapperCard();
-  cratesLock(environment);
-  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPOSITORY_ROOT, wrapperCard())} is the same value for the builds that read a card`);
+/**
+ * Every declaration laid where it names, then the tables the root card carries from the trees restated in one place;
+ * a crate a declaration brings stands as a row of the dependency table, the one reach every crate of the workspace reads.
+ */
+function patches() {
+  const declared = declaredPatchFiles();
+  const crates = new Map();
+  for (const { name, place, face } of declared) {
+    for (const site of faceFiles(face, place)) patchOne(name, place, site);
+    for (const crate of Array.isArray(face?.crates) ? face.crates : []) crates.set(crate.key, crate);
+  }
+  const root = join(mirrorRoot(seriesHome()), TREE_MANIFEST);
+  for (const carried of CARRIED_TABLES) {
+    const rows = rootTableOf(carried.table);
+    if (rows.length === 0) continue;
+    const text = restated(readFileSync(root, 'utf8'), carried, rows);
+    writeFileSync(root, carried.table === 'workspace.dependencies' ? carriedPatchEdges(TREE_MANIFEST, text, [...crates.values()]) : text, 'utf8');
+  }
+  console.log(`[sync-upstream] patches: ${declared.length} declaration(s) stand laid, and the root card carries the tables they add to`);
 }
 
-function frontend(projects, environment) {
-  const closures = [...new Set(compiledProjects().map((tree) => mirrorRoot(tree)))];
-  for (const closure of closures) {
+function fronts(projects, environment) {
+  for (const project of projects) {
+    if (mechanism(project) === 'python-payload') continue;
     const held = pnpmEnvironment(environment);
-    run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', `--dir=${closure}`], closure, held);
-    console.log(`[sync-upstream] frontend: ${APP} reads the closure ${join(closure, TREE_WORKSPACE_CARD)} lays`);
+    run(process.execPath, [pnpmEntry(held), 'install', '--ignore-scripts', `--dir=${mirrorRoot(project)}`], mirrorRoot(project), held);
   }
-  const script = installStepFileOf(VENDOR_TREE, VENDOR_SCRIPT);
-  run(process.execPath, [script], dirname(dirname(script)), pnpmEnvironment(environment));
-  console.log(`[sync-upstream] vendor: ${VENDOR_SCRIPT} wrote every renderer the app cards name`);
 }
 
 function payload(projects, environment) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
-  const payloadMirror = payloadLandingOf(project);
   const product = buildMiniApp(project, declared, environment);
   for (const held of syncOpenAlgoFrontend(projects)) {
     console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);
   }
-  console.log(`[sync-upstream] payload: the MiniApp of ${project.id} stands at ${payloadMirror}`);
+  console.log(`[sync-upstream] payload: the MiniApp of ${project.id} stands at ${payloadLandingOf(project)}`);
 }
 
 /** @returns {Promise<void>} */
 export async function compose(projects, environment) {
-  const takes = take(projects, environment);
-  for (const project of projects) {
-    if (takes.get(project.id).payload) {
-      landPayload(project);
-      continue;
-    }
-    landMirror(project, projects, takes.get(project.id).payload);
-  }
-  await fetchNsh(environment);
+  take(projects, environment);
+  for (const project of projects) if (mechanism(project) === 'python-payload') landPayload(project);
+  syncAbsorbedMembers();
+  patches();
   payload(projects, environment);
-  writeCards();
-  installWrapper(environment);
-  patches(projects);
-  frontend(projects, environment);
+  buildWrapper(environment);
+  wrapperCard();
+  cratesLock(environment);
+  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPOSITORY_ROOT, wrapperCard())} is the same value for the builds that read a card`);
+  fronts(projects, environment);
 }
 
 export function dissolve() {
