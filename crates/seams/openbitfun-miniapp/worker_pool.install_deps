@@ -1,0 +1,24 @@
+    pub async fn install_deps_in_dir(
+        &self,
+        app_dir: &Path,
+        _deps: &[NpmDep],
+    ) -> MiniAppWorkerPoolResult<InstallResult> {
+        let requirements_exists = self
+            .backend_requirements(app_dir)
+            .is_some_and(|name| app_dir.join(name).exists());
+        let package_json = app_dir.join("package.json");
+        let command = match plan_install_deps(
+            requirements_exists,
+            package_json.exists(),
+            &self.runtime,
+            which::which("pnpm").is_ok(),
+        ) {
+            InstallDepsPlan::SkipMissingPackageJson => {
+                return Ok(InstallResult {
+                    success: true,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                });
+            }
+            InstallDepsPlan::Run(command) => command,
+        };

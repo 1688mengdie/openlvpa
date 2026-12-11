@@ -1,79 +1,75 @@
 {
   "landed": "member:openbitfun/scripts",
-  "files": [
+  "lands": [
     {
-      "file": "openbitfun/scripts/desktop-nsh-package-common.mjs",
-      "replacements": [
-        {
-          "find": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/** The build stamp of a compiled DeepSeek Harness profile (`scripts/prepare-dsh-profile.mjs`). */\nconst DSH_PROFILE_DIR = join(root, \"packages/dsh-acp/dist-profile\");\nconst DSH_PROFILE_STAMP = \".openbitfun-bridge.json\";\nconst NATIVE_UI_STAMP_SCHEMA = 1;\nconst DESKTOP_NSH_SKIP_DIRS = new Set([\".nsh\", \"native\", \"target\", \"node_modules\", \"test\", \"vendor\"]);\nconst PARALLEL_RELEASE_MIN_RAM_BYTES = 24 * 1024 * 1024 * 1024;\n\n/**\n * `--profile <p>`, `--target <triple>`, `--skip-build`, `--updater-archive`,\n * `--no-installer`, `--product-config <path>`.\n */\n",
-          "replace": "export const root = resolve(dirname(fileURLToPath(import.meta.url)), \"..\");\n\n/** The build stamp of a compiled DeepSeek Harness profile (`scripts/prepare-dsh-profile.mjs`). */\nconst DSH_PROFILE_DIR = join(root, \"packages/dsh-acp/dist-profile\");\nconst DSH_PROFILE_STAMP = \".openbitfun-bridge.json\";\nconst NATIVE_UI_STAMP_SCHEMA = 1;\nconst DESKTOP_NSH_SKIP_DIRS = new Set([\".nsh\", \"native\", \"target\", \"node_modules\", \"test\", \"vendor\"]);\nconst PARALLEL_RELEASE_MIN_RAM_BYTES = 24 * 1024 * 1024 * 1024;\n\n/**\n * `--profile <p>`, `--target <triple>`, `--skip-build`, `--updater-archive`,\n * `--no-installer`, `--product-config <path>`.\n */\n\n/** The version tree the backend releases the python of a package into and reads it back at, and the one name both\n * sides of the package state it by: `MANAGED_PYTHON_DIR` of this file and of `path_manager.rs`, which carries the\n * version the card below states. */\nexport const MANAGED_PYTHON_DIR = \"python\";\nexport const MANAGED_PYTHON_VERSION = \"3.12.5\";\n\n/** The directory a package carries a landed MiniApp below, and the directory `path_manager.rs` releases it into:\n * one name on both sides of the install. */\nexport const MINIAPPS_DIR = \"miniapps\";\n"
-        },
-        {
-          "find": "import { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\nimport { extractProductConfigArg } from \"./product-customization/cli.mjs\";\nimport {\n  desktopPackageIdentity,\n  productBuildEnvironment,\n  projectNshAppJson,\n} from \"./product-customization/projections.mjs\";\nimport { resolveProductDefinition } from \"./product-customization/resolver.mjs\";\nimport { writeUiBundleManifest } from \"./write-ui-bundle-manifest.mjs\";\n",
-          "replace": "import { managedPythonResource } from \"./prepare-managed-python.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";\nimport { extractProductConfigArg } from \"./product-customization/cli.mjs\";\nimport {\n  desktopPackageIdentity,\n  productBuildEnvironment,\n  projectNshAppJson,\n} from \"./product-customization/projections.mjs\";\nimport { resolveProductDefinition } from \"./product-customization/resolver.mjs\";\nimport { writeUiBundleManifest } from \"./write-ui-bundle-manifest.mjs\";\n"
-        },
-        {
-          "find": "export const MINIAPPS_DIR = \"miniapps\";\nexport function parseArgs(argv = process.argv.slice(2)) {\n",
-          "replace": "export const MINIAPPS_DIR = \"miniapps\";\nexport function parseArgs(argv = process.argv.slice(2)) {\n"
-        },
-        {
-          "find": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n    [join(desktop, \"resources/worker_host.js\"), \"resources/worker_host.js\"],\n    // Built-in companion pet sprite sets (`api/companion_pet_api.rs`).\n    [join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],\n    [join(root, \"src/apps/extension-host/dist/extension-host.js\"), \"resources/ext-host/extension-host.js\"],\n    [join(root, \"THIRD_PARTY_NOTICES.md\"), \"THIRD_PARTY_NOTICES.md\"],\n    [join(root, \"src/crates/services/services-integrations/assets/models-dev.LICENSE.txt\"), \"third-party/models.dev/LICENSE.txt\"],\n    [join(root, \"src/crates/services/services-integrations/assets/models-dev.provenance.json\"), \"third-party/models.dev/provenance.json\"],\n    ...(flashgrep ? [flashgrep] : []),\n    ...(dshProfile ? [dshProfile] : []),\n  ];\n}\n\n",
-          "replace": "export function backendResources({ webSite, flashgrep = null, dshProfile = null, managedPython, miniapps = null }) {\n  const desktop = join(root, \"src/apps/desktop\");\n  return [\n    [webSite, \"nsh-web\"],\n    [join(desktop, \"resources/worker_host.js\"), \"resources/worker_host.js\"],\n    // Built-in companion pet sprite sets (`api/companion_pet_api.rs`).\n    [join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],\n    [join(root, \"src/apps/extension-host/dist/extension-host.js\"), \"resources/ext-host/extension-host.js\"],\n    [join(root, \"THIRD_PARTY_NOTICES.md\"), \"THIRD_PARTY_NOTICES.md\"],\n    [join(root, \"src/crates/services/services-integrations/assets/models-dev.LICENSE.txt\"), \"third-party/models.dev/LICENSE.txt\"],\n    [join(root, \"src/crates/services/services-integrations/assets/models-dev.provenance.json\"), \"third-party/models.dev/provenance.json\"],\n    [managedPython, `resources/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`, true],\n    [miniapps, `resources/${MINIAPPS_DIR}`, true],\n    ...(flashgrep ? [flashgrep] : []),\n    ...(dshProfile ? [dshProfile] : []),\n  ];\n}\n\n"
-        },
-        {
-          "find": "/** Copies what exists; a missing optional resource is reported, not fatal. */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest] of pairs) {\n    if (!src || !existsSync(src)) {\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n    mkdirSync(dirname(join(destRoot, dest)), { recursive: true });\n    const filter = resourceCopyFilter(dest);\n    cpSync(src, join(destRoot, dest), {\n      recursive: true,\n      dereference: true,\n      ...(filter ? { filter } : {}),\n    });\n  }\n}\n",
-          "replace": "/**\n * Copies what exists; a missing optional resource is reported, not fatal. A pair whose third element is `true`\n * is the exception: the backend answers by it at run time, so a package that cannot carry it is not written.\n */\nexport function copyResources(pairs, destRoot) {\n  for (const [src, dest, carried] of pairs) {\n    if (!src || !existsSync(src)) {\n      if (carried) {\n        throw new Error(`a resource this package answers by stands nowhere: ${dest} <- ${src}`);\n      }\n      console.warn(`optional resource not built, skipped: ${src}`);\n      continue;\n    }\n    mkdirSync(dirname(join(destRoot, dest)), { recursive: true });\n    const filter = resourceCopyFilter(dest);\n    cpSync(src, join(destRoot, dest), {\n      recursive: true,\n      dereference: true,\n      ...(filter ? { filter } : {}),\n    });\n  }\n}"
-        }
-      ]
+      "file": "prepare-managed-python.mjs",
+      "writes": "crates/seams/openbitfun-miniapp/prepare-managed-python.mjs"
     },
     {
-      "file": "openbitfun/scripts/prepare-managed-python.mjs",
-      "body": "import { createHash } from \"node:crypto\";\nimport { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { MANAGED_PYTHON_DIR, MANAGED_PYTHON_VERSION, packageTargetTriple, root, run } from \"./desktop-nsh-package-common.mjs\";\n\n// The release and the digests a package lays are stated by `resources/python/managed-python.json`; the version tree\n// below the resource root is the one `MANAGED_PYTHON_VERSION` names, and no second copy of it stands here.\nlet card = null;\n\nfunction managedPythonCard() {\n  card ??= JSON.parse(readFileSync(join(root, \"resources/python/managed-python.json\"), \"utf8\"));\n  return card;\n}\n\nconst EXECUTABLES = [\"python.exe\", \"python3.exe\", \"python3\", \"python\"];\n\nfunction managedPythonDestination() {\n  return `resources/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`;\n}\n\nfunction sha256(file) {\n  return createHash(\"sha256\").update(readFileSync(file)).digest(\"hex\");\n}\n\n/**\n * The python a package carries, as `[tree, destination, carried]` for `backendResources`: the interpreter a MiniApp\n * backend runs on, unpacked once from the asset the card states for the triple this package is built for, below the\n * resource root the backend releases it out of. A triple the card states no asset for throws, and the digest is\n * checked against the one the asset states.\n */\nexport function managedPythonResource(target) {\n  const card = managedPythonCard();\n  const buildRoot = join(root, \"target/managed-python\");\n  const triple = packageTargetTriple(target);\n  const asset = card.assets[triple];\n  if (asset === undefined) {\n    throw new Error(`the release states no python asset for ${triple}, and a package carries the interpreter it ships: ${Object.keys(card.assets).join(\", \")}`);\n  }\n  const unpacked = join(buildRoot, asset.name);\n  const tree = join(unpacked, \"python\");\n  if (EXECUTABLES.some(name => existsSync(join(tree, \"bin\", name)))) return [tree, managedPythonDestination(), true];\n  const archive = join(buildRoot, asset.name);\n  mkdirSync(buildRoot, { recursive: true });\n  rmSync(tree, { recursive: true, force: true });\n  if (!existsSync(archive) || sha256(archive) !== asset.sha256) {\n    run(\"gh\", [\"release\", \"download\", card.release, \"--repo\", card.source, \"--pattern\", asset.name, \"--dir\", buildRoot, \"--clobber\"]);\n  }\n  if (sha256(archive) !== asset.sha256) {\n    throw new Error(`the python asset does not match the digest the card states: ${archive}`);\n  }\n  mkdirSync(unpacked, { recursive: true });\n  run(\"tar\", [\"-xf\", archive, \"-C\", unpacked]);\n  for (const name of EXECUTABLES) {\n    const executable = join(tree, \"bin\", name);\n    if (existsSync(executable)) chmodSync(executable, 0o755);\n  }\n  return [tree, managedPythonDestination(), true];\n}",
-      "replacements": []
+      "file": "miniapps-resource.mjs",
+      "writes": "crates/seams/openbitfun-miniapp/miniapps-resource.mjs"
+    }
+  ],
+  "anchors": [
+    {
+      "file": "desktop-nsh-package-common.mjs",
+      "name": "import { prepareWhiteboardRendererAsset, syncVendorAssets } from \"./sync-nsh-vendor-assets.mjs\";",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/package-common.imports"
     },
     {
-      "file": "openbitfun/scripts/package-desktop-nsh-macos.mjs",
-      "replacements": [
-        {
-          "find": "  dshProfileResource,\n  flashgrepResource,\n  packageTargetTriple,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  signUpdaterArchive,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\n",
-          "replace": "  dshProfileResource,\n  flashgrepResource,\n  packageTargetTriple,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  signUpdaterArchive,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\n"
-        },
-        {
-          "find": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({ webSite, flashgrep, dshProfile: dshProfileResource() }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n",
-          "replace": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(\n  [\n    ...backendResources({\n      webSite,\n      flashgrep,\n      dshProfile: dshProfileResource(),\n      managedPython: managedPythonResource(target),\n      miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n    }),\n    [productIcon(identity, \"macos\"), \"AppIcon.icns\"],\n  ],\n  join(contents, \"Resources\"),\n"
-        }
-      ]
+      "file": "desktop-nsh-package-common.mjs",
+      "name": " * `--profile <p>`, `--target <triple>`, `--skip-build`, `--updater-archive`,\n * `--no-installer`, `--product-config <path>`.\n */",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/package-common.constants"
     },
     {
-      "file": "openbitfun/scripts/package-desktop-nsh-windows.mjs",
-      "replacements": [
-        {
-          "find": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";\n",
-          "replace": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";\n"
-        },
-        {
-          "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep: flashgrepResource(options.target),\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n"
-        }
-      ]
+      "file": "desktop-nsh-package-common.mjs",
+      "name": "export function backendResources({ webSite, flashgrep = null, dshProfile = null }) {",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/package-common.backendResources"
     },
     {
-      "file": "openbitfun/scripts/package-desktop-nsh-linux.mjs",
-      "replacements": [
-        {
-          "find": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\n",
-          "replace": "  dshProfileResource,\n  flashgrepResource,\n  parseArgs,\n  productIcon,\n  requireFiles,\n  resolvePackageProduct,\n  root,\n  run,\n  runDesktopTargetGc,\n  writePackageInfo,\n  writeWebBundleManifest,\n} from \"./desktop-nsh-package-common.mjs\";\nimport { miniappsResource } from \"./miniapps-resource.mjs\";\nimport { managedPythonResource } from \"./prepare-managed-python.mjs\";\n"
-        },
-        {
-          "find": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n  }),\n",
-          "replace": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(\n  backendResources({\n    webSite: join(webOut, \"OpenBitFun\"),\n    flashgrep,\n    dshProfile: dshProfileResource(),\n    managedPython: managedPythonResource(options.target),\n    miniapps: miniappsResource({ resourceRoot: join(root, \"resources\") }),\n  }),\n"
-        }
-      ]
+      "file": "desktop-nsh-package-common.mjs",
+      "name": "/** Copies what exists; a missing optional resource is reported, not fatal. */",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/package-common.copyResources"
     },
     {
-      "file": "openbitfun/scripts/miniapps-resource.mjs",
-      "body": "import { cpSync, existsSync, mkdirSync, rmSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { MINIAPPS_DIR } from \"./desktop-nsh-package-common.mjs\";\n\n/**\n * `[source, destination, carried]` for `backendResources`: the directory the `合成` step laid the payload at and the name\n * the host releases that tree below. The writer is one and the reader is one: a package carries the name the release\n * reads, and a landing that never came to stand throws here rather than shipping a package that answers by nothing.\n */\nexport function miniappsResource({ resourceRoot, landing }) {\n  const into = join(resourceRoot, MINIAPPS_DIR);\n  rmSync(into, { recursive: true, force: true });\n  if (!existsSync(landing)) {\n    throw new Error(`${landing} stands nowhere, and the 合成 step is the one writer of the payload a package carries`);\n  }\n  mkdirSync(into, { recursive: true });\n  cpSync(landing, into, { recursive: true, dereference: true });\n  return [into, MINIAPPS_DIR, true];\n}",
-      "replacements": []
+      "file": "package-desktop-nsh-macos.mjs",
+      "name": "} from \"./desktop-nsh-package-common.mjs\";",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/pack-macos.imports"
+    },
+    {
+      "file": "package-desktop-nsh-macos.mjs",
+      "name": "writeWebBundleManifest(webSite, identity);\nconst flashgrep = flashgrepResource(target);\ncopyResources(",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/pack-macos.resources"
+    },
+    {
+      "file": "package-desktop-nsh-linux.mjs",
+      "name": "} from \"./desktop-nsh-package-common.mjs\";",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/pack-linux.imports"
+    },
+    {
+      "file": "package-desktop-nsh-linux.mjs",
+      "name": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\nconst flashgrep = flashgrepResource(options.target);\ncopyResources(",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/pack-linux.resources"
+    },
+    {
+      "file": "package-desktop-nsh-windows.mjs",
+      "name": "} from \"./desktop-nsh-package-common.mjs\";\nimport {\n  buildWindowsInstaller,\n  findIscc,\n} from \"./windows-installer.mjs\";",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/pack-windows.imports"
+    },
+    {
+      "file": "package-desktop-nsh-windows.mjs",
+      "name": "writeWebBundleManifest(join(webOut, \"OpenBitFun\"), identity);\ncopyResources(",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/pack-windows.resources"
     }
   ]
 }

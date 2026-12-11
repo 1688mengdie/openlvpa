@@ -1,0 +1,7 @@
+        showlegend: false,
+      },
+    ]
+
+    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1
+
+    const annotations: PlotAnnotations[] =

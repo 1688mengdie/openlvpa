@@ -1,31 +1,35 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "files": [
+  "anchors": [
     {
-      "file": "frontend:openalgo/frontend/src/pages/Home.tsx",
-      "replacements": [
-        {
-          "find": "import { Link } from 'react-router'",
-          "replace": "import { Link } from 'react-router'\nimport { resourceFor, wordFor } from '@/i18n'"
-        },
-        {
-          "find": "<div className=\"flex items-center gap-2 mb-8\">\n                  <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
-          "replace": "<div className=\"flex items-center gap-2 mb-8\">\n                  <img src={resourceFor('res.logo')} alt=\"OpenAlgo\" className=\"h-8 w-8\" />"
-        },
-        {
-          "find": "<span className=\"text-xl font-semibold\">OpenAlgo</span>",
-          "replace": "<span className=\"text-xl font-semibold\">{wordFor('brand.name')}</span>"
-        },
-        {
-          "find": "<span className=\"text-xl font-bold hidden sm:inline\">OpenAlgo</span>",
-          "replace": "<span className=\"text-xl font-bold hidden sm:inline\">{wordFor('brand.name')}</span>"
-        },
-        {
-          "find": "<Link to=\"/\" className=\"flex items-center gap-2\">\n              <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
-          "replace": "<Link to=\"/\" className=\"flex items-center gap-2\">\n              <img src={resourceFor('res.logo')} alt=\"OpenAlgo\" className=\"h-8 w-8\" />"
-        }
-      ]
+      "file": "src/pages/Home.tsx",
+      "name": "import { Link } from 'react-router'",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/home.import"
+    },
+    {
+      "file": "src/pages/Home.tsx",
+      "name": "<div className=\"flex items-center gap-2 mb-8\">\n                  <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/home.logoTop"
+    },
+    {
+      "file": "src/pages/Home.tsx",
+      "name": "<span className=\"text-xl font-semibold\">OpenAlgo</span>",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/home.brand"
+    },
+    {
+      "file": "src/pages/Home.tsx",
+      "name": "<span className=\"text-xl font-bold hidden sm:inline\">OpenAlgo</span>",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/home.brandInline"
+    },
+    {
+      "file": "src/pages/Home.tsx",
+      "name": "<Link to=\"/\" className=\"flex items-center gap-2\">\n              <img src=\"/logo.png\" alt=\"OpenAlgo\" className=\"h-8 w-8\" />",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/home.logoLink"
     }
-  ],
-  "laysOnLanding": []
+  ]
 }

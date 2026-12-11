@@ -1,45 +1,29 @@
 {
   "landed": "member:openbitfun/src/crates/assembly/core",
-  "files": [
+  "anchors": [
     {
-      "file": "openbitfun/src/crates/assembly/core/src/infrastructure/app_paths/path_manager.rs",
-      "replacements": [
-        {
-          "find": "    /// Get user data directory: ~/.config/openbitfun/data/\n    pub fn user_data_dir(&self) -> PathBuf {\n        self.user_root.join(\"data\")\n    }\n",
-          "replace": "    /// Get user data directory: ~/.config/openbitfun/data/\n    pub fn user_data_dir(&self) -> PathBuf {\n        self.user_root.join(\"data\")\n    }\n\n    /// The resource root what the package carries of an app is released into: that subtree of the data\n    /// directory, written over the copy the run before released.\n    pub fn release_root(&self, name: &str) -> PathBuf {\n        self.user_data_dir().join(name)\n    }\n\n    /// Releases the apps the package carries into the directory `miniapps_dir` reads them out of: the package\n    /// writes them below the resource root under this name, and an app opens iff its release lands.\n    pub fn release_carried_apps(&self) -> OpenBitFunResult<()> {\n        self.release_carried(\"miniapps\")\n    }\n\n    /// Releases the subtree `name` of what the package carries into the place this installation reads it out of,\n    /// written over the copy the run before released. An installation whose package carries nothing below `name`\n    /// releases nothing, and opens nothing of it.\n    pub fn release_carried(&self, name: &str) -> OpenBitFunResult<()> {\n        let carried = packaged_resource_root().join(name);\n        if !carried.is_dir() {\n            warn!(\n                \"The package carries no {} at {}: nothing of it is released on this installation\",\n                name,\n                carried.display()\n            );\n            return Ok(());\n        }\n        overlay_tree(&carried, &self.release_root(name))\n    }\n"
-        },
-        {
-          "find": "impl Default for PathManager {\n",
-          "replace": "/// The resource root the package wrote what it carries into, resolved off the executable exactly as the host\n/// resolves `worker_host.js`: the executable's own directory, then the `Resources` directory of the bundle it\n/// stands in.\npub fn packaged_resource_root() -> PathBuf {\n    let Ok(exe) = env::current_exe() else {\n        return PathBuf::from(MANAGED_RESOURCES_DIR);\n    };\n    let Some(exe_dir) = exe.parent() else {\n        return PathBuf::from(MANAGED_RESOURCES_DIR);\n    };\n    let beside = exe_dir.join(MANAGED_RESOURCES_DIR);\n    if beside.is_dir() {\n        return beside;\n    }\n    if let Some(shared) = exe_dir.parent().map(|parent| parent.join(MANAGED_RESOURCES_DIR)) {\n        if shared.is_dir() {\n            return shared;\n        }\n    }\n    beside\n}\n\n/// One tree of what the package carries written over the copy this installation released before: every file of\n/// it stands at the same relative place below `into`.\nfn overlay_tree(from: &Path, into: &Path) -> OpenBitFunResult<()> {\n    std::fs::create_dir_all(into)\n        .map_err(|error: std::io::Error| OpenBitFunError::io(format!(\"create {} failed: {error}\", into.display())))?;\n    let entries = std::fs::read_dir(from)\n        .map_err(|error: std::io::Error| OpenBitFunError::io(format!(\"read {} failed: {error}\", from.display())))?;\n    for entry in entries {\n        let entry = entry\n            .map_err(|error: std::io::Error| OpenBitFunError::io(format!(\"read {} failed: {error}\", from.display())))?;\n        let source = entry.path();\n        let target = into.join(entry.file_name());\n        let held = entry.metadata().map_err(|error: std::io::Error| {\n            OpenBitFunError::io(format!(\"stat {} failed: {error}\", source.display()))\n        })?;\n        if held.is_dir() {\n            overlay_tree(&source, &target)?;\n            continue;\n        }\n        let landed = std::fs::metadata(&target).ok().is_some_and(|known: std::fs::Metadata| {\n            known.len() == held.len() && std::fs::read(&source).ok() == std::fs::read(&target).ok()\n        });\n        if landed {\n            continue;\n        }\n        std::fs::copy(&source, &target).map_err(|error: std::io::Error| {\n            OpenBitFunError::io(format!(\n                \"copy {} to {} failed: {error}\",\n                source.display(),\n                target.display()\n            ))\n        })?;\n    }\n    Ok(())\n}\n\nimpl Default for PathManager {\n"
-        }
-      ]
+      "file": "src/infrastructure/app_paths/path_manager.rs",
+      "name": "user_data_dir",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/path_manager.user_data_dir"
     },
     {
-      "file": "openbitfun/src/crates/assembly/core/src/lib.rs",
-      "replacements": [
-        {
-          "find": "// Export infrastructure components\n#[cfg(feature = \"ai-adapter-runtime\")]\npub use infrastructure::ai::AIClient;\n",
-          "replace": "// Export infrastructure components\n#[cfg(feature = \"ai-adapter-runtime\")]\npub use infrastructure::ai::AIClient;\npub use infrastructure::app_paths::packaged_resource_root;\n"
-        }
-      ]
+      "file": "src/infrastructure/app_paths/path_manager.rs",
+      "name": "impl Default for PathManager {",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/path_manager.packaged_resource_root"
     },
     {
-      "file": "openbitfun/src/crates/assembly/core/src/infrastructure/app_paths/mod.rs",
-      "replacements": [
-        {
-          "find": "pub use path_manager::{get_path_manager_arc, try_get_path_manager_arc, PathManager, StorageLevel};\n",
-          "replace": "pub use path_manager::{\n    get_path_manager_arc, packaged_resource_root, try_get_path_manager_arc, PathManager, StorageLevel,\n};\n"
-        }
-      ]
+      "file": "src/lib.rs",
+      "name": "pub use infrastructure::ai::AIClient;",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/core.lib"
     },
     {
-      "file": "openbitfun/src/apps/desktop/src/api/app_state.rs",
-      "replacements": [
-        {
-          "find": "        let path_manager = workspace_service.path_manager().clone();\n",
-          "replace": "        let path_manager = workspace_service.path_manager().clone();\n        if let Err(e) = path_manager.release_carried_apps() {\n            log::warn!(\"Failed to release the apps this package carries: {e}\");\n        }\n"
-        }
-      ]
+      "file": "src/infrastructure/app_paths/mod.rs",
+      "name": "pub use path_manager::{get_path_manager_arc, try_get_path_manager_arc, PathManager, StorageLevel};",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/app_paths.mod"
     }
   ]
 }

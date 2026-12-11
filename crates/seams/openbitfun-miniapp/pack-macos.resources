@@ -1,0 +1,14 @@
+writeWebBundleManifest(webSite, identity);
+const flashgrep = flashgrepResource(target);
+copyResources(
+  [
+    ...backendResources({
+      webSite,
+      flashgrep,
+      dshProfile: dshProfileResource(),
+      managedPython: managedPythonResource(target),
+      miniapps: miniappsResource({ resourceRoot: join(root, "resources") }),
+    }),
+    [productIcon(identity, "macos"), "AppIcon.icns"],
+  ],
+  join(contents, "Resources"),

@@ -1,0 +1,14 @@
+/**
+ * `--profile <p>`, `--target <triple>`, `--skip-build`, `--updater-archive`,
+ * `--no-installer`, `--product-config <path>`.
+ */
+
+/** The version tree the backend releases the python of a package into and reads it back at, and the one name both
+ * sides of the package state it by: `MANAGED_PYTHON_DIR` of this file and of `path_manager.rs`, which carries the
+ * version the card below states. */
+export const MANAGED_PYTHON_DIR = "python";
+export const MANAGED_PYTHON_VERSION = "3.12.5";
+
+/** The directory a package carries a landed MiniApp below, and the directory `path_manager.rs` releases it into:
+ * one name on both sides of the install. */
+export const MINIAPPS_DIR = "miniapps";

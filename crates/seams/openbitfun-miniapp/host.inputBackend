@@ -1,0 +1,4 @@
+    entry: Option<String>,
+    root: Option<String>,
+    requirements: Option<String>,
+    html: Option<String>,

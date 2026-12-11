@@ -1,127 +1,23 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "files": [
+  "anchors": [
     {
-      "file": "frontend:openalgo/frontend/src/hooks/usePageTitle.ts",
-      "replacements": [
-        {
-          "find": "function getPageTitle(pathname: string): string {\n  if (PAGE_TITLES[pathname]) {\n    return PAGE_TITLES[pathname]\n  }\n\n  for (const { pattern, title } of DYNAMIC_TITLES) {\n    if (pattern.test(pathname)) {\n      return title\n    }\n  }\n\n  return 'OpenAlgo'\n}",
-          "replace": "function wordOf(route: string): Word {\n  const named = route\n    .split('/')\n    .filter((part) => part !== '')\n    .flatMap((part) => part.split('-'))\n    .map((part, at) => (at === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1)))\n    .join('')\n  return `page.${named === '' ? 'home' : named}` as Word\n}\n\nfunction nameOf(title: string): Word {\n  const named = title\n    .split(/[^A-Za-z0-9]+/)\n    .filter((part) => part !== '')\n    .map((part, at) => (at === 0 ? part.toLowerCase() : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()))\n    .join('')\n  return `page.${named}` as Word\n}\n\nfunction getPageTitle(pathname: string): string {\n  const stated = PAGE_TITLES[pathname]\n  if (stated !== undefined) {\n    return wordFor(wordOf(pathname))\n  }\n\n  for (const { pattern, title } of DYNAMIC_TITLES) {\n    if (pattern.test(pathname)) {\n      return wordFor(nameOf(title))\n    }\n  }\n\n  return wordFor('brand.name')\n}"
-        },
-        {
-          "find": "    document.title = title === 'OpenAlgo' ? 'OpenAlgo' : `${title} | OpenAlgo`",
-          "replace": "    document.title = title === wordFor('brand.name') ? title : `${title} | ${wordFor('brand.name')}`"
-        },
-        {
-          "find": "import { useEffect } from 'react'\nimport { useLocation } from 'react-router'",
-          "replace": "import { useEffect } from 'react'\nimport { useLocation } from 'react-router'\nimport { wordFor, type Word } from '@/i18n'"
-        }
-      ]
+      "file": "src/hooks/usePageTitle.ts",
+      "name": "import { useEffect } from 'react'\nimport { useLocation } from 'react-router'",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/pageTitle.import"
     },
     {
-      "file": "frontend:openalgo/frontend/src/pages/GEXDashboard.tsx",
-      "replacements": [
-        {
-          "find": "        textposition: 'none' as const,\n        showlegend: false,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] =",
-          "replace": "        textposition: 'none' as const,\n        showlegend: false,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: PlotAnnotations[] ="
-        },
-        {
-          "find": "        textposition: 'none' as const,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] =",
-          "replace": "        textposition: 'none' as const,\n      },\n    ]\n\n    const atmIndex = atmStrike ? chain.findIndex((item) => item.strike === atmStrike) : -1\n\n    const annotations: PlotAnnotations[] ="
-        }
-      ]
+      "file": "src/hooks/usePageTitle.ts",
+      "name": "getPageTitle",
+      "kind": "ts-fn",
+      "writes": "crates/seams/openalgo-words/usePageTitle.ts"
     },
     {
-      "file": "frontend:openalgo/frontend/src/pages/GammaDensity.tsx",
-      "replacements": [
-        {
-          "find": "      const annotations: Partial<PlotlyTypes.Annotations>[] = []",
-          "replace": "      const annotations: PlotAnnotations[] = []"
-        }
-      ]
-    },
-    {
-      "file": "frontend:openalgo/frontend/src/pages/MaxPain.tsx",
-      "replacements": [
-        {
-          "find": "const annotations: Partial<PlotlyTypes.Annotations>[] =",
-          "replace": "const annotations: PlotAnnotations[] ="
-        }
-      ]
-    },
-    {
-      "file": "frontend:openalgo/frontend/src/pages/OIProfile.tsx",
-      "replacements": [
-        {
-          "find": "const annotations: Partial<PlotlyTypes.Annotations>[] = atmStrike",
-          "replace": "const annotations: PlotAnnotations[] = atmStrike"
-        }
-      ]
-    },
-    {
-      "file": "frontend:openalgo/frontend/src/pages/StrikeProfile.tsx",
-      "replacements": [
-        {
-          "find": "const annotations: Partial<PlotlyTypes.Annotations>[] = [",
-          "replace": "const annotations: PlotAnnotations[] = ["
-        }
-      ]
-    }
-  ],
-  "laysOnLanding": [],
-  "shared": [
-    {
-      "applies": [
-        "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx",
-        "frontend:openalgo/frontend/src/pages/GEXDashboard.tsx",
-        "frontend:openalgo/frontend/src/pages/GammaDensity.tsx",
-        "frontend:openalgo/frontend/src/pages/IVSmile.tsx",
-        "frontend:openalgo/frontend/src/pages/MaxPain.tsx",
-        "frontend:openalgo/frontend/src/pages/OIProfile.tsx",
-        "frontend:openalgo/frontend/src/pages/OIRange.tsx",
-        "frontend:openalgo/frontend/src/pages/OITracker.tsx",
-        "frontend:openalgo/frontend/src/pages/StrikeProfile.tsx"
-      ],
-      "replacements": [
-        {
-          "find": "import type * as PlotlyTypes from 'plotly.js'",
-          "replace": "import type * as PlotlyTypes from 'plotly.js'\nimport type { Annotation as PlotAnnotations } from 'plotly.js'"
-        }
-      ]
-    },
-    {
-      "applies": [
-        "frontend:openalgo/frontend/src/components/strategy-builder/PayoffChart.tsx"
-      ],
-      "replacements": [
-        {
-          "find": "      line: { color: colors.spotLine, width: 1.5, dash: 'dot' },\n    })\n\n    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
-          "replace": "      line: { color: colors.spotLine, width: 1.5, dash: 'dot' },\n    })\n\n    const annotations: PlotAnnotations[] = []"
-        }
-      ]
-    },
-    {
-      "applies": [
-        "frontend:openalgo/frontend/src/pages/IVSmile.tsx"
-      ],
-      "replacements": [
-        {
-          "find": "    const annotations: Partial<PlotlyTypes.Annotations>[] = []",
-          "replace": "    const annotations: PlotAnnotations[] = []"
-        }
-      ]
-    },
-    {
-      "applies": [
-        "frontend:openalgo/frontend/src/pages/OIRange.tsx",
-        "frontend:openalgo/frontend/src/pages/OITracker.tsx"
-      ],
-      "replacements": [
-        {
-          "find": "const annotations: Partial<PlotlyTypes.Annotations>[] =",
-          "replace": "const annotations: PlotAnnotations[] ="
-        }
-      ]
+      "file": "src/hooks/usePageTitle.ts",
+      "name": "document.title = title === 'OpenAlgo' ? 'OpenAlgo' : `${title} | OpenAlgo`",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/pageTitle.document"
     }
   ]
 }

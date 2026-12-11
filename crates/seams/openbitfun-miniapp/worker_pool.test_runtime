@@ -1,0 +1,12 @@
+        let pool = JsWorkerPool::from_runtime(
+            miniapps_dir,
+            PathBuf::from("worker-host.js"),
+            DetectedRuntime {
+                kind: RuntimeKind::Node,
+                path: PathBuf::from("node"),
+                version: "v20.0.0".to_string(),
+                path_env: String::new(),
+            },
+            None,
+        );
+        let port: &dyn MiniAppRuntimePort = &pool;

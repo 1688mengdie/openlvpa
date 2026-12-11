@@ -1,0 +1,1 @@
+<span className="sr-only">{wordFor('menu.toggle')}</span>

@@ -1,0 +1,4 @@
+        let path_manager = workspace_service.path_manager().clone();
+        if let Err(e) = path_manager.release_carried_apps() {
+            log::warn!("Failed to release the apps this package carries: {e}");
+        }

@@ -1,51 +1,41 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "files": [
+  "anchors": [
     {
-      "file": "frontend:openalgo/frontend/src/components/layout/Navbar.tsx",
-      "replacements": [
-        {
-          "find": "import { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'",
-          "replace": "import { wordFor } from '@/i18n'\nimport { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'"
-        },
-        {
-          "find": "<SheetTitle>Navigation Menu</SheetTitle>",
-          "replace": "<SheetTitle>{wordFor('menu.navigation')}</SheetTitle>"
-        },
-        {
-          "find": "<SheetDescription>Main navigation and quick access links</SheetDescription>",
-          "replace": "<SheetDescription>{wordFor('menu.navigationHint')}</SheetDescription>"
-        },
-        {
-          "find": "<span className=\"sr-only\">Toggle menu</span>",
-          "replace": "<span className=\"sr-only\">{wordFor('menu.toggle')}</span>"
-        },
-        {
-          "find": ">\n                  Navigation\n",
-          "replace": ">\n                  {wordFor('menu.navigation')}\n"
-        },
-        {
-          "find": ">\n                  Quick Access\n",
-          "replace": ">\n                  {wordFor('menu.quickAccess')}\n"
-        },
-        {
-          "find": "<BookOpen className=\"h-4 w-4\" />\n                  Docs",
-          "replace": "<BookOpen className=\"h-4 w-4\" />\n                  {wordFor('menu.docs')}"
-        },
-        {
-          "find": "More\n                <ChevronDown",
-          "replace": "{wordFor('menu.more')}\n                <ChevronDown"
-        },
-        {
-          "find": "<span className=\"font-semibold\">OpenAlgo</span>",
-          "replace": "<span className=\"font-semibold\">{wordFor('brand.name')}</span>"
-        },
-        {
-          "find": "<span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
-          "replace": "<span className=\"hidden font-semibold sm:inline-block\">{wordFor('brand.name')}</span>"
-        }
-      ]
+      "file": "src/components/layout/Navbar.tsx",
+      "name": "import { isActiveRoute, mobileSheetItems, navItems } from '@/config/navigation'",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/navbar.import"
+    },
+    {
+      "file": "src/components/layout/Navbar.tsx",
+      "name": "<SheetTitle>Navigation Menu</SheetTitle>",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/navbar.title"
+    },
+    {
+      "file": "src/components/layout/Navbar.tsx",
+      "name": "<SheetDescription>Main navigation and quick access links</SheetDescription>",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/navbar.description"
+    },
+    {
+      "file": "src/components/layout/Navbar.tsx",
+      "name": "<span className=\"sr-only\">Toggle menu</span>",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/navbar.toggle"
+    },
+    {
+      "file": "src/components/layout/Navbar.tsx",
+      "name": "<span className=\"font-semibold\">OpenAlgo</span>",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/navbar.brand"
+    },
+    {
+      "file": "src/components/layout/Navbar.tsx",
+      "name": "<span className=\"hidden font-semibold sm:inline-block\">OpenAlgo</span>",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/navbar.brandInline"
     }
-  ],
-  "laysOnLanding": []
+  ]
 }

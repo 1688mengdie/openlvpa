@@ -1,0 +1,7 @@
+            i18n: None,
+            backend,
+        }
+    }
+
+    #[test]
+    fn import_runtime_state_facade_applies_state_and_persists_once() {

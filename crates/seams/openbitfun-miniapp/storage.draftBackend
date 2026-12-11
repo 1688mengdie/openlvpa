@@ -1,0 +1,6 @@
+            i18n: meta.i18n,
+            backend: meta.backend,
+        })
+    }
+
+    pub async fn load_draft_manifest(

@@ -1,0 +1,2 @@
+<Link to="/" className="flex items-center gap-2">
+              <img src={resourceFor('res.logo')} alt="OpenAlgo" className="h-8 w-8" />

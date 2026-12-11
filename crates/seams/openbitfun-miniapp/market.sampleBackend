@@ -1,0 +1,3 @@
+        let app = MiniApp {
+            backend: None,
+            chrome: Some(

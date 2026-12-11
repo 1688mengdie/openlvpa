@@ -2,9 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 
 export const LOCATED_KINDS = Object.freeze([
   'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call',
-  'toml-key', 'ts-fn', 'ts-type', 'json-key', 'jsx-element',
+  'toml-key', 'ts-fn', 'ts-type', 'json-key', 'jsx-element', 'scalar',
   'path', 'filename',
 ]);
+
+/// The kinds whose unit is a piece of text a document states rather than a unit a parser names: a scalar stands once in
+/// the file it is written in, so a declaration states the place and the text that takes it.
+export const SCALAR_KINDS = Object.freeze(['jsx-element', 'scalar']);
 
 const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 
@@ -27,9 +31,24 @@ function assertKind(name, kind) {
   if (!LOCATED_KINDS.includes(kind)) {
     throw new Error(`\`${kind}\` states no kind of a named unit a text is read at, and the kinds are ${LOCATED_KINDS.join(', ')}`);
   }
-  if (typeof name !== 'string' || name === '' || !NAME.test(name)) {
+  if (typeof name !== 'string' || name === '') {
     throw new Error(`${JSON.stringify(name)} states no name, and a unit this repository lands is named and not spelled`);
   }
+  if (SCALAR_KINDS.includes(kind)) {
+    if (kind === 'jsx-element' && !NAME.test(name)) {
+      throw new Error(`${JSON.stringify(name)} states no element name, and an element this repository lands is named`);
+    }
+    return;
+  }
+  for (const part of name.split('::')) {
+    if (!NAME.test(part)) {
+      throw new Error(`${JSON.stringify(name)} states no name, and a unit this repository lands is named and not spelled`);
+    }
+  }
+}
+
+function escape(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
 function codeOffsets(text) {
@@ -110,11 +129,25 @@ function tsUnits(text, name) {
 
 function rsUnits(text, name) {
   const found = [];
+  const scoped = name.includes('::');
+  const [owner, held] = scoped ? name.split('::') : [null, name];
+  if (scoped) {
+    const impls = /(?:^|\n)[ \t]*impl(?:<[^>]*>)?[ \t]+(?:[A-Za-z_][A-Za-z0-9_:<>, ]*[ \t]+for[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]*>)?[ \t]*\{/gu;
+    for (const one of text.matchAll(impls)) {
+      if (one[1] !== owner) continue;
+      const block = blockAt(text, one.index + one[0].length - 1);
+      if (block === null) continue;
+      for (const inner of rsUnits(text.slice(block.opens, block.closes + 1), held)) {
+        found.push({ start: inner.start + block.opens, end: inner.end + block.opens });
+      }
+    }
+    return found;
+  }
   const head = /(?:^|\n)[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?(?:async[ \t]+)?(?:unsafe[ \t]+)?(?:fn|struct|enum|trait|impl|mod|const|static|type)[ \t]+/gu;
   for (const lead of text.matchAll(head)) {
     const at = lead.index + lead[0].length;
     const named = text.slice(at).match(/^[A-Za-z_][A-Za-z0-9_]*/u);
-    if (named === null || named[0] !== name) continue;
+    if (named === null || named[0] !== held) continue;
     found.push({ start: at, end: unitSpan(text, at) });
   }
   return found;
@@ -197,6 +230,8 @@ export function stateAt(source, name, kind) {
     case 'path':
     case 'filename':
       return [];
+    case 'scalar':
+      return [...source.matchAll(new RegExp(escape(name), 'gu'))].map((row) => ({ start: row.index, end: row.index + name.length }));
     default:
       throw new Error(`\`${kind}\` states a unit this repository lands at no text`);
   }
@@ -219,4 +254,32 @@ export function seedText(seed) {
     throw new Error(`${seed} stands nowhere, and a declaration writes the text it lands off one stated copy`);
   }
   return readFileSync(seed, 'utf8').split('\r\n').join('\n');
+}
+
+/// The text a declaration lays: every anchor it states takes the place of the unit it names, and the whole of what lands
+/// is the one text those anchors read as. A unit standing nowhere, standing twice, or standing as another kind stops the
+/// landing rather than passing over it.
+export function applyAnchors(entry, source, where) {
+  const sites = [];
+  for (const anchor of entry.anchors ?? []) {
+    const held = onlyOne(source, anchor.name, anchor.kind, `${where} (${entry.file})`);
+    sites.push({ ...held, written: seedText(anchor.writes) });
+  }
+  sites.sort((one, two) => one.start - two.start);
+  for (let at = 1; at < sites.length; at += 1) {
+    if (sites[at].start < sites[at - 1].end) {
+      throw new Error(
+        `${where} names two units of ${entry.file} that stand over one another, and a file of it lands on one reading of ` +
+          'each unit it names',
+      );
+    }
+  }
+  let out = '';
+  let last = 0;
+  for (const site of sites) {
+    out += source.slice(last, site.start);
+    out += site.written;
+    last = site.end;
+  }
+  return out + source.slice(last);
 }

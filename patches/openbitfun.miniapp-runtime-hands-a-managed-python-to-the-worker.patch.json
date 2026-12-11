@@ -1,30 +1,19 @@
 {
-    "landed":  "member:openbitfun/src/crates/contracts/product-domains",
-    "crates":  [
-                   {
-                       "key":  "openbitfun-services-core",
-                       "features":  [
-                                        "process-runtime"
-                                    ]
-                   }
-               ],
-    "files":  [
-                  {
-                      "file":  "openbitfun/src/crates/contracts/product-domains/src/miniapp/runtime.rs",
-                      "replacements":  [
-                                           {
-                                               "find":  "pub struct DetectedRuntime {\n    pub kind: RuntimeKind,\n    pub path: PathBuf,\n    pub version: String,\n}\n",
-                                               "replace":  "pub struct DetectedRuntime {\n    pub kind: RuntimeKind,\n    pub path: PathBuf,\n    pub version: String,\n}\n"
-                                           },
-                                           {
-                                               "find":  "pub trait MiniAppRuntimeProbe {\n    fn find_on_path(\u0026self, name: \u0026str) -\u003e Option\u003cPathBuf\u003e;\n    fn home_dir(\u0026self) -\u003e Option\u003cPathBuf\u003e;\n    fn is_executable(\u0026self, path: \u0026Path) -\u003e bool;\n    fn version_dirs(\u0026self, root: \u0026Path) -\u003e Vec\u003cPathBuf\u003e;\n    fn runtime_version(\u0026self, path: \u0026Path) -\u003e Option\u003cString\u003e;\n}\n",
-                                               "replace":  "pub trait MiniAppRuntimeProbe {\n    fn find_on_path(\u0026self, name: \u0026str) -\u003e Option\u003cPathBuf\u003e;\n    fn home_dir(\u0026self) -\u003e Option\u003cPathBuf\u003e;\n    fn is_executable(\u0026self, path: \u0026Path) -\u003e bool;\n    fn version_dirs(\u0026self, root: \u0026Path) -\u003e Vec\u003cPathBuf\u003e;\n    fn runtime_version(\u0026self, path: \u0026Path) -\u003e Option\u003cString\u003e;\n}\n"
-                                           },
-                                           {
-                                               "find":  "/// Common executable directories checked after PATH lookup.\npub fn candidate_dirs(home: Option\u003c\u0026Path\u003e) -\u003e Vec\u003cPathBuf\u003e {\n    let mut dirs = vec![\n        PathBuf::from(\"/opt/homebrew/bin\"),\n        PathBuf::from(\"/usr/local/bin\"),\n        PathBuf::from(\"/usr/bin\"),\n        PathBuf::from(\"/bin\"),\n    ];\n    if let Some(home) = home {\n        dirs.push(home.join(\".bun\").join(\"bin\"));\n        dirs.push(home.join(\".volta\").join(\"bin\"));\n        dirs.push(home.join(\".local\").join(\"bin\"));\n        dirs.push(home.join(\".cargo\").join(\"bin\"));\n        dirs.push(home.join(\".asdf\").join(\"shims\"));\n    }\n",
-                                               "replace":  "/// Common executable directories checked after PATH lookup.\npub fn candidate_dirs(home: Option\u003c\u0026Path\u003e) -\u003e Vec\u003cPathBuf\u003e {\n    let mut dirs = vec![\n        PathBuf::from(\"/opt/homebrew/bin\"),\n        PathBuf::from(\"/usr/local/bin\"),\n        PathBuf::from(\"/usr/bin\"),\n        PathBuf::from(\"/bin\"),\n    ];\n    if let Some(home) = home {\n        dirs.push(home.join(\".bun\").join(\"bin\"));\n        dirs.push(home.join(\".volta\").join(\"bin\"));\n        dirs.push(home.join(\".local\").join(\"bin\"));\n        dirs.push(home.join(\".cargo\").join(\"bin\"));\n        dirs.push(home.join(\".asdf\").join(\"shims\"));\n    }\n"
-                                           }
-                                       ]
-                  }
-              ]
+  "landed": "member:openbitfun/src/crates/contracts/product-domains",
+  "crates": [
+    {
+      "key": "openbitfun-services-core",
+      "features": [
+        "process-runtime"
+      ]
+    }
+  ],
+  "anchors": [
+    {
+      "file": "src/miniapp/runtime.rs",
+      "name": "pub struct DetectedRuntime",
+      "kind": "rs-type",
+      "writes": "crates/seams/openbitfun-miniapp/runtime.managedPython"
+    }
+  ]
 }

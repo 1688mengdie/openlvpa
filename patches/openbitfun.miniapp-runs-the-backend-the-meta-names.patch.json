@@ -1,14 +1,11 @@
 {
   "landed": "member:openbitfun/src/crates/services/services-integrations",
-  "files": [
+  "anchors": [
     {
-      "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/worker_pool.rs",
-      "replacements": [
-        {
-          "find": "        let worker = JsWorker::spawn(\n            &self.runtime,\n            &self.worker_host_path,\n            app_dir,\n",
-          "replace": "        let work_dir = self.backend_dir(app_dir).ok_or_else(|| {\n            MiniAppWorkerPoolError::validation(format!(\n                \"MiniApp backend names no directory inside the app: {}\",\n                app_dir.display()\n            ))\n        })?;\n\n        let worker = JsWorker::spawn(\n            &self.runtime,\n            &self.worker_host_path,\n            &work_dir,\n"
-        }
-      ]
+      "file": "src/miniapp/worker_pool.rs",
+      "name": "get_or_spawn_with_app_dir",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/worker_pool.spawn_with_app_dir"
     }
   ]
 }

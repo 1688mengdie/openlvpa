@@ -1,0 +1,2 @@
+import type * as PlotlyTypes from 'plotly.js'
+import type { Annotation as PlotAnnotations } from 'plotly.js'

@@ -1,0 +1,3 @@
+#[cfg(feature = "ai-adapter-runtime")]
+pub use infrastructure::ai::AIClient;
+pub use infrastructure::app_paths::packaged_resource_root;

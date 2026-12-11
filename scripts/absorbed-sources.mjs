@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { onlyOne, seedText } from './located.mjs';
+import { applyAnchors, seedText } from './located.mjs';
 import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
@@ -732,17 +732,16 @@ export function anchorsOneAt(name, entry, source) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
   const locale = payloadLocale(declaredProject(entry.tree, where), where);
   for (const anchor of entry.anchors ?? []) {
-    const held = seedText(anchor.writes);
-    for (const one of held.matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) {
+    for (const one of seedText(anchor.writes).matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) {
       if (one.groups.locale === locale) continue;
       throw new Error(
         `[absorbed-sources] ${where} writes \`lang="${one.groups.locale}"\` into ${entry.file}, and the word that document is written in ` +
           `is the locale the payload states, ${JSON.stringify(locale)}`,
       );
     }
-    onlyOne(source, anchor.name, anchor.kind, `${entry.file} (${where})`);
   }
-  return { text: source, stated: (entry.anchors ?? []).length };
+  const text = applyAnchors(entry, source, where);
+  return { text, stated: (entry.anchors ?? []).length };
 }
 
 export function flatten(text) {

@@ -1,0 +1,2 @@
+import { useThemeStore } from '@/stores/themeStore'
+import { wordFor } from '@/i18n'

@@ -1,0 +1,1 @@
+title={wordFor(appMode === 'live' ? 'menu.switchToAnalyze' : 'menu.switchToLive')}

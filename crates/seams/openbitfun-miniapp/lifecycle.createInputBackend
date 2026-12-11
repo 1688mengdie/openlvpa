@@ -1,0 +1,2 @@
+    pub backend: Option<MiniAppBackend>,
+}

@@ -1,15 +1,11 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "files": [
+  "anchors": [
     {
-      "file": "frontend:openalgo/frontend/index.html",
-      "replacements": [
-        {
-          "find": "<html lang=\"en\">",
-          "replace": "<html lang=\"zh-CN\">"
-        }
-      ]
+      "file": "index.html",
+      "name": "<html lang=\"en\">",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/index.html.lang"
     }
-  ],
-  "laysOnLanding": []
+  ]
 }

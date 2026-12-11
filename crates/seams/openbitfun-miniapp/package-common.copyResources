@@ -1,0 +1,11 @@
+/** Copies what exists; a missing optional resource is reported, not fatal. A pair whose third element is `true` is the
+ * exception: the backend answers by it at run time, so a package that cannot carry it is not written. */
+export function copyResources(pairs, destRoot) {
+  for (const [src, dest, carried] of pairs) {
+    if (!src || !existsSync(src)) {
+      if (carried) {
+        throw new Error(`a resource this package answers by stands nowhere: ${dest} <- ${src}`);
+      }
+      console.warn(`optional resource not built, skipped: ${src}`);
+      continue;
+    }

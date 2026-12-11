@@ -1,0 +1,29 @@
+{
+  "landed": "member:openbitfun/src/crates/services/services-integrations",
+  "anchors": [
+    {
+      "file": "src/miniapp/storage.rs",
+      "name": "            i18n: meta.i18n,\n        })\n    }\n\n    /// Load only metadata (for list views).\n    pub async fn load_meta(",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/storage.loadBackend"
+    },
+    {
+      "file": "src/miniapp/storage.rs",
+      "name": "sample_app",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/storage.sampleBackend"
+    },
+    {
+      "file": "src/miniapp_market/package.rs",
+      "name": "generated_package_roundtrips_through_strict_validator",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/market.sampleBackend"
+    },
+    {
+      "file": "src/miniapp/storage.rs",
+      "name": "            i18n: meta.i18n,\n        })\n    }\n\n    pub async fn load_draft_manifest(",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/storage.draftBackend"
+    }
+  ]
+}

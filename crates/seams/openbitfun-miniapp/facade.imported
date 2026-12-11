@@ -1,0 +1,2 @@
+    fn imported_app() -> MiniApp {
+        let backend = None;

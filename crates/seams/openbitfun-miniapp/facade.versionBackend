@@ -1,0 +1,7 @@
+                ai_context: None,
+                backend: None,
+            },
+            compiled_html,
+            now,
+        );
+        app.version = version;

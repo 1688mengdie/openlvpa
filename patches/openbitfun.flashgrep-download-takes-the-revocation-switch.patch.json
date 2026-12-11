@@ -1,14 +1,11 @@
 {
   "landed": "member:openbitfun/scripts",
-  "files": [
+  "anchors": [
     {
-      "file": "openbitfun/scripts/prepare-flashgrep-resource.mjs",
-      "replacements": [
-        {
-          "find": "    '--fail', '--location', '--silent', '--show-error',\n    '--proto', '=https', '--proto-redir', '=https',\n    '--retry', '3', '--connect-timeout', '20', '--max-time', '180',\n    '--output', destination, url,\n",
-          "replace": "    '--fail', '--location', '--silent', '--show-error',\n    '--ssl-revoke-best-effort',\n    '--proto', '=https', '--proto-redir', '=https',\n    '--retry', '3', '--connect-timeout', '20', '--max-time', '180',\n    '--output', destination, url,\n"
-        }
-      ]
+      "file": "prepare-flashgrep-resource.mjs",
+      "name": "    '--fail', '--location', '--silent', '--show-error',\n    '--proto', '=https', '--proto-redir', '=https',",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/flashgrep.curl"
     }
   ]
 }

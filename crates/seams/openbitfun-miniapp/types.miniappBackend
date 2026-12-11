@@ -1,0 +1,5 @@
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<MiniAppBackend>,
+}
+
+/// MiniApp metadata only (for list views; no source/compiled_html).

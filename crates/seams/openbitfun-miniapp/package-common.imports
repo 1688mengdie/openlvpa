@@ -1,0 +1,4 @@
+import { managedPythonResource } from "./prepare-managed-python.mjs";
+import { miniappsResource } from "./miniapps-resource.mjs";
+import { prepareWhiteboardRendererAsset, syncVendorAssets } from "./sync-nsh-vendor-assets.mjs";
+import { extractProductConfigArg } from "./product-customization/cli.mjs";

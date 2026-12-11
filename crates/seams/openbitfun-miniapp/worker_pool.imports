@@ -1,0 +1,4 @@
+use serde_json::Value;
+
+const META_JSON: &str = "meta.json";
+const DEFAULT_REQUIREMENTS: &str = "requirements.txt";

@@ -1,0 +1,9 @@
+                ai_context: request.ai_context,
+                chrome: request.chrome,
+                backend: request.backend,
+            },
+            workspace_root.as_deref(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    maybe_stop_worker(&state, &app).await;

@@ -1,18 +1,17 @@
 {
   "landed": "member:openbitfun/src/crates/assembly/core",
-  "files": [
+  "anchors": [
     {
-      "file": "openbitfun/src/crates/assembly/core/src/infrastructure/app_paths/path_manager.rs",
-      "replacements": [
-        {
-          "find": "const LEGACY_REMOTE_RUNTIME_DIRECTORIES: &[&str] = &[\n",
-          "replace": "/// The resource root the package writes what it carries into: `MANAGED_RESOURCES_DIR` and `MANAGED_PYTHON_DIR`\n/// of `scripts/desktop-nsh-package-common.mjs`, beside `MANAGED_RUNTIME_ROOT` and `MANAGED_PYTHON_DIR` of\n/// `miniapp/runtime.rs`. The package writes the python under `resources/python` and this installation reads it at\n/// `runtimes/python`.\nconst MANAGED_RESOURCES_DIR: &str = \"resources\";\nconst MANAGED_RUNTIME_ROOT: &str = \"runtimes\";\nconst MANAGED_PYTHON_DIR: &str = \"python\";\n\nconst LEGACY_REMOTE_RUNTIME_DIRECTORIES: &[&str] = &[\n"
-        },
-        {
-          "find": "    /// Get managed runtimes root directory: ~/.config/openbitfun/runtimes/\n    ///\n    /// OpenBitFun-managed runtime components (e.g. node/python/office) are stored here.\n    pub fn managed_runtimes_dir(&self) -> PathBuf {\n        self.user_root.join(\"runtimes\")\n    }\n",
-          "replace": "    /// Get managed runtimes root directory: ~/.config/openbitfun/runtimes/\n    ///\n    /// OpenBitFun-managed runtime components (e.g. node/python/office) are stored here.\n    pub fn managed_runtimes_dir(&self) -> PathBuf {\n        self.user_root.join(MANAGED_RUNTIME_ROOT)\n    }\n\n    /// The python this installation released what its package carries into: a MiniApp backend runs on this\n    /// interpreter, and no directory of the machine answers a python to it.\n    pub fn managed_python_dir(&self) -> PathBuf {\n        self.managed_runtimes_dir().join(MANAGED_PYTHON_DIR)\n    }\n\n    /// The python tree as the package wrote it: the resource root carries it under its own name, and every\n    /// version tree beneath that is released beside its siblings.\n    pub fn bundled_python_dir(&self) -> PathBuf {\n        packaged_resource_root().join(MANAGED_PYTHON_DIR)\n    }\n\n    /// Releases what the package carries into the place the readers of this installation open: the python tree\n    /// under the runtime root. An installation whose package carries no python releases nothing, and answers no\n    /// python to a backend.\n    pub fn release_bundled_resources(&self) -> OpenBitFunResult<()> {\n        let python = self.bundled_python_dir();\n        if !python.is_dir() {\n            warn!(\n                \"The package carries no python at {}: no MiniApp backend runs on this installation\",\n                python.display()\n            );\n            return Ok(());\n        }\n        overlay_tree(&python, &self.managed_python_dir())\n    }\n\n    /// Releases the runtime this installation ships where the readers of it open: the apps of that runtime and\n    /// the python a backend runs on. A reader that needs both passes here, and a package that carries neither\n    /// releases nothing.\n    pub fn release_managed_runtime(&self) -> OpenBitFunResult<()> {\n        self.release_carried_apps()?;\n        self.release_bundled_resources()\n    }\n"
-        }
-      ]
+      "file": "src/infrastructure/app_paths/path_manager.rs",
+      "name": "const LEGACY_REMOTE_RUNTIME_DIRECTORIES: &[&str] = &[",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/path_manager.constants"
+    },
+    {
+      "file": "src/infrastructure/app_paths/path_manager.rs",
+      "name": "managed_runtimes_dir",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/path_manager.managed_runtimes_dir"
     }
   ]
 }

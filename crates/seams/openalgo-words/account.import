@@ -1,0 +1,2 @@
+import { BarChart3, BookOpen, LogOut, Moon, Sun, Zap } from 'lucide-react'
+import { wordFor } from '@/i18n'

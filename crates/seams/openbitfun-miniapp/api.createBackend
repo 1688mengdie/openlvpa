@@ -1,0 +1,3 @@
+pub struct CreateMiniAppRequest {
+    pub backend: Option<openbitfun_product_domains::miniapp::types::MiniAppBackend>,
+    pub name: String,

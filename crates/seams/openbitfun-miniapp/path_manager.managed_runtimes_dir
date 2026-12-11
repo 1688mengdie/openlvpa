@@ -1,0 +1,28 @@
+    pub fn managed_runtimes_dir(&self) -> PathBuf {
+        self.user_root.join(MANAGED_RUNTIME_ROOT)
+    }
+
+    pub fn managed_python_dir(&self) -> PathBuf {
+        self.managed_runtimes_dir().join(MANAGED_PYTHON_DIR)
+    }
+
+    pub fn bundled_python_dir(&self) -> PathBuf {
+        packaged_resource_root().join(MANAGED_PYTHON_DIR)
+    }
+
+    pub fn release_bundled_resources(&self) -> OpenBitFunResult<()> {
+        let python = self.bundled_python_dir();
+        if !python.is_dir() {
+            warn!(
+                "The package carries no python at {}: no MiniApp backend runs on this installation",
+                python.display()
+            );
+            return Ok(());
+        }
+        overlay_tree(&python, &self.managed_python_dir())
+    }
+
+    pub fn release_managed_runtime(&self) -> OpenBitFunResult<()> {
+        self.release_carried_apps()?;
+        self.release_bundled_resources()
+    }

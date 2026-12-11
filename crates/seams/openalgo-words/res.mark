@@ -1,0 +1,1 @@
+<img src={resourceFor('res.mark')} alt="OpenAlgo" className="w-6 h-6" />

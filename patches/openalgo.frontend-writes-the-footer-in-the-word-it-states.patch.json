@@ -1,23 +1,23 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "files": [
+  "anchors": [
     {
-      "file": "frontend:openalgo/frontend/src/components/layout/Footer.tsx",
-      "replacements": [
-        {
-          "find": "import { cn } from '@/lib/utils'",
-          "replace": "import { cn } from '@/lib/utils'\nimport { wordFor } from '@/i18n'"
-        },
-        {
-          "find": "<span>Copyright 2026</span>",
-          "replace": "<span>{wordFor('footer.copyright')}</span>"
-        },
-        {
-          "find": ">Open Source Algo Platform for Everyone</span>",
-          "replace": ">{wordFor('footer.tagline')}</span>"
-        }
-      ]
+      "file": "src/components/layout/Footer.tsx",
+      "name": "Copyright 2026",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/footer.copyright"
+    },
+    {
+      "file": "src/components/layout/Footer.tsx",
+      "name": ">Open Source Algo Platform for Everyone</span>",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/footer.tagline"
+    },
+    {
+      "file": "src/components/layout/Footer.tsx",
+      "name": "import { readJsonReply } from '@/lib/jsonReply'",
+      "kind": "scalar",
+      "writes": "crates/seams/openalgo-words/footer.import"
     }
-  ],
-  "laysOnLanding": []
+  ]
 }

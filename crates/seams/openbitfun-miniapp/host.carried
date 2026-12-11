@@ -1,0 +1,15 @@
+fn carried_backend(
+    input: &mut Input,
+) -> Option<openbitfun_product_domains::miniapp::types::MiniAppBackend> {
+    let (root, requirements) = (input.root.take(), input.requirements.take());
+    let Some(entry) = input.entry.take() else {
+        input.root = root;
+        input.requirements = requirements;
+        return None;
+    };
+    Some(openbitfun_product_domains::miniapp::types::MiniAppBackend {
+        entry,
+        root: root.unwrap_or_default(),
+        requirements: requirements.unwrap_or_default(),
+    })
+}

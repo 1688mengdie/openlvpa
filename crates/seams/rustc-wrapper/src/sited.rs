@@ -85,16 +85,26 @@ fn rust_units(source: &str, name: &str, kind: Located) -> Vec<Range<usize>> {
         return Vec::new();
     };
     let mut held = Vec::new();
-    walk_items(&parsed.items, name, kind, &mut held);
+    walk_items(&parsed.items, None, name, kind, &mut held);
     held
 }
 
-fn walk_items(items: &[syn::Item], name: &str, kind: Located, held: &mut Vec<Range<usize>>) {
+fn walk_items(items: &[syn::Item], owner: Option<&str>, name: &str, kind: Located, held: &mut Vec<Range<usize>>) {
     for item in items {
         match item {
-            syn::Item::Fn(function) if matches!(kind, Located::Fn) && function.sig.ident == name => {
-                held.push(function.sig.ident.span().byte_range());
+            syn::Item::Impl(block) if matches!(kind, Located::Fn) => {
+                let stated = match &block.self_ty {
+                    syn::Type::Path(path) => path.path.segments.last().map(|one| one.ident.to_string()),
+                    _ => None,
+                };
+                walk_items(&block.items, stated.as_deref(), name, kind, held);
             }
+            syn::Item::Fn(function) if matches!(kind, Located::Fn) && function.sig.ident == name => {
+                if owner.is_none_or(|stated| stated == name) {
+                    held.push(function.sig.ident.span().byte_range());
+                }
+            }
+            syn::Item::Fn(function) if owner.is_some() => {}
             syn::Item::Fn(function) => walk_stmts(&function.block.stmts, name, kind, held),
             syn::Item::Struct(block) if matches!(kind, Located::Type) && block.ident == name => {
                 held.push(block.ident.span().byte_range());
@@ -127,11 +137,10 @@ fn walk_items(items: &[syn::Item], name: &str, kind: Located, held: &mut Vec<Ran
             }
             syn::Item::Mod(module) => {
                 if let Some((_, inner)) = &module.content {
-                    walk_items(inner, name, kind, held);
+                    walk_items(inner, owner, name, kind, held);
                 }
             }
-            syn::Item::Impl(block) => walk_items(&block.items, name, kind, held),
-            syn::Item::Trait(block) => walk_items(&block.items, name, kind, held),
+            syn::Item::Trait(block) => walk_items(&block.items, owner, name, kind, held),
             _ => {}
         }
     }

@@ -1,0 +1,17 @@
+{
+  "landed": "member:openbitfun/src/crates/assembly/core",
+  "anchors": [
+    {
+      "file": "src/miniapp/manager.rs",
+      "name": "MiniAppManager::create",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/manager.createBackend"
+    },
+    {
+      "file": "src/miniapp/manager.rs",
+      "name": "MiniAppManager::update",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/manager.updateBackend"
+    }
+  ]
+}

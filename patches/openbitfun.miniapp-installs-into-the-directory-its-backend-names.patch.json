@@ -1,14 +1,11 @@
 {
   "landed": "member:openbitfun/src/crates/services/services-integrations",
-  "files": [
+  "anchors": [
     {
-      "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/worker_pool.rs",
-      "replacements": [
-        {
-          "find": "    pub fn has_installed_deps(&self, app_id: &str) -> bool {\n        self.miniapp_dir(app_id).join(\"node_modules\").exists()\n    }\n",
-          "replace": "    pub fn has_installed_deps(&self, app_id: &str) -> bool {\n        let app_dir = self.miniapp_dir(app_id);\n        match self.backend_requirements(&app_dir) {\n            Some(name) => app_dir.join(name).exists(),\n            None => app_dir.join(\"node_modules\").exists(),\n        }\n    }\n"
-        }
-      ]
+      "file": "src/miniapp/worker_pool.rs",
+      "name": "has_installed_deps",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/worker_pool.has_installed_deps"
     }
   ]
 }

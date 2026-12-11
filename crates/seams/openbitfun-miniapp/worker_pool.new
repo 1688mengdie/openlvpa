@@ -1,0 +1,17 @@
+    pub fn new(
+        miniapps_dir: PathBuf,
+        worker_host_path: PathBuf,
+        event_sink: Option<SharedMiniAppWorkerEventSink>,
+    ) -> MiniAppWorkerPoolResult<Self> {
+        let runtime = detect_runtime().map_err(|missing| {
+            MiniAppWorkerPoolError::validation(format!(
+                "No managed python stands in this installation ({missing})"
+            ))
+        })?;
+        Ok(Self::from_runtime(
+            miniapps_dir,
+            worker_host_path,
+            runtime,
+            event_sink,
+        ))
+    }

@@ -1,0 +1,1 @@
+aria-label={wordFor(mode === 'light' ? 'menu.darkMode' : 'menu.lightMode')}

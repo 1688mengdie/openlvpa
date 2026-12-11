@@ -1,22 +1,23 @@
 {
   "landed": "member:openbitfun/src/crates/assembly/core",
-  "files": [
+  "anchors": [
     {
-      "file": "openbitfun/src/crates/assembly/core/src/miniapp/js_worker_pool.rs",
-      "replacements": [
-        {
-          "find": "        ServiceJsWorkerPool::new(\n            path_manager.miniapps_dir(),\n            worker_host_path,\n            Some(event_sink),\n        )\n",
-          "replace": "        ServiceJsWorkerPool::from_runtime(\n            path_manager.miniapps_dir(),\n            worker_host_path,\n            detect_runtime().map_err(map_managed_python_missing)?,\n            Some(event_sink),\n        )\n"
-        },
-        {
-          "find": "fn map_worker_pool_error(error: MiniAppWorkerPoolError) -> OpenBitFunError {\n",
-          "replace": "fn map_managed_python_missing(error: ManagedPythonMissing) -> OpenBitFunError {\n    OpenBitFunError::ProcessError(error.to_string())\n}\n\nfn map_worker_pool_error(error: MiniAppWorkerPoolError) -> OpenBitFunError {\n"
-        },
-        {
-          "find": "use openbitfun_product_domains::miniapp::ports::{\n",
-          "replace": "use openbitfun_product_domains::miniapp::runtime::{detect_runtime, ManagedPythonMissing};\nuse openbitfun_product_domains::miniapp::ports::{\n"
-        }
-      ]
+      "file": "src/miniapp/js_worker_pool.rs",
+      "name": "JsWorkerPool::new",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/js_worker_pool.new"
+    },
+    {
+      "file": "src/miniapp/js_worker_pool.rs",
+      "name": "map_worker_pool_error",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/js_worker_pool.map_error"
+    },
+    {
+      "file": "src/miniapp/js_worker_pool.rs",
+      "name": "use openbitfun_product_domains::miniapp::ports::{",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/js_worker_pool.import"
     }
   ]
 }

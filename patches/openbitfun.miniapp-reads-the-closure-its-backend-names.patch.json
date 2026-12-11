@@ -1,43 +1,47 @@
 {
   "landed": "member:openbitfun/src/crates/services/services-integrations",
-  "files": [
+  "anchors": [
     {
-      "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/worker.rs",
-      "replacements": [
-        {
-          "find": "        let exe = runtime.path.to_string_lossy();\n        let host = worker_host_path.to_string_lossy();\n        let mut child = openbitfun_services_core::process_manager::create_tokio_command(&*exe)\n            .arg(&*host)\n",
-          "replace": "        let exe = runtime.path.to_string_lossy();\n        let host = worker_host_path.to_string_lossy();\n        let mut child = openbitfun_services_core::process_manager::create_tokio_command(&*exe)\n            .env(\"PATH\", &runtime.path_env)\n            .arg(&*host)\n"
-        }
-      ]
+      "file": "src/miniapp/worker.rs",
+      "name": "        let mut child = openbitfun_services_core::process_manager::create_tokio_command(&*exe)\n            .arg(&*host)",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/worker.spawn"
     },
     {
-      "file": "openbitfun/src/crates/services/services-integrations/src/miniapp/worker_pool.rs",
-      "replacements": [
-        {
-          "find": "    pub fn new(\n        miniapps_dir: PathBuf,\n        worker_host_path: PathBuf,\n        event_sink: Option<SharedMiniAppWorkerEventSink>,\n    ) -> MiniAppWorkerPoolResult<Self> {\n        let runtime = detect_runtime().ok_or_else(|| {\n            MiniAppWorkerPoolError::validation(\n                \"No JS runtime found (install Bun or Node.js)\".to_string(),\n            )\n        })?;\n        Ok(Self::from_runtime(\n            miniapps_dir,\n            worker_host_path,\n            runtime,\n            event_sink,\n        ))\n    }\n",
-          "replace": "    pub fn new(\n        miniapps_dir: PathBuf,\n        worker_host_path: PathBuf,\n        event_sink: Option<SharedMiniAppWorkerEventSink>,\n    ) -> MiniAppWorkerPoolResult<Self> {\n        let runtime = detect_runtime().map_err(|missing| {\n            MiniAppWorkerPoolError::validation(format!(\n                \"No managed python stands in this installation ({missing})\"\n            ))\n        })?;\n        Ok(Self::from_runtime(\n            miniapps_dir,\n            worker_host_path,\n            runtime,\n            event_sink,\n        ))\n    }\n"
-        },
-        {
-          "find": "use serde_json::Value;\n",
-          "replace": "use serde_json::Value;\n\nconst META_JSON: &str = \"meta.json\";\nconst DEFAULT_REQUIREMENTS: &str = \"requirements.txt\";\n"
-        },
-        {
-          "find": "use openbitfun_product_domains::miniapp::types::{NodePermissions, NpmDep};\n",
-          "replace": "use openbitfun_product_domains::miniapp::types::{MiniAppMeta, NodePermissions, NpmDep};\n"
-        },
-        {
-          "find": "    fn miniapp_dir(&self, app_id: &str) -> PathBuf {\n        self.miniapps_dir.join(app_id)\n    }\n",
-          "replace": "    fn miniapp_dir(&self, app_id: &str) -> PathBuf {\n        self.miniapps_dir.join(app_id)\n    }\n\n    /// The `meta.json` of an app, read as the file it stands at: an app that carries no manifest names no program\n    /// and no closure, and the readers of both answer that there is none.\n    fn app_meta(&self, app_dir: &Path) -> Option<MiniAppMeta> {\n        let text = std::fs::read_to_string(app_dir.join(META_JSON)).ok()?;\n        serde_json::from_str(&text).ok()\n    }\n\n    /// The closure file a backend names, read off the `meta.json` the landing wrote: an app that carries no backend\n    /// names the manifest it was landed with, a backend that names no file reads the default requirements file, and\n    /// a name is always a place below the app directory.\n    fn backend_requirements(&self, app_dir: &Path) -> Option<String> {\n        let named = self.app_meta(app_dir)?.backend?.requirements;\n        let held = if named.is_empty() {\n            DEFAULT_REQUIREMENTS\n        } else {\n            named.as_str()\n        };\n        let parts: Vec<&str> = held\n            .split(['/', '\\\\'])\n            .filter(|part| !part.is_empty() && *part != \".\")\n            .collect();\n        (!parts.contains(&\"..\") && !parts.is_empty()).then(|| parts.join(\"/\"))\n    }\n\n    /// The directory the `meta.json` of an app names as the root of the backend it carries: the Worker runs where\n    /// the program it starts is written, an app that states no backend runs at its own directory, and a name that\n    /// climbs out of that directory names no place this host reads.\n    fn backend_dir(&self, app_dir: &Path) -> Option<PathBuf> {\n        let named = self.app_meta(app_dir)?.backend?.root;\n        named\n            .split(['/', '\\\\'])\n            .filter(|part| !part.is_empty() && *part != \".\")\n            .try_fold(app_dir.to_path_buf(), |held, part| {\n                if part == \"..\" {\n                    return held.parent().map(Path::to_path_buf);\n                }\n                Some(held.join(part))\n            })\n    }\n"
-        },
-        {
-          "find": "    pub async fn install_deps_in_dir(\n        &self,\n        app_dir: &Path,\n        _deps: &[NpmDep],\n    ) -> MiniAppWorkerPoolResult<InstallResult> {\n        let package_json = app_dir.join(\"package.json\");\n        let command = match plan_install_deps(\n            package_json.exists(),\n            &self.runtime.kind,\n            which::which(\"pnpm\").is_ok(),\n        ) {\n            InstallDepsPlan::SkipMissingPackageJson => {\n                return Ok(InstallResult {\n                    success: true,\n                    stdout: String::new(),\n                    stderr: String::new(),\n                });\n            }\n            InstallDepsPlan::Run(command) => command,\n        };\n\n        let output =\n            openbitfun_services_core::process_manager::create_tokio_command(command.program)\n                .args(command.args)\n                .current_dir(app_dir)\n",
-          "replace": "    pub async fn install_deps_in_dir(\n        &self,\n        app_dir: &Path,\n        _deps: &[NpmDep],\n    ) -> MiniAppWorkerPoolResult<InstallResult> {\n        let requirements_exists = self\n            .backend_requirements(app_dir)\n            .is_some_and(|name| app_dir.join(name).exists());\n        let package_json = app_dir.join(\"package.json\");\n        let command = match plan_install_deps(\n            requirements_exists,\n            package_json.exists(),\n            &self.runtime,\n            which::which(\"pnpm\").is_ok(),\n        ) {\n            InstallDepsPlan::SkipMissingPackageJson => {\n                return Ok(InstallResult {\n                    success: true,\n                    stdout: String::new(),\n                    stderr: String::new(),\n                });\n            }\n            InstallDepsPlan::Run(command) => command,\n        };\n\n        let output =\n            openbitfun_services_core::process_manager::create_tokio_command(&command.program)\n                .args(command.args)\n                .env(\"PATH\", &self.runtime.path_env)\n                .current_dir(app_dir)\n"
-        },
-        {
-          "find": "        tokio::fs::create_dir_all(miniapps_dir.join(app_id))\n            .await\n            .unwrap();\n        let pool = JsWorkerPool::from_runtime(\n            miniapps_dir,\n            PathBuf::from(\"worker-host.js\"),\n            DetectedRuntime {\n                kind: RuntimeKind::Node,\n                path: PathBuf::from(\"node\"),\n                version: \"v20.0.0\".to_string(),\n            },\n",
-          "replace": "        tokio::fs::create_dir_all(miniapps_dir.join(app_id))\n            .await\n            .unwrap();\n        let pool = JsWorkerPool::from_runtime(\n            miniapps_dir,\n            PathBuf::from(\"worker-host.js\"),\n            DetectedRuntime {\n                kind: RuntimeKind::Node,\n                path: PathBuf::from(\"node\"),\n                version: \"v20.0.0\".to_string(),\n                path_env: String::new(),\n            },\n"
-        }
-      ]
+      "file": "src/miniapp/worker_pool.rs",
+      "name": "JsWorkerPool::new",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/worker_pool.new"
+    },
+    {
+      "file": "src/miniapp/worker_pool.rs",
+      "name": "use serde_json::Value;",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/worker_pool.imports"
+    },
+    {
+      "file": "src/miniapp/worker_pool.rs",
+      "name": "use openbitfun_product_domains::miniapp::types::{NodePermissions, NpmDep};",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/worker_pool.types"
+    },
+    {
+      "file": "src/miniapp/worker_pool.rs",
+      "name": "miniapp_dir",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/worker_pool.miniapp_dir"
+    },
+    {
+      "file": "src/miniapp/worker_pool.rs",
+      "name": "install_deps_in_dir",
+      "kind": "rs-fn",
+      "writes": "crates/seams/openbitfun-miniapp/worker_pool.install_deps"
+    },
+    {
+      "file": "src/miniapp/worker_pool.rs",
+      "name": "        let pool = JsWorkerPool::from_runtime(\n            miniapps_dir,\n            PathBuf::from(\"worker-host.js\"),\n            DetectedRuntime {\n                kind: RuntimeKind::Node,\n                path: PathBuf::from(\"node\"),\n                version: \"v20.0.0\".to_string(),\n            },\n            None,\n        );\n        let port: &dyn MiniAppRuntimePort = &pool;",
+      "kind": "scalar",
+      "writes": "crates/seams/openbitfun-miniapp/worker_pool.test_runtime"
     }
   ]
 }

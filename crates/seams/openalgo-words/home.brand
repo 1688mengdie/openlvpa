@@ -1,0 +1,1 @@
+<span className="text-xl font-semibold">{wordFor('brand.name')}</span>

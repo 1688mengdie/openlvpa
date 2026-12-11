@@ -649,7 +649,9 @@ function landMiniApp(project, payload) {
       if (!existsSync(at)) {
         throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${tree}`);
       }
-      anchorsOneAt(name, { ...entry, tree: place.tree }, readFileSync(at, 'utf8'));
+      const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
+      const held = anchorsOneAt(name, { ...entry, tree: place.tree }, source);
+      if (held.text !== source) writeFileSync(at, held.text, 'utf8');
     }
     console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) named in ${tree}`);
   }

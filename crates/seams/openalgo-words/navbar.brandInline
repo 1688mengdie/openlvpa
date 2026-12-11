@@ -1,0 +1,1 @@
+<span className="hidden font-semibold sm:inline-block">{wordFor('brand.name')}</span>
