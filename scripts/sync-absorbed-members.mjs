@@ -2066,11 +2066,9 @@ function splitDeclarations(body) {
 }
 
 function rowKeyOf(stated) {
-  const assigned = stated.match(/^\s*((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/u);
+  const assigned = stated.match(/^\s*((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*([\s\S]*)$/u);
   return assigned === null ? null : { key: assigned[1], value: assigned[2] };
 }
-
-const DETACHED = 'detached';
 
 function joinAside(below, stated) {
   const parts = below === '' ? [] : below.split('/');
@@ -2101,15 +2099,16 @@ function requestEdge(stated, belowCard) {
 function pathRequestOff(stated, belowCard) {
   const edge = requestEdge(stated, belowCard);
   if (edge === null) return stated;
-  return `${edge.key} = ${requestFieldsOff(edge)}`;
+  const value = requestFieldsOff(edge);
+  return value === null ? null : `${edge.key} = ${value}`;
 }
 
 function requestFieldsOff({ value, path, at }) {
-  if (value === undefined) return DETACHED;
+  if (value === undefined) return value;
   if (!path.fields.some((field) => VERSION_FIELD.test(field))) return value;
   if (!memberBelow(at)) return value;
   const kept = path.fields.filter((field) => !REQUEST_FIELDS.some((pattern) => pattern.test(field)));
-  return kept.length === 0 ? DETACHED : `{ ${kept.join(', ')} }`;
+  return kept.length === 0 ? null : `{ ${kept.join(', ')} }`;
 }
 
 export function pathRequestsOff(text, belowCard) {
@@ -2122,8 +2121,10 @@ export function pathRequestsOff(text, belowCard) {
         return line;
       }
       if (!memberTable(head)) return line;
-      return `${pathRequestOff(stated, belowCard)}${line.slice(stated.length)}`;
+      const kept = pathRequestOff(stated, belowCard);
+      return kept === null ? null : `${kept}${line.slice(stated.length)}`;
     })
+    .filter((line) => line !== null)
     .join('');
 }
 
