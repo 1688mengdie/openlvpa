@@ -31,7 +31,6 @@ import {
   memberCard,
   mirrorCards,
   mirrorRoot,
-  mirrorTomlCards,
   nativeOnlyCards,
   patchedCrateEdges,
   rootCardPath,
@@ -1457,8 +1456,13 @@ function takeDependencyRows(project) {
   return rows;
 }
 
+let computedMemberDirectories = null;
+
 export function memberDirectories() {
-  return expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
+  if (computedMemberDirectories === null) {
+    computedMemberDirectories = expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
+  }
+  return computedMemberDirectories;
 }
 
 function treeMemberDirectories(project, rows) {
@@ -2209,22 +2213,16 @@ function writeMemberCards() {
   const reach = patchedCrates(projects);
   const writtenWheres = new Set();
   for (const { project, where, text } of stated.values()) {
-    const held = writtenCard(project, where, text, reach);
-    const place = join(mirrorRoot(project), ...where.split('/').filter((part) => part !== '' && part !== '.'));
     const backendDirectory = backend.get(where);
-    if (existsSync(place)) {
-      writtenWheres.add(`${project.id}\u0000${where}`);
-      if (readFileSync(place, 'utf8') !== held) {
+    const held = writtenCard(project, where, text, reach);
+    for (const at of [where, ...(backendDirectory === undefined ? [] : [`${directoryOf(where)}/${backendDirectory}/${TREE_MANIFEST}`])]) {
+      const place = join(mirrorRoot(project), ...at.split('/').filter((part) => part !== '' && part !== '.'));
+      writtenWheres.add(`${project.id}\u0000${at}`);
+      if (!existsSync(place) || readFileSync(place, 'utf8') !== held) {
+        mkdirSync(dirname(place), { recursive: true });
         writeFileSync(place, held, 'utf8');
         written += 1;
       }
-    }
-    if (backendDirectory === undefined) continue;
-    const at = join(dirname(place), backendDirectory, TREE_MANIFEST);
-    if (!existsSync(at) || readFileSync(at, 'utf8') !== held) {
-      mkdirSync(dirname(at), { recursive: true });
-      writeFileSync(at, held, 'utf8');
-      written += 1;
     }
   }
   for (const project of projects) written += writeTreeCards(project, writtenWheres);
@@ -2316,7 +2314,6 @@ function writeTreeCards(project, writtenWheres) {
     if (where.split('/').pop() !== TREE_MANIFEST) continue;
     if (writtenWheres.has(`${project.id}\u0000${where}`)) continue;
     const place = join(mirrorRoot(project), ...where.split('/'));
-    if (existsSync(place)) continue;
     const held = treeRowsResolved(project, section.text);
     mkdirSync(dirname(place), { recursive: true });
     writeFileSync(place, held, 'utf8');
@@ -2398,10 +2395,9 @@ function pruneVendor(project) {
 }
 
 function patchSources(project) {
-  const cards = mirrorTomlCards(project);
   const sources = [];
   for (const where of new Set([TREE_MANIFEST, crateCardOf(project)])) {
-    const held = cards.get(where)?.text;
+    const held = snapshotSections(project).get(where)?.text;
     if (held === undefined) continue;
     for (const row of patchTableRows(held)) {
       const stated = row.match(/\bpath\s*=\s*"([^"]*)"/);

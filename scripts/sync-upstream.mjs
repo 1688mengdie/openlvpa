@@ -91,6 +91,7 @@ function carriedLines(project) {
 
 function carriedTexts(project) {
   const root = takeRoot(project);
+  if (!existsSync(root)) return [];
   const carried = [];
   const walk = (dir, where) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -103,12 +104,12 @@ function carriedTexts(project) {
       carried.push([named, { text: readFileSync(join(dir, entry.name), 'utf8') }]);
     }
   };
-  if (existsSync(root)) walk(root, '');
+  walk(root, '');
   return carried;
 }
 
 function mirroredHomes(projects) {
-  return new Set(projects.map((project) => mirrorRoot(project)).filter((root) => existsSync(root)));
+  return new Set(projects.filter((project) => !payloadTree(project)).map((project) => mirrorRoot(project)));
 }
 
 function stripOne(project, homes) {
@@ -302,7 +303,6 @@ function outsideTheMirror(project, where, line, taken) {
   const at = resolve(join(mirrorRoot(project), ...where.split('/').slice(0, -1)), ...stated[1].split('/').filter((part) => part !== ''));
   const under = relative(mirrorRoot(project), at);
   if (under !== '' && (under.startsWith('..') || isAbsolute(under))) return null;
-  if (existsSync(at)) return null;
   const named = (where === TREE_MANIFEST ? under : [where.split('/').slice(0, -1).join('/'), under].filter((part) => part !== '').join('/')).split(sep).join('/');
   return taken.includes(named) || EXCLUDED.test(line) ? null : named;
 }
@@ -546,13 +546,12 @@ function payload(projects, environment) {
 
 /** @returns {Promise<void>} */
 export async function compose(projects, environment) {
-  const homes = mirroredHomes(projects);
   for (const project of projects) {
     if (payloadTree(project)) {
       landPayload(project);
       continue;
     }
-    landMirror(project, homes);
+    landMirror(project, mirroredHomes(projects));
   }
   await fetchNsh(environment);
   payload(projects, environment);
