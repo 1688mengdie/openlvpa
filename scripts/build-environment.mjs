@@ -78,11 +78,16 @@ export function chainOf(host) {
 
 /**
  * The one value a build of the product runs under, and nothing of this repository: the wrapper is the one the product
- * carries, named relative to the crate that carries it. A pass of the chain that runs the wrapper is a pass over the
- * product, and it reads neither this repository nor a take.
+ * carries, named relative to the crate that carries it. It is the value the product's own card states, read from that card.
  */
 function carriedChain() {
   return { [WRAPPER_VARIABLE]: productWrapper() };
+}
+
+/** Every value a pass of the chain that builds the product itself runs under: neither wrapper, and nothing of this repository. */
+export function chainBuildingProduct(environment) {
+  const { [WRAPPER_VARIABLE]: _unrun, ...rest } = environment;
+  return rest;
 }
 
 export function productWrapper() {
