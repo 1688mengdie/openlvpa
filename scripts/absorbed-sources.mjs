@@ -11,8 +11,6 @@ export const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sourc
 
 export const TREE_MANIFEST = 'Cargo.toml';
 
-export const TREE_WORKSPACE_CARD = 'pnpm-workspace.yaml';
-
 export const SERIES_HOME = 'openbitfun';
 
 export const PAYLOAD_MECHANISM = 'python-payload';
@@ -289,14 +287,6 @@ const MEMBERS = /^\s*members\s*=/mu;
 
 export function hiddenFromWalk(where) {
   return segmentsOf(where).some((part) => CARRIED_DIRECTORIES.includes(part));
-}
-
-export function miniAppId() {
-  const card = readJsonIn(join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json'));
-  if (typeof card?.appId !== 'string' || card.appId === '') {
-    throw new Error('[absorbed-sources] scripts/miniapp-payload.json names no `appId`, and the app of a landed payload stands at no directory without one');
-  }
-  return card.appId;
 }
 
 /** The place the payload of a tree is taken to, which is the directory its own build stands in: no other place is read. */
