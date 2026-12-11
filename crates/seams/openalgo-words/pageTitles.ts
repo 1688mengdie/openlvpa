@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router'
-import { type Word, wordFor } from '@/i18n/words'
+import { wordFor } from './words'
 
-const PAGE_WORDS = {
+const PAGE_WORDS: Record<string, string> = {
   '/': 'page.home',
   '/faq': 'page.faq',
   '/setup': 'page.setup',
@@ -75,9 +75,9 @@ const PAGE_WORDS = {
   '/playground': 'page.playground',
   '/historify': 'page.historify',
   '/historify/charts': 'page.historifyCharts',
-} as const satisfies Record<string, Word>
+}
 
-const PATTERN_WORDS = [
+const PATTERN_WORDS: ReadonlyArray<{ pattern: RegExp; title: string }> = [
   { pattern: /^\/python\/[^/]+\/edit$/, title: 'page.editStrategy' },
   { pattern: /^\/python\/[^/]+\/logs$/, title: 'page.strategyLogs' },
   { pattern: /^\/python\/[^/]+\/schedule$/, title: 'page.scheduleStrategy' },
@@ -88,17 +88,15 @@ const PATTERN_WORDS = [
   { pattern: /^\/flow\/editor\/[^/]+$/, title: 'page.flowEditor' },
   { pattern: /^\/historify\/charts\/[^/]+$/, title: 'page.historifyCharts' },
   { pattern: /^\/websocket\/test\/\d+$/, title: 'page.websocketTest' },
-] as const satisfies ReadonlyArray<{ pattern: RegExp; title: Word }>
+]
 
-const BRAND: Word = 'brand.name'
+const BRAND = 'brand.name'
 
 export function usePageTitle() {
   const { pathname } = useLocation()
 
   useEffect(() => {
-    const held: Word | undefined =
-      PAGE_WORDS[pathname as keyof typeof PAGE_WORDS] ??
-      PATTERN_WORDS.find((one) => one.pattern.test(pathname))?.title
+    const held = PAGE_WORDS[pathname] ?? PATTERN_WORDS.find((one) => one.pattern.test(pathname))?.title
     document.title = held === undefined ? wordFor(BRAND) : `${wordFor(held)} | ${wordFor(BRAND)}`
   }, [pathname])
 }

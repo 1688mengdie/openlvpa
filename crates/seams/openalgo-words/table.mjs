@@ -24,20 +24,21 @@ export function tableOf(root) {
 }
 
 /**
- * The table as the one module a view reads: the rows, the type that names a row, and the one function that takes a row
- * off it. A view imports every one of the three from this module, and no other module states any of them again.
+ * The table as one entry per line, read straight off the file the chain writes: the same rows, the same type, and the
+ * same function that takes a row off it. The table is written, never parsed back, so a key that reads as a number in
+ * source and a key that reads as a string stay the one module.
  */
 export function tableText(rows) {
   const held = [...rows].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0));
   const stated = held.map(([key, word]) => `  ${JSON.stringify(key)}: ${JSON.stringify(word)},`).join('\n');
-  return `export const WORDS = {\n${stated}\n} as const
-
-export type Word = keyof typeof WORDS
-
-const SLOTS = /\\{([^}]+)\\}/gu
-
-export function wordFor(key: Word, values: Record<string, string | number> = {}): string {
-  return WORDS[key].replace(SLOTS, (whole, slot) => (slot in values ? String(values[slot]) : whole))
-}
-`;
+  return [
+    'export const WORDS = {',
+    stated,
+    '}',
+    '',
+    'export function wordFor(key: string, values: Record<string, string | number> = {}): string {',
+    '  return (WORDS as Record<string, string>)[key].replace(/\\{([^}]+)\\}/gu, (whole: string, slot: string) => (slot in values ? String(values[slot]) : whole))',
+    '}',
+    '',
+  ].join('\n');
 }

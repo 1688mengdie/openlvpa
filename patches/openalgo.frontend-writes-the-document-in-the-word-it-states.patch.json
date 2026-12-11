@@ -22,18 +22,15 @@
       "kind": "unit-member",
       "host": "App",
       "writes": "crates/seams/openalgo-words/router-element.ts"
-    },
-    {
-      "file": "src/App.tsx",
-      "name": "</BrowserRouter>",
-      "kind": "unit-member",
-      "host": "App",
-      "writes": "crates/seams/openalgo-words/routerClose.ts"
     }
   ],
   "lands": [
     {
       "file": "src/i18n/pageTitles.ts",
+      "writes": "crates/seams/openalgo-words/pageTitles.ts"
+    },
+    {
+      "file": "src/hooks/usePageTitle.ts",
       "writes": "crates/seams/openalgo-words/pageTitles.ts"
     }
   ],
