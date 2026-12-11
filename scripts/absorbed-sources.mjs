@@ -749,10 +749,11 @@ export function strippedName(place, stated) {
 }
 
 /// The one place a named unit of a landed source is found: `writes` is the seed text a declaration lays there,
-/// `source` the text the unit is read off, and `name`/`kind` the unit itself.
+/// `source` the text the unit is read off, and `name`/`kind` the unit itself. A site that names a unit and states no
+/// text lands on the word the seed states once, so the unit's place is read and its text left as the source holds it.
 export function stateAt(writes, source, name, kind, where, host, file, through) {
   const site = onlyOne(source, name, kind, where, host, file, through);
-  return { ...site, written: seedAt(writes) };
+  return { ...site, written: writes === undefined ? source.slice(site.start, site.end) : seedAt(writes) };
 }
 
 /// The text a declaration lays on one file of a tree: every site it states reads one named unit, and no site of it
@@ -762,6 +763,7 @@ export function anchorsOneAt(name, entry, source) {
   const locale = payloadLocale(declaredProject(entry.tree, where), where);
   const sites = [...(entry.anchors ?? []), ...(entry.removes ?? [])];
   for (const site of sites) {
+    if (site.writes === undefined) continue;
     for (const one of seedAt(site.writes).matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) {
       if (one.groups.locale === locale) continue;
       throw new Error(

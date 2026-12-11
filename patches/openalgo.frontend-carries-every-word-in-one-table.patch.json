@@ -9,5 +9,47 @@
       "file": "src/i18n/words.ts",
       "writes": "crates/seams/openalgo-words/words.ts"
     }
+  ],
+  "anchors": [
+    {
+      "file": "src/components/layout/Footer.tsx",
+      "kind": "rs-use",
+      "name": "Footer"
+    },
+    {
+      "file": "src/components/layout/Navbar.tsx",
+      "kind": "rs-use",
+      "name": "Navbar"
+    },
+    {
+      "file": "src/components/layout/AccountControls.tsx",
+      "kind": "rs-use",
+      "name": "AccountControls"
+    },
+    {
+      "file": "src/pages/Home.tsx",
+      "kind": "rs-use",
+      "name": "Home"
+    },
+    {
+      "file": "src/pages/NotFound.tsx",
+      "kind": "rs-use",
+      "name": "NotFound"
+    },
+    {
+      "file": "src/pages/RateLimited.tsx",
+      "kind": "rs-use",
+      "name": "RateLimited"
+    },
+    {
+      "file": "src/pages/ServerError.tsx",
+      "kind": "rs-use",
+      "name": "ServerError"
+    },
+    {
+      "file": "src/hooks/usePageTitle.ts",
+      "kind": "rs-use",
+      "name": "useLocation"
+    }
   ]
 }

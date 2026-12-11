@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 export const LOCATED_KINDS = Object.freeze([
-  'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call',
+  'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call', 'rs-use',
   'toml-key', 'ts-fn', 'ts-type', 'ts-const', 'json-key', 'jsx-element', 'unit-member',
   'path', 'filename',
 ]);
@@ -263,6 +263,38 @@ function rsFields(text, name, host) {
   return found;
 }
 
+/// The statement a module writes to introduce a name: the binding it states is the name, and the range is the whole
+/// statement, so a seam takes its place and every name the statement introduces with it. A module that is no Rust source
+/// states its bindings as imports.
+function useStatements(text, name, file) {
+  const found = [];
+  const head = rustFile(file) ? /(?:^|\n)[ \t]*(?:pub[ \t]+)?use[ \t]+/gu : /(?:^|\n)[ \t]*(?:import|export)[ \t]+/gu;
+  for (const lead of text.matchAll(head)) {
+    const at = lead.index + lead[0].length;
+    if (rustFile(file)) {
+      const stop = text.indexOf(';', at);
+      if (stop === -1) continue;
+      const stated = text.slice(at, stop);
+      if (!new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'u').test(stated)) continue;
+      found.push({ start: at, end: stop });
+      continue;
+    }
+    const stated = text.slice(at, lineEnd(text, at));
+    if (!new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'u').test(stated)) continue;
+    const opens = stated.indexOf('{');
+    const closes = stated.lastIndexOf('}');
+    const start = opens !== -1 && closes > opens ? at + opens : at;
+    found.push({ start, end: at + (closes > opens ? closes + 1 : stated.length) });
+  }
+  return found;
+}
+
+/// Where the line `at` stands on stops: the position of the newline that closes it, or the end of the text.
+function lineEnd(text, at) {
+  const stop = text.indexOf('\n', at);
+  return stop === -1 ? text.length : stop;
+}
+
 function tomlRows(text, name) {
   if (!TOML_KEY.test(name)) {
     throw new Error(`${JSON.stringify(name)} states no TOML key, and a key here stands as the key a card states`);
@@ -322,6 +354,8 @@ export function stateAt(source, name, kind, host, file, through) {
     case 'rs-call':
     case 'rs-variant':
       return rsUnits(source, name, kind);
+    case 'rs-use':
+      return useStatements(source, name, file);
     case 'rs-field':
       return rsFields(source, name, host);
     case 'ts-fn':
@@ -379,8 +413,9 @@ function membersIn(text, host, name, file, through) {
   if (typeof host !== 'string' || host === '') {
     throw new Error(`\`${name}\` stands inside another unit, and a declaration naming it states that unit`);
   }
+  const owners = hostUnits(text, host, file);
   const found = [];
-  for (const owner of innermost(hostUnits(text, host, file))) {
+  for (const owner of owners.length === 1 ? owners : innermost(owners)) {
     const inner = text.slice(owner.start, owner.end);
     const hits = readings(inner, name);
     for (let index = 0; index < hits.length; index += 1) {
