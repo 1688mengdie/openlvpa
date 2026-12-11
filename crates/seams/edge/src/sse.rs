@@ -202,7 +202,7 @@ impl Drop for ManagedResponseStream {
     }
 }
 
-pub(crate) async fn execute_sse_request<BuildRequest, BuildHandler, HandlerFuture>(
+pub async fn execute_sse_request<BuildRequest, BuildHandler, HandlerFuture>(
     account_client: Option<&AIClient>,
     label: &str,
     url: &str,
@@ -238,7 +238,7 @@ where
     .await
 }
 
-pub(crate) async fn execute_sse_request_with_http_fallback<
+pub async fn execute_sse_request_with_http_fallback<
     BuildRequest,
     BuildHandler,
     HandlerFuture,
@@ -279,7 +279,6 @@ where
         let attempt = attempts;
         attempts += 1;
         let request = build_request();
-        let queue_started_at = std::time::Instant::now();
         let trace_handle = if let Some(trace) = trace.as_ref() {
             trace
                 .sink
@@ -295,7 +294,6 @@ where
         };
         let request_start_time = std::time::Instant::now();
         let send_outcome = send_stream_request(&face, request, url, &request_body, ttft_timeout).await;
-        let _ = queue_started_at;
 
         let response = match send_outcome {
             StreamSendOutcome::Response(resp) => {
