@@ -13,7 +13,7 @@ const SOURCE = 'source';
 
 const APP_CARD = 'meta.json';
 
-const STATED = Object.freeze(['_comment', 'appId', 'name', 'description', 'icon', 'category', 'tags', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
+const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
 
 export const payloadDeclaration = declaration;
 
@@ -28,13 +28,10 @@ function declaration() {
   const payload = readJsonIn(DECLARATION);
   const extra = Object.keys(payload).filter((key) => !STATED.includes(key));
   if (extra.length > 0) throw new Error(`[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and this card states the app this product carries`);
-  for (const key of ['appId', 'name', 'description', 'icon', 'category', 'source', 'locale', 'bundleRoot', 'words']) {
+  for (const key of ['appId', 'source', 'locale', 'bundleRoot', 'words']) {
     if (typeof payload[key] !== 'string' || payload[key] === '' || payload[key].startsWith('/') || payload[key].includes('..')) {
       throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`${key}\` as ${JSON.stringify(payload[key])}, and it states a place inside this repository`);
     }
-  }
-  if (!Array.isArray(payload.tags)) {
-    throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`tags\` as ${JSON.stringify(payload.tags)}, and the app the host opens carries the tags it states`);
   }
   if (!Array.isArray(payload.cards) || payload.cards.length === 0) {
     throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names no card, and the card the host opens the app by stands there`);
@@ -81,28 +78,19 @@ function wordsOf(words) {
 }
 
 /**
- * The card the host opens the app by: the one app this product carries, and what it may reach on the device. The words the
- * card states stand in this repository alone, and the card the app carries names the table it opens, so the host states
- * what the payload declares and nothing a second time.
+ * The card the host opens the app by: the one card this repository states of it, with the version the declaration names
+ * and the words it speaks in the locale the host runs. A card states its name, its description and its tags once.
  */
 function metaOf(payload) {
   const said = readJsonIn(at(payload.cards[0]));
-  const name = said.name ?? payload.name;
-  const description = said.description ?? payload.description;
-  const tags = said.tags ?? payload.tags;
   return `${JSON.stringify(
     {
       ...said,
       id: payload.appId,
-      name,
-      description,
-      tags,
       version: payload.version,
       created_at: 0,
       updated_at: 0,
-      permissions: said.permissions ?? { fs: { read: ['{appdata}'], write: ['{appdata}'] }, net: { allow: ['*'] }, node: { enabled: false } },
-      runtime_profile: said.runtime_profile ?? 'compatibility',
-      i18n: { locales: { [payload.locale]: { name, description, tags } } },
+      i18n: { locales: { [payload.locale]: { name: said.name, description: said.description, tags: said.tags } } },
     },
     null,
     2,
@@ -127,7 +115,12 @@ function landAndReleasePayload(project) {
       ['words-of-the-app.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`],
     ]),
   );
-  return [{ id: project.id, at: join(mirrorRoot(seriesHome()), ...segmentsOf(payload.bundleRoot)) }];
+  return [{ id: project.id, at: payloadBundleOf(payload) }];
+}
+
+/** The directory the bundle of this app stands at in the tree that builds the host: the row its builtin manifest reads. */
+function payloadBundleOf(payload) {
+  return join(mirrorRoot(seriesHome()), ...segmentsOf(payload.bundleRoot));
 }
 
 /**
@@ -136,7 +129,7 @@ function landAndReleasePayload(project) {
  * statement of it, so the directory the app's own build wrote carries no file of it any more.
  */
 function landPayload(payload, held) {
-  const bundle = join(mirrorRoot(seriesHome()), ...segmentsOf(payload.bundleRoot));
+  const bundle = payloadBundleOf(payload);
   const card = join(bundle, APP_CARD);
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(bundle, SOURCE), { recursive: true });
