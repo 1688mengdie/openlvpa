@@ -7,6 +7,8 @@ pub const REPOSITORY_ENV: &str = "LVPA_REPO_ROOT";
 
 pub const DECLARATION_RELATIVE: &str = "scripts/absorbed-sources.json";
 
+pub const PAYLOAD_MECHANISM: &str = "python-payload";
+
 pub const HOST_MANIFEST: &str = "Cargo.toml";
 
 pub const REPOSITORY_MARKER: &str = ".git";
@@ -160,6 +162,10 @@ fn parse_projects(text: &str, mirror: &Path) -> Vec<SourceTree> {
         .iter()
         .filter_map(|entry| {
             let id = string_value(entry, "id")?;
+            let sync = object_value(entry, "sync")?;
+            if string_value(&sync, "mechanism").as_deref() == Some(PAYLOAD_MECHANISM) {
+                return None;
+            }
             let root = mirror.join(&id).to_string_lossy().into_owned();
             Some(SourceTree { id, root })
         })
@@ -239,6 +245,17 @@ fn string_value(object: &str, key: &str) -> Option<String> {
         }
     }
     None
+}
+
+fn object_value(object: &str, key: &str) -> Option<String> {
+    let at = find_key(object, key)?;
+    let rest = object[at..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let open = rest.char_indices().find_map(|(at, c)| (c == '{').then_some(at))?;
+    let chars: Vec<char> = rest.chars().collect();
+    let at_open = rest[..open].chars().count();
+    let close = matching_chars(&chars, at_open, '{', '}')?;
+    Some(chars[at_open..=close].iter().collect())
 }
 
 fn matching(text: &str, open: usize, start: char, end: char) -> Option<usize> {
