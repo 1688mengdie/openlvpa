@@ -4,21 +4,27 @@ const own = (() => {
 })();
 
 if (own !== null) {
-  let kept = null;
-  const turn = (method) =>
-    function pushState(state, unused, url) {
-      kept = state ?? null;
-      const text = url === undefined || url === null ? url : String(url);
-      return method.call(history, state, '', typeof text === 'string' && text.startsWith('/') ? `${own.origin}${text}` : text);
-    };
+  const kept = { state: null };
+  const said = (url) => (url === undefined || url === null ? '/' : String(url));
+  const under = () => (location.hash.startsWith('#') ? location.hash.slice(1) : '/');
+  const record = (state, url) => {
+    kept.state = state ?? null;
+    const text = said(url);
+    return text.startsWith('/') ? `${own.origin}${text}` : text;
+  };
   const from = { pushState: history.pushState, replaceState: history.replaceState };
-  history.pushState = turn(from.pushState);
-  history.replaceState = turn(from.replaceState);
-  const under = () => (location.hash.startsWith('#/') ? location.hash.slice(1) : '/');
-  Object.defineProperty(history, 'length', { configurable: true, get: () => 1 });
-  Object.defineProperty(history, 'state', { configurable: true, get: () => kept });
-  Object.defineProperty(location, 'origin', { configurable: true, get: () => own.origin });
-  Object.defineProperty(location, 'pathname', { configurable: true, get: under });
-  Object.defineProperty(location, 'search', { configurable: true, get: () => '' });
-  Object.defineProperty(location, 'href', { configurable: true, get: () => `${own.origin}${under()}` });
+  history.pushState = function pushState(state, unused, url) {
+    const target = record(state, url);
+    return from.pushState.call(history, state, '', target);
+  };
+  history.replaceState = function replaceState(state, unused, url) {
+    const target = record(state, url);
+    return from.replaceState.call(history, state, '', target);
+  };
+  const view = (name, read) => Object.defineProperty(location, name, { configurable: true, get: read });
+  Object.defineProperty(history, 'state', { configurable: true, get: () => kept.state });
+  view('origin', () => own.origin);
+  view('pathname', under);
+  view('search', () => '');
+  view('href', () => `${own.origin}${under()}`);
 }
