@@ -19,7 +19,7 @@ import {
   targetDir,
 } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { landAdapters } from './seams.mjs';
+import { landAdapters, landBuiltinApps } from './seams.mjs';
 
 /** The files this repository states at its own root and the product carries at its root, none of them a tree's. */
 const SEED_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
@@ -188,14 +188,22 @@ function pruneVendor() {
   }
 }
 
+/**
+ * The rows and the manifest the host reads its built-in apps off: the seed card whole with the trees' rows under the place
+ * each tree stands at, every crate this repository adds stated as a member, and every app it adds stated as one row of the
+ * manifest. The apps this repository adds are laid beside it by the payload that states them.
+ */
 export function syncAbsorbedMembers({ quiet = false } = {}) {
   landTreeCards(compiledProjects());
   buildRoot();
   writeFileSync(rootCardPath(), rootCard(), 'utf8');
   const adapters = landAdapters();
+  const apps = landBuiltinApps();
   pruneVendor();
-  if (!quiet) console.log(`[sync-absorbed-members] wrote the root card, the closure card, and the cards the trees state; ${adapters.join(', ')} stand as members`);
-  return { cards: compiledProjects().length, adapters };
+  if (!quiet) {
+    console.log(`[sync-absorbed-members] wrote the root card and the cards the trees state; ${adapters.join(', ')} stand as members; ${apps.length} built-in app(s) stand stated`);
+  }
+  return { cards: compiledProjects().length, adapters, apps };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
