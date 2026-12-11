@@ -26,5 +26,15 @@ pub fn detect_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(
             });
         }
     }
+    if let Some(path) = bundled_python.clone() {
+        if let Some(version) = probe.runtime_version(&path) {
+            return Some(DetectedRuntime {
+                kind: RuntimeKind::Node,
+                path,
+                version,
+                bundled_python,
+            });
+        }
+    }
     None
 }

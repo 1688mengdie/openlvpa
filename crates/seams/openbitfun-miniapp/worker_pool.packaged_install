@@ -1,9 +1,10 @@
-/// The install of a MiniApp that carries a backend the host starts: the managing python runs the closure step, which
-/// reads the names `requirements` states and resolves their versions itself, so no npm plan stands for such an app.
+/// The install of a MiniApp that carries a backend the host starts: the managing python stages the closure on the
+/// program the package carries, so the backend starts on the interpreter beside it rather than on one the host happens
+/// to hold.
 fn packaged_install(app_dir: &Path, runtime: &DetectedRuntime) -> Option<InstallCommand> {
-    backend_requirements(app_dir)?;
+    let requirements = backend_requirements(app_dir)?;
     Some(InstallCommand {
-        program: runtime.bundled_python.as_ref()?.display().to_string(),
-        args: vec![app_dir.join("source").display().to_string()],
+        program: runtime.bundled_python.as_ref()?.to_string_lossy().to_string(),
+        args: vec!["-m".to_string(), "backend".to_string(), requirements],
     })
 }
