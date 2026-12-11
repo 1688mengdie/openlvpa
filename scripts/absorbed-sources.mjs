@@ -449,7 +449,7 @@ export function siteFile(place, stated) {
 /** The text a declaration lays on one upstream file: every site it states stands in that file. */
 export function anchorsOneAt(name, entry, source) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
-  const text = applyAnchors(entry, source, where, (writes, from, unit, kind, site, file) => {
+  const text = applyAnchors(entry, source, where, (writes, from, unit, kind, site) => {
     const one = onlyOne(from, unit, kind, site);
     return { ...one, written: writes === undefined ? from.slice(one.start, one.end) : seedAt(writes) };
   });
@@ -488,7 +488,7 @@ function namedSites(entry) {
 export function declaredPatchFiles() {
   if (!existsSync(PATCH_DIRECTORY)) return [];
   const projects = absorbedProjects();
-  const carried = payloadLands();
+  const carried = payloadCarried();
   return readdirSync(PATCH_DIRECTORY)
     .filter((entry) => entry.endsWith(PATCH_SUFFIX))
     .sort()
@@ -526,7 +526,7 @@ export function wordsLanding() {
   });
 }
 
-function payloadLands() {
+function payloadCarried() {
   const at = join(SCRIPT_DIR, 'miniapp-payload.json');
   if (!existsSync(at)) return [];
   const lands = readJsonText(readFileSync(at, 'utf8'), at)?.lands;
