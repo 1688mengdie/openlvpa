@@ -1438,9 +1438,12 @@ function takeDependencyRows(project) {
 
 export function memberDirectories() {
   if (memberCache !== null) return memberCache;
-  memberCache = [];
-  const directories = expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
-  memberCache = directories.length > 0 ? directories : [];
+  let held = [];
+  try {
+    held = expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
+  } finally {
+    memberCache = held.length === 0 ? null : held;
+  }
   return memberCache;
 }
 
@@ -1479,7 +1482,7 @@ function landedPath(held, project) {
   const place = held.fields.get('path');
   if (place === undefined || place.at !== 'string') return held;
   const at = landedPlace(project, place.text);
-  if (held.fields.has('version') && memberBelow(asideOf(at, cardBase(mirrorRoot(project))))) {
+  if (held.fields.has('version') && memberBelow(at)) {
     return { ...held, fields: [...held.fields].filter(([field]) => field !== 'path' && field !== 'version') };
   }
   return { ...held, fields: [...held.fields].map(([field, value]) => (field === 'path' ? [field, producedText(at)] : [field, value])) };
@@ -2038,6 +2041,8 @@ const VERSION_FIELD = /^version\s*=/u;
 
 const REQUEST_FIELDS = [PATH_FIELD, VERSION_FIELD];
 
+const WORKSPACE_FIELD = /^workspace\s*=/u;
+
 const LOCAL_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
 
 function splitDeclarations(body) {
@@ -2099,16 +2104,21 @@ function requestEdge(stated, belowCard) {
 function pathRequestOff(stated, belowCard) {
   const edge = requestEdge(stated, belowCard);
   if (edge === null) return stated;
-  const value = requestFieldsOff(edge);
-  return value === null ? null : `${edge.key} = ${value}`;
+  return `${edge.key} = ${requestFieldsOff(edge)}`;
 }
 
 function requestFieldsOff({ value, path, at }) {
   if (value === undefined) return value;
   if (!path.fields.some((field) => VERSION_FIELD.test(field))) return value;
+  if (path.fields.some((field) => WORKSPACE_FIELD.test(field))) return value;
   const kept = path.fields.filter((field) => !REQUEST_FIELDS.some((pattern) => pattern.test(field)));
-  if (kept.length === 0) return null;
-  return memberBelow(at) ? `{ ${kept.join(', ')} }` : `{ workspace = true, ${kept.join(', ')} }`;
+  const pointed = `{ ${['workspace = true', ...kept].join(', ')} }`;
+  if (memberBelow(at)) return pointed;
+  if (kept.length === 0) {
+    throw new Error(`[sync-absorbed-members] a row requests path ${JSON.stringify(path.text)} and states version beside it, and no member of ` +
+      'this workspace stands there: a row that states its series is a row read off the registry, and one here names the member it reads');
+  }
+  return pointed;
 }
 
 export function pathRequestsOff(text, belowCard) {
@@ -2121,10 +2131,8 @@ export function pathRequestsOff(text, belowCard) {
         return line;
       }
       if (!memberTable(head)) return line;
-      const kept = pathRequestOff(stated, belowCard);
-      return kept === null ? null : `${kept}${line.slice(stated.length)}`;
+      return `${pathRequestOff(stated, belowCard)}${line.slice(stated.length)}`;
     })
-    .filter((line) => line !== null)
     .join('');
 }
 
