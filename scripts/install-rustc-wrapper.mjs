@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPOSITORY_ROOT, bench, standRun, targetDir } from './target-dir.mjs';
 import { rootCardPath } from './absorbed-sources.mjs';
-import { hostEnvironment, chainOf, wrapperBinary, wrapperCard, WRAPPER_VARIABLE } from './build-environment.mjs';
+import { chainBuildingWrapper, hostEnvironment, chainOf, wrapperBinary, wrapperCard, WRAPPER_PROFILE } from './build-environment.mjs';
 import { SEAM_CRATES } from './own-crates.mjs';
 import { liveTableEntries, readStringArray } from './toml-lines.mjs';
 
@@ -41,21 +41,18 @@ function benchCard(at) {
   writeFileSync(join(at, PINNED), readFileSync(join(REPOSITORY_ROOT, PINNED)), 'utf8');
 }
 
-function withoutWrapper(environment) {
-  const held = { ...environment };
-  delete held[WRAPPER_VARIABLE];
-  return Object.freeze(held);
-}
-
 export function buildWrapper(environment) {
   const seam = bench('seam');
   try {
     benchCard(seam);
-    standRun('cargo', ['build', '--package', WRAPPER, '--bins'], { cwd: seam, environment: withoutWrapper(environment) });
+    standRun('cargo', ['build', '--package', WRAPPER, '--bins', '--profile', WRAPPER_PROFILE], {
+      cwd: seam,
+      environment: Object.freeze({ ...environment, ...chainBuildingWrapper() }),
+    });
   } finally {
     rmSync(seam, { recursive: true, force: true });
   }
-  if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${WRAPPER} is built, and the next step reads it there`);
+  if (!existsSync(wrapperBinary())) throw new Error(`[install-rustc-wrapper] ${wrapperBinary()} stands nowhere once ${WRAPPER} is built at the profile ${WRAPPER_PROFILE}, and the next step reads it there`);
   if (!existsSync(wrapperCard())) throw new Error(`[install-rustc-wrapper] ${wrapperCard()} states no rustc-wrapper once ${WRAPPER} is built, and the builds that read a card carry none`);
   process.stdout.write(`[install-rustc-wrapper] built ${WRAPPER} beside ${targetDir()} as ${relative(targetDir(), wrapperBinary())}\n`);
 }
@@ -81,7 +78,7 @@ function pinnedTargets() {
 export function cratesLock(environment) {
   const card = rootCardPath();
   const members = readStringArray(readFileSync(card, 'utf8'), 'members', card);
-  const own = Object.freeze({ ...environment, RUSTUP_TOOLCHAIN: pinnedChannel() });
+  const own = Object.freeze({ ...environment, ...chainBuildingWrapper(), RUSTUP_TOOLCHAIN: pinnedChannel() });
   standRun('rustup', ['toolchain', 'install', pinnedChannel(), ...pinnedTargets().flatMap((target) => ['--target', target])], { cwd: REPOSITORY_ROOT, environment: own });
   standRun('cargo', ['generate-lockfile'], { cwd: dirname(card), environment: own });
   const cargo = join(dirname(card), 'Cargo.lock');

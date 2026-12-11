@@ -5,8 +5,6 @@ import { REPOSITORY_ROOT, targetDir, targetPath } from "./target-dir.mjs";
 
 const WRAPPER = "lvpa-rustc-wrapper";
 
-const BUILT = "debug";
-
 const CARGO_DIRECTORY = ".cargo";
 
 const CARD = "config.toml";
@@ -18,6 +16,8 @@ const CHAIN_CARD = join(REPOSITORY_ROOT, "crates", "wiring", "shape", "chain.jso
 const DECLARATION = join(REPOSITORY_ROOT, "scripts", "absorbed-sources.json");
 
 export const WRAPPER_VARIABLE = "RUSTC_WRAPPER";
+
+export const WRAPPER_PROFILE = "debug";
 
 const HOST_VARIABLES = [
   ["PATH", "Path"],
@@ -69,15 +69,23 @@ export function hostEnvironment(environment) {
 
 export function chainOf(host) {
   if (host === undefined) throw new Error("[build-environment] chainOf reads the environment the chain gives it, and this call gave none: the chain states it once and no step of it reads the host");
-  const wrapper = wrapperBinary();
-  const carried = {
+  return Object.freeze({ ...host, ...carriedChain() });
+}
+
+function carriedChain() {
+  return {
     CARGO_TARGET_DIR: targetDir(),
     LVPA_REPO_ROOT: REPOSITORY_ROOT,
     LVPA_MIRROR_ROOT: mirrorDirectory(),
     LVPA_ABSORBED_SOURCES: DECLARATION,
-    [WRAPPER_VARIABLE]: wrapper,
+    [WRAPPER_VARIABLE]: wrapperBinary(),
   };
-  return Object.freeze({ ...host, ...carried });
+}
+
+/** The chain a build that lays the wrapper runs under: the same values, without the wrapper it stands building. */
+export function chainBuildingWrapper() {
+  const { [WRAPPER_VARIABLE]: _building, ...rest } = carriedChain();
+  return rest;
 }
 
 function mirrorDirectory() {
@@ -109,7 +117,7 @@ function statedPlace(chain, name) {
 }
 
 export function wrapperBinary() {
-  return join(targetDir(), BUILT, `${WRAPPER}.exe`);
+  return join(targetDir(), WRAPPER_PROFILE, `${WRAPPER}.exe`);
 }
 
 export function wrapperCard() {
