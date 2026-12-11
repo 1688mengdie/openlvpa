@@ -1,9 +1,0 @@
-{
-  "landed": "frontend:openalgo/frontend",
-  "lands": [
-    {
-      "file": "src/i18n/index.ts",
-      "writes": "crates/seams/openalgo-words/index.ts"
-    }
-  ]
-}
