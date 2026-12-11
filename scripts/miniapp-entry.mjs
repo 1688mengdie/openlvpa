@@ -73,8 +73,7 @@ const WORKER_START = /new Worker\(/;
 const WORKER_ENTRY = /new Worker\(\s*new URL\(\s*(["'`])([^"'`]+)\1/;
 
 /**
- * The specifier of a module read: a relative one a static import, an export, or a dynamic import states. The same shape
- * stands in the runtime the landed module carries, spelled over the source as it is.
+ * The specifier of a module read: a relative one a static import, an export, or a dynamic import states.
  */
 const MODULE_READ_SOURCE = String.raw`(?<!\w)(?:import\s*\(\s*|export\s+[^'"]*?from\s+|from\s+)(['"])(\.{1,2}\/[^'"]*)\1`;
 const MODULE_READ = new RegExp(MODULE_READ_SOURCE, 'g');
@@ -443,11 +442,10 @@ function pageFor(product, page) {
 }
 
 /**
- * The module tree the page runs, carried as one file: the module the page's script tag names, the entry chunk the build
- * wrote beside it, and every local chunk those read through a relative import. The host runs one module tag, so the tree
- * stands in the module itself.
+ * The one file the host runs as the app's module: the page's own module stands where the page names it, with every
+ * chunk it reads beside it, so the host reads the built tree as the tree states it.
  */
-function selfContainedModule(project, page) {
+function moduleTree(project, page) {
   const product = resolve(landingProduct(project));
   const pageModule = pageEntry(page.stated);
   if (pageModule === null) {
@@ -467,51 +465,7 @@ function selfContainedModule(project, page) {
     for (const found of body.matchAll(MODULE_READ)) collect(builtPath(product, at, found[2]));
   };
   collect(builtPath(product, join(product, LANDED.page), pageModule));
-  const entry = [...held.keys()][0];
-  const name = (at) => relative(product, at).split(sep).join('/');
-  const carried = new Map(
-    [...held].filter(([at]) => at !== entry).map(([at, body]) => [name(at), { body, reads: readsOf(product, at, body, name) }]),
-  );
-  return { entry: name(entry), carried };
-}
-
-function readsOf(product, at, body, name) {
-  const read = [...body.matchAll(MODULE_READ)]
-    .map((found) => builtPath(product, at, found[2]))
-    .filter((one) => one !== null)
-    .map(name);
-  return [...new Set(read)];
-}
-
-/**
- * The one file the host runs as the app's module: the carried chunks below the runtime that reads them in turn, and the
- * entry the page's own script tag names.
- */
-function chunkModule(chunks) {
-  const rows = [...chunks.carried].map(
-    ([at, chunk]) => `${JSON.stringify(at)}: { body: ${JSON.stringify(chunk.body)}, reads: ${JSON.stringify(chunk.reads)} }`,
-  );
-  return [
-    [
-      LANDED.script,
-      [
-        `const __openalgo_chunks__ = {\n${rows.join(',\n')}\n};`,
-        'const __openalgo_urls__ = {};',
-        'const __openalgo_url__ = (at) => {',
-        '  const held = __openalgo_chunks__[at];',
-        '  if (held === undefined) throw new Error(`openalgo reads ${at}, and the page it was built into carries no such chunk`);',
-        '  if (__openalgo_urls__[at] !== undefined) return __openalgo_urls__[at];',
-        `  const body = held.body.replace(/${MODULE_READ_SOURCE}/g, (whole, quote, specifier) => {`,
-        '    const read = new URL(specifier, `openalgo:///${at}`).pathname.slice(1);',
-        '    return __openalgo_chunks__[read] === undefined ? whole : `from ${quote}${__openalgo_url__(read)}${quote}`;',
-        '  });',
-        '  __openalgo_urls__[at] = URL.createObjectURL(new Blob([body], { type: "text/javascript" }));',
-        '  return __openalgo_urls__[at];',
-        '};',
-        `await import(__openalgo_url__(${JSON.stringify(chunks.entry)}));`,
-      ].join('\n'),
-    ],
-  ];
+  return [...held].map(([at, body]) => [relative(product, at).split(sep).join('/'), body]);
 }
 
 /** The tree the frontend was built from, and the page it stands built into: nothing is built here, and a product the host reads is one the take laid. */
@@ -564,9 +518,9 @@ function readEntry(project, stated) {
 }
 
 /**
- * Every place of the landing, by its path below the app directory `PathManager::miniapps_dir` seeds the app into: the
- * program the card names, the requirements its closure is read off, the tree kept beside it under `served`, and the five
- * assets `builtin_source_files` reads below `source`.
+ * Every place of the landing, by its path below the app directory `PathManager::miniapps_dir` seeds the app into, each
+ * with the text it carries: the program the card names, the requirements its closure is read off, the tree kept beside it
+ * under `served`, and every asset the built tree states below `source`.
  */
 function landingPlaces(project, backend, built) {
   const places = new Map();
@@ -589,7 +543,7 @@ function landingPlaces(project, backend, built) {
       places.set(`${served}/${name}`, readFileSync(join(landingRoot(project), ...served.split('/'), ...name.split('/'))));
     }
   }
-  for (const name of BUNDLE_FILES) places.set(`${LANDED.source}/${name}`, built.get(name));
+  for (const [name, body] of built) places.set(`${LANDED.source}/${name}`, body);
   return places;
 }
 
@@ -615,7 +569,7 @@ function landAndReleasePayload(project) {
     [LANDED.importMap, JSON.stringify(importMapOf(product))],
   ]);
   for (const [name, body] of workerModule(product)) built.set(name, body);
-  for (const [name, body] of chunkModule(selfContainedModule(project, page))) built.set(name, body);
+  for (const [name, body] of moduleTree(project, page)) built.set(name, body);
   const backend = resolvedBackend(project);
   const places = landingPlaces(project, backend, built);
   for (const name of payload[DECLARED.cards]) {
@@ -637,13 +591,12 @@ export function payloadBundles(project, { places, requirements }) {
   const payload = payloadDeclaration();
   const bundle = join(payloadBundleRoot(payload), payload.appId);
   rmSync(bundle, { recursive: true, force: true });
-  for (const name of BUNDLE_FILES) {
-    const place = `${LANDED.source}/${name}`;
-    const body = places.get(place);
+  for (const [place, body] of places) {
+    if (!BUNDLE_FILES.includes(place.split('/').pop()) || !place.startsWith(`${LANDED.source}/`)) continue;
     if (typeof body !== 'string') {
-      throw new Error(`[sync-openalgo-frontend] the landing holds no ${JSON.stringify(place)}, and ${name} of a built-in app is read off it`);
+      throw new Error(`[sync-openalgo-frontend] the landing holds no ${JSON.stringify(place)}, and ${place} of a built-in app is read off it`);
     }
-    const at = join(bundle, name);
+    const at = join(bundle, ...place.split('/').slice(1));
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, body, 'utf8');
   }
