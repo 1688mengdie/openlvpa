@@ -21,12 +21,23 @@ macro_rules! specs {
 specs!(ai_adapters);
 
 pub struct CrateSpec {
+    /// The crate the rules of this spec are read in, stated from the repository root, which is the one base every place
+    /// this pass reads is stated from. `Rule::file` carries the tree's own path to a file, so neither is read as a path
+    /// below the other.
     pub crate_root: &'static str,
     pub source_tree: &'static str,
     pub package: &'static str,
     pub dependencies: &'static [SeamDependency],
     pub seams: &'static [Seam],
     pub rules: &'static [Rule],
+}
+
+impl CrateSpec {
+    /// The file a rule of this spec stands in: the file's own path from the repository root, the same base the crate and
+    /// every seam of this pass are stated from.
+    pub fn file_of(&self, rule: &Rule) -> PathBuf {
+        crate::sources::repository_root().join(rule.file)
+    }
 }
 
 /// The crate a seam is: the place it stands at below the repository root, the package its card states, the module this
@@ -240,7 +251,8 @@ impl PartialEq for Landing {
 }
 
 /// A rule of this pass: the seam whose body takes one named unit's place in `file`, the function the body opens into for a
-/// unit that is no whole item of its own, and the unit itself, named rather than spelled.
+/// unit that is no whole item of its own, and the unit itself, named rather than spelled. `file` is stated from the
+/// repository root exactly as the tree states it, which is the base `crate_root` is stated from.
 pub struct Rule {
     pub id: &'static str,
     pub file: &'static str,

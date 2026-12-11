@@ -9,11 +9,19 @@ pub const PATCHES: &str = "patches";
 /// in the table: `tree` names the tree the card stands in, `crate` its place below that tree, and `scope` is
 /// `<table>.<key>` below the card.
 pub fn stated_in(tree: &str, crate_card: &str, scope: &str) -> (Option<String>, Option<String>) {
-    let Some(roots) = crate::sources::Trees::resolve().ok() else {
-        return (None, None);
+    let resolved = crate::sources::Trees::resolve();
+    let root = match &resolved {
+        Ok(roots) => roots.root(tree),
+        Err(_) => unreachable_landing(format!(
+            "the trees this pass reads stand unresolved, and the table names `{tree}/{crate_card}` as the card the edge \
+             `{scope}` is read off. Nothing is rewritten."
+        )),
     };
-    let Some(root) = roots.root(tree) else {
-        return (None, None);
+    let Some(root) = root else {
+        unreachable_landing(format!(
+            "the table names `{tree}` as the tree the edge `{scope}` is read off, and no tree of that id stands declared. \
+             Nothing is rewritten."
+        ))
     };
     let text = std::fs::read_to_string(root.join(crate_card).join("Cargo.toml")).unwrap_or_else(|error| {
         eprintln!(
@@ -33,6 +41,11 @@ pub fn stated_in(tree: &str, crate_card: &str, scope: &str) -> (Option<String>, 
         std::process::exit(97);
     };
     (version_of(&row), path_of(&row))
+}
+
+fn unreachable_landing(why: String) -> ! {
+    eprintln!("[lvpa-wrapper] FATAL: {why}");
+    std::process::exit(97);
 }
 
 fn card_row(text: &str, table: &str, key: &str) -> Option<String> {

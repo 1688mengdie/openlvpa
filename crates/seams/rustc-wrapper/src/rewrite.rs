@@ -78,6 +78,12 @@ pub fn apply(args: &mut Vec<String>) -> Report {
             missing_seams.push((seam.owned.landed, format!("{} is not a readable file", source.display())));
         }
     }
+    for rule in spec.rules {
+        let file = spec.file_of(rule);
+        if !file.is_file() {
+            missing_seams.push((rule.id, format!("{} states no file of the crate", rule.file)));
+        }
+    }
     if !missing_seams.is_empty() {
         for (module, reason) in &missing_seams {
             eprintln!(
@@ -266,10 +272,19 @@ fn inject(
     }
     let mut rules_by_file: BTreeMap<PathBuf, Vec<&'static Rule>> = BTreeMap::new();
     for rule in spec.rules {
-        let file = crate_src.join(rule.file);
-        rules_by_file.entry(file).or_default().push(rule);
+        rules_by_file.entry(spec.file_of(rule)).or_default().push(rule);
     }
     for (file, rules) in rules_by_file {
+        if !file.is_file() {
+            unreachable_landing(
+                crate_src,
+                Some(rules[0]),
+                &format!(
+                    "{} stands nowhere, and a rule states its file from the repository root at the same base as its crate",
+                    file.display()
+                ),
+            );
+        }
         let mut current = normalize(&fs::read_to_string(&file)?);
         for rule in rules {
             let landed = apply_rule(&file, rule)?;
@@ -316,7 +331,7 @@ fn unreachable_landing(crate_src: &Path, rule: Option<&Rule>, why: &str) -> ! {
             "[lvpa-wrapper] FATAL: rule {} found no landing in {}: {why}. A rule written for a crate \
              this pass covers must land, so the pass stops here.",
             rule.id,
-            crate_src.join(rule.file).display()
+            rule.file
         ),
         None => eprintln!(
             "[lvpa-wrapper] FATAL: {why}. A seam written for a crate this pass covers either \

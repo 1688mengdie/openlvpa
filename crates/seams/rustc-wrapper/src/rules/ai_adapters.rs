@@ -16,7 +16,10 @@ const CODEBUDDY_PATH: &str = "crates/seams/codebuddy-adapter";
 
 const QODER_PATH: &str = "crates/seams/qoder-adapter";
 
+/** The source a seam's body is read from, stated from the root of the tree the seam stands in. */
 const SEAM_SOURCE: &str = "src/lib.rs";
+
+const CRATE_ROOT: &str = "src/crates/adapters/ai-adapters";
 
 const CODEBUDDY_MEMBER: SeamDependency = SeamDependency::seam_crate(CODEBUDDY_PACKAGE, CODEBUDDY_PATH, None);
 
@@ -59,7 +62,7 @@ static SEAMS: &[Seam] = &[
 ];
 
 pub static SPEC: CrateSpec = CrateSpec {
-    crate_root: "src/crates/adapters/ai-adapters",
+    crate_root: CRATE_ROOT,
     source_tree: "openbitfun",
     package: "openbitfun-ai-adapters",
     dependencies: &[CODEBUDDY_MEMBER.hosted(), QODER_MEMBER.hosted()],
@@ -67,7 +70,7 @@ pub static SPEC: CrateSpec = CrateSpec {
     rules: &[
         Rule {
             id: "qoder.response.envelope",
-            file: "stream/stream_handler/openai.rs",
+            file: "src/crates/adapters/ai-adapters/src/stream/stream_handler/openai.rs",
             hold_back_in: None,
             seam: QODER,
             entry: None,
@@ -77,7 +80,7 @@ pub static SPEC: CrateSpec = CrateSpec {
         },
         Rule {
             id: "codebuddy.terminal.empty_reason",
-            file: "stream/types/openai.rs",
+            file: "src/crates/adapters/ai-adapters/src/stream/types/openai.rs",
             hold_back_in: None,
             seam: CODEBUDDY,
             entry: None,
@@ -87,7 +90,7 @@ pub static SPEC: CrateSpec = CrateSpec {
         },
         Rule {
             id: "qoder.request",
-            file: "providers/openai/chat.rs",
+            file: "src/crates/adapters/ai-adapters/src/providers/openai/chat.rs",
             hold_back_in: None,
             seam: QODER,
             entry: None,
@@ -97,7 +100,7 @@ pub static SPEC: CrateSpec = CrateSpec {
         },
         Rule {
             id: "qoder.request.headers",
-            file: "providers/openai/chat.rs",
+            file: "src/crates/adapters/ai-adapters/src/providers/openai/chat.rs",
             hold_back_in: None,
             seam: QODER,
             entry: None,
