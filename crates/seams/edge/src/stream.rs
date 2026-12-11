@@ -77,6 +77,7 @@ fn parse(data: &str) -> Option<UnifiedResponse> {
         .get("finish_reason")
         .and_then(|held| held.as_str())
         .filter(|held| !held.is_empty())
+        .filter(|held| !lvpa_codebuddy_adapter::drops_degenerate_finish_reason(Some(held)))
         .map(str::to_string);
     let model = body.get("model").and_then(|held| held.as_str()).map(str::to_string);
     Some(UnifiedResponse {

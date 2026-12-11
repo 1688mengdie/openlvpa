@@ -1,4 +1,6 @@
-/// The answer a provider made of a request, as the stream every reader of one already reads.
-pub fn read_stream(frames: impl futures::Stream<Item = reqwest::Result<bytes::Bytes>> + Send + Unpin + 'static, unfolding: bool) -> openbitfun_ai_adapters::StreamResponse {
-    lvpa_edge::stream::frames(frames, unfolding)
+pub use openbitfun_ai_adapters::*;
+
+/// The one client every send of the product goes through, whichever entry point of it asks.
+pub(crate) fn create_transport_client(skip_ssl_verify: bool) -> reqwest::Client {
+    create_http_client(skip_ssl_verify)
 }
