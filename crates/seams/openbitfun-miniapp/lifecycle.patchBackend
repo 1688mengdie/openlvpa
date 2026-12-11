@@ -1,2 +1,0 @@
-    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,
-    pub backend: Option<MiniAppBackend>,

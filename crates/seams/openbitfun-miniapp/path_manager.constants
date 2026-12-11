@@ -1,2 +1,0 @@
-/// The name the host reads a carried MiniApp under, below the data root this installation opens apps in.
-const MINIAPPS_DIR: &str = "miniapps";

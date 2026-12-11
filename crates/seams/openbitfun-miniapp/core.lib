@@ -1,2 +1,0 @@
-#[cfg(feature = "ai-adapter-runtime")]
-pub use infrastructure::ai::AIClient;

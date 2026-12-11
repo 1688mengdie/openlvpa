@@ -1,3 +1,0 @@
-    let mut app = MiniApp {
-        chrome: input.chrome,
-        backend: input.backend,

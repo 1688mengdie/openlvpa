@@ -1,4 +1,0 @@
-            i18n: meta.i18n,
-            backend: meta.backend,
-        })
-    }

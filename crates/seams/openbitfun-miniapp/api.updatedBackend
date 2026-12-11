@@ -1,3 +1,0 @@
-                ai_context: request.ai_context,
-                chrome: request.chrome,
-                backend: request.backend,

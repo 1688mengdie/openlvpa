@@ -1,7 +1,0 @@
-    pub fn has_installed_deps(&self, app_id: &str) -> bool {
-        let app_dir = self.miniapp_dir(app_id);
-        match backend_requirements(&app_dir) {
-            Some(name) => app_dir.join(name).exists(),
-            None => app_dir.join("node_modules").exists(),
-        }
-    }
