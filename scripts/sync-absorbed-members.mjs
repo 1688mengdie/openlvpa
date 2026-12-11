@@ -42,6 +42,7 @@ import {
   snapshotSections,
   stripManifest,
   treeFile,
+  treeMember,
   workspaceEntry,
   workspaceRow,
 } from './absorbed-sources.mjs';
@@ -844,6 +845,10 @@ function pathStated(value) {
   return bare(value);
 }
 
+function rowStatedPath(row) {
+  return pathStated(row.slice(row.indexOf('=') + 1).trim().replace(/,\s*$/u, ''));
+}
+
 function profileHeader(line) {
   const header = line.trim().match(/^\[(profile\..+)\]$/);
   if (header === null) throw new Error(`profile: ${JSON.stringify(line)} is not a profile table header this step can carry`);
@@ -1431,13 +1436,28 @@ function takeDependencyRows(project) {
   return rows;
 }
 
-function memberDirectories() {
-  if (memberCache === null) memberCache = new Set(compiledProjects().map((project) => foldAside(crateMemberEntry(project))));
+export function memberDirectories() {
+  if (memberCache !== null) return memberCache;
+  memberCache = [];
+  const directories = expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
+  memberCache = directories.length > 0 ? directories : [];
   return memberCache;
 }
 
-function memberBelow(directory) {
-  return directory !== null && memberDirectories().has(directory);
+function treeMemberDirectories(project, rows) {
+  const base = cardBase(mirrorRoot(project));
+  const fronts = frontendRoots(project).map((one) => joinAside(base, one));
+  const held = new Set();
+  for (const row of rows) {
+    const stated = rowStatedPath(row);
+    const at = joinAside(base, stated);
+    const under = fronts.filter((front) => at === front || at.startsWith(`${front}/`)).length;
+    if (under === 0) held.add(stated);
+  }
+  return held;
+}
+function memberBelow(at) {
+  return at !== null && memberDirectories().some((directories) => directories.has(at));
 }
 
 function carryDependencyRow(key, value, trail, project) {
@@ -2014,6 +2034,8 @@ const REQUEST_FIELDS = [PATH_FIELD, VERSION_FIELD];
 
 const LOCAL_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
 
+const REQUESTS_AT = /^(?:target\..+\.)?(?:dev-|build-)?dependencies\.(.+)$/u;
+
 function splitDeclarations(body) {
   const fields = [];
   let depth = 0;
@@ -2057,19 +2079,12 @@ function joinAside(below, stated) {
   return foldAside([...parts, ...stated.replace(/\\/gu, '/').split('/')].join('/'));
 }
 
-function requestTable(stated, below) {
+function requestTable(stated, card) {
   const assigned = rowKeyOf(stated);
-  return assigned !== null && LOCAL_EDGE_TABLE.test(assigned.key) && memberBelow(below);
+  return assigned !== null && LOCAL_EDGE_TABLE.test(assigned.key) && (memberBelow(card) || memberBelow(joinAside(directoryOf(card), assigned.key)));
 }
 
-function pathRequestOff(stated, below) {
-  const assigned = rowKeyOf(stated);
-  if (assigned === null) return stated;
-  const landed = requestFieldsOff(assigned.value, below);
-  return landed === DETACHED ? stated : `${assigned.key} = ${landed}`;
-}
-
-function requestFieldsOff(value, below) {
+function requestFieldsOff(value, card) {
   if (value === undefined) return DETACHED;
   const held = value.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
   if (held === null) return value;
@@ -2079,14 +2094,14 @@ function requestFieldsOff(value, below) {
   const stated = fields.find((field) => VERSION_FIELD.test(field));
   if (stated === undefined) return value;
   const edge = pathStated(inside.slice(inside.indexOf('=') + 1).trim());
-  if (!memberBelow(joinAside(below, edge))) return value;
+  const order = LOCAL_EDGE_TABLE.test(directoryOf(card).split('/').pop() ?? '');
+  if (!order) return value;
   const kept = withoutRequestFields(value);
   return kept === `{ ${fields.join(', ')} }` ? DETACHED : kept;
 }
 
-function pathRequestsOff(text, belowCard) {
+export function pathRequestsOff(text, belowCard) {
   let head = '';
-  const below = directoryOf(belowCard);
   return treeLines(text)
     .map((line) => {
       const stated = CARD_LINE(line);
@@ -2094,8 +2109,8 @@ function pathRequestsOff(text, belowCard) {
         head = lineHead(stated);
         return line;
       }
-      if (!requestTable(stated, below)) return line;
-      return `${pathRequestOff(stated, below)}${line.slice(stated.length)}`;
+      if (!requestTable(stated, belowCard)) return line;
+      return `${pathRequestOff(stated, belowCard)}${line.slice(stated.length)}`;
     })
     .join('');
 }
