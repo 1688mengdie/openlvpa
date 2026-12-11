@@ -5,8 +5,10 @@ import { CARRIED_CRATES } from "./own-crates.mjs";
 
 const WRAPPER_NAME = "lvpa-rustc-wrapper";
 
-/** The binary the wrapper crate lays below itself in the product, at the profile every build of it runs. */
+/** The binary that crate lays below itself, and the profile it stands built at: the one value before the card names it. */
 const WRAPPER = `${WRAPPER_NAME}.exe`;
+
+const WRAPPER_PROFILE = "debug";
 
 const CARGO_DIRECTORY = ".cargo";
 
@@ -21,8 +23,6 @@ const PACKAGE_MARKER = "[build.lvpa-package]";
 const PACKAGE_ROW = `package = ${JSON.stringify(`${REPOSITORY_NAME}/${segmentsOf(CARRIED_CRATES.lvpa_edge).join("/")}`)}`;
 
 export const WRAPPER_VARIABLE = "RUSTC_WRAPPER";
-
-export const WRAPPER_PROFILE = "debug";
 
 const HOST_VARIABLES = [
   ["PATH", "Path"],
