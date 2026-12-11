@@ -3,7 +3,6 @@ export const WORDS = {
   'footer.copyright': '版权所有 2026',
   'footer.tagline': '人人可用的开源算法交易平台',
   'footer.sessions': '{会话数} 个活动会话',
-  'footer.session': '{会话数} 个活动会话',
   'footer.github': 'GitHub',
   'footer.discord': 'Discord',
   'footer.discordHint': '加入我们的 Discord 社区',

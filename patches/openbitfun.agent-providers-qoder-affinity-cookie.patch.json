@@ -1,3 +1,17 @@
 {
-  "landed": "member:openbitfun/third_party/agent-sdk/src/crates/providers"
+  "landed": "member:openbitfun/third_party/agent-sdk/src/crates/providers",
+  "anchors": [
+    {
+      "file": "src/lib.rs",
+      "name": "tls_provider",
+      "kind": "rs-fn",
+      "writes": { "file": "crates/seams/qoder-adapter/src/affinity.rs", "name": "apply_affinity_headers", "kind": "rs-fn" }
+    },
+    {
+      "file": "src/lib.rs",
+      "name": "tls_provider",
+      "kind": "rs-fn",
+      "writes": { "file": "crates/seams/codebuddy-adapter/src/lib.rs", "name": "blind_affinity_headers", "kind": "rs-fn" }
+    }
+  ]
 }

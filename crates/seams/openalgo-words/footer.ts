@@ -47,11 +47,7 @@ export function Footer({ className }: FooterProps) {
               <span className="hidden md:inline">|</span>
               <Badge variant="outline" className="gap-1">
                 <Monitor className="h-3 w-3" />
-                <span>
-                  {activeSessionCount === 1
-                    ? wordFor('footer.session', { 会话数: activeSessionCount })
-                    : wordFor('footer.sessions', { 会话数: activeSessionCount })}
-                </span>
+                <span>{wordFor('footer.sessions', { 会话数: activeSessionCount })}</span>
               </Badge>
             </>
           )}

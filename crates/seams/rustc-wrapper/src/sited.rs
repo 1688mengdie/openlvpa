@@ -77,8 +77,8 @@ pub fn state_at(source: &str, name: &str, kind: Located, host: Option<&str>) -> 
         Located::JsonKey => json_keys(source, name),
         Located::JsxElement => jsx_elements(source, name),
         Located::TsFn | Located::TsType | Located::TsConst => ts_units(source, name, kind),
-        Located::ItemMember => host.map_or_else(Vec::new, |host| members_in(source, host, name, Locations::Items)),
-        Located::UnitMember => host.map_or_else(Vec::new, |host| members_in(source, host, name, Locations::Units)),
+        Located::ItemMember => host.map_or_else(Vec::new, |host| members_in(source, host, name)),
+        Located::UnitMember => host.map_or_else(Vec::new, |host| members_in(source, host, name)),
         Located::Use => use_statements(source, name),
         _ => rust_units(source, name, kind),
     };
@@ -116,22 +116,60 @@ fn names_in(tree: &syn::UseTree, name: &str) -> bool {
     }
 }
 
-enum Locations {
-    /// The unit is an item of the file, and its members are the functions and declarations the file carries by that name.
-    Items,
-    /// The unit is a type, and its members are the places inside its own body that carry the name.
-    Units,
+/// The units a member stands in: the function the host names, the type of that name, and the `mod` of that name, whose
+/// body is the area of the file it stands in — through it the file's own items are the members the host carries. A host
+/// read off a unit's own name stands once inside another, so the owners kept are the ones that stand in no other owner
+/// of this set: one name inside a `mod` and inside the type that name is reads as one member, off the outer unit.
+fn owners_of(source: &str, host: &str) -> Vec<Range<usize>> {
+    let mut held = rust_units(source, host, Located::Fn);
+    held.extend(rust_units(source, host, Located::Type));
+    for read in rust_units(source, host, Located::Fn) {
+        let Some(body) = module_body(source, read.start) else { continue };
+        held.push(body);
+    }
+    held.sort_by_key(|one| (one.start, std::cmp::Reverse(one.end)));
+    held.dedup();
+    held.iter()
+        .copied()
+        .filter(|one| {
+            !held.iter().any(|other| {
+                other.start <= one.start && one.end <= other.end && (other.start, other.end) != (one.start, one.end)
+            })
+        })
+        .collect()
+}
+
+fn module_body(source: &str, name: usize) -> Option<Range<usize>> {
+    let head = source[..name].rfind('\n').map_or(0, |at| at + 1);
+    let opens = source[head..].find('{').map(|at| head + at)?;
+    source[head..opens]
+        .split_whitespace()
+        .last()
+        .filter(|word| matches!(*word, "mod" | "namespace"))
+        .map(|_| {
+            let mut depth = 0usize;
+            for (at, character) in source[opens..].char_indices() {
+                match character {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return opens..opens + at + 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            opens..source.len()
+        })
 }
 
 /// A member stands once inside the named unit it belongs to: the unit stands once, and the range is the member alone, so
 /// the text a seam states takes the member's place and not the unit's.
-fn members_in(source: &str, host: &str, name: &str, inside: Locations) -> Vec<Range<usize>> {
-    let mut owners = match inside {
-        Locations::Items => rust_units(source, host, Located::Fn),
-        Locations::Units => rust_units(source, host, Located::Type),
-    };
+fn members_in(source: &str, host: &str, name: &str) -> Vec<Range<usize>> {
+    let owners = owners_of(source, host);
     let mut held = Vec::new();
-    for owner in owners.drain(..) {
+    for owner in owners {
         let inner = &source[owner.start..owner.end];
         for reading in readings(inner, name) {
             held.push(owner.start + reading.start..owner.start + reading.end);
