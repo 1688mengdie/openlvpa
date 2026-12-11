@@ -1,2 +1,0 @@
-import { fetchCSRFToken } from '@/api/client'
-import { resourceFor, wordFor } from '@/i18n'

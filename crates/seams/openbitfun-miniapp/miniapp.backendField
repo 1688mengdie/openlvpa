@@ -3,4 +3,3 @@
     pub root: String,
     #[serde(default)]
     pub requirements: String,
-}

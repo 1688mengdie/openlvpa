@@ -1,4 +1,2 @@
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend: Option<MiniAppBackend>,

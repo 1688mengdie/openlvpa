@@ -1,2 +1,0 @@
-import { Link, useNavigate, useParams } from 'react-router'
-import { wordFor } from '@/i18n'

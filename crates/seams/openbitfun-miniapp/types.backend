@@ -1,0 +1,8 @@
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MiniAppBackend {
+    pub entry: String,
+    #[serde(default)]
+    pub root: String,
+    #[serde(default)]
+    pub requirements: String,
+}
