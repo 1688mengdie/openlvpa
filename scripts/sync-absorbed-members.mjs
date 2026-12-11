@@ -12,6 +12,7 @@ import {
   EXCLUDED_FROM_VENDOR,
   NATIVE_ONLY_EDGES,
   SERIES_HOME,
+  TEXT,
   TREE_MANIFEST,
   absorbedProjects,
   assertMechanismPairing,
@@ -49,8 +50,6 @@ import {
 const HOST_ROOT_FILES = ['rust-toolchain.toml', '.npmrc'];
 
 const LANDED_EDGES = join(REPOSITORY_ROOT, 'scripts', 'extended-dependencies.json');
-
-const SNAPSHOT_MARKER = '# >>> lvpa-snapshot';
 
 const ATTRIBUTES_SENTINEL = '# [upstream-sync]';
 
@@ -254,7 +253,6 @@ export function patchTableRows(absorbedText, project) {
       continue;
     }
     if (!under) continue;
-    if (line.startsWith(SNAPSHOT_MARKER)) break;
     rows.push(landedRow(line, project));
   }
   return rows;
@@ -614,42 +612,8 @@ function dataNote() {
   ];
 }
 
-const MEMBERS_ROW = /^\s*members\s*=\s*\[/;
-
-function resolveMemberEntry(where, entry) {
-  const under = directoryOf(where);
-  const parts = under === '' ? [] : under.split('/');
-  for (const segment of entry.replace(/\\/g, '/').split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment === '..') {
-      if (parts.length === 0) return null;
-      parts.pop();
-      continue;
-    }
-    parts.push(segment);
-  }
-  return parts.join('/');
-}
-
-function rootCardSections(project) {
-  const where = crateCardOf(project);
-  const card = snapshotSections(project).get(where)?.text ?? '';
-  if (!MEMBERS_ROW.test(card)) return new Set();
-  const exclude = /^\s*exclude\s*=\s*\[/m.test(card) ? new Set(readStringArray(card, 'exclude', where)) : new Set();
-  const fronts = frontendRoots(project).map((root) => (root === '.' ? '' : root));
-  const held = readStringArray(card, 'members', where)
-    .map((entry) => resolveMemberEntry(where, entry))
-    .filter((entry) => entry !== null)
-    .map((one) => (one === '' ? TREE_MANIFEST : `${one}/${TREE_MANIFEST}`));
-  return new Set(held.filter((at) => {
-    if (exclude.has(at.slice(0, -(TREE_MANIFEST.length + 1))) || !snapshotSections(project).has(at)) return false;
-    const directory = directoryOf(at);
-    return !fronts.some((front) => front === directory || front.startsWith(`${directory}/`));
-  }));
-}
-
-function crateCardsBelow(project) {
-  return [...snapshotSections(project).keys()].filter((at) => at.split('/').pop() === TREE_MANIFEST && !rootCardSections(project).has(at));
+function crateCardsBelow(project, membersOfRootCard) {
+  return [...snapshotSections(project).keys()].filter((at) => at.split('/').pop() === TREE_MANIFEST && !membersOfRootCard.has(at));
 }
 
 function readStringArray(text, key, sourceName) {
@@ -671,7 +635,8 @@ function readStringArray(text, key, sourceName) {
 
 function staleSnapshotEntries(project, snapshotText, sourceName) {
   if (!snapshotDeclaresWorkspaceText(snapshotText)) return [];
-  const tree = new Set(crateCardsBelow(project).map((where) => where.split('/').slice(0, -1).join('/') || '.'));
+  const stated = buildExpectedSegments(project, snapshotText);
+  const tree = new Set(crateCardsBelow(project, new Set(stated?.members ?? [])).map((where) => where.split('/').slice(0, -1).join('/') || '.'));
   const stale = [];
   for (const array of ['members', 'exclude']) {
     for (const entry of readStringArray(snapshotText, array, sourceName)) {
@@ -1865,7 +1830,7 @@ function treeCards(projects, sections) {
   const cards = new Map();
   for (const project of projects) {
     for (const [where, section] of sections.get(project.id)) {
-      if (where.split('/').pop() !== TREE_MANIFEST) continue;
+      if (section.at !== TEXT || where.split('/').pop() !== TREE_MANIFEST) continue;
       cards.set(`${project.id}\u0000${where}`, { project, where, text: section.text });
     }
   }
@@ -2202,7 +2167,7 @@ function writeMemberCards(projects) {
   }
   for (const project of projects) {
     for (const [where, section] of sections.get(project.id)) {
-      if (where.split('/').pop() === TREE_MANIFEST) seat(project, where, treeRowsResolved(project, section.text));
+      if (section.at === TEXT && where.split('/').pop() === TREE_MANIFEST) seat(project, where, treeRowsResolved(project, section.text));
     }
   }
   let written = 0;
@@ -2341,9 +2306,9 @@ function pruneVendor(project) {
 function patchSources(project) {
   const sources = [];
   for (const where of new Set([TREE_MANIFEST, crateCardOf(project)])) {
-    const held = snapshotSections(project).get(where)?.text;
-    if (held === undefined) continue;
-    for (const row of patchTableRows(held)) {
+    const held = snapshotSections(project).get(where);
+    if (held === undefined || held.at !== TEXT) continue;
+    for (const row of patchTableRows(held.text)) {
       const stated = row.match(/\bpath\s*=\s*"([^"]*)"/);
       if (stated !== null) sources.push(stated[1].replace(/\\/g, '/').replace(/\/+$/, ''));
     }

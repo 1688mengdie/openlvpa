@@ -900,10 +900,6 @@ export function mirrorCards(project) {
     }
   };
   if (existsSync(root)) walk(root, '');
-  for (const where of takenCardsOf(project)) {
-    const name = where.split('/').pop();
-    if (!held.has(where)) held.set(where, { kind: cardKindOf(name), text: '' });
-  }
   return held;
 }
 
@@ -922,27 +918,13 @@ export function mirrorCardOf(project, name) {
   return name === TREE_PACKAGE_MANIFEST ? rootCardOf(project, readJsonText(held.text, `${project.id}/${name}`)) : held.text;
 }
 
-export function carriedCardNames(project) {
-  const root = takeRoot(project);
-  const cards = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = where === '' ? entry.name : `${where}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (!hiddenFromWalk(project, entry.name)) walk(join(dir, entry.name), named);
-        continue;
-      }
-      if (!SNAPSHOT_CARD_NAMES.includes(entry.name) || hiddenFromWalk(project, entry.name)) continue;
-      cards.push(`${project.id}\u0000${named}`);
-    }
-  };
-  if (existsSync(root)) walk(root, '');
-  return cards;
-}
-
 function statedWheres(project) {
   return [...mirrorCards(project).keys()].filter((where) => !INSTALLED_DIRECTORIES.some((name) => where.split('/').includes(name)));
 }
+
+export const TEXT = 'text';
+
+export const STRIPPED = 'stripped';
 
 function rootCardText(project) {
   return readFileSync(treeFile(project, 'seed', crateCardOf(project)), 'utf8');
@@ -957,16 +939,19 @@ export function snapshotSections(project) {
   const carried = mirrorCards(declared);
   const kept = [];
   for (const where of wheres.sort()) {
-    const held = where === snapshotMemberOf(declared)
-      ? rootCardText(declared)
-      : carried.get(where)?.text ?? null;
-    if (held === null && !taken.has(where)) {
+    if (where === snapshotMemberOf(declared)) {
+      kept.push([where, { kind: cardKindOf(where.split('/').pop()), at: TEXT, text: rootCardText(declared) }]);
+      continue;
+    }
+    const held = carried.get(where);
+    if (held !== undefined) kept.push([where, { kind: held.kind, at: TEXT, text: held.text }]);
+    else if (taken.has(where)) kept.push([where, { kind: cardKindOf(where.split('/').pop()), at: STRIPPED }]);
+    else {
       throw new Error(
         `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +
           'the mirror lands the stripped tree and the declaration states its cards, so a card neither states stands written nowhere',
       );
     }
-    kept.push([where, { kind: where.split('/').pop() === TREE_PACKAGE_MANIFEST ? 'json' : 'toml', text: held ?? '' }]);
   }
   return new Map(kept);
 }

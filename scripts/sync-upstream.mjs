@@ -26,12 +26,10 @@ import {
   payloadLandingOf,
   payloadRootOf,
   productFace,
-  seriesHome,
   seedAt,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
-  snapshotSections,
   takeRoot,
   treeMember,
   writtenPlaceOf,
@@ -59,19 +57,7 @@ export function landTree(project, environment) {
   rmSync(at, { recursive: true, force: true });
   run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
   run('git', ['-C', at, 'sparse-checkout', 'disable'], REPOSITORY_ROOT, environment);
-  carryStatedCards(project, at);
-  const home = seriesHome();
-  carryStatedCards(home, at);
   return at;
-}
-
-function carryStatedCards(project, at) {
-  if (mechanism(project) === 'python-payload') return;
-  for (const [where, section] of snapshotSections(project)) {
-    const place = join(at, ...where.split('/').filter((part) => part !== '' && part !== '.'));
-    mkdirSync(dirname(place), { recursive: true });
-    writeFileSync(place, section.text, 'utf8');
-  }
 }
 
 function mirroredHomes(projects) {
@@ -226,18 +212,8 @@ function statesTheWorkspace(project, where) {
 function treeRootStated(text) {
   const lines = splitLines(text);
   const kept = [];
-  let inside = false;
   let taken = false;
   for (const line of lines) {
-    if (line.startsWith(SNAPSHOT_SEGMENT)) {
-      inside = true;
-      continue;
-    }
-    if (line.startsWith(SNAPSHOT_SEGMENT_END)) {
-      inside = false;
-      continue;
-    }
-    if (inside) continue;
     if (/^[ \t]*\[/.test(line)) taken = TAKEN_TABLE.test(line);
     if (!taken) kept.push(line);
   }
@@ -342,10 +318,6 @@ function cutWindowFace(project, root, window) {
   }
   return removed;
 }
-
-const SNAPSHOT_SEGMENT = '# >>> lvpa-snapshot';
-
-const SNAPSHOT_SEGMENT_END = '# <<< lvpa-snapshot';
 
 function payloadTree(project) {
   return mechanism(project) === 'python-payload';
