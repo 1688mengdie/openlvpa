@@ -44,7 +44,7 @@ function hostEnvironment() {
 
 async function payload(projects) {
   const project = payloadProject(projects, payloadDeclaration());
-  for (const { id, at } of syncOpenAlgoFrontend(project, await backendOrigin(projects))) {
+  for (const { id, at } of syncOpenAlgoFrontend(project, await backendOrigin(projects, process.execPath))) {
     console.log(`[sync-upstream] payload: ${id} stands landed at ${relative(REPOSITORY_ROOT, at)}`);
   }
 }
