@@ -34,11 +34,7 @@ static SEAMS: &[Seam] = &[
             landed: CODEBUDDY_LANDED,
             source: SEAM_SOURCE,
         },
-        edges: &[
-            CODEBUDDY_MEMBER,
-            SeamDependency::member("serde_json"),
-            SeamDependency::member("reqwest"),
-        ],
+        edges: &[CODEBUDDY_MEMBER, SeamDependency::member("serde_json")],
     },
     Seam {
         owned: OwnedCrate {
@@ -55,8 +51,6 @@ static SEAMS: &[Seam] = &[
             SeamDependency::member("reqwest"),
             SeamDependency::member("rustls"),
             SeamDependency::member("tokio"),
-            SeamDependency::member("wasmi"),
-            SeamDependency::member("getrandom"),
         ],
     },
 ];
