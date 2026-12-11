@@ -220,7 +220,6 @@ export const WORDS = {
   'page.loggingOut': '正在退出……',
   'page.logoutAndFix': '退出登录并修复',
   'page.logoutFailed': '退出登录失败，请重试。',
-  'res.yoga': 'images/yoga.png',
   'res.logo': 'logo.png',
 } as const
 

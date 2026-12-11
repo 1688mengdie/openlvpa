@@ -4,7 +4,7 @@ export default function NotFound() {
       <div className="text-center max-w-md">
         <div className="mb-8">
           <img
-            src={`/${wordFor('res.yoga')}`}
+            src="/images/yoga.png"
             alt={wordFor('error.meditation')}
             className="w-64 h-64 mx-auto animate-float"
             onError={(e) => {
