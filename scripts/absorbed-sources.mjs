@@ -26,10 +26,6 @@ const MECHANISMS = Object.freeze(['cargo-workspace', PAYLOAD_MECHANISM]);
 
 const WORKING_ROOT_SEGMENT = '.lvpa';
 
-const DATA_DIRECTORY = 'data';
-
-const MINIAPPS_DIRECTORY = 'miniapps';
-
 export const PRODUCT_PLACE = '成品仓';
 
 export const USER_PLACE = '用户根';
@@ -172,19 +168,9 @@ export function productRoot() {
 }
 
 /**
- * The directory the host opens an app under on a host the chain runs on: `miniapps_dir` is `user_data_dir().join("miniapps")`,
- * and `user_data_dir` is `get_user_config_root().join("data")`. The user root is stated once, in
- * crates/wiring/shape/chain.json, and this is the one derivation from it.
+ * The root `get_user_config_root()` reads on a host the chain runs on: the place the chain states, and the one a pass of it
+ * points the host at, so a seed the host releases lands where this run reads it.
  */
-export function miniappsDirectory() {
-  return join(userDataDirectory(), MINIAPPS_DIRECTORY);
-}
-
-export function userDataDirectory() {
-  return join(userRoot(), DATA_DIRECTORY);
-}
-
-/** The root `get_user_config_root()` reads, which is both the place the chain states and the directory the host's own builds resolve. */
 export function userRoot() {
   return statedPlace(USER_PLACE);
 }
