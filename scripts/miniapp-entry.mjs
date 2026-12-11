@@ -21,6 +21,7 @@ import { seedText } from './located.mjs';
 import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
 import { sentencesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
+import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
 import { translated } from '../crates/seams/openalgo-words/generate.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
@@ -575,25 +576,10 @@ const WORD_FOR = [
   'const wordFor = (key, values = {}) => (WORDS[key] ?? key).replace(SLOTS, (whole, slot) => (slot in values ? String(values[slot]) : whole));',
 ].join('\n');
 
-/// The words this repository states under a key of its own: the one table a page reads its words from, and the helpers
-/// stated over it. The table is what a seed file states as `WORDS`, so no key another map of the same file states is
-/// read as a word.
+/// The words this repository states under a key of its own: the data files the words stand in, one table over which the
+/// helpers are stated. A word a page renders and this table states no Chinese for is reported rather than filled in.
 function seedWords() {
-  const at = join(OPENALGO_WORDS, 'words.ts');
-  if (!existsSync(at)) {
-    throw new Error(`[sync-openalgo-frontend] ${at} stands nowhere, and the words a page renders are stated under one table`);
-  }
-  const text = readFileSync(at, 'utf8');
-  const opened = text.indexOf('export const WORDS = {');
-  const closed = opened === -1 ? -1 : text.indexOf('\n} as const', opened);
-  if (closed === -1) {
-    throw new Error(`[sync-openalgo-frontend] ${at} states no \`export const WORDS\`, and one table states the words of every page`);
-  }
-  const found = new Map();
-  for (const one of text.slice(opened, closed).matchAll(/^\s*'((?:[^'\\]|\\.)+)':\s*'((?:[^'\\]|\\.)*)',\s*$/gmu)) {
-    found.set(one[1].replace(/\\'/gu, "'"), one[2].replace(/\\'/gu, "'"));
-  }
-  return found;
+  return seedOf(join(OPENALGO_WORDS, 'zh'));
 }
 
 function builtModules(product) {
