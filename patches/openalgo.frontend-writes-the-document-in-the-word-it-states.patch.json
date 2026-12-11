@@ -26,11 +26,11 @@
   ],
   "lands": [
     {
-      "file": "src/i18n/pageTitles.ts",
+      "file": "src/hooks/usePageTitle.ts",
       "writes": "crates/seams/openalgo-words/pageTitles.ts"
     },
     {
-      "file": "src/hooks/usePageTitle.ts",
+      "file": "src/i18n/pageTitles.ts",
       "writes": "crates/seams/openalgo-words/pageTitles.ts"
     }
   ],
