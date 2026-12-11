@@ -846,7 +846,7 @@ function pathStated(value) {
 }
 
 function rowStatedPath(row) {
-  return pathStated(row.slice(row.indexOf('=') + 1).trim().replace(/,\s*$/u, ''));
+  return foldAside(pathStated(row.slice(row.indexOf('=') + 1).trim().replace(/,\s*$/u, ''))) ?? '';
 }
 
 function profileHeader(line) {
@@ -1449,15 +1449,21 @@ function treeMemberDirectories(project, rows) {
   const fronts = frontendRoots(project).map((one) => joinAside(base, one));
   const held = new Set();
   for (const row of rows) {
-    const stated = rowStatedPath(row);
-    const at = joinAside(base, stated);
+    const at = rowStatedPath(row);
     const under = fronts.filter((front) => at === front || at.startsWith(`${front}/`)).length;
-    if (under === 0) held.add(stated);
+    if (under === 0) held.add(asideOf(at, base));
   }
   return held;
 }
-function memberBelow(at) {
-  return at !== null && memberDirectories().some((directories) => directories.has(at));
+
+function asideOf(at, base) {
+  if (base === '') return at;
+  if (at === base) return '';
+  return at.startsWith(`${base}/`) ? at.slice(base.length + 1) : at;
+}
+
+function memberBelow(stated) {
+  return stated !== null && memberDirectories().some((directories) => directories.has(stated));
 }
 
 function carryDependencyRow(key, value, trail, project) {
@@ -1473,7 +1479,7 @@ function landedPath(held, project) {
   const place = held.fields.get('path');
   if (place === undefined || place.at !== 'string') return held;
   const at = landedPlace(project, place.text);
-  if (held.fields.has('version') && memberBelow(foldAside(at))) {
+  if (held.fields.has('version') && memberBelow(asideOf(at, cardBase(mirrorRoot(project))))) {
     return { ...held, fields: [...held.fields].filter(([field]) => field !== 'path' && field !== 'version') };
   }
   return { ...held, fields: [...held.fields].map(([field, value]) => (field === 'path' ? [field, producedText(at)] : [field, value])) };
@@ -2034,8 +2040,6 @@ const REQUEST_FIELDS = [PATH_FIELD, VERSION_FIELD];
 
 const LOCAL_EDGE_TABLE = /^(?:target\..+\.)?(?:dev-|build-)?dependencies$/;
 
-const REQUESTS_AT = /^(?:target\..+\.)?(?:dev-|build-)?dependencies\.(.+)$/u;
-
 function splitDeclarations(body) {
   const fields = [];
   let depth = 0;
@@ -2061,12 +2065,6 @@ function splitDeclarations(body) {
   return fields.map((held) => held.trim()).filter((held) => held !== '');
 }
 
-function withoutRequestFields(value) {
-  const held = value.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
-  const fields = held === null ? [value] : splitDeclarations(held[1]);
-  return `{ ${fields.filter((field) => !REQUEST_FIELDS.some((pattern) => pattern.test(field))).join(', ')} }`;
-}
-
 function rowKeyOf(stated) {
   const assigned = stated.match(/^\s*((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/u);
   return assigned === null ? null : { key: assigned[1], value: assigned[2] };
@@ -2079,25 +2077,39 @@ function joinAside(below, stated) {
   return foldAside([...parts, ...stated.replace(/\\/gu, '/').split('/')].join('/'));
 }
 
-function requestTable(stated, card) {
-  const assigned = rowKeyOf(stated);
-  return assigned !== null && LOCAL_EDGE_TABLE.test(assigned.key) && (memberBelow(card) || memberBelow(joinAside(directoryOf(card), assigned.key)));
+function memberTable(head) {
+  return LOCAL_EDGE_TABLE.test(head);
 }
 
-function requestFieldsOff(value, card) {
-  if (value === undefined) return DETACHED;
-  const held = value.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
-  if (held === null) return value;
+function pathField(assigned) {
+  const held = assigned.value.match(/^\s*\{\s*([\s\S]*?)\s*\}\s*$/u);
+  if (held === null) return null;
   const fields = splitDeclarations(held[1]);
-  const inside = fields.find((field) => PATH_FIELD.test(field));
-  if (inside === undefined) return value;
-  const stated = fields.find((field) => VERSION_FIELD.test(field));
-  if (stated === undefined) return value;
-  const edge = pathStated(inside.slice(inside.indexOf('=') + 1).trim());
-  const order = LOCAL_EDGE_TABLE.test(directoryOf(card).split('/').pop() ?? '');
-  if (!order) return value;
-  const kept = withoutRequestFields(value);
-  return kept === `{ ${fields.join(', ')} }` ? DETACHED : kept;
+  const field = fields.find((one) => PATH_FIELD.test(one));
+  if (field === undefined) return null;
+  return { fields, text: pathStated(field.slice(field.indexOf('=') + 1).trim()) };
+}
+
+function requestEdge(stated, belowCard) {
+  const assigned = rowKeyOf(stated);
+  if (assigned === null) return null;
+  const path = pathField(assigned);
+  if (path === null) return null;
+  return { key: assigned.key, value: assigned.value, path, at: joinAside(directoryOf(belowCard), path.text) };
+}
+
+function pathRequestOff(stated, belowCard) {
+  const edge = requestEdge(stated, belowCard);
+  if (edge === null) return stated;
+  return `${edge.key} = ${requestFieldsOff(edge)}`;
+}
+
+function requestFieldsOff({ value, path, at }) {
+  if (value === undefined) return DETACHED;
+  if (!path.fields.some((field) => VERSION_FIELD.test(field))) return value;
+  if (!memberBelow(at)) return value;
+  const kept = path.fields.filter((field) => !REQUEST_FIELDS.some((pattern) => pattern.test(field)));
+  return kept.length === 0 ? DETACHED : `{ ${kept.join(', ')} }`;
 }
 
 export function pathRequestsOff(text, belowCard) {
@@ -2109,7 +2121,7 @@ export function pathRequestsOff(text, belowCard) {
         head = lineHead(stated);
         return line;
       }
-      if (!requestTable(stated, belowCard)) return line;
+      if (!memberTable(head)) return line;
       return `${pathRequestOff(stated, belowCard)}${line.slice(stated.length)}`;
     })
     .join('');
