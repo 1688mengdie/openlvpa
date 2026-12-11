@@ -520,8 +520,7 @@ function readEntry(project, stated) {
 /**
  * Every place of the landing, by its path below the app directory `PathManager::miniapps_dir` seeds the app into, each
  * with the text it carries: the assets the built tree states below `source`, and the program, its requirements and the
- * directory it serves below `served`. The card the host opens names the program by the one path it states, so the path of
- * the card is the path of the landing and nothing else names it.
+ * directory it serves below `served`. The card the host opens names the program by the one path it states.
  */
 function landingPlaces(project, backend, built) {
   const places = new Map();
@@ -536,16 +535,9 @@ function servedOf(backend, name) {
   return [backend.served, name].filter((part) => part !== '').join('/');
 }
 
-/** One card the landing carries: the seed's own text, with the card's `backend` segment stating the one place the start card names. */
-function cardOf(payload, name, backend) {
-  const text = readFileSync(join(payloadBundleRoot(payload), name), 'utf8');
-  if (!payload[DECLARED.start].includes(name)) return text;
-  const card = readJsonText(text, name);
-  if (typeof card !== 'object' || card === null || Array.isArray(card)) {
-    throw new Error(`[sync-openalgo-frontend] ${name} reads as ${JSON.stringify(card)}, and a card the host opens is an object`);
-  }
-  const chrome = card.chrome ?? {};
-  return `${JSON.stringify({ ...card, chrome: { ...chrome, backend: { ...chrome.backend, root: backend.served, entry: backend.entry, command: [payload[DECLARED.closure[1]]] } } }, null, 2)}\n`;
+/** One card the landing carries: the seed's own text, which is the one statement of every place the program stands at. */
+function cardOf(payload, name) {
+  return readFileSync(join(payloadBundleRoot(payload), name), 'utf8');
 }
 
 function landAndReleasePayload(project) {
@@ -562,7 +554,7 @@ function landAndReleasePayload(project) {
   const backend = resolvedBackend(project);
   const places = landingPlaces(project, backend, built);
   for (const name of payload[DECLARED.cards]) {
-    places.set(name, cardOf(payload, name, backend));
+    places.set(name, cardOf(payload, name));
   }
   for (const name of ['backend.py', '__main__.py']) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));

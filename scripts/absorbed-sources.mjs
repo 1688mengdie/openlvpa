@@ -180,9 +180,9 @@ export function midwayPlaces() {
 }
 
 /**
- * The directory the host opens an app under: `miniapps_dir` is `user_data_dir().join("miniapps")`, which is the user
- * root this installation keeps the directory it reads at first launch below, `data`. The payload a seed lands stands
- * inside the product, below the first launch of the host reads it, so the carrier is the product's own user root.
+ * The directory the host opens an app under: `miniapps_dir` is `user_data_dir().join("miniapps")`, and `user_data_dir` is
+ * `get_user_config_root().join("data")`. The user root this installation releases into is stated once, in
+ * crates/wiring/shape/chain.json, and this is the one derivation from it.
  */
 export function miniappsDirectory() {
   return join(userDataDirectory(), MINIAPPS_DIRECTORY);
@@ -190,12 +190,19 @@ export function miniappsDirectory() {
 
 /** The data root the host opens an app under: the user root this installation releases into, and the `data` directory `user_data_dir` joins it to. */
 export function userDataDirectory() {
-  return join(statedPlace(USER_PLACE), 'data');
+  return join(userRoot(), DATA_DIRECTORY);
 }
+
+const DATA_DIRECTORY = 'data';
 
 const MINIAPPS_DIRECTORY = 'miniapps';
 
 const USER_PLACE = '用户根';
+
+/** The root `get_user_config_root()` reads, which is the place the chain states and the host's own user root at once. */
+export function userRoot() {
+  return statedPlace(USER_PLACE);
+}
 
 const SOURCES = Object.freeze({ seed: takeRoot, mirror: mirrorRoot });
 

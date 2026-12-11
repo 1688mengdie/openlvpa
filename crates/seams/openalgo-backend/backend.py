@@ -1,7 +1,7 @@
 """Runs the backend a MiniApp carries.
 
 The tree the host starts stands whole beside this module: `app.py` runs with the directory the card names as its working
-directory and with the closure staged under this module first on the path, so a host carrying no package index of its own
+directory and with the closure staged beside this module first on its path, so a host carrying no package index of its own
 still runs it.
 """
 
@@ -11,8 +11,9 @@ import runpy
 import sys
 
 SOURCE_DIR = os.path.dirname(os.path.abspath(__file__))
-PACKAGES = os.path.join(SOURCE_DIR, "python-packages")
-CARD = os.path.join(SOURCE_DIR, "..", "meta.json")
+APP_DIR = os.path.normpath(os.path.join(SOURCE_DIR, ".."))
+CARD = os.path.join(APP_DIR, "meta.json")
+CLOSURE = "python-packages"
 
 
 def declared():
@@ -22,12 +23,12 @@ def declared():
 
 def main():
     backend = declared()
-    work_dir = os.path.normpath(os.path.join(SOURCE_DIR, "..", backend["root"]))
+    work_dir = os.path.normpath(os.path.join(APP_DIR, backend["root"]))
     entry = os.path.normpath(os.path.join(work_dir, backend["entry"]))
     if not os.path.isfile(entry):
         raise SystemExit(f"openalgo backend entry {entry} stands nowhere, and the card states it as {backend['entry']!r}")
     os.chdir(work_dir)
-    sys.path[:0] = [PACKAGES, work_dir]
+    sys.path[:0] = [os.path.join(APP_DIR, CLOSURE), work_dir]
     runpy.run_path(entry, run_name="__main__")
 
 

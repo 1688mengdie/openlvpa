@@ -8,8 +8,8 @@ const CODEBUDDY_HOST: &str = "copilot.tencent.com";
 
 /// The client facts a request carries: the custom headers the configuration states, and the key it authenticates with.
 pub struct Headers<'a> {
-    custom_headers: Option<&'a std::collections::HashMap<String, String>>,
-    api_key: &'a str,
+    pub custom_headers: Option<&'a std::collections::HashMap<String, String>>,
+    pub api_key: &'a str,
 }
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
