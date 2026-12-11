@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { MEMBER_KINDS, applyAnchors, assertKind, lineEndOutsideGroups, onlyOne, seedText, seedUnitText } from './located.mjs';
+import { MEMBER_KINDS, applyAnchors, assertKind, onlyOne, seedText, seedUnitText } from './located.mjs';
 import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
@@ -798,59 +798,6 @@ function namedSites(entry) {
   });
   return { ...(entry.writes === undefined ? {} : { writes: entry.writes }), ...(entry.anchors === undefined ? {} : { anchors: sites('anchors') }), ...(entry.removes === undefined ? {} : { removes: sites('removes') }) };
 }
-
-export function importLanded(standing, seed) {
-  return standing === null ? seed : carryNames(readImports(standing), seed);
-}
-
-/// The names a whole-file landing reads are the ones the file it replaces already binds and the ones its own head
-/// states: the standing imports stand first and whole, and a seed line whose names none of them binds follows them,
-/// while the seed's own head leaves the body alone.
-function carryNames(standing, seed) {
-  const seedHead = readImports(seed);
-  const body = seedHead.length === 0 ? seed : seed.slice(seedHead[seedHead.length - 1].end).replace(/^\n+/u, '');
-  const bound = new Set(standing.flatMap((one) => one.names));
-  const kept = [];
-  for (const one of seedHead) {
-    if (one.names.every((name) => bound.has(name))) continue;
-    one.names.forEach((name) => bound.add(name));
-    kept.push(one.text);
-  }
-  const head = standing.map((one) => one.text).concat(kept).join('\n');
-  return head === '' ? body : `${head}\n\n${body.replace(/^\n+/u, '')}`;
-}
-
-/// The import statements a text opens with, each with the names it binds: the run of statements at the head of the file,
-/// so a statement a body states below that run is no import the file opens with.
-function readImports(text) {
-  const found = [];
-  for (const row of text.matchAll(IMPORT_LEAD)) {
-    if (!/^\s*$/u.test(text.slice(found.length === 0 ? 0 : found[found.length - 1].end, row.index))) break;
-    const end = lineEndOutsideGroups(text, row.index + row[0].length);
-    const whole = text.slice(row.index, end);
-    const names = importedNames(whole);
-    const [first] = names;
-    found.push({
-      start: row.index,
-      end,
-      text: whole.trim(),
-      names,
-      stated: first === undefined ? () => whole.trim() : (name) => whole.replace(first, name).trim(),
-    });
-  }
-  return found;
-}
-
-function importedNames(text) {
-  const held = text.match(/^[ \t]*import[ \t]+([\s\S]*?)[ \t\r\n]*$/u);
-  const clause = held === null ? '' : held[1];
-  const names = clause.includes('{')
-    ? clause.slice(clause.indexOf('{') + 1, clause.lastIndexOf('}')).split(',')
-    : clause.replace(/\{[^}]*\}/gu, '').replace(/\s+from\s+[\s\S]*$/u, '').split(',');
-  return names.map((part) => part.split(/\s+as\s+/u).pop().trim().replace(/^type\s+/u, '')).filter((name) => name !== '' && !name.startsWith('*'));
-}
-
-const IMPORT_LEAD = /(?:^|\n)[ \t]*import[ \t]+/gu;
 
 export function flatten(text) {
   return text.split('\r\n').join('\n');

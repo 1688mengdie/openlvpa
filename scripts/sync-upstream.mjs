@@ -434,7 +434,6 @@ function applyPatch(name, entry, project) {
     writeFileSync(at, seedAt(entry.writes), 'utf8');
     return { laid: true, said: `lays ${entry.file}` };
   }
-  if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the tree carries no such source` };
   const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
   const landed = anchorsOneAt(name, { ...entry, tree: project.id }, source);
   if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
