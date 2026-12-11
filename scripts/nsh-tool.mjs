@@ -65,8 +65,8 @@ function installedVersion(release) {
 }
 
 function laidComponent(release, runtimeOf) {
-  const { asset } = release.components[WEB];
-  return WebRuntimeFiles.every((name) => existsSync(join(runtimeOf(release.root), asset.split('.tar.gz')[0], name)));
+  const { directory } = release.components[WEB];
+  return WebRuntimeFiles.every((name) => existsSync(join(runtimeOf(release.root), directory, name)));
 }
 
 function download(asset, work, environment, release) {
@@ -96,13 +96,14 @@ function laidComponents(release) {
   return NshRuntimes.every((runtimeOf) => laidComponent(release, runtimeOf));
 }
 
-function carryComponent(asset, work, environment, release) {
+function carryComponent(work, environment, release) {
+  const { asset, directory, sha256 } = release.components[WEB];
   const archive = download(asset, work, environment, release);
-  settle(archive, release.components[WEB].sha256);
+  settle(archive, sha256);
   const unpacked = join(work, `component-${release.version}`);
   mkdirSync(unpacked, { recursive: true });
   standRun('tar', ['-xf', archive, '-C', unpacked], { environment, stdio: 'inherit', windowsHide: true });
-  for (const runtimeOf of NshRuntimes) carried(join(unpacked, WEB), runtimeOf(release.root));
+  for (const runtimeOf of NshRuntimes) carried(join(unpacked, directory), runtimeOf(release.root));
 }
 
 function laidWhere(work) {
@@ -138,7 +139,7 @@ async function fetchRelease(environment, release) {
     if (process.platform !== 'win32') chmodSync(nshBinary(release), 0o755);
     const answered = binaryAnswers(nshBinary(release));
     if (answered === null || answered.version === null) throw new Error(`[nsh-tool] ${nshBinary(release)} names no version once it stands laid`);
-    carryComponent(asset, work, environment, release);
+    carryComponent(work, environment, release);
     writeFileSync(join(root, STAMP), `${answered.raw}\n`, 'utf8');
   } finally {
     rmSync(work, { recursive: true, force: true });
