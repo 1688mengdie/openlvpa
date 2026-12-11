@@ -181,19 +181,21 @@ export function midwayPlaces() {
 
 /**
  * The directory the host opens an app under: `miniapps_dir` is `user_data_dir().join("miniapps")`, which is the user
- * root this installation keeps below `data`. The joins are read off the reader rather than restated, so the seed lands a
- * payload where the host opens one and a second landing of the same directory stands nowhere.
+ * root this installation keeps the directory it reads at first launch below, `data`. The payload a seed lands stands
+ * inside the product, below the first launch of the host reads it, so the carrier is the product's own user root.
  */
 export function miniappsDirectory() {
   return join(userDataDirectory(), MINIAPPS_DIRECTORY);
 }
 
-/** The data root this installation opens an app under: the user root, and the `data` directory `user_data_dir` joins it to. */
+/** The data root the host opens an app under: the user root this installation releases into, and the `data` directory `user_data_dir` joins it to. */
 export function userDataDirectory() {
-  return join(targetPath(), 'data');
+  return join(statedPlace(USER_PLACE), 'data');
 }
 
 const MINIAPPS_DIRECTORY = 'miniapps';
+
+const USER_PLACE = '用户根';
 
 const SOURCES = Object.freeze({ seed: takeRoot, mirror: mirrorRoot });
 
@@ -333,11 +335,6 @@ export function siteOf(place, site) {
   return { ...site, file: siteFile(place, site.file) };
 }
 
-/** Whether a declaration's sites land only on files the take laid: a `lands` entry writes the whole file, so no file stands there first. */
-export function writesWholeFiles(face) {
-  return Array.isArray(face?.lands) && face.lands.some((entry) => typeof entry?.file === 'string' && entry.file !== '');
-}
-
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 export function hiddenFromWalk(where) {
@@ -386,6 +383,8 @@ export function seedAt(writes) {
     throw new Error(`a declaration states ${JSON.stringify(writes)} where the text it lands stands, and a site names a seed file`);
   }
   const text = seedText(join(REPOSITORY_ROOT, ...segmentsOf(held)));
+  const rows = typeof writes === 'string' ? undefined : writes.rows;
+  if (rows !== undefined) return seedText(join(REPOSITORY_ROOT, ...segmentsOf(rows)));
   if (typeof writes === 'string') return text;
   if (typeof writes.name !== 'string' || writes.name === '') {
     throw new Error(`a declaration names ${JSON.stringify(held)} and no unit of it, and a seed file carries the unit a site lands`);
@@ -443,8 +442,8 @@ export function siteFile(place, stated) {
 /** The text a declaration lays on one upstream file: every site it states stands in that file. */
 export function anchorsOneAt(name, entry, source) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
-  const text = applyAnchors(entry, source, where, (writes, from, unit, kind, site, host, file, through) => {
-    const one = onlyOne(from, unit, kind, site, host, file, through);
+  const text = applyAnchors(entry, source, where, (writes, from, unit, kind, site, host, file) => {
+    const one = onlyOne(from, unit, kind, site, host);
     return { ...one, written: writes === undefined ? from.slice(one.start, one.end) : seedAt(writes) };
   });
   return { text, stated: [...(entry.anchors ?? []), ...(entry.removes ?? [])].length };
@@ -452,9 +451,6 @@ export function anchorsOneAt(name, entry, source) {
 
 export function faceFiles(face, place) {
   const held = [];
-  for (const entry of Array.isArray(face?.applies) ? face.applies : []) {
-    for (const file of Array.isArray(entry?.files) ? entry.files : []) held.push({ file: siteFile(place, file), ...namedSites(entry) });
-  }
   for (const key of ['anchors', 'lands', 'removes']) {
     for (const entry of Array.isArray(face?.[key]) ? face[key] : []) {
       if (typeof entry?.file !== 'string' || entry.file === '') continue;
@@ -471,9 +467,7 @@ function namedSites(entry) {
     name: site.name,
     kind: site.kind,
     ...(site.host === undefined ? {} : { host: site.host }),
-    ...(site.through === undefined ? {} : { through: site.through }),
     ...(site.writes === undefined ? {} : { writes: site.writes }),
-    ...(site.rows === undefined ? {} : { rows: site.rows }),
     ...(site.file === undefined ? {} : { file: site.file }),
   }));
   return {
@@ -545,15 +539,9 @@ export function carriedPatchEdges(where, text, crates) {
   if (at < 0) {
     throw new Error(`[absorbed-sources] the card ${where} carries no \`[${table}]\`, and patches/ requires a crate that table is the reach of`);
   }
-  const rows = fresh.map((crate) => (root
-    ? `${crate.key} = { ${['workspace = true', featureRow(crate.features)].filter((row) => row !== null).join(', ')} }`
-    : memberEdgeOf(crate)));
+  const rows = fresh.map((crate) => `${crate.key} = { ${['path = ' + JSON.stringify(crate.path), 'workspace = true', featureRow(crate.features)].filter((row) => row !== null).join(', ')} }`);
   lines.splice(at, 0, ...rows);
   return lines.join(run);
-}
-
-function memberEdgeOf(crate) {
-  return `${crate.key} = { ${['workspace = true', featureRow(crate.features)].filter((row) => row !== null).join(', ')} }`;
 }
 
 function featureRow(features) {

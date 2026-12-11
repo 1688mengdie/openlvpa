@@ -1,24 +1,16 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
-export const LOCATED_KINDS = Object.freeze([
-  'rs-fn', 'rs-type', 'rs-const', 'rs-field', 'rs-variant', 'rs-call', 'rs-use',
-  'toml-key', 'ts-fn', 'ts-type', 'ts-const', 'ts-use', 'json-key', 'unit-member',
-]);
+/// What a declaration names in a source this repository lands a unit of: the kind of unit it states, and the name that
+/// unit carries. A name is an identifier a source carries as a name, never a spelling of the text around it.
+export const LOCATED_KINDS = Object.freeze(['rs-item', 'rs-member', 'ts-item', 'toml-key']);
 
-/// The kinds whose unit stands inside another named unit rather than as a whole unit of its own: the name is the
-/// identifier the member carries, `host` the unit it stands in, and `through` how far the member reaches from the line
-/// it stands on 鈥?the identifier it runs through, the unit it runs to the head of, or END.
-export const MEMBER_KINDS = Object.freeze(['unit-member']);
+/// The kinds whose unit stands inside another named unit rather than as a whole item of its own: `host` is the item it
+/// stands in, and the range a declaration lands is the one line that names it.
+export const MEMBER_KINDS = Object.freeze(['rs-member']);
 
-/// The `through` a member states when it runs to the end of the unit it stands in.
-export const END = '#end';
-
-/// The name a unit stands under: a bare identifier, which is what every kind but a member carries.
-const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 const TOML_KEY = /^(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)$/u;
-
-const TS_LEAD = /(?:^|\n)[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?(?:function[ \t]*\*?|const|let|var|type|interface|enum|class)[ \t]+/gu;
 
 const OPENING = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
 
@@ -33,23 +25,24 @@ export class MissingUnit extends Error {
 
 export function assertKind(name, kind) {
   if (!LOCATED_KINDS.includes(kind)) {
-    throw new Error(`\`${kind}\` states no kind of a named unit a text is read at, and the kinds are ${LOCATED_KINDS.join(', ')}`);
+    throw new Error(`\`${kind}\` states no kind of a unit a text is read at, and the kinds are ${LOCATED_KINDS.join(', ')}`);
   }
   if (typeof name !== 'string' || name === '') {
     throw new Error(`${JSON.stringify(name)} states no name, and a unit this repository lands is named and not spelled`);
   }
-  if (MEMBER_KINDS.includes(kind)) return;
-  for (const part of name.split('::')) {
-    if (!NAME.test(part)) {
-      throw new Error(`${JSON.stringify(name)} states no name, and a unit this repository lands is named and not spelled`);
+  if (kind === 'toml-key') {
+    if (!TOML_KEY.test(name)) {
+      throw new Error(`${JSON.stringify(name)} states no TOML key, and a key here stands as the key a card states`);
     }
+    return;
+  }
+  if (!NAME.test(name)) {
+    throw new Error(`${JSON.stringify(name)} states no name, and a unit this repository lands is named and not spelled`);
   }
 }
 
-function escape(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-}
-
+/// The offsets a source states as code: a quoted text, a comment, and a delimited `'a` label read as no delimiter the
+/// bracket count sees.
 function codeOffsets(text) {
   const marked = new Uint8Array(text.length);
   let quote = null;
@@ -96,8 +89,8 @@ function codeOffsets(text) {
   return marked;
 }
 
-/// The block whose opens is `from`, its braces counted from the text itself: the one opened at `from`, so the search
-/// starts on the character the caller states as the opening.
+/// The block whose opening is `from`, its brackets counted from the text itself: the delimiter opened at `from` and the
+/// one that closes it. `null` when the text closes none of them.
 export function blockAt(text, from) {
   if (!OPENING.has(text[from])) return null;
   const marked = codeOffsets(text);
@@ -116,193 +109,181 @@ export function blockAt(text, from) {
   return null;
 }
 
-function unitSpan(text, at, bound) {
-  const bare = bodyBrace(text, at);
-  const opened = bare !== -1 && bound ? deeperBrace(text, at) : bare;
-  const opening = opened === -1 ? bare : opened;
-  if (opening !== -1) {
-    const block = blockAt(text, opening.at);
-    return block === null ? text.length : block.closes + 1;
+/// One statement of a source, as the source states it: where it opens and where it stops. A statement stops at the `;`
+/// the source closes it with outside every bracket, or at the end of its body — the last place of the statement whose
+/// outer brackets are closed — and never at a bracket an attribute or a parameter list states before that body.
+function statementsOf(text) {
+  const marked = codeOffsets(text);
+  const lines = [];
+  for (let at = 0; at < text.length; at += 1) {
+    if (at > 0 && text[at - 1] !== '\n') continue;
+    let start = at;
+    while (start < text.length && (text[start] === ' ' || text[start] === '\t')) start += 1;
+    if (start >= text.length || text[start] === '\n') continue;
+    lines.push(start);
   }
-  const stop = [text.indexOf(';', at), text.indexOf('\n', at)].filter((one) => one !== -1).sort((one, two) => one - two)[0];
-  return stop === undefined ? text.length : stop + 1;
-}
-
-/// The opening that holds the body of the unit whose head starts at `at`: the first block delimiter the head reaches, a
-/// block a `{` opens or a parameter list a `(` opens, so a unit is as wide as the body it opens whether that body is a
-/// block, a list or a signature. `beyondEquals` reads the value a declaration states rather than the type its name carries.
-function bodyBrace(text, at) {
-  return openerAt(text, at, false);
-}
-
-/// The opening a `const` states as its first value: the one that opens after the annotation the name carries, which a
-/// `const` of a table or an array type states in delimiters of its own.
-function deeperBrace(text, at) {
-  return openerAt(text, at, true);
-}
-
-function openerAt(text, at, beyondEquals) {
-  let scan = at;
-  while (scan < text.length) {
-    const character = text[scan];
-    if (beyondEquals && character === '=') return openerAt(text, scan, false);
-    if (character === '(' || character === '{') {
-      const block = blockAt(text, scan);
-      if (block === null) return -1;
-      return { at: scan, opens: character };
-    }
-    if (character === ';') return -1;
-    scan += 1;
-  }
-  return -1;
-}
-
-function tsUnits(text, name, kind) {
   const found = [];
-  for (const lead of text.matchAll(TS_LEAD)) {
-    const head = lead[0];
-    const at = lead.index + head.length;
-    if (kind === 'ts-const' && !/^[ \t]*(?:export[ \t]+)?const[ \t]+/u.test(head.replace(/^\n/u, ''))) continue;
-    const named = text.slice(at).match(/^[A-Za-z_$][A-Za-z0-9_$]*/u);
-    if (named === null || named[0] !== name) continue;
-    const before = text.slice(lead.index + lead[0].lastIndexOf('\n'), at);
-    const belowBare = /^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+/u.test(before.replace(/^\n/u, ''));
-    const end = unitEnd(text, at, belowBare);
-    if (end === -1) continue;
-    found.push({ start: at, end });
-  }
-  return found;
-}
-
-/// Where the unit whose head starts at `at` stops: the unit's whole statement, so a declaration that writes a unit back
-/// takes away the terminator the source stated with it.
-function unitEnd(text, at, belowBare = false) {
-  const span = unitSpan(text, at, belowBare);
-  const rest = text.slice(span, span + 1);
-  return rest === ';' ? span + 1 : span;
-}
-
-/// A Rust item's head states no terminator and runs to the delimiters that hold its body, so a head standing inside a
-/// statement above it is an item of that statement's body until a line delimiter closes it.
-function opensAt(text, at, lead) {
-  if (/^(?:pub(?:\([^)]*\))?[ \t]+)?(?:async[ \t]+)?(?:unsafe[ \t]+)?(?:struct|enum|trait|type|use|fn|const|static|mod|impl)[ \t]+$/u.test(lead.replace(/^\n[ \t]*/u, ''))) return true;
-  const before = text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
-  if (/^[ \t]*$/u.test(before)) return true;
-  const above = text.slice(0, text.lastIndexOf('\n', at - 1) + 1).split('\n').filter((one) => one.trim() !== '').pop();
-  return /[;]$/u.test((above ?? '').trimEnd());
-}
-
-function rsUnits(text, name, kind = 'any') {
-  const found = [];
-  const scoped = name.includes('::');
-  const [owner, held] = scoped ? name.split('::') : [null, name];
-  if (scoped) {
-    const impls = /(?:^|\n)[ \t]*impl(?:<[^>]*>)?[ \t]+(?:[A-Za-z_][A-Za-z0-9_:<>, ]*[ \t]+for[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]*>)?[ \t]*\{/gu;
-    for (const one of text.matchAll(impls)) {
-      if (one[1] !== owner) continue;
-      const block = blockAt(text, one.index + one[0].length - 1);
-      if (block === null) continue;
-      for (const inner of rsUnits(text.slice(block.opens, block.closes + 1), held, kind)) {
-        found.push({ start: inner.start + block.opens, end: inner.end + block.opens });
-      }
-    }
-    return [...new Map(found.map((one) => [`${one.start}:${one.end}`, one])).values()];
-  }
-  const head = new RegExp(`(?:^|\\n)[ \\t]*(?:pub(?:\\([^)]*\\))?[ \\t]+)?(?:async[ \\t]+)?(?:unsafe[ \\t]+)?(?:${RS_HEADS[kind] ?? RS_HEADS.any})[ \\t]+`, 'gu');
-  for (const lead of text.matchAll(head)) {
-    const line = lead[0].slice(lead[0].lastIndexOf('\n') + 1);
-    const at = lead.index + lead[0].length;
-    const named = text.slice(at).match(/^[A-Za-z_][A-Za-z0-9_]*/u);
-    if (named === null || named[0] !== held) continue;
-    if (!opensAt(text, at, lead[0])) continue;
-    found.push({ start: at, end: unitSpan(text, at, kind === 'rs-const') });
-  }
-  return found;
-}
-
-/// The words a Rust item opens with, by the kind a declaration names: a type stands as a struct, an enum, a trait or
-/// a type alias, a function as a fn, and neither reads the other's head.
-export const RS_HEADS = Object.freeze({
-  'rs-type': 'struct|enum|trait|type',
-  'rs-fn': 'fn',
-  'rs-const': 'const|static',
-  any: 'fn|struct|enum|trait|mod|const|static|type|impl',
-});
-
-function rsFields(text, name, host) {
-  const found = [];
-  const bodies = host === undefined ? [{ start: 0, end: text.length }] : rsUnits(text, host);
-  for (const body of bodies) {
-    const inner = text.slice(body.start, body.end);
-    const lines = inner.split('\n');
-    let at = 0;
-    for (let row = 0; row < lines.length; row += 1) {
-      const named = lines[row].match(/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*:/u);
-      if (named === null || named[1] !== name) {
-        at += lines[row].length + 1;
+  for (let index = 0; index < lines.length; index += 1) {
+    const start = lines[index];
+    const reach = index + 1 < lines.length ? lines[index + 1] : text.length;
+    const stack = [];
+    let closes = -1;
+    let stops = false;
+    for (let at = start; at < reach; at += 1) {
+      const character = text[at];
+      if (marked[at] === 2) {
+        if (OPENING.has(character)) stack.push({ opens: character, at });
+        else if (stack.length > 0 && OPENING.get(stack[stack.length - 1].opens) === character) {
+          stack.pop();
+          if (stack.length === 0) closes = at;
+        }
         continue;
       }
-      let first = row;
-      while (first > 0 && /^\s*#\[/u.test(lines[first - 1])) first -= 1;
-      const start = body.start + lines.slice(0, first).reduce((sum, line) => sum + line.length + 1, 0);
-      found.push({ start, end: body.start + at + lines[row].length });
-      at += lines[row].length + 1;
+      const opens = text.indexOf('{', at);
+      const half = text.indexOf(';', at);
+      const stop = opens === -1 ? half : half === -1 ? opens : Math.min(opens, half);
+      if (stop === -1 || stop >= reach) break;
+      if (stop === opens) {
+        const block = blockAt(text, opens);
+        if (block === null || block.closes >= reach) break;
+        closes = block.closes;
+        stops = text.indexOf(';', block.closes) === block.closes + 1;
+        break;
+      }
+      stops = true;
+      break;
     }
-  }
-  return found;
-}
-
-/// The statement a module writes to introduce a name: the binding it states is the name, and the range is the whole
-/// statement, so a seam takes its place and every name the statement introduces with it. A Rust source states its
-/// bindings as `use`, a TypeScript source as `import` or `export`, and neither reads the other's statement.
-function useStatements(text, name, file) {
-  const found = [];
-  const head = rustFile(file) ? /(?:^|\n)[ \t]*(?:pub[ \t]+)?use[ \t]+/gu : /(?:^|\n)[ \t]*(?:import|export)[ \t]+/gu;
-  for (const lead of text.matchAll(head)) {
-    const at = lead.index + lead[0].length;
-    if (rustFile(file)) {
-      const stop = text.indexOf(';', at);
-      if (stop === -1) continue;
-      const stated = text.slice(at, stop);
-      if (!new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'u').test(stated)) continue;
-      found.push({ start: at, end: stop });
+    if (stops) {
+      const semi = text.indexOf(';', closes === -1 ? start : closes);
+      const end = semi === -1 ? reach : semi + 1;
+      found.push({ start, end: Math.min(end, reach) });
       continue;
     }
-    const stated = text.slice(at, lineEndOutsideGroups(text, at));
-    if (!new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'u').test(stated)) continue;
-    const opens = stated.indexOf('{');
-    const closes = stated.lastIndexOf('}');
-    const start = opens !== -1 && closes > opens ? at + opens : at;
-    found.push({ start, end: at + (closes > opens ? closes + 1 : stated.length) });
+    found.push({ start, end: trimEnd(text, closes === -1 ? reach : closes + 1) });
   }
   return found;
 }
 
-/// Where the line `at` stands on stops: the position of the newline that closes it, or the end of the text.
-function lineEnd(text, at) {
-  const stop = text.indexOf('\n', at);
-  return stop === -1 ? text.length : stop;
+function trimEnd(text, at) {
+  let end = at;
+  while (end > 0 && /[ \t\r\n]/u.test(text[end - 1])) end -= 1;
+  return end;
 }
 
-/// Where the line `at` stands on stops counting nothing it holds: an arrow function of a member's line stands on that
-/// line and opens a block of its own, so a head the member's line carries is no head the next unit opens.
-export function lineEndOutsideGroups(text, at) {
-  const stop = lineEnd(text, at);
-  const inner = text.slice(at, stop);
-  let depth = 0;
-  for (let scan = 0; scan < inner.length; scan += 1) {
-    const character = inner[scan];
-    if (character === '(' || character === '[' || character === '{') depth += 1;
-    if (character === ')' || character === ']' || character === '}') depth -= 1;
-    if (depth === 0 && (character === '=' || character === ':')) return at + scan;
+function lineOf(text, at) {
+  let line = 0;
+  for (let scan = 0; scan < at && scan < text.length; scan += 1) if (text[scan] === '\n') line += 1;
+  return line;
+}
+
+/// The name a Rust item states, read off the words its statement opens with: a head states the name after its word, and
+/// an `impl` and a `use` state a path first and no name of their own.
+function rsItemName(head) {
+  const named = /^(?:pub(?:\([^)]*\))?[ \t]+)?(?:default[ \t]+)?(?:const[ \t]+)?(?:async[ \t]+)?(?:unsafe[ \t]+)?(?:extern[ \t]+"[^"]*"[ \t]+)?(?:static|const|fn|mod|struct|enum|union|trait|type)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/u.exec(head);
+  return named === null ? null : named[1];
+}
+
+function rsItems(text) {
+  const found = [];
+  for (const states of statementsOf(text)) {
+    const head = text.slice(states.start, states.start + 320).split('\n')[0];
+    const name = rsItemName(head);
+    if (name === null) continue;
+    found.push({ ...states, name });
   }
-  return stop;
+  return found;
 }
 
+function tsItems(text) {
+  const found = [];
+  for (const states of statementsOf(text)) {
+    const head = text.slice(states.start, states.start + 320).split('\n')[0];
+    const held = /^(?:export[ \t]+)?(?:default[ \t]+)?(?:declare[ \t]+)?(?:async[ \t]+)?(?:function[ \t]*\*?|const|let|var|type|interface|enum|class|abstract[ \t]+class)[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)/u.exec(head);
+    if (held === null) continue;
+    found.push({ ...states, name: held[1] });
+  }
+  return found;
+}
+
+function escape(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/// Where a named unit of a source stands: every range the source carries that name as a unit of that kind, each with
+/// the unit's whole statement, so the ranges a declaration lands never overlap and never cut a statement in half.
+export function stateAt(source, name, kind, host) {
+  assertKind(name, kind);
+  if (typeof source !== 'string') {
+    throw new Error('a unit this repository lands is read off the text of a source, and no text stands here');
+  }
+  ensureBalanced(source, name, kind);
+  switch (kind) {
+    case 'rs-item':
+      return rsItems(source).filter((one) => one.name === name).map(spanOf);
+    case 'ts-item':
+      return tsItems(source).filter((one) => one.name === name).map(spanOf);
+    case 'rs-member':
+      return membersIn(source, name, host);
+    case 'toml-key':
+      return tomlRows(source, name);
+    default:
+      throw new Error(`\`${kind}\` states a unit this repository lands at no text`);
+  }
+}
+
+function spanOf(one) {
+  return { start: one.start, end: one.end };
+}
+
+/// The brackets a source opens and closes, counted over its code alone: a source that opens one and closes none, or
+/// closes one it never opened, states no unit any declaration lands, so the run stops before it writes.
+function ensureBalanced(source, name, kind) {
+  const marked = codeOffsets(source);
+  const holds = [];
+  for (let at = 0; at < source.length; at += 1) {
+    if (marked[at] !== 2) continue;
+    const character = source[at];
+    if (OPENING.has(character)) {
+      holds.push({ opens: character, at });
+      continue;
+    }
+    if (holds.length === 0) {
+      throw new Error(`\`${name}\` states no ${kind} at a source closing the \`${character}\` line ${lineOf(source, at) + 1} opens, and no unit stands in a source whose brackets close in another order`);
+    }
+    if (OPENING.get(holds[holds.length - 1].opens) !== character) {
+      throw new Error(`\`${name}\` states no ${kind} at a source closing the \`${character}\` line ${lineOf(source, at) + 1} against a \`${holds[holds.length - 1].opens}\` of line ${lineOf(source, holds[holds.length - 1].at) + 1}, and no unit stands in a source whose brackets close in another order`);
+    }
+    holds.pop();
+  }
+  if (holds.length !== 0) {
+    throw new Error(`\`${name}\` states no ${kind} at a source opening the \`${holds[holds.length - 1].opens}\` line ${lineOf(source, holds[holds.length - 1].at) + 1} and closing none, and no unit stands in a source whose brackets stay open`);
+  }
+}
+
+/// A member stands once inside the item a declaration names as its host: the range is the one statement that names it
+/// at the start of its line, so the text a declaration lands takes that line's place and not the item's.
+function membersIn(text, name, host) {
+  if (typeof host !== 'string' || host === '') {
+    throw new Error(`\`${name}\` stands inside another unit, and a declaration naming it states that unit`);
+  }
+  const owners = rsItems(text).filter((one) => one.name === host);
+  if (owners.length !== 1) {
+    throw new MissingUnit(`${host} stands ${owners.length} time(s) in a source a member stands in, and a member stands in one unit`);
+  }
+  const owner = owners[0];
+  const inner = text.slice(owner.start, owner.end);
+  const found = [];
+  for (const states of statementsOf(inner)) {
+    const head = inner.slice(states.start, states.start + 200);
+    const named = new RegExp(`^${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'u').test(head);
+    if (!named) continue;
+    found.push({ start: owner.start + states.start, end: owner.start + states.end });
+  }
+  return found;
+}
+
+/// A row of a TOML card, whole: the key and the value it states, so a key of a card lands once.
 function tomlRows(text, name) {
-  if (!TOML_KEY.test(name)) {
-    throw new Error(`${JSON.stringify(name)} states no TOML key, and a key here stands as the key a card states`);
-  }
   const bare = /^["']/u.test(name) ? name.slice(1, -1) : name;
   const lines = text.split('\n');
   const offsets = [];
@@ -314,11 +295,6 @@ function tomlRows(text, name) {
   const found = [];
   for (let line = 0; line < lines.length; line += 1) {
     const body = lines[line].endsWith('\r') ? lines[line].slice(0, -1) : lines[line];
-    if (/^\s*\[/u.test(body)) {
-      const head = body.trim().match(/^\[+([^[\]]*)\]+\s*$/u);
-      if (head !== null && head[1].trim().split('.').pop() === bare) found.push({ start: offsets[line], end: offsets[line] + body.length });
-      continue;
-    }
     const row = body.match(/^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))\s*=/u);
     if (row === null) continue;
     const stated = /^["']/u.test(row[2]) ? row[2].slice(1, -1) : row[2];
@@ -341,207 +317,14 @@ function tomlBlock(lines, line) {
   return { first: line, last };
 }
 
-function lineOf(text, at) {
-  let line = 0;
-  for (let scan = 0; scan < at; scan += 1) if (text[scan] === '\n') line += 1;
-  return line;
-}
-
-export function stateAt(source, name, kind, host, file, through) {
-  assertKind(name, kind);
-  if (typeof source !== 'string') {
-    throw new Error('a unit this repository lands is read off the text of a source, and no text stands here');
-  }
-  switch (kind) {
-    case 'rs-fn':
-    case 'rs-type':
-    case 'rs-const':
-    case 'rs-call':
-    case 'rs-variant':
-      return rsUnits(source, name, kind);
-    case 'rs-use':
-      return useStatements(source, name, file);
-    case 'ts-use':
-      if (rustFile(file)) return [];
-      return useStatements(source, name, file);
-    case 'rs-field':
-      return rsFields(source, name, host);
-    case 'ts-fn':
-    case 'ts-type':
-    case 'ts-const':
-      return tsUnits(source, name, kind);
-    case 'toml-key':
-      return tomlRows(source, name);
-    case 'json-key':
-      return jsonSpans(source);
-    case 'unit-member':
-      return membersIn(source, host, name, file, through);
-    default:
-      throw new Error(`\`${kind}\` states a unit this repository lands at no text`);
-  }
-}
-
-/// The keys of a JSON text, each with the value it states: a member is a key and the value under it, so the range reaches
-/// from the key to where its value ends.
-function jsonSpans(source) {
-  const spans = [];
-  for (const row of source.matchAll(/"[^"]*"\s*:/gu)) {
-    const start = row.index;
-    let at = row.index + row[0].length;
-    while (at < source.length && /\s/u.test(source[at])) at += 1;
-    spans.push({ start, end: jsonValueEnd(source, at) });
-  }
-  return spans;
-}
-
-function jsonValueEnd(source, at) {
-  const opening = source[at];
-  if (opening === '{' || opening === '[') {
-    const block = blockAt(source, at);
-    return block === null ? at : block.closes + 1;
-  }
-  if (opening === '"') {
-    let scan = at + 1;
-    while (scan < source.length && source[scan] !== '"') scan += source[scan] === '\\' ? 2 : 1;
-    return scan + 1;
-  }
-  let scan = at;
-  while (scan < source.length && !/[,\]}\n]/u.test(source[scan])) scan += 1;
-  return scan;
-}
-
-/// A member stands once inside the unit it belongs to, so the range is the member alone and the text a seam states takes
-/// the member's place and not the unit's.
-function membersIn(text, host, name, file, through) {
-  if (typeof host !== 'string' || host === '') {
-    throw new Error(`\`${name}\` stands inside another unit, and a declaration naming it states that unit`);
-  }
-  const owners = [...new Map(hostUnits(text, host, file).map((one) => [`${one.start}:${one.end}`, one])).values()];
-  const found = [];
-  for (const owner of owners.length === 1 ? owners : innermost(owners)) {
-    const inner = text.slice(owner.start, owner.end);
-    const hits = readings(inner, name);
-    for (let index = 0; index < hits.length; index += 1) {
-      const at = hits[index];
-      const start = inner.lastIndexOf('\n', at.start - 1) + 1;
-      const end = lastLineOf(inner, at.end, through);
-      if (end === -1) continue;
-      const next = hits[index + 1];
-      if (next !== undefined && next.start < end) continue;
-      found.push({ start: owner.start + start, end: owner.start + end });
-    }
-  }
-  return found;
-}
-
-/// The units that stand in no other unit of the same set: a `mod` carries the file's own items and an item of it carries
-/// the fields inside it, so a member read off a unit standing inside another reads once, off the one that stands outer.
-function innermost(owned) {
-  const unique = [...new Map(owned.map((one) => [`${one.start}:${one.end}`, one])).values()];
-  return unique.filter((one) => !unique.some((other) => other.start <= one.start && one.end <= other.end && other.start !== one.start));
-}
-
-/// Where the lines a member spans stop: `through` names an identifier the member runs through, a unit the member runs
-/// to the head of, or END when it runs to the end of the unit it stands in.
-function lastLineOf(inner, from, through) {
-  if (through === undefined) return inner.indexOf('\n', from) === -1 ? inner.length : inner.indexOf('\n', from);
-  if (through === END) return inner.length;
-  if (typeof through !== 'string' || through === '') {
-    throw new Error(`${JSON.stringify(through)} states no line a member stops at, and a member runs to a name`);
-  }
-  const stop = stopOf(inner, from, through);
-  if (stop === undefined) return -1;
-  const lineEnd = inner.indexOf('\n', stop.end);
-  return lineEnd === -1 ? inner.length : lineEnd;
-}
-
-/// The nearest name `through` states at or below `from`: a unit the text opens under that name, or a field the text
-/// declares under it, which is a name ending in a colon on its own line.
-function stopOf(inner, from, through) {
-  const here = unitHeads(inner, through).concat(fieldHeads(inner, through));
-  return here.filter((one) => one.start >= from).sort((one, other) => one.start - other.start)[0];
-}
-
-function fieldHeads(text, name) {
-  if (!NAME.test(name)) {
-    throw new Error(`${JSON.stringify(name)} states no unit a member stops at, and a member runs to a unit or a field name`);
-  }
-  const found = [];
-  const lead = new RegExp(`(?:^|\\n)[ \\t]*(?:pub(?:\\([^)]*\\))?[ \\t]+)?${escape(name)}[ \\t]*[:=]`, 'gu');
-  for (const one of text.matchAll(lead)) {
-    const at = one.index + one[0].length - 1 - name.length;
-    found.push({ start: at, end: at + name.length });
-  }
-  return found;
-}
-
-export function hostUnits(text, host, file) {
-  const rust = file === undefined ? (rsUnits(text, host).length > 0 ? true : tsUnits(text, host).length === 0) : rustFile(file);
-  return rust ? scopesIn(text, host, rsUnits) : scopesIn(text, host, tsUnits);
-}
-
-/// The units a member stands in, by the kind of source the file is: the item the name states, the type of that name, and
-/// the `mod` of that name, whose body is the area of the file it stands in — through it the file's own items are the
-/// members the host carries.
-function scopesIn(text, host, unitsOf) {
-  const held = [...unitsOf(text, host), ...unitsOf(text, host, 'rs-type')];
-  for (const module of unitsOf(text, host, 'rs-const')) {
-    if (!/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?(?:export[ \t]+)?(?:mod|namespace)[ \t]+$/u.test(text.slice(text.lastIndexOf('\n', module.start) + 1, module.start))) continue;
-    const opening = bodyBrace(text, module.start);
-    const block = opening === -1 ? null : blockAt(text, opening.at);
-    if (block !== null) held.push({ start: block.opens, end: block.closes + 1 });
-  }
-  return held;
-}
-
-function rustFile(file) {
-  return typeof file === 'string' && /\.(?:rs|toml)$/u.test(file);
-}
-
-function readings(text, name) {
-  if (!NAME.test(name) && !/^[\w.$]+::[\w$]+$/u.test(name)) {
-    throw new Error(`${JSON.stringify(name)} states no unit a source carries by name, and a member this repository lands is named`);
-  }
-  if (!NAME.test(name)) {
-    const owner = name.slice(0, name.indexOf('::'));
-    const held = name.slice(name.indexOf('::') + 2);
-    return readings(text, held).filter((one) => {
-      const head = text.lastIndexOf('\n', one.start) + 1;
-      return new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(owner)}\\s*::\\s*$`, 'u').test(text.slice(head, one.start));
-    });
-  }
-  const found = [];
-  const lead = new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'gu');
-  for (const one of text.matchAll(lead)) {
-    const at = one.index + one[0].indexOf(name);
-    found.push({ start: at, end: at + name.length });
-  }
-  return found;
-}
-
-/// The head of a unit the text states under `name`: a declaration line, so a member runs to the line the next unit
-/// of the same kind opens on rather than to the type the line spells.
-function unitHeads(text, name) {
-  if (!NAME.test(name)) {
-    throw new Error(`${JSON.stringify(name)} states no unit a member stops at, and a member runs to the head of a unit`);
-  }
-  const found = [];
-  for (const kind of ['any', ...Object.keys(RS_HEADS)]) {
-    for (const one of rsUnits(text, name, kind)) found.push({ start: one.start, end: one.start + name.length });
-  }
-  for (const one of tsUnits(text, name)) found.push({ start: one.start, end: one.start + name.length });
-  return found.sort((one, other) => one.start - other.start);
-}
-
-export function onlyOne(source, name, kind, where, host, file, through) {
-  const held = stateAt(source, name, kind, host, file, through);
+export function onlyOne(source, name, kind, where, host) {
+  const held = stateAt(source, name, kind, host);
   if (held.length === 1) return held[0];
   if (held.length === 0) {
     throw new MissingUnit(`${where} stands and carries no \`${kind}\` named \`${name}\`, and a unit this repository lands stands there once`);
   }
-  const first = held[0].start;
   throw new MissingUnit(
-    `${where} carries \`${kind}\` \`${name}\` ${held.length} times (first at line ${lineOf(source, first) + 1}), and a unit this repository lands stands there once`,
+    `${where} carries \`${kind}\` \`${name}\` ${held.length} times (first at line ${lineOf(source, held[0].start) + 1}), and a unit this repository lands stands there once`,
   );
 }
 
@@ -549,87 +332,34 @@ export function seedText(seed) {
   return readFileSync(seed, 'utf8').split('\r\n').join('\n');
 }
 
-/// The body of one unit a seed file carries under its own name: a member stands inside the unit it belongs to and every
+/// The body of one unit a seed file carries under its own name: a member stands inside the item it belongs to and every
 /// other unit stands whole, so a seed file states the unit it lands and never the source around it.
-export function seedUnitText(text, name, kind, file, through, host) {
-  const site = onlyOne(text, name, kind, file, MEMBER_KINDS.includes(kind) ? host : undefined, file, through);
+export function seedUnitText(text, name, kind, file, host) {
+  const site = onlyOne(text, name, kind, file, MEMBER_KINDS.includes(kind) ? host : undefined);
   return text.slice(site.start, site.end);
 }
 
-/// The text a declaration lays: every anchor reads one named unit, a member standing inside the unit it belongs to and
-/// every other unit a whole. `writes` states that unit as `{ name, kind }` or `{ file }` when the seed file is the
-/// whole of it. A unit standing nowhere, standing twice, or standing as another kind stops the landing rather than
-/// passing over it.
+/// The text a declaration lays: every site reads one named unit, the whole statement the source states it in. `writes`
+/// states that unit as a seed file, a seed unit, or `rows`. A unit standing nowhere, standing twice, or standing as
+/// another kind stops the landing rather than passing over it, and so does a site that closes over another.
 export function applyAnchors(entry, source, where, find) {
   const sites = [];
-  if (Array.isArray(entry.removes)) {
-    for (const removal of entry.removes) {
-      sites.push({ ...find(removal.writes, source, removal.name, removal.kind, `${where} (${entry.file})`, removal.host, entry.file, undefined), written: '' });
-    }
-  }
   for (const anchor of entry.anchors ?? []) {
-    sites.push({ ...find(anchor.writes, source, anchor.name, anchor.kind, `${where} (${entry.file})`, anchor.host, anchor.file ?? entry.file, anchor.through), written: '' });
+    sites.push(find(anchor.writes, source, anchor.name, anchor.kind, `${where} (${entry.file})`, anchor.host, entry.file));
   }
   sites.sort((one, two) => one.start - two.start);
   for (let at = 1; at < sites.length; at += 1) {
     if (sites[at].start < sites[at - 1].end) {
       throw new Error(
-        `${where} names two units of ${entry.file} that stand over one another, and a file of it lands on one reading of ` +
-          'each unit it names',
+        `${where} names two units of ${entry.file} that stand over one another, and a file of it lands on one reading of each unit it names`,
       );
     }
   }
   let out = '';
   let last = 0;
   for (const site of sites) {
-    const body = site.written ?? source.slice(site.start, site.end);
-    out += source.slice(last, site.start) + body;
+    out += source.slice(last, site.start) + site.written;
     last = site.end;
   }
-  return insertHeads(out + source.slice(last), headsOf(entry, source));
+  return out + source.slice(last);
 }
-
-/// The lines a declaration states the file itself opens with: each stands among the file's own imports and takes no
-/// unit of it, so a name a landed body reads is bound once where the file binds its other names.
-function headsOf(entry, source) {
-  if (entry.head !== undefined) return entry.head;
-  const bound = new Set(importNames(source));
-  return (entry.heads ?? []).filter((one) => one.split(',').map((name) => name.trim()).some((name) => name !== '' && !bound.has(name)));
-}
-
-/// Where a file's own imports stop: the line end of the last statement the file opens with, so a line added here stands
-/// among them, and a file that opens with none takes it on its first line.
-function insertHeads(text, heads) {
-  if (!Array.isArray(heads)) return text;
-  const added = heads.filter((one) => typeof one === 'string' && one !== '').join('\n');
-  if (added === '') return text;
-  const run = importsOf(text);
-  return run === null ? `${added}\n${text}` : `${text.slice(0, run)}\n${added}${text.slice(run)}`;
-}
-
-function importsOf(text) {
-  let at = 0;
-  let end = null;
-  for (const row of text.matchAll(OPENING_IMPORT)) {
-    if (!/^[\s;]*$/u.test(text.slice(at, row.index))) break;
-    const stop = text.indexOf('\n', row.index + row[0].length);
-    end = stop === -1 ? text.length : stop;
-    at = end;
-  }
-  return end;
-}
-
-function importNames(text) {
-  const whole = text.slice(0, importsOf(text) ?? 0);
-  const held = [];
-  for (const one of whole.matchAll(/\{[^}]*\}/gu)) {
-    for (const name of one[0].slice(1, -1).split(',')) {
-      const bare = name.trim().split(/\s+as\s+/u).pop().replace(/^type\s+/u, '').trim();
-      if (bare !== '') held.push(bare);
-    }
-  }
-  for (const one of whole.matchAll(/(?:^|\n)[ \t]*import[ \t]+([A-Za-z_$][\w$]*)[ \t]*,/gu)) held.push(one[1]);
-  return held;
-}
-
-const OPENING_IMPORT = /(?:^|\n)[ \t]*import[ \t]+[^\n]*/gu;

@@ -17,9 +17,7 @@ import {
   statedPlace,
   takeRoot,
   wordsLanding,
-  writesWholeFiles,
-} from './absorbed-sources.mjs';
-import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+} from './absorbed-sources.mjs';import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
@@ -86,7 +84,7 @@ function patchOne(name, place, site, face) {
     writeFileSync(at, restateRows(readFileSync(at, 'utf8'), site), 'utf8');
     return;
   }
-  if (writesWholeFiles(face)) {
+  if (site.name === undefined) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, seedAt(site.writes), 'utf8');
     return;
@@ -97,25 +95,26 @@ function patchOne(name, place, site, face) {
         'or not at all, so a site that stands nowhere is an anchor read off no tree',
     );
   }
-  const source = readFileSync(at, 'utf8').replace(/\r\n/gu, '\n');
-  const landed = anchorsOneAt(name, { ...site, tree: place.tree }, source);
-  if (landed.text !== source) writeFileSync(at, landed.text, 'utf8');
+  const sites = faceFiles(face, place).filter((entry) => entry.name !== undefined);
+  const text = readFileSync(at, 'utf8').replace(/\r\n/gu, '\n');
+  const landed = anchorsOneAt(name, { ...site, anchors: sites }, text);
+  if (landed.text !== text) writeFileSync(at, landed.text, 'utf8');
 }
 
 /**
  * A card that states a list of what it carries, with this repository's own rows appended: the rows stand once in a card
- * read at compile time, and a second landing of the same list stands nowhere.
+ * read at compile time, and a second landing of the same list stands nowhere. The seed file states the rows whole, so the
+ * rows take the list's place rather than standing beside the rows the tree already carries.
  */
 function restateRows(text, { rows }) {
-  const read = readFileSync(join(REPOSITORY_ROOT, ...rows.split('/')), 'utf8');
   const open = text.indexOf(' = &[');
   const close = text.indexOf('];', open);
   if (open === -1 || close === -1) {
     throw new Error(`[sync-upstream] ${rows} states the rows a card carries, and the card the take laid opens no such list`);
   }
-  const appended = read.replace(/^\s*\[/u, '').replace(/\],?\s*$/u, '').replace(/\},?\s*$/u, '}').trim();
-  const body = text.slice(open + 4, close).trimEnd();
-  return `${text.slice(0, open + 4)}\n${body === '' ? '' : `${body}\n`}${appended},\n${text.slice(close)}`;
+  const listed = seedAt({ file: rows });
+  const body = listed.replace(/^\s*\[/u, '').replace(/\],?\s*$/u, '').replace(/\},?\s*$/u, '}').trim();
+  return `${text.slice(0, open + 4)}\n${body}\n${text.slice(close)}`;
 }
 
 /** One table of the root card, replaced whole by the rows the trees state under it. */
@@ -153,7 +152,6 @@ function patches() {
   words();
   console.log(`[sync-upstream] patches: ${declared.length} declaration(s) stand laid, and the root card carries the tables they add to`);
 }
-
 /**
  * The words of the tree a declaration hands over, written where a view of it reads them: the table every row the seed
  * states, the key type that names a row, and the reader over both, in the one module a view imports. The words stand in
