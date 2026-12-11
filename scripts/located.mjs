@@ -169,20 +169,26 @@ function tomlRows(text, name) {
   }
   const bare = /^["']/u.test(name) ? name.slice(1, -1) : name;
   const lines = text.split('\n');
+  const offsets = [];
+  let at = 0;
+  for (const line of lines) {
+    offsets.push(at);
+    at += line.length + 1;
+  }
   const found = [];
-  for (let at = 0; at < lines.length; at += 1) {
-    const line = lines[at].endsWith('\r') ? lines[at].slice(0, -1) : lines[at];
-    if (/^\s*\[/u.test(line)) {
-      const head = line.trim().match(/^\[+([^[\]]*)\]+\s*$/u);
-      if (head !== null && head[1].trim().split('.').pop() === bare) found.push({ line: at, head: true });
+  for (let line = 0; line < lines.length; line += 1) {
+    const body = lines[line].endsWith('\r') ? lines[line].slice(0, -1) : lines[line];
+    if (/^\s*\[/u.test(body)) {
+      const head = body.trim().match(/^\[+([^[\]]*)\]+\s*$/u);
+      if (head !== null && head[1].trim().split('.').pop() === bare) found.push({ start: offsets[line], end: offsets[line] + body.length });
       continue;
     }
-    const row = line.match(/^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))\s*=/u);
+    const row = body.match(/^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))\s*=/u);
     if (row === null) continue;
     const stated = /^["']/u.test(row[2]) ? row[2].slice(1, -1) : row[2];
     if (stated !== bare) continue;
-    const { last } = tomlBlock(lines, at);
-    found.push({ line: at, last });
+    const last = tomlBlock(lines, line).last;
+    found.push({ start: offsets[line], end: offsets[last] + (lines[last].endsWith('\r') ? lines[last].length - 1 : lines[last].length) });
   }
   return found;
 }
@@ -243,7 +249,7 @@ export function onlyOne(source, name, kind, where) {
   if (held.length === 0) {
     throw new MissingUnit(`${where} stands and carries no \`${kind}\` named \`${name}\`, and a unit this repository lands stands there once`);
   }
-  const first = held[0].start ?? held[0].line ?? 0;
+  const first = held[0].start;
   throw new MissingUnit(
     `${where} carries \`${kind}\` \`${name}\` ${held.length} times (first at line ${lineOf(source, first) + 1}), and a unit this repository lands stands there once`,
   );
@@ -262,8 +268,7 @@ export function seedText(seed) {
 export function applyAnchors(entry, source, where, find) {
   const sites = [];
   for (const anchor of entry.anchors ?? []) {
-    const held = find(anchor.writes, anchor.name, anchor.kind, `${where} (${entry.file})`);
-    sites.push({ ...held, written: seedText(anchor.writes) });
+    sites.push(find(anchor.writes, source, anchor.name, anchor.kind, `${where} (${entry.file})`));
   }
   sites.sort((one, two) => one.start - two.start);
   for (let at = 1; at < sites.length; at += 1) {

@@ -14,6 +14,7 @@ import {
   payloadFrontendOf,
   payloadFrontendRoot,
   anchorsOneAt,
+  seedAt,
   treeMember,
 } from './absorbed-sources.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
@@ -643,7 +644,7 @@ function landMiniApp(project, payload) {
       const at = join(tree, ...entry.file.split('/'));
       if (entry.writes !== undefined) {
         mkdirSync(dirname(at), { recursive: true });
-        writeFileSync(at, seedText(namedInsideTree(entry.writes)), 'utf8');
+        writeFileSync(at, seedAt(entry.writes), 'utf8');
         continue;
       }
       if (!existsSync(at)) {

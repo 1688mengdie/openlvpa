@@ -17,7 +17,7 @@ pub fn rewrite(text: &str, carried: &Rewrite) -> Landed {
     let Ok(written) = std::fs::read_to_string(seam.owned.source()) else {
         return Landed::Unlanded;
     };
-    let Ok(site) = crate::sited::at(text, carried.name, carried.kind) else {
+    let Ok(site) = crate::sited::state_at(&written, text, carried.name, carried.kind) else {
         return Landed::Unlanded;
     };
     match carried.entry {

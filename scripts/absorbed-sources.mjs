@@ -242,6 +242,11 @@ export function namedInsideTree(entry) {
   return treeMember(entry);
 }
 
+/// The text a declaration writes a file with: the seed file it names, held below the root of this repository.
+export function seedAt(entry) {
+  return seedText(join(REPOSITORY_ROOT, ...namedInsideTree(entry).split('/')));
+}
+
 const rootedAt = (one, base) => base === '' || one === base || one.startsWith(`${base}/`);
 
 export function memberRow(project, entry) {
@@ -731,7 +736,8 @@ export function strippedName(place, stated) {
 /// The one place a named unit of a landed source is found: `writes` is the seed text a declaration lays there,
 /// `source` the text the unit is read off, and `name`/`kind` the unit itself.
 export function stateAt(writes, source, name, kind, where) {
-  return onlyOne(source, name, kind, where);
+  const site = onlyOne(source, name, kind, where);
+  return { ...site, written: seedAt(writes) };
 }
 
 export function anchorsOneAt(name, entry, source) {
@@ -928,12 +934,11 @@ export function snapshotSections(project) {
   const problem = snapshotReadingProblem(declared);
   if (problem !== null) throw new Error(`[absorbed-sources] ${problem}`);
   const carried = mirrorCards(declared);
-  const patched = patchedCards(declared);
   const kept = [];
   for (const where of wheres.sort()) {
     const held = where === snapshotMemberOf(declared)
       ? rootCardText(declared)
-      : carriedText(patched, carried, where);
+      : carried.get(where)?.text ?? null;
     if (held === null && !taken.has(where)) {
       throw new Error(
         `[absorbed-sources] ${mirrorRoot(declared)} carries no ${where}, and the declaration states no card of ${declared.id} there: ` +

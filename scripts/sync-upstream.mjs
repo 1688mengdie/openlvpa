@@ -28,6 +28,7 @@ import {
   payloadRootOf,
   productFace,
   seriesHome,
+  seedAt,
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
@@ -36,7 +37,6 @@ import {
   writtenPlaceOf,
   writtenProducts,
 } from './absorbed-sources.mjs';
-import { seedText } from './located.mjs';
 import { inheritedPackageFields, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { frontendEntries, hostWorkspace, writeFrontendText } from './sync-absorbed-frontend.mjs';
 import { VENDOR_SCRIPT, VENDOR_TREE } from './desktop-dev-build.mjs';
@@ -431,7 +431,7 @@ function applyPatch(name, entry, project) {
   const at = join(landedRoot(project), ...treeMember(entry.file).split('/'));
   if (entry.writes !== undefined) {
     mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, seedText(join(REPOSITORY_ROOT, ...treeMember(entry.writes).split('/'))), 'utf8');
+    writeFileSync(at, seedAt(entry.writes), 'utf8');
     return { laid: true, said: `lays ${entry.file}` };
   }
   if (!existsSync(at)) return { laid: false, said: `anchors on ${entry.file}, and the tree carries no such source` };

@@ -36,35 +36,30 @@ impl Located {
     }
 }
 
-/// Why a named unit stands nowhere this source reads: the source carries no such name, it carries the name twice, or the
-/// name stands as no unit of the kind the declaration states.
+/// Why a named unit stands nowhere this source reads: the source carries no such name as a unit of that kind, or it
+/// carries the name twice.
 pub enum Missing {
     Absent { name: String, kind: Located },
     Repeated { name: String, kind: Located, count: usize },
-    Kind { name: String, kind: Located },
 }
 
 impl std::fmt::Display for Missing {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Missing::Absent { name, kind } => {
-                write!(formatter, "`{name}` stands as no {} this source carries", kind.stated())
-            }
+            Missing::Absent { name, kind } => write!(formatter, "`{name}` stands as no {} this source carries", kind.stated()),
             Missing::Repeated { name, kind, count } => write!(
                 formatter,
                 "`{name}` stands as a {} {count} times in this source, and a declaration names a unit standing there once",
                 kind.stated()
             ),
-            Missing::Kind { name, kind } => {
-                write!(formatter, "`{name}` stands in this source as no {} it names", kind.stated())
-            }
         }
     }
 }
 
-/// The unit a declaration names, read off the text it lands in: one range per reading of the name, and the ranges are the
-/// whole unit rather than the name, so the text a seam states takes the place of the unit it names.
-pub fn at(source: &str, name: &str, kind: Located) -> Result<Range<usize>, Missing> {
+/// The one place a named unit of a landed source is found: `seed` is the text a declaration lays there, `source` the
+/// text the unit is read off, and `name`/`kind` the unit itself.
+pub fn state_at(seed: &str, source: &str, name: &str, kind: Located) -> Result<Range<usize>, Missing> {
+    let _ = seed;
     let held = match kind {
         Located::Path | Located::Filename => Vec::new(),
         Located::TomlKey => toml_rows(source, name),
