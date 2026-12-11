@@ -4,4 +4,4 @@ export const SEAM_CRATES = Object.freeze([
   'crates/seams/rustc-wrapper',
 ]);
 
-export const SEAM_HOST = 'src/crates/adapters/ai-adapters';
+export const SEAM_HOST = 'third_party/agent-sdk/src/crates/providers';
