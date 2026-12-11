@@ -7,9 +7,6 @@ import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 export const REPOSITORY_NAME = basename(REPOSITORY_ROOT);
 
-/** The one card of this repository that states the crates it adds to the tree whose workspace it composes. */
-export const SEAM_ROOT = join(REPOSITORY_ROOT, 'crates', 'wiring');
-
 export const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
 
 export const TREE_MANIFEST = 'Cargo.toml';
@@ -67,10 +64,6 @@ export function frontend(project) {
     }
   }
   return roots.map((root) => ({ path: root.path, membership: root.membership }));
-}
-
-export function frontendRoots(project) {
-  return frontend(project).map((root) => root.path);
 }
 
 export function payloadFrontendRoot(project) {

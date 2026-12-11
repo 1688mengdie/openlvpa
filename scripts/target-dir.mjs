@@ -1,23 +1,17 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { statedPlace, targetPath } from './absorbed-sources.mjs';
+import { targetPath } from './absorbed-sources.mjs';
 
 export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
   ? resolve(process.env.OPENLVPA_REPO_ROOT)
   : dirname(dirname(fileURLToPath(import.meta.url)));
 
-export const PNPM_STORE_DIR = 'lvpa-pnpm-store';
-
-export const PNPM_CACHE_DIR = 'lvpa-pnpm-cache';
-
-export const PNPM_STATE_DIR = 'lvpa-pnpm-state';
-
-export const PNPM_CONFIGURATION = new Map([
-  ['store-dir', PNPM_STORE_DIR],
-  ['cache-dir', PNPM_CACHE_DIR],
-  ['state-dir', PNPM_STATE_DIR],
+const PNPM_CONFIGURATION = new Map([
+  ['store-dir', 'lvpa-pnpm-store'],
+  ['cache-dir', 'lvpa-pnpm-cache'],
+  ['state-dir', 'lvpa-pnpm-state'],
 ]);
 
 export function pnpmEnvironment(environment) {
@@ -30,12 +24,6 @@ export function pnpmEnvironment(environment) {
   added.NPM_CONFIG_PACKAGES = '';
   added.npm_config_packages = '';
   return Object.freeze({ ...environment, ...added });
-}
-
-export function bench(name) {
-  const root = statedPlace('bench');
-  mkdirSync(root, { recursive: true });
-  return mkdtempSync(join(root, `${name}-`));
 }
 
 const LAID = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
