@@ -189,11 +189,11 @@ export function userRoot() {
   return statedPlace(USER_PLACE);
 }
 
-const SOURCES = Object.freeze({ seed: takeRoot, mirror: mirrorRoot });
+const SOURCES = Object.freeze({ mirror: mirrorRoot });
 
 export function sourceTree(source, id) {
   if (!Object.hasOwn(SOURCES, source)) {
-    throw new Error(`[absorbed-sources] \`${String(source)}\` states no tree a card is read at, and the two this repository lays are ${Object.keys(SOURCES).join(' and ')}`);
+    throw new Error(`[absorbed-sources] \`${String(source)}\` states no tree a card is read at, and the one this repository lays is ${Object.keys(SOURCES).join(', ')}`);
   }
   return SOURCES[source](declaredProject(id, source));
 }

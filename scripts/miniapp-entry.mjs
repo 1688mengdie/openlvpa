@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { declaredProject, frontendProduct, mirrorRoot, payloadLandingOf, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
+import { frontendProduct, mirrorRoot, payloadLandingOf, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
 import { harnessOf, modulesOf, pageOf, stylesheetOf } from '../crates/seams/openalgo-host/index.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
@@ -107,19 +107,18 @@ function landAndReleasePayload(project) {
     ['ui.js', ''],
     ['worker.js', ''],
     ['esm_dependencies.json', '[]'],
-    ['words-of-the-app.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`],
     ...harnessOf(HARNESS).map(({ name, body }) => [name, body]),
     ...modulesOf(product),
   ]);
-  landPayload(payload, held);
-  return [{ id: project.id, at: payloadLandingOf(declaredProject(project.id, 'the app this product carries')) }];
+  landPayload(payload, project, new Map([...held, ['words-of-the-app.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`]]));
+  return [{ id: project.id, at: payloadLandingOf(project) }];
 }
 
 /**
  * The app the host seeds into `miniapps_dir` on first launch: every file below `source` at the name `builtin_source_files`
  * reads it by, and beside it the card the host opens it by.
  */
-function landPayload(payload, held) {
+function landPayload(payload, project, held) {
   const bundle = join(mirrorRoot(seriesHome()), ...segmentsOf(payload.bundleRoot), payload.appId);
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(bundle, SOURCE), { recursive: true });
@@ -129,7 +128,7 @@ function landPayload(payload, held) {
     writeFileSync(target, body, 'utf8');
   }
   writeFileSync(join(bundle, META), metaOf(payload), 'utf8');
-  const released = payloadLandingOf(declaredProject(payload.appId, 'the app this product releases'));
+  const released = payloadLandingOf(project);
   rmSync(released, { recursive: true, force: true });
   mkdirSync(released, { recursive: true });
   writeFileSync(join(released, META), metaOf(payload), 'utf8');

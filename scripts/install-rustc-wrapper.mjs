@@ -82,7 +82,7 @@ export function cratesLock(environment) {
   process.stdout.write(`[install-rustc-wrapper] lock: ${cargo} stands resolved over the ${members.length} member(s) of ${card}\n`);
 }
 
-/** The rustc wrapper of the product, laid there and built there, so a host the chain runs on may build the product with it. */
+/** The rustc wrapper of the product, laid there and built there, so any build of the product runs the wrapper it carries. */
 export function installWrapper(environment) {
   carryWrapper();
   buildWrapper(environment);
