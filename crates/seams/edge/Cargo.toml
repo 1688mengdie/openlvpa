@@ -11,9 +11,6 @@ description = "The crate every crate of the product is built with: the modules t
 name = "lvpa_edge"
 crate-type = ["rlib"]
 
-[features]
-image-generation = ["obf-agent-providers/image-generation"]
-
 [dependencies]
 anyhow = "1"
 bytes = "1"

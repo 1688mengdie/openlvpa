@@ -1,13 +1,14 @@
-pub(crate) mod format;
-pub(crate) mod healthcheck;
-pub mod http;
-mod image_budget;
-#[cfg(feature = "image-generation")]
-pub mod image_generation;
-pub(crate) mod quirks;
-pub mod relay_transport;
-pub(crate) mod request_capacity;
-pub(crate) mod response_aggregator;
-pub(crate) mod responses_websocket;
-pub(crate) mod sse;
-pub(crate) mod utils;
+pub(crate) fn create_http_client(
+    _proxy_config: Option<obf_agent_providers::types::ProxyConfig>,
+    skip_ssl_verify: bool,
+) -> reqwest::Client {
+    lvpa_edge::transport::transport(skip_ssl_verify)
+}
+
+pub(crate) fn create_model_http_client(
+    _proxy_config: Option<obf_agent_providers::types::ProxyConfig>,
+    skip_ssl_verify: bool,
+    _request_url: &str,
+) -> reqwest::Client {
+    lvpa_edge::transport::transport(skip_ssl_verify)
+}

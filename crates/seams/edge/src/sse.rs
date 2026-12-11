@@ -8,7 +8,6 @@ use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
 use obf_agent_core::stream::ToolCallCompletion;
 use obf_agent_core::types::errors::ErrorCategory;
-use obf_agent_providers::client::request_capacity::{RequestCapacity, RequestCompletion};
 use obf_agent_providers::client::utils::elapsed_ms_u64;
 use obf_agent_providers::client::{sse as host_sse, AIClient, StreamResponse};
 use obf_agent_providers::stream::UnifiedResponse;
@@ -141,7 +140,6 @@ struct ManagedResponseStream {
     inner: UnboundedReceiverStream<Result<UnifiedResponse>>,
     handler_cancel: CancellationToken,
     handler_task: Option<JoinHandle<()>>,
-    completion: Option<RequestCompletion>,
     normal_completion: bool,
 }
 
@@ -150,13 +148,11 @@ impl ManagedResponseStream {
         rx: mpsc::UnboundedReceiver<Result<UnifiedResponse>>,
         handler_cancel: CancellationToken,
         handler_task: JoinHandle<()>,
-        completion: Option<RequestCompletion>,
     ) -> Self {
         Self {
             inner: UnboundedReceiverStream::new(rx),
             handler_cancel,
             handler_task: Some(handler_task),
-            completion,
             normal_completion: false,
         }
     }
@@ -175,32 +171,25 @@ impl futures::Stream for ManagedResponseStream {
                         ToolCallCompletion::NormalToolUse | ToolCallCompletion::NormalNoToolUse
                     ) {
                         self.normal_completion = true;
-                    } else {
-                        self.completion.take();
                     }
                 }
             }
-            Poll::Ready(Some(Err(_))) => {
-                self.completion.take();
-            }
             Poll::Ready(None) => {
-                let handler_succeeded = match self.handler_task.as_mut() {
-                    Some(task) => match std::pin::Pin::new(task).poll(cx) {
-                        Poll::Pending => return Poll::Pending,
-                        Poll::Ready(result) => result.is_ok(),
-                    },
-                    None => false,
-                };
-                self.handler_task.take();
-                if let Some(completion) = self.completion.take()
-                    && self.normal_completion
-                    && handler_succeeded
-                    && !self.handler_cancel.is_cancelled()
-                {
-                    completion.succeeded();
+                if self.handler_task.is_some() {
+                    let settled = match self.handler_task.as_mut() {
+                        Some(task) => match std::pin::Pin::new(task).poll(cx) {
+                            Poll::Pending => false,
+                            Poll::Ready(_) => true,
+                        },
+                        None => true,
+                    };
+                    if !settled {
+                        return Poll::Pending;
+                    }
+                    self.handler_task.take();
                 }
             }
-            Poll::Pending => {}
+            Poll::Pending | Poll::Ready(Some(Err(_))) => {}
         }
         next
     }
@@ -277,220 +266,197 @@ where
     HandlerFuture: Future<Output = ()> + Send + 'static,
     HttpFallback: Fn(StatusCode, &str, &serde_json::Value) -> Option<serde_json::Value>,
 {
-        let face = Client {
-            api_key: account_client.map(|client| client.config.api_key.as_str()).unwrap_or(""),
-            model: account_client.map(|client| client.config.model.as_str()).unwrap_or(""),
-            custom_headers: account_client.and_then(|client| client.config.custom_headers.as_ref()),
+    let face = Client {
+        api_key: account_client.map(|client| client.config.api_key.as_str()).unwrap_or(""),
+        model: account_client.map(|client| client.config.model.as_str()).unwrap_or(""),
+        custom_headers: account_client.and_then(|client| client.config.custom_headers.as_ref()),
+    };
+    let mut last_error = None;
+    let mut request_body = Cow::Borrowed(request_body);
+    let mut fallback_used = false;
+    let mut attempts = 0;
+    while attempts < max_tries {
+        let attempt = attempts;
+        attempts += 1;
+        let request = build_request();
+        let queue_started_at = std::time::Instant::now();
+        let trace_handle = if let Some(trace) = trace.as_ref() {
+            trace
+                .sink
+                .request_attempt_started(&ModelExchangeRequestAttempt {
+                    request_url: url.to_string(),
+                    request_body: trace.capture_request_body.then(|| request_body.as_ref().clone()),
+                    attempt_number: attempt + 1,
+                    round_attempt: trace.round_attempt().cloned(),
+                })
+                .await
+        } else {
+            None
         };
-        let mut last_error = None;
-        let mut request_body = Cow::Borrowed(request_body);
-        let mut fallback_used = false;
-        let mut attempts = 0;
-        while attempts < max_tries {
-            let attempt = attempts;
-            attempts += 1;
-            let request = build_request();
-            let capacity = RequestCapacity::for_request(&request)?;
-            let queue_started_at = std::time::Instant::now();
-            let mut request_permit = capacity.acquire().await;
-            if let Some(authorization) = account_client.and_then(|client| client.request_authorization.as_ref()) {
-                authorization.validate().await?;
-            }
-            let queue_wait_ms = elapsed_ms_u64(queue_started_at);
-            if queue_wait_ms > 0 {
-                log::debug!("{label} request admission queue released: queue_wait_ms={queue_wait_ms}");
-            }
-            let trace_handle = if let Some(trace) = trace.as_ref() {
-                trace
-                    .sink
-                    .request_attempt_started(&ModelExchangeRequestAttempt {
-                        request_url: url.to_string(),
-                        request_body: trace.capture_request_body.then(|| request_body.as_ref().clone()),
-                        attempt_number: attempt + 1,
-                        round_attempt: trace.round_attempt().cloned(),
-                    })
-                    .await
-            } else {
-                None
-            };
-            let request_start_time = std::time::Instant::now();
-            let send_outcome = send_stream_request(&face, request, url, &request_body, ttft_timeout).await;
+        let request_start_time = std::time::Instant::now();
+        let send_outcome = send_stream_request(&face, request, url, &request_body, ttft_timeout).await;
+        let _ = queue_started_at;
 
-            let response = match send_outcome {
-                StreamSendOutcome::Response(resp) => {
-                    let connect_time = elapsed_ms_u64(request_start_time);
-                    let status = resp.status();
-                    let http_version = resp.version();
-                    let headers = resp.headers().clone();
-                    if status.is_success() {
-                        log::debug!(
-                            "{label} request connected: {connect_time}ms, status: {status}, protocol: {http_version:?}, transport_attempt: {}/{max_tries}",
-                            attempt + 1
-                        );
-                        resp
-                    } else {
-                        let read_error_body = async {
-                            resp.text()
-                                .await
-                                .unwrap_or_else(|e| format!("Failed to read error response: {e}"))
-                        };
-                        let (error_text, error_body_timed_out) =
-                            match remaining_ttft_timeout(request_start_time, ttft_timeout) {
-                                Some(timeout) => match tokio::time::timeout(timeout, read_error_body).await {
-                                    Ok(body) => (body, false),
-                                    Err(_) => (
-                                        format!(
-                                            "{}; timed out reading error response body",
-                                            format_ttft_timeout_error(label, ttft_timeout)
-                                        ),
-                                        true,
+        let response = match send_outcome {
+            StreamSendOutcome::Response(resp) => {
+                let connect_time = elapsed_ms_u64(request_start_time);
+                let status = resp.status();
+                let http_version = resp.version();
+                let headers = resp.headers().clone();
+                if status.is_success() {
+                    log::debug!(
+                        "{label} request connected: {connect_time}ms, status: {status}, protocol: {http_version:?}, transport_attempt: {}/{max_tries}",
+                        attempt + 1
+                    );
+                    resp
+                } else {
+                    let read_error_body = async {
+                        resp.text()
+                            .await
+                            .unwrap_or_else(|e| format!("Failed to read error response: {e}"))
+                    };
+                    let (error_text, error_body_timed_out) =
+                        match remaining_ttft_timeout(request_start_time, ttft_timeout) {
+                            Some(timeout) => match tokio::time::timeout(timeout, read_error_body).await {
+                                Ok(body) => (body, false),
+                                Err(_) => (
+                                    format!(
+                                        "{}; timed out reading error response body",
+                                        format_ttft_timeout_error(label, ttft_timeout)
                                     ),
-                                },
-                                None => (read_error_body.await, false),
-                            };
-                        let error_kind = if status.is_client_error() { "client error" } else { "error" };
-                        let (mut provider_error, concurrency_limited) = host_sse::http_provider_error(
-                            label,
-                            status,
-                            &error_text,
-                            error_kind,
-                            recovery_hint_ms(&headers, &error_text),
-                        );
-                        let retry_status = if provider_error.category == ErrorCategory::RateLimit {
-                            StatusCode::TOO_MANY_REQUESTS
-                        } else {
-                            status
+                                    true,
+                                ),
+                            },
+                            None => (read_error_body.await, false),
                         };
-                        if concurrency_limited {
-                            request_permit.concurrency_rejected(Duration::from_millis(retry_delay_ms(
-                                attempt,
-                                &headers,
-                                retry_status,
-                            )));
-                            log::warn!("{label} provider concurrency limit reached; subsequent requests will wait for stream capacity");
-                        }
-                        drop(request_permit);
-                        if error_body_timed_out && status != StatusCode::PAYLOAD_TOO_LARGE {
-                            provider_error.category = ErrorCategory::Timeout;
-                        }
-                        let error = anyhow!(provider_error);
-                        log::warn!(
-                            "{label} request failed: {connect_time}ms, transport_attempt {}/{max_tries}, error: {error}",
-                            attempt + 1
-                        );
-                        if let Some(trace) = trace.as_ref() {
-                            trace
-                                .sink
-                                .request_attempt_failed(trace_handle.as_ref(), &error.to_string())
-                                .await;
-                        }
-                        if status == StatusCode::PAYLOAD_TOO_LARGE {
-                            return Err(error);
-                        }
-                        last_error = Some(error);
-                        if !fallback_used
-                            && !error_body_timed_out
-                            && let Some(adapted_body) = http_fallback(status, &error_text, &request_body)
-                        {
-                            request_body = Cow::Owned(adapted_body);
-                            fallback_used = true;
-                            max_tries = max_tries.saturating_add(1);
-                            log::warn!("{label} retrying with provider compatibility fallback after HTTP {status}");
-                            continue;
-                        }
-                        if attempt < max_tries - 1 {
-                            let delay_ms = retry_delay_ms(attempt, &headers, retry_status);
-                            log::debug!(
-                                "Retrying {label} after {delay_ms}ms (transport_attempt {}, status {status})",
-                                attempt + 2
-                            );
-                            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-                        }
-                        continue;
+                    let error_kind = if status.is_client_error() { "client error" } else { "error" };
+                    let (mut provider_error, concurrency_limited) = host_sse::http_provider_error(
+                        label,
+                        status,
+                        &error_text,
+                        error_kind,
+                        recovery_hint_ms(&headers, &error_text),
+                    );
+                    let retry_status = if provider_error.category == ErrorCategory::RateLimit {
+                        StatusCode::TOO_MANY_REQUESTS
+                    } else {
+                        status
+                    };
+                    if concurrency_limited {
+                        log::warn!("{label} provider concurrency limit reached; subsequent requests will wait for stream capacity");
+                        tokio::time::sleep(Duration::from_millis(retry_delay_ms(attempt, &headers, retry_status))).await;
                     }
-                }
-                StreamSendOutcome::Transport(e) => {
-                    drop(request_permit);
-                    let connect_time = request_start_time.elapsed().as_millis();
-                    let provider_error = host_sse::transport_provider_error(label, &e);
-                    let error_msg = provider_error.message.clone();
+                    if error_body_timed_out && status != StatusCode::PAYLOAD_TOO_LARGE {
+                        provider_error.category = ErrorCategory::Timeout;
+                    }
                     let error = anyhow!(provider_error);
                     log::warn!(
-                        "{label} request failed: {connect_time}ms, transport_attempt {}/{max_tries}, error: {error_msg}",
+                        "{label} request failed: {connect_time}ms, transport_attempt {}/{max_tries}, error: {error}",
                         attempt + 1
                     );
-                    last_error = Some(error);
                     if let Some(trace) = trace.as_ref() {
                         trace
                             .sink
-                            .request_attempt_failed(trace_handle.as_ref(), &error_msg)
+                            .request_attempt_failed(trace_handle.as_ref(), &error.to_string())
                             .await;
                     }
+                    if status == StatusCode::PAYLOAD_TOO_LARGE {
+                        return Err(error);
+                    }
+                    last_error = Some(error);
+                    if !fallback_used
+                        && !error_body_timed_out
+                        && let Some(adapted_body) = http_fallback(status, &error_text, &request_body)
+                    {
+                        request_body = Cow::Owned(adapted_body);
+                        fallback_used = true;
+                        max_tries = max_tries.saturating_add(1);
+                        log::warn!("{label} retrying with provider compatibility fallback after HTTP {status}");
+                        continue;
+                    }
                     if attempt < max_tries - 1 {
-                        let delay_ms = exponential_retry_delay_ms(attempt);
-                        log::debug!("Retrying {label} after {delay_ms}ms (transport_attempt {})", attempt + 2);
+                        let delay_ms = retry_delay_ms(attempt, &headers, retry_status);
+                        log::debug!(
+                            "Retrying {label} after {delay_ms}ms (transport_attempt {}, status {status})",
+                            attempt + 2
+                        );
                         tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                     }
                     continue;
                 }
-                StreamSendOutcome::TtftTimeout => {
-                    drop(request_permit);
-                    let connect_time = request_start_time.elapsed().as_millis();
-                    let error_msg = format_ttft_timeout_error(label, ttft_timeout);
-                    let error = anyhow!("{error_msg}");
-                    log::warn!(
-                        "{label} request failed: {connect_time}ms, transport_attempt {}/{max_tries}, error: {error_msg}",
-                        attempt + 1
-                    );
-                    last_error = Some(error);
-                    if let Some(trace) = trace.as_ref() {
-                        trace
-                            .sink
-                            .request_attempt_failed(trace_handle.as_ref(), &error_msg)
-                            .await;
-                    }
-                    if attempt < max_tries - 1 {
-                        let delay_ms = exponential_retry_delay_ms(attempt);
-                        log::debug!("Retrying {label} after {delay_ms}ms (transport_attempt {})", attempt + 2);
-                        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-                    }
-                    continue;
+            }
+            StreamSendOutcome::Transport(e) => {
+                let connect_time = request_start_time.elapsed().as_millis();
+                let provider_error = host_sse::transport_provider_error(label, &e);
+                let error_msg = provider_error.message.clone();
+                let error = anyhow!(provider_error);
+                log::warn!(
+                    "{label} request failed: {connect_time}ms, transport_attempt {}/{max_tries}, error: {error_msg}",
+                    attempt + 1
+                );
+                last_error = Some(error);
+                if let Some(trace) = trace.as_ref() {
+                    trace
+                        .sink
+                        .request_attempt_failed(trace_handle.as_ref(), &error_msg)
+                        .await;
                 }
-            };
-
-            let (tx, rx) = mpsc::unbounded_channel();
-            let (tx_raw, rx_raw) = mpsc::unbounded_channel();
-            let remaining_ttft_timeout = remaining_ttft_timeout(request_start_time, ttft_timeout);
-            let handler_cancel = CancellationToken::new();
-            let handler_cancel_for_task = handler_cancel.clone();
-            let completion = request_permit.take_completion();
-            let handler_future = build_handler(response, tx, Some(tx_raw), remaining_ttft_timeout);
-            let handler_task = tokio::spawn(async move {
-                let _request_permit = request_permit;
-                tokio::select! {
-                    _ = handler_cancel_for_task.cancelled() => {}
-                    _ = handler_future => {}
+                if attempt < max_tries - 1 {
+                    let delay_ms = exponential_retry_delay_ms(attempt);
+                    log::debug!("Retrying {label} after {delay_ms}ms (transport_attempt {})", attempt + 2);
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                 }
-            });
+                continue;
+            }
+            StreamSendOutcome::TtftTimeout => {
+                let connect_time = request_start_time.elapsed().as_millis();
+                let error_msg = format_ttft_timeout_error(label, ttft_timeout);
+                let error = anyhow!("{error_msg}");
+                log::warn!(
+                    "{label} request failed: {connect_time}ms, transport_attempt {}/{max_tries}, error: {error_msg}",
+                    attempt + 1
+                );
+                last_error = Some(error);
+                if let Some(trace) = trace.as_ref() {
+                    trace
+                        .sink
+                        .request_attempt_failed(trace_handle.as_ref(), &error_msg)
+                        .await;
+                }
+                if attempt < max_tries - 1 {
+                    let delay_ms = exponential_retry_delay_ms(attempt);
+                    log::debug!("Retrying {label} after {delay_ms}ms (transport_attempt {})", attempt + 2);
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                }
+                continue;
+            }
+        };
 
-            return Ok(StreamResponse {
-                stream: Box::pin(ManagedResponseStream::new(
-                    rx,
-                    handler_cancel,
-                    handler_task,
-                    Some(completion),
-                )),
-                raw_sse_rx: Some(rx_raw),
-                trace_handle,
-            });
-        }
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx_raw, rx_raw) = mpsc::unbounded_channel();
+        let remaining = remaining_ttft_timeout(request_start_time, ttft_timeout);
+        let handler_cancel = CancellationToken::new();
+        let handler_cancel_for_task = handler_cancel.clone();
+        let handler_future = build_handler(response, tx, Some(tx_raw), remaining);
+        let handler_task = tokio::spawn(async move {
+            tokio::select! {
+                _ = handler_cancel_for_task.cancelled() => {}
+                _ = handler_future => {}
+            }
+        });
 
-        let last_error = last_error.unwrap_or_else(|| anyhow!("Unknown error"));
-        if max_tries == 1 {
-            return Err(last_error);
-        }
-        let error_context = format!("{label} failed after {max_tries} attempts");
-        log::error!("{error_context}: {last_error}");
-        Err(last_error.context(error_context))
+        return Ok(StreamResponse {
+            stream: Box::pin(ManagedResponseStream::new(rx, handler_cancel, handler_task)),
+            raw_sse_rx: Some(rx_raw),
+            trace_handle,
+        });
     }
+
+    let last_error = last_error.unwrap_or_else(|| anyhow!("Unknown error"));
+    if max_tries == 1 {
+        return Err(last_error);
+    }
+    let error_context = format!("{label} failed after {max_tries} attempts");
+    log::error!("{error_context}: {last_error}");
+    Err(last_error.context(error_context))
 }
