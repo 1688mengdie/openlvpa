@@ -641,7 +641,7 @@ function landMiniApp(project, payload) {
   for (const { name, face, place } of landingDeclarations(payload)) {
     for (const entry of faceFiles(face, place)) {
       const at = join(tree, ...entry.file.split('/'));
-      if (entry.writes !== undefined) {
+      if (entry.writes !== undefined && entry.anchors === undefined) {
         mkdirSync(dirname(at), { recursive: true });
         writeFileSync(at, seedAt(entry.writes), 'utf8');
         continue;

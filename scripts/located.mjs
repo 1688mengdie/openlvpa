@@ -2,13 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 
 export const LOCATED_KINDS = Object.freeze([
   'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call', 'rs-use',
-  'toml-key', 'ts-fn', 'ts-type', 'ts-import', 'const-item', 'json-key', 'jsx-element', 'unit-member',
+  'toml-key', 'ts-fn', 'ts-type', 'ts-import', 'ts-const', 'const-item', 'json-key', 'jsx-element', 'unit-member',
   'path', 'filename',
 ]);
 
 /// The kinds whose unit stands inside another named unit rather than as a whole unit of its own: the name is the
 /// identifier the member carries, `host` the unit it stands in, and `through` how far the member reaches from the line
-/// it stands on — the identifier it runs through, or the count of lines it spans.
+/// it stands on — the identifier it runs through, the unit it runs to the head of, or END.
 export const MEMBER_KINDS = Object.freeze(['unit-member']);
 
 /// The `through` a member states when it runs to the end of the unit it stands in.
@@ -16,7 +16,7 @@ export const END = '#end';
 
 /// The kinds whose unit is a whole statement a module writes at its top level: the name is the binding the statement
 /// introduces and the range is the statement.
-export const BINDING_KINDS = Object.freeze(['ts-import', 'rs-use', 'const-item']);
+const BINDING_KINDS = ['ts-import', 'rs-use', 'const-item'];
 
 const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 
@@ -35,7 +35,7 @@ export class MissingUnit extends Error {
   }
 }
 
-function assertKind(name, kind) {
+export function assertKind(name, kind) {
   if (!LOCATED_KINDS.includes(kind)) {
     throw new Error(`\`${kind}\` states no kind of a named unit a text is read at, and the kinds are ${LOCATED_KINDS.join(', ')}`);
   }
@@ -144,9 +144,10 @@ function bodyBrace(text, at) {
   return -1;
 }
 
-function tsUnits(text, name) {
+function tsUnits(text, name, kind) {
   const found = [];
   for (const lead of text.matchAll(TS_LEAD)) {
+    if (kind === 'ts-const' && !/^[ \t]*(?:export[ \t]+)?const[ \t]+/u.test(lead[0])) continue;
     const at = lead.index + lead[0].length;
     const named = text.slice(at).match(/^[A-Za-z_$][A-Za-z0-9_$]*/u);
     if (named === null || named[0] !== name) continue;
@@ -155,7 +156,7 @@ function tsUnits(text, name) {
   return found;
 }
 
-function rsUnits(text, name, kind) {
+function rsUnits(text, name, kind = 'any') {
   const found = [];
   const scoped = name.includes('::');
   const [owner, held] = scoped ? name.split('::') : [null, name];
@@ -275,7 +276,8 @@ export function stateAt(source, name, kind, host, file, through) {
       return rsFields(source, name, host);
     case 'ts-fn':
     case 'ts-type':
-      return tsUnits(source, name);
+    case 'ts-const':
+      return tsUnits(source, name, kind);
     case 'toml-key':
       return tomlRows(source, name);
     case 'json-key':
@@ -379,21 +381,15 @@ function membersIn(text, host, name, file, through) {
   return found;
 }
 
-/// Where the lines a member spans stop: `through` names an identifier the member runs through, counts the lines it
-/// spans, or runs to the end of the unit it stands in.
+/// Where the lines a member spans stop: `through` names an identifier the member runs through, or a unit the member
+/// runs to the head of, and states END when it runs to the end of the unit it stands in.
 function lastLineOf(inner, from, through) {
   if (through === undefined) return inner.indexOf('\n', from) === -1 ? inner.length : inner.indexOf('\n', from);
   if (through === END) return inner.length;
-  if (typeof through === 'number') {
-    let end = from;
-    for (let step = 0; step <= through; step += 1) {
-      const next = inner.indexOf('\n', end);
-      if (next === -1) return inner.length;
-      end = next + 1;
-    }
-    return end - 1;
+  if (typeof through !== 'string' || through === '') {
+    throw new Error(`${JSON.stringify(through)} states no line a member stops at, and a member runs through a name`);
   }
-  const stop = readings(inner, through).find((one) => one.start >= from);
+  const stop = readings(inner, through).find((one) => one.start >= from) ?? unitHeads(inner, through).find((one) => one.start >= from);
   if (stop === undefined) return -1;
   const lineEnd = inner.indexOf('\n', stop.end);
   return lineEnd === -1 ? inner.length : lineEnd;
@@ -409,8 +405,16 @@ function rustFile(file) {
 }
 
 function readings(text, name) {
-  if (!NAME.test(name)) {
+  if (!NAME.test(name) && !/^[\w.$]+::[\w$]+$/u.test(name)) {
     throw new Error(`${JSON.stringify(name)} states no unit a source carries by name, and a member this repository lands is named`);
+  }
+  if (!NAME.test(name)) {
+    const owner = name.slice(0, name.indexOf('::'));
+    const held = name.slice(name.indexOf('::') + 2);
+    return readings(text, held).filter((one) => {
+      const head = text.lastIndexOf('\n', one.start) + 1;
+      return new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(owner)}\\s*::\\s*$`, 'u').test(text.slice(head, one.start));
+    });
   }
   const found = [];
   const lead = new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'gu');
@@ -419,6 +423,20 @@ function readings(text, name) {
     found.push({ start: at, end: at + name.length });
   }
   return found;
+}
+
+/// The head of a unit the text states under `name`: a declaration line, so a member runs to the line the next unit
+/// of the same kind opens on rather than to the type the line spells.
+function unitHeads(text, name) {
+  if (!NAME.test(name)) {
+    throw new Error(`${JSON.stringify(name)} states no unit a member stops at, and a member runs to the head of a unit`);
+  }
+  const found = [];
+  for (const kind of Object.keys(RS_HEADS)) {
+    for (const one of rsUnits(text, name, kind)) found.push({ start: one.start, end: one.start + name.length });
+  }
+  for (const one of tsUnits(text, name)) found.push({ start: one.start, end: one.start + name.length });
+  return found.sort((one, other) => one.start - other.start);
 }
 
 export function onlyOne(source, name, kind, where, host, file, through) {
@@ -440,11 +458,35 @@ export function seedText(seed) {
   return readFileSync(seed, 'utf8').split('\r\n').join('\n');
 }
 
-/// The text a declaration lays: every anchor it states takes the place of the unit it names, and the whole of what lands
-/// is the one text those anchors read as. A unit standing nowhere, standing twice, or standing as another kind stops the
-/// landing rather than passing over it.
+/// The body of one unit a seed file carries under its own name: a member stands inside the unit it belongs to and every
+/// other unit stands whole, so a seed file states the unit it lands and never the source around it.
+export function seedUnitText(text, name, kind, file) {
+  const host = MEMBER_KINDS.includes(kind) ? hostOf(text, name) : undefined;
+  const site = onlyOne(text, name, kind, file, host, file, undefined);
+  return text.slice(site.start, site.end);
+}
+
+/// The unit a member stands in: the one unit of the seed file carrying exactly one reading of the member's own name.
+function hostOf(text, name) {
+  const held = [];
+  for (const kind of Object.keys(RS_HEADS)) {
+    if (rsUnits(text, name, kind).length > 0) held.push(name);
+  }
+  if (tsUnits(text, name).length > 0) held.push(name);
+  return held.find((one) => hostUnits(text, one, undefined).length === 1);
+}
+
+/// The text a declaration lays: every anchor reads one named unit, a member standing inside the unit it belongs to and
+/// every other unit a whole. `writes` states that unit as `{ name, kind }` or `{ file }` when the seed file is the
+/// whole of it. A unit standing nowhere, standing twice, or standing as another kind stops the landing rather than
+/// passing over it.
 export function applyAnchors(entry, source, where, find) {
   const sites = [];
+  if (Array.isArray(entry.removes)) {
+    for (const removal of entry.removes) {
+      sites.push({ ...find(removal.writes, source, removal.name, removal.kind, `${where} (${entry.file})`, removal.host, entry.file, undefined), written: '' });
+    }
+  }
   for (const anchor of entry.anchors ?? []) {
     sites.push(find(anchor.writes, source, anchor.name, anchor.kind, `${where} (${entry.file})`, anchor.host, entry.file, anchor.through));
   }

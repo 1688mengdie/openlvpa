@@ -429,7 +429,7 @@ function patches(projects) {
 
 function applyPatch(name, entry, project) {
   const at = join(landedRoot(project), ...treeMember(entry.file).split('/'));
-  if (entry.writes !== undefined) {
+  if (entry.writes !== undefined && entry.anchors === undefined && entry.removes === undefined) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, seedAt(entry.writes), 'utf8');
     return { laid: true, said: `lays ${entry.file}` };

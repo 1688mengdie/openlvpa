@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { applyAnchors, onlyOne, seedText } from './located.mjs';
+import { applyAnchors, assertKind, onlyOne, seedText, seedUnitText } from './located.mjs';
 import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
@@ -242,9 +242,23 @@ export function namedInsideTree(entry) {
   return treeMember(entry);
 }
 
-/// The text a declaration writes a file with: the seed file it names, held below the root of this repository.
-export function seedAt(entry) {
-  return seedText(join(REPOSITORY_ROOT, ...namedInsideTree(entry).split('/')));
+/// The text a declaration writes at one site: `writes` states the seed file it lands whole, or the seed file and the
+/// unit that file carries, and the unit's own body is what lands.
+export function seedAt(writes) {
+  const held = typeof writes === 'string' ? writes : writes?.file;
+  if (typeof held !== 'string' || held === '') {
+    throw new Error(`a declaration states ${JSON.stringify(writes)} where the text it lands stands, and a site names a seed file`);
+  }
+  const text = seedText(join(REPOSITORY_ROOT, ...namedInsideTree(held).split('/')));
+  if (typeof writes === 'string') return text;
+  return unitTextAt(text, writes, held);
+}
+
+function unitTextAt(text, writes, held) {
+  if (typeof writes.name !== 'string' || writes.name === '') {
+    throw new Error(`a declaration names ${JSON.stringify(held)} and no unit of it, and a seed file carries the unit a site lands`);
+  }
+  return seedUnitText(text, writes.name, writes.kind, held);
 }
 
 const rootedAt = (one, base) => base === '' || one === base || one.startsWith(`${base}/`);
@@ -740,11 +754,14 @@ export function stateAt(writes, source, name, kind, where, host, file, through) 
   return { ...site, written: seedAt(writes) };
 }
 
+/// The text a declaration lays on one file of a tree: every site it states reads one named unit, and no site of it
+/// writes a word that document states in another word than the locale the payload names.
 export function anchorsOneAt(name, entry, source) {
   const where = name === undefined ? 'a declaration' : `patches/${name}`;
   const locale = payloadLocale(declaredProject(entry.tree, where), where);
-  for (const anchor of entry.anchors ?? []) {
-    for (const one of seedAt(anchor.writes).matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) {
+  const sites = [...(entry.anchors ?? []), ...(entry.removes ?? [])];
+  for (const site of sites) {
+    for (const one of seedAt(site.writes).matchAll(new RegExp(WRITTEN_TAG.source, 'gu'))) {
       if (one.groups.locale === locale) continue;
       throw new Error(
         `[absorbed-sources] ${where} writes \`lang="${one.groups.locale}"\` into ${entry.file}, and the word that document is written in ` +
@@ -753,35 +770,32 @@ export function anchorsOneAt(name, entry, source) {
     }
   }
   const text = applyAnchors(entry, source, where, stateAt);
-  return { text, stated: (entry.anchors ?? []).length };
+  return { text, stated: sites.length };
+}
+
+/// The files a declaration lands on: every entry names the unit it lays there as a seed file and the name the unit
+/// carries in that file, and a file of a declaration stands once.
+export function faceFiles(face, place) {
+  const laid = (entry, files) => files.map((file) => ({ file: strippedName(place, file), ...namedSites(entry) }));
+  const applies = Array.isArray(face?.applies) ? face.applies.flatMap((entry) => laid(entry, Array.isArray(entry?.files) ? entry.files : [])) : [];
+  const own = (Array.isArray(face?.anchors) ? face.anchors : []).filter((entry) => typeof entry?.file === 'string' && entry.file !== '').map((entry) => ({ file: strippedName(place, entry.file), ...namedSites(entry) }));
+  const lands = (Array.isArray(face?.lands) ? face.lands : []).filter((entry) => typeof entry?.file === 'string' && entry.file !== '').map((entry) => ({ file: strippedName(place, entry.file), writes: entry.writes }));
+  const removes = (Array.isArray(face?.removes) ? face.removes : []).filter((entry) => typeof entry?.file === 'string' && entry.file !== '').map((entry) => ({ file: strippedName(place, entry.file), ...namedSites({ removes: entry.removes }) }));
+  return applies.concat(own, lands, removes);
+}
+
+function namedSites(entry) {
+  const sites = (key) => (Array.isArray(entry?.[key]) ? entry[key] : []).map((site) => {
+    assertKind(site?.name, site?.kind);
+    return { name: site.name, kind: site.kind, ...(site.host === undefined ? {} : { host: site.host }), ...(site.through === undefined ? {} : { through: site.through }), writes: site.writes };
+  });
+  return { ...(entry.writes === undefined ? {} : { writes: entry.writes }), ...(entry.anchors === undefined ? {} : { anchors: sites('anchors') }), ...(entry.removes === undefined ? {} : { removes: sites('removes') }) };
 }
 
 export function flatten(text) {
   return text.split('\r\n').join('\n');
 }
 
-export function faceFiles(face, place) {
-  const laid = (entry, files) => {
-    const anchors = Array.isArray(entry?.anchors) ? entry.anchors : [];
-    const writes = typeof entry?.writes === 'string' ? entry.writes : undefined;
-    if (anchors.length === 0 && writes === undefined) return null;
-    return files.map((file) => ({ file: strippedName(place, file), anchors, ...(writes === undefined ? {} : { writes }) }));
-  };
-  const applies = Array.isArray(face?.applies)
-    ? face.applies.flatMap((entry) => laid(entry, Array.isArray(entry?.files) ? entry.files : []))
-    : [];
-  const own = [];
-  for (const entry of Array.isArray(face?.anchors) ? face.anchors : []) {
-    if (typeof entry?.file !== 'string' || entry.file === '') continue;
-    own.push(...laid(entry, [entry.file]));
-  }
-  const lands = [];
-  for (const entry of Array.isArray(face?.lands) ? face.lands : []) {
-    if (typeof entry?.file !== 'string' || entry.file === '') continue;
-    lands.push(...laid({ writes: entry.writes }, [entry.file]));
-  }
-  return applies.concat(own, lands);
-}
 
 function patchCrateEdges(name, face) {
   if (face?.crates === undefined) return [];
