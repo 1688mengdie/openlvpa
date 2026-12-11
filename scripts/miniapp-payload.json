@@ -14,9 +14,5 @@
     "meta.json"
   ],
   "closure": "python-packages",
-  "interpreter": "python",
-  "lands": [
-    "openalgo.frontend-writes-the-document-in-the-word-it-states.patch.json",
-    "openbitfun.miniapp-carries-the-app-this-seed-lands.patch.json"
-  ]
+  "interpreter": "python"
 }

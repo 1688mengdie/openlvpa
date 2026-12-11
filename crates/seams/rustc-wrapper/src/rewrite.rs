@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::exit;
 
 use crate::edges::{Stated, Version};
-use crate::rules::{self, Rule};
+use crate::rules;
 use crate::sources;
 
 pub struct Restored {
@@ -47,50 +47,24 @@ impl Footprint {
 }
 
 pub struct Report {
-    pub rewrote: Vec<String>,
     pub footprint: Footprint,
 }
 
-/// One pass of this wrapper over one compiler invocation: every rule the covered crate owes lands, or not one byte of the
+/// One pass of this wrapper over one compiler invocation: every edge the covered crate carries lands, or not one byte of the
 /// tree is left written. The footprint of a pass that stops is the whole of what it wrote, carried out with it.
 pub fn apply(args: &mut Vec<String>) -> Report {
     let Some(crate_src) = crate_of(args) else {
         return Report {
-            rewrote: Vec::new(),
             footprint: Footprint::default(),
         };
     };
     let mut report = Report {
-        rewrote: Vec::new(),
         footprint: Footprint::default(),
     };
     let rules::Covered { trees, coverage } = rules::cover(&sources::normalize(&crate_src));
     let Some(spec) = coverage else {
         return report;
     };
-
-    let mut missing: Vec<(&str, String)> = Vec::new();
-    for seam in spec.seams {
-        let source = seam.owned.source();
-        if !source.is_file() {
-            missing.push((seam.owned.landed, format!("{} is not a readable file", source.display())));
-        }
-    }
-    for rule in spec.rules {
-        let file = spec.file_of(rule);
-        if !file.is_file() {
-            missing.push((rule.id, format!("{} states no file of the crate", rule.file)));
-        }
-    }
-    if !missing.is_empty() {
-        for (module, reason) in &missing {
-            eprintln!(
-                "[lvpa-wrapper] FATAL: covered crate {} cannot carry seam {module}: {reason}",
-                spec.package
-            );
-        }
-        stop(&mut report, 93);
-    }
 
     let mut landed = Landed::default();
     if let Err(error) = land(&crate_src, spec, &trees, &mut landed) {
@@ -101,27 +75,18 @@ pub fn apply(args: &mut Vec<String>) -> Report {
         report.footprint.absorb(landed.footprint);
         stop(&mut report, 93);
     }
-    report.rewrote.extend(landed.rules.iter().map(|id| qualified_id(spec, id)));
     report.footprint.absorb(landed.footprint);
     LIVE_LOCKS.with(|cell| cell.borrow_mut().push(landed.lock));
     report
 }
 
-fn qualified_id(spec: &'static rules::CrateSpec, id: &str) -> String {
-    match spec.rules.iter().find(|rule| rule.id == id) {
-        Some(rule) => rule.reported_id(spec.source_tree),
-        None => format!("{}.{}", spec.source_tree, id),
-    }
-}
-
 #[derive(Default)]
 struct Landed {
-    rules: Vec<String>,
     footprint: Footprint,
     lock: Option<InjectionLock>,
 }
 
-/// Every seam of the covered crate reaches the card that reads it, and every rule of it lands past the unit it names.
+/// Every edge of the covered crate reaches the card that reads it.
 fn land(
     crate_src: &Path,
     spec: &'static rules::CrateSpec,
@@ -129,28 +94,12 @@ fn land(
     landed: &mut Landed,
 ) -> std::io::Result<()> {
     landed.lock = Some(take_injection_lock(crate_src)?);
-    let host_manifest = crate_src
-        .ancestors()
-        .find(|dir| dir.join(sources::HOST_MANIFEST).is_file())
-        .map(|dir| dir.join(sources::HOST_MANIFEST))
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!("no manifest stands above {}, so no edge onto it can be stated", crate_src.display()),
-            )
-        })?;
 
     let mut cards: BTreeMap<PathBuf, Vec<&'static rules::SeamDependency>> = BTreeMap::new();
     for seam in spec.seams {
         for dependency in seam.edges {
-            if matches!(
-                dependency.landing,
-                rules::Landing::MemberManifest {
-                    read_by: rules::ReadBy::Crate,
-                    ..
-                }
-            ) {
-                let card = dependency.card(&host_manifest, trees).map_err(unresolved(crate_src, dependency))?;
+            if !dependency.tree.is_empty() {
+                let card = dependency.card(trees).map_err(unresolved(crate_src, dependency))?;
                 cards.entry(card).or_default().push(dependency);
             }
         }
@@ -158,14 +107,18 @@ fn land(
     for (card, dependencies) in cards {
         let mut text = normalize(&fs::read_to_string(&card)?);
         for dependency in dependencies {
-            text = state_the_edge(&text, dependency, &card);
+            text = state_the_edge(&text, dependency, &card)?;
         }
         hold_the_sub_dependencies(&mut text, &card);
         write_in_place(&card, text.into_bytes(), &mut landed.footprint)?;
     }
     for hosted in spec.hosted {
-        let (card, name) = hosted.edge();
-        let card = PathBuf::from(card);
+        let card = trees
+            .root(hosted.tree)
+            .ok_or(rules::Unresolved::NoTree(hosted.tree))?
+            .join(hosted.path.trim_end_matches('/'))
+            .join(sources::HOST_MANIFEST);
+        let name = hosted.seam.owned.package;
         let mut text = normalize(&fs::read_to_string(&card)?);
         let stated = crate::edges::rows_naming(&text, name);
         match stated.len() {
@@ -186,34 +139,6 @@ fn land(
         );
         text = insert_row(&text, &row, "dependencies");
         write_in_place(&card, text.into_bytes(), &mut landed.footprint)?;
-    }
-
-    let mut rules_by_file: BTreeMap<PathBuf, Vec<&'static Rule>> = BTreeMap::new();
-    for rule in spec.rules {
-        rules_by_file.entry(spec.file_of(rule)).or_default().push(rule);
-    }
-    for (file, rules) in rules_by_file {
-        let source = normalize(&fs::read_to_string(&file)?);
-        let mut current = source.clone();
-        for rule in rules {
-            let next = rules::passage::rewrite(&current, rule).ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!(
-                        "rule {} names `{}` as a {} of {}, and it stands there as no such unit this pass reads twice or none",
-                        rule.id,
-                        rule.name,
-                        rule.kind.stated(),
-                        rule.file
-                    ),
-                )
-            })?;
-            current = next;
-            landed.rules.push(rule.id.to_string());
-        }
-        if current != source {
-            write_in_place(&file, current.into_bytes(), &mut landed.footprint)?;
-        }
     }
     Ok(())
 }
@@ -265,48 +190,33 @@ fn insert_row(text: &str, row: &str, section: &str) -> String {
     }
 }
 
-/// The edge the seam crate is read by, stated once in the card of the tree's crate: a row the card already carries under
-/// the key is left as the card states it, so this repository adds no second statement of one edge.
-fn state_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Path) -> String {
+/// The edge the seam crate is read by, stated once in the card of the tree's crate it lands in: a row the card already
+/// carries under the key is left as the card states it, so this repository adds no second statement of one edge.
+fn state_the_edge(text: &str, dependency: &'static rules::SeamDependency, card: &Path) -> std::io::Result<String> {
     let key = dependency.declared_name();
-    if crate::edges::rows_naming(text, &key).is_empty() {
-        let line = manifest_edge_line(dependency, manifest, text);
-        return insert_row(text, &line, "dependencies");
+    match crate::edges::rows_naming(text, &key).len() {
+        0 => Ok(insert_row(text, &manifest_edge_line(dependency, card, &key), "dependencies")),
+        1 => Ok(text.to_string()),
+        count => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("`{key}` is stated {count} times across the sections of {}", card.display()),
+        )),
     }
-    settle_the_edge(text, dependency, manifest)
 }
 
-fn settle_the_edge(text: &str, dependency: &rules::SeamDependency, manifest: &Path) -> String {
-    let key = dependency.declared_name();
-    let line = manifest_edge_line(dependency, manifest, text);
-    let mut standing = false;
-    let mut out = String::with_capacity(text.len() + line.len() + 1);
-    for held in text.split_inclusive('\n') {
-        let trimmed = held.trim();
-        let at_key = !trimmed.starts_with(['#', '['])
-            && crate::edges::key_of(held).is_some_and(|one| crate::edges::same_crate(&one, &key));
-        if !at_key {
-            out.push_str(held);
-            continue;
-        }
-        if standing {
-            continue;
-        }
-        standing = true;
-        out.push_str(line.trim_end());
-        out.push('\n');
-    }
-    out
-}
-
-fn manifest_edge_line(dependency: &rules::SeamDependency, manifest: &Path, card: &str) -> String {
-    let key = dependency.declared_name();
+fn manifest_edge_line(dependency: &rules::SeamDependency, card: &Path, key: &str) -> String {
     let workspace = card
-        .lines()
-        .map(str::trim)
-        .filter_map(|line| crate::edges::key_of(line))
-        .any(|held| crate::edges::same_crate(&held, &key) || crate::edges::same_crate(&held, &dependency.package));
-    let line = dependency.line(&inline_origin(dependency, manifest, workspace));
+        .parent()
+        .and_then(Path::parent)
+        .map(|above| above.join(sources::HOST_MANIFEST))
+        .and_then(|above| fs::read_to_string(above).ok())
+        .is_some_and(|text| {
+            text.lines()
+                .map(str::trim)
+                .filter_map(crate::edges::key_of)
+                .any(|held| crate::edges::same_crate(&held, key) || crate::edges::same_crate(&held, &dependency.package))
+        });
+    let line = dependency.line(key, &inline_origin(dependency, card, workspace));
     match line.ends_with('\n') {
         true => line,
         false => format!("{line}\n"),

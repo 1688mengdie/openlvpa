@@ -1,4 +1,4 @@
-use super::{CrateSpec, HostedSeam, Located, OwnedCrate, Rule, Seam, SeamDependency};
+use super::{CrateSpec, HostedSeam, OwnedCrate, Seam, SeamDependency};
 
 /// The two crates this repository adds for the two providers, each stated once: the place it stands at, the package its
 /// card states, the name it lands under, and the face its body is read from.
@@ -48,38 +48,10 @@ const HOSTED: &[HostedSeam] = &[
     HostedSeam::of(&SEAMS[1], "openbitfun", "src/crates/adapters"),
 ];
 
-const ADD: &[SeamDependency] = &[
-    SeamDependency::seam_crate(CODEBUDDY.package, CODEBUDDY.path, Some("openbitfun")),
-    SeamDependency::seam_crate(QODER.package, QODER.path, Some("openbitfun")),
-];
-
 pub static SPEC: CrateSpec = CrateSpec {
     crate_root: PROVIDERS,
     source_tree: "openbitfun",
     package: "obf-agent-providers",
     hosted: HOSTED,
     seams: SEAMS,
-    rules: &[
-        Rule {
-            id: "openai.chat.affinity",
-            file: "third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
-            seam: CODEBUDDY.landed,
-            name: "send_stream",
-            kind: Located::Fn,
-        },
-        Rule {
-            id: "openai.wire.body",
-            file: "third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
-            seam: QODER.landed,
-            name: "try_build_request_body_with_context",
-            kind: Located::Fn,
-        },
-        Rule {
-            id: "openai.wire.envelope",
-            file: "third_party/agent-sdk/src/crates/providers/src/providers/openai/chat.rs",
-            seam: QODER.landed,
-            name: "handle_openai_stream",
-            kind: Located::Use,
-        },
-    ],
 };

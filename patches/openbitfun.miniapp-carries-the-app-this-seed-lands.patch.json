@@ -1,9 +1,0 @@
-{
-  "landed": "member:openbitfun/src/crates/contracts/product-domains/src/miniapp",
-  "lands": [
-    {
-      "file": "builtin/assets/openalgo/meta.json",
-      "writes": "crates/seams/openbitfun-miniapp/openalgo-meta.json"
-    }
-  ]
-}

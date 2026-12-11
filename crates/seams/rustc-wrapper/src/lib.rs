@@ -1,7 +1,6 @@
 mod edges;
 mod rewrite;
 mod rules;
-mod sited;
 mod sources;
 
 pub use rewrite::{apply, restore};

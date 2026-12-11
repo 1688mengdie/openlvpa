@@ -1,7 +1,0 @@
-{
-  "landed": "member:openbitfun/third_party/agent-sdk/src/crates/providers",
-  "crates": [
-    { "key": "lvpa_codebuddy_adapter", "path": "crates/seams/codebuddy-adapter" },
-    { "key": "lvpa_qoder_adapter", "path": "crates/seams/qoder-adapter" }
-  ]
-}

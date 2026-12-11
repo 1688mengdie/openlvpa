@@ -15,7 +15,6 @@ import {
   landTreeCards,
   memberRows,
   mirrorRoot,
-  patchSources,
   rootCardPath,
   seriesHome,
   shellCardOf,
@@ -280,11 +279,7 @@ function pruneVendor() {
   for (const project of compiledProjects()) {
     const directory = join(mirrorRoot(project), VENDOR_DIRECTORY);
     if (!existsSync(directory)) continue;
-    const kept = patchSources(project);
-    for (const name of readdirSync(directory)) {
-      if (kept.has(`${VENDOR_DIRECTORY}/${name}`)) continue;
-      rmSync(join(directory, name), { recursive: true, force: true });
-    }
+    for (const name of readdirSync(directory)) rmSync(join(directory, name), { recursive: true, force: true });
   }
 }
 

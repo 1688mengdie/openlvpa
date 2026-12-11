@@ -2,7 +2,7 @@
 
 import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { applyAnchors, onlyOne, seedText, seedUnitText } from './located.mjs';
+import { seedText } from './located.mjs';
 import { readJsonText, readStringArray, tableHead } from './toml-lines.mjs';
 import { SEAM_CRATES } from './own-crates.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
@@ -307,16 +307,6 @@ function crateMembers(project) {
   return readStringArray(text, 'members', `${project.id}/${TREE_MANIFEST}`);
 }
 
-/** The vendor directories a tree's own `[patch.crates-io]` names, which the vendor prune keeps. */
-export function patchSources(project) {
-  const held = new Set();
-  for (const line of readFileSync(treeFile(project, 'seed', TREE_MANIFEST), 'utf8').split('\n')) {
-    const named = /\bpath\s*=\s*"([^"]*)"/u.exec(line);
-    if (named !== null) held.add(segmentsOf(named[1]).slice(0, 2).join('/'));
-  }
-  return held;
-}
-
 /**
  * A tree laid whole under the place the chain gives its id, no path shortened. What the take leaves out is what
  * `hiddenFromWalk` names and nothing else.
@@ -383,21 +373,14 @@ export function frontendProduct(project) {
   return { ...stated, root: join(payloadFrontendOf(project), ...segmentsOf(stated.source)) };
 }
 
-/** The text a declaration writes at one site, read off one file this repository states. */
+/** The text a declaration writes at one site, read whole off the one file this repository states for it. */
 export function seedAt(writes) {
   const held = typeof writes === 'string' ? writes : writes?.file;
   if (typeof held !== 'string' || held === '') {
     throw new Error(`a declaration states ${JSON.stringify(writes)} where the text it lands stands, and a site names a seed file`);
   }
-  const text = seedText(join(REPOSITORY_ROOT, ...segmentsOf(held)));
   const rows = typeof writes === 'string' ? undefined : writes.rows;
-  if (rows !== undefined) return seedText(join(REPOSITORY_ROOT, ...segmentsOf(rows)));
-  if (typeof writes === 'string') return text;
-  if (typeof writes.name !== 'string' || writes.name === '') {
-    throw new Error(`a declaration names ${JSON.stringify(held)} and no unit of it, and a seed file carries the unit a site lands`);
-  }
-  const host = typeof writes.host === 'string' && writes.host !== '' ? writes.host : undefined;
-  return seedUnitText(text, writes.name, writes.kind, held, host);
+  return seedText(join(REPOSITORY_ROOT, ...segmentsOf(rows ?? held)));
 }
 
 /** `member:` names a tree, `frontend:` names a root inside a tree, and the rest of the name is the path inside it. */
@@ -446,91 +429,34 @@ export function siteFile(place, stated) {
   return kept.join('/');
 }
 
-/** The text a declaration lays on one upstream file: every site it states stands in that file. */
-export function anchorsOneAt(name, entry, source) {
-  const where = name === undefined ? 'a declaration' : `patches/${name}`;
-  const text = applyAnchors(entry, source, where, (writes, from, unit, kind, site) => {
-    const one = onlyOne(from, unit, kind, site);
-    return { ...one, written: writes === undefined ? from.slice(one.start, one.end) : seedAt(writes) };
-  });
-  return { text, stated: [...(entry.anchors ?? []), ...(entry.removes ?? [])].length };
-}
-
 export function faceFiles(face, place) {
   const held = [];
-  for (const key of ['anchors', 'lands', 'removes']) {
-    for (const entry of Array.isArray(face?.[key]) ? face[key] : []) {
-      if (typeof entry?.file !== 'string' || entry.file === '') continue;
-      const site = siteOf(place, entry);
-      held.push({ file: site.file, ...namedSites({ ...site, rows: entry.rows }) });
-    }
+  for (const entry of Array.isArray(face?.lands) ? face.lands : []) {
+    if (typeof entry?.file !== 'string' || entry.file === '') continue;
+    const site = siteOf(place, entry);
+    held.push({ file: site.file, ...namedSites({ ...site, rows: entry.rows }) });
   }
-  const heads = Array.isArray(face?.heads) ? face.heads.filter((one) => typeof one === 'string' && one !== '') : [];
-  return held.map((entry) => (heads.length === 0 ? entry : { ...entry, heads }));
+  return held;
 }
 
 function namedSites(entry) {
-  const sites = (key) => (Array.isArray(entry?.[key]) ? entry[key] : []).map((site) => ({
-    name: site.name,
-    kind: site.kind,
-    ...(site.host === undefined ? {} : { host: site.host }),
-    ...(site.writes === undefined ? {} : { writes: site.writes }),
-    ...(site.file === undefined ? {} : { file: site.file }),
-  }));
   return {
     ...(entry.writes === undefined ? {} : { writes: entry.writes }),
     ...(entry.rows === undefined ? {} : { rows: entry.rows }),
-    ...(entry.anchors === undefined ? {} : { anchors: sites('anchors') }),
-    ...(entry.removes === undefined ? {} : { removes: sites('removes') }),
   };
 }
 
 export function declaredPatchFiles() {
   if (!existsSync(PATCH_DIRECTORY)) return [];
   const projects = absorbedProjects();
-  const carried = payloadCarried();
   return readdirSync(PATCH_DIRECTORY)
     .filter((entry) => entry.endsWith(PATCH_SUFFIX))
     .sort()
     .map((name) => {
       const face = readJsonText(readFileSync(join(PATCH_DIRECTORY, name), 'utf8'), `[absorbed-sources] patches/${name}`);
       const place = landedPlace(name, face?.landed, projects);
-      return { name, face, place, files: faceFiles(face, place), carried: carried.includes(name) };
+      return { name, face, place, files: faceFiles(face, place) };
     });
-}
-
-/**
- * The one declaration that hands the words of its tree to this repository: the directory of the tree they stand in, and
- * the one file they are written to. That file carries the table, the key type, and the reader over it, so no second file
- * of the tree hands them over again.
- */
-export function wordsLanding() {
-  const held = declaredPatchFiles().filter((entry) => entry.face?.words !== undefined);
-  if (held.length !== 1) {
-    throw new Error(`[absorbed-sources] ${held.length} declaration(s) of ${PATCH_DIRECTORY} state a \`words\` landing, and the words of one tree stand in one place of it`);
-  }
-  const { face, place } = held[0];
-  const declared = face.words;
-  const inside = (key) => {
-    const stated = declared?.[key];
-    if (typeof stated !== 'string' || stated === '' || stated.startsWith('/') || stated.includes('..')) {
-      throw new Error(`[absorbed-sources] patches/${held[0].name} states \`words.${key}\` as ${JSON.stringify(stated)}, and a file of the words stands below the directory they are read from`);
-    }
-    return segmentsOf(stated);
-  };
-  const under = inside('under');
-  const file = inside('table');
-  return Object.freeze({
-    root: join(mirrorRoot({ id: place.tree }), ...under),
-    module: join(mirrorRoot({ id: place.tree }), ...under, ...file),
-  });
-}
-
-function payloadCarried() {
-  const at = join(SCRIPT_DIR, 'miniapp-payload.json');
-  if (!existsSync(at)) return [];
-  const lands = readJsonText(readFileSync(at, 'utf8'), at)?.lands;
-  return Array.isArray(lands) ? lands.filter((name) => typeof name === 'string') : [];
 }
 
 /** The table a card carries a crate row under: the root card reaches every crate of the workspace, a member card reaches its own. */

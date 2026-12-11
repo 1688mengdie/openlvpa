@@ -3,11 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import {
-  LANDING_TREES,
-  absorbedProjects,
-  faceFiles,
   frontendProduct,
-  landedPlace,
   mirrorRoot,
   payloadFrontendRoot,
   payloadLandingOf,
@@ -19,8 +15,6 @@ import { readJsonText } from './toml-lines.mjs';
 import { stagedClosure } from '../crates/wiring/python-runtime.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
-
-const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
 const BACKEND_ADAPTER = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-backend');
 
@@ -101,7 +95,6 @@ function readJson(at) {
 
 const DECLARED = Object.freeze({
   identity: ['appId', 'source', 'runtime', 'locale'],
-  carried: 'lands',
   ignored: ['_comment'],
   backend: ['entry', 'requirements', 'served'],
   bundle: ['bundles', 'bundleRoot'],
@@ -133,19 +126,10 @@ function readPayloadDeclaration() {
         'payload states is python',
     );
   }
-  const known = [...DECLARED.ignored, ...DECLARED.identity, DECLARED.carried, ...DECLARED.bundle, DECLARED.cards, DECLARED.start, ...DECLARED.closure, DECLARED.version];
+  const known = [...DECLARED.ignored, ...DECLARED.identity, ...DECLARED.bundle, DECLARED.cards, DECLARED.start, ...DECLARED.closure, DECLARED.version];
   const extra = Object.keys(payload).filter((key) => !known.includes(key));
   if (extra.length > 0) {
-    throw new Error(
-      `[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and this card states the payload itself rather than a ` +
-        'second copy of what a declaration of patches/ already states',
-    );
-  }
-  if (!Array.isArray(payload[DECLARED.carried]) || payload[DECLARED.carried].some((name) => typeof name !== 'string' || name === '')) {
-    throw new Error(
-      `[sync-openalgo-frontend] ${DECLARATION} names \`${DECLARED.carried}\` as ${JSON.stringify(payload[DECLARED.carried])}, and the patches the MiniApp carries ` +
-        'are the list of those names',
-    );
+    throw new Error(`[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and this card states the payload itself rather than a second copy of what the declaration of its tree states`);
   }
   if (!Number.isInteger(payload[DECLARED.version]) || payload[DECLARED.version] < 1) {
     throw new Error(
@@ -191,36 +175,6 @@ function payloadBundleRoot(payload) {
 /** The directory below the app root where the closure `requirements.txt` states stands staged: the one the carried backend puts first on its path. */
 export function closureDirectory(project, payload) {
   return join(payloadLandingOf(project), ...String(payload[DECLARED.closure[0]]).split('/'));
-}
-
-function carriedDeclarations(payload) {
-  return payload[DECLARED.carried].map((name) => {
-    const at = join(PATCH_DIR, name);
-    if (!existsSync(at)) {
-      throw new Error(
-        `[sync-openalgo-frontend] ${DECLARATION} names ${JSON.stringify(name)} as a patch of the MiniApp, and ${at} stands nowhere: ` +
-          'a declaration the payload lands is one that lands with it',
-      );
-    }
-    const face = readJson(at);
-    const place = landedPlace(name, face?.landed, absorbedProjects());
-    if (place.tree !== payload.source) {
-      throw new Error(
-        `[sync-openalgo-frontend] patches/${name} lands as ${JSON.stringify(place.landed)}, and ${DECLARATION} lands the MiniApp of ` +
-          `${JSON.stringify(payload.source)}: a patch the payload carries lands in the tree the payload is taken from`,
-      );
-    }
-    const prefix = `${LANDING_TREES.member}${place.tree}/`;
-    for (const file of faceFiles(face, place).map((entry) => entry.file)) {
-      if (file.startsWith('/') || file === '' || file.split('/').includes('..')) {
-        throw new Error(
-          `[sync-openalgo-frontend] patches/${name} names ${JSON.stringify(file)}, and a file of it is one it names below ` +
-            `${JSON.stringify(prefix)}: a declaration lands where it states it lands`,
-        );
-      }
-    }
-    return { name, face, place };
-  });
 }
 
 export function payloadProject(projects, payload) {
