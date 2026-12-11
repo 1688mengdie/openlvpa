@@ -5,24 +5,13 @@ edition = "2021"
 rust-version = "1.88"
 license = "AGPL-3.0-only"
 publish = false
-description = "The crate every crate of the product is built with: the modules the host's transport face stands answered by"
+description = "The face this product answers its two providers through: the request a provider reads, and the frames it answers with"
 
 [lib]
 name = "lvpa_edge"
 crate-type = ["rlib"]
 
 [dependencies]
-anyhow = "1"
-bytes = "1"
-chrono = "0.4"
-futures = "0.3"
-log = "0.4"
-obf-agent-core = { path = "../../../third_party/agent-sdk/src/crates/core", features = ["stream-assembly"] }
-obf-agent-providers = { path = "../../../third_party/agent-sdk/src/crates/providers", default-features = false }
 lvpa-codebuddy-adapter = { path = "../codebuddy-adapter" }
 lvpa-qoder-adapter = { path = "../qoder-adapter" }
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider"] }
-serde_json = "1"
-tokio = { version = "1", features = ["rt", "sync", "time"] }
-tokio-stream = "0.1"
-tokio-util = "0.7"

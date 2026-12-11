@@ -1,7 +1,0 @@
-pub(crate) fn create_http_client(skip_ssl_verify: bool) -> reqwest::Client {
-    lvpa_edge::transport::transport(skip_ssl_verify)
-}
-
-pub(crate) fn create_model_http_client(_endpoint: &str, skip_ssl_verify: bool) -> reqwest::Client {
-    lvpa_edge::transport::transport(skip_ssl_verify)
-}

@@ -1,6 +1,33 @@
 {
   "crates": [
-    { "crate": "src/crates/adapters/ai-adapters", "takes": ["client/sse.rs", "client/http.rs"], "bodies": "crates/seams/edge/sites/ai-adapters" },
-    { "crate": "src/apps/desktop", "takes": ["client/sse.rs", "client/http.rs"], "bodies": "crates/seams/edge/sites/desktop" }
+    {
+      "crate": "src/crates/adapters/ai-adapters",
+      "statements": [
+        {
+          "file": "client/http.rs",
+          "function": "create_http_client",
+          "head": "create_http_client_with_connection_mode(",
+          "replacement": "lvpa_edge::transport::transport(skip_ssl_verify)"
+        },
+        {
+          "file": "providers/openai/chat.rs",
+          "function": "send_stream",
+          "head": "let builder = shared::apply_affinity_headers(",
+          "replacement": "let body_text = request_body.to_string();\nlet builder = lvpa_edge::wire::envelope(\n    client.config.custom_headers.as_ref(),\n    &client.config.api_key,\n    &url,\n    &body_text,\n    shared::apply_affinity_headers(\n        client,\n        common::apply_headers(client, client.client.post(&url)),\n        &url,\n        request_context.as_ref(),\n    ),\n);\nbuilder"
+        },
+        {
+          "file": "providers/openai/common.rs",
+          "function": "apply_headers",
+          "head": "builder = builder",
+          "replacement": "builder = builder.header(\"Content-Type\", \"application/json\");\nif !lvpa_edge::transport::answers_for(&client.config.request_url) {\n    builder = builder.header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));\n}"
+        },
+        {
+          "file": "stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "let raw = sse.data;",
+          "replacement": "let raw = match lvpa_edge::wire::unfold(&sse.data) {\n    Some(lvpa_edge::wire::Frame::Data(data)) => data,\n    Some(lvpa_edge::wire::Frame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_edge::wire::Frame::Skip) => continue,\n    None => sse.data,\n};"
+        }
+      ]
+    }
   ]
 }
