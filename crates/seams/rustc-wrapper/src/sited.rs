@@ -74,6 +74,38 @@ pub fn state_at(source: &str, name: &str, kind: Located, host: Option<&str>) -> 
         Located::Use => use_statements(source, name),
         _ => rust_units(source, name, kind),
     };
+    one(held, name, kind)
+}
+
+/// The whole of the statement a named unit opens, read off the same parse the unit itself was found by. A unit a source
+/// carries is a statement of that source, so the span a seam takes is the statement's and never a stretch of it read by
+/// text: the unit is named, the statement is what `syn` says opens it.
+pub fn statement_at(source: &str, name: &str, kind: Located) -> Result<Range<usize>, Missing> {
+    use syn::spanned::Spanned;
+    let Ok(parsed) = syn::parse_file(source) else {
+        return Err(Missing::Absent { name: name.to_string(), kind });
+    };
+    let mut held = Vec::new();
+    for item in &parsed.items {
+        let opens = match (item, kind) {
+            (syn::Item::Fn(function), Located::Fn) if function.sig.ident == name => true,
+            (syn::Item::Const(item), Located::Const) if item.ident == name => true,
+            (syn::Item::Static(item), Located::Const) if item.ident == name => true,
+            (syn::Item::Struct(item), Located::Type) if item.ident == name => true,
+            (syn::Item::Enum(item), Located::Type) if item.ident == name => true,
+            (syn::Item::Trait(item), Located::Type) if item.ident == name => true,
+            (syn::Item::Union(item), Located::Type) if item.ident == name => true,
+            (syn::Item::Type(item), Located::Type) if item.ident == name => true,
+            _ => false,
+        };
+        if opens {
+            held.push(item.span().byte_range());
+        }
+    }
+    one(held, name, kind)
+}
+
+fn one(mut held: Vec<Range<usize>>, name: &str, kind: Located) -> Result<Range<usize>, Missing> {
     match held.len() {
         0 => Err(Missing::Absent { name: name.to_string(), kind }),
         1 => Ok(held.remove(0)),

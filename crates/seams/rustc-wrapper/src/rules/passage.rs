@@ -7,7 +7,11 @@ pub fn rewrite(text: &str, rule: &Rule) -> Landed {
     let Ok(written) = std::fs::read_to_string(seam.owned.source()) else {
         return Landed::Unlanded;
     };
-    let Ok(site) = crate::sited::state_at(text, rule.name, rule.kind, rule.host) else {
+    let site = match rule.entry {
+        Some(_) => crate::sited::state_at(text, rule.name, rule.kind, rule.host),
+        None => crate::sited::statement_at(text, rule.name, rule.kind),
+    };
+    let Ok(site) = site else {
         return Landed::Unlanded;
     };
     match rule.entry {
