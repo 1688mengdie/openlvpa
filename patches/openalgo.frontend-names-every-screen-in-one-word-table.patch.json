@@ -22,7 +22,7 @@
       "file": "src/hooks/usePageTitle.ts",
       "name": "usePageTitle",
       "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openalgo-words/usePageTitle.ts", "name": "usePageTitle", "kind": "ts-fn" }
+      "writes": { "file": "crates/seams/openalgo-words/usePageTitle.ts", "name": "usePageTitle", "kind": "ts-fn", "at": "imports" }
     }
   ],
   "lands": [

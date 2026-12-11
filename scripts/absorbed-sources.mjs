@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { MEMBER_KINDS, applyAnchors, assertKind, onlyOne, seedText, seedUnitText } from './located.mjs';
+import { MEMBER_KINDS, applyAnchors, assertKind, lineEndOutsideGroups, onlyOne, seedText, seedUnitText } from './located.mjs';
 import { contentOf, lineTerminator, readJsonText, splitLines, tableEntries, tableHead, textLines } from './toml-lines.mjs';
 import { REPOSITORY_ROOT, targetDir, targetPath } from './target-dir.mjs';
 
@@ -764,6 +764,12 @@ export function anchorsOneAt(name, entry, source) {
       );
     }
   }
+  for (const site of sites) {
+    if (site.writes === undefined || typeof site.writes !== 'object' || site.writes?.at !== 'imports') continue;
+    const seed = seedText(join(REPOSITORY_ROOT, ...namedInsideTree(typeof site.writes === 'string' ? site.writes : site.writes.file).split('/')));
+    site.opened = readImports(seed).map((one) => one.text).join('\n');
+    site.opens = readImports(source).reduce((at, one) => Math.max(at, one.end), 0);
+  }
   const text = applyAnchors(entry, source, where, anchorAt);
   return { text, stated: sites.length };
 }
@@ -801,23 +807,22 @@ export function importLanded(standing, seed) {
   return standing === null ? seed : carryNames(readImports(standing), seed);
 }
 
-function carryNames(held, seed) {
-  const named = new Set(held.flatMap((one) => one.names));
-  const taken = new Set(held.map((one) => one.text));
-  const added = [];
-  for (const one of readImports(seed)) {
-    if (taken.has(one.text)) continue;
-    taken.add(one.text);
-    added.push(one.text);
-    const missing = one.names.filter((name) => !named.has(name) && name !== one.names[0]);
-    if (missing.length === 0) one.names.forEach((name) => named.add(name));
-    else taken.add(one.stated(missing[0]));
+/// The names a whole-file landing reads are the ones the file it replaces already binds and the ones its own head
+/// states: the standing imports stand first and whole, and a seed line whose names none of them binds follows them,
+/// while the seed's own head leaves the body alone.
+function carryNames(standing, seed) {
+  const seedHead = readImports(seed);
+  const body = seedHead.length === 0 ? seed : seed.slice(seedHead[seedHead.length - 1].end).replace(/^\n/u, '');
+  if (standing.length === 0) return seed;
+  const bound = new Set(standing.flatMap((one) => one.names));
+  const kept = [];
+  for (const one of seedHead) {
+    if (one.names.every((name) => bound.has(name))) continue;
+    one.names.forEach((name) => bound.add(name));
+    kept.push(one.text);
   }
-  if (added.length === 0) return seed;
-  const head = added.join('\n');
-  if (held.length === 0) return `${head}\n${seed}`;
-  const below = held[held.length - 1].end;
-  return `${seed.slice(0, below)}\n${head}${seed.slice(below)}`;
+  const head = standing.map((one) => one.text).concat(kept).join('\n');
+  return `${head}\n\n${body.replace(/^\n+/u, '')}`;
 }
 
 /// The import statements a text opens with, each with the names it binds: the run of statements at the head of the file,

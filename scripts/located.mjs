@@ -19,7 +19,7 @@ const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 
 const TOML_KEY = /^(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)$/u;
 
-const TS_LEAD = /(?:^|\n)[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?(?:function[ \t]*\*?|const|let|var|type|interface|enum|class)(?:[ \t]+|(?=[({]))/gu;
+const TS_LEAD = /(?:^|\n)[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?(?:function[ \t]*\*?|const|let|var|type|interface|enum|class)[ \t]+/gu;
 
 const OPENING = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
 
@@ -302,7 +302,7 @@ function lineEnd(text, at) {
 
 /// Where the line `at` stands on stops counting nothing it holds: an arrow function of a member's line stands on that
 /// line and opens a block of its own, so a head the member's line carries is no head the next unit opens.
-function lineEndOutsideGroups(text, at) {
+export function lineEndOutsideGroups(text, at) {
   const stop = lineEnd(text, at);
   const inner = text.slice(at, stop);
   let depth = 0;
@@ -603,7 +603,8 @@ export function applyAnchors(entry, source, where, find) {
   let last = 0;
   for (const site of sites) {
     out += source.slice(last, site.start);
-    out += site.written;
+    const opened = site.opened !== undefined && site.opens !== undefined && site.opens >= last && site.opens <= site.start ? `${site.opened}\n` : '';
+    out += opened + site.written;
     last = site.end;
   }
   return out + source.slice(last);

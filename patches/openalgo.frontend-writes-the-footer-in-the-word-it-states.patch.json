@@ -5,7 +5,7 @@
       "file": "src/components/layout/Footer.tsx",
       "name": "Footer",
       "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openalgo-words/footer.ts", "name": "Footer", "kind": "ts-fn" }
+      "writes": { "file": "crates/seams/openalgo-words/footer.ts", "name": "Footer", "kind": "ts-fn", "at": "imports" }
     }
   ]
 }
