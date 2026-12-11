@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench, standRun } from './target-dir.mjs';
 import { nshRelease } from './absorbed-sources.mjs';
@@ -8,11 +8,7 @@ const RELEASE_ROOT = 'https://github.com/longbridge/nsh/releases/download';
 
 const SHIM_SHAPE = /^nsh\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/iu;
 
-const STAMP = 'nsh.version';
-
 const INSTALL = 'install';
-
-const WebRuntimeFiles = ['nsh.js', 'nsh-browser.wasm', 'nsh-dev.wasm'];
 
 const WEB = 'web';
 
@@ -45,28 +41,12 @@ function parseVersion(text) {
   return stated === null ? null : `v${stated[1]}`;
 }
 
-function stamped(binary) {
-  const at = `${binary}.version`;
-  return existsSync(at) ? parseVersion(readFileSync(at, 'utf8')) : null;
-}
-
 function binaryAnswers(binary) {
   try {
-    const held = standRun(binary, ['--version'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    return { raw: held.read.trim(), version: parseVersion(held.read) };
+    return standRun(binary, ['--version'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).read.trim();
   } catch {
     return null;
   }
-}
-
-function installedVersion(release) {
-  const at = join(release.root, STAMP);
-  return existsSync(at) ? parseVersion(readFileSync(at, 'utf8')) : null;
-}
-
-function laidComponent(release, runtimeOf) {
-  const { directory } = release.components[WEB];
-  return WebRuntimeFiles.every((name) => existsSync(join(runtimeOf(release.root), directory, name)));
 }
 
 function download(asset, work, environment, release) {
@@ -90,10 +70,6 @@ function carried(from, to) {
       if (error.code !== 'EPERM' && error.code !== 'EBUSY') throw error;
     }
   }
-}
-
-function laidComponents(release) {
-  return NshRuntimes.every((runtimeOf) => laidComponent(release, runtimeOf));
 }
 
 function carryComponent(work, environment, release) {
@@ -138,24 +114,17 @@ async function fetchRelease(environment, release) {
     carried(unpacked, root);
     if (process.platform !== 'win32') chmodSync(nshBinary(release), 0o755);
     const answered = binaryAnswers(nshBinary(release));
-    if (answered === null || answered.version === null) throw new Error(`[nsh-tool] ${nshBinary(release)} names no version once it stands laid`);
+    if (parseVersion(answered) !== release.version) {
+      throw new Error(`[nsh-tool] ${nshBinary(release)} answers ${JSON.stringify(answered)} once it stands laid, and the pinned release reads ${release.version}`);
+    }
     carryComponent(work, environment, release);
-    writeFileSync(join(root, STAMP), `${answered.raw}\n`, 'utf8');
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
 export function fetchNsh(environment) {
-  const release = nshRelease();
-  const binary = nshBinary(release);
-  const answered = binaryAnswers(binary);
-  const current =
-    answered !== null &&
-    (answered.version ?? stamped(binary)) === release.version &&
-    installedVersion(release) === release.version &&
-    laidComponents(release);
-  return current ? Promise.resolve() : fetchRelease(environment, release);
+  return fetchRelease(environment, nshRelease());
 }
 
 export function nshEnvironment(environment) {

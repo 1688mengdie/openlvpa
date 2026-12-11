@@ -1461,12 +1461,8 @@ function takeDependencyRows(project) {
 
 export function memberDirectories() {
   if (memberCache !== null) return memberCache;
-  let held = [];
-  try {
-    held = expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
-  } finally {
-    memberCache = held.length === 0 ? null : held;
-  }
+  const held = expectedSegments().map(({ project, segments }) => treeMemberDirectories(project, segments.members ?? []));
+  memberCache = held.some((directories) => directories.size !== 0) ? held : memberCache;
   return memberCache;
 }
 
