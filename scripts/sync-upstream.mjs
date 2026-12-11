@@ -9,7 +9,6 @@ import {
   absorbedProjects,
   anchorsOneAt,
   buildConfigFiles,
-  carriedCardNames,
   compiledProjects,
   crateCardOf,
   crateEntryOf,
@@ -32,6 +31,7 @@ import {
   shellFace,
   shellFrameDirectories,
   shellIsGivenUp,
+  snapshotSections,
   takeRoot,
   treeMember,
   writtenPlaceOf,
@@ -45,17 +45,9 @@ import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { fetchNsh } from './nsh-tool.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
-import { readJsonText, splitLines, tableHead } from './toml-lines.mjs';
+import { splitLines, tableHead } from './toml-lines.mjs';
 
 const BENCH = writtenPlaceOf('lvpa-build-bench');
-
-function readJson(at) {
-  try {
-    return readJsonText(readFileSync(at, 'utf8'), at);
-  } catch (error) {
-    throw new Error(`[sync-upstream] ${at} does not read as JSON (${error.message})`);
-  }
-}
 
 function copyTree(from, to) {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });
@@ -75,36 +67,11 @@ export function landTree(project, environment) {
 
 function carryStatedCards(project, at) {
   if (mechanism(project) === 'python-payload') return;
-  const held = carriedLines(project);
-  for (const [where, section] of carriedTexts(project)) {
-    if (held.has(where)) continue;
+  for (const [where, section] of snapshotSections(project)) {
     const place = join(at, ...where.split('/').filter((part) => part !== '' && part !== '.'));
-    if (existsSync(place)) continue;
     mkdirSync(dirname(place), { recursive: true });
     writeFileSync(place, section.text, 'utf8');
   }
-}
-
-function carriedLines(project) {
-  return new Set(carriedCardNames(project).map((key) => key.split('\u0000')[1]));
-}
-
-function carriedTexts(project) {
-  const root = takeRoot(project);
-  const carried = [];
-  const walk = (dir, where) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const named = where === '' ? entry.name : `${where}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (!hiddenFromWalk(project, entry.name)) walk(join(dir, entry.name), named);
-        continue;
-      }
-      if (entry.name !== TREE_MANIFEST || hiddenFromWalk(project, entry.name)) continue;
-      carried.push([named, { text: readFileSync(join(dir, entry.name), 'utf8') }]);
-    }
-  };
-  walk(root, '');
-  return carried;
 }
 
 function mirroredHomes(projects) {
@@ -124,7 +91,7 @@ function writeDerivedFace(project, tree) {
   const face = shellFace();
   if (face === null) return;
   const at = join(tree, ...shellFrameDirectories(project));
-  const stated = readJson(at);
+  const stated = face.card;
   const window = derivedWindow(face, tree);
   writeFileSync(at, `${JSON.stringify({ ...stated, ...window }, null, 2)}\n`, 'utf8');
 }
@@ -473,7 +440,8 @@ export function take(projects, environment) {
   for (const project of projects) landTree(project, environment);
 }
 
-function landMirror(project, homes) {
+function landMirror(project, projects) {
+  const homes = mirroredHomes(projects);
   const take = takeRoot(project);
   writeDerivedFace(project, take);
   takeLocks(project);
@@ -543,13 +511,12 @@ function payload(projects, environment) {
 
 /** @returns {Promise<void>} */
 export async function compose(projects, environment) {
-  const homes = mirroredHomes(projects);
   for (const project of projects) {
     if (payloadTree(project)) {
       landPayload(project);
       continue;
     }
-    landMirror(project, homes);
+    landMirror(project, projects);
   }
   await fetchNsh(environment);
   payload(projects, environment);
