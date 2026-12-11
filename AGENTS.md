@@ -272,8 +272,8 @@ PR 须链 issue，正文首行 `Closes #<issue号>`；无 issue 的 PR 一律打
 
 | 路径 | 内容 |
 |:--|:--|
-| `E:/openlvpa` | 生成类源码，公开仓 |
-| `G:/taiji-custom/lnfu` | 旧 LNFU 面，已封存，只作取材与参照 |
+| `E:/lvpa-baselines` | 原料定位面，唯一一处。三份只读浅克隆：`openbitfun`、`openalgo`、`lnfu`。读之前先更新到其声明分支最新 |
+| `G:/taiji-custom/lnfu` | 旧 LNFU 工作面，已封存；取材一律读 `E:/lvpa-baselines/lnfu` |
 | `G:/external-references` | 外部参考区，只读取材 |
 
 | 项 | 值 |
