@@ -9,48 +9,49 @@
     },
     {
       "file": "src/miniapp/types.rs",
-      "name": "chrome",
+      "name": "ai_context",
       "kind": "unit-member",
       "host": "MiniApp",
       "writes": { "file": "crates/seams/openbitfun-miniapp/types.miniappBackend", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/types.rs",
-      "name": "chrome",
+      "name": "ai_context",
       "kind": "unit-member",
       "host": "MiniAppMeta",
       "writes": { "file": "crates/seams/openbitfun-miniapp/types.metaBackend", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/types.rs",
-      "name": "chrome",
+      "name": "ai_context",
       "kind": "unit-member",
-      "host": "From<&MiniApp> for MiniAppMeta",
+      "host": "MiniAppMeta",
+      "through": "ai_context",
       "writes": { "file": "crates/seams/openbitfun-miniapp/types.metaConversion", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/lifecycle.rs",
-      "name": "crate",
+      "name": "MiniAppUpdatePatch",
       "kind": "rs-use",
       "writes": { "file": "crates/seams/openbitfun-miniapp/lifecycle.importBackend", "name": "MiniAppBackend", "kind": "rs-use" }
     },
     {
       "file": "src/miniapp/lifecycle.rs",
-      "name": "chrome",
+      "name": "ai_context",
       "kind": "unit-member",
       "host": "MiniAppUpdatePatch",
       "writes": { "file": "crates/seams/openbitfun-miniapp/lifecycle.patchBackend", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/lifecycle.rs",
-      "name": "chrome",
+      "name": "ai_context",
       "kind": "unit-member",
       "host": "MiniAppCreateInput",
       "writes": { "file": "crates/seams/openbitfun-miniapp/lifecycle.createInputBackend", "name": "backend", "kind": "rs-field" }
     },
     {
       "file": "src/miniapp/lifecycle.rs",
-      "name": "chrome",
+      "name": "ai_context",
       "kind": "unit-member",
       "host": "apply_update_patch",
       "through": "ai_context",
@@ -58,10 +59,10 @@
     },
     {
       "file": "src/miniapp/lifecycle.rs",
-      "name": "chrome",
+      "name": "ai_context",
       "kind": "unit-member",
-      "host": "new_app",
-      "through": "chrome",
+      "host": "build_created_app",
+      "through": "ai_context",
       "writes": { "file": "crates/seams/openbitfun-miniapp/lifecycle.createBackend", "name": "chrome", "kind": "rs-field" }
     }
   ]

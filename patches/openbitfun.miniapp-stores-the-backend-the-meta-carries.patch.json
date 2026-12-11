@@ -1,5 +1,5 @@
 {
-  "landed": "member:openbitfun/src/crates/contracts/product-domains",
+  "landed": "member:openbitfun/src/crates/assembly/core",
   "applies": [
     {
       "files": ["src/miniapp/storage.rs"],
@@ -13,17 +13,9 @@
       "files": ["src/miniapp/storage.rs"],
       "name": "i18n",
       "kind": "unit-member",
-      "host": "load_draft",
+      "host": "load_draft_app",
       "through": "END",
       "writes": { "file": "crates/seams/openbitfun-miniapp/storage.draftBackend", "name": "i18n", "kind": "rs-field" }
-    },
-    {
-      "files": ["src/miniapp/storage.rs"],
-      "name": "chrome",
-      "kind": "unit-member",
-      "host": "sample_app",
-      "through": "END",
-      "writes": { "file": "crates/seams/openbitfun-miniapp/storage.sampleBackend", "name": "chrome", "kind": "rs-field" }
     }
   ]
 }
