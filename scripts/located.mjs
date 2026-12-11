@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 export const LOCATED_KINDS = Object.freeze([
   'rs-fn', 'rs-type', 'rs-field', 'rs-variant', 'rs-call', 'rs-use',
-  'toml-key', 'ts-fn', 'ts-type', 'ts-const', 'json-key', 'jsx-element', 'unit-member',
+  'toml-key', 'ts-fn', 'ts-type', 'ts-const', 'ts-use', 'json-key', 'jsx-element', 'unit-member',
   'path', 'filename',
 ]);
 
@@ -269,8 +269,8 @@ function rsFields(text, name, host) {
 }
 
 /// The statement a module writes to introduce a name: the binding it states is the name, and the range is the whole
-/// statement, so a seam takes its place and every name the statement introduces with it. A module that is no Rust source
-/// states its bindings as imports.
+/// statement, so a seam takes its place and every name the statement introduces with it. A Rust source states its
+/// bindings as `use`, a TypeScript source as `import` or `export`, and neither reads the other's statement.
 function useStatements(text, name, file) {
   const found = [];
   const head = rustFile(file) ? /(?:^|\n)[ \t]*(?:pub[ \t]+)?use[ \t]+/gu : /(?:^|\n)[ \t]*(?:import|export)[ \t]+/gu;
@@ -375,6 +375,9 @@ export function stateAt(source, name, kind, host, file, through) {
     case 'rs-variant':
       return rsUnits(source, name, kind);
     case 'rs-use':
+      return useStatements(source, name, file);
+    case 'ts-use':
+      if (rustFile(file)) return [];
       return useStatements(source, name, file);
     case 'rs-field':
       return rsFields(source, name, host);
@@ -598,6 +601,13 @@ export function applyAnchors(entry, source, where, find) {
           'each unit it names',
       );
     }
+  }
+  let out = '';
+  let last = 0;
+  for (const site of sites) {
+    const body = site.written ?? source.slice(site.start, site.end);
+    out += source.slice(last, site.start) + body;
+    last = site.end;
   }
   return insertHeads(out + source.slice(last), headsOf(entry, source));
 }
