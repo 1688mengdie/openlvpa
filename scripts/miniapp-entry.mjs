@@ -24,7 +24,7 @@ const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
 const BACKEND_ADAPTER = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-backend');
 
-/** The assets one built-in app carries, each read off the place the landing holds it: the five names `builtin_source_files` writes. */
+/** The assets one built-in app carries under `source`, in the names `builtin_source_files` states them in. */
 const LANDED = Object.freeze({
   page: 'index.html',
   style: 'style.css',
@@ -500,8 +500,8 @@ function resolvedBackend(project) {
     }
     held[place] = name;
   }
-  if (held.entry === undefined || held.requirements === undefined) {
-    throw new Error(`[sync-openalgo-frontend] ${project.id} states the backend it carries on no entry or no requirements file`);
+  if (held.entry === undefined || held.requirements === undefined || held.served === undefined) {
+    throw new Error(`[sync-openalgo-frontend] ${project.id} states the backend it carries on no entry, no requirements file, or no directory it serves`);
   }
   return Object.freeze(held);
 }
@@ -519,14 +519,15 @@ function readEntry(project, stated) {
 
 /**
  * Every place of the landing, by its path below the app directory `PathManager::miniapps_dir` seeds the app into, each
- * with the text it carries: the program the card names, the requirements its closure is read off, the tree kept beside it
- * under `served`, and every asset the built tree states below `source`.
+ * with the text it carries: the assets the built tree states below `source`, and the program, its requirements and the
+ * directory it serves below `served`. The card the host opens names the program by the one path it states, so the path of
+ * the card is the path of the landing and nothing else names it.
  */
 function landingPlaces(project, backend, built) {
   const places = new Map();
-  places.set(backend.entry, readEntry(project, backend.entry));
-  places.set(backend.requirements, readEntry(project, backend.requirements));
   for (const [name, body] of built) places.set(`${LANDED.source}/${name}`, body);
+  places.set(`${backend.served ?? ''}/${backend.entry}`.replace(/^\/+/u, ''), readEntry(project, backend.entry));
+  places.set(`${backend.served ?? ''}/${backend.requirements}`.replace(/^\/+/u, ''), readEntry(project, backend.requirements));
   return places;
 }
 
@@ -539,7 +540,8 @@ function cardOf(payload, name, backend) {
     throw new Error(`[sync-openalgo-frontend] ${name} reads as ${JSON.stringify(card)}, and a card the host opens is an object`);
   }
   const chrome = card.chrome ?? {};
-  return `${JSON.stringify({ ...card, chrome: { ...chrome, backend: { ...chrome.backend, root: backend.served ?? '', command: [payload[DECLARED.closure[1]]] } } }, null, 2)}\n`;
+  const served = backend.served ?? '';
+  return `${JSON.stringify({ ...card, chrome: { ...chrome, backend: { ...chrome.backend, root: served, entry: backend.entry, command: [payload[DECLARED.closure[1]]] } } }, null, 2)}\n`;
 }
 
 function landAndReleasePayload(project) {
@@ -561,7 +563,8 @@ function landAndReleasePayload(project) {
   for (const name of ['backend.py', '__main__.py']) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));
   }
-  return [{ id: project.id, at: payloadBundles(project, { places, requirements: places.get(backend.requirements) }) }];
+  const requirements = `${backend.served}/${backend.requirements}`.replace(/^\/+/u, '').replace(/\/\.\//gu, '/');
+  return [{ id: project.id, at: payloadBundles(project, { places, requirements: places.get(requirements) }) }];
 }
 
 /**

@@ -1,7 +1,8 @@
 """Runs the backend a MiniApp carries.
 
-The identity card beside this module states the program the host starts and the directory it starts that program in; this
-module starts it with the staged closure first on the path, so that a host with no package index of its own still runs it.
+The tree the host starts stands whole beside this module: `app.py` runs with the directory the card names as its working
+directory and with the closure staged under this module first on the path, so a host carrying no package index of its own
+still runs it.
 """
 
 import json
@@ -21,8 +22,7 @@ def declared():
 
 def main():
     backend = declared()
-    root = backend.get("root") or ""
-    work_dir = os.path.join(SOURCE_DIR, "..", root)
+    work_dir = os.path.normpath(os.path.join(SOURCE_DIR, "..", backend["root"]))
     entry = os.path.normpath(os.path.join(work_dir, backend["entry"]))
     if not os.path.isfile(entry):
         raise SystemExit(f"openalgo backend entry {entry} stands nowhere, and the card states it as {backend['entry']!r}")
