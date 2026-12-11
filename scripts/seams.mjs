@@ -97,10 +97,7 @@ export function composedCard() {
   const text = readFileSync(rootCardPath(), 'utf8');
   const { lines, open, close } = memberRowsOf(text);
   if (open === -1 || close === -1) throw new Error(`[seams] ${rootCardPath()} states no members, and a crate this repository adds is a member of it`);
-  const held = new Set([...lines.slice(open, close).join('\n').matchAll(/"([^"]*)"/gu)].map((found) => found[1]));
-  const rows = [...adapterCrates().map((crate) => crate.at), ...Object.values(CARRIED_CRATES)]
-    .filter((at) => !held.has(at))
-    .map((at) => `    ${JSON.stringify(at)},`);
+  const rows = [...adapterCrates().map((crate) => crate.at), ...Object.values(CARRIED_CRATES)].map((at) => `    ${JSON.stringify(at)},`);
   lines.splice(close, 0, ...rows);
   return lines.join('\n');
 }
