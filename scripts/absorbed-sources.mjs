@@ -459,6 +459,28 @@ export function declaredPatchFiles() {
     });
 }
 
+/** The one declaration that hands the words of its tree to this repository: the root it reads and the two files it stands in. */
+export function wordsLanding() {
+  const held = declaredPatchFiles().filter((entry) => entry.face?.words !== undefined);
+  if (held.length !== 1) {
+    throw new Error(`[absorbed-sources] ${held.length} declaration(s) of ${PATCH_DIRECTORY} state a \`words\` landing, and the words of one tree stand in one place of it`);
+  }
+  const { face, place } = held[0];
+  const declared = face.words;
+  const under = declared?.under;
+  if (typeof under !== 'string' || under === '' || under.startsWith('/') || under.includes('..')) {
+    throw new Error(`[absorbed-sources] patches/${held[0].name} states \`words.under\` as ${JSON.stringify(under)}, and the words stand below a directory of the tree they are read from`);
+  }
+  const at = (key) => {
+    const stated = declared[key];
+    if (typeof stated !== 'string' || stated === '' || stated.startsWith('/') || stated.includes('..')) {
+      throw new Error(`[absorbed-sources] patches/${held[0].name} states \`words.${key}\` as ${JSON.stringify(stated)}, and a file of the words stands inside the tree they are read from`);
+    }
+    return join(mirrorRoot({ id: place.tree }), ...segmentsOf(under), ...segmentsOf(stated));
+  };
+  return Object.freeze({ root: join(mirrorRoot({ id: place.tree }), ...segmentsOf(under)), table: at('table'), reader: at('reader') });
+}
+
 function payloadLands() {
   const at = join(SCRIPT_DIR, 'miniapp-payload.json');
   if (!existsSync(at)) return [];

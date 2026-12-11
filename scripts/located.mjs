@@ -566,9 +566,6 @@ export function onlyOne(source, name, kind, where, host, file, through) {
 }
 
 export function seedText(seed) {
-  if (!existsSync(seed)) {
-    throw new Error(`${seed} stands nowhere, and a declaration writes the text it lands off one stated copy`);
-  }
   return readFileSync(seed, 'utf8').split('\r\n').join('\n');
 }
 

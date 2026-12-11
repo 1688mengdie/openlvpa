@@ -20,7 +20,7 @@ import { pnpmEntry } from './pnpm-entry.mjs';
 import { seedText } from './located.mjs';
 import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
-import { sentencesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
+import { keysIn, sentencesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
 import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
 import { translated } from '../crates/seams/openalgo-words/generate.mjs';
 
@@ -542,7 +542,12 @@ function selfContainedModule(project, page, written) {
         `at ${missing[0].where} as ${JSON.stringify(missing[0].value)}: a view that reads its English back through a table is no Chinese ` +
         `view, and this chain lands none of it`,
     );
-  }  const entryName = held[entry].name;
+  }
+  const keys = new Set(words.keys());
+  for (const text of [page.stated, ...held.map((chunk) => chunk.body)]) {
+    for (const [, key] of keysIn(text, reading)) keys.add(key);
+  }
+  const entryName = held[entry].name;
   let hand = 0;
   let pageText = '';
   for (const [from, to] of page.indices) {
@@ -558,8 +563,7 @@ function selfContainedModule(project, page, written) {
     chunks: held,
     table,
     text: [
-      `const WORDS = ${tableText(table.rows).replace(/^export const WORDS = /u, '').replace(/ as const\n$/u, '\n')}`,
-      WORD_FOR,
+      `import {\n${[...keys].sort().map((key) => `  ${key},`).join('\n')}\n} from '../i18n'`,
       'const __openalgo_exports__ = {};',
       'const __openalgo_modules__ = {};',
       `const __openalgo_base__ = { ${JSON.stringify(entryName)}: ${JSON.stringify(`data:text/javascript;base64,${Buffer.from(pageText, 'utf8').toString('base64')}`)} };`,
@@ -570,11 +574,6 @@ function selfContainedModule(project, page, written) {
     ].join('\n'),
   };
 }
-
-const WORD_FOR = [
-  'const SLOTS = /\\{([^}]+)\\}/gu;',
-  'const wordFor = (key, values = {}) => (WORDS[key] ?? key).replace(SLOTS, (whole, slot) => (slot in values ? String(values[slot]) : whole));',
-].join('\n');
 
 /// The words this repository states under a key of its own: the data files the words stand in, one table over which the
 /// helpers are stated. A word a page renders and this table states no Chinese for is reported rather than filled in.

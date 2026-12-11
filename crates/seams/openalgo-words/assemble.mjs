@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { holdsNoWord, keyOf, tagsOf, translated } from './generate.mjs';
+import { join } from 'node:path';
+import { keyOf, translated } from './generate.mjs';
 
-/// The file a table of words stands in, and the file a page reads them through.
+/// The file the table of words stands in, and the file the helpers over it stand in.
 const TABLE = 'words.ts';
+
+const READING = 'i18n.ts';
 
 /// The sentences a source states as a word React renders, each with the place it stands at.
 function wordsOfSite(text) {
@@ -52,24 +54,19 @@ export function tableOf(seed) {
   return { rows: [...table.entries()].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0)), stated: table.size, seedRows: seed.size };
 }
 
-/// The body a page lands as: the text it states with every word React renders replaced by the key the table states it
-/// under. A word the table states nowhere is left as it stands and reported, so no page lands a half-translated view
-/// claiming the whole.
-export function pageBody(text, table, where) {
-  const held = translated(text, table);
-  return { body: held.text, missing: held.missing.map((site) => ({ ...site, where })), sites: held.sites };
+/// The keys a body names as the words it renders, each with the key it stands under, so a view reads one key per word.
+export function keysIn(body, table) {
+  const found = new Map();
+  for (const site of translated(body, table).sites) found.set(site.value, site.key);
+  return [...found.entries()];
 }
 
-/// The keys a body reads, in the order it reads them, so the line a page opens with names only what it uses.
-export function keysReadIn(body) {
-  return [...new Set([...body.matchAll(/wordFor(?:<[^>]*>)?\('([^']+)'\)/gu)].map((one) => one[1]))];
-}
-
+/// The file the table stands in: every row this repository states, under the key it is read by.
 export function tableText(rows) {
   return `export const WORDS = {\n${rows.map(([key, word]) => `  '${key}': '${word.replace(/\\/gu, '\\\\').replace(/'/gu, "\\'").replace(/\r?\n/gu, '\\n')}',`).join('\n')}\n} as const\n`;
 }
 
-/// The reading a page does: the table it reads its words from, then the helpers this repository states over it.
+/// The file the helpers stand in: the table beside it, and the one reader every view names a key through.
 export function readingText(seed) {
   const opening = seed.indexOf('\n');
   const body = opening === -1 ? '' : seed.slice(opening);
@@ -77,4 +74,9 @@ export function readingText(seed) {
   return `import { WORDS } from './${TABLE.replace(/\.ts$/u, '')}'\n${held}`;
 }
 
-export { holdsNoWord, keyOf, tagsOf };
+/// The line a site opens with: the reader, and the keys that site names.
+export function headText(keys) {
+  return `import { ${keys.join(', ')} } from './${READING.replace(/\.ts$/u, '')}'`;
+}
+
+export { keyOf };

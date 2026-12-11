@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { useLocation } from 'react-router'
 import { type Word, wordFor } from '@/i18n/words'
 
 const PAGE_WORDS = {
@@ -88,9 +90,13 @@ const PATTERN_WORDS = [
   { pattern: /^\/websocket\/test\/\d+$/, title: 'page.websocketTest' },
 ] as const satisfies ReadonlyArray<{ pattern: RegExp; title: Word }>
 
-export function titleFor(pathname: string): string {
-  const held: Word | undefined =
-    PAGE_WORDS[pathname as keyof typeof PAGE_WORDS] ??
-    PATTERN_WORDS.find((one) => one.pattern.test(pathname))?.title
-  return wordFor(held ?? 'brand.name')
+export function usePageTitle() {
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    const held: Word | undefined =
+      PAGE_WORDS[pathname as keyof typeof PAGE_WORDS] ??
+      PATTERN_WORDS.find((one) => one.pattern.test(pathname))?.title
+    document.title = held === undefined ? wordFor('brand.name') : `${wordFor(held)} | ${wordFor('brand.name')}`
+  }, [pathname])
 }

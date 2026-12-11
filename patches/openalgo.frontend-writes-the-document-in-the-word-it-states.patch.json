@@ -2,16 +2,21 @@
   "landed": "frontend:openalgo/frontend",
   "lands": [
     {
+      "file": "src/i18n/words.ts",
+      "writes": "crates/seams/openalgo-words/words.ts"
+    },
+    {
+      "file": "src/i18n.ts",
+      "writes": "crates/seams/openalgo-words/i18n.ts"
+    },
+    {
       "file": "src/hooks/pageTitles.ts",
       "writes": "crates/seams/openalgo-words/pageTitles.ts"
     }
   ],
-  "anchors": [
-    {
-      "file": "src/hooks/usePageTitle.ts",
-      "name": "usePageTitle",
-      "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openalgo-words/documentTitle.ts", "name": "usePageTitle", "kind": "ts-fn", "host": "usePageTitle" }
-    }
-  ]
+  "words": {
+    "under": "src",
+    "table": "src/i18n/words.ts",
+    "reader": "src/i18n.ts"
+  }
 }

@@ -16,6 +16,7 @@ import {
   seedAt,
   seriesHome,
   takeRoot,
+  wordsLanding,
   writesWholeFiles,
   writtenPlaceOf,
   writtenProducts,
@@ -26,6 +27,10 @@ import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { carriedResources } from '../crates/seams/openbitfun-miniapp/carried-resources.mjs';
 import { snapshotPython } from '../crates/wiring/python-runtime.mjs';
+import { readingText, sourcesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
+import { seedOf } from '../crates/seams/openalgo-words/seed.mjs';
+import { translated } from '../crates/seams/openalgo-words/generate.mjs';
+import { seedText } from './located.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
 const CARRIED_ROOT = 'resources';
@@ -76,6 +81,7 @@ export async function compose(projects, environment) {
 function patchOne(name, place, site, face) {
   const at = join(mirrorRoot({ id: place.tree }), ...site.file.split('/'));
   if (writesWholeFiles(face)) {
+    if (!existsSync(seedAt(site.writes))) return;
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, seedAt(site.writes), 'utf8');
     return;
@@ -106,6 +112,8 @@ function restated(text, { table, head }, rows) {
 /**
  * Every declaration laid where it names, then the tables the root card carries from the trees restated in one place;
  * a crate a declaration brings stands as a row of the dependency table, the one reach every crate of the workspace reads.
+ * A declaration that hands a tree its words states the files they stand in, written whole from the seed's own data once
+ * every site of the tree states them.
  */
 function patches() {
   const declared = declaredPatchFiles();
@@ -121,7 +129,35 @@ function patches() {
     const text = restated(readFileSync(root, 'utf8'), carried, rows);
     writeFileSync(root, carried.table === 'workspace.dependencies' ? carriedPatchEdges(TREE_MANIFEST, text, [...crates.values()]) : text, 'utf8');
   }
+  words();
   console.log(`[sync-upstream] patches: ${declared.length} declaration(s) stand laid, and the root card carries the tables they add to`);
+}
+
+/**
+ * The words of the tree a declaration hands over, written where a view of it reads them: the table every row the seed
+ * states, then the helpers over it. A sentence a site of that tree renders and the seed states no Chinese for is
+ * reported rather than left in English, so no view lands half translated.
+ */
+function words() {
+  const landing = wordsLanding();
+  const seed = seedOf(join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-words', 'zh'));
+  const table = tableOf(seed);
+  const stated = new Map(table.rows);
+  const missing = [];
+  for (const at of sourcesOf(landing.root)) {
+    for (const site of translated(readFileSync(at, 'utf8'), {}).sites) {
+      if (!stated.has(site.key)) missing.push({ ...site, where: relative(landing.root, at) });
+    }
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `[sync-upstream] ${missing.length} word(s) ${landing.root} renders stand under no Chinese row of the table, the first at ` +
+        `${missing[0].where} as ${JSON.stringify(missing[0].value)}: a view that reads its English back through a table is no Chinese view`,
+    );
+  }
+  writeFileSync(landing.table, tableText(table.rows), 'utf8');
+  writeFileSync(landing.reader, readingText(seedText('crates/seams/openalgo-words/i18n.ts')), 'utf8');
+  console.log(`[sync-upstream] words: ${table.stated} word(s) stand in ${relative(REPOSITORY_ROOT, landing.table)} and ${relative(REPOSITORY_ROOT, landing.reader)}`);
 }
 
 function fronts(projects, environment) {
