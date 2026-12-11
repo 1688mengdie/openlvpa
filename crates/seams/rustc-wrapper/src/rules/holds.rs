@@ -13,8 +13,6 @@ type Unit = (usize, usize, String);
 
 const FORMS: [(&str, fn(&str) -> Vec<Unit>); 2] = [("call", calls), ("const", constants)];
 
-const OPENING: &str = "\nmod lvpa_landed {\nuse super::*;\n";
-
 const MODULE: &str = "mod lvpa_landed";
 
 fn form_of(stated: &str) -> Result<fn(&str) -> Vec<Unit>, String> {
@@ -138,6 +136,27 @@ fn module_at(text: &str) -> Option<(usize, usize)> {
     closing(text.as_bytes(), at + text[at..].find('{')?).map(|end| (at, end))
 }
 
+/// Every import the seed states, taking what the seed takes and nothing the host file states of its own: a name the file
+/// does not import stays a name the file states, so the body lands in the file's own terms.
+fn imports(text: &str) -> String {
+    let mut held = Vec::new();
+    let mut rest = 0;
+    while let Some(found) = text[rest..].find("use ") {
+        let at = rest + found;
+        let line = match text[at..].find(';') {
+            Some(end) => &text[at..at + end + 1],
+            None => break,
+        };
+        let inside = &line["use ".len()..line.len() - 1];
+        held.push(match inside.split_once(" as ") {
+            Some((origin, alias)) => format!("use {} as {};", origin.trim(), alias.trim()),
+            None => format!("use {inside};"),
+        });
+        rest = at + line.len();
+    }
+    held.join("\n")
+}
+
 /// The text a site lands: the unit the file states stands where it stands, and the body the seed states for that site
 /// follows it in a module of its own, so this pass adds a body beside the host's units and rewrites none of them. Every
 /// site of one file stands inside that one module, and the last site of it closes the module.
@@ -155,7 +174,8 @@ pub fn landed(text: &str, site: &Site<'_>, spec: &CrateSpec, more: bool) -> Resu
         }
     };
     let body = std::fs::read_to_string(spec.seed().join(site.writes)).map_err(|error| format!("{} does not read: {error}", site.writes))?;
-    let mut out = String::with_capacity(text.len() + body.len() + OPENING.len() + 3);
+    let opening = format!("\nmod lvpa_landed {{\n{}\n", imports(&body));
+    let mut out = String::with_capacity(text.len() + body.len() + opening.len() + 3);
     match module_at(text) {
         Some((_, close)) => {
             out.push_str(&text[..close - 1]);
@@ -174,7 +194,7 @@ pub fn landed(text: &str, site: &Site<'_>, spec: &CrateSpec, more: bool) -> Resu
             if !text[..end].ends_with('\n') {
                 out.push('\n');
             }
-            out.push_str(OPENING);
+            out.push_str(&opening);
             out.push_str(body.trim_end_matches('\n'));
             out.push('\n');
             if !more {

@@ -59,7 +59,7 @@ pub static BUILTIN_APPS: &[BuiltinMiniAppBundle] = &[
         html: include_str!("../../assets/openalgo/index.html"),
         css: include_str!("../../assets/openalgo/style.css"),
         ui_js: include_str!("../../assets/openalgo/ui.js"),
-        worker_js: "// The page this product lands runs its own program in the page: the worker of the bundle is the empty one.\n",
+        worker_js: "",
         esm_dependencies_json: include_str!("../../assets/openalgo/esm_dependencies.json"),
     },
 ];
