@@ -240,7 +240,7 @@ function rsUnits(text, name, kind = 'any') {
 /// The words a Rust item opens with, by the kind a declaration names: a type stands as a struct, an enum, a trait or
 /// a type alias, a function as a fn, and neither reads the other's head.
 export const RS_HEADS = Object.freeze({
-  'rs-type': 'struct|enum|trait|type|use',
+  'rs-type': 'struct|enum|trait|type',
   'rs-fn': 'fn|const|static|mod',
   any: 'fn|struct|enum|trait|mod|const|static|type|impl',
 });
@@ -284,7 +284,7 @@ function useStatements(text, name, file) {
       found.push({ start: at, end: stop });
       continue;
     }
-    const stated = text.slice(at, lineEnd(text, at));
+    const stated = text.slice(at, lineEndOutsideGroups(text, at));
     if (!new RegExp(`(?:^|[^A-Za-z0-9_$])${escape(name)}(?:$|[^A-Za-z0-9_$])`, 'u').test(stated)) continue;
     const opens = stated.indexOf('{');
     const closes = stated.lastIndexOf('}');
@@ -298,6 +298,21 @@ function useStatements(text, name, file) {
 function lineEnd(text, at) {
   const stop = text.indexOf('\n', at);
   return stop === -1 ? text.length : stop;
+}
+
+/// Where the line `at` stands on stops counting nothing it holds: an arrow function of a member's line stands on that
+/// line and opens a block of its own, so a head the member's line carries is no head the next unit opens.
+function lineEndOutsideGroups(text, at) {
+  const stop = lineEnd(text, at);
+  const inner = text.slice(at, stop);
+  let depth = 0;
+  for (let scan = 0; scan < inner.length; scan += 1) {
+    const character = inner[scan];
+    if (character === '(' || character === '[' || character === '{') depth += 1;
+    if (character === ')' || character === ']' || character === '}') depth -= 1;
+    if (depth === 0 && (character === '=' || character === ':')) return at + scan;
+  }
+  return stop;
 }
 
 function tomlRows(text, name) {
