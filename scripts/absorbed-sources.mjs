@@ -259,6 +259,11 @@ export function siteOf(place, site) {
   return { ...site, file: siteFile(place, site.file) };
 }
 
+/** Whether a declaration's sites land only on files the take laid: a `lands` entry writes the whole file, so no file stands there first. */
+export function writesWholeFiles(face) {
+  return Array.isArray(face?.lands) && face.lands.some((entry) => typeof entry?.file === 'string' && entry.file !== '');
+}
+
 /** The file a declaration lands on, inside the tree it names. */
 export function laidFileOf(place, file) {
   return join(mirrorRoot({ id: place.tree }), ...segmentsOf(file));

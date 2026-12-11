@@ -17,6 +17,7 @@ import {
   seedAt,
   seriesHome,
   takeRoot,
+  writesWholeFiles,
   writtenPlaceOf,
   writtenProducts,
 } from './absorbed-sources.mjs';
@@ -54,9 +55,9 @@ function landPayload(project) {
   });
 }
 
-function patchOne(name, place, site) {
+function patchOne(name, place, site, face) {
   const at = join(mirrorRoot({ id: place.tree }), ...site.file.split('/'));
-  if (site.writes !== undefined && site.anchors === undefined && site.removes === undefined) {
+  if (writesWholeFiles(face)) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, seedAt(site.writes), 'utf8');
     return;
@@ -92,7 +93,7 @@ function patches() {
   const declared = declaredPatchFiles();
   const crates = new Map();
   for (const { name, place, face } of declared) {
-    for (const site of faceFiles(face, place)) patchOne(name, place, site);
+    for (const site of faceFiles(face, place)) patchOne(name, place, site, face);
     for (const crate of Array.isArray(face?.crates) ? face.crates : []) crates.set(crate.key, crate);
   }
   const root = join(mirrorRoot(seriesHome()), TREE_MANIFEST);
@@ -113,14 +114,17 @@ function fronts(projects, environment) {
   }
 }
 
+function release(project, target) {
+  return syncOpenAlgoFrontend(project, target);
+}
+
 function payload(projects, environment) {
   const declared = payloadDeclaration();
   const project = payloadProject(projects, declared);
   const product = buildMiniApp(project, declared, environment);
-  for (const held of syncOpenAlgoFrontend(projects)) {
-    console.log(`[sync-upstream] payload: ${held.id} stands landed at ${held.target} from the product at ${product}`);
+  for (const held of release(project, payloadLandingOf(project))) {
+    console.log(`[sync-upstream] payload: ${held.id} stands released from the product at ${product} into ${held.target}`);
   }
-  console.log(`[sync-upstream] payload: the MiniApp of ${project.id} stands at ${payloadLandingOf(project)}`);
 }
 
 /** @returns {Promise<void>} */

@@ -148,8 +148,6 @@ const DECLARED = Object.freeze({
 
 export const payloadDeclaration = readPayloadDeclaration;
 
-export const landingDeclarations = carriedDeclarations;
-
 export const syncOpenAlgoFrontend = landAndReleasePayload;
 
 function readPayloadDeclaration() {
@@ -636,26 +634,6 @@ function landingProduct(project) {
   return root;
 }
 
-function landMiniApp(project, payload) {
-  const tree = payloadFrontendOf(project);
-  for (const { name, face, place } of landingDeclarations(payload)) {
-    for (const entry of faceFiles(face, place)) {
-      const at = join(tree, ...entry.file.split('/'));
-      if (entry.writes !== undefined && entry.anchors === undefined) {
-        mkdirSync(dirname(at), { recursive: true });
-        writeFileSync(at, seedAt(entry.writes), 'utf8');
-        continue;
-      }
-      if (!existsSync(at)) {
-        throw new Error(`[sync-openalgo-frontend] patches/${name} lands ${entry.file} and ${at} stands nowhere in ${tree}`);
-      }
-      const source = readFileSync(at, 'utf8').replace(/\r\n/g, '\n');
-      const held = anchorsOneAt(name, { ...entry, tree: place.tree }, source);
-      if (held.text !== source) writeFileSync(at, held.text, 'utf8');
-    }
-    console.log(`[sync-openalgo-frontend] patches/${name}: ${faceFiles(face, place).length} file(s) named in ${tree}`);
-  }
-}
 export function buildMiniApp(project, payload, environment) {
   landMiniApp(project, payload);
   const tree = payloadFrontendOf(project);
@@ -786,14 +764,12 @@ function placeInLanding(name, root) {
   return `${root}/${stated}`;
 }
 
-function landAndReleasePayload(projects) {
+function landAndReleasePayload(project, target) {
   const payload = payloadDeclaration();
-  const project = payloadProject(projects, payload);
   const product = landingProduct(project);
   const page = splitPage(readFileSync(join(product, LANDED.page), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
   const text = selfContainedModule(project, page, written).text;
-  const target = payloadLandingOf(project);
   const backend = resolvedBackend(project);
   const places = backendPlaces(project, backend);
   places.set(LANDED.meta, identityCard(payload, backend));
