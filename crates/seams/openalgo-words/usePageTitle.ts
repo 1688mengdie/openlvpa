@@ -1,3 +1,4 @@
+import { titleFor } from './pageTitles'
 import { wordFor } from './words'
 
 export function usePageTitle() {
