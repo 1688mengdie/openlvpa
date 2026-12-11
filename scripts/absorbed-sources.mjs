@@ -228,6 +228,19 @@ export function packageScript() {
   return { project: home, entry: join(mirrorRoot(home), ...segmentsOf(entry)), profile: declared.profile };
 }
 
+/**
+ * The directory the series home keeps its native shell in, stated by the tree rather than inferred from a name: the
+ * shell is a Cargo workspace of its own, so the root card excludes this one place and the shell card says its members.
+ */
+export function shellCardOf(project) {
+  const declared = project?.sync?.shell;
+  const entry = typeof declared?.entry === 'string' ? declared.entry : null;
+  if (entry === null || entry === '' || entry.startsWith('/') || entry.includes('..')) {
+    throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.shell.entry\` as ${JSON.stringify(declared?.entry)}, which is no path inside its root`);
+  }
+  return segmentsOf(entry).join('/');
+}
+
 /** The member rows the root card carries: every row the trees state, under the place their tree stands at, then each crate this repository owns. */
 export function memberRows() {
   const rows = [];

@@ -18,6 +18,7 @@ import {
   patchSources,
   rootCardPath,
   seriesHome,
+  shellCardOf,
   takeRoot,
 } from './absorbed-sources.mjs';
 
@@ -137,12 +138,22 @@ function excludeRows() {
       collected.push(`"${project.id}/${segmentsOfPath(entry).join('/')}",`);
     }
   }
-  return collected.length === 0 ? [] : ['exclude = [', ...new Set(collected), ']'];
+  const held = [...new Set([...collected, `"${shellExcluded()}",`])];
+  return held.length === 0 ? [] : ['exclude = [', ...held, ']'];
 }
 
 const MEMBERS = /^\s*members\s*=\s*\[/u;
 
 const EXCLUDES = /^\s*exclude\s*=\s*\[/u;
+
+/**
+ * The native shell the series home states carries a workspace of its own, so the root card excludes it and the shell's
+ * card keeps saying who its members are. One shell, one workspace, stated by the shell.
+ */
+function shellExcluded() {
+  const home = seriesHome();
+  return `${home.id}/${shellCardOf(home)}/`;
+}
 
 /**
  * The one root workspace card: the members and excludes the trees state, laid under the place each tree stands at,
