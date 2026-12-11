@@ -60,6 +60,11 @@ pub fn workspace_root() -> Option<PathBuf> {
     None
 }
 
+/// The declaration this pass reads its trees off, resolved once: the one the run names, or the one a tree stands under.
+pub fn declaration() -> PathBuf {
+    locate().unwrap_or_else(|| PathBuf::from(DECLARATION_RELATIVE))
+}
+
 pub fn locate() -> Option<PathBuf> {
     if let Some(explicit) = std::env::var_os(DECLARATION_ENV) {
         let path = PathBuf::from(explicit);

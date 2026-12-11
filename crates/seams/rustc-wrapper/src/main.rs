@@ -1,17 +1,18 @@
-use lvpa_rustc_wrapper::{rewrite, sources};
-
 use std::env;
+use std::ffi::OsString;
+use std::path::Path;
 use std::process::{exit, Command};
 
-fn main() {
-    let mut args: Vec<String> = env::args().skip(1).collect();
+use lvpa_rustc_wrapper::{apply, declaration, restore, LOCATED_ENV, MIRROR_ENV, REPOSITORY_ENV};
 
-    let real = args.first().cloned();
-    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
-    let mirror = env::var_os(sources::MIRROR_ENV);
-    let report = rewrite::apply(&mut args);
-    let status = forward(real.as_deref(), rest.into_iter(), mirror);
-    rewrite::restore(&report);
+fn main() {
+    let mut args: Vec<OsString> = env::args_os().skip(1).collect();
+    let program = args.first().cloned();
+    let rest: Vec<OsString> = args.iter().skip(1).cloned().collect();
+    let mirror = env::var_os(MIRROR_ENV);
+    let report = apply(&mut args);
+    let status = forward(program, rest, mirror);
+    restore(&report);
     if let Some(code) = status {
         exit(code);
     }
@@ -19,19 +20,17 @@ fn main() {
 
 /// The compiler this pass forwards to, handed the tree facts the pass resolved: both runs read the one resolution this
 /// process took rather than each searching for it again.
-fn forward(program: Option<&str>, rest: impl Iterator<Item = String>, mirror: Option<std::ffi::OsString>) -> Option<i32> {
+fn forward(program: Option<OsString>, rest: Vec<OsString>, mirror: Option<OsString>) -> Option<i32> {
     let program = program?;
     let mut command = Command::new(program);
     command.args(rest);
-    if let Some(root) = sources::workspace_root() {
-        let declaration = root.join(sources::DECLARATION_RELATIVE);
-        if declaration.is_file() {
-            command.env(sources::DECLARATION_ENV, declaration);
-        }
-        command.env(sources::REPOSITORY_ENV, root);
+    let at = declaration();
+    if at.is_file() {
+        command.env(LOCATED_ENV, &at);
+        command.env(REPOSITORY_ENV, at.parent().and_then(Path::parent).unwrap_or(Path::new("")));
     }
     if let Some(mirror) = mirror {
-        command.env(sources::MIRROR_ENV, mirror);
+        command.env(MIRROR_ENV, mirror);
     }
     command.status().ok().and_then(|status| status.code())
 }
