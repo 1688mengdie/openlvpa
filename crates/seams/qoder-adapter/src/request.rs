@@ -13,12 +13,31 @@ use crate::AIConfig;
 use crate::QoderSignedRequest;
 use crate::machine::qoder_machine_id;
 use crate::wasm::QoderWasm;
-use crate::{QODER_GATEWAY_HOST, X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
+
+/// Gateway host used as the wasm signing endpoint (Qoder CN production).
+pub(crate) const MODEL_BASE_URL: &str = "https://gateway.qoder.com.cn";
+
+/// Full inference URL the caller POSTs the encrypted body to. Kept as part of
+/// the documented endpoint table even though the signed URL is returned by the
+/// wasm; referenced by the host's endpoint wiring.
+#[allow(dead_code)]
+pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
+
+/// Public OAuth client id of the Qoder CN CLI; not a secret.
+#[allow(dead_code)]
+pub(crate) const CLIENT_ID: &str = "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb";
+
+/// Reserved `custom_headers` key carrying the Qoder `uid`.
+pub(crate) const X_TAIJI_QODER_UID: &str = "x-taiji-qoder-uid";
+/// Reserved `custom_headers` key carrying the wasm `encrypt_user_info`.
+pub(crate) const X_TAIJI_QODER_USER_INFO: &str = "x-taiji-qoder-user-info";
+/// Reserved `custom_headers` key carrying the wasm signing `key`.
+pub(crate) const X_TAIJI_QODER_KEY: &str = "x-taiji-qoder-key";
 
 /// The wasm context version string the CLI pins.
-const QODER_COSY_VERSION: &str = "1.1.23";
+pub const QODER_COSY_VERSION: &str = "1.1.23";
 
-/// The model key the wasm signs, which is the host's own model id.
+/// Returns the value to sign for `model`, which is the host's own model id.
 ///
 /// The gateway's inference endpoint routes on the **display name** the model
 /// picker carries (`Qwen3.8-Flash`). Its catalog also publishes an internal
@@ -27,9 +46,14 @@ const QODER_COSY_VERSION: &str = "1.1.23";
 /// `{"code":"400","message":"[FAIL]node:oa_qwen-plus-main msg:Execution failed: null"}`
 /// while the display name returns a normal `choices` stream.
 ///
+/// This is the reference implementation's behaviour too — it passes
+/// `client.config.model` straight through to `prepareInferRequest`. An earlier
+/// revision of this seam rewrote the display name to the catalog alias; that
+/// rewrite is what broke `Qwen3.8-Flash`.
+///
 /// The value is trimmed, and an empty result is returned unchanged so the caller
 /// can treat it as "no model".
-fn gateway_model_key(display_name: &str) -> &str {
+pub fn gateway_model_key(display_name: &str) -> &str {
     display_name.trim()
 }
 
@@ -106,10 +130,14 @@ pub(crate) fn signed_request(
         &user_info,
         r#"{"client_type":5}"#,
     )?;
+    // CLI `vVi`: prepareInferRequest(endpoint, body, model_key, source) maps to
+    // wasm `(endpoint, path_or_body = body, body = model_key, headers = source)`.
+    // The model id travels verbatim: the inference endpoint routes on the name
+    // the picker carries, not on the catalog alias.
     let gateway_key = gateway_model_key(model_key);
     let prepared = runtime.prepare_infer_request(
         ctx,
-        QODER_GATEWAY_HOST,
+        MODEL_BASE_URL,
         body,
         Some(gateway_key),
         Some("system"),
@@ -121,4 +149,31 @@ pub(crate) fn signed_request(
         headers,
         body,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The inference endpoint routes on the display name. Signing the catalog
+    /// alias instead (`qfmodel`) is answered with
+    /// `[FAIL]node:oa_qwen-plus-main msg:Execution failed: null`, so the value
+    /// the picker carries must reach the signer unrewritten.
+    #[test]
+    fn display_names_are_signed_verbatim() {
+        assert_eq!(gateway_model_key("Qwen3.8-Flash"), "Qwen3.8-Flash");
+        assert_eq!(gateway_model_key("Qwen3.8-Max"), "Qwen3.8-Max");
+        // Surrounding whitespace from a pasted value is dropped.
+        assert_eq!(gateway_model_key(" Qwen3.8-Flash "), "Qwen3.8-Flash");
+    }
+
+    /// A catalog alias, `auto`, an unknown name, and an empty value all pass
+    /// through unchanged, so a caller that already speaks the gateway's language
+    /// keeps its previous behaviour.
+    #[test]
+    fn catalog_aliases_and_free_form_values_pass_through_unchanged() {
+        assert_eq!(gateway_model_key("auto"), "auto");
+        assert_eq!(gateway_model_key("some-future-model"), "some-future-model");
+        assert_eq!(gateway_model_key(""), "");
+    }
 }

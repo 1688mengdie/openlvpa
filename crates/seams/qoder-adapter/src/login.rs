@@ -14,7 +14,29 @@
 use std::collections::HashMap;
 
 use crate::wasm::QoderWasm;
-use crate::{X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
+
+/// Qoder CN gateway origin used as the model base URL.
+pub(crate) const MODEL_BASE_URL: &str = "https://gateway.qoder.com.cn";
+
+/// Inference request URL the gateway signs and serves.
+pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
+
+/// Model catalog endpoint on the gateway.
+#[allow(dead_code)]
+pub(crate) const MODEL_LIST_URL: &str = "https://gateway.qoder.com.cn/api/v2/model/list?Encode=1";
+
+/// Default model routing key.
+pub(crate) const DEFAULT_MODEL: &str = "auto";
+
+/// Wire format of the resolved credential. The Qoder CN gateway speaks the
+/// ordinary OpenAI wire format, so the host rides its existing openai flow.
+pub(crate) const MODEL_FORMAT: &str = "openai";
+
+/// Reserved channel keys the request path reads the materials from. Owned by
+/// `request.rs`; named here too so both sides agree by construction.
+pub(crate) const HEADER_UID: &str = "x-taiji-qoder-uid";
+pub(crate) const HEADER_USER_INFO: &str = "x-taiji-qoder-user-info";
+pub(crate) const HEADER_KEY: &str = "x-taiji-qoder-key";
 
 /// The three signing materials the signature path consumes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,9 +51,9 @@ impl QoderSignature {
     /// the credential and writes onto `AIConfig::custom_headers`.
     pub fn to_materials(&self) -> HashMap<String, String> {
         let mut headers = HashMap::new();
-        headers.insert(X_TAIJI_QODER_UID.to_string(), self.uid.clone());
-        headers.insert(X_TAIJI_QODER_USER_INFO.to_string(), self.encrypt_user_info.clone());
-        headers.insert(X_TAIJI_QODER_KEY.to_string(), self.key.clone());
+        headers.insert(HEADER_UID.to_string(), self.uid.clone());
+        headers.insert(HEADER_USER_INFO.to_string(), self.encrypt_user_info.clone());
+        headers.insert(HEADER_KEY.to_string(), self.key.clone());
         headers
     }
 }
@@ -88,6 +110,20 @@ pub(crate) fn build_signature(
     })
 }
 
+/// Derives the signing materials as the reserved header map the config carries.
+///
+/// This is the seam's single material-producing entry point: the returned map is
+/// exactly what `request::signed_request` reads back out of `AIConfig::custom_headers`.
+pub fn derive_login_materials(
+    uid: &str,
+    organization_id: Option<&str>,
+    organization_tags: Option<&serde_json::Value>,
+    data_policy_agreed: Option<&serde_json::Value>,
+) -> Option<HashMap<String, String>> {
+    let signature = build_signature(uid, organization_id, organization_tags, data_policy_agreed)?;
+    Some(signature.to_materials())
+}
+
 /// What the host needs to seed its own credential record. Plain values only: the
 /// host formats and persists them, so the seam never sees a host type.
 ///
@@ -102,6 +138,37 @@ pub struct QoderCredential {
     pub expires_at_ms: i64,
     /// Signing materials as the reserved `custom_headers` map, ready to store.
     pub materials: HashMap<String, String>,
+}
+
+/// The runtime endpoint set the host wires into its model entry.
+pub struct QoderRequestProfile {
+    pub api_key: String,
+    pub base_url: String,
+    pub request_url: String,
+    pub format: String,
+    pub extra_headers: HashMap<String, String>,
+    pub expires_at: Option<i64>,
+}
+
+/// Renders the endpoint set for a resolved credential.
+///
+/// The signing materials ride the credential's stored `custom_headers`, so the
+/// profile carries no header material: the host reads the materials back from
+/// the credential when it builds the `AIConfig`.
+pub fn request_profile(credential: &QoderCredential) -> QoderRequestProfile {
+    QoderRequestProfile {
+        api_key: credential.job_token.clone(),
+        base_url: MODEL_BASE_URL.to_string(),
+        request_url: MODEL_REQUEST_URL.to_string(),
+        format: MODEL_FORMAT.to_string(),
+        extra_headers: credential.materials.clone(),
+        expires_at: Some(credential.expires_at_ms),
+    }
+}
+
+/// Provider metadata used to seed a new model entry.
+pub fn suggested() -> (&'static str, &'static str, &'static str) {
+    (MODEL_BASE_URL, DEFAULT_MODEL, MODEL_FORMAT)
 }
 
 /// Qoder CN OpenAPI origin (PAT -> job-token exchange, userinfo).
@@ -228,6 +295,26 @@ impl QoderCredential {
     pub fn is_live(&self) -> bool {
         !self.job_token.is_empty() && self.expires_at_ms > now_ms()
     }
+
+    /// Renders the host-persisted refresh blob: PAT and job token on two lines.
+    pub fn to_store_blob(&self) -> String {
+        format!("{}\n{}", self.personal_token, self.job_token)
+    }
+
+    /// Parses a host-persisted blob back into `(personal_token, job_token)`.
+    ///
+    /// A blob without a separator carries only the personal token.
+    pub fn parse_store_blob(blob: &str) -> Option<(String, String)> {
+        let mut parts = blob.splitn(2, '\n');
+        let personal_token = parts.next()?;
+        if personal_token.is_empty() {
+            return None;
+        }
+        Some((
+            personal_token.to_string(),
+            parts.next().unwrap_or("").to_string(),
+        ))
+    }
 }
 
 /// Re-exchanges the stored personal token when the job token has expired.
@@ -315,4 +402,96 @@ fn run_login_blocking(token: String) -> Result<QoderCredential, anyhow::Error> {
     })
     .join()
     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression guard for the crash observed in the host: the request builder
+    /// calls into this crate from a Tokio worker, and `run_login_blocking` used
+    /// to build a runtime on that very thread, panicking with "Cannot start a
+    /// runtime from within a runtime".
+    ///
+    /// The exchange is driven directly so the guard sits on the defect layer
+    /// rather than behind an early return. The token is deliberately malformed:
+    /// the network call fails, which is fine — the only property under test is
+    /// that driving the exchange from inside a live runtime does not unwind.
+    #[test]
+    fn login_exchange_is_safe_inside_a_tokio_runtime() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime builds");
+        let outcome = runtime.block_on(async {
+            std::panic::catch_unwind(|| run_login_blocking("pt-not-a-real-token".to_string()))
+        });
+        assert!(
+            outcome.is_ok(),
+            "driving the login exchange from inside a Tokio runtime must not panic"
+        );
+    }
+
+    #[test]
+    fn signature_materials_round_trip_through_reserved_keys() {
+        let signature = QoderSignature {
+            uid: "u-1".to_string(),
+            encrypt_user_info: "enc".to_string(),
+            key: "k".to_string(),
+        };
+        let materials = signature.to_materials();
+        assert_eq!(materials.get(HEADER_UID).map(String::as_str), Some("u-1"));
+        assert_eq!(
+            materials.get(HEADER_USER_INFO).map(String::as_str),
+            Some("enc")
+        );
+        assert_eq!(materials.get(HEADER_KEY).map(String::as_str), Some("k"));
+    }
+
+    #[test]
+    fn reserved_header_keys_match_the_request_side() {
+        assert_eq!(HEADER_UID, crate::request::X_TAIJI_QODER_UID);
+        assert_eq!(HEADER_USER_INFO, crate::request::X_TAIJI_QODER_USER_INFO);
+        assert_eq!(HEADER_KEY, crate::request::X_TAIJI_QODER_KEY);
+    }
+
+    #[test]
+    fn request_profile_carries_the_gateway_endpoints() {
+        let mut materials = HashMap::new();
+        materials.insert(HEADER_UID.to_string(), "u-9".to_string());
+        let credential = QoderCredential {
+            job_token: "job-test".to_string(),
+            personal_token: "pt-test".to_string(),
+            expires_at_ms: 1,
+            materials,
+        };
+        let profile = request_profile(&credential);
+        assert_eq!(profile.api_key, "job-test");
+        assert_eq!(profile.base_url, MODEL_BASE_URL);
+        assert_eq!(profile.request_url, MODEL_REQUEST_URL);
+        assert_eq!(profile.format, "openai");
+        assert_eq!(profile.expires_at, Some(1));
+        assert_eq!(
+            profile.extra_headers.get(HEADER_UID).map(String::as_str),
+            Some("u-9")
+        );
+    }
+
+    #[test]
+    fn suggested_seeds_the_gateway_entry() {
+        let (base_url, model, format) = suggested();
+        assert_eq!(base_url, MODEL_BASE_URL);
+        assert_eq!(model, "auto");
+        assert_eq!(format, "openai");
+    }
+
+    #[test]
+    fn build_signature_derives_non_empty_material_for_a_uid() {
+        let agreed = serde_json::Value::Bool(true);
+        let signature =
+            build_signature("u-test", None, None, Some(&agreed)).expect("derives material");
+        assert_eq!(signature.uid, "u-test");
+        assert!(!signature.encrypt_user_info.is_empty());
+        assert!(!signature.key.is_empty());
+    }
 }
