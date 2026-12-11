@@ -6,8 +6,8 @@ import {
   absorbedProjects,
   mechanism,
   mirrorRoot,
-  payloadFrontendRoot,
-  payloadLandingOf,
+  payloadFrontendOf,
+  takeRoot,
   targetDir,
 } from './absorbed-sources.mjs';
 import { payloadDeclaration, payloadProject } from './miniapp-entry.mjs';
@@ -52,8 +52,9 @@ export function frontendMembers() {
     carried += 1;
     collected.push(...inside.map((entry) => `${project.id}/${entry}`));
   }
-  const landing = relative(targetDir(), payloadLandingOf(carrier)).split(sep).join('/');
-  const unique = [...new Set([...collected, `${landing}/${payloadFrontendRoot(carrier)}`])].sort();
+  const landing = relative(targetDir(), takeRoot(carrier)).split(sep).join('/');
+  const held = relative(takeRoot(carrier), payloadFrontendOf(carrier)).split(sep).join('/');
+  const unique = [...new Set([...collected, `${landing}/${held}`])].sort();
   const outside = unique.filter((path) => collected.includes(path) && path.startsWith(`${landing}/`));
   if (outside.length > 0) {
     throw new Error(

@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { frontendProduct, mirrorRoot, payloadLandingOf, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
+import { frontendProduct, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
 import { harnessOf, modulesOf, pageOf, stylesheetOf } from '../crates/seams/openalgo-host/index.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
@@ -11,9 +11,9 @@ const HARNESS = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-host');
 
 const SOURCE = 'source';
 
-const META = 'meta.json';
+const APP_CARD = 'meta.json';
 
-const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
+const STATED = Object.freeze(['_comment', 'appId', 'name', 'description', 'icon', 'category', 'tags', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
 
 export const payloadDeclaration = declaration;
 
@@ -28,10 +28,13 @@ function declaration() {
   const payload = readJsonIn(DECLARATION);
   const extra = Object.keys(payload).filter((key) => !STATED.includes(key));
   if (extra.length > 0) throw new Error(`[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and this card states the app this product carries`);
-  for (const key of ['appId', 'source', 'locale', 'bundleRoot', 'words']) {
+  for (const key of ['appId', 'name', 'description', 'icon', 'category', 'source', 'locale', 'bundleRoot', 'words']) {
     if (typeof payload[key] !== 'string' || payload[key] === '' || payload[key].startsWith('/') || payload[key].includes('..')) {
       throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`${key}\` as ${JSON.stringify(payload[key])}, and it states a place inside this repository`);
     }
+  }
+  if (!Array.isArray(payload.tags)) {
+    throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`tags\` as ${JSON.stringify(payload.tags)}, and the app the host opens carries the tags it states`);
   }
   if (!Array.isArray(payload.cards) || payload.cards.length === 0) {
     throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names no card, and the card the host opens the app by stands there`);
@@ -77,19 +80,29 @@ function wordsOf(words) {
   return Object.fromEntries(rows);
 }
 
-/** The card the host opens the app by: the one app this product carries, and what it may reach on the device. */
+/**
+ * The card the host opens the app by: the one app this product carries, and what it may reach on the device. The words the
+ * card states stand in this repository alone, and the card the app carries names the table it opens, so the host states
+ * what the payload declares and nothing a second time.
+ */
 function metaOf(payload) {
   const said = readJsonIn(at(payload.cards[0]));
+  const name = said.name ?? payload.name;
+  const description = said.description ?? payload.description;
+  const tags = said.tags ?? payload.tags;
   return `${JSON.stringify(
     {
       ...said,
       id: payload.appId,
+      name,
+      description,
+      tags,
       version: payload.version,
       created_at: 0,
       updated_at: 0,
-      permissions: { fs: { read: ['{appdata}'], write: ['{appdata}'] }, net: { allow: ['*'] }, node: { enabled: false } },
-      runtime_profile: 'compatibility',
-      i18n: { locales: { [payload.locale]: { name: said.name, description: said.description, tags: said.tags } } },
+      permissions: said.permissions ?? { fs: { read: ['{appdata}'], write: ['{appdata}'] }, net: { allow: ['*'] }, node: { enabled: false } },
+      runtime_profile: said.runtime_profile ?? 'compatibility',
+      i18n: { locales: { [payload.locale]: { name, description, tags } } },
     },
     null,
     2,
@@ -101,37 +114,38 @@ function landAndReleasePayload(project) {
   const product = landingProduct(project);
   const page = pageOf(product);
   const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
-  const held = new Map([
-    ['index.html', page],
-    ['style.css', stylesheetOf(product, page)],
-    ['ui.js', ''],
-    ['worker.js', ''],
-    ['esm_dependencies.json', '[]'],
-    ...harnessOf(HARNESS).map(({ name, body }) => [name, body]),
-    ...modulesOf(product),
-  ]);
-  landPayload(payload, project, new Map([...held, ['words-of-the-app.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`]]));
-  return [{ id: project.id, at: payloadLandingOf(project) }];
+  landPayload(
+    payload,
+    new Map([
+      ['index.html', page],
+      ['style.css', stylesheetOf(product, page)],
+      ['ui.js', ''],
+      ['worker.js', ''],
+      ['esm_dependencies.json', '[]'],
+      ...harnessOf(HARNESS).map(({ name, body }) => [name, body]),
+      ...modulesOf(product),
+      ['words-of-the-app.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`],
+    ]),
+  );
+  return [{ id: project.id, at: join(mirrorRoot(seriesHome()), ...segmentsOf(payload.bundleRoot)) }];
 }
 
 /**
- * The app the host seeds into `miniapps_dir` on first launch: every file below `source` at the name `builtin_source_files`
- * reads it by, and beside it the card the host opens it by.
+ * The app the host seeds into `miniapps_dir` on first launch: every source file below the asset directory of its bundle,
+ * at the name `builtin_source_files` reads it by, and the card the host opens it by. The card of the bundle is the one
+ * statement of it, so the directory the app's own build wrote carries no file of it any more.
  */
-function landPayload(payload, project, held) {
-  const bundle = join(mirrorRoot(seriesHome()), ...segmentsOf(payload.bundleRoot), payload.appId);
+function landPayload(payload, held) {
+  const bundle = join(mirrorRoot(seriesHome()), ...segmentsOf(payload.bundleRoot));
+  const card = join(bundle, APP_CARD);
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(bundle, SOURCE), { recursive: true });
+  writeFileSync(card, metaOf(payload), 'utf8');
   for (const [name, body] of held) {
     const target = join(bundle, SOURCE, ...segmentsOf(name));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, body, 'utf8');
   }
-  writeFileSync(join(bundle, META), metaOf(payload), 'utf8');
-  const released = payloadLandingOf(project);
-  rmSync(released, { recursive: true, force: true });
-  mkdirSync(released, { recursive: true });
-  writeFileSync(join(released, META), metaOf(payload), 'utf8');
 }
 
 export function syncOpenAlgoFrontend(project) {

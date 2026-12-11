@@ -1,6 +1,6 @@
 {
-  "id": "openalgo",
-  "name": "OpenAlgo",
+  "id": "builtin-openalgo",
+  "name": "OpenAlgo 算法交易",
   "description": "自托管的算法交易平台：下单、持仓、期权链、策略与回测。",
   "icon": "ChartCandlestick",
   "category": "finance",
@@ -17,7 +17,7 @@
   "i18n": {
     "locales": {
       "zh-CN": {
-        "name": "OpenAlgo",
+        "name": "OpenAlgo 算法交易",
         "description": "自托管的算法交易平台：下单、持仓、期权链、策略与回测。",
         "tags": ["交易", "期权", "策略"]
       }

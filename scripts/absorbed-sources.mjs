@@ -172,8 +172,8 @@ export function productRoot() {
 }
 
 /**
- * The directory the host opens an app under: `miniapps_dir` is `user_data_dir().join("miniapps")`, and `user_data_dir` is
- * `get_user_config_root().join("data")`. The user root this installation releases into is stated once, in
+ * The directory the host opens an app under on a host the chain runs on: `miniapps_dir` is `user_data_dir().join("miniapps")`,
+ * and `user_data_dir` is `get_user_config_root().join("data")`. The user root is stated once, in
  * crates/wiring/shape/chain.json, and this is the one derivation from it.
  */
 export function miniappsDirectory() {
@@ -320,14 +320,9 @@ export function miniAppId() {
   return card.appId;
 }
 
-/** The host opens the app of a landed payload below `miniapps_dir`, under the id its own card states. */
-export function payloadLandingOf(project) {
-  if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
-  return join(miniappsDirectory(), miniAppId());
-}
-
+/** The place the payload of a tree is taken to, which is the directory its own build stands in: no other place is read. */
 export function payloadFrontendOf(project) {
-  return join(payloadLandingOf(project), ...segmentsOf(payloadFrontendRoot(project)));
+  return join(takeRoot(project), ...segmentsOf(payloadFrontendRoot(project)));
 }
 
 /** The built tree a tree states, and the page it stands built into: the product the host reads, laid by the take. */
