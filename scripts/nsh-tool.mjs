@@ -58,11 +58,17 @@ function installedVersion(release) {
   return existsSync(at) ? parseVersion(readFileSync(at, 'utf8')) : null;
 }
 
+function laidComponents(release) {
+  return RUNTIME_COMPONENTS.every((component) => existsSync(join(release.root, INSTALL, 'runtime', component)));
+}
+
 function download(asset, work, environment, release) {
   const archive = join(work, asset);
   standRun('curl', ['--fail', '--location', '--ssl-revoke-best-effort', '--output', archive, releaseUrl(release, asset)], { environment, stdio: 'inherit', windowsHide: true });
   return archive;
 }
+
+const RUNTIME_COMPONENTS = ['web'];
 
 function carried(from, to) {
   mkdirSync(to, { recursive: true });
@@ -78,6 +84,17 @@ function carried(from, to) {
     } catch (error) {
       if (error.code !== 'EPERM' && error.code !== 'EBUSY') throw error;
     }
+  }
+}
+
+function carriedComponents(environment, release) {
+  for (const component of RUNTIME_COMPONENTS) {
+    standRun(nshBinary(release), ['component', 'add', component], {
+      cwd: release.root,
+      environment,
+      stdio: 'inherit',
+      windowsHide: true,
+    });
   }
 }
 
@@ -114,6 +131,7 @@ async function fetchRelease(environment, release) {
     if (process.platform !== 'win32') chmodSync(nshBinary(release), 0o755);
     const answered = binaryAnswers(nshBinary(release));
     if (answered === null || answered.version === null) throw new Error(`[nsh-tool] ${nshBinary(release)} names no version once it stands laid`);
+    carriedComponents(environment, release);
     writeFileSync(join(root, STAMP), `${answered.raw}\n`, 'utf8');
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -125,20 +143,21 @@ export function fetchNsh(environment) {
   const binary = nshBinary(release);
   const answered = binaryAnswers(binary);
   const current =
-    answered !== null && (answered.version ?? stamped(binary)) === release.version && installedVersion(release) === release.version;
+    answered !== null &&
+    (answered.version ?? stamped(binary)) === release.version &&
+    installedVersion(release) === release.version &&
+    laidComponents(release);
   return current ? Promise.resolve() : fetchRelease(environment, release);
 }
 
 export function nshEnvironment(environment) {
   const at = nshRoot();
   const current = environment.PATH ?? environment.Path ?? '';
-  const path = [join(at, 'bin'), current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
-  const runtime = join(at, INSTALL, 'runtime');
+  const path = [join(at, INSTALL, 'bin'), join(at, 'bin'), current].filter((one) => one !== '').join(process.platform === 'win32' ? ';' : ':');
   return Object.freeze({
     ...environment,
     PATH: path,
     ...(environment.Path !== undefined ? { Path: path } : {}),
     NSH_HOME: at,
-    ...(existsSync(runtime) ? { NSH_RUNTIME: runtime } : {}),
   });
 }

@@ -2101,13 +2101,64 @@ function settleCards(project) {
   let written = 0;
   for (const where of walked) {
     const place = join(root, ...where.split('/'));
-    const text = where === crateCardOf(project) ? treeRootText(project) : readFileSync(place, 'utf8');
-    const held = treeRowsResolved(project, text);
+    const seeded = readFileSync(treeFile(project, 'seed', where), 'utf8');
+    const read = where === crateCardOf(project) ? treeRootText(project) : readFileSync(place, 'utf8');
+    const held = treeRowsResolved(project, workspaceCardsResolved(where, seeded, read));
     if (readFileSync(place, 'utf8') === held) continue;
     writeFileSync(place, held, 'utf8');
     written += 1;
   }
   return written;
+}
+
+const PACKAGE_TABLE = '[workspace.package]';
+
+function headAt(lines, from) {
+  for (let at = from; at < lines.length; at += 1) {
+    if (CARD_SECTION.test(contentOf(lines[at]))) return at;
+  }
+  return lines.length;
+}
+
+function statedPackageRows(text) {
+  const lines = splitLines(text);
+  const head = lines.findIndex((line) => contentOf(line) === PACKAGE_TABLE);
+  if (head === -1) return null;
+  const rows = new Map();
+  for (const line of lines.slice(head + 1, headAt(lines, head + 1))) {
+    const key = rowKey(CARD_LINE(line));
+    if (key !== null) rows.set(key, line.trim());
+  }
+  return rows;
+}
+
+function statedOnce(where, key, held, also) {
+  if (held === also) return;
+  throw new Error(
+    `[sync-absorbed-members] ${where} states \`${key}\` in \`${PACKAGE_TABLE}\` as ${held} and the tree it is taken from states it as ` +
+      `${also}: one key is one value every inheriting crate reads`,
+  );
+}
+
+function workspaceCardsResolved(where, seeded, read) {
+  const stated = statedPackageRows(seeded);
+  if (stated === null) return read;
+  const seated = statedPackageRows(read);
+  if (seated !== null) {
+    for (const [key, held] of seated) {
+      const also = stated.get(key);
+      if (also !== undefined) statedOnce(where, key, held, also);
+    }
+    return read;
+  }
+  const seededLines = splitLines(seeded);
+  const head = seededLines.findIndex((line) => contentOf(line) === PACKAGE_TABLE);
+  const end = headAt(seededLines, head + 1);
+  const block = seededLines.slice(head, end);
+  if (contentOf(seededLines[end]) === '') block.push(seededLines[end]);
+  const lines = splitLines(read);
+  lines.splice(headAt(lines, 0), 0, ...block);
+  return lines.join(lineTerminator(read));
 }
 
 function writeTreeCards(project, writtenWheres) {
