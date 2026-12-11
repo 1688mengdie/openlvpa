@@ -32,7 +32,8 @@ export function pythonMinor(requirements) {
 
 /** The interpreter a package carries, laid under `root` and read back at the file that starts it. */
 export function carriedPython({ root, minor, environment }) {
-  const target = TARGETS.get(`${process.platform}-${process.arch}`);  if (target === undefined) {
+  const target = TARGETS.get(`${process.platform}-${process.arch}`);
+  if (target === undefined) {
     throw new Error(`[python-runtime] ${process.platform}-${process.arch} stands at no target the standalone builds are laid for, and the interpreter a package carries is built for the host it runs on`);
   }
   const tag = releaseTag(environment);
