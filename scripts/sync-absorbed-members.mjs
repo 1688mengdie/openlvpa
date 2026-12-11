@@ -2106,9 +2106,9 @@ function pathRequestOff(stated, belowCard) {
 function requestFieldsOff({ value, path, at }) {
   if (value === undefined) return value;
   if (!path.fields.some((field) => VERSION_FIELD.test(field))) return value;
-  if (!memberBelow(at)) return value;
   const kept = path.fields.filter((field) => !REQUEST_FIELDS.some((pattern) => pattern.test(field)));
-  return kept.length === 0 ? null : `{ ${kept.join(', ')} }`;
+  if (kept.length === 0) return null;
+  return memberBelow(at) ? `{ ${kept.join(', ')} }` : `{ workspace = true, ${kept.join(', ')} }`;
 }
 
 export function pathRequestsOff(text, belowCard) {
