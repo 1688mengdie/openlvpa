@@ -527,7 +527,7 @@ function selfContainedModule(project, page, written) {
     );
   const texts = new Map(held.map((chunk, index) => [index, handedOut(index)]));
   const words = sentencesOf(texts.values());
-  const table = tableOf(seedWords(), words);
+  const table = tableOf(seedWords());
   const reading = Object.fromEntries(table.rows);
   const missing = [];
   for (const [index, body] of texts) {
@@ -537,8 +537,9 @@ function selfContainedModule(project, page, written) {
   }
   if (missing.length > 0) {
     throw new Error(
-      `[sync-openalgo-frontend] ${missing.length} word(s) the built frontend renders stand under no key of the table, the first at ` +
-        `${missing[0].where} as ${JSON.stringify(missing[0].value)}, and a page lands whole or not at all`,
+      `[sync-openalgo-frontend] ${missing.length} word(s) the built frontend renders stand under no Chinese row of the table, the first ` +
+        `at ${missing[0].where} as ${JSON.stringify(missing[0].value)}: a view that reads its English back through a table is no Chinese ` +
+        `view, and this chain lands none of it`,
     );
   }  const entryName = held[entry].name;
   let hand = 0;

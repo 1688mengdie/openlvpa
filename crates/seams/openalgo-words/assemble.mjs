@@ -35,21 +35,21 @@ export function sentencesOf(texts) {
   return held;
 }
 
-/// The table the words stand under: the Chinese words this repository states under a key of its own, then the one
-/// Chinese word each sentence of the tree stands under. A key states one Chinese word, so a key a seed states is not
-/// read a second time for a sentence.
-export function tableOf(seed, sentences) {
+/// A value a table states, read off the one file the words stand in: the Chinese word a key stands under. A value that
+/// states no Chinese is no word this table carries, so the row it stands in is read as no row at all.
+function isChinese(word) {
+  return typeof word === 'string' && /[\u3400-\u9fff]/u.test(word);
+}
+
+/// The table the words stand under: every Chinese word this repository states under a key of its own. A sentence the
+/// tree states and the table states no Chinese for is a word left untranslated, and is reported rather than filled with
+/// the English it was read from: a view that reads its own English back through a table is no Chinese view.
+export function tableOf(seed) {
   const table = new Map();
   for (const [key, word] of seed) {
-    if (typeof word === 'string' && word !== '') table.set(key, word);
+    if (isChinese(word)) table.set(key, word);
   }
-  let added = 0;
-  for (const [key, sentence] of sentences) {
-    if (table.has(key)) continue;
-    table.set(key, sentence);
-    added += 1;
-  }
-  return { rows: [...table.entries()].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0)), seeded: seed.size, added };
+  return { rows: [...table.entries()].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0)), stated: table.size, seedRows: seed.size };
 }
 
 /// The body a page lands as: the text it states with every word React renders replaced by the key the table states it
