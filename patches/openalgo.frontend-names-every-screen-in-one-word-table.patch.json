@@ -1,9 +1,0 @@
-{
-  "landed": "frontend:openalgo/frontend",
-  "lands": [
-    {
-      "file": "src/hooks/pageTitles.ts",
-      "writes": "crates/seams/openalgo-words/pageTitles.ts"
-    }
-  ]
-}

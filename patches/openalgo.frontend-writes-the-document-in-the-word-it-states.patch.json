@@ -1,16 +1,24 @@
 {
   "landed": "frontend:openalgo/frontend",
-  "removes": [
-    {
-      "name": "usePageTitle",
-      "kind": "ts-fn",
-      "file": "src/hooks/usePageTitle.ts"
-    }
-  ],
   "lands": [
     {
+      "file": "src/hooks/pageTitles.ts",
+      "writes": "crates/seams/openalgo-words/pageTitles.ts"
+    }
+  ],
+  "removes": [
+    {
       "file": "src/hooks/usePageTitle.ts",
-      "writes": "crates/seams/openalgo-words/usePageTitle.ts"
+      "name": "getPageTitle",
+      "kind": "ts-fn"
+    }
+  ],
+  "anchors": [
+    {
+      "file": "src/hooks/usePageTitle.ts",
+      "name": "getPageTitle",
+      "kind": "ts-fn",
+      "writes": { "file": "crates/seams/openalgo-words/usePageTitle.ts", "name": "usePageTitle", "kind": "ts-fn", "host": "usePageTitle" }
     }
   ]
 }
