@@ -200,7 +200,7 @@ function strippedCards(project, root, cards) {
       stored.push([where, { text, fields: new Map() }]);
       continue;
     }
-    stored.push([where, { text, fields: inheritedPackageFields(project, where) }]);
+    stored.push([where, { text, fields: inheritedPackageFields(project, where, roots.get(where)) }]);
   }
   for (const [where, { text, fields }] of stored) {
     const hole = where === crateCardOf(project) ? treeRootStated(text) : text;

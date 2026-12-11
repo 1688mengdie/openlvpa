@@ -2322,13 +2322,14 @@ function inDirectory(at, root) {
   return root !== '' && (at === root || at.startsWith(`${root}/`));
 }
 
-export function inheritedPackageFields(project, where) {
+export function inheritedPackageFields(project, where, workspaceRoot) {
   const card = crateCardOf(project);
   const root = directoryOf(card);
   const at = directoryOf(where);
   if (at !== root && !inDirectory(at, root)) return new Map();
-  const sourceName = `${project.id}/${card}`;
-  const written = readFileSync(treeFile(project, 'seed', card), 'utf8');
+  const holder = workspaceRoot === root ? card : `${workspaceRoot}/${TREE_MANIFEST}`;
+  const sourceName = `${project.id}/${holder}`;
+  const written = readFileSync(treeFile(project, 'seed', holder), 'utf8');
   const memberText = prunedSnapshot(written, staleSnapshotEntries(project, written, sourceName), sourceName);
   const answers = new Map(buildExpectedSegments(project, memberText).package ?? []);
   const fields = new Map();
@@ -2336,7 +2337,7 @@ export function inheritedPackageFields(project, where) {
     const held = answers.get(field);
     if (held === undefined) {
       throw new Error(
-        `[sync-absorbed-members] ${where} of ${project.id} inherits \`${field}\` from the workspace card above it, and ${card} states no ` +
+        `[sync-absorbed-members] ${where} of ${project.id} inherits \`${field}\` from the workspace card above it, and ${holder} states no ` +
           `\`${field}\` in \`[workspace.package]\`: a field a card inherits stands stated once, in the card that workspace root is`,
       );
     }
