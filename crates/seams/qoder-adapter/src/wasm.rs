@@ -47,9 +47,9 @@ enum JsValue {
     Map(HashMap<String, String>),
     /// A `Uint8Array`. Two forms exist in the glue:
     /// - `MemView { ptr, len }`: a view over wasm linear memory (the glue's
-    ///   `yCA(ptr, len)` helper) â€?reads/writes go straight to wasm memory.
+    ///   `yCA(ptr, len)` helper) -- reads/writes go straight to wasm memory.
     /// - `HostBuf(Arc<Mutex<Vec<u8>>>)`: a host-owned JS `Uint8Array` created
-    ///   by `new Uint8Array(len)` â€?the buffer lives outside wasm memory.
+    ///   by `new Uint8Array(len)` -- the buffer lives outside wasm memory.
     ///   `Arc<Mutex<_>>` (not `Rc<RefCell<_>>`) so `QoderWasm` stays `Send`,
     ///   which async callers require when a future crosses threads.
     U8Array(U8ArrayData),
@@ -93,7 +93,7 @@ impl RefTable {
         }
     }
 
-    /// `Em(value)` â€?allocate a new ref, reusing a freed slot if present.
+    /// `Em(value)` -- allocate a new ref, reusing a freed slot if present.
     fn alloc(&mut self, value: JsValue) -> u32 {
         if let Some(slot) = self.free.pop() {
             self.slots[slot as usize] = Some(value);
@@ -103,7 +103,7 @@ impl RefTable {
         (self.slots.len() - 1) as u32
     }
 
-    /// `S7o(ref)` â€?return the ref to the free list (values below the base are
+    /// `S7o(ref)` -- return the ref to the free list (values below the base are
     /// primitives and are ignored).
     fn free(&mut self, reference: u32) {
         if reference < JS_REF_BASE {
@@ -115,7 +115,7 @@ impl RefTable {
         }
     }
 
-    /// `Np(ref)` â€?resolve a ref to a JS value.
+    /// `Np(ref)` -- resolve a ref to a JS value.
     fn get(&self, reference: u32) -> Option<&JsValue> {
         self.slots
             .get(reference as usize)
@@ -243,9 +243,9 @@ pub(crate) struct QoderWasm {
     model_cache_decrypt: TypedFunc<(i32, i32, i32, i32, i32), ()>,
     generate_runtime_auth_fields: TypedFunc<(i32, i32, i32), ()>,
     add_to_stack_pointer: TypedFunc<(i32,), i32>,
-    /// `__wbindgen_export2` â€?malloc for UTF-8 string buffers.
+    /// `__wbindgen_export2` -- malloc for UTF-8 string buffers.
     malloc: TypedFunc<(i32, i32), i32>,
-    /// `__wbindgen_export4` â€?free (ptr, len, align).
+    /// `__wbindgen_export4` -- free (ptr, len, align).
     free_mem: TypedFunc<(i32, i32, i32), ()>,
     memory: Memory,
 }
@@ -428,7 +428,7 @@ impl QoderWasm {
         self.read_string(ptr, len)
     }
 
-    /// `HD(err_ref)` â€?resolve a JS Error object to its message.
+    /// `HD(err_ref)` -- resolve a JS Error object to its message.
     fn read_js_error(&mut self, reference: i32) -> Option<String> {
         let reference = reference as u32;
         let value = self.store.data().refs.get(reference).cloned()?;
@@ -639,7 +639,7 @@ impl QoderWasm {
         };
         self.free_stack(16)?;
 
-        // headers getter â€?returns a JS object ref (JSON string wrapped in JS).
+        // headers getter -- returns a JS object ref (JSON string wrapped in JS).
         let headers_ref = self
             .requestresult_headers
             .call(&mut self.store, (ptr as i32,))
@@ -2124,7 +2124,7 @@ mod tests {
     /// client), so this asserts the signing path the live call would use.
     ///
     /// The anonymous-retry machine token used by the CLI's fallback path is
-    /// injected from `TAIJI_QODER_MACHINE_TOKEN`, never hardcoded (A3â€?.
+    /// injected from `TAIJI_QODER_MACHINE_TOKEN`, never hardcoded (A3â€²).
     ///
     /// Why this is not `return` (which reads as a pass) and not `panic!` (which
     /// turns a developer's credential-less checkout red): a runner that is
