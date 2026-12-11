@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { REPOSITORY_ROOT } from './target-dir.mjs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { REPOSITORY_ROOT, onPath, standRun, targetPath } from './target-dir.mjs';
 
 const PNPM_ENTRY = join('node_modules', 'pnpm', 'bin', 'pnpm.mjs');
 
@@ -11,75 +11,58 @@ const PACKAGE = 'package.json';
 
 const PACKAGE_MANAGER = 'packageManager';
 
-const CORE_PACK = join('node_modules', 'corepack', 'dist', 'corepack.js');
+const REGISTRY = 'https://registry.npmjs.org';
 
-const COREPACK_LAID = ['corepack', 'v1', 'pnpm'];
+const TARBALL = 'pnpm.tgz';
 
-const COREPACK_ENTRY = ['node_modules', 'pnpm', 'bin', 'pnpm.cjs'];
+const DIGEST = 'sha512-';
 
-export async function pnpmEntry(environment, command = 'pnpm') {
+/** The pnpm this chain runs at, off the one field that states it: the tarball the registry serves for that version, laid under the working root. */
+export function pnpmEntry(environment) {
   if (environment === undefined) throw new Error("[pnpm-entry] pnpmEntry reads the environment the chain gives it, and this call gave none: the chain states it once and no step of it reads the host");
-  const laid = [...pnpmEntries(environment), corepackEntry()].find((at) => existsSync(at));
-  if (laid !== undefined) return laid;
-  const declared = declaredPnpm();
-  const held = await corepackFetch(declared, command);
-  if (held !== null) return held;
-  throw new Error(`[pnpm-entry] no installation of ${command} names an entry this run starts by node, and the one this repository states stands at ${declared}`);
+  const { version, integrity } = declaredPnpm(environment);
+  const root = join(targetPath(TOOLS), version);
+  if (!existsSync(join(root, PNPM_ENTRY))) layPnpm(root, version, integrity, environment);
+  return join(root, PNPM_ENTRY);
 }
 
-async function corepackFetch(declared, command) {
-  const corepack = await corepackModule();
-  const home = process.env.COREPACK_HOME ?? join(dirname(process.execPath), 'corepack');
-  const entry = await corepack.prepareCorepack(declared, home, { activate: false });
-  if (!entry.startsWith('fs:')) return null;
-  const at = join(dirname(fileURLToPath(entry)), ...COREPACK_LAID, ...COREPACK_ENTRY);
-  if (!existsSync(at)) {
-    throw new Error(`[pnpm-entry] corepack lays ${command}@${declared} and ${at} stands nowhere, so this run names no entry it can start by node`);
-  }
-  return at;
-}
-
-function declaredPnpm() {
+function declaredPnpm(environment) {
   const card = join(REPOSITORY_ROOT, PACKAGE);
   const stated = JSON.parse(readFileSync(card, 'utf8'))?.[PACKAGE_MANAGER];
-  const name = /^pnpm@(\d+\.\d+\.\d+)$/u.exec(typeof stated === 'string' ? stated : '')?.[1];
-  if (name === undefined) {
-    throw new Error(`[pnpm-entry] ${card} states ${PACKAGE_MANAGER} as ${JSON.stringify(stated)}, and the pnpm this repository runs at is the one it states`);
+  const version = /^pnpm@(\d+\.\d+\.\d+)$/u.exec(typeof stated === 'string' ? stated : '')?.[1];
+  if (version === undefined) {
+    throw new Error(`[pnpm-entry] ${card} states ${PACKAGE_MANAGER} as ${JSON.stringify(stated)}, and the pnpm this chain runs at is the one it states`);
   }
-  return name;
+  const integrity = JSON.parse(fetch(`${REGISTRY}/pnpm/${version}`, environment).toString('utf8'))?.dist?.integrity;
+  if (typeof integrity !== 'string' || integrity === '') {
+    throw new Error(`[pnpm-entry] ${REGISTRY}/pnpm/${version} states no \`dist.integrity\`, and the tarball this chain unpacks is the one that checksum states`);
+  }
+  return { version, integrity };
 }
 
-function corepackModule() {
-  const entry = corepackEntry();
-  if (entry !== null) return import(pathToFileURL(entry).href);
-  return import(['corepack'].join('')).catch(() => null);
-}
-
-function corepackEntry() {
-  const at = join(dirname(process.execPath), CORE_PACK);
-  return existsSync(at) ? at : null;
-}
-
-function pnpmEntries(environment) {
-  const home = environment.PNPM_HOME ?? environment.pnpm_home;
-  const tools = home === undefined ? [] : versionsUnder(join(home, TOOLS));
-  const roaming = [environment.APPDATA ?? environment.AppData]
-    .filter((directory) => typeof directory === 'string' && directory !== '')
-    .map((directory) => join(directory, 'npm', PNPM_ENTRY));
-  const stated = [environment.PATH ?? environment.Path ?? '']
-    .join(';')
-    .split(';')
-    .filter((directory) => directory !== '')
-    .map((directory) => join(directory, PNPM_ENTRY));
-  return [...tools, ...roaming, ...stated];
-}
-
-function versionsUnder(tools) {
+function layPnpm(root, version, integrity, environment) {
+  mkdirSync(root, { recursive: true });
+  const tarball = join(root, TARBALL);
   try {
-    return readdirSync(tools)
-      .sort()
-      .map((version) => join(tools, version, PNPM_ENTRY));
-  } catch {
-    return [];
+    writeFileSync(tarball, fetch(`${REGISTRY}/pnpm/-/pnpm-${version}.tgz`, environment));
+    const held = `${DIGEST}${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
+    if (held !== integrity) {
+      throw new Error(`[pnpm-entry] the tarball ${REGISTRY} serves for pnpm@${version} reads ${held} and the registry states ${integrity}, so this chain unpacks none of it`);
+    }
+    standRun(onPath('tar', environment), ['-xzf', tarball, '-C', root, '--strip-components=1'], { cwd: root, environment });
+  } finally {
+    rmSync(tarball, { force: true });
   }
+  if (!existsSync(join(root, PNPM_ENTRY))) {
+    throw new Error(`[pnpm-entry] pnpm@${version} unpacks into ${root} and ${join(root, PNPM_ENTRY)} stands nowhere, so this chain names no entry it starts by node`);
+  }
+}
+
+function fetch(address, environment) {
+  const curl = onPath('curl', environment);
+  if (existsSync(curl)) {
+    const held = standRun(curl, ['-fsSL', address], { cwd: REPOSITORY_ROOT, environment, encoding: 'buffer' }).read;
+    return Buffer.isBuffer(held) ? held : Buffer.from(String(held));
+  }
+  throw new Error(`[pnpm-entry] ${address} stands unfetched: the host this chain reads lays curl nowhere, so the one pnpm this chain runs at stands nowhere either`);
 }

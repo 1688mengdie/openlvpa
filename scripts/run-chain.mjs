@@ -22,7 +22,7 @@ async function pack(environment) {
 }
 
 async function dev(environment) {
-  await spoken(process.execPath, [await pnpmEntry(environment), 'run', 'desktop:dev'], hostRoot(), environment);
+  await spoken(process.execPath, [pnpmEntry(environment), 'run', 'desktop:dev'], hostRoot(), environment);
   return 0;
 }
 

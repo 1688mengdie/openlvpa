@@ -49,6 +49,8 @@ export function bench(name) {
 
 const LAID = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
 
+const DOWNLOADED = ['git', 'curl', 'tar'];
+
 export function laid(at) {
   return existsSync(at) ? at : null;
 }
@@ -66,10 +68,13 @@ function laidOnPath(command, environment) {
   return listed === null ? command : listed;
 }
 
-const BUILTIN = ['git', 'curl', 'tar'];
+/** The file a command stands laid at on the host the chain was handed, or the name itself when the host lays none. */
+export function onPath(command, environment) {
+  return laidOnPath(command, environment);
+}
 
 function whereOnPath(command, environment) {
-  if (process.platform !== 'win32' || !BUILTIN.includes(command)) return null;
+  if (process.platform !== 'win32' || !DOWNLOADED.includes(command)) return null;
   if (command.includes('/') || command.includes('\\')) return null;
   const stated = environment.PATH ?? environment.Path ?? '';
   for (const directory of stated.split(';')) {

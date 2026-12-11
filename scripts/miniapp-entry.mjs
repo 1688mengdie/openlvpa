@@ -670,11 +670,11 @@ function landingProduct(project) {
   return root;
 }
 
-export async function buildMiniApp(project, payload, environment) {
+export function buildMiniApp(project, payload, environment) {
   const tree = payloadFrontendOf(project);
   const { command, root } = frontendProduct(project);
   const held = pnpmEnvironment(environment);
-  const entry = await pnpmEntry(held);
+  const entry = pnpmEntry(held);
   run(process.execPath, [entry, 'install', '--config.node-linker=hoisted', '--ignore-scripts'], tree, held);
   rmSync(root, { recursive: true, force: true });
   run(process.execPath, [entry, 'run', command], tree, held);
