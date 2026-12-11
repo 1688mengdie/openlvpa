@@ -37,9 +37,8 @@ const LANDED = Object.freeze({
   source: 'source',
 });
 
-/** The six files one built-in app carries, each read off the place the landing holds it: the names `builtin_source_files` writes. */
+/** The assets one built-in app carries, each read off the place the landing holds it: the five names `builtin_source_files` writes. */
 const BUNDLE_FILES = Object.freeze({
-  [LANDED.meta]: LANDED.meta,
   [LANDED.page]: `${LANDED.source}/${LANDED.page}`,
   [LANDED.style]: `${LANDED.source}/${LANDED.style}`,
   [LANDED.script]: `${LANDED.source}/${LANDED.script}`,
@@ -708,7 +707,8 @@ function resolvedBackend(project) {
   if (held.entry === undefined || held.requirements === undefined) {
     throw new Error(`[sync-openalgo-frontend] ${project.id} states the backend it carries on no entry or no requirements file`);
   }
-  return Object.freeze({ ...held, root: '' });
+  const interpreter = payloadDeclaration()[DECLARED.closure[1]];
+  return Object.freeze({ ...held, root: '', interpreter });
 }
 
 function carriedPlace(project, place) {
@@ -747,13 +747,13 @@ function identityCard(payload, backend) {
       backend: {
         entry: backend.entry,
         root: backend.root,
-        requirements: backend.requirements,
+        command: [backend.interpreter, `.${path.sep}backend`, backend.entry.split('/').pop()],
       },
       permissions: {
         fs: { read: ['{appdata}'], write: ['{appdata}'] },
-        shell: { allow: [] },
+        shell: { allow: [backend.interpreter] },
         net: { allow: [] },
-        node: { enabled: false, max_memory_mb: 128, timeout_ms: 5000 },
+        node: { enabled: true, max_memory_mb: 128, timeout_ms: 5000 },
       },
       ai_context: null,
       runtime: {
@@ -826,7 +826,7 @@ function landAndReleasePayload(project) {
   const backend = resolvedBackend(project);
   const places = backendPlaces(project, backend);
   places.set(LANDED.card, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
-  for (const name of ['backend.py', 'closure.py', '__main__.py']) {
+  for (const name of ['backend.py', '__main__.py']) {
     places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));
   }
   places.set(LANDED.meta, identityCard(payload, backend));
@@ -844,9 +844,9 @@ function landAndReleasePayload(project) {
 
 /**
  * The assets the host embeds into its own build: one directory per app id below the bundle root the card names, holding
- * the six files `BuiltinMiniAppBundle` carries, so `BUILTIN_APPS` reads each of them off an `include_str!` and the host
- * seeds the app into `PathManager::miniapps_dir` on first launch. The closure the app runs on is staged beside it once,
- * read off the requirements file the same landing carries.
+ * the five files `builtin_source_files` reads, so the card states each of them and the host seeds the app into
+ * `PathManager::miniapps_dir` on first launch. The closure the app runs on is staged beside it once, read off the
+ * requirements file the same landing carries.
  */
 export function payloadBundles(project, { places, requirements }) {
   const payload = payloadDeclaration();

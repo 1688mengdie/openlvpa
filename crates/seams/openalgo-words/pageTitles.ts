@@ -90,6 +90,8 @@ const PATTERN_WORDS = [
   { pattern: /^\/websocket\/test\/\d+$/, title: 'page.websocketTest' },
 ] as const satisfies ReadonlyArray<{ pattern: RegExp; title: Word }>
 
+const BRAND: Word = 'brand.name'
+
 export function usePageTitle() {
   const { pathname } = useLocation()
 
@@ -97,6 +99,6 @@ export function usePageTitle() {
     const held: Word | undefined =
       PAGE_WORDS[pathname as keyof typeof PAGE_WORDS] ??
       PATTERN_WORDS.find((one) => one.pattern.test(pathname))?.title
-    document.title = held === undefined ? wordFor('brand.name') : `${wordFor(held)} | ${wordFor('brand.name')}`
+    document.title = held === undefined ? wordFor(BRAND) : `${wordFor(held)} | ${wordFor(BRAND)}`
   }, [pathname])
 }

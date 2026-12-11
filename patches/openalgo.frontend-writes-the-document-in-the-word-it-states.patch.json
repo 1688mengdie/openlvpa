@@ -40,7 +40,7 @@
   "lands": [
     {
       "file": "src/i18n/words.ts",
-      "writes": "crates/seams/openalgo-words/words.ts"
+      "writes": "crates/seams/openalgo-words/i18n.ts"
     },
     {
       "file": "src/i18n.ts",

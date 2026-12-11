@@ -1,3 +1,1 @@
-import { usePageTitle } from '@/i18n/pageTitles'
-
-export { usePageTitle }
+export { usePageTitle } from '@/i18n/pageTitles'
