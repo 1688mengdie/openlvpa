@@ -68,6 +68,10 @@ const NSH_ASSET_TARGETS = new Map([
   ['nsh-windows-x86_64.zip', 'win32-x64'],
 ]);
 
+const NSH_COMPONENT = 'web';
+
+const NSH_COMPONENT_ASSETS = new Map([['nsh-web.tar.gz', '25b0b940799c221c70b54a1e4716808fce2d1c844f84216d46f3bdda8ecfb32f']]);
+
 const NSH_RELEASE_TREE = 'scripts';
 
 export function nshRelease() {
@@ -80,7 +84,24 @@ export function nshRelease() {
         'lays is the one the runner crates stand on',
     );
   }
-  return { version: `v${stated[1]}`, assets: nshAssets(join(tree, NSH_RELEASE_TREE)), root: join(writtenPlaceOf('nsh 落点'), stated[1]) };
+  return {
+    version: `v${stated[1]}`,
+    assets: nshAssets(join(tree, NSH_RELEASE_TREE)),
+    components: nshComponents(),
+    root: join(writtenPlaceOf('nsh 落点'), stated[1]),
+  };
+}
+
+function nshComponents() {
+  const named = `${NSH_COMPONENT}.tar.gz`;
+  const sha256 = NSH_COMPONENT_ASSETS.get(named);
+  if (sha256 === undefined) {
+    throw new Error(
+      `[absorbed-sources] the \`${NSH_COMPONENT}\` component of the nsh release stands pinned nowhere in this repository, and the ` +
+        'release archives state no digest of it: that digest is this repository to state',
+    );
+  }
+  return Object.freeze({ [NSH_COMPONENT]: { asset: named, sha256 } });
 }
 
 function nshAssets(tree) {
