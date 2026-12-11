@@ -35,7 +35,7 @@ const LANDED = Object.freeze({
   source: 'source',
 });
 
-const BUNDLE_FILES = Object.freeze([LANDED.page, LANDED.style, LANDED.script, LANDED.worker, LANDED.importMap]);
+const BUNDLE_FILES = Object.freeze(['page', 'style', 'script', 'worker', 'importMap'].map((held) => LANDED[held]));
 
 const RESOURCE_TYPES = new Map([
   ['ico', 'image/x-icon'],
