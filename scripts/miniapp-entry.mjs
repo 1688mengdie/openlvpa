@@ -97,7 +97,7 @@ function metaOf(payload) {
   )}\n`;
 }
 
-function landAndReleasePayload(project) {
+function landAndReleasePayload(project, address) {
   const payload = declaration();
   const product = landingProduct(project);
   const page = pageOf(product);
@@ -113,6 +113,7 @@ function landAndReleasePayload(project) {
       ...harnessOf(HARNESS).map(({ name, body }) => [name, body]),
       ...modulesOf(product),
       ['words-of-the-app.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`],
+      ['backend-address.js', `export const address = ${JSON.stringify(address)};\n`],
     ]),
   );
   return [{ id: project.id, at: payloadBundleOf(payload) }];
@@ -141,6 +142,6 @@ function landPayload(payload, held) {
   }
 }
 
-export function syncOpenAlgoFrontend(project) {
-  return landAndReleasePayload(project);
+export function syncOpenAlgoFrontend(project, address) {
+  return landAndReleasePayload(project, address);
 }

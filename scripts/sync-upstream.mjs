@@ -8,6 +8,7 @@ import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildEdge, buildWrapper, carryWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { productWrapper, wrapperCard } from './build-environment.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { backendOrigin } from './openalgo-backend.mjs';
 import { noticeText } from './notice.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
 
@@ -41,10 +42,9 @@ function hostEnvironment() {
   return { OPENBITFUN_USER_ROOT: userRoot() };
 }
 
-function payload(projects) {
-  const declared = payloadDeclaration();
-  const project = payloadProject(projects, declared);
-  for (const { id, at } of syncOpenAlgoFrontend(project)) {
+async function payload(projects) {
+  const project = payloadProject(projects, payloadDeclaration());
+  for (const { id, at } of syncOpenAlgoFrontend(project, await backendOrigin(projects))) {
     console.log(`[sync-upstream] payload: ${id} stands landed at ${relative(REPOSITORY_ROOT, at)}`);
   }
 }
@@ -60,8 +60,9 @@ function fronts(projects, environment) {
 /**
  * The chain, in the one order the product reads it: the trees stand taken, the card of every workspace of them stands
  * written, the crates this repository carries stand laid in the product, every front end of them stands installed, the
- * lock of the product stands resolved, and the two crates every build of it reads — the module every crate of it is built
- * with, and the wrapper every build of it runs — stand built out of that one card.
+ * lock of the product stands resolved, the two crates every build of it reads — the module every crate of it is built with,
+ * and the wrapper every build of it runs — stand built out of that one card, and the page the product carries stands
+ * landed with the address of the server it calls.
  */
 export async function compose(projects, environment) {
   notice();
@@ -75,5 +76,5 @@ export async function compose(projects, environment) {
   buildWrapper(environment);
   wrapperCard();
   console.log(`[sync-upstream] wrapper: ${relative(REPOSITORY_ROOT, wrapperCard())} names ${productWrapper()}, which is what every build of the product runs`);
-  payload(projects);
+  await payload(projects);
 }
