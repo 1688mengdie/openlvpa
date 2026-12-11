@@ -2,20 +2,20 @@ use std::path::{Path, PathBuf};
 
 use crate::util::errors::*;
 
-use super::{MANAGED_PYTHON_DIR, MANAGED_RESOURCES_DIR};
+use super::MINIAPPS_DIR;
 
 pub fn packaged_resource_root() -> PathBuf {
     let Ok(exe) = std::env::current_exe() else {
-        return PathBuf::from(MANAGED_RESOURCES_DIR);
+        return PathBuf::from(MINIAPPS_DIR);
     };
     let Some(exe_dir) = exe.parent() else {
-        return PathBuf::from(MANAGED_RESOURCES_DIR);
+        return PathBuf::from(MINIAPPS_DIR);
     };
-    let beside = exe_dir.join(MANAGED_RESOURCES_DIR);
+    let beside = exe_dir.join(MINIAPPS_DIR);
     if beside.is_dir() {
         return beside;
     }
-    if let Some(shared) = exe_dir.parent().map(|parent| parent.join(MANAGED_RESOURCES_DIR)) {
+    if let Some(shared) = exe_dir.parent().map(|parent| parent.join(MINIAPPS_DIR)) {
         if shared.is_dir() {
             return shared;
         }
@@ -23,7 +23,14 @@ pub fn packaged_resource_root() -> PathBuf {
     beside
 }
 
-pub(super) fn overlay_tree(from: &Path, into: &Path) -> OpenBitFunResult<()> {
+/// The whole of what this package carries, laid where the installation reads it back: every directory the release
+/// writes below the carried root keeps its name below the user root, so the interpreter a managed runtime resolves
+/// and the app directories `PathManager` opens are one layout, written once.
+pub fn release_carried(from: &Path, into: &Path) -> OpenBitFunResult<()> {
+    copy_tree(from, into)
+}
+
+fn copy_tree(from: &Path, into: &Path) -> OpenBitFunResult<()> {
     std::fs::create_dir_all(into)
         .map_err(|error: std::io::Error| OpenBitFunError::io(format!("create {} failed: {error}", into.display())))?;
     let entries = std::fs::read_dir(from)
@@ -37,7 +44,7 @@ pub(super) fn overlay_tree(from: &Path, into: &Path) -> OpenBitFunResult<()> {
             OpenBitFunError::io(format!("stat {} failed: {error}", source.display()))
         })?;
         if held.is_dir() {
-            overlay_tree(&source, &target)?;
+            copy_tree(&source, &target)?;
             continue;
         }
         let landed = std::fs::metadata(&target).ok().is_some_and(|known: std::fs::Metadata| {

@@ -5,8 +5,6 @@
                 kind: RuntimeKind::Node,
                 path: PathBuf::from("node"),
                 version: "v20.0.0".to_string(),
-                path_env: String::new(),
             },
             None,
         );
-        let port: &dyn MiniAppRuntimePort = &pool;

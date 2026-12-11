@@ -1,3 +1,0 @@
-    pub fn bundled_python_dir(&self) -> PathBuf {
-        packaged_resource_root().join(MANAGED_PYTHON_DIR)
-    }

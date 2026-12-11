@@ -5,7 +5,7 @@
     ) -> MiniAppWorkerPoolResult<Self> {
         let runtime = detect_runtime().ok_or_else(|| {
             MiniAppWorkerPoolError::validation(
-                "No managed python stands in this installation".to_string(),
+                "No JS runtime found (install Bun or Node.js)".to_string(),
             )
         })?;
         Ok(Self::from_runtime(

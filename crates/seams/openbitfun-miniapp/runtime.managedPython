@@ -1,7 +1,30 @@
-#[derive(Debug, Clone)]
-pub struct DetectedRuntime {
-    pub kind: RuntimeKind,
-    pub path: PathBuf,
-    pub version: String,
-    pub path_env: String,
+pub fn detect_runtime_with_probe<P: MiniAppRuntimeProbe + ?Sized>(
+    probe: &P,
+) -> Option<DetectedRuntime> {
+    let bundled_python = crate::infrastructure::try_get_path_manager_arc()
+        .ok()
+        .and_then(|paths| {
+            openbitfun_services_core::managed_runtime::ManagedRuntimeResolver::new(
+                paths.managed_runtimes_dir(),
+            )
+            .resolve_command("python")
+            .and_then(|held| held.resolved_path)
+        });
+    for name in runtime_lookup_order() {
+        let Some(kind) = runtime_kind_for_executable(name) else {
+            continue;
+        };
+        let Some(path) = find_executable_with_probe(probe, name) else {
+            continue;
+        };
+        if let Some(version) = probe.runtime_version(&path) {
+            return Some(DetectedRuntime {
+                kind,
+                path,
+                version,
+                bundled_python,
+            });
+        }
+    }
+    None
 }

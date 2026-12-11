@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, pnpmEnvironment, run } from './target-dir.mjs';
 import {
@@ -9,7 +9,6 @@ import {
   carriedPatchEdges,
   declaredPatchFiles,
   faceFiles,
-  hiddenFromWalk,
   mechanism,
   midwayPlaces,
   mirrorRoot,
@@ -25,7 +24,11 @@ import { rootTableOf, syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildWrapper, cratesLock } from './install-rustc-wrapper.mjs';
 import { wrapperBinary, wrapperCard } from './build-environment.mjs';
 import { buildMiniApp, payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { carriedResources } from '../crates/seams/openbitfun-miniapp/carried-resources.mjs';
+import { snapshotPython } from '../crates/wiring/python-runtime.mjs';
 import { pnpmEntry } from './pnpm-entry.mjs';
+
+const CARRIED_ROOT = 'resources';
 
 const CARRIED_TABLES = [
   { table: 'workspace.package', head: /^\s*\[workspace\.package\]/u },
@@ -44,15 +47,30 @@ function take(projects, environment) {
   console.log(`[sync-upstream] take: ${projects.map((project) => project.id).join(', ')} stand taken`);
 }
 
-function landPayload(project) {
-  const to = payloadLandingOf(project);
-  rmSync(to, { recursive: true, force: true });
-  mkdirSync(dirname(to), { recursive: true });
-  cpSync(takeRoot(project), to, {
-    recursive: true,
-    verbatimSymlinks: true,
-    filter: (at) => at === takeRoot(project) || !hiddenFromWalk(relative(takeRoot(project), at).split(sep).join('/')),
-  });
+function release(project, target) {
+  return syncOpenAlgoFrontend(project, target);
+}
+
+function payload(projects, environment) {
+  const declared = payloadDeclaration();
+  const project = payloadProject(projects, declared);
+  const product = buildMiniApp(project, declared, environment);
+  for (const held of release(project, payloadLandingOf(project))) {
+    console.log(`[sync-upstream] payload: ${held.id} stands released from the product at ${product} into ${held.target}`);
+  }
+  landCarried(project, declared);
+}
+
+export async function compose(projects, environment) {
+  take(projects, environment);
+  syncAbsorbedMembers();
+  patches();
+  payload(projects, environment);
+  buildWrapper(environment);
+  wrapperCard();
+  cratesLock(environment);
+  console.log(`[sync-upstream] wrapper: ${wrapperBinary()} is the one RUSTC_WRAPPER the environment carries, and ${relative(REPOSITORY_ROOT, wrapperCard())} is the same value for the builds that read a card`);
+  fronts(projects, environment);
 }
 
 function patchOne(name, place, site, face) {
@@ -125,11 +143,35 @@ function payload(projects, environment) {
   for (const held of release(project, payloadLandingOf(project))) {
     console.log(`[sync-upstream] payload: ${held.id} stands released from the product at ${product} into ${held.target}`);
   }
+  landCarried(project, declared);
+}
+
+/**
+ * What one package carries beside its executable, laid at the root the host reads it back from: the app where
+ * `PathManager::miniapps_dir` opens one, and the python the payload's closure runs on below the component root
+ * `ManagedRuntimeResolver` reads. That root is the executable's `resources/<data namespace>`, the one place the release
+ * writes and `packaged_resource_root` looks.
+ */
+function resourcePlace(carried) {
+  const registry = join(mirrorRoot(seriesHome()), 'src', 'crates', 'contracts', 'core-types', 'src', 'product_identity.rs');
+  const text = readFileSync(registry, 'utf8');
+  const held = /pub const fn data_namespace\(\)\s*->\s*&'static str\s*\{\s*match option_env!"OPENBITFUN_DATA_NAMESPACE"\s*\{\s*Some\(value\) => value,\s*None => "([^"]+)"/u.exec(text);
+  if (held === null) {
+    throw new Error(`[sync-upstream] ${registry} states no data namespace, and the place a package carries its resources at is the place that registry names`);
+  }
+  return join(carried, held[1]);
+}
+
+function landCarried(project, declared) {
+  carriedResources({
+    resourceRoot: resourcePlace(join(mirrorRoot(seriesHome()), 'src', 'apps', 'desktop', CARRIED_ROOT)),
+    python: snapshotPython(declared.python),
+    landing: payloadLandingOf(project),
+  });
 }
 
 export async function compose(projects, environment) {
   take(projects, environment);
-  for (const project of projects) if (mechanism(project) === 'python-payload') landPayload(project);
   syncAbsorbedMembers();
   patches();
   payload(projects, environment);

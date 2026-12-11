@@ -1,2 +1,0 @@
-    [managedPython, `resources/${MANAGED_PYTHON_DIR}/${MANAGED_PYTHON_VERSION}`, true],
-    [miniapps, `resources/${MINIAPPS_DIR}`, true],

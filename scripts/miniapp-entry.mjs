@@ -25,6 +25,8 @@ const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
 const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
+const BACKEND_ADAPTER = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-backend');
+
 const LANDED = Object.freeze({
   page: 'index.html',
   script: 'ui.js',
@@ -33,7 +35,7 @@ const LANDED = Object.freeze({
   importMap: 'esm_dependencies.json',
   card: 'package.json',
   meta: 'meta.json',
-  backendRoot: 'source',
+  source: 'source',
 });
 
 const RESOURCE_TYPES = new Map([
@@ -140,7 +142,7 @@ function readJson(at) {
 }
 
 const DECLARED = Object.freeze({
-  identity: ['appId', 'source', 'entry', 'runtime', 'locale'],
+  identity: ['appId', 'source', 'entry', 'runtime', 'locale', 'python'],
   carried: 'lands',
   ignored: ['_comment'],
   backend: ['entry', 'requirements', 'served'],
@@ -635,7 +637,6 @@ function landingProduct(project) {
 }
 
 export function buildMiniApp(project, payload, environment) {
-  landMiniApp(project, payload);
   const tree = payloadFrontendOf(project);
   const { command, root } = frontendProduct(project);
   const held = pnpmEnvironment(environment);
@@ -669,7 +670,7 @@ function resolvedBackend(project) {
   if (held.entry === undefined || held.requirements === undefined) {
     throw new Error(`[sync-openalgo-frontend] ${project.id} states the backend it carries on no entry or no requirements file`);
   }
-  return Object.freeze({ ...held, root: LANDED.backendRoot });
+  return Object.freeze({ ...held, root: '' });
 }
 
 function carriedPlace(project, place) {
@@ -705,7 +706,11 @@ function identityCard(payload, backend) {
       version: 1,
       created_at: 0,
       updated_at: 0,
-      backend,
+      backend: {
+        entry: backend.entry,
+        root: backend.root,
+        requirements: backend.requirements,
+      },
       permissions: {
         fs: { read: ['{appdata}'], write: ['{appdata}'] },
         shell: { allow: [] },
@@ -740,6 +745,11 @@ function readEntry(project, stated) {
   return readFileSync(at, 'utf8');
 }
 
+/**
+ * The places a landing holds: the program the card names, the requirements the closure reads, the rest of the tree
+ * kept beside them, and the page the host renders. `meta.json` names each by its path below the app directory, which
+ * is the directory `PathManager::miniapp_dir` opens and the one `worker_host.js` starts in.
+ */
 function backendPlaces(project, backend) {
   const places = new Map();
   for (const stated of [backend.entry, backend.requirements]) {
@@ -774,6 +784,9 @@ function landAndReleasePayload(project, target) {
   const places = backendPlaces(project, backend);
   places.set(LANDED.meta, identityCard(payload, backend));
   places.set(LANDED.card, `${JSON.stringify({ name: `miniapp-${payload.appId}`, private: true, dependencies: {} }, null, 2)}\n`);
+  for (const name of ['backend.py', 'closure.py']) {
+    places.set(name, readFileSync(join(BACKEND_ADAPTER, name), 'utf8'));
+  }
   for (const [name, body] of [
     [LANDED.page, written],
     [LANDED.style, stylesheetsOf(product, page.stated)],
@@ -781,7 +794,7 @@ function landAndReleasePayload(project, target) {
     [LANDED.worker, workerModule(product)],
     [LANDED.importMap, importMapOf(product)],
   ]) {
-    places.set(`${LANDED.backendRoot}/${name}`, body);
+    places.set(`${LANDED.source}/${name}`, body);
   }
   rmSync(target, { recursive: true, force: true });
   for (const [place, body] of places) {

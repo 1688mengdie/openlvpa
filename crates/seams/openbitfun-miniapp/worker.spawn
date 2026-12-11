@@ -1,2 +1,1 @@
         let mut child = openbitfun_services_core::process_manager::create_tokio_command(&*exe)
-            .env("PATH", &runtime.path_env)

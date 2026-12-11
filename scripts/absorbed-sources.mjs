@@ -148,8 +148,40 @@ export function writtenPlaceOf(name) {
   return join(targetDir(), ...segmentsOf(held.at));
 }
 
+const PATH_MANAGER = ['src', 'crates', 'assembly', 'core', 'src', 'infrastructure', 'app_paths', 'path_manager.rs'];
+
+/**
+ * The directory the host opens an app under, read off `PathManager` itself: `miniapps_dir` is one join below the body
+ * of `user_data_dir`, which is one join below this reader's root. Reading the joins back means the seed lands a payload
+ * where the host opens one instead of stating a landing of its own.
+ */
 export function miniappsDirectory() {
-  return writtenPlaceOf('payload 落点');
+  const at = join(sourceTree('seed', SERIES_HOME), ...PATH_MANAGER);
+  const text = readFileSync(at, 'utf8');
+  const segments = ['miniapps'];
+  let name = 'miniapps_dir';
+  for (;;) {
+    const held = /\bself\s*\.\s*(\w+)\s*\(\s*\)\s*\.\s*join\(\s*"([^"]+)"\s*\)/u.exec(methodBody(text, name));
+    const root = /\bself\s*\.\s*(\w+)\s*\.\s*join\(\s*"([^"]+)"\s*\)/u.exec(methodBody(text, name));
+    if (held !== null) {
+      segments.unshift(held[2]);
+      name = held[1];
+      continue;
+    }
+    if (root === null) {
+      throw new Error(`[absorbed-sources] \`${name}\` of ${PATH_MANAGER.join('/')} names no join below another join, and a landing stands nowhere that reader opens`);
+    }
+    segments.unshift(root[2]);
+    return join(targetPath(), ...segments);
+  }
+}
+
+function methodBody(text, name) {
+  const held = new RegExp(`\\n\\s*pub fn ${name}\\(&self\\) -> PathBuf \\{\\n([\\s\\S]*?)\\n\\s*\\}`, 'u').exec(text);
+  if (held === null) {
+    throw new Error(`[absorbed-sources] ${PATH_MANAGER.join('/')} states no \`${name}\`, and the place a MiniApp is opened from is the place that reader names`);
+  }
+  return held[1];
 }
 
 const SOURCES = Object.freeze({ seed: takeRoot, mirror: mirrorRoot });

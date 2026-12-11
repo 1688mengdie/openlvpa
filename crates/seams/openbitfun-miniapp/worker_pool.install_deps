@@ -3,36 +3,40 @@
         app_dir: &Path,
         _deps: &[NpmDep],
     ) -> MiniAppWorkerPoolResult<InstallResult> {
-        let requirements_exists = backend_requirements(app_dir)
-            .is_some_and(|name| app_dir.join(name).exists());
-        let package_json = app_dir.join("package.json");
-        let command = match plan_install_deps(
-            requirements_exists,
-            package_json.exists(),
-            &self.runtime,
-            which::which("pnpm").is_ok(),
-        ) {
-            InstallDepsPlan::SkipMissingPackageJson => {
-                return Ok(InstallResult {
-                    success: true,
-                    stdout: String::new(),
-                    stderr: String::new(),
-                });
+        let installed = match packaged_install(app_dir, &self.runtime) {
+            Some(install) => {
+                openbitfun_services_core::process_manager::create_tokio_command(install.program)
+                    .args(install.args)
+                    .current_dir(app_dir)
+                    .output()
+                    .await
             }
-            InstallDepsPlan::Run(command) => command,
-        };
-
-        let output =
-            openbitfun_services_core::process_manager::create_tokio_command(command.program)
-                .args(command.args)
-                .current_dir(app_dir)
-                .output()
-                .await
-                .map_err(|e| MiniAppWorkerPoolError::io(format!("install_deps failed: {}", e)))?;
+            None => match plan_install_deps(
+                app_dir.join("package.json").exists(),
+                &self.runtime.kind,
+                which::which("pnpm").is_ok(),
+            ) {
+                InstallDepsPlan::SkipMissingPackageJson => {
+                    return Ok(InstallResult {
+                        success: true,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    });
+                }
+                InstallDepsPlan::Run(command) => {
+                    openbitfun_services_core::process_manager::create_tokio_command(command.program)
+                        .args(command.args)
+                        .current_dir(app_dir)
+                        .output()
+                        .await
+                }
+            },
+        }
+        .map_err(|e| MiniAppWorkerPoolError::io(format!("install_deps failed: {}", e)))?;
 
         Ok(InstallResult {
-            success: output.status.success(),
-            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+            success: installed.status.success(),
+            stdout: String::from_utf8_lossy(&installed.stdout).to_string(),
+            stderr: String::from_utf8_lossy(&installed.stderr).to_string(),
         })
     }

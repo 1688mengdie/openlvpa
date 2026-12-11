@@ -1,9 +1,4 @@
-        let work_dir = self.backend_dir(app_dir).ok_or_else(|| {
-            MiniAppWorkerPoolError::validation(format!(
-                "MiniApp backend names no directory inside the app: {}",
-                app_dir.display()
-            ))
-        })?;
+        let work_dir = self.miniapp_dir(app_id);
 
         let worker = JsWorker::spawn(
             &self.runtime,

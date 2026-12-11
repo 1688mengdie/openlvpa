@@ -1,16 +1,18 @@
 {
-  "source": "openalgo",
+  "_comment": "The one app this repository lands: the identity card the host opens, the patches it carries, and the python snapshot the closure it reads runs on.",
   "appId": "openalgo",
-  "entry": "app.py",
+  "source": "openalgo",
+  "entry": "source/ui.js",
   "runtime": "python",
   "locale": "zh-CN",
+  "python": "../take/python",
   "lands": [
     "openalgo.frontend-carries-every-word-in-one-table.patch.json",
-    "openalgo.frontend-writes-the-document-in-the-word-it-states.patch.json",
-    "openalgo.frontend-writes-the-navbar-in-the-word-it-states.patch.json",
     "openalgo.frontend-writes-the-account-menu-in-the-word-it-states.patch.json",
+    "openalgo.frontend-writes-the-document-in-the-word-it-states.patch.json",
+    "openalgo.frontend-writes-the-error-pages-in-the-word-it-states.patch.json",
     "openalgo.frontend-writes-the-footer-in-the-word-it-states.patch.json",
     "openalgo.frontend-writes-the-home-screen-in-the-word-it-states.patch.json",
-    "openalgo.frontend-writes-the-error-pages-in-the-word-it-states.patch.json"
+    "openalgo.frontend-writes-the-navbar-in-the-word-it-states.patch.json"
   ]
 }

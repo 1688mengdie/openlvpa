@@ -1,5 +1,2 @@
-/// The resource root the package writes what it carries into, the runtime root this installation reads it back out of,
-/// and the directory name of the python the package carries and this installation releases.
-const MANAGED_RESOURCES_DIR: &str = "resources";
-const MANAGED_RUNTIME_ROOT: &str = "runtimes";
-const MANAGED_PYTHON_DIR: &str = "python";
+/// The name the host reads a carried MiniApp under, below the data root this installation opens apps in.
+const MINIAPPS_DIR: &str = "miniapps";

@@ -1,9 +1,0 @@
-export function copyResources(pairs, destRoot) {
-  for (const [src, dest, carried] of pairs) {
-    if (!src || !existsSync(src)) {
-      if (carried) {
-        throw new Error(`a resource this package answers by stands nowhere: ${dest} <- ${src}`);
-      }
-      console.warn(`optional resource not built, skipped: ${src}`);
-      continue;
-    }
