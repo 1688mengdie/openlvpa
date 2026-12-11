@@ -167,6 +167,7 @@ function patches() {
   words();
   console.log(`[sync-upstream] patches: ${declared.length} declaration(s) stand laid, and the root card carries the tables they add to`);
 }
+
 /**
  * The words of the tree a declaration hands over, written where a view of it reads them: the table every row the seed
  * states, the key type that names a row, and the reader over both, in the one module a view imports. The words stand in
