@@ -6,19 +6,12 @@
       "writes": "crates/seams/openalgo-words/pageTitles.ts"
     }
   ],
-  "removes": [
-    {
-      "file": "src/hooks/usePageTitle.ts",
-      "name": "getPageTitle",
-      "kind": "ts-fn"
-    }
-  ],
   "anchors": [
     {
       "file": "src/hooks/usePageTitle.ts",
-      "name": "getPageTitle",
+      "name": "usePageTitle",
       "kind": "ts-fn",
-      "writes": { "file": "crates/seams/openalgo-words/usePageTitle.ts", "name": "usePageTitle", "kind": "ts-fn", "host": "usePageTitle" }
+      "writes": { "file": "crates/seams/openalgo-words/documentTitle.ts", "name": "usePageTitle", "kind": "ts-fn", "host": "usePageTitle" }
     }
   ]
 }

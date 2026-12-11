@@ -20,12 +20,16 @@ import { pnpmEntry } from './pnpm-entry.mjs';
 import { seedText } from './located.mjs';
 import { run } from './target-dir.mjs';
 import { readJsonText } from './toml-lines.mjs';
+import { sentencesOf, tableOf, tableText } from '../crates/seams/openalgo-words/assemble.mjs';
+import { translated } from '../crates/seams/openalgo-words/generate.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
 const PATCH_DIR = join(REPOSITORY_ROOT, 'patches');
 
 const BACKEND_ADAPTER = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-backend');
+
+const OPENALGO_WORDS = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-words');
 
 const LANDED = Object.freeze({
   page: 'index.html',
@@ -522,7 +526,21 @@ function selfContainedModule(project, page, written) {
       (same) => held[same].name,
     );
   const texts = new Map(held.map((chunk, index) => [index, handedOut(index)]));
-  const entryName = held[entry].name;
+  const words = sentencesOf(texts.values());
+  const table = tableOf(seedWords(), words);
+  const reading = Object.fromEntries(table.rows);
+  const missing = [];
+  for (const [index, body] of texts) {
+    const read = translated(body, reading);
+    texts.set(index, read.text);
+    missing.push(...read.missing.map((site) => ({ ...site, where: moduleName(held[index].at) })));
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `[sync-openalgo-frontend] ${missing.length} word(s) the built frontend renders stand under no key of the table, the first at ` +
+        `${missing[0].where} as ${JSON.stringify(missing[0].value)}, and a page lands whole or not at all`,
+    );
+  }  const entryName = held[entry].name;
   let hand = 0;
   let pageText = '';
   for (const [from, to] of page.indices) {
@@ -536,7 +554,10 @@ function selfContainedModule(project, page, written) {
   };
   return {
     chunks: held,
+    table,
     text: [
+      `const WORDS = ${tableText(table.rows).replace(/^export const WORDS = /u, '').replace(/ as const\n$/u, '\n')}`,
+      WORD_FOR,
       'const __openalgo_exports__ = {};',
       'const __openalgo_modules__ = {};',
       `const __openalgo_base__ = { ${JSON.stringify(entryName)}: ${JSON.stringify(`data:text/javascript;base64,${Buffer.from(pageText, 'utf8').toString('base64')}`)} };`,
@@ -546,6 +567,32 @@ function selfContainedModule(project, page, written) {
       `const __openalgo_entry__ = await ${CELL}[${JSON.stringify(entryName)}];`,
     ].join('\n'),
   };
+}
+
+const WORD_FOR = [
+  'const SLOTS = /\\{([^}]+)\\}/gu;',
+  'const wordFor = (key, values = {}) => (WORDS[key] ?? key).replace(SLOTS, (whole, slot) => (slot in values ? String(values[slot]) : whole));',
+].join('\n');
+
+/// The words this repository states under a key of its own: the one table a page reads its words from, and the helpers
+/// stated over it. The table is what a seed file states as `WORDS`, so no key another map of the same file states is
+/// read as a word.
+function seedWords() {
+  const at = join(OPENALGO_WORDS, 'words.ts');
+  if (!existsSync(at)) {
+    throw new Error(`[sync-openalgo-frontend] ${at} stands nowhere, and the words a page renders are stated under one table`);
+  }
+  const text = readFileSync(at, 'utf8');
+  const opened = text.indexOf('export const WORDS = {');
+  const closed = opened === -1 ? -1 : text.indexOf('\n} as const', opened);
+  if (closed === -1) {
+    throw new Error(`[sync-openalgo-frontend] ${at} states no \`export const WORDS\`, and one table states the words of every page`);
+  }
+  const found = new Map();
+  for (const one of text.slice(opened, closed).matchAll(/^\s*'((?:[^'\\]|\\.)+)':\s*'((?:[^'\\]|\\.)*)',\s*$/gmu)) {
+    found.set(one[1].replace(/\\'/gu, "'"), one[2].replace(/\\'/gu, "'"));
+  }
+  return found;
 }
 
 function builtModules(product) {
@@ -779,7 +826,8 @@ function landAndReleasePayload(project, target) {
   const product = landingProduct(project);
   const page = splitPage(readFileSync(join(product, LANDED.page), 'utf8').replace(/\r\n/g, '\n'));
   const written = pageFor(product, page);
-  const text = selfContainedModule(project, page, written).text;
+  const built = selfContainedModule(project, page, written);
+  const text = built.text;
   const backend = resolvedBackend(project);
   const places = backendPlaces(project, backend);
   places.set(LANDED.meta, identityCard(payload, backend));
