@@ -194,7 +194,7 @@ const PATH_ROW = /\bpath\s*=\s*"([^"]*)"/u;
 
 function strippedCards(project, root, cards) {
   const taken = cards.filter(([where]) => statesTheWorkspace(project, where)).map(([where]) => where);
-  const stated = new Map(cards);
+  const stated = new Map(cards.map(([where, { text }]) => [where, text]));
   const roots = mechanism(project) === 'cargo-workspace' ? independentCrateRoots(project, stated) : new Map();
   const stored = [];
   for (const [where, text] of stated) {

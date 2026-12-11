@@ -2100,7 +2100,7 @@ function settleCards(project) {
     }
   };
   if (existsSync(root)) walk(root, '');
-  const treeRoots = independentCrateRoots(project, mirrorCards(project));
+  const treeRoots = independentCrateRoots(project, new Map([...mirrorCards(project)].map(([where, card]) => [where, card.text])));
   let written = 0;
   for (const where of walked) {
     const place = join(root, ...where.split('/'));
