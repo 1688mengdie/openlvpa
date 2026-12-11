@@ -54,16 +54,16 @@ pub fn envelope(
         api_key: api_key.to_string(),
         custom_headers: custom_headers.clone(),
     };
-    let Some(signed) = lvpa_qoder_adapter::signed_request(&input, url, body) else {
+    let Some((signed_url, encrypted)) =
+        lvpa_qoder_adapter::qoder_body_override_input(&input, url, body)
+    else {
         return request;
     };
-    // The signature is a function of the same three materials, so asking for it twice would only spend the same wasm call
-    // again for the same answer.
-    let pairs = lvpa_qoder_adapter::qoder_header_pairs(&input, url, body, Some(signed.body()));
-    pairs.into_iter().fold(
-        request.url(signed.url().to_string()).body(signed.body().to_vec()),
-        |held, (name, value)| held.header(name, value),
-    )
+    lvpa_qoder_adapter::qoder_header_pairs(&input, url, body, Some(encrypted.as_str()))
+        .into_iter()
+        .fold(request.url(signed_url).body(encrypted), |held, (name, value)| {
+            held.header(name, value)
+        })
 }
 
 /// One Qoder envelope frame unfolded as the host's reader holds it: the payload a plain frame carries, the terminal sentinel, or a
