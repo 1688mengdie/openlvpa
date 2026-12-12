@@ -1,0 +1,12 @@
+{
+  "products": [
+    { "name": "成品仓", "at": ".lvpa" }
+  ],
+  "work": [
+    { "name": "中间区", "at": ".work" }
+  ],
+  "entrances": [
+    { "name": "build", "at": "openbitfun", "script": "desktop:build" },
+    { "name": "dev", "at": "openbitfun", "script": "desktop:dev" }
+  ]
+}

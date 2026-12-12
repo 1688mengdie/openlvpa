@@ -1,0 +1,6 @@
+{
+  "manifest": "src/crates/contracts/product-domains/src/miniapp/builtin.rs",
+  "apps": [
+    "src/crates/contracts/product-domains/src/miniapp/builtin/assets/openalgo"
+  ]
+}

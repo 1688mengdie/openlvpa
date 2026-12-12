@@ -1,0 +1,47 @@
+{
+  "projects": [
+    {
+      "id": "openbitfun",
+      "url": "https://github.com/GCWing/BitFun.git",
+      "branch": "2.0.0-beta-prerelease",
+      "sync": {
+        "mechanism": "cargo-workspace",
+        "shell": {
+          "entry": "src/apps/desktop-nsh/native"
+        },
+        "frontend": {
+          "roots": [
+            {
+              "path": "src/apps/extension-host",
+              "membership": "own-resolver"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "openalgo",
+      "url": "https://github.com/marketcalls/openalgo.git",
+      "branch": "main",
+      "sync": {
+        "mechanism": "python-payload",
+        "backend": {
+          "entry": "app.py",
+          "requirements": "requirements.txt",
+          "served": "."
+        },
+        "frontend": {
+          "roots": [
+            {
+              "path": "frontend",
+              "membership": "mini-app-payload"
+            }
+          ],
+          "source": "dist",
+          "artifact": "dist",
+          "command": "build"
+        }
+      }
+    }
+  ]
+}

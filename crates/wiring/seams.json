@@ -1,0 +1,27 @@
+{
+  "crates": [
+    {
+      "crate": "third_party/agent-sdk/src/crates/providers",
+      "statements": [
+        {
+          "file": "src/providers/openai/chat.rs",
+          "function": "send_stream",
+          "head": "let builder = shared::apply_affinity_headers(",
+          "replacement": "let body_text = request_body.to_string();\nlet builder = lvpa_edge::wire::envelope(\n    &client.config.custom_headers,\n    &client.config.api_key,\n    &client.config.model,\n    &url,\n    &body_text,\n    shared::apply_affinity_headers(\n        client,\n        common::apply_headers(client, client.client.post(&url)),\n        &url,\n        request_context.as_ref(),\n    ),\n);\nbuilder"
+        },
+        {
+          "file": "src/providers/openai/common.rs",
+          "function": "apply_headers",
+          "head": "builder = builder .header(\"Content-Type\", \"application/json\")",
+          "replacement": "builder = builder.header(\"Content-Type\", \"application/json\");\nif !lvpa_edge::wire::answers_for(&client.config.request_url) {\n    builder = builder.header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));\n}"
+        },
+        {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "let raw = sse.data;",
+          "replacement": "let raw = match lvpa_edge::wire::unfold(&sse.data) {\n    Some(lvpa_edge::wire::Frame::Data(data)) => data,\n    Some(lvpa_edge::wire::Frame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_edge::wire::Frame::Skip) => continue,\n    None => sse.data,\n};"
+        }
+      ]
+    }
+  ]
+}

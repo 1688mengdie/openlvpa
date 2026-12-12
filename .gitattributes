@@ -1,4 +1,6 @@
-# 许可证原文按字节原样存放，任何平台都不得转换换行
-LICENSE text eol=lf
-LICENSE-MIT text eol=lf
-NOTICE text eol=lf
+# [upstream-sync] absorbed byte fidelity: .lvpa/mirror/openbitfun (generated; do not edit by hand)
+.lvpa/mirror/openbitfun/** -text
+# [upstream-sync] absorbed byte fidelity: .lvpa/mirror/openbitfun end
+# [upstream-sync] absorbed byte fidelity: .lvpa/mirror/openalgo (generated; do not edit by hand)
+.lvpa/mirror/openalgo/** -text
+# [upstream-sync] absorbed byte fidelity: .lvpa/mirror/openalgo end

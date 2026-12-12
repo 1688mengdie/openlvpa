@@ -1,0 +1,17 @@
+[package]
+name = "lvpa_edge"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "AGPL-3.0-only"
+publish = false
+description = "The face this product answers its two providers through: the request a provider reads, and the frames it answers with"
+
+[lib]
+name = "lvpa_edge"
+crate-type = ["rlib"]
+
+[dependencies]
+lvpa-codebuddy-adapter = { path = "../codebuddy-adapter" }
+lvpa-qoder-adapter = { path = "../qoder-adapter" }
+reqwest = { workspace = true, default-features = false, features = ["json", "rustls-no-provider"] }

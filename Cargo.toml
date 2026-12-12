@@ -1,0 +1,42 @@
+# Seed card. Every table here is the product root card's; each marker below stands where the rows of the trees take over,
+# and nothing else in this file is a tree's.
+
+[workspace]
+resolver = "2"
+members = [
+# [upstream-sync] absorbed members end
+]
+exclude = [
+# [upstream-sync] absorbed excludes end
+]
+
+[workspace.package]
+version = "0.1.0"
+authors = ["1688mengdie"]
+edition = "2021"
+license-file = "LICENSE"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+unexpected_cfgs = "warn"
+unreachable_pub = "warn"
+unused_lifetimes = "warn"
+
+[workspace.lints.clippy]
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+perf = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+undocumented_unsafe_blocks = "warn"
+
+[workspace.dependencies]
+# [upstream-sync] workspace.dependencies end
+
+[patch.crates-io]
+# [upstream-sync] patches end
+
+# [upstream-sync] profiles end
