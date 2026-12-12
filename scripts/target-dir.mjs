@@ -2,33 +2,12 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { targetPath } from './absorbed-sources.mjs';
 
 export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
   ? resolve(process.env.OPENLVPA_REPO_ROOT)
   : dirname(dirname(fileURLToPath(import.meta.url)));
 
-const PNPM_CONFIGURATION = new Map([
-  ['store-dir', 'lvpa-pnpm-store'],
-  ['cache-dir', 'lvpa-pnpm-cache'],
-  ['state-dir', 'lvpa-pnpm-state'],
-]);
-
-export function pnpmEnvironment(environment) {
-  const added = { pnpm_config_pm_on_fail: 'ignore', PNPM_CONFIG_PM_ON_FAIL: 'ignore' };
-  for (const [key, directory] of PNPM_CONFIGURATION) {
-    const name = key.replace(/-/gu, '_');
-    added[`pnpm_config_${name}`] = targetPath(directory);
-    added[`PNPM_CONFIG_${name.toUpperCase()}`] = targetPath(directory);
-  }
-  added.NPM_CONFIG_PACKAGES = '';
-  added.npm_config_packages = '';
-  return Object.freeze({ ...environment, ...added });
-}
-
 const LAID = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
-
-const DOWNLOADED = ['git', 'curl', 'tar'];
 
 export function laid(at) {
   return existsSync(at) ? at : null;
@@ -53,7 +32,7 @@ export function onPath(command, environment) {
 }
 
 function whereOnPath(command, environment) {
-  if (process.platform !== 'win32' || !DOWNLOADED.includes(command)) return null;
+  if (process.platform !== 'win32') return null;
   if (command.includes('/') || command.includes('\\')) return null;
   const stated = environment.PATH ?? environment.Path ?? '';
   for (const directory of stated.split(';')) {
@@ -90,7 +69,7 @@ function program(command, args, environment) {
 }
 
 function statedAt(cwd, environment) {
-  const held = ['CARGO_HOME', 'RUSTUP_HOME', 'CARGO_TARGET_DIR', 'RUSTC_WRAPPER']
+  const held = ['CARGO_HOME', 'RUSTUP_HOME', 'CARGO_TARGET_DIR']
     .map((name) => `${name}=${environment[name] ?? ''}`)
     .join(' ');
   return `${cwd} under ${held}`;
