@@ -122,13 +122,21 @@ export function landAdapters() {
 }
 
 /**
+ * The tree the product carries that the card's crates stand written in: the one base every `crate` and `file` the card states is
+ * relative to, read off the product the trees stand laid in.
+ */
+function seamRoot() {
+  return mirrorRoot(seriesHome());
+}
+
+/**
  * The statements the product takes over, read off the product the trees stand laid in: every row is a file of a crate of it, the
  * function it stands in, and the words the statement it addresses opens on. A crate, a file, a function or a statement the product
  * no longer holds is a synthesis stop rather than a seam that quietly stands absent.
  */
 export function seamSites() {
   if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the statements this product takes over`);
-  const tree = mirrorRoot(seriesHome());
+  const tree = seamRoot();
   const crates = readJsonIn(SEAM_CARD)?.crates;
   if (!Array.isArray(crates) || crates.length === 0) throw new Error(`[seams] ${SEAM_CARD} names no crate, and a statement is taken over inside one`);
   return crates.map((crate) => {
@@ -158,7 +166,7 @@ export function seamSites() {
 
 /** The one row a crate of the seams states of this product's module: one path, relative to that crate's own card. */
 function landEdgeDependency(crate, edge) {
-  const card = join(mirrorRoot(seriesHome()), ...segmentsOf(crate), CARD);
+  const card = join(seamRoot(), ...segmentsOf(crate), CARD);
   const lines = readFileSync(card, 'utf8').split('\n');
   const open = lines.findIndex((line) => /^\s*\[dependencies\]\s*$/u.test(line));
   if (open === -1) throw new Error(`[seams] ${card} states no [dependencies] table, and ${crate} reads ${EDGE_CRATE} through one`);
