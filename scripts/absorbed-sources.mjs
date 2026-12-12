@@ -1,38 +1,31 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
-import { readJsonText, readStringArray } from './toml-lines.mjs';
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { readJsonText, readStringArray, tableHead } from './toml-lines.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
-export const REPOSITORY_NAME = basename(REPOSITORY_ROOT);
-
-export const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
+const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
 
 export const TREE_MANIFEST = 'Cargo.toml';
 
-export const SERIES_HOME = 'openbitfun';
+const SERIES_HOME = 'openbitfun';
 
-export const PAYLOAD_MECHANISM = 'python-payload';
+const PAYLOAD_MECHANISM = 'python-payload';
 
-export const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
+const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
 const MECHANISMS = Object.freeze(['cargo-workspace', PAYLOAD_MECHANISM]);
 
-const WORKING_ROOT_SEGMENT = '.lvpa';
+const PRODUCT_PLACE = '成品仓';
 
-export const PRODUCT_PLACE = '成品仓';
+const WORK_PLACE = '中间区';
 
-export const USER_PLACE = '用户根';
+const ENTRANCE_KEYS = Object.freeze(['name', 'at', 'script']);
 
-/** The place every write of this chain stands below: the repository's own working root, and no place has another base. */
-export function targetDir() {
-  return join(REPOSITORY_ROOT, WORKING_ROOT_SEGMENT);
-}
+const CARRIED_TABLES = /^(?:workspace|workspace\.package|workspace\.dependencies|patch\.crates-io|profile(?:\..+)?)$/u;
 
-export function targetPath(...segments) {
-  return join(targetDir(), ...segments);
-}
+const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 export function readJsonIn(at) {
   return readJsonText(readFileSync(at, 'utf8'), at);
@@ -45,8 +38,7 @@ function declaration() {
   return readJsonIn(DECLARATION_PATH);
 }
 
-/** The frontend roots a tree states, each with the way its dependencies stand resolved. */
-export function frontend(project) {
+function frontend(project) {
   const declared = project?.sync?.frontend;
   if (declared === undefined || declared === null) return [];
   const roots = declared.roots;
@@ -64,7 +56,7 @@ export function frontend(project) {
   return roots.map((root) => ({ path: root.path, membership: root.membership }));
 }
 
-export function payloadFrontendRoot(project) {
+function payloadFrontendRoot(project) {
   if (mechanism(project) !== PAYLOAD_MECHANISM) return null;
   const held = frontend(project).filter((root) => root.membership === 'mini-app-payload');
   if (held.length !== 1) {
@@ -117,126 +109,100 @@ export function seriesHome() {
   return home;
 }
 
-/**
- * 成品即镜像仓根：一棵树站在成品的 `<树 id>` 下，于是 `src/crates/services/services-core` 在原料树里是什么，
- * 在成品里就是 `<树 id>/src/crates/services/services-core`，没有第二处推导。成品之间由根卡连成一份。
- */
-export function mirrorRoot(project) {
-  return productRoot().join(project.id);
-}
-
-export function takeRoot(project) {
-  return join(statedPlace('取料处'), project.id);
-}
-
-/** The root a tree's own card is read at: the take of it while the chain runs, which is the one place the two trees stand
- *  beside each other under a card this repository states. */
-export function seedRoot(project) {
-  return takeRoot(project);
-}
-
-/** The one card that states every place of the chain, in the order it states them. */
-function statesPlaces() {
-  const chain = readJsonIn(SHAPE_PATH);
-  const places = [...(chain.products ?? []), ...(chain.midway ?? [])];
-  if (places.length === 0) {
-    throw new Error(`[absorbed-sources] ${SHAPE_PATH} states no place, and this chain writes none it does not state there`);
+function shape() {
+  const card = readJsonIn(SHAPE_PATH);
+  const places = [...(card?.products ?? []), ...(card?.work ?? [])];
+  const entrances = card?.entrances ?? [];
+  if (places.length === 0 || entrances.length === 0) {
+    throw new Error(`[absorbed-sources] ${SHAPE_PATH} states no place or no entrance, and this chain writes only where it states`);
   }
-  for (const place of places) {
-    if (typeof place?.name !== 'string' || place.name === '' || typeof place?.at !== 'string' || place.at.replace(/\\/gu, '/').split('/').includes('..')) {
-      throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${JSON.stringify(place)} as a place, and a place states a name and a path at or below the working root`);
+  const at = places.map((place) => {
+    const held = segmentsOf(place?.at);
+    if (typeof place?.name !== 'string' || place.name === '' || held.length === 0 || held.includes('..') || !held[0].startsWith('.')) {
+      throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${JSON.stringify(place)}, and a place states a name and a path below one hidden directory of the repository root`);
+    }
+    return held.join('/');
+  });
+  for (let i = 0; i < at.length; i += 1) {
+    for (let j = i + 1; j < at.length; j += 1) {
+      if (at[i].startsWith(`${at[j]}/`) || at[j].startsWith(`${at[i]}/`) || at[i] === at[j]) {
+        throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${at[i]} and ${at[j]}, and one place holds one writer`);
+      }
     }
   }
-  return places;
-}
-
-/** The one place the chain states by a name: every tree of the product stands below it, and the user root is one of them. */
-export function statedPlace(name) {
-  const held = statesPlaces().find((place) => place.name === name);
-  if (held === undefined) {
-    throw new Error(`[absorbed-sources] ${name} is no place crates/wiring/shape/chain.json states: ${statesPlaces().map((place) => place.name).join(', ')}`);
+  for (const entrance of entrances) {
+    for (const key of ENTRANCE_KEYS) {
+      if (typeof entrance?.[key] !== 'string' || entrance[key] === '' || segmentsOf(entrance[key]).includes('..')) {
+        throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${JSON.stringify(entrance)}, and an entrance states a name, where it runs and what it runs`);
+      }
+    }
   }
-  return join(targetDir(), ...segmentsOf(held.at));
+  return { places, entrances };
 }
 
-/** The product root: the mirror the trees stand in, which is the directory the two entrances run at. */
+function placeAt(name) {
+  const { places } = shape();
+  const held = places.find((place) => place.name === name);
+  if (held === undefined) {
+    throw new Error(`[absorbed-sources] ${name} is no place ${SHAPE_PATH} states: ${places.map((place) => place.name).join(', ')}`);
+  }
+  return held.at;
+}
+
+export function entranceOf(name) {
+  const { entrances } = shape();
+  const held = entrances.find((entrance) => entrance.name === name);
+  if (held === undefined) {
+    throw new Error(`[absorbed-sources] ${name} is no entrance ${SHAPE_PATH} states: ${entrances.map((entrance) => entrance.name).join(', ')}`);
+  }
+  return { name: held.name, at: held.at, script: held.script };
+}
+
+export function statedPlace(name) {
+  return join(REPOSITORY_ROOT, ...segmentsOf(placeAt(name)));
+}
+
 export function productRoot() {
   return statedPlace(PRODUCT_PLACE);
 }
 
-/**
- * The root `get_user_config_root()` reads on a host the chain runs on: the place the chain states, and the one a pass of it
- * points the host at, so a seed the host releases lands where this run reads it.
- */
-export function userRoot() {
-  return statedPlace(USER_PLACE);
+export function workPath(...segments) {
+  return join(statedPlace(WORK_PLACE), ...segments);
+}
+
+export function takeRoot(project) {
+  return workPath(project.id);
+}
+
+export function mirrorRoot(project) {
+  return join(productRoot(), project.id);
 }
 
 const SOURCES = Object.freeze({ mirror: mirrorRoot });
 
 export function sourceTree(source, id) {
   if (!Object.hasOwn(SOURCES, source)) {
-    throw new Error(`[absorbed-sources] \`${String(source)}\` states no tree a card is read at, and the one this repository lays is ${Object.keys(SOURCES).join(', ')}`);
+    throw new Error(`[absorbed-sources] \`${String(source)}\` states no root a card is read at, and the one this repository lays is ${Object.keys(SOURCES).join(', ')}`);
   }
-  return SOURCES[source](declaredProject(id, source));
-}
-
-export function treeFile(project, source, where) {
-  const root = sourceTree(source, project.id);
-  const at = join(root, ...segmentsOf(where));
-  if (existsSync(at)) return at;
-  throw new Error(
-    existsSync(root)
-      ? `[absorbed-sources] ${root} carries no ${where}, and the ${source} tree states it`
-      : `[absorbed-sources] ${root} stands nowhere: a run reads no ${where} of it before the tree stands`,
-  );
-}
-
-export function declaredProject(id, what) {
   const project = absorbedProjects().find((entry) => entry.id === id);
   if (project === undefined) {
-    throw new Error(`[absorbed-sources] no project \`${id}\` is declared, so ${what} is read below none`);
+    throw new Error(`[absorbed-sources] no project \`${id}\` is declared, so a ${source} tree is read below none`);
   }
-  return project;
+  return SOURCES[source](project);
 }
 
 export function segmentsOf(place) {
   return String(place ?? '').replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
 }
 
-export function treeMember(entry) {
-  if (typeof entry !== 'string' || entry === '' || entry.startsWith('/') || segmentsOf(entry).includes('..')) {
-    throw new Error(`[absorbed-sources] ${JSON.stringify(entry)} climbs above the tree root, and a member stands inside it`);
-  }
-  return segmentsOf(entry).join('/');
-}
-
 export function rootCardPath() {
-  return targetPath(TREE_MANIFEST);
+  return join(productRoot(), TREE_MANIFEST);
 }
 
-/** The card at which one tree states its crate members, its package data and its dependency rows. */
 export function crateCardOf(project) {
   return TREE_MANIFEST;
 }
 
-export function packageScript() {
-  const home = seriesHome();
-  const declared = home?.sync?.packageScript;
-  const entry = declared?.entry;
-  if (typeof entry !== 'string' || entry === '' || entry.startsWith('/') || entry.includes('..')) {
-    throw new Error(`[absorbed-sources] the project \`${home.id}\` declares \`sync.packageScript.entry\` as ${JSON.stringify(entry)}, which is no path inside its root`);
-  }
-  if (typeof declared?.profile !== 'string' || declared.profile === '') {
-    throw new Error(`[absorbed-sources] the project \`${home.id}\` declares \`sync.packageScript.profile\` as ${JSON.stringify(declared?.profile)}`);
-  }
-  return { project: home, entry: join(mirrorRoot(home), ...segmentsOf(entry)), profile: declared.profile };
-}
-
-/**
- * The directory the series home keeps its native shell in, stated by the tree rather than inferred from a name: the
- * shell is a Cargo workspace of its own, so the root card excludes this one place and the shell card says its members.
- */
 export function shellCardOf(project) {
   const declared = project?.sync?.shell;
   const entry = typeof declared?.entry === 'string' ? declared.entry : null;
@@ -246,11 +212,26 @@ export function shellCardOf(project) {
   return segmentsOf(entry).join('/');
 }
 
-/** The member rows the root card carries: every row the trees state, under the place their tree stands at. */
+function takenCard(project) {
+  const card = join(takeRoot(project), TREE_MANIFEST);
+  if (!existsSync(card)) {
+    throw new Error(`[absorbed-sources] ${card} stands nowhere, and the rows the root card states are read off it`);
+  }
+  return card;
+}
+
+function treeMember(entry) {
+  if (typeof entry !== 'string' || entry === '' || entry.startsWith('/') || segmentsOf(entry).includes('..')) {
+    throw new Error(`[absorbed-sources] ${JSON.stringify(entry)} climbs above the tree root, and a member stands inside it`);
+  }
+  return segmentsOf(entry).join('/');
+}
+
 export function memberRows() {
   const rows = [];
   for (const project of compiledProjects()) {
-    for (const entry of crateMembers(project)) {
+    const text = readFileSync(takenCard(project), 'utf8');
+    for (const entry of readStringArray(text, 'members', `${project.id}/${TREE_MANIFEST}`)) {
       if (entry === '.') continue;
       rows.push(`"${project.id}/${treeMember(entry)}",`);
     }
@@ -258,49 +239,43 @@ export function memberRows() {
   return [...new Set(rows)];
 }
 
-function crateMembers(project) {
-  const text = readFileSync(treeFile(project, 'seed', TREE_MANIFEST), 'utf8');
-  return readStringArray(text, 'members', `${project.id}/${TREE_MANIFEST}`);
+function withoutCarriedTables(text) {
+  const kept = [];
+  let carried = false;
+  for (const line of text.split('\n')) {
+    const head = tableHead(line.trim());
+    if (head !== null) carried = CARRIED_TABLES.test(head);
+    if (!carried) kept.push(line);
+  }
+  return `${kept.join('\n').trimEnd()}\n`;
 }
 
-/**
- * A tree laid whole under the place the chain gives its id, no path shortened: a tree that states no `members` drops that
- * one table as it lands, since the card the product carries states the rows of every tree it builds.
- */
-export function landTreeCards(projects) {
-  for (const project of projects) {
-    if (mechanism(project) === PAYLOAD_MECHANISM) continue;
+function hiddenFromWalk(where) {
+  return segmentsOf(where).some((part) => CARRIED_DIRECTORIES.includes(part));
+}
+
+export function landTreeCards() {
+  for (const project of absorbedProjects()) {
     const from = takeRoot(project);
-    const to = mirrorRoot(project);
+    const to = sourceTree('mirror', project.id);
     if (!existsSync(from)) {
       throw new Error(`[absorbed-sources] ${from} stands nowhere, and the take of ${project.id} reads every file of it below that place`);
     }
+    rmSync(to, { recursive: true, force: true });
     cpSync(from, to, {
       recursive: true,
       verbatimSymlinks: true,
       filter: (at) => at === from || !hiddenFromWalk(relative(from, at).split(sep).join('/')),
     });
     const card = join(to, TREE_MANIFEST);
-    const text = readFileSync(card, 'utf8');
-    if (!MEMBERS.test(text)) writeFileSync(card, text.replace(MEMBERS, ''), 'utf8');
+    if (existsSync(card)) writeFileSync(card, withoutCarriedTables(readFileSync(card, 'utf8')), 'utf8');
   }
 }
 
-const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
-
-/** The one row a tree states of the crates it builds, which a card laid in this product has to state. */
-const MEMBERS = /^\s*members\s*=/mu;
-
-export function hiddenFromWalk(where) {
-  return segmentsOf(where).some((part) => CARRIED_DIRECTORIES.includes(part));
-}
-
-/** The place the payload of a tree is taken to, which is the directory its own build stands in: no other place is read. */
-export function payloadFrontendOf(project) {
+function payloadFrontendOf(project) {
   return join(takeRoot(project), ...segmentsOf(payloadFrontendRoot(project)));
 }
 
-/** The built tree a tree states, and the page it stands built into: the product the host reads, laid by the take. */
 export function frontendProduct(project) {
   const declared = project?.sync?.frontend;
   const root = payloadFrontendRoot(project);

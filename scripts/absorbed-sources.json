@@ -6,20 +6,9 @@
       "branch": "2.0.0-beta-prerelease",
       "sync": {
         "mechanism": "cargo-workspace",
-        "packageScript": {
-          "entry": "scripts/desktop-nsh-package.mjs",
-          "profile": "release"
-        },
         "shell": {
           "entry": "src/apps/desktop-nsh/native"
         },
-        "buildConfigFiles": [
-          "package.json",
-          "pnpm-workspace.yaml",
-          "src/nsh-ui/tsconfig.json",
-          "src/apps/desktop-nsh/tsconfig.json",
-          "src/apps/desktop-nsh/nsh.json"
-        ],
         "frontend": {
           "roots": [
             {
