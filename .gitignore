@@ -1,5 +1,5 @@
 .lvpa/
+.work/
 node_modules/
 pnpm-lock.yaml
 .openbitfun/
-.cargo/

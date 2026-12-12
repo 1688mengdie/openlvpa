@@ -6,14 +6,6 @@ export function readJsonText(text, sourceName) {
   }
 }
 
-export function contentOf(line) {
-  return line.endsWith('\r') ? line.slice(0, -1) : line;
-}
-
-export function splitLines(text) {
-  return text.split('\n');
-}
-
 export function tableHead(stated) {
   const single = /^\[([^[\]]*)\]$/u.exec(stated);
   if (single !== null) return single[1].trim();
@@ -21,61 +13,8 @@ export function tableHead(stated) {
   return array === null ? null : array[1].trim();
 }
 
-export function tableLines(text, table, sourceName) {
-  const lines = splitLines(text).map(contentOf);
-  const start = lines.findIndex((line) => tableHead(line.trim()) === table);
-  if (start === -1) {
-    throw new Error(`${sourceName}: no [${table}] table found`);
-  }
-  const body = [];
-  for (let i = start + 1; i < lines.length; i += 1) {
-    if (tableHead(lines[i].trim()) !== null) break;
-    body.push(lines[i]);
-  }
-  return body;
-}
-
-const TABLE_KEY = /^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+)(?:\.(?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=\s*(.*)$/;
-
-const bareKey = (part) => {
-  const quoted = part.match(/^"(.*)"$/) ?? part.match(/^'(.*)'$/);
-  return quoted === null ? part : quoted[1];
-};
-
-export function tableEntries(text, table, sourceName) {
-  const body = tableLines(text, table, sourceName);
-  const entries = [];
-  for (const line of body) {
-    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
-    const match = line.match(TABLE_KEY);
-    if (!match) {
-      if (entries.length === 0) continue;
-      entries[entries.length - 1].lines.push(line);
-      continue;
-    }
-    const stated = match[2].replace(/\.\s+/g, '.').split('.').map(bareKey);
-    const key = stated[0];
-    const value = stated.length === 1
-      ? match[3].trim()
-      : `{ ${stated.slice(1).join('.')} = ${match[3].trim()} }`;
-    entries.push({
-      key,
-      indent: match[1],
-      value,
-      lines: [line],
-    });
-  }
-  return entries;
-}
-
-export function liveTableEntries(text, table, sourceName) {
-  const held = new Map();
-  for (const entry of tableEntries(text, table, sourceName)) held.set(entry.key, entry);
-  return [...held.values()];
-}
-
 export function readStringArray(text, key, sourceName) {
-  const lines = splitLines(text);
+  const lines = text.split('\n');
   const open = new RegExp(`^\\s*${key}\\s*=\\s*\\[`);
   let start = -1;
   for (let i = 0; i < lines.length; i += 1) {
@@ -93,7 +32,7 @@ export function readStringArray(text, key, sourceName) {
     if (/^\s*\]/.test(line)) {
       return entries;
     }
-    const trimmed = contentOf(line).trim();
+    const trimmed = (line.endsWith('\r') ? line.slice(0, -1) : line).trim();
     if (trimmed === '' || trimmed.startsWith('#')) {
       continue;
     }
