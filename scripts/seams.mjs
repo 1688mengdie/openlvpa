@@ -1,8 +1,7 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { mirrorRoot, productRoot, readJsonIn, rootCardPath, segmentsOf, seedRoot, seriesHome } from './absorbed-sources.mjs';
-import { CARRIED_CRATES, PROVIDER_CRATES } from './own-crates.mjs';
+import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
+import { mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, workPath } from './absorbed-sources.mjs';
 
 /** The one card this repository states of the crates it adds to the tree whose workspace it composes. */
 const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
@@ -13,9 +12,18 @@ const BUILTIN_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'builtin-apps.jso
 /** The one card this repository states of the statements the product takes over, and of the text written in their place. */
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
+/** The one crate that writes the statements the card states into the product, and the module it hands the product to read them through. */
+const REWRITE_CRATE = 'crates/seams/rewrite';
+
+const EDGE_CRATE = 'lvpa_edge';
+
 const CARD = 'Cargo.toml';
 
-const MEMBERS = /^\s*members\s*=\s*\[/u;
+const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite';
+
+const MEMBER = /^\s*name\s*=\s*"([^"]+)"/mu;
+
+const SOURCE = /^src\//u;
 
 /** The table a built-in manifest states its apps in, and the field names one row of it carries. */
 const BUILTIN_TABLE = /^\s*pub\s+static\s+BUILTIN_APPS\b/u;
@@ -68,44 +76,37 @@ export function landBuiltinApps() {
   return apps.apps;
 }
 
+/**
+ * The crates this repository adds to the product: the name each one is named by, and the directory it stands at below the
+ * product root. One card states them once, and a name it states is the name the crate's own card states.
+ */
 function adapterCrates() {
   if (!existsSync(ADAPTER_CARD)) {
     throw new Error(`[seams] ${ADAPTER_CARD} stands nowhere, and it is the one statement of the crates this product adds`);
   }
-  const held = readJsonIn(ADAPTER_CARD);
-  const crates = held?.crates;
+  const crates = readJsonIn(ADAPTER_CARD)?.crates;
   if (!Array.isArray(crates) || crates.length === 0) {
     throw new Error(`[seams] ${ADAPTER_CARD} names no crate, and every crate it names stands below the tree it is added to`);
   }
+  const named = new Set();
   return crates.map((crate) => {
+    const name = crate?.name;
     const at = segmentsOf(crate?.at).join('/');
+    if (typeof name !== 'string' || name === '' || at === '') {
+      throw new Error(`[seams] ${ADAPTER_CARD} states ${JSON.stringify(crate)}, and a crate it adds stands stated by a name and a directory`);
+    }
+    if (named.has(name)) throw new Error(`[seams] ${ADAPTER_CARD} names two crates ${name}, so the one that answers to it is no one`);
+    named.add(name);
     const card = join(REPOSITORY_ROOT, ...segmentsOf(at), CARD);
-    if (at === '' || !existsSync(card)) throw new Error(`[seams] ${ADAPTER_CARD} names ${JSON.stringify(crate?.at)}, and ${card} states no package`);
-    const named = /^\s*name\s*=\s*"([^"]+)"/mu.exec(readFileSync(card, 'utf8'));
-    if (named === null) throw new Error(`[seams] ${card} states no package name, and the member row of a crate is read off it`);
-    return { at, name: named[1] };
+    const stated = existsSync(card) ? MEMBER.exec(readFileSync(card, 'utf8'))?.[1] : undefined;
+    if (stated !== name) {
+      throw new Error(`[seams] ${ADAPTER_CARD} names ${name} at ${at}, and ${card} states the package ${JSON.stringify(stated)} there`);
+    }
+    return { name, at };
   });
 }
 
-function memberRowsOf(text) {
-  const lines = text.split('\n');
-  const open = lines.findIndex((line) => MEMBERS.test(line));
-  if (open === -1) return { lines, open };
-  const close = lines[open].trim().endsWith(']') ? open + 1 : lines.findIndex((line, at) => at > open && /^\s*\]/u.test(line));
-  return { lines, open, close };
-}
-
-/** The tree's own card, with every crate this repository adds stated as a member of the workspace that builds the tree. */
-export function composedCard() {
-  const text = readFileSync(rootCardPath(), 'utf8');
-  const { lines, open, close } = memberRowsOf(text);
-  if (open === -1 || close === -1) throw new Error(`[seams] ${rootCardPath()} states no members, and a crate this repository adds is a member of it`);
-  const rows = [...adapterCrates().map((crate) => crate.at), ...Object.values(CARRIED_CRATES), ...PROVIDER_CRATES].map((at) => `    ${JSON.stringify(at)},`);
-  lines.splice(close, 0, ...rows);
-  return lines.join('\n');
-}
-
-/** Every crate this repository adds, copied whole into the tree at the directory it stands at in this repository. */
+/** Every crate this repository adds, copied whole into the product at the directory the one card states it at. */
 export function landAdapters() {
   const held = [];
   for (const crate of adapterCrates()) {
@@ -117,59 +118,99 @@ export function landAdapters() {
     });
     held.push(`${crate.at}:${crate.name}`);
   }
-  mkdirSync(dirname(rootCardPath()), { recursive: true });
-  writeFileSync(rootCardPath(), composedCard(), 'utf8');
   return held;
 }
 
 /**
- * The statements the product takes over, read off the take of the tree it composes: every row is a file of the tree, the function
- * it stands in, and the line that statement opens on. A file, a function or a statement the tree no longer holds is a build stop
- * rather than a seam that quietly stands absent.
+ * The statements the product takes over, read off the product the trees stand laid in: every row is a file of a crate of it, the
+ * function it stands in, and the words the statement it addresses opens on. A crate, a file, a function or a statement the product
+ * no longer holds is a synthesis stop rather than a seam that quietly stands absent.
  */
 export function seamSites() {
   if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the statements this product takes over`);
-  const held = readJsonIn(SEAM_CARD);
-  const tree = seedRoot(seriesHome());
-  const crates = held?.crates;
+  const tree = mirrorRoot(seriesHome());
+  const crates = readJsonIn(SEAM_CARD)?.crates;
   if (!Array.isArray(crates) || crates.length === 0) throw new Error(`[seams] ${SEAM_CARD} names no crate, and a statement is taken over inside one`);
   return crates.map((crate) => {
-    const card = join(tree, ...segmentsOf(crate.crate), CARD);
-    if (!existsSync(card)) throw new Error(`[seams] ${SEAM_CARD} names ${JSON.stringify(crate.crate)}, and ${card} states no package`);
+    const at = segmentsOf(crate?.crate).join('/');
+    const card = join(tree, ...segmentsOf(at), CARD);
+    if (at === '' || !existsSync(card)) throw new Error(`[seams] ${SEAM_CARD} names ${JSON.stringify(crate?.crate)}, and ${card} states no package`);
     const statements = crate.statements ?? [];
-    if (statements.length === 0) throw new Error(`[seams] ${SEAM_CARD} takes over no statement of ${crate.crate}`);
+    if (statements.length === 0) throw new Error(`[seams] ${SEAM_CARD} takes over no statement of ${at}`);
     return {
-      crate: crate.crate,
+      crate: at,
       statements: statements.map((row) => {
-        const file = segmentsOf(row.file).join('/');
-        if (file === '' || typeof row.function !== 'string' || row.function === '' || typeof row.head !== 'string' || row.head === '') {
-          throw new Error(`[seams] ${crate.crate} states ${JSON.stringify(row)}, and a statement is a file, a function and the line it opens on`);
+        const file = segmentsOf(row?.file).join('/');
+        if (!SOURCE.test(file)) {
+          throw new Error(`[seams] ${at} states ${JSON.stringify(row?.file)}, and a statement of it stands in a file below the crate's own src`);
         }
-        if (!existsSync(join(tree, ...segmentsOf(crate.crate), ...segmentsOf(file)))) {
-          throw new Error(`[seams] ${crate.crate} states ${file}, and the tree holds no such file`);
+        if (typeof row.function !== 'string' || row.function === '' || typeof row.head !== 'string' || row.head === '' || typeof row.replacement !== 'string' || row.replacement === '') {
+          throw new Error(`[seams] ${at} states ${JSON.stringify(row)}, and a statement is a function, the words it opens on and the text written in its place`);
         }
-        if (typeof row.replacement !== 'string' || row.replacement === '') throw new Error(`[seams] ${file} stands addressed by ${row.function} and no text is written in its place`);
+        if (!existsSync(join(tree, ...segmentsOf(at), ...segmentsOf(file)))) {
+          throw new Error(`[seams] ${at} states ${file}, and the product holds no such file`);
+        }
         return { file, function: row.function, head: row.head, replacement: row.replacement };
       }),
     };
   });
 }
 
-/** The statements of the product's two providers, as the wrapper carries them: the crate they land in and the text each is written by. */
-export function transportSites() {
-  return seamSites();
+/** The one row a crate of the seams states of this product's module: one path, relative to that crate's own card. */
+function landEdgeDependency(crate, edge) {
+  const card = join(mirrorRoot(seriesHome()), ...segmentsOf(crate), CARD);
+  const lines = readFileSync(card, 'utf8').split('\n');
+  const open = lines.findIndex((line) => /^\s*\[dependencies\]\s*$/u.test(line));
+  if (open === -1) throw new Error(`[seams] ${card} states no [dependencies] table, and ${crate} reads ${EDGE_CRATE} through one`);
+  const close = lines.findIndex((line, at) => at > open && /^\s*\[/u.test(line));
+  const end = close === -1 ? lines.length : close;
+  const key = new RegExp(`^\\s*${EDGE_CRATE}\\s*=`, 'u');
+  if (lines.slice(open + 1, end).some((line) => key.test(line))) {
+    throw new Error(`[seams] ${card} states ${EDGE_CRATE} already, and the one row it states of it stands written once`);
+  }
+  const path = relative(dirname(card), join(productRoot(), ...segmentsOf(edge.at))).split(sep).join('/');
+  const row = `${EDGE_CRATE} = { path = ${JSON.stringify(path)} }`;
+  const written = [...lines.slice(0, end), row, ...lines.slice(end)];
+  writeFileSync(card, written.join('\n'), 'utf8');
+  return `${crate}: ${row}`;
+}
+
+/** The rewrite tool this repository states, copied into the middle place so its build lands there and dissolves with it. */
+function carryRewrite() {
+  const from = join(REPOSITORY_ROOT, ...segmentsOf(REWRITE_CRATE));
+  const to = workPath('tools', 'rewrite');
+  rmSync(to, { recursive: true, force: true });
+  cpSync(from, to, {
+    recursive: true,
+    filter: (at) => !relative(from, at).split(sep).includes('target'),
+  });
+  return to;
+}
+
+/** The tool built once in the middle place, out of its own card, and the binary it stands built as. */
+function buildRewrite(tool, environment) {
+  const target = join(tool, 'target');
+  standRun('cargo', ['build', '--manifest-path', join(tool, CARD)], {
+    cwd: tool,
+    environment: { ...environment, CARGO_TARGET_DIR: target },
+  });
+  const held = join(target, 'debug', BINARY);
+  if (!existsSync(held)) throw new Error(`[seams] ${held} stands nowhere after the rewrite tool stands built, and the statements of this product are written by it`);
+  return held;
 }
 
 /**
- * The card the wrapper reads its statements off, written at the product root so a build of the product carries them there and never
- * here: one row per crate, and the replacements inlined as the strings the wrapper writes.
+ * The statements the card states, written into the product they address: every crate of the card stands stated to read this
+ * product's module, then the tool this repository carries is built once in the middle place and run over the product root and the
+ * card. The product carries no wrapper and no tool of it; a statement whose address no longer resolves stops the synthesis here.
  */
-export function seamCard() {
-  const crates = transportSites();
-  const card = join(productRoot(), ...segmentsOf(SEAM_CARD_PATH));
-  mkdirSync(dirname(card), { recursive: true });
-  writeFileSync(card, `${JSON.stringify({ crates }, null, 2)}\n`, 'utf8');
-  return card;
+export function applySeams(environment = process.env) {
+  const crates = seamSites();
+  const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
+  if (edge === undefined) throw new Error(`[seams] ${ADAPTER_CARD} names no ${EDGE_CRATE}, and every crate of ${SEAM_CARD} stands stated to read it`);
+  const edges = crates.map((crate) => landEdgeDependency(crate.crate, edge));
+  const tool = carryRewrite();
+  const rewrite = buildRewrite(tool, environment);
+  standRun(rewrite, [productRoot(), SEAM_CARD], { cwd: tool, environment });
+  return { crates: crates.map((crate) => crate.crate), edges };
 }
-
-const SEAM_CARD_PATH = 'crates/wiring/seams.json';

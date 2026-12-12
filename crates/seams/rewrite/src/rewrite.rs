@@ -1,15 +1,14 @@
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
-use std::process::Command;
 
-/// One seam: the file of the crate it lands in, the function it stands in, the statement it addresses, and the text written in that
-/// statement's place.
+/// One seam: the file of the crate it lands in, relative to that crate's root, the function it stands in, the statement it
+/// addresses, and the text written in that statement's place.
 pub struct Seam {
-    pub file: &'static str,
-    pub function: &'static str,
-    pub head: &'static str,
-    pub replacement: &'static str,
+    pub file: String,
+    pub function: String,
+    pub head: String,
+    pub replacement: String,
 }
 
 /// The kind of an open delimiter, and the byte that closes it: the three Rust opens, so a walk that tracks them plus the three
@@ -47,10 +46,10 @@ struct Body {
 
 /// One reading of a text's delimiters, literals and comments, byte by byte.
 ///
-/// A seam addresses a `fn` item by name and one statement of its body by the line that statement opens on, and both readings are
-/// lexical; what this tracks is exactly what makes a lexical reading wrong — the inside of a string, a character literal, a raw
-/// string of any hash count, a line comment, a nested block comment, and a lifetime's quote told from a character literal's by
-/// whether a literal closes it.
+/// A seam addresses a `fn` item by name and one statement of its body by the words that statement opens on, and both readings
+/// are lexical; what this tracks is exactly what makes a lexical reading wrong — the inside of a string, a character literal, a
+/// raw string of any hash count, a line comment, a nested block comment, and a lifetime's quote told from a character literal's
+/// by whether a literal closes it.
 struct Face<'a> {
     text: &'a str,
     bytes: &'a [u8],
@@ -347,14 +346,16 @@ impl<'a> Face<'a> {
     }
 }
 
-/// Whether a statement's own first line is the head a seam names.
+/// Whether a statement is the one a seam's head names.
 ///
-/// A head is an address, not a quotation: it names the clause by the words that identify it, and the arguments written under those
-/// words are free to be reflowed, re-wrapped, given a trailing comma, or added to. Both sides are therefore read with whitespace
-/// collapsed, and the head is a prefix of the statement's first line. An empty head addresses nothing.
+/// A head is an address, not a quotation: it names the statement by the words that identify it, and the arguments written under
+/// those words are free to be reflowed, re-wrapped, given a trailing comma, or added to. Both sides are therefore read with
+/// whitespace collapsed, and the head is a prefix of the statement's whole text. Collapsing the whole statement rather than its
+/// first line is what tells two statements of one function apart when both open on the same words and only one carries further
+/// chained calls. An empty head addresses nothing.
 pub fn head_matches(statement: &str, head: &str) -> bool {
     let wanted = collapse(head.trim());
-    !wanted.is_empty() && collapse(statement.lines().next().unwrap_or("").trim()).starts_with(&wanted)
+    !wanted.is_empty() && collapse(statement).starts_with(&wanted)
 }
 
 fn collapse(text: &str) -> String {
@@ -396,7 +397,7 @@ pub fn reindent(replacement: &str, indent: &str) -> String {
 }
 
 /// Write every seam the card states into the file each one names, and only where the statement it addresses still stands: a seam
-/// whose address no longer resolves is a build stop rather than a statement left as the host wrote it.
+/// whose address no longer resolves is a synthesis stop rather than a statement left as the host wrote it.
 ///
 /// A file is read once per pass and written once, from the text it stood as: two seams of one file address two statements of it,
 /// and a pass that read the file again after the first write would find the second address already taken by the first seam's text.
@@ -404,7 +405,7 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     let mut opened: Vec<std::path::PathBuf> = Vec::new();
     let mut texts: Vec<String> = Vec::new();
     for seam in seams {
-        let file = root.join(seam.file);
+        let file = root.join(&seam.file);
         let at = match opened.iter().position(|held| held == &file) {
             Some(index) => index,
             None => {
@@ -418,8 +419,8 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
         };
         let standing = &texts[at];
         let (range, indent) =
-            locate(standing, seam.function, seam.head).map_err(|error| format!("{}: {error}", file.display()))?;
-        let written = reindent(seam.replacement, &indent);
+            locate(standing, &seam.function, &seam.head).map_err(|error| format!("{}: {error}", file.display()))?;
+        let written = reindent(&seam.replacement, &indent);
         let mut out = String::with_capacity(standing.len() + written.len());
         out.push_str(&standing[..range.start]);
         out.push_str(&written);
@@ -436,15 +437,6 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     Ok(())
 }
 
-/// The compiler this invocation stands for, run over the tree as this pass left it.
-pub fn forward(program: &std::ffi::OsString, rest: &[std::ffi::OsString]) -> Option<i32> {
-    Command::new(program)
-        .args(rest)
-        .status()
-        .ok()
-        .and_then(|status| status.code())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,6 +444,15 @@ mod tests {
     const HOST: &str = "use super::{common, OpenAIMessageConverter};\n\npub(crate) async fn send_stream(\n    client: &AIClient,\n) -> Result<StreamResponse> {\n    let url = client.config.request_url.clone();\n    execute_sse_request_with_http_fallback(\n        Some(client),\n        \"OpenAI Streaming API\",\n        || {\n            let builder = shared::apply_affinity_headers(\n                client,\n                common::apply_headers(client, client.client.post(&url)),\n                &url,\n                request_context.as_ref(),\n            );\n            builder\n        },\n        move |status| status,\n    )\n    .await\n}\n\nfn other() {}\n";
 
     const ADDRESS: &str = "let builder = shared::apply_affinity_headers(";
+
+    fn seam(file: &str, function: &str, head: &str, replacement: &str) -> Seam {
+        Seam {
+            file: file.to_string(),
+            function: function.to_string(),
+            head: head.to_string(),
+            replacement: replacement.to_string(),
+        }
+    }
 
     #[test]
     fn the_closure_statement_is_addressed_and_nothing_beside_it_is_taken() {
@@ -490,6 +491,18 @@ mod tests {
     }
 
     #[test]
+    fn two_statements_opening_on_the_same_words_are_told_apart_by_the_whole_statement() {
+        const TEXT: &str = "fn apply_headers(client: &AIClient, builder: RequestBuilder) -> RequestBuilder {\n    shared::apply_header_policy(client, builder, |mut builder| {\n        builder = builder\n            .header(\"Content-Type\", \"application/json\")\n            .header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));\n\n        if client.config.base_url.contains(\"openbitfun.com\") {\n            builder = builder.header(\"X-Verification-Code\", \"from_openbitfun\");\n        }\n\n        builder\n    })\n}\n";
+        let (range, _) = locate(TEXT, "apply_headers", "builder = builder .header(\"Content-Type\", \"application/json\")")
+            .expect("the headers statement stands alone");
+        assert_eq!(
+            &TEXT[range],
+            "builder = builder\n            .header(\"Content-Type\", \"application/json\")\n            .header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));"
+        );
+        assert!(locate(TEXT, "apply_headers", "builder = builder").is_err());
+    }
+
+    #[test]
     fn a_renamed_statement_a_renamed_function_and_a_commented_statement_are_all_misses() {
         assert!(locate(&HOST.replace("shared::apply_affinity_headers(", "shared::affinity_headers("), "send_stream", ADDRESS).is_err());
         assert!(locate(HOST, "send_request", ADDRESS).is_err());
@@ -506,17 +519,17 @@ mod tests {
 
     #[test]
     fn a_seam_takes_its_statement_and_leaves_the_rest_of_the_file_where_it_stood() {
-        let root = std::env::temp_dir().join("lvpa-wrapper-rewrite");
+        let root = std::env::temp_dir().join("lvpa-rewrite-here");
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("a directory of its own");
         fs::write(root.join("chat.rs"), HOST).expect("the host's text");
-        let seam = Seam {
-            file: "chat.rs",
-            function: "send_stream",
-            head: ADDRESS,
-            replacement: "let builder = held(client, shared::apply_affinity_headers(client, common::apply_headers(client, client.client.post(&url)), &url, request_context.as_ref()));",
-        };
-        apply(&root, &[seam]).expect("the statement resolves");
+        let held = seam(
+            "chat.rs",
+            "send_stream",
+            ADDRESS,
+            "let builder = held(client, shared::apply_affinity_headers(client, common::apply_headers(client, client.client.post(&url)), &url, request_context.as_ref()));",
+        );
+        apply(&root, &[held]).expect("the statement resolves");
         let written = fs::read_to_string(root.join("chat.rs")).expect("the file stands written");
         assert!(written.contains("        || {\n            let builder = held(client,"));
         assert!(written.contains("            builder\n        },"));
@@ -529,23 +542,23 @@ mod tests {
     /// lets one statement be taken over twice over.
     #[test]
     fn a_second_seam_of_the_same_file_reads_the_statement_the_file_stands_with() {
-        let root = std::env::temp_dir().join("lvpa-wrapper-rewrite-twice");
+        let root = std::env::temp_dir().join("lvpa-rewrite-twice");
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("a directory of its own");
         fs::write(root.join("chat.rs"), HOST).expect("the host's text");
         let seams = [
-            Seam {
-                file: "chat.rs",
-                function: "send_stream",
-                head: ADDRESS,
-                replacement: "let builder = shared::apply_affinity_headers(\nclient,\ncommon::apply_headers(client, client.client.post(&url)),\n&url,\nrequest_context.as_ref(),\nbody_text.as_str(),\n);\nbuilder",
-            },
-            Seam {
-                file: "chat.rs",
-                function: "send_stream",
-                head: ADDRESS,
-                replacement: "let body_text = request_body.to_string();\nlet builder = held(body_text);\nbuilder",
-            },
+            seam(
+                "chat.rs",
+                "send_stream",
+                ADDRESS,
+                "let builder = shared::apply_affinity_headers(\nclient,\ncommon::apply_headers(client, client.client.post(&url)),\n&url,\nrequest_context.as_ref(),\nbody_text.as_str(),\n);\nbuilder",
+            ),
+            seam(
+                "chat.rs",
+                "send_stream",
+                ADDRESS,
+                "let body_text = request_body.to_string();\nlet builder = held(body_text);\nbuilder",
+            ),
         ];
         apply(&root, &seams).expect("both statements resolve against the file as it stood");
         let written = fs::read_to_string(root.join("chat.rs")).expect("the file stands written");
