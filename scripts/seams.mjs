@@ -209,8 +209,9 @@ function buildRewrite(tool, environment) {
 
 /**
  * The statements the card states, written into the product they address: every crate of the card stands stated to read this
- * product's module, then the tool this repository carries is built once in the middle place and run over the product root and the
- * card. The product carries no wrapper and no tool of it; a statement whose address no longer resolves stops the synthesis here.
+ * product's module, then the tool this repository carries is built once in the middle place and run over the tree the card's crates
+ * stand stated relative to, and the card itself. The product carries no wrapper and no tool of it; a statement whose address no
+ * longer resolves stops the synthesis here.
  */
 export function applySeams(environment = process.env) {
   const crates = seamSites();
@@ -219,6 +220,6 @@ export function applySeams(environment = process.env) {
   const edges = crates.map((crate) => landEdgeDependency(crate.crate, edge));
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
-  standRun(rewrite, [productRoot(), SEAM_CARD], { cwd: tool, environment });
+  standRun(rewrite, [seamRoot(), SEAM_CARD], { cwd: tool, environment });
   return { crates: crates.map((crate) => crate.crate), edges };
 }
