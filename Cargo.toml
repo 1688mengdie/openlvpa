@@ -14,10 +14,7 @@ exclude = [
 version = "0.1.0"
 authors = ["1688mengdie"]
 edition = "2021"
-rust-version = "1.88"
-license = "AGPL-3.0-only"
-publish = false
-readme = "README.md"
+license-file = "LICENSE"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

@@ -15,7 +15,7 @@ import {
   segmentsOf,
   seriesHome,
   shellCardOf,
-  takeRoot,
+  sourceTree,
 } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { landAdapters } from './seams.mjs';
@@ -40,7 +40,7 @@ const MARKER = /^# \[upstream-sync\] (.+?)(?: end)?$/u;
 
 function treeCards() {
   return compiledProjects().map((project) => {
-    const card = join(takeRoot(project), TREE_MANIFEST);
+    const card = join(sourceTree('mirror', project.id), TREE_MANIFEST);
     if (!existsSync(card)) {
       throw new Error(`[sync-absorbed-members] ${card} stands nowhere, and the tables the product root card carries are the ones that tree states`);
     }
