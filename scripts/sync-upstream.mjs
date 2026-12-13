@@ -7,6 +7,7 @@ import { frontendCommand, frontendRoot, mechanism, takeRoot, workPath } from './
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams, landBuiltinApps } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { buildOpenAlgoPayload } from './openalgo-payload.mjs';
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
@@ -30,9 +31,10 @@ function frontendBuild(projects, environment) {
   }
 }
 
-function payload(projects) {
+async function payload(projects, environment) {
   const project = payloadProject(projects, payloadDeclaration());
   syncOpenAlgoFrontend(project);
+  return buildOpenAlgoPayload(project, environment);
 }
 
 export async function compose(projects, environment) {
@@ -40,7 +42,7 @@ export async function compose(projects, environment) {
   frontendBuild(projects, environment);
   syncAbsorbedMembers();
   applySeams(environment);
-  payload(projects);
+  await payload(projects, environment);
   landBuiltinApps();
   rmSync(workPath(), { recursive: true, force: true });
 }
