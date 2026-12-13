@@ -27,6 +27,7 @@ export function pageOf(product, card) {
   return held
     .replace(script, '')
     .replace(/<link\b[^>]*\brel\s*=\s*["']modulepreload["'][^>]*>/giu, '')
+    .replace(/<link\b[^>]*\brel\s*=\s*["'](?:icon|apple-touch-icon)["'][^>]*>/giu, '')
     .replace(sheet, '')
     .replace(/\blang\s*=\s*["']en["']/iu, `lang="${card.locale}"`)
     .replace(title, `<title>${card.name}</title>`)
