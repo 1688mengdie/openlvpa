@@ -69,8 +69,9 @@ function wordsOf(words) {
 }
 
 /**
- * The card the host opens the app by: the one card this repository states of it, with the version the declaration names
- * and the words it speaks in the locale the host runs. A card states its name, its description and its tags once.
+ * The card the host opens the app by: the one card this repository states of it, with the identity and the version the
+ * declaration names and the words it speaks in the locale the host runs. A card states its name, its description and its
+ * tags once.
  */
 function metaOf(payload) {
   const said = readJsonIn(at(payload.cards[0]));
@@ -79,8 +80,6 @@ function metaOf(payload) {
       ...said,
       id: payload.appId,
       version: payload.version,
-      created_at: 0,
-      updated_at: 0,
       i18n: { locales: { [payload.locale]: { name: said.name, description: said.description, tags: said.tags } } },
     },
     null,

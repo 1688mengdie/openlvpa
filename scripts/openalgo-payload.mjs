@@ -2,26 +2,23 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
-import { inflateRawSync } from 'node:zlib';
-import { frontendProduct, mirrorRoot, productRoot, segmentsOf } from './absorbed-sources.mjs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { frontendProduct, mirrorRoot, productRoot, segmentsOf, seriesHome } from './absorbed-sources.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
-const CHROME_RELEASE = 'https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59';
-const FONTS_URL = 'https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz';
 const PYTHON = /^cpython-3\.(\d+)\.(\d+)-([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)$/u;
 const TARGETS = {
-  'win32-x64': { uv: 'x86_64-pc-windows-msvc.zip', chrome: 'win64/chrome-win64.zip', os: 'windows', arch: 'x86_64', libc: 'none', lib: 'Lib', executable: 'python.exe' },
-  'win32-arm64': { uv: 'aarch64-pc-windows-msvc.zip', chrome: 'win64/chrome-win64.zip', os: 'windows', arch: 'aarch64', libc: 'none', lib: 'Lib', executable: 'python.exe' },
-  'win32-ia32': { uv: 'i686-pc-windows-msvc.zip', chrome: 'win32/chrome-win32.zip', os: 'windows', arch: 'x86', libc: 'none', lib: 'Lib', executable: 'python.exe' },
-  'linux-x64': { uv: 'x86_64-unknown-linux-gnu.tar.gz', chrome: 'linux64/chrome-linux64.zip', os: 'linux', arch: 'x86_64', libc: 'gnu', lib: 'lib', executable: 'bin/python3' },
-  'linux-arm64': { uv: 'aarch64-unknown-linux-gnu.tar.gz', chrome: 'linux-arm64/chrome-linux-arm64.zip', os: 'linux', arch: 'aarch64', libc: 'gnu', lib: 'lib', executable: 'bin/python3' },
-  'linux-ia32': { uv: 'i686-unknown-linux-gnu.tar.gz', chrome: 'linux64/chrome-linux64.zip', os: 'linux', arch: 'x86', libc: 'gnu', lib: 'lib', executable: 'bin/python3' },
-  'linux-arm': { uv: 'armv7-unknown-linux-gnueabihf.tar.gz', chrome: 'linux64/chrome-linux64.zip', os: 'linux', arch: 'armv7', libc: 'gnueabihf', lib: 'lib', executable: 'bin/python3' },
-  'darwin-x64': { uv: 'x86_64-apple-darwin.tar.gz', chrome: 'mac-x64/chrome-mac-x64.zip', os: 'macos', arch: 'x86_64', libc: 'none', lib: 'lib', executable: 'bin/python3' },
-  'darwin-arm64': { uv: 'aarch64-apple-darwin.tar.gz', chrome: 'mac-arm64/chrome-mac-arm64.zip', os: 'macos', arch: 'aarch64', libc: 'none', lib: 'lib', executable: 'bin/python3' },
+  'win32-x64': { uv: 'x86_64-pc-windows-msvc.zip', os: 'windows', arch: 'x86_64', libc: 'none', executable: 'python.exe' },
+  'win32-arm64': { uv: 'aarch64-pc-windows-msvc.zip', os: 'windows', arch: 'aarch64', libc: 'none', executable: 'python.exe' },
+  'win32-ia32': { uv: 'i686-pc-windows-msvc.zip', os: 'windows', arch: 'x86', libc: 'none', executable: 'python.exe' },
+  'linux-x64': { uv: 'x86_64-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'x86_64', libc: 'gnu', executable: 'bin/python3' },
+  'linux-arm64': { uv: 'aarch64-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'aarch64', libc: 'gnu', executable: 'bin/python3' },
+  'linux-ia32': { uv: 'i686-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'x86', libc: 'gnu', executable: 'bin/python3' },
+  'linux-arm': { uv: 'armv7-unknown-linux-gnueabihf.tar.gz', os: 'linux', arch: 'armv7', libc: 'gnueabihf', executable: 'bin/python3' },
+  'darwin-x64': { uv: 'x86_64-apple-darwin.tar.gz', os: 'macos', arch: 'x86_64', libc: 'none', executable: 'bin/python3' },
+  'darwin-arm64': { uv: 'aarch64-apple-darwin.tar.gz', os: 'macos', arch: 'aarch64', libc: 'none', executable: 'bin/python3' },
 };
 const UV_SHA256 = {
   'x86_64-pc-windows-msvc.zip': 'b1c5d78c5cb6804e556e07eeafbcdea7378107c2bd5c342dea0cdc05a607d8e5',
@@ -84,101 +81,23 @@ function download(url, file, sha256) {
   if (sha256 !== undefined && createHash('sha256').update(readFileSync(file)).digest('hex') !== sha256) throw new Error(`[openalgo-payload] publisher SHA-256 mismatch for ${url}`);
 }
 
-function gunzip(bytes) {
-  const output = [];
-  let remaining = bytes;
-  while (remaining.length > 0) {
-    if (remaining.length < 18 || remaining[0] !== 0x1f || remaining[1] !== 0x8b) throw new Error('[openalgo-payload] invalid gzip archive');
-    const flags = remaining[3];
-    let at = 10;
-    if ((flags & 4) !== 0) at += 2 + remaining.readUInt16LE(at);
-    for (const flag of [8, 16]) {
-      if ((flags & flag) !== 0) {
-        while (remaining[at++] !== 0) {
-          if (at >= remaining.length) throw new Error('[openalgo-payload] truncated gzip header');
-        }
-      }
-    }
-    const body = inflateRawSync(remaining.subarray(at));
-    const trailer = remaining.length - 8;
-    if (remaining.readUInt32LE(trailer) !== (body.length >>> 0)) throw new Error('[openalgo-payload] gzip size mismatch');
-    output.push(body);
-    remaining = remaining.subarray(trailer + 8);
-  }
-  return Buffer.concat(output);
-}
-
-function archive(file) {
-  const bytes = readFileSync(file);
-  if (file.endsWith('.zip')) return zip(bytes);
-  return tar(gunzip(bytes));
-}
-
-function tar(bytes) {
-  const files = [];
-  for (let at = 0; at + 512 <= bytes.length;) {
-    const header = bytes.subarray(at, at + 512);
-    if (header.every((byte) => byte === 0)) break;
-    const text = (start, length) => header.subarray(start, start + length).toString('utf8').replace(/\0.*$/su, '');
-    const size = parseInt(text(124, 12).trim() || '0', 8);
-    if (!Number.isSafeInteger(size) || size < 0) throw new Error('[openalgo-payload] invalid tar size');
-    const type = String.fromCharCode(header[156]);
-    at += 512;
-    const data = bytes.subarray(at, at + size);
-    at += Math.ceil(size / 512) * 512;
-    const prefix = text(345, 155);
-    const name = prefix === '' ? text(0, 100) : `${prefix}/${text(0, 100)}`;
-    if (type === '5') files.push({ name });
-    else if (type === '0' || type === '\0') files.push({ name, data, mode: parseInt(text(100, 8).trim() || '0', 8) });
-    else if (type !== '3' && type !== '4' && type !== '6' && type !== '7') throw new Error(`[openalgo-payload] unsupported tar member ${type}`);
-  }
-  return files;
-}
-
-function zip(bytes) {
-  let end = bytes.length - 22;
-  while (end >= 0 && bytes.readUInt32LE(end) !== 0x06054b50) end -= 1;
-  if (end < 0) throw new Error('[openalgo-payload] invalid zip archive');
-  let at = bytes.readUInt32LE(end + 16);
-  const files = [];
-  for (let index = 0; index < bytes.readUInt16LE(end + 10); index += 1) {
-    if (bytes.readUInt32LE(at) !== 0x02014b50) throw new Error('[openalgo-payload] invalid zip directory');
-    const method = bytes.readUInt16LE(at + 10);
-    if (method !== 0 && method !== 8) throw new Error('[openalgo-payload] unsupported zip compression');
-    const compressed = bytes.readUInt32LE(at + 20);
-    const nameLength = bytes.readUInt16LE(at + 28);
-    const extraLength = bytes.readUInt16LE(at + 30);
-    const commentLength = bytes.readUInt16LE(at + 32);
-    const name = bytes.subarray(at + 46, at + 46 + nameLength).toString('utf8');
-    const local = bytes.readUInt32LE(at + 42);
-    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
-    const data = method === 0 ? bytes.subarray(start, start + compressed) : inflateRawSync(bytes.subarray(start, start + compressed));
-    if (data.length !== bytes.readUInt32LE(at + 24)) throw new Error('[openalgo-payload] zip size mismatch');
-    files.push({ name, data, mode: 0o755 });
-    at += 46 + nameLength + extraLength + commentLength;
-  }
-  return files;
-}
-
-function destination(root, name) {
-  const parts = segmentsOf(name);
-  if (parts.length === 0 || parts.includes('..')) throw new Error(`[openalgo-payload] invalid archive member ${name}`);
-  const file = resolve(root, ...parts);
-  const from = relative(root, file);
-  if (from === '..' || from.startsWith(`..${sep}`)) throw new Error(`[openalgo-payload] archive member ${name} leaves its root`);
-  return file;
-}
-
 function extract(file, root) {
-  for (const member of archive(file)) {
-    const at = destination(root, member.name);
-    if (member.data === undefined) mkdirSync(at, { recursive: true });
-    else {
-      mkdirSync(dirname(at), { recursive: true });
-      writeFileSync(at, member.data);
-      chmodSync(at, member.mode);
-    }
-  }
+  mkdirSync(root, { recursive: true });
+  const said = spawnSync('tar', ['-xf', file, '-C', root], { encoding: 'utf8', windowsHide: true });
+  if (said.error !== undefined) throw said.error;
+  if (said.status !== 0) throw new Error(`[openalgo-payload] ${file} unpacks to nothing: ${said.stderr}`);
+}
+
+/** The one root this machine keeps the product's user configuration under, read off the tree the product carries. */
+function userRoot() {
+  const held = process.env.OPENBITFUN_USER_ROOT ?? process.env.OPENBITFUN_E2E_USER_ROOT;
+  if (held !== undefined && held !== '') return held;
+  const stated = readFileSync(join(mirrorRoot(seriesHome()), 'products', 'openbitfun', 'product.jsonc'), 'utf8');
+  const namespace = /"dataNamespace"\s*:\s*"([^"]+)"/u.exec(stated)?.[1];
+  if (namespace === undefined) throw new Error('[openalgo-payload] products/openbitfun/product.jsonc states no `dataNamespace`, and the root this payload lands under is the one it names');
+  const base = process.platform === 'win32' ? process.env.APPDATA : process.platform === 'darwin' ? join(process.env.HOME ?? '', 'Library', 'Application Support') : (process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? '', '.config'));
+  if (base === undefined || base === '') throw new Error('[openalgo-payload] this host states no configuration directory, and the root this payload lands under stands below one');
+  return join(base, namespace);
 }
 
 function copyTree(source, target) {
@@ -218,32 +137,14 @@ function selectPython(uv, work, target, environment) {
   return candidates[0].key;
 }
 
-function installPython(uv, work, payload, target, environment) {
+function installPython(uv, work, runtime, target, environment) {
   const key = selectPython(uv, work, target, environment);
   const staging = join(work, 'python');
   command(uv, ['--no-config', 'python', 'install', '--install-dir', staging, '--no-bin', '--no-registry', '--reinstall', key], work, environment);
   const installed = join(staging, key);
   const root = existsSync(join(installed, 'install')) ? join(installed, 'install') : installed;
-  const prefix = join(payload, 'prefix');
-  copyTree(root, prefix);
-  return join(prefix, target.executable);
-}
-
-function browser(work, payload, target) {
-  const file = join(work, 'chrome.zip');
-  download(`${CHROME_RELEASE}/${target.chrome}`, file);
-  const root = join(payload, 'browser');
-  const members = archive(file);
-  for (const member of members) {
-    if (member.data === undefined) {
-      mkdirSync(destination(root, member.name), { recursive: true });
-      continue;
-    }
-    const at = destination(root, member.name);
-    mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, member.data);
-    chmodSync(at, member.mode);
-  }
+  copyTree(root, runtime);
+  return join(runtime, target.executable);
 }
 
 export async function buildOpenAlgoPayload(project, environment) {
@@ -261,19 +162,16 @@ export async function buildOpenAlgoPayload(project, environment) {
   if (!existsSync(entry)) throw new Error(`[openalgo-payload] ${entry} is absent from the served root`);
   copyTree(served, join(payload, 'app'));
   copyTree(frontendProduct(project).artifact, join(payload, 'app', 'frontend', 'dist'));
+  const runtime = join(userRoot(), 'runtimes', 'python', 'current');
+  rmSync(runtime, { recursive: true, force: true });
   const work = mkdtempSync(join(tmpdir(), 'openalgo-payload-'));
   try {
     const target = nativeTarget();
     const uv = uvBinary(work, target);
     const uvEnvironment = environmentOf(environment, work);
-    const interpreter = installPython(uv, work, payload, target, uvEnvironment);
-    rmSync(join(payload, 'prefix', target.lib, 'EXTERNALLY-MANAGED'), { force: true });
+    const interpreter = installPython(uv, work, runtime, target, uvEnvironment);
     command(uv, ['--no-config', '--no-python-downloads', 'pip', 'install', '--system', '--python', interpreter, '--link-mode', 'copy', '-r', requirements], work, uvEnvironment);
-    browser(work, payload, target);
     copyFileSync(requirements, join(payload, 'requirements.txt'));
-    const fonts = join(work, 'fonts.tar.gz');
-    download(FONTS_URL, fonts);
-    extract(fonts, join(payload, 'browser'));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

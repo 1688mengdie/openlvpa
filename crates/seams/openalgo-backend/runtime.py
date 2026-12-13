@@ -1,6 +1,7 @@
 """Runs the openalgo server this product carries, on the interpreter this product carries, for the page it serves."""
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -14,8 +15,6 @@ APP = "app.py"
 HOST = "127.0.0.1"
 
 READY = "/auth/csrf-token"
-
-SITE_PACKAGES = "site-packages"
 
 # What the page the host serves reaches the server it is not served from: one origin, stated once.
 SETTINGS = {
@@ -37,19 +36,19 @@ def origin_of(port: int) -> str:
     return f"http://{HOST}:{port}"
 
 
-def interpreter_of(payload: Path) -> Path:
-    """The interpreter the deps of this payload were installed for: the one directory their own record stands in."""
-    for record in (payload / "lib").glob(f"python*/{SITE_PACKAGES}"):
-        held = payload / "bin" / f"python{record.parent.name.removeprefix('python')}"
-        if held.is_file():
-            return held
-    raise RuntimeError(f"{payload} carries no interpreter laid for the deps in it, and the server this product carries runs on it")
+def python_command() -> str:
+    """The interpreter this product carries: the one the host finds on the managed runtime path it hands every launch."""
+    command = shutil.which("python3") or shutil.which("python")
+    if command is None:
+        raise RuntimeError("this host hands no managed python over, and the server this product carries runs on one")
+    return command
+
 
 def start(payload: Path, app_dir: Path, port: int) -> None:
     environment = dict(os.environ)
     environment.update({name: value.format(origin=origin_of(port)) for name, value in SETTINGS.items()})
-    environment.update({"FLASK_HOST_IP": HOST, "FLASK_PORT": str(port), "FLASK_DEBUG": "False"})
-    subprocess.Popen([str(interpreter_of(payload)), APP], cwd=str(app_dir), env=environment)
+    environment.update({"FLASK_HOST_IP": HOST, "FLASK_PORT": str(port), "FLASK_DEBUG": "False", "PYTHONPATH": str(payload)})
+    subprocess.Popen([python_command(), APP], cwd=str(app_dir), env=environment)
 
 
 def wait(port: int, timeout: float = 180.0) -> str:
