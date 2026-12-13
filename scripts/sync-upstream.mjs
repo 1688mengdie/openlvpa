@@ -7,6 +7,7 @@ import { frontendProduct, frontendRoot, frontendScript, mechanism, takeRoot, wor
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams, landBuiltinApps } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
+import { backendOrigin } from './openalgo-backend.mjs';
 import { bundleFrontend } from './openalgo-bundle.mjs';
 import { buildOpenAlgoPayload } from './openalgo-payload.mjs';
 
@@ -35,7 +36,8 @@ function frontendBuild(projects, environment) {
 
 async function payload(projects, environment) {
   const project = payloadProject(projects, payloadDeclaration());
-  syncOpenAlgoFrontend(project);
+  const address = await backendOrigin(projects, process.env.PYTHON ?? 'python');
+  syncOpenAlgoFrontend(project, address);
   return buildOpenAlgoPayload(project, environment);
 }
 

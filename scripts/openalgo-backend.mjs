@@ -31,15 +31,6 @@ function named(said, resolve, reject) {
   said.on('exit', (code) => reject(new Error(`[openalgo-backend] the server the page calls leaves with ${code ?? 'no code'}, and every call of the page would come back refused`)));
 }
 
-/** The payload the server runs on: the product's own, closed by the `requirements.txt` its build read once. */
-function payloadAt(project) {
-  const stated = project?.sync?.backend?.requirements;
-  if (typeof stated !== 'string' || stated === '') {
-    throw new Error(`[openalgo-backend] ${project?.id} states no \`sync.backend.requirements\`, and the server this product carries runs on the closure it reads`);
-  }
-  return join(productRoot(), 'openalgo-payload');
-}
-
 /**
  * The address the page calls the server at: the server stands started once for the product on the interpreter this product
  * carries, and every page of it reads the same origin.
@@ -49,7 +40,7 @@ export function backendOrigin(projects, runtime) {
   const held = backends.get(project.id);
   if (held !== undefined) return held;
   const origin = new Promise((resolve, reject) => {
-    const said = spawn(runtime, [RUNTIME, payloadAt(project), servedAt(project)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const said = spawn(runtime, [RUNTIME, servedAt(project)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     said.on('error', reject);
     named(said, resolve, reject);
   });

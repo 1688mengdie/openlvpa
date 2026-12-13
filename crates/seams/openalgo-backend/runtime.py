@@ -44,10 +44,10 @@ def python_command() -> str:
     return command
 
 
-def start(payload: Path, app_dir: Path, port: int) -> None:
+def start(app_dir: Path, port: int) -> None:
     environment = dict(os.environ)
     environment.update({name: value.format(origin=origin_of(port)) for name, value in SETTINGS.items()})
-    environment.update({"FLASK_HOST_IP": HOST, "FLASK_PORT": str(port), "FLASK_DEBUG": "False", "PYTHONPATH": str(payload)})
+    environment.update({"FLASK_HOST_IP": HOST, "FLASK_PORT": str(port), "FLASK_DEBUG": "False"})
     subprocess.Popen([python_command(), APP], cwd=str(app_dir), env=environment)
 
 
@@ -63,7 +63,7 @@ def wait(port: int, timeout: float = 180.0) -> str:
 
 
 if __name__ == "__main__":
-    payload, app_dir = Path(sys.argv[1]), Path(sys.argv[2])
+    app_dir = Path(sys.argv[1])
     port = free_port()
-    start(payload, app_dir, port)
+    start(app_dir, port)
     print(wait(port), flush=True)
