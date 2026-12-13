@@ -1,8 +1,15 @@
 import WORDS from './words-of-the-app.js';
 
-const ATTRIBUTES = Object.freeze(['title', 'placeholder', 'aria-label', 'alt']);
+const ATTRIBUTES = Object.freeze(['title', 'placeholder', 'aria-label', 'alt', 'aria-description', 'label', 'value']);
 
-const translated = (text) => (typeof text === 'string' && Object.hasOwn(WORDS, text) ? WORDS[text] : text);
+const translated = (text) => {
+  if (typeof text !== 'string') return text;
+  if (Object.hasOwn(WORDS, text)) return WORDS[text];
+  const said = text.trim();
+  if (!Object.hasOwn(WORDS, said)) return text;
+  const at = text.indexOf(said);
+  return text.slice(0, at) + WORDS[said] + text.slice(at + said.length);
+};
 
 function speakNode(node) {
   if (node.nodeType === Node.TEXT_NODE) {
