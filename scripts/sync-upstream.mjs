@@ -1,21 +1,15 @@
 #!/usr/bin/env node
 
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
-import { absorbedProjects, takeRoot, workPath } from './absorbed-sources.mjs';
+import { frontendCommand, frontendRoot, mechanism, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams, landBuiltinApps } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { noticeText } from './notice.mjs';
+import { noticeFor } from './notice.mjs';
 
-function notice() {
-  const stated = readFileSync(join(REPOSITORY_ROOT, 'NOTICE'), 'utf8');
-  const carried = noticeText();
-  if (stated !== carried) {
-    throw new Error(`[sync-upstream] NOTICE names the trees this product stands on, and it states none of the ${absorbedProjects().length} tree(s) the declaration carries`);
-  }
-}
+const PAYLOAD_MECHANISM = 'python-payload';
 
 function take(projects, environment) {
   for (const project of projects) {
@@ -26,14 +20,26 @@ function take(projects, environment) {
   }
 }
 
+/** The page of every tree that carries one, built in the middle place by that tree's own script: the product copies the page it built. */
+function frontendBuild(projects, environment) {
+  for (const project of projects) {
+    if (mechanism(project) !== PAYLOAD_MECHANISM) continue;
+    const cwd = frontendRoot(project, takeRoot);
+    const command = frontendCommand(project);
+    run('pnpm', ['install', '--frozen-lockfile=false'], cwd, environment);
+    run('pnpm', ['run', command], cwd, environment);
+  }
+}
+
 function payload(projects) {
   const project = payloadProject(projects, payloadDeclaration());
   syncOpenAlgoFrontend(project);
 }
 
 export async function compose(projects, environment) {
-  notice();
+  noticeFor(projects);
   take(projects, environment);
+  frontendBuild(projects, environment);
   syncAbsorbedMembers();
   applySeams(environment);
   payload(projects);

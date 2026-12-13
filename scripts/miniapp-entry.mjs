@@ -50,15 +50,6 @@ export function payloadProject(projects, payload) {
   return project;
 }
 
-/** The built frontend the take laid: nothing is built here, and the page the host runs is the one the tree built. */
-function landingProduct(project) {
-  const { artifact } = frontendProduct(project);
-  if (!existsSync(join(artifact, 'index.html'))) {
-    throw new Error(`[sync-openalgo-frontend] ${join(artifact, 'index.html')} stands nowhere, and the page the host runs is the one the tree built`);
-  }
-  return artifact;
-}
-
 /**
  * The words a page speaks, read off the one table this repository states: a key, and the word the page says for it. The
  * module the landed page carries is that table whole, so every word a page says stands stated once, in this repository.
@@ -99,7 +90,7 @@ function metaOf(payload) {
 
 function landAndReleasePayload(project, address) {
   const payload = declaration();
-  const product = landingProduct(project);
+  const product = frontendProduct(project).artifact;
   const page = pageOf(product);
   const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
   landPayload(

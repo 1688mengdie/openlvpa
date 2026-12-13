@@ -3,7 +3,6 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readStringArray } from './toml-lines.mjs';
 import {
   TREE_MANIFEST,
   compiledProjects,
@@ -47,24 +46,23 @@ function membersRows() {
   return [...new Set([...memberRows(), ...adapterPlaces().map((at) => `"${at}",`)])];
 }
 
+/** The rows of the one tree this product holds back from its own workspaces: the shell the product builds, stated once by the tree it is read off. */
 function excludeRows() {
-  const text = readFileSync(rootCardPath(), 'utf8');
-  const held = new Set(readStringArray(text, 'exclude', rootCardPath()));
-  held.add(shellCardOf(seriesHome()));
-  return [...held].map((path) => `"${path}",`);
+  return [`"${shellCardOf(seriesHome())}",`];
 }
 
 function arrayEnd(lines, open) {
   if (lines[open].trim().endsWith(']')) return open;
   const close = lines.findIndex((line, at) => at > open && CLOSING.test(line));
   if (close === -1) {
-    throw new Error(`[sync-absorbed-members] ${rootCardPath()}: the array the line ${open + 1} states never closes, and every row it carries is the product root's`);
+    throw new Error(`[sync-absorbed-members] ${join(REPOSITORY_ROOT, TREE_MANIFEST)}: the array the line ${open + 1} states never closes, and every row it carries is the product root's`);
   }
   return close;
 }
 
+/** The one card of this product's workspaces: the seed card this repository states, read whole, with the rows of the trees written in. */
 function rootCard() {
-  const lines = readFileSync(rootCardPath(), 'utf8').split('\n');
+  const lines = readFileSync(join(REPOSITORY_ROOT, TREE_MANIFEST), 'utf8').split('\n');
   const kept = [];
   for (let at = 0; at < lines.length; at += 1) {
     const trimmed = lines[at].trim();

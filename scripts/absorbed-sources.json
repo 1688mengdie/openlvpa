@@ -36,12 +36,11 @@
           "roots": [
             {
               "path": "frontend",
-              "membership": "mini-app-payload"
+              "membership": "mini-app-payload",
+              "command": "build"
             }
           ],
-          "source": "dist",
-          "artifact": "dist",
-          "command": "build"
+          "artifact": "dist"
         }
       }
     }
