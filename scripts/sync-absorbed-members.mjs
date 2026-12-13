@@ -8,15 +8,16 @@ import {
   compiledProjects,
   landTreeCards,
   memberRows,
+  mirrorRoot,
   productRoot,
   readJsonIn,
   rootCardPath,
   segmentsOf,
   seriesHome,
-  shellCardOf,
 } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { landAdapters } from './seams.mjs';
+import { tableHead } from './toml-lines.mjs';
 
 const PRODUCT_ROOT_FILES = Object.freeze(['LICENSE', 'LICENSE-MIT', 'NOTICE', 'README.md', 'rust-toolchain.toml']);
 
@@ -24,11 +25,9 @@ const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
 
 const MEMBERS = /^\s*members\s*=\s*\[/u;
 
-const EXCLUDES = /^\s*exclude\s*=\s*\[/u;
-
 const CLOSING = /^\s*\]/u;
 
-function adapterPlaces() {
+function adapterRows() {
   const crates = readJsonIn(ADAPTER_CARD)?.crates;
   if (!Array.isArray(crates) || crates.length === 0) {
     throw new Error(`[sync-absorbed-members] ${ADAPTER_CARD} names no crate, and every crate it names stands as one member of the product root`);
@@ -38,47 +37,45 @@ function adapterPlaces() {
     if (at === '') {
       throw new Error(`[sync-absorbed-members] ${ADAPTER_CARD} states ${JSON.stringify(crate)}, and a crate it names stands at a directory`);
     }
-    return at;
+    return `${JSON.stringify(at)},`;
   });
 }
 
 function membersRows() {
-  return [...new Set([...memberRows(), ...adapterPlaces().map((at) => `"${at}",`)])];
+  return [...new Set([...memberRows(), ...adapterRows()])];
 }
 
-/** The rows of the one tree this product holds back from its own workspaces: the shell the product builds, stated once by the tree it is read off. */
-function excludeRows() {
-  return [`"${shellCardOf(seriesHome())}",`];
-}
-
-function arrayEnd(lines, open) {
+function arrayEnd(lines, open, source) {
   if (lines[open].trim().endsWith(']')) return open;
   const close = lines.findIndex((line, at) => at > open && CLOSING.test(line));
   if (close === -1) {
-    throw new Error(`[sync-absorbed-members] ${join(REPOSITORY_ROOT, TREE_MANIFEST)}: the array the line ${open + 1} states never closes, and every row it carries is the product root's`);
+    throw new Error(`[sync-absorbed-members] ${source}: the [workspace] members array never closes`);
   }
   return close;
 }
 
-/** The one card of this product's workspaces: the seed card this repository states, read whole, with the rows of the trees written in. */
 function rootCard() {
-  const lines = readFileSync(join(REPOSITORY_ROOT, TREE_MANIFEST), 'utf8').split('\n');
+  const source = join(mirrorRoot(seriesHome()), TREE_MANIFEST);
+  const lines = readFileSync(source, 'utf8').split('\n');
   const kept = [];
+  let inside = false;
+  let replaced = false;
   for (let at = 0; at < lines.length; at += 1) {
     const trimmed = lines[at].trim();
-    if (MEMBERS.test(trimmed)) {
+    const head = tableHead(trimmed);
+    if (head !== null) inside = head === 'workspace';
+    if (inside && MEMBERS.test(trimmed)) {
       kept.push('members = [', ...membersRows(), ']');
-      at = arrayEnd(lines, at);
-      continue;
-    }
-    if (EXCLUDES.test(trimmed)) {
-      kept.push('exclude = [', ...excludeRows(), ']');
-      at = arrayEnd(lines, at);
+      at = arrayEnd(lines, at, source);
+      replaced = true;
       continue;
     }
     kept.push(lines[at]);
   }
-  return `${kept.join('\n').trimEnd()}\n`;
+  if (!replaced) {
+    throw new Error(`[sync-absorbed-members] ${source}: no [workspace] members array`);
+  }
+  return kept.join('\n');
 }
 
 function landProductRootFiles() {
