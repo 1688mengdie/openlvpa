@@ -95,10 +95,11 @@ function landAndReleasePayload(project, address) {
   const product = frontendProduct(project).artifact;
   const card = readJsonIn(at(payload.cards[0]));
   const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
+  const page = pageOf(product, { ...card, locale: payload.locale });
   landPayload(
     payload,
     new Map([
-      ['index.html', pageOf(product, { ...card, locale: payload.locale })],
+      ['index.html', page],
       ['style.css', stylesheetOf(product)],
       ['ui.js', scriptOf(join(product, BUNDLE), harnessOf(HARNESS, words, address))],
       ['worker.js', ''],

@@ -1,9 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const PAGE = 'index.html';
-
-const SHEET = 'assets';
 
 /**
  * The page the build wrote, at the one root it stands under: it addresses nothing of its own, because the script and the
@@ -31,11 +29,12 @@ export function pageOf(product, card) {
     .replace(description, `<meta name="description" content="${card.description}">`);
 }
 
-/** The one stylesheet the build wrote, carried whole. */
+/** The one stylesheet the build wrote, carried whole: the one the page states, at the file the page reaches it by. */
 export function stylesheetOf(product) {
-  const held = readdirSync(join(product, SHEET)).filter((name) => name.endsWith('.css'));
-  if (held.length !== 1) throw new Error(`${join(product, SHEET)} states ${held.length} stylesheets, and the page of this app is built with one`);
-  return readFileSync(join(product, SHEET, held[0]), 'utf8');
+  const page = readFileSync(join(product, PAGE), 'utf8');
+  const found = /<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*\bhref\s*=\s*["']([^"']+)["']/iu.exec(page);
+  if (found === null) throw new Error(`${join(product, PAGE)} states no stylesheet, and the page of this app is built with one`);
+  return readFileSync(join(product, ...found[1].split('/').filter((part) => part !== '')), 'utf8');
 }
 
 /**

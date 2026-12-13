@@ -23,27 +23,27 @@ function take(projects, environment) {
 }
 
 /** The page of every tree that carries one, built in the middle place by the tree's own build with the shape of its page stated on top: the product copies the page it built. */
-function frontendBuild(projects, environment) {
+async function frontendBuild(projects, environment) {
   for (const project of projects) {
     if (mechanism(project) !== PAYLOAD_MECHANISM) continue;
     const cwd = frontendRoot(project, takeRoot);
     const { body, base } = frontendScript(project);
     run('pnpm', ['install', '--frozen-lockfile=false'], cwd, environment);
     run('pnpm', ['run', ...body.split(/\s+/u), '--base', base], cwd, environment);
-    bundleFrontend(cwd, frontendProduct(project).artifact, environment);
+    await bundleFrontend(cwd, frontendProduct(project).artifact);
   }
 }
 
 async function payload(projects, environment) {
   const project = payloadProject(projects, payloadDeclaration());
-  const address = await backendOrigin(projects, process.env.PYTHON ?? 'python');
-  syncOpenAlgoFrontend(project, address);
-  return buildOpenAlgoPayload(project, environment);
+  const built = await buildOpenAlgoPayload(project, environment);
+  syncOpenAlgoFrontend(project, await backendOrigin(projects, process.env.PYTHON ?? 'python'));
+  return built;
 }
 
 export async function compose(projects, environment) {
   take(projects, environment);
-  frontendBuild(projects, environment);
+  await frontendBuild(projects, environment);
   syncAbsorbedMembers();
   applySeams(environment);
   await payload(projects, environment);

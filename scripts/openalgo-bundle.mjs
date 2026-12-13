@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { standRun } from './target-dir.mjs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /** The card a bundled page states its one script in, and the two keys of it that page is read by. */
 export const MANIFEST = 'source_manifest.json';
@@ -15,25 +15,26 @@ const OUTPUT = 'ui.bundle.js';
 
 const PAGE = 'index.html';
 
-/** The entry the page states: the one module script it runs, at the one directory the build wrote it to. */
-function entryOf(product) {
-  const at = join(product, PAGE);
-  const found = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*\bsrc\s*=\s*["']([^"']+)["']/iu.exec(readFileSync(at, 'utf8'));
-  if (found === null) throw new Error(`${at} states no module script, and the app this seed carries runs the one it built`);
-  return join(product, ...found[1].split('/').filter((part) => part !== ''));
-}
+const PAGE_SCRIPT = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*\bsrc\s*=\s*["']([^"']+)["']/iu;
 
 /**
- * The one script the page of a frontend tree runs, built out of the entry that page states: the bundler the product already
- * carries resolves every file the entry reaches and writes them as one module, so the page addresses nothing of its own.
+ * The one script the page of a frontend tree runs, built out of the entry that page states: the bundler that tree already
+ * builds by resolves every file the entry reaches and writes them as one module, so the page addresses nothing of its own.
  */
-export function bundleFrontend(frontend, product, environment) {
-  const entry = entryOf(product);
-  const at = join(product, OUTPUT);
-  standRun('pnpm', ['exec', 'esbuild', entry, '--bundle', '--format=esm', '--platform=browser', '--target=es2022', `--outfile=${at}`], {
-    cwd: frontend,
-    environment,
+export async function bundleFrontend(frontend, artifact) {
+  const page = readFileSync(join(artifact, PAGE), 'utf8');
+  const stated = PAGE_SCRIPT.exec(page);
+  if (stated === null) throw new Error(`${join(artifact, PAGE)} states no module script, and the app this seed carries runs the one it built`);
+  const { build } = await import(pathToFileURL(join(frontend, 'node_modules', 'esbuild', 'lib', 'main.js')).href);
+  const at = join(artifact, OUTPUT);
+  await build({
+    entryPoints: [join(artifact, ...stated[1].split('/').filter((part) => part !== ''))],
+    outfile: at,
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
   });
-  writeFileSync(join(product, MANIFEST), `${JSON.stringify({ [ENTRY]: OUTPUT, [MODE]: BUNDLED }, null, 2)}\n`, 'utf8');
+  writeFileSync(join(artifact, MANIFEST), `${JSON.stringify({ [ENTRY]: OUTPUT, [MODE]: BUNDLED }, null, 2)}\n`, 'utf8');
   return at;
 }
