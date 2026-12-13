@@ -37,7 +37,8 @@
             {
               "path": "frontend",
               "membership": "mini-app-payload",
-              "command": "build"
+              "command": "build",
+              "base": "./"
             }
           ],
           "artifact": "dist"

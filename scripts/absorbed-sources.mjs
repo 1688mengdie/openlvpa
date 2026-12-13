@@ -57,7 +57,7 @@ function frontend(project) {
       throw new Error(`[absorbed-sources] the project \`${project?.id}\` names \`sync.frontend\` root ${JSON.stringify(root.path)} with membership ${JSON.stringify(root.membership)}`);
     }
   }
-  return roots.map((root) => ({ path: root.path, membership: root.membership, command: root.command }));
+  return roots.map((root) => ({ path: root.path, membership: root.membership, command: root.command, base: root.base }));
 }
 
 function payloadFrontendRoot(project) {
@@ -264,16 +264,21 @@ export function frontendRoot(project, base) {
   return join(base(project), ...segmentsOf(held));
 }
 
-/** The one row a page root states its build by, read off the root's own card: the name of the script the tree builds its page with. */
+/** The row a page root states its build by, read off the root's own card: the script the tree builds its page with, and the root the page it builds addresses every one of its files at. */
 export function frontendCommand(project) {
   const held = frontend(project).filter((root) => root.membership === 'mini-app-payload');
-  const stated = held.length === 1 && typeof held[0].command === 'string' ? held[0].command : '';
+  const one = held.length === 1 ? held[0] : {};
+  const stated = typeof one.command === 'string' ? one.command : '';
   const card = join(frontendRoot(project, takeRoot), PACKAGE_CARD);
   const script = readJsonIn(card)?.scripts?.[stated];
   if (stated === '' || typeof script !== 'string' || script === '') {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root with command ${JSON.stringify(stated)}, and ${card} states no such script, so the page of its root stands built by nothing`);
   }
-  return stated;
+  if (one.base === undefined) return stated;
+  if (typeof one.base !== 'string' || one.base === '') {
+    throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root base ${JSON.stringify(one.base)}, and a base is the root the page it builds addresses every one of its files at`);
+  }
+  return [stated, '--base', one.base];
 }
 
 /** The page the tree built: the one place the page of this product stands, in the product and nowhere else. */
