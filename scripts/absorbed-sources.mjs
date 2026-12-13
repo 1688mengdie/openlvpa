@@ -264,21 +264,27 @@ export function frontendRoot(project, base) {
   return join(base(project), ...segmentsOf(held));
 }
 
-/** The row a page root states its build by, read off the root's own card: the script the tree builds its page with, and the root the page it builds addresses every one of its files at. */
-export function frontendCommand(project) {
+/**
+ * The row a page root states its build by, read off the root's own card: the body of the script that builds its page, the
+ * base the page it builds addresses every one of its files at, and the name the one script of it is carried under where the
+ * root states its page as one file.
+ */
+export function frontendScript(project) {
   const held = frontend(project).filter((root) => root.membership === 'mini-app-payload');
   const one = held.length === 1 ? held[0] : {};
   const stated = typeof one.command === 'string' ? one.command : '';
   const card = join(frontendRoot(project, takeRoot), PACKAGE_CARD);
-  const script = readJsonIn(card)?.scripts?.[stated];
-  if (stated === '' || typeof script !== 'string' || script === '') {
+  const body = readJsonIn(card)?.scripts?.[stated];
+  if (stated === '' || typeof body !== 'string' || body === '') {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root with command ${JSON.stringify(stated)}, and ${card} states no such script, so the page of its root stands built by nothing`);
   }
-  if (one.base === undefined) return stated;
   if (typeof one.base !== 'string' || one.base === '') {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root base ${JSON.stringify(one.base)}, and a base is the root the page it builds addresses every one of its files at`);
   }
-  return [stated, '--base', one.base];
+  if (one.single !== undefined && (typeof one.single !== 'string' || one.single === '' || one.single.startsWith('/') || one.single.includes('..'))) {
+    throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root single ${JSON.stringify(one.single)}, and the one script of a page is carried below the root that page is built at`);
+  }
+  return { body, base: one.base, single: one.single };
 }
 
 /** The page the tree built: the one place the page of this product stands, in the product and nowhere else. */
