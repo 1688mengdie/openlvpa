@@ -2,6 +2,7 @@
   "projects": [
     {
       "id": "openbitfun",
+      "product": ".",
       "url": "https://github.com/GCWing/BitFun.git",
       "branch": "2.0.0-beta-prerelease",
       "sync": {
@@ -21,6 +22,7 @@
     },
     {
       "id": "openalgo",
+      "product": "openalgo",
       "url": "https://github.com/marketcalls/openalgo.git",
       "branch": "main",
       "sync": {

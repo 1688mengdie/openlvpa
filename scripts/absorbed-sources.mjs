@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
-import { readJsonText, readStringArray, tableHead } from './toml-lines.mjs';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { readJsonText, readStringArray } from './toml-lines.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
 
 export const TREE_MANIFEST = 'Cargo.toml';
-
-const SERIES_HOME = 'openbitfun';
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
@@ -22,8 +20,6 @@ const PRODUCT_PLACE = '成品仓';
 const WORK_PLACE = '中间区';
 
 const ENTRANCE_KEYS = Object.freeze(['name', 'at', 'script']);
-
-const CARRIED_TABLES = /^(?:workspace|workspace\.package|workspace\.dependencies|patch\.crates-io|profile(?:\..+)?)$/u;
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
@@ -72,10 +68,13 @@ export function absorbedProjects() {
   }
   const ids = new Set();
   for (const project of projects) {
-    for (const key of ['id', 'url', 'branch']) {
+    for (const key of ['id', 'product', 'url', 'branch']) {
       if (typeof project?.[key] !== 'string' || project[key].length === 0) {
         throw new Error(`[absorbed-sources] a project entry is missing \`${key}\`: ${JSON.stringify(project)}`);
       }
+    }
+    if (project.product !== '.' && (project.product.startsWith('/') || project.product.startsWith('\\') || isAbsolute(project.product) || segmentsOf(project.product).includes('..') || segmentsOf(project.product).join('/') !== project.product)) {
+      throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`product\` as ${JSON.stringify(project.product)}, which is not a path inside the product root`);
     }
     if (ids.has(project.id)) {
       throw new Error(`[absorbed-sources] two projects declare the id \`${project.id}\`, so a take cannot be addressed to one of them`);
@@ -102,11 +101,11 @@ export function compiledProjects() {
 }
 
 export function seriesHome() {
-  const home = absorbedProjects().find((entry) => entry.id === SERIES_HOME);
-  if (home === undefined) {
-    throw new Error(`[absorbed-sources] no project \`${SERIES_HOME}\` is declared, and the mirror of that tree is where the root card stands`);
+  const homes = absorbedProjects().filter((project) => project.product === '.' && mechanism(project) === 'cargo-workspace');
+  if (homes.length !== 1) {
+    throw new Error(`[absorbed-sources] ${homes.length} cargo workspaces stand at the product root, and one root has one root card`);
   }
-  return home;
+  return homes[0];
 }
 
 function shape() {
@@ -175,20 +174,7 @@ export function takeRoot(project) {
 }
 
 export function mirrorRoot(project) {
-  return join(productRoot(), project.id);
-}
-
-const SOURCES = Object.freeze({ mirror: mirrorRoot });
-
-export function sourceTree(source, id) {
-  if (!Object.hasOwn(SOURCES, source)) {
-    throw new Error(`[absorbed-sources] \`${String(source)}\` states no root a card is read at, and the one this repository lays is ${Object.keys(SOURCES).join(', ')}`);
-  }
-  const project = absorbedProjects().find((entry) => entry.id === id);
-  if (project === undefined) {
-    throw new Error(`[absorbed-sources] no project \`${id}\` is declared, so a ${source} tree is read below none`);
-  }
-  return SOURCES[source](project);
+  return join(productRoot(), ...segmentsOf(project.product));
 }
 
 export function segmentsOf(place) {
@@ -197,10 +183,6 @@ export function segmentsOf(place) {
 
 export function rootCardPath() {
   return join(productRoot(), TREE_MANIFEST);
-}
-
-export function crateCardOf(project) {
-  return TREE_MANIFEST;
 }
 
 export function shellCardOf(project) {
@@ -231,23 +213,14 @@ export function memberRows() {
   const rows = [];
   for (const project of compiledProjects()) {
     const text = readFileSync(takenCard(project), 'utf8');
+    const prefix = relative(mirrorRoot(project), productRoot()).split(sep).join('/');
     for (const entry of readStringArray(text, 'members', `${project.id}/${TREE_MANIFEST}`)) {
       if (entry === '.') continue;
-      rows.push(`"${project.id}/${treeMember(entry)}",`);
+      const member = prefix === '' ? treeMember(entry) : `${prefix}/${treeMember(entry)}`;
+      rows.push(`"${member}",`);
     }
   }
   return [...new Set(rows)];
-}
-
-function withoutCarriedTables(text) {
-  const kept = [];
-  let carried = false;
-  for (const line of text.split('\n')) {
-    const head = tableHead(line.trim());
-    if (head !== null) carried = CARRIED_TABLES.test(head);
-    if (!carried) kept.push(line);
-  }
-  return `${kept.join('\n').trimEnd()}\n`;
 }
 
 function hiddenFromWalk(where) {
@@ -257,7 +230,7 @@ function hiddenFromWalk(where) {
 export function landTreeCards() {
   for (const project of absorbedProjects()) {
     const from = takeRoot(project);
-    const to = sourceTree('mirror', project.id);
+    const to = mirrorRoot(project);
     if (!existsSync(from)) {
       throw new Error(`[absorbed-sources] ${from} stands nowhere, and the take of ${project.id} reads every file of it below that place`);
     }
@@ -267,8 +240,6 @@ export function landTreeCards() {
       verbatimSymlinks: true,
       filter: (at) => at === from || !hiddenFromWalk(relative(from, at).split(sep).join('/')),
     });
-    const card = join(to, TREE_MANIFEST);
-    if (existsSync(card)) writeFileSync(card, withoutCarriedTables(readFileSync(card, 'utf8')), 'utf8');
   }
 }
 

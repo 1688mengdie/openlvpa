@@ -26,11 +26,6 @@ function laidOnPath(command, environment) {
   return listed === null ? command : listed;
 }
 
-/** The file a command stands laid at on the host the chain was handed, or the name itself when the host lays none. */
-export function onPath(command, environment) {
-  return laidOnPath(command, environment);
-}
-
 function whereOnPath(command, environment) {
   if (process.platform !== 'win32') return null;
   if (command.includes('/') || command.includes('\\')) return null;

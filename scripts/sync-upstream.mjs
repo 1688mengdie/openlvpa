@@ -3,13 +3,11 @@
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
-import { absorbedProjects, statedPlace, takeRoot } from './absorbed-sources.mjs';
+import { absorbedProjects, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams, landBuiltinApps } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { noticeText } from './notice.mjs';
-
-const WORK_PLACE = '中间区';
 
 function notice() {
   const stated = readFileSync(join(REPOSITORY_ROOT, 'NOTICE'), 'utf8');
@@ -40,5 +38,5 @@ export async function compose(projects, environment) {
   applySeams(environment);
   payload(projects);
   landBuiltinApps();
-  rmSync(statedPlace(WORK_PLACE), { recursive: true, force: true });
+  rmSync(workPath(), { recursive: true, force: true });
 }

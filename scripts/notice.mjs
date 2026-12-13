@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { absorbedProjects } from './absorbed-sources.mjs';
+import { absorbedProjects, segmentsOf, seriesHome } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const NOTICE = 'NOTICE';
@@ -11,9 +11,9 @@ const ITEM = /^\d+\. \S/u;
 
 const FIELD = /^ {3}(?:Remote|Branch|Root):/u;
 
-/** The notice the declared trees state: each item carries its own remote, branch and place below the working root. */
 export function noticeFor(projects) {
-  const stated = projects.map((project) => ({ id: project.id, remote: project.url, branch: project.branch }));
+  const home = seriesHome();
+  const stated = projects.map((project) => ({ root: project === home ? PRODUCT : `${PRODUCT}/${segmentsOf(project.product).join('/')}`, remote: project.url, branch: project.branch }));
   const lines = readFileSync(join(REPOSITORY_ROOT, NOTICE), 'utf8').split('\n');
   let at = -1;
   const held = lines.map((line) => {
@@ -22,7 +22,7 @@ export function noticeFor(projects) {
     if (tree === undefined || !FIELD.test(line)) return line;
     if (line.startsWith('   Remote:')) return `   Remote:    ${tree.remote}`;
     if (line.startsWith('   Branch:')) return `   Branch:    ${tree.branch}`;
-    return `   Root:      ${PRODUCT}/${tree.id}`;
+    return `   Root:      ${tree.root}`;
   });
   return held.join('\n');
 }

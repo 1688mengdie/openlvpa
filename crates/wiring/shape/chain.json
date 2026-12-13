@@ -6,7 +6,7 @@
     { "name": "中间区", "at": ".work" }
   ],
   "entrances": [
-    { "name": "build", "at": "openbitfun", "script": "desktop:build" },
-    { "name": "dev", "at": "openbitfun", "script": "desktop:dev" }
+    { "name": "build", "at": ".", "script": "desktop:build" },
+    { "name": "dev", "at": ".", "script": "desktop:dev" }
   ]
 }

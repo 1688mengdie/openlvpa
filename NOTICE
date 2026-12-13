@@ -18,7 +18,7 @@ the obligations that follow from distribution.
 1. OpenBitFun
    Remote:    https://github.com/GCWing/BitFun.git
    Branch:    2.0.0-beta-prerelease
-   Root:      {PRODUCT}/{tree}
+   Root:      {PRODUCT}
    License:   MIT
    Copyright (c) 2026 CWing
    The MIT text is in LICENSE-MIT. The MIT notice and permission notice are
