@@ -7,7 +7,6 @@ import { frontendCommand, frontendRoot, mechanism, takeRoot, workPath } from './
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams, landBuiltinApps } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
-import { noticeFor } from './notice.mjs';
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
@@ -37,7 +36,6 @@ function payload(projects) {
 }
 
 export async function compose(projects, environment) {
-  noticeFor(projects);
   take(projects, environment);
   frontendBuild(projects, environment);
   syncAbsorbedMembers();
