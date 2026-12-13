@@ -265,9 +265,8 @@ export function frontendRoot(project, base) {
 }
 
 /**
- * The row a page root states its build by, read off the root's own card: the body of the script that builds its page, the
- * base the page it builds addresses every one of its files at, and the name the one script of it is carried under where the
- * root states its page as one file.
+ * The row a page root states its build by, read off the root's own card: the body of the script that builds its page and the
+ * base the page it builds addresses every one of its files at.
  */
 export function frontendScript(project) {
   const held = frontend(project).filter((root) => root.membership === 'mini-app-payload');
@@ -281,10 +280,7 @@ export function frontendScript(project) {
   if (typeof one.base !== 'string' || one.base === '') {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root base ${JSON.stringify(one.base)}, and a base is the root the page it builds addresses every one of its files at`);
   }
-  if (one.single !== undefined && (typeof one.single !== 'string' || one.single === '' || one.single.startsWith('/') || one.single.includes('..'))) {
-    throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root single ${JSON.stringify(one.single)}, and the one script of a page is carried below the root that page is built at`);
-  }
-  return { body, base: one.base, single: one.single };
+  return { body, base: one.base };
 }
 
 /** The page the tree built: the one place the page of this product stands, in the product and nowhere else. */

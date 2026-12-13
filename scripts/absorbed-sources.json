@@ -38,8 +38,7 @@
               "path": "frontend",
               "membership": "mini-app-payload",
               "command": "build",
-              "base": "./",
-              "single": "assets/[name].js"
+              "base": "./"
             }
           ],
           "artifact": "dist"

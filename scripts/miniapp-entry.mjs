@@ -13,6 +13,9 @@ const SOURCE = 'source';
 
 const APP_CARD = 'meta.json';
 
+/** The one script a bundled page is built as, at the name the build of it states that script under. */
+const BUNDLE = 'ui.bundle.js';
+
 const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
 
 export const payloadDeclaration = declaration;
@@ -97,7 +100,7 @@ function landAndReleasePayload(project, address) {
     new Map([
       ['index.html', pageOf(product, { ...card, locale: payload.locale })],
       ['style.css', stylesheetOf(product)],
-      ['ui.js', scriptOf(product, harnessOf(HARNESS, words, address))],
+      ['ui.js', scriptOf(join(product, BUNDLE), harnessOf(HARNESS, words, address))],
       ['worker.js', ''],
       ['esm_dependencies.json', '[]'],
     ]),

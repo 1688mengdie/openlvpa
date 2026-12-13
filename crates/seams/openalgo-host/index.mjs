@@ -1,12 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The one script and the one stylesheet the page of this app is built as, at the one directory it reaches them at. */
-const SINGLE = 'index.js';
-
-const SHEET = 'index.css';
-
 const PAGE = 'index.html';
+
+const SHEET = 'assets';
 
 /**
  * The page the build wrote, at the one root it stands under: it addresses nothing of its own, because the script and the
@@ -20,8 +17,8 @@ export function pageOf(product, card) {
     if (found === null) throw new Error(`${at} states no ${name}, and the app this seed carries carries one`);
     return found[0];
   };
-  const script = statement('script', new RegExp(`<script\\b[^>]*\\bsrc\\s*=\\s*["'][^"']*${SINGLE.replace('.', '\\.')}["'][^>]*>\\s*</script>`, 'iu'));
-  const sheet = statement('stylesheet', new RegExp(`<link\\b[^>]*\\bstylesheet\\b[^>]*\\bhref\\s*=\\s*["'][^"']*${SHEET.replace('.', '\\.')}["'][^>]*>`, 'iu'));
+  const script = statement('script', /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>\s*<\/script>/iu);
+  const sheet = statement('stylesheet', /<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/iu);
   const title = statement('title', /<title\b[^>]*>[\s\S]*?<\/title>/iu);
   const description = statement('description', /<meta\b[^>]*\bname\s*=\s*["']description["'][^>]*>/iu);
   return held
@@ -34,14 +31,19 @@ export function pageOf(product, card) {
     .replace(description, `<meta name="description" content="${card.description}">`);
 }
 
-/** The one stylesheet the build wrote. */
+/** The one stylesheet the build wrote, carried whole. */
 export function stylesheetOf(product) {
-  return readFileSync(join(product, 'assets', SHEET), 'utf8');
+  const held = readdirSync(join(product, SHEET)).filter((name) => name.endsWith('.css'));
+  if (held.length !== 1) throw new Error(`${join(product, SHEET)} states ${held.length} stylesheets, and the page of this app is built with one`);
+  return readFileSync(join(product, SHEET, held[0]), 'utf8');
 }
 
-/** The script the page runs: the files it runs before the script of the build, then that script whole. */
-export function scriptOf(product, harness) {
-  return [...harness, readFileSync(join(product, 'assets', SINGLE), 'utf8')].join('\n');
+/**
+ * The script the page runs: the files it runs before the script of the build, then that script whole. The build bundles the one
+ * entry of this app, so nothing here reaches a file of its own.
+ */
+export function scriptOf(bundle, harness) {
+  return [...harness, readFileSync(bundle, 'utf8')].join('\n');
 }
 
 /**
