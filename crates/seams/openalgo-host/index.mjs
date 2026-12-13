@@ -38,11 +38,14 @@ export function stylesheetOf(product) {
 }
 
 /**
- * The script the page runs: the files it runs before the script of the build, then that script whole. The build bundles the one
- * entry of this app, so nothing here reaches a file of its own.
+ * The script the page runs: the files it runs before the script of the build, then the entry that build stated. The build
+ * already bundles each entry it writes, so the page reaches none of its own files through an address of its own.
  */
-export function scriptOf(bundle, harness) {
-  return [...harness, readFileSync(bundle, 'utf8')].join('\n');
+export function scriptOf(product, harness) {
+  const page = readFileSync(join(product, PAGE), 'utf8');
+  const found = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*\bsrc\s*=\s*["']([^"']+)["']/iu.exec(page);
+  if (found === null) throw new Error(`${join(product, PAGE)} states no module script, and the app this seed carries runs the one it built`);
+  return [...harness, readFileSync(join(product, ...found[1].split('/').filter((part) => part !== '')), 'utf8')].join('\n');
 }
 
 /**
