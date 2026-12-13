@@ -27,7 +27,7 @@ function frontendBuild(projects, environment) {
     const cwd = frontendRoot(project, takeRoot);
     const command = frontendCommand(project);
     run('pnpm', ['install', '--frozen-lockfile=false'], cwd, environment);
-    run('pnpm', ['run', command], cwd, environment);
+    run('pnpm', ['run', ...[command].flat()], cwd, environment);
   }
 }
 
