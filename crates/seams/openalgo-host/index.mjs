@@ -1,75 +1,56 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The files the page runs beside the build, in the order it runs them: the address first, then what reads it. */
-const HARNESS = Object.freeze(['route.js', 'backend.js', 'host.js']);
+/** The one script and the one stylesheet the page of this app is built as, at the one directory it reaches them at. */
+const SINGLE = 'index.js';
 
-/** The directory the build wrote its chunks into, which is the one place every script of the page stands at. */
-const CHUNKS = 'assets';
+const SHEET = 'index.css';
 
-/** Every chunk the build wrote, at the name the app carries it under, each held once. */
-export function modulesOf(product) {
-  const held = new Map();
-  const collect = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const at = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        collect(at);
-        continue;
-      }
-      if (!entry.name.endsWith('.js') || held.has(entry.name)) continue;
-      held.set(entry.name, readFileSync(at, 'utf8'));
-    }
+const PAGE = 'index.html';
+
+/**
+ * The page the build wrote, at the one root it stands under: it addresses nothing of its own, because the script and the
+ * stylesheet it states stand where the host reads them; it opens in the locale and by the name its card states.
+ */
+export function pageOf(product, card) {
+  const at = join(product, PAGE);
+  const held = readFileSync(at, 'utf8');
+  const statement = (name, shape) => {
+    const found = shape.exec(held);
+    if (found === null) throw new Error(`${at} states no ${name}, and the app this seed carries carries one`);
+    return found[0];
   };
-  collect(product);
-  if (held.size === 0) {
-    throw new Error(`${product} states no chunk, and the MiniApp this seed carries runs the frontend built there`);
-  }
-  return held;
+  const script = statement('script', new RegExp(`<script\\b[^>]*\\bsrc\\s*=\\s*["'][^"']*${SINGLE.replace('.', '\\.')}["'][^>]*>\\s*</script>`, 'iu'));
+  const sheet = statement('stylesheet', new RegExp(`<link\\b[^>]*\\bstylesheet\\b[^>]*\\bhref\\s*=\\s*["'][^"']*${SHEET.replace('.', '\\.')}["'][^>]*>`, 'iu'));
+  const title = statement('title', /<title\b[^>]*>[\s\S]*?<\/title>/iu);
+  const description = statement('description', /<meta\b[^>]*\bname\s*=\s*["']description["'][^>]*>/iu);
+  return held
+    .replace(script, '')
+    .replace(/<link\b[^>]*\brel\s*=\s*["']modulepreload["'][^>]*>/giu, '')
+    .replace(sheet, '')
+    .replace(/\blang\s*=\s*["']en["']/iu, `lang="${card.locale}"`)
+    .replace(title, `<title>${card.name}</title>`)
+    .replace(description, `<meta name="description" content="${card.description}">`);
 }
 
-/** Every file the page runs beside the build, at the name the app carries it under. */
-export function harnessOf(here) {
-  return HARNESS.map((name) => ({ name, body: readFileSync(join(here, name), 'utf8') }));
+/** The one stylesheet the build wrote. */
+export function stylesheetOf(product) {
+  return readFileSync(join(product, 'assets', SHEET), 'utf8');
+}
+
+/** The script the page runs: the files it runs before the script of the build, then that script whole. */
+export function scriptOf(product, harness) {
+  return [...harness, readFileSync(join(product, 'assets', SINGLE), 'utf8')].join('\n');
 }
 
 /**
- * The page the build wrote, with the scripts that carry this app through the origin that serves it: the page addresses
- * its chunks at the one directory the bundle of them stands in, and the chunks name each other the same way.
+ * The files the page runs before the script of the build, in the order it runs them: the words the app is said in, the address of
+ * the server it calls, then what reads either of them.
  */
-export function pageOf(product) {
-  const at = join(product, 'index.html');
-  const page = readFileSync(at, 'utf8');
-  const entry = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/iu.exec(page)?.[1];
-  if (entry === undefined) {
-    throw new Error(`${at} states no script of its chunks, and the app this seed carries stands built there`);
-  }
-  if (!/<\/head>/iu.test(page)) {
-    throw new Error(`${at} states no head, and the scripts this seed carries stand at the head of the page`);
-  }
-  return page
-    .replace(/(\s(?:src|href)\s*=\s*)(["'])\/(?:assets\/)?/giu, (whole, prefix, quote) => `${prefix}${quote}`)
-    .replace(/<\/head>/iu, (whole) => `${stated(entry)}${whole}`);
-}
-
-function stated(entry) {
-  return [...HARNESS, entry].map((name) => `<script type="module" src="${CHUNKS}/${name.split('/').pop()}"></script>`).join('\n');
-}
-
-/** The one stylesheet the page states, held at the name a MiniApp carries under `style.css`. */
-export function stylesheetOf(product, page) {
-  for (const tag of page.matchAll(/<link\b[^>]*>/giu)) {
-    if (!/\bstylesheet\b/iu.test(tag[0])) continue;
-    const named = /\shref\s*=\s*["']([^"']+)["']/iu.exec(tag[0]);
-    const clean = named?.[1].split('#')[0].split('?')[0];
-    if (clean === undefined) continue;
-    return readFileSync(join(product, ...segments(clean)), 'utf8');
-  }
-  throw new Error(`${join(product, 'index.html')} states no stylesheet, and a MiniApp carries one`);
-}
-
-/** The place a page addresses a chunk at, read off the page itself: the directory its own chunks stand under. */
-function segments(href) {
-  const path = href.startsWith('/') ? href.slice(1) : href;
-  return path.split('/').filter((one) => one !== '');
+export function harnessOf(here, words, address) {
+  return [
+    `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(words, null, 2)});`,
+    `globalThis.__openalgoAddress = ${JSON.stringify({ address })};`,
+    ...['backend.js', 'route.js', 'words.js', 'host.js'].map((name) => readFileSync(join(here, name), 'utf8')),
+  ];
 }

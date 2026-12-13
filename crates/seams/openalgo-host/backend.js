@@ -1,4 +1,4 @@
-import { address } from './backend-address.js';
+const { address } = globalThis.__openalgoAddress;
 
 const reach = globalThis.fetch;
 

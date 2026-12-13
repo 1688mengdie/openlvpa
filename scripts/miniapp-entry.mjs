@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { frontendProduct, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
-import { harnessOf, modulesOf, pageOf, stylesheetOf } from '../crates/seams/openalgo-host/index.mjs';
+import { harnessOf, pageOf, scriptOf, stylesheetOf } from '../crates/seams/openalgo-host/index.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
@@ -90,20 +90,16 @@ function metaOf(payload) {
 function landAndReleasePayload(project, address) {
   const payload = declaration();
   const product = frontendProduct(project).artifact;
-  const page = pageOf(product);
+  const card = readJsonIn(at(payload.cards[0]));
   const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
   landPayload(
     payload,
     new Map([
-      ['index.html', page],
-      ['style.css', stylesheetOf(product, page)],
-      ['ui.js', ''],
+      ['index.html', pageOf(product, { ...card, locale: payload.locale })],
+      ['style.css', stylesheetOf(product)],
+      ['ui.js', scriptOf(product, harnessOf(HARNESS, words, address))],
       ['worker.js', ''],
       ['esm_dependencies.json', '[]'],
-      ...harnessOf(HARNESS).map(({ name, body }) => [name, body]),
-      ...modulesOf(product),
-      ['words-of-the-app.js', `export default Object.freeze(${JSON.stringify(words, null, 2)});\n`],
-      ['backend-address.js', `export const address = ${JSON.stringify(address)};\n`],
     ]),
   );
   return [{ id: project.id, at: payloadBundleOf(payload) }];

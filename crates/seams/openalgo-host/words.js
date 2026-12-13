@@ -1,4 +1,4 @@
-import WORDS from './words-of-the-app.js';
+const WORDS = globalThis.__openalgoWords;
 
 const ATTRIBUTES = Object.freeze(['title', 'placeholder', 'aria-label', 'alt', 'aria-description', 'label', 'value']);
 
@@ -36,7 +36,7 @@ function start() {
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 }
 
-export function speak() {
+function speak() {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 }
