@@ -98,14 +98,15 @@ function frontendOf(built) {
 
 /**
  * The page the server of this app answers, in the one file it is said in at the address that server answers a file of the build
- * at. That file stands stated once, at the end of the document and before every module the build wrote, and it reaches the words
- * and their reader through one static import, so a word reaches the screen before the page runs and every word the page says
+ * at. That file stands stated once, after every file of the build and before the body it is drawn in closes, and it reaches the
+ * words and their reader through one static import, so a word reaches the screen before the page runs and every word the page says
  * afterwards is said in the same language.
  */
 function saidOnPage(held) {
   const tags = `<script type="module" src="/${ARTIFACTS}/${WORDS_CARD}"></script>`;
   const closes = held.lastIndexOf('</body>');
   if (closes < 0) throw new Error(`[sync-openalgo-frontend] ${PAGE} closes no body, and the words the page is said in stand before one`);
+  if (held.slice(0, closes).lastIndexOf('<body') < 0) throw new Error(`[sync-openalgo-frontend] ${PAGE} opens no body, and the words the page is said in stand inside one`);
   return `${held.slice(0, closes)}${tags}\n${held.slice(closes)}`;
 }
 
