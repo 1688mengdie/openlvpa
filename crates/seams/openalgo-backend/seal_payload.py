@@ -82,6 +82,7 @@ def field_of(tokens, index):
 
 
 def framing(payload):
+    files = {}
     changed = 0
     for source in sorted(Path(payload).rglob("*.py")):
         text = source.read_text(encoding="utf-8")
@@ -100,14 +101,15 @@ def framing(payload):
                 continue
             edits.append((token, FRAMING[name]))
             changed += 1
-        if not edits:
-            continue
-        fixed = text
-        for token, replacement in sorted(edits, key=lambda held: held[0].start, reverse=True):
-            fixed = f"{fixed[: offset(text, token.start)]}{replacement}{fixed[offset(text, token.end) :]}"
-        source.write_text(fixed, encoding="utf-8")
+        if edits:
+            fixed = text
+            for token, replacement in sorted(edits, key=lambda held: held[0].start, reverse=True):
+                fixed = f"{fixed[: offset(text, token.start)]}{replacement}{fixed[offset(text, token.end) :]}"
+            files[source] = fixed
     if changed == 0:
         raise SystemExit("[openalgo-payload] the payload states no field the page of this app is drawn under")
+    for source, fixed in files.items():
+        source.write_text(fixed, encoding="utf-8")
     return changed
 
 
