@@ -12,15 +12,15 @@ import { attributesOf } from './word-css.mjs';
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
 const PYTHON = /^cpython-3\.(\d+)\.(\d+)-([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)$/u;
 const TARGETS = {
-  'win32-x64': { uv: 'x86_64-pc-windows-msvc.zip', os: 'windows', arch: 'x86_64', libc: 'none', executable: 'python.exe' },
-  'win32-arm64': { uv: 'aarch64-pc-windows-msvc.zip', os: 'windows', arch: 'aarch64', libc: 'none', executable: 'python.exe' },
-  'win32-ia32': { uv: 'i686-pc-windows-msvc.zip', os: 'windows', arch: 'x86', libc: 'none', executable: 'python.exe' },
-  'linux-x64': { uv: 'x86_64-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'x86_64', libc: 'gnu', executable: 'bin/python3' },
-  'linux-arm64': { uv: 'aarch64-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'aarch64', libc: 'gnu', executable: 'bin/python3' },
-  'linux-ia32': { uv: 'i686-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'x86', libc: 'gnu', executable: 'bin/python3' },
-  'linux-arm': { uv: 'armv7-unknown-linux-gnueabihf.tar.gz', os: 'linux', arch: 'arm', libc: 'gnueabihf', executable: 'bin/python3' },
-  'darwin-x64': { uv: 'x86_64-apple-darwin.tar.gz', os: 'macos', arch: 'x86_64', libc: 'none', executable: 'bin/python3' },
-  'darwin-arm64': { uv: 'aarch64-apple-darwin.tar.gz', os: 'macos', arch: 'aarch64', libc: 'none', executable: 'bin/python3' },
+  'win32-x64': { uv: 'x86_64-pc-windows-msvc.zip', os: 'windows', arch: 'x86_64', libc: 'none' },
+  'win32-arm64': { uv: 'aarch64-pc-windows-msvc.zip', os: 'windows', arch: 'aarch64', libc: 'none' },
+  'win32-ia32': { uv: 'i686-pc-windows-msvc.zip', os: 'windows', arch: 'x86', libc: 'none' },
+  'linux-x64': { uv: 'x86_64-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'x86_64', libc: 'gnu' },
+  'linux-arm64': { uv: 'aarch64-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'aarch64', libc: 'gnu' },
+  'linux-ia32': { uv: 'i686-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'x86', libc: 'gnu' },
+  'linux-arm': { uv: 'armv7-unknown-linux-gnueabihf.tar.gz', os: 'linux', arch: 'arm', libc: 'gnueabihf' },
+  'darwin-x64': { uv: 'x86_64-apple-darwin.tar.gz', os: 'macos', arch: 'x86_64', libc: 'none' },
+  'darwin-arm64': { uv: 'aarch64-apple-darwin.tar.gz', os: 'macos', arch: 'aarch64', libc: 'none' },
 };
 const UV_SHA256 = {
   'x86_64-pc-windows-msvc.zip': 'b1c5d78c5cb6804e556e07eeafbcdea7378107c2bd5c342dea0cdc05a607d8e5',
@@ -36,6 +36,10 @@ const UV_SHA256 = {
 const UV_ENVIRONMENT = ['SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PATH', 'PATHEXT', 'LANG', 'TZ', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'ALL_PROXY'];
 
 const PAYLOAD_PLACE = ['src', 'apps', 'desktop', 'resources', 'openalgo-payload'];
+
+const PYTHON_ROOT = ['python', 'current'];
+
+const INTERPRETER_CARD = 'interpreter.json';
 
 const RUNTIME = join('crates', 'seams', 'openalgo-backend', 'runtime.py');
 
@@ -208,6 +212,12 @@ function selectPython(uv, work, target, environment) {
   return candidates[0].key;
 }
 
+function interpreterOf(root, runtime) {
+  const exe = ['python.exe', 'bin/python3'].find((name) => existsSync(join(root, name)));
+  if (exe === undefined) throw new Error(`[openalgo-payload] the interpreter states no executable below ${root}`);
+  return join(runtime, exe);
+}
+
 function installPython(uv, work, runtime, target, environment) {
   const key = selectPython(uv, work, target, environment);
   const staging = join(work, 'python');
@@ -215,7 +225,9 @@ function installPython(uv, work, runtime, target, environment) {
   const installed = join(staging, key);
   const root = existsSync(join(installed, 'install')) ? join(installed, 'install') : installed;
   copyTree(root, runtime);
-  return join(runtime, target.executable);
+  const interpreter = interpreterOf(root, runtime);
+  writeFileSync(join(runtime, INTERPRETER_CARD), `${JSON.stringify(relative(runtime, interpreter).split(sep).join('/'))}\n`, 'utf8');
+  return interpreter;
 }
 
 /** The page of this app, said in the locale of this product and drawn under the frame the host runs it in: the shell is written in the locale, titled in the words of the one table this repository states, and every path the page addresses is answered by a route the app states in Python. */
@@ -274,7 +286,7 @@ export function buildOpenAlgoPayload(project, environment) {
   cpSync(frontend.artifact, servedFrontend, { recursive: true, dereference: true });
   copyFileSync(join(REPOSITORY_ROOT, RUNTIME), join(payload, 'runtime.py'));
   copyFileSync(requirements, join(payload, 'requirements.txt'));
-  const runtime = join(payload, 'python', 'current');
+  const runtime = join(payload, ...PYTHON_ROOT);
   rmSync(runtime, { recursive: true, force: true });
   const work = mkdtempSync(join(tmpdir(), 'openalgo-payload-'));
   let interpreter;

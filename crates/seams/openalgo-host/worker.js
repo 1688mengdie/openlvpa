@@ -1,8 +1,10 @@
 const { spawn } = require('child_process');
-const { copyFileSync, cpSync, mkdirSync, rmSync } = require('fs');
+const { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync } = require('fs');
 const { dirname, join } = require('path');
 
 const PAYLOAD = 'openalgo-payload';
+
+const INTERPRETER_CARD = 'interpreter.json';
 
 const ORIGIN = /^http:\/\/127\.0\.0\.1:\d+$/u;
 
@@ -13,8 +15,6 @@ const BEAT_MS = 60000;
 const source = join(dirname(process.argv[1]), PAYLOAD);
 
 const target = join(process.cwd(), PAYLOAD);
-
-const INTERPRETER = process.platform === 'win32' ? ['python.exe'] : ['bin', 'python3'];
 
 let server = null;
 
@@ -37,6 +37,10 @@ process.on('exit', release);
 process.on('SIGTERM', release);
 process.on('SIGINT', release);
 
+function interpreterOf(python) {
+  return join(python, ...readFileSync(join(python, INTERPRETER_CARD), 'utf8').trim().split('/'));
+}
+
 function start() {
   if (server !== null) return Promise.resolve(globalThis.__openalgoOrigin ?? null);
   rmSync(target, { recursive: true, force: true });
@@ -44,7 +48,7 @@ function start() {
   cpSync(join(source, 'app'), join(target, 'app'), { recursive: true });
   copyFileSync(join(source, 'runtime.py'), join(target, 'runtime.py'));
   cpSync(join(source, 'python', 'current'), join(target, 'python', 'current'), { recursive: true });
-  const interpreter = join(source, 'python', 'current', ...INTERPRETER);
+  const interpreter = interpreterOf(join(target, 'python', 'current'));
   return new Promise((ready, refused) => {
     const child = spawn(interpreter, [join(target, 'runtime.py')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     const late = [];
