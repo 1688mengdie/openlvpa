@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use toml_edit::{Array, DocumentMut, Item, Key, Table, Value as Held};
 
@@ -16,33 +16,32 @@ pub struct Change {
 }
 
 pub fn apply(root: &Path, changes: &[Change]) -> Result<(), String> {
-    let mut opened: Vec<String> = Vec::new();
-    let mut texts: Vec<String> = Vec::new();
+    let mut opened: Vec<(PathBuf, DocumentMut)> = Vec::new();
     for change in changes {
         let file = root.join(&change.file);
-        let at = match opened.iter().position(|held| held == &file) {
+        let at = match opened.iter().position(|(held, _)| held == &file) {
             Some(index) => index,
             None => {
-                opened.push(file.clone());
-                texts.push(
-                    fs::read_to_string(&file)
-                        .map_err(|error| format!("{} stands unread ({error})", file.display()))?,
-                );
+                let text = fs::read_to_string(&file)
+                    .map_err(|error| format!("{} stands unread ({error})", file.display()))?;
+                let card = text
+                    .parse::<DocumentMut>()
+                    .map_err(|error| format!("{} parses as no TOML ({error})", file.display()))?;
+                opened.push((file, card));
                 opened.len() - 1
             }
         };
-        let mut card = texts[at]
-            .parse::<DocumentMut>()
-            .map_err(|error| format!("{} parses as no TOML ({error})", file.display()))?;
-        one(&mut card, change).map_err(|error| format!("{}: {error}", file.display()))?;
-        texts[at] = card.to_string();
+        one(&mut opened[at].1, change)
+            .map_err(|error| format!("{}: {error}", opened[at].0.display()))?;
     }
-    for (file, text) in opened.iter().zip(texts.iter()) {
-        let standing = fs::read_to_string(file).map_err(|error| format!("{} stands unread ({error})", file.display()))?;
-        if &standing == text {
+    for (file, card) in &opened {
+        let written = card.to_string();
+        let standing =
+            fs::read_to_string(file).map_err(|error| format!("{} stands unread ({error})", file.display()))?;
+        if standing == written {
             continue;
         }
-        fs::write(file, text).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
+        fs::write(file, written).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
     }
     Ok(())
 }
