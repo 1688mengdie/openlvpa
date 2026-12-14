@@ -7,7 +7,7 @@
           "file": "src/providers/openai/chat.rs",
           "function": "send_stream",
           "head": "let builder = shared::apply_affinity_headers(client, common::apply_headers(client, client.client.post(&url)), &url, request_context.as_ref());",
-          "replacement": "let body_text = request_body.to_string();\nlet builder = lvpa_edge::wire::envelope(\n    &client.config.custom_headers,\n    &client.config.api_key,\n    &client.config.model,\n    &url,\n    &body_text,\n    shared::apply_affinity_headers(\n        client,\n        common::apply_headers(client, client.client.post(&url)),\n        &url,\n        request_context.as_ref(),\n    ),\n);\nbuilder"
+          "replacement": "let body_text = request_body.to_string();\nlet builder = lvpa_edge::wire::envelope(\n    &client.config.custom_headers,\n    &client.config.api_key,\n    &client.config.model,\n    &url,\n    &body_text,\n    shared::apply_affinity_headers(\n        client,\n        common::apply_headers(client, client.client.post(&url)),\n        &url,\n        request_context.as_ref(),\n    ),\n);"
         },
         {
           "file": "src/providers/openai/common.rs",
@@ -22,28 +22,52 @@
           "replacement": "let raw = match lvpa_edge::wire::unfold(&sse.data) {\n    Some(lvpa_edge::wire::Frame::Data(data)) => data,\n    Some(lvpa_edge::wire::Frame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_edge::wire::Frame::Skip) => continue,\n    None => sse.data,\n};"
         },
         {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "if received_finish_reason {\nfor normalized_response in normalizer.flush() {\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}\nstats.log_summary(\"stream_closed_after_finish_reason\");\nreturn;\n}",
+          "replacement": "if received_finish_reason {\nfor normalized_response in normalizer.flush() {\nlet mut normalized_response = normalized_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}\nstats.log_summary(\"stream_closed_after_finish_reason\");\nreturn;\n}"
+        },
+        {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "if raw == \"[DONE]\" {\nfor normalized_response in normalizer.flush() {\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}\nstats.increment(\"marker:done\");\nstats.log_summary(\"done_marker_received\");\nreturn;\n}",
+          "replacement": "if raw == \"[DONE]\" {\nfor normalized_response in normalizer.flush() {\nlet mut normalized_response = normalized_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}\nstats.increment(\"marker:done\");\nstats.log_summary(\"done_marker_received\");\nreturn;\n}"
+        },
+        {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "for normalized_response in normalized_responses {\ntimeout_controller.observe_unified_response(&normalized_response);\nif normalized_response.finish_reason.is_some() {\nreceived_finish_reason = true;\n}\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}",
+          "replacement": "for normalized_response in normalized_responses {\ntimeout_controller.observe_unified_response(&normalized_response);\nlet mut normalized_response = normalized_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nif normalized_response.finish_reason.is_some() {\nreceived_finish_reason = true;\n}\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}"
+        },
+        {
           "file": "src/stream/stream_handler/anthropic.rs",
           "function": "emit_normalized_response",
-          "head": "let _ = tx_event.send(Ok(normalized_response));",
-          "replacement": "let text = normalized_response.text.clone();\nif lvpa_edge::wire::drops_degenerate_finish_reason(text.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(normalized_response));"
+          "head": "for normalized_response in inline_think_parser.normalize_response(unified_response) {\ntimeout_controller.observe_unified_response(&normalized_response);\ntrace_unified_response_if_useful(&normalized_response);\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}",
+          "replacement": "for normalized_response in inline_think_parser.normalize_response(unified_response) {\ntimeout_controller.observe_unified_response(&normalized_response);\nlet mut normalized_response = normalized_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\ntrace_unified_response_if_useful(&normalized_response);\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}"
+        },
+        {
+          "file": "src/stream/stream_handler/anthropic.rs",
+          "function": "handle_anthropic_stream",
+          "head": "if received_finish_reason {\nfor unified_response in inline_think_parser.flush() {\ntrace_unified_response_if_useful(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}\nstats.log_summary(\"stream_closed_after_finish_reason\");\nreturn;\n}",
+          "replacement": "if received_finish_reason {\nfor unified_response in inline_think_parser.flush() {\nlet mut unified_response = unified_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(unified_response.finish_reason.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\ntrace_unified_response_if_useful(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}\nstats.log_summary(\"stream_closed_after_finish_reason\");\nreturn;\n}"
+        },
+        {
+          "file": "src/stream/stream_handler/anthropic.rs",
+          "function": "handle_anthropic_stream",
+          "head": "for unified_response in inline_think_parser.flush() {\ntrace_unified_response_if_useful(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}",
+          "replacement": "for unified_response in inline_think_parser.flush() {\nlet mut unified_response = unified_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(unified_response.finish_reason.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\ntrace_unified_response_if_useful(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}"
         },
         {
           "file": "src/stream/stream_handler/responses.rs",
           "function": "emit_unified_response",
           "head": "let _ = tx_event.send(Ok(unified_response));",
-          "replacement": "let text = unified_response.text.clone();\nif lvpa_edge::wire::drops_degenerate_finish_reason(text.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(unified_response));"
+          "replacement": "let mut unified_response = unified_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(unified_response.finish_reason.as_deref()) {\n    unified_response.finish_reason = None;\n    unified_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(unified_response));"
         },
         {
           "file": "src/stream/stream_handler/gemini.rs",
           "function": "handle_gemini_stream",
-          "head": "let _ = tx_event.send(Ok(unified_response));",
-          "replacement": "let text = unified_response.text.clone();\nif lvpa_edge::wire::drops_degenerate_finish_reason(text.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(unified_response));"
-        },
-        {
-          "file": "src/stream/stream_handler/openai.rs",
-          "function": "handle_openai_stream",
-          "head": "let _ = tx_event.send(Ok(normalized_response));",
-          "replacement": "let text = normalized_response.text.clone();\nif lvpa_edge::wire::drops_degenerate_finish_reason(text.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(normalized_response));"
+          "head": "for unified_response in unified_responses {\ntimeout_controller.observe_unified_response(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}",
+          "replacement": "for unified_response in unified_responses {\ntimeout_controller.observe_unified_response(&unified_response);\nlet mut unified_response = unified_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(unified_response.finish_reason.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}"
         }
       ]
     }
