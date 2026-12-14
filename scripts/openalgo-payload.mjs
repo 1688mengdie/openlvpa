@@ -4,10 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { frontendProduct, frontendRoot, mirrorRoot, seriesHome, segmentsOf } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { attributesOf, wordsCss } from './word-css.mjs';
+import { attributesOf } from './word-css.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
 const PYTHON = /^cpython-3\.(\d+)\.(\d+)-([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)$/u;
@@ -18,7 +18,7 @@ const TARGETS = {
   'linux-x64': { uv: 'x86_64-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'x86_64', libc: 'gnu', executable: 'bin/python3' },
   'linux-arm64': { uv: 'aarch64-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'aarch64', libc: 'gnu', executable: 'bin/python3' },
   'linux-ia32': { uv: 'i686-unknown-linux-gnu.tar.gz', os: 'linux', arch: 'x86', libc: 'gnu', executable: 'bin/python3' },
-  'linux-arm': { uv: 'armv7-unknown-linux-gnueabihf.tar.gz', os: 'linux', arch: 'armv7', libc: 'gnueabihf', executable: 'bin/python3' },
+  'linux-arm': { uv: 'armv7-unknown-linux-gnueabihf.tar.gz', os: 'linux', arch: 'arm', libc: 'gnueabihf', executable: 'bin/python3' },
   'darwin-x64': { uv: 'x86_64-apple-darwin.tar.gz', os: 'macos', arch: 'x86_64', libc: 'none', executable: 'bin/python3' },
   'darwin-arm64': { uv: 'aarch64-apple-darwin.tar.gz', os: 'macos', arch: 'aarch64', libc: 'none', executable: 'bin/python3' },
 };
@@ -43,14 +43,6 @@ const SEAL = join('crates', 'seams', 'openalgo-backend', 'seal_payload.py');
 
 const WORDS = 'crates/seams/openalgo-words/words.ts';
 
-const STYLE = ['src', 'index.css'];
-
-const WORD_ASSETS = ['src', 'assets'];
-
-const WORDS_FILE = 'openalgo-words.css';
-
-const WORDS_IMPORT = '@import "./assets/openalgo-words.css";';
-
 const TITLE = 'OpenAlgo';
 
 const LOCALE = 'zh-CN';
@@ -59,31 +51,13 @@ const SAMPLE = '.sample.env';
 
 const ENVIRONMENT_FILE = '.env';
 
-const ENV_CHECK = ['utils', 'env_check.py'];
-
-const SECRETS = '_NEW_ENV_SECRETS';
-
-const REQUIRED = 'required_vars';
-
-const TEMPLATE = 'OPENALGO_PLACEHOLDER_';
+const SECRET = 'OPENALGO_PLACEHOLDER_';
 
 const SALT_ROW = 'SALT';
 
 const MINTED = 32;
 
 const SALT_MINTED = 16;
-
-const CLOSED_TABLE = '\n}';
-
-const ATTRIBUTE = /^\s*"([^"]+)"\s*:/u;
-
-const NAMED = /"([^"]+)"/u;
-
-const ROW_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
-
-const SITE = 'HOST_SERVER';
-
-const CALLBACK = 'REDIRECT_URL';
 
 const RESOURCE_CARD = ['scripts', 'desktop-nsh-package-common.mjs'];
 
@@ -251,42 +225,7 @@ function installPython(uv, work, runtime, target, environment) {
   return join(runtime, target.executable);
 }
 
-function rowsOf(template) {
-  const rows = new Map();
-  for (const line of template.split('\n')) {
-    const held = line.trim();
-    if (held === '' || held.startsWith('#') || !held.includes('=')) continue;
-    const name = held.slice(0, held.indexOf('=')).trim();
-    if (ROW_NAME.test(name)) rows.set(name, line);
-  }
-  return rows;
-}
-
-function requiredOf(stated) {
-  const at = stated.indexOf(`${REQUIRED} = [`);
-  if (at < 0) throw new Error(`[openalgo-payload] ${ENV_CHECK.join('/')} states no ${REQUIRED}, and the variables the app boots on are named there`);
-  const names = [];
-  for (const line of stated.slice(at).split('\n').slice(1)) {
-    if (line.includes(']')) break;
-    const found = NAMED.exec(line);
-    if (found !== null) names.push(found[1]);
-  }
-  return names;
-}
-
-function secretsOf(stated) {
-  const at = stated.indexOf(`${SECRETS} = `);
-  if (at < 0) throw new Error(`[openalgo-payload] ${ENV_CHECK.join('/')} states no ${SECRETS}, and the secrets a new install mints stand named there`);
-  const body = stated.slice(at);
-  const closed = body.indexOf(CLOSED_TABLE);
-  return [...(closed < 0 ? body : body.slice(0, closed)).matchAll(ATTRIBUTE)].map((found) => found[1]);
-}
-
-/**
- * The page of this app, said in the locale of this product and drawn under the frame the host runs it in: the shell is
- * written in the locale, titled in the words of the one table this repository states, and every path the page addresses
- * is answered by a route the app states in Python.
- */
+/** The page of this app, said in the locale of this product and drawn under the frame the host runs it in: the shell is written in the locale, titled in the words of the one table this repository states, and every path the page addresses is answered by a route the app states in Python. */
 function seal(interpreter, tool, served, payload, artifact, work, environment) {
   const rules = JSON.parse(command(interpreter, [tool, '--part', 'routes', '--root', served], work, environment));
   const answered = rules.map((rule) => rule.replace(/\/+$/u, '') || '/');
@@ -319,16 +258,6 @@ function seal(interpreter, tool, served, payload, artifact, work, environment) {
     if (start < 0 || end < 0) throw new Error('[openalgo-payload] the page of this app states no title');
     return `${said.slice(0, start)}<title>${words.get(TITLE) ?? TITLE}</title>${said.slice(end + '</title>'.length)}`;
   });
-}
-
-/** The words the page is said in, beside the one style sheet its build draws from, in the two lines that sheet opens on. */
-export function landWords(project) {
-  const root = frontendRoot(project, mirrorRoot);
-  const style = join(root, ...STYLE);
-  const held = readFileSync(style, 'utf8');
-  writeFileSync(style, `${WORDS_IMPORT}\n${held}`, 'utf8');
-  mkdirSync(join(root, ...WORD_ASSETS), { recursive: true });
-  writeFileSync(join(root, ...WORD_ASSETS, WORDS_FILE), wordsCss(join(REPOSITORY_ROOT, ...segmentsOf(WORDS))), 'utf8');
 }
 
 export function buildOpenAlgoPayload(project, environment) {
@@ -364,26 +293,16 @@ export function buildOpenAlgoPayload(project, environment) {
     interpreter = installPython(uv, work, runtime, target, uvEnvironment);
     command(uv, ['--no-config', '--no-python-downloads', 'pip', 'install', '--system', '--python', interpreter, '--link-mode', 'copy', '-r', requirements], work, uvEnvironment);
     const tool = join(REPOSITORY_ROOT, ...segmentsOf(SEAL));
-    const addresses = JSON.parse(command(interpreter, [tool, '--part', 'addresses', '--root', join(payload, 'app')], work, uvEnvironment));
-    const rows = rowsOf(readFileSync(join(served, SAMPLE), 'utf8'));
-    const stated = readFileSync(join(served, ...ENV_CHECK), 'utf8');
-    const secrets = secretsOf(stated);
-    const required = requiredOf(stated);
-    const plan = { ...addresses, CORS_ALLOWED_ORIGINS: addresses[SITE], FLASK_DEBUG: 'False', CSP_FRAME_ANCESTORS: "'*'", CSP_ENABLED: 'TRUE' };
-    plan[CALLBACK] = `${addresses[SITE]}/<broker>/callback`;
-    const missing = [...new Set([...Object.keys(plan), ...secrets, ...required])].filter((name) => !rows.has(name));
-    if (missing.length > 0) throw new Error(`[openalgo-payload] ${SAMPLE} of this app states no ${missing.join(', ')}`);
-    const minted = new Map();
-    for (const name of secrets) {
-      if (!rows.get(name).includes(TEMPLATE)) continue;
-      minted.set(name, randomBytes(name.includes(SALT_ROW) ? SALT_MINTED : MINTED).toString('hex'));
-    }
-    const text = [...rows]
-      .map(([name, line]) => {
-        if (Object.hasOwn(plan, name)) return `${name} = '${plan[name]}'`;
-        return minted.has(name) ? `${name} = '${minted.get(name)}'` : line;
-      })
-      .join('\n');
+    const sample = join(served, SAMPLE);
+    const stated = JSON.parse(command(interpreter, [tool, '--part', 'install', '--root', join(payload, 'app'), '--sample', sample], work, uvEnvironment));
+    const minted = Object.fromEntries(stated.secrets.map((name) => [name, randomBytes(name.includes(SALT_ROW) ? SALT_MINTED : MINTED).toString('hex')]));
+    const rows = stated.rows.map(([key, value]) => {
+      if (Object.hasOwn(stated.values, key)) return [key, stated.values[key]];
+      if (Object.hasOwn(minted, key)) return [key, minted[key]];
+      if (value.includes(SECRET) && !stated.secrets.includes(key)) throw new Error(`[openalgo-payload] ${SAMPLE} of this app states a placeholder it mints no value for on ${key}`);
+      return [key, value];
+    });
+    const text = rows.map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join('\n');
     for (const name of [SAMPLE, ENVIRONMENT_FILE]) writeFileSync(join(payload, name), `${text}\n`, 'utf8');
     seal(interpreter, tool, served, payload, frontendTarget, work, uvEnvironment);
   } finally {

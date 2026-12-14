@@ -1,4 +1,4 @@
-"""Reads the payload's Python at the boundary it is sealed at: the routes its server answers, the frame it is drawn under, the addresses its install stands on."""
+"""Seals the payload of this product at the boundary it is built at: the routes its server answers, the frame its page is drawn under, and the addresses its install stands on."""
 
 import ast
 import io
@@ -9,7 +9,15 @@ from pathlib import Path
 
 FRAMING = {"X-Frame-Options": '"SAMEORIGIN"', "CSP_FRAME_ANCESTORS": "\"'*'\""}
 
-QUOTES = ('"', "'")
+CONFIG = {
+    "CORS_ALLOWED_ORIGINS": "{HOST_SERVER}",
+    "FLASK_DEBUG": "False",
+    "CSP_FRAME_ANCESTORS": "'*'",
+    "CSP_ENABLED": "TRUE",
+    "REDIRECT_URL": "{HOST_SERVER}/<broker>/callback",
+}
+
+SECRETS = "_NEW_ENV_SECRETS"
 
 
 def folded(rule):
@@ -80,7 +88,7 @@ def framing(payload):
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
         edits = []
         for index, token in enumerate(tokens):
-            if token.type != tokenize.STRING or token.string[:1] not in QUOTES:
+            if token.type != tokenize.STRING or token.string[:1] not in ('"', "'"):
                 continue
             name = field_of(tokens, index)
             if name not in FRAMING:
@@ -103,11 +111,62 @@ def framing(payload):
     return changed
 
 
+def value_of(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def secrets_of(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(isinstance(leaf, ast.Name) and leaf.id == SECRETS for leaf in node.targets):
+            if isinstance(node.value, ast.Dict):
+                names = []
+                for key, held in zip(node.value.keys, node.value.values):
+                    name = value_of(key) if key is not None else None
+                    if name is None or value_of(held) is None:
+                        raise SystemExit(f"[openalgo-payload] {SECRETS} names no secret this build can mint")
+                    names.append(name)
+                return names
+    raise SystemExit(f"[openalgo-payload] the app of this product states no {SECRETS}")
+
+
 def addresses(root):
     sys.path.insert(0, root)
     from utils.isolated_ports import isolated_addresses
 
     return isolated_addresses()
+
+
+def rows_of(text):
+    rows = []
+    for line in text.splitlines():
+        held = line.strip()
+        if held == "" or held.startswith("#") or "=" not in held:
+            continue
+        key, value = held.split("=", 1)
+        key = key.strip()
+        if not key.isidentifier():
+            continue
+        held = value.strip()
+        if len(held) >= 2 and held[0] == held[-1] and held[0] in ('"', "'"):
+            held = held[1:-1]
+        rows.append((key, held))
+    return rows
+
+
+def install(root, sample):
+    tree = ast.parse(Path(root, "utils", "env_check.py").read_text(encoding="utf-8"))
+    secrets = secrets_of(tree)
+    rows = rows_of(Path(sample).read_text(encoding="utf-8"))
+    held = dict(rows)
+    values = dict(addresses(root))
+    for name, shape in CONFIG.items():
+        values[name] = shape.format(**values)
+    absent = sorted(name for name in values if name not in held)
+    if absent:
+        raise SystemExit(f"[openalgo-payload] {sample} of this app states no {', '.join(absent)}")
+    return {"values": values, "secrets": secrets, "rows": rows}
 
 
 if __name__ == "__main__":
@@ -121,5 +180,5 @@ if __name__ == "__main__":
         print(json.dumps(rules))
     elif part == "framing":
         framing(held["--payload"])
-    elif part == "addresses":
-        print(json.dumps(addresses(held["--root"])))
+    elif part == "install":
+        print(json.dumps(install(held["--root"], held["--sample"])))
