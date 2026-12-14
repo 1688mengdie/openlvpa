@@ -158,10 +158,12 @@ def rows_of(text):
         key = key.strip()
         if not key.isidentifier():
             continue
-        held = value.strip()
-        if len(held) >= 2 and held[0] == held[-1] and held[0] in ('"', "'"):
-            held = held[1:-1]
-        rows.append((key, held))
+        opened = value.strip()[:1]
+        if opened in ('"', "'"):
+            value = value.split(opened, 2)[1]
+        else:
+            value = value.split("#", 1)[0].strip()
+        rows.append((key, value))
     return rows
 
 
