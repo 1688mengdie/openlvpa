@@ -6,5 +6,7 @@
   "locale": "zh-CN",
   "bundleRoot": "src/crates/contracts/product-domains/src/miniapp/builtin/assets/openalgo",
   "cards": ["crates/seams/openalgo/meta.json"],
-  "words": "crates/seams/openalgo-words/words.ts"
+  "words": "crates/seams/openalgo-words/words.ts",
+  "speaker": "crates/seams/openalgo-host/words.js",
+  "shell": "crates/seams/openalgo-host"
 }
