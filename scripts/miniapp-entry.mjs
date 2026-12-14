@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { frontendProduct, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
-import { harnessOf, pageOf, scriptOf, stylesheetOf } from '../crates/seams/openalgo-host/index.mjs';
+import { bridgeOf, pageOf } from '../crates/seams/openalgo-host/index.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
@@ -11,7 +12,21 @@ const HARNESS = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-host');
 
 const SOURCE = 'source';
 
-const APP_CARD = 'meta.json';
+const PAGE = 'index.html';
+
+const UI = 'ui.js';
+
+const SOURCE_MANIFEST = 'source_manifest.json';
+
+const ENTRY = 'uiEntry';
+
+const MODE = 'buildMode';
+
+const BUNDLED = 'bundledEsm';
+
+const WEB_ROOT = 'web';
+
+const PAGE_SCRIPT = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*<\/script>/iu;
 
 const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
 
@@ -87,23 +102,66 @@ function metaOf(payload) {
   )}\n`;
 }
 
-function landAndReleasePayload(project, address) {
+/** The one script the page runs, built out of the files it reaches by the bundler already installed where this repository stands. */
+async function scriptOf(product, page) {
+  const stated = PAGE_SCRIPT.exec(page);
+  if (stated === null) throw new Error(`${join(product, PAGE)} states no module script, and the app this seed carries runs the one it built`);
+  const reached = join(product, ...stated[1].replace(/^[a-z]+:[/][/][^/]*/iu, '').split('/').filter((part) => part !== ''));
+  const resolved = fileURLToPath(import.meta.resolve('esbuild', pathToFileURL(join(REPOSITORY_ROOT, 'package.json')).href));
+  const { build } = await import(pathToFileURL(resolved).href);
+  const built = await build({
+    entryPoints: [reached],
+    bundle: true,
+    write: false,
+    splitting: false,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
+    loader: {
+      '.woff': 'dataurl',
+      '.woff2': 'dataurl',
+      '.ttf': 'dataurl',
+      '.eot': 'dataurl',
+      '.png': 'dataurl',
+      '.jpg': 'dataurl',
+      '.jpeg': 'dataurl',
+      '.gif': 'dataurl',
+      '.svg': 'dataurl',
+      '.webp': 'dataurl',
+      '.mp3': 'dataurl',
+      '.ico': 'dataurl',
+    },
+  });
+  if (built.outputFiles.length !== 1) {
+    throw new Error(`[sync-openalgo-frontend] the page of ${product} stands built as ${built.outputFiles.length} files, and the one document the host opens runs one`);
+  }
+  return built.outputFiles[0].text;
+}
+
+async function landAndReleasePayload(project, address) {
   const payload = declaration();
   const product = frontendProduct(project).artifact;
   const card = readJsonIn(at(payload.cards[0]));
   const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
   const page = pageOf(product, { ...card, locale: payload.locale });
+  const served = page.replace(PAGE_SCRIPT, '');
+  const bundle = payloadBundleOf(payload);
   landPayload(
-    payload,
+    bundle,
     new Map([
-      ['index.html', page],
-      ['style.css', stylesheetOf(product)],
-      ['ui.js', scriptOf(product, harnessOf(HARNESS, words, address))],
-      ['worker.js', ''],
-      ['esm_dependencies.json', '[]'],
+      [APP_CARD, metaOf(payload)],
+      [join(SOURCE, PAGE), served],
+      [join(SOURCE, 'style.css'), ''],
+      [join(SOURCE, UI), await scriptOf(product, page)],
+      [join(SOURCE, 'worker.js'), ''],
+      [join(SOURCE, 'esm_dependencies.json'), '[]'],
+      [join(SOURCE, SOURCE_MANIFEST), `${JSON.stringify({ [ENTRY]: [WEB_ROOT, UI].join('/'), [MODE]: BUNDLED }, null, 2)}\n`],
+      [join(SOURCE, WEB_ROOT, PAGE), served],
+      [join(SOURCE, WEB_ROOT, UI), bridgeOf(HARNESS, address)],
     ]),
   );
-  return [{ id: project.id, at: payloadBundleOf(payload) }];
+  cpSync(join(product, WEB_ROOT), join(bundle, SOURCE, WEB_ROOT), { recursive: true, force: true });
+  return [{ id: project.id, at: bundle }];
 }
 
 /** The directory the bundle of this app stands at in the tree that builds the host: the row its builtin manifest reads. */
@@ -112,16 +170,13 @@ function payloadBundleOf(payload) {
 }
 
 /**
- * The app the host seeds into `miniapps_dir` on first launch: every source file below `source` at the name
- * `builtin_source_files` reads it by, and beside it the card the host opens it by.
+ * The app the host seeds into `miniapps_dir` on first launch: the card it opens the app by and every file the seed carries,
+ * at the name each reads it by.
  */
-function landPayload(payload, held) {
-  const bundle = payloadBundleOf(payload);
+function landPayload(bundle, held) {
   rmSync(bundle, { recursive: true, force: true });
-  mkdirSync(join(bundle, SOURCE), { recursive: true });
-  writeFileSync(join(bundle, APP_CARD), metaOf(payload), 'utf8');
   for (const [name, body] of held) {
-    const target = join(bundle, SOURCE, ...segmentsOf(name));
+    const target = join(bundle, ...segmentsOf(name));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, body, 'utf8');
   }
