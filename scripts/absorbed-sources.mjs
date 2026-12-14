@@ -28,9 +28,6 @@ const PAGE = 'index.html';
 
 const PACKAGE_CARD = 'package.json';
 
-/** The one row a page root states of the tree it stands in. */
-const HOST_LINK = 'file:..';
-
 export function readJsonIn(at) {
   return readJsonText(readFileSync(at, 'utf8'), at);
 }
@@ -286,27 +283,19 @@ export function frontendScript(project) {
   return { body, base: one.base };
 }
 
-/** The place the product of a page root stands at, below the root the build of it writes in. */
-export function frontendProduct(project, base) {
+/** The page the tree built: the one place the page of this product stands, in the product and nowhere else. */
+export function frontendProduct(project) {
   const value = project?.sync?.frontend?.artifact;
   if (typeof value !== 'string' || value === '') {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend.artifact\` as ${JSON.stringify(value)}, and the product of its root is built and read below that root unless that key states the root itself as \`.\``);
   }
-  const root = frontendRoot(project, base);
+  const root = frontendRoot(project, mirrorRoot);
   const artifact = join(root, ...segmentsOf(value));
   if (relative(root, artifact).split(sep).includes('..')) {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend.artifact\` as ${JSON.stringify(value)}, which is no path inside its own root ${root}`);
   }
-  return { root, artifact };
-}
-
-/** The one place a page root reads the tree it stands in, and the names it states that tree by: one link, stated once. */
-export function frontendHost(project, base) {
-  const card = join(frontendRoot(project, base), PACKAGE_CARD);
-  const links = { ...(readJsonIn(card).dependencies ?? {}), ...(readJsonIn(card).devDependencies ?? {}) };
-  const names = Object.keys(links).filter((name) => links[name] === HOST_LINK);
-  if (names.length !== 1) {
-    throw new Error(`[absorbed-sources] ${card} states ${names.length} link(s) at ${HOST_LINK}, and the place above a page root holds one tree`);
+  if (!existsSync(join(artifact, PAGE))) {
+    throw new Error(`[absorbed-sources] ${join(artifact, PAGE)} stands nowhere, and the page the host runs is the one the tree built`);
   }
-  return { link: join(dirname(card), ...segmentsOf(HOST_LINK.slice('file:'.length)), ...segmentsOf(mirrorRoot(project))), names };
+  return { root, artifact };
 }

@@ -2,7 +2,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { frontendProduct, mirrorRoot, readJsonIn, segmentsOf, seriesHome, takeRoot } from './absorbed-sources.mjs';
+import { frontendScript, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
@@ -16,9 +16,9 @@ const ARTIFACTS = 'assets';
 
 const PAGE = 'index.html';
 
-const WORDS_CARD = 'openalgo-words.mjs';
+const WORDS_CARD = 'openalgo-words.js';
 
-const SPEAK_CARD = 'openalgo-i18n.mjs';
+const SPEAK_CARD = 'openalgo-i18n.js';
 
 const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
 
@@ -99,11 +99,11 @@ function metaOf(payload) {
   )}\n`;
 }
 
-/** The directory the server of this app answers the page of its build at, below the payload the build stands carried in. */
-function frontendOf(project, built) {
+/** The directory the build of this app's page writes that page at, in the middle place that build ran in. */
+function frontendOf(built) {
   const served = join(built.payload, 'app');
-  const root = relative(served, join(frontendProduct(project, takeRoot).root, ...segmentsOf(project.sync.frontend.artifact)));
-  if (root === '' || root.split(sep).includes('..')) throw new Error(`[sync-openalgo-frontend] the page of this app stands outside ${served}, and the server of it answers the page of its build below that one place`);
+  const root = relative(served, built.frontend);
+  if (root === '' || root.split(sep).includes('..')) throw new Error(`[sync-openalgo-frontend] ${built.frontend} stands outside ${served}, and the server of this app answers the page of its build below that one place`);
   return root.split(sep).join('/');
 }
 
@@ -113,7 +113,7 @@ function frontendOf(project, built) {
  * screen before the page runs and every word the page says afterwards is said in the same language.
  */
 function saidOnPage(held, root) {
-  const tags = [`<script type="module" src="${root}${WORDS_CARD}"></script>`, `<script type="module" src="${root}${SPEAK_CARD}"></script>`].join('\n');
+  const tags = [`<script src="${root}${WORDS_CARD}"></script>`, `<script src="${root}${SPEAK_CARD}"></script>`].join('\n');
   const closes = held.lastIndexOf('</body>');
   if (closes < 0) throw new Error(`[sync-openalgo-frontend] ${PAGE} closes no body, and the words the page is said in stand before one`);
   return `${held.slice(0, closes)}${tags}\n${held.slice(closes)}`;
@@ -124,12 +124,13 @@ function saidOnPage(held, root) {
  * states, carried into the payload of that server. The files of that page address the root the build was run at, so they stand
  * where that build put them, at the root that build named, and none of them is carried anywhere else.
  */
-function landFrontend(payload, built, project) {
-  const root = frontendOf(project, built);
+function landFrontend(payload, built) {
+  const root = frontendOf(built);
   const page = join(built.frontend, PAGE);
   writeFileSync(page, saidOnPage(readFileSync(page, 'utf8'), `${payload.base}${root}/${ARTIFACTS}/`), 'utf8');
-  writeFileSync(join(built.frontend, ARTIFACTS, WORDS_CARD), `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(wordsOf(readFileSync(at(payload.words), 'utf8')), null, 2)});\nimport './${SPEAK_CARD}';\n`, 'utf8');
-  writeFileSync(join(built.frontend, ARTIFACTS, SPEAK_CARD), readFileSync(join(HARNESS, 'words.js'), 'utf8'), 'utf8');
+  const words = join(built.frontend, ARTIFACTS, WORDS_CARD);
+  writeFileSync(words, `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(wordsOf(readFileSync(at(payload.words), 'utf8')), null, 2)});\n`, 'utf8');
+  writeFileSync(join(built.frontend, ARTIFACTS, SPEAK_CARD), `${readFileSync(join(HARNESS, 'words.js'), 'utf8')}\nspeak();\n`, 'utf8');
 }
 
 /** The directory the bundle of this app stands at in the tree that builds the host: the row its builtin manifest reads. */
@@ -157,7 +158,7 @@ function landPayload(payload) {
  */
 export function syncOpenAlgoFrontend(project, built) {
   const payload = declaration();
-  landFrontend(payload, built, project);
+  landFrontend(payload, built);
   landPayload(payload);
   return [{ id: project.id, at: payloadBundleOf(payload) }];
 }

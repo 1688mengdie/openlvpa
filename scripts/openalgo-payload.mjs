@@ -221,13 +221,13 @@ export async function buildOpenAlgoPayload(project, environment) {
   const requirements = join(source, ...segmentsOf(backend.requirements));
   const entry = join(source, ...segmentsOf(backend.entry));
   if (!existsSync(entry)) throw new Error(`[openalgo-payload] ${entry} is absent from the served root`);
-  const frontendTarget = segmentsOf(project.sync.frontend.artifact).join('/');
+  const frontendTarget = relative(frontend.root, frontend.artifact);
   rmSync(payload, { recursive: true, force: true });
   mkdirSync(payload, { recursive: true });
+  copyTree(served, join(payload, 'app'), (at) => relative(served, at).split(sep)[0] !== frontendTarget.split(sep)[0]);
   const servedFrontend = join(payload, 'app', frontendTarget);
   mkdirSync(servedFrontend, { recursive: true });
   cpSync(frontend.artifact, servedFrontend, { recursive: true, dereference: true });
-  copyTree(served, join(payload, 'app'), (at) => relative(served, at).split(sep)[0] !== segmentsOf(frontendTarget)[0]);
   rewrite(join(payload, ...CSP), (text) => substitute(text, FRAME_DENIAL, '', 'the payload csp.py'));
   copyFileSync(join(REPOSITORY_ROOT, RUNTIME), join(payload, 'runtime.py'));
   rewrite(join(product, ...RESOURCE_CARD), (text) => substitute(text, RESOURCE_ROW, RESOURCE_ROW + RESOURCE_ADDITION, 'the product resource card'));
@@ -251,5 +251,5 @@ export async function buildOpenAlgoPayload(project, environment) {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  return { payload, interpreter, frontend: frontend.artifact };
+  return { payload, interpreter };
 }
