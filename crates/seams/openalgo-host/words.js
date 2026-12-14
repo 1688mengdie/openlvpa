@@ -28,15 +28,15 @@ function speakNode(node) {
 function start() {
   document.title = translated(document.title);
   speakNode(document.documentElement);
+}
+
+function speak() {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
   new MutationObserver((records) => {
     for (const record of records) {
       if (record.type === 'characterData') speakNode(record.target);
       for (const node of record.addedNodes) speakNode(node);
     }
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-}
-
-function speak() {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
 }
