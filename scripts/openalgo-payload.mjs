@@ -46,7 +46,6 @@ const WORDS = 'crates/seams/openalgo-words/words.ts';
 const TITLE = 'OpenAlgo';
 
 const LOCALE = 'zh-CN';
-
 const SAMPLE = '.sample.env';
 
 const ENVIRONMENT_FILE = '.env';
@@ -259,7 +258,6 @@ function seal(interpreter, tool, served, payload, artifact, work, environment) {
     return `${said.slice(0, start)}<title>${words.get(TITLE) ?? TITLE}</title>${said.slice(end + '</title>'.length)}`;
   });
 }
-
 export function buildOpenAlgoPayload(project, environment) {
   const product = mirrorRoot(seriesHome());
   const payload = join(product, ...PAYLOAD_PLACE);
