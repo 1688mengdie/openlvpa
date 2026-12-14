@@ -28,6 +28,8 @@ const SPEAK_CARD = 'openalgo-i18n.mjs';
 
 const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words', 'speaker', 'shell']);
 
+const NAMESPACE = 'openbitfun';
+
 export const payloadDeclaration = declaration;
 
 function at(name) {
@@ -123,11 +125,11 @@ function userConfigRoot(environment) {
   if (process.platform === 'win32') {
     const roaming = environment.APPDATA ?? environment.Appdata;
     if (typeof roaming !== 'string' || roaming === '') throw new Error(`[sync-openalgo-frontend] the host states no APPDATA, and the user config root this product seeds its apps below is read off it`);
-    return join(roaming, 'openbitfun');
+    return join(roaming, NAMESPACE);
   }
   const home = homedir();
-  if (process.platform === 'darwin') return join(home, 'Library', 'Application Support', 'openbitfun');
-  return join(environment.XDG_CONFIG_HOME ?? join(home, '.config'), 'openbitfun');
+  if (process.platform === 'darwin') return join(home, 'Library', 'Application Support', NAMESPACE);
+  return join(environment.XDG_CONFIG_HOME ?? join(home, '.config'), NAMESPACE);
 }
 
 /** The directory the app this product carries stands at: the one `PathManager::miniapps_dir` seeds the host's own built-in apps into. */

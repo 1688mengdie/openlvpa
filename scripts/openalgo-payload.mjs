@@ -136,29 +136,31 @@ const SEED_ADDITION = [
 
 const CARRIED = JSON.stringify('builtin-openalgo');
 
+const BUNDLE_CARD = 'meta.json';
+
 const SEED_FUNCTION = [
   '',
   'async fn seed_carried_app(manager: &Arc<MiniAppManager>) -> OpenBitFunResult<()> {',
   `    let app_dir = manager.path_manager().miniapp_dir(${CARRIED});`,
   '    let source_dir = app_dir.join("source");',
-  '    let Ok(index) = tokio::fs::read_to_string(source_dir.join("index.html")).await else {',
+  '    let Ok(said) = tokio::fs::read_to_string(app_dir.join(' + JSON.stringify(BUNDLE_CARD) + ')).await else {',
   '        log::warn!("the app this product carries stands in no folder the host seeds its apps from");',
   '        return Ok(());',
   '    };',
+  '    let meta: super::types::MiniAppMeta = serde_json::from_str(&said)?;',
   '    let read = |name: &str| {',
   '        let file = source_dir.join(name);',
   '        async move { tokio::fs::read_to_string(file).await.unwrap_or_default() }',
   '    };',
   '    let source = super::types::MiniAppSource {',
-  '        html: index,',
+  '        html: read("index.html").await,',
   '        css: read("style.css").await,',
   '        ui_js: read("ui.js").await,',
   '        esm_dependencies: Vec::new(),',
   '        worker_js: read("worker.js").await,',
   '        npm_dependencies: Vec::new(),',
   '    };',
-  `    let permissions = manager.get_meta(${CARRIED}).await.map(|meta| meta.permissions).unwrap_or_default();`,
-  `    let compiled_html = manager.compile_source(${CARRIED}, &source, &permissions, "dark", None)?;`,
+  `    let compiled_html = manager.compile_source(${CARRIED}, &source, &meta.permissions, "dark", None)?;`,
   '    tokio::fs::write(app_dir.join("compiled.html"), &compiled_html).await?;',
   `    let package = serde_json::to_string_pretty(&build_builtin_package_json(${CARRIED}))?;`,
   '    tokio::fs::write(app_dir.join(PACKAGE_JSON), package).await?;',
