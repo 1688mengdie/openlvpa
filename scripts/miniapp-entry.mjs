@@ -13,6 +13,8 @@ const APP_CARD = 'meta.json';
 
 const SUFFIXES = Object.freeze(['index.html', 'style.css', 'ui.js', 'worker.js', 'esm_dependencies.json']);
 
+const STYLE_MODULE = Object.freeze(['index.css']);
+
 const ARTIFACTS = 'assets';
 
 const PAGE = 'index.html';
@@ -132,6 +134,10 @@ function landPayload(payload) {
   writeFileSync(join(bundle, APP_CARD), metaOf(payload), 'utf8');
   for (const name of SUFFIXES) {
     writeFileSync(join(bundle, SOURCE, name), readFileSync(join(at(payload.shell), name), 'utf8'), 'utf8');
+  }
+  const root = at(payload.words);
+  for (const name of STYLE_MODULE) {
+    writeFileSync(join(bundle, SOURCE, name), readFileSync(join(dirname(root), name), 'utf8'), 'utf8');
   }
 }
 
