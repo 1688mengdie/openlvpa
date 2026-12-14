@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-import { mkdirSync, rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
-import { frontendProduct, frontendRoot, frontendScript, mechanism, takeRoot, workPath } from './absorbed-sources.mjs';
+import { frontendHost, frontendProduct, frontendRoot, frontendScript, mechanism, mirrorRoot, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams, landBuiltinApps } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
@@ -22,33 +22,44 @@ function take(projects, environment) {
 
 /**
  * The page of every tree that carries one, built in the middle place by the tree's own build with the shape of its page stated on
- * top, and the page read back where that build left it: the middle place is the only place the source of the product stands, and
- * the product carries it from there.
+ * top: the middle place is the only place the source of the product stands, it reads the tree above it at the product that tree
+ * stands as, and the product carries its page from there.
  */
 function frontendBuild(projects, environment) {
   for (const project of projects) {
     if (mechanism(project) !== PAYLOAD_MECHANISM) continue;
     const cwd = frontendRoot(project, takeRoot);
     const { body, base } = frontendScript(project);
-    run('pnpm', ['install', '--frozen-lockfile=false'], cwd, environment);
-    run('pnpm', ['run', ...body.split(/\s+/u), '--base', base], cwd, environment);
+    const host = frontendHost(project, takeRoot);
     frontendProduct(project, takeRoot);
+    rmSync(host.link, { recursive: true, force: true });
+    for (const name of host.names) {
+      mkdirSync(dirname(join(host.link, 'node_modules', name)), { recursive: true });
+      symlinkSync(join(mirrorRoot(project), 'node_modules', name), join(host.link, 'node_modules', name), 'junction');
+    }
+    try {
+      run('pnpm', ['install', '--frozen-lockfile=false'], cwd, environment);
+      run('pnpm', ['run', ...body.split(/\s+/u), '--base', base], cwd, environment);
+    } finally {
+      rmSync(host.link, { recursive: true, force: true });
+    }
   }
 }
 
-async function payload(projects, environment) {
+function payload(projects, environment) {
   const project = payloadProject(projects, payloadDeclaration());
-  const built = await buildOpenAlgoPayload(project, environment);
+  const built = buildOpenAlgoPayload(project, environment);
   syncOpenAlgoFrontend(project, built);
   return built;
 }
 
-export async function compose(projects, environment) {
+export function compose(projects, environment) {
   take(projects, environment);
-  await frontendBuild(projects, environment);
   syncAbsorbedMembers();
   applySeams(environment);
-  await payload(projects, environment);
+  frontendBuild(projects, environment);
+  const built = payload(projects, environment);
   landBuiltinApps();
   rmSync(workPath(), { recursive: true, force: true });
+  return built;
 }
