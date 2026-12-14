@@ -4535,4 +4535,12 @@ export const WORDS: Record<string, string> = {
   'Enter the fee your venue charges on each order. When both an amount and a percentage are set, the lower of the two is charged on each executed order. Set either to 0 to leave it out. Until a fee is entered, trades cost nothing here.': '输入交易场所按每笔委托收取的费用。金额与百分比同时设置时，按两者较低者逐笔成交收取。任一项设为 0 则不计。输入费用前，此处交易不花钱。',
   'Yes! OpenAlgo provides REST APIs that can be called from AI assistants, chatbots, or any automated system. You can build AI-powered trading assistants that use OpenAlgo to execute trades based on natural language commands or AI analysis.': '是的！OpenAlgo 提供 REST API，可供 AI 助手、聊天机器人或任意自动化系统调用。你可以打造基于 OpenAlgo 的 AI 交易助手，依自然语言指令或 AI 分析执行交易。',
   'Choose a model provider and add its API key to start using the agent. Keys are stored encrypted in your own database and are never written to a configuration file. A local provider is supported if you would rather nothing left this machine.': '选择模型供应商并添加其 API 密钥即可开始使用智能体。密钥加密存储于你自己的数据库，从不写入配置文件。若不愿任何内容离开本机，也支持本地供应商。',
+  'No positions.': '无持仓。',
+  'e.g. 0.5': '例如 0.5',
+  'PDF, text': 'PDF、文本',
+  'e.g., 1800': '例如 1800',
+  'e.g., 24000': '例如 24000',
+  'e.g., 26000': '例如 26000',
+  'YYYY-MM-DD HH:MM': 'YYYY-MM-DD HH:MM',
+  'not implemented': '未实现',
 }
