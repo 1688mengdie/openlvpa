@@ -22,7 +22,6 @@ fn main() {
     }
 }
 
-/// Every statement the card states, written into the file of the crate it names, once per file.
 fn run(root: &Path, card: &Path) -> Result<(), String> {
     let said = fs::read_to_string(card).map_err(|error| format!("{} stands unread ({error})", card.display()))?;
     let held = parse(&said).map_err(|error| format!("{} is no card ({error})", card.display()))?;
