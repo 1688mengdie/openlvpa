@@ -60,3 +60,7 @@ pub use lvpa_qoder_adapter::UnfoldedFrame as Frame;
 pub fn unfold(line: &str) -> Option<Frame> {
     lvpa_qoder_adapter::unfold_frame(line)
 }
+
+pub fn drops_degenerate_finish_reason(finish_reason: Option<&str>) -> bool {
+    lvpa_codebuddy_adapter::drops_degenerate_finish_reason(finish_reason)
+}
