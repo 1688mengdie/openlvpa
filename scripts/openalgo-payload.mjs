@@ -108,6 +108,69 @@ const WORKER_KILL = [
 
 const WORKER_KILL_ADDITION = '        let _ = self._child.terminate(Duration::from_secs(2)).await;\n';
 
+const SEED_CARD = ['src', 'crates', 'assembly', 'core', 'src', 'miniapp', 'builtin', 'mod.rs'];
+
+const SEED_IMPORTS = 'use std::path::Path;\n';
+
+const SEED_IMPORTS_ADDITION =
+  'use openbitfun_product_domains::miniapp::builtin::build_builtin_package_json;\n' +
+  'use openbitfun_product_domains::miniapp::storage::{\n' +
+  '    EMPTY_STORAGE_JSON, PACKAGE_JSON, STORAGE_JSON,\n' +
+  '};\n' +
+  'use std::path::Path;\n';
+
+const SEED_ANCHOR = [
+  '    for report in seed_builtin_miniapps_with_host(&host).await {\n',
+  '        log_builtin_seed_report(report);\n',
+  '    }\n',
+  '    Ok(())\n',
+].join('');
+
+const SEED_ADDITION = [
+  '    for report in seed_builtin_miniapps_with_host(&host).await {\n',
+  '        log_builtin_seed_report(report);\n',
+  '    }\n',
+  '    seed_carried_app(manager).await;\n',
+  '    Ok(())\n',
+].join('');
+
+const CARRIED = JSON.stringify('builtin-openalgo');
+
+const SEED_FUNCTION = [
+  '',
+  'async fn seed_carried_app(manager: &Arc<MiniAppManager>) -> OpenBitFunResult<()> {',
+  `    let app_dir = manager.path_manager().miniapp_dir(${CARRIED});`,
+  '    let source_dir = app_dir.join("source");',
+  '    let Ok(index) = tokio::fs::read_to_string(source_dir.join("index.html")).await else {',
+  '        log::warn!("the app this product carries stands in no folder the host seeds its apps from");',
+  '        return Ok(());',
+  '    };',
+  '    let read = |name: &str| {',
+  '        let file = source_dir.join(name);',
+  '        async move { tokio::fs::read_to_string(file).await.unwrap_or_default() }',
+  '    };',
+  '    let source = super::types::MiniAppSource {',
+  '        html: index,',
+  '        css: read("style.css").await,',
+  '        ui_js: read("ui.js").await,',
+  '        esm_dependencies: Vec::new(),',
+  '        worker_js: read("worker.js").await,',
+  '        npm_dependencies: Vec::new(),',
+  '    };',
+  `    let permissions = manager.get_meta(${CARRIED}).await.map(|meta| meta.permissions).unwrap_or_default();`,
+  `    let compiled_html = manager.compile_source(${CARRIED}, &source, &permissions, "dark", None)?;`,
+  '    tokio::fs::write(app_dir.join("compiled.html"), &compiled_html).await?;',
+  `    let package = serde_json::to_string_pretty(&build_builtin_package_json(${CARRIED}))?;`,
+  '    tokio::fs::write(app_dir.join(PACKAGE_JSON), package).await?;',
+  '    let storage = app_dir.join(STORAGE_JSON);',
+  '    if !storage.exists() {',
+  '        tokio::fs::write(&storage, EMPTY_STORAGE_JSON).await?;',
+  '    }',
+  '    Ok(())',
+  '}',
+  '',
+].join('\n');
+
 function substitute(text, anchor, replacement, where) {
   const at = text.indexOf(anchor);
   if (at < 0) throw new Error(`[openalgo-payload] ${where} states no ${JSON.stringify(anchor)}`);
@@ -318,6 +381,11 @@ export function buildOpenAlgoPayload(project, environment) {
     card = substitute(card, WORKER_SPAWN, WORKER_SPAWN_ADDITION, 'the product worker');
     for (const [anchor, replacement] of WORKER_FIELDS) card = substitute(card, anchor, replacement, 'the product worker');
     return substitute(card, WORKER_KILL, WORKER_KILL_ADDITION, 'the product worker');
+  });
+  rewrite(join(product, ...SEED_CARD), (text) => {
+    const card = substitute(text, SEED_IMPORTS, SEED_IMPORTS_ADDITION, 'the product seed');
+    const seeded = substitute(card, SEED_ANCHOR, SEED_ADDITION, 'the product seed');
+    return `${seeded}${SEED_FUNCTION}`;
   });
   return { payload, interpreter };
 }
