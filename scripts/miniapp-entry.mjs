@@ -6,8 +6,6 @@ import { frontendScript, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from '
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
-const HARNESS = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-host');
-
 const SOURCE = 'source';
 
 const APP_CARD = 'meta.json';
@@ -20,16 +18,7 @@ const WORDS_CARD = 'openalgo-words.js';
 
 const SPEAK_CARD = 'openalgo-i18n.mjs';
 
-const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
-
-/** The five files the host seeds a built-in app by, and the one in this repository each is carried from. */
-const BUNDLE = Object.freeze({
-  'index.html': 'index.html',
-  'style.css': 'style.css',
-  'ui.js': 'ui.js',
-  'worker.js': 'worker.js',
-  'esm_dependencies.json': 'esm_dependencies.json',
-});
+const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words', 'speaker']);
 
 export const payloadDeclaration = declaration;
 
@@ -44,7 +33,7 @@ function declaration() {
   const payload = readJsonIn(DECLARATION);
   const extra = Object.keys(payload).filter((key) => !STATED.includes(key));
   if (extra.length > 0) throw new Error(`[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and this card states the app this product carries`);
-  for (const key of ['appId', 'source', 'locale', 'bundleRoot', 'words']) {
+  for (const key of ['appId', 'source', 'locale', 'bundleRoot', 'words', 'speaker']) {
     if (typeof payload[key] !== 'string' || payload[key] === '' || payload[key].startsWith('/') || payload[key].includes('..')) {
       throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`${key}\` as ${JSON.stringify(payload[key])}, and it states a place inside this repository`);
     }
@@ -130,7 +119,8 @@ function landFrontend(payload, built) {
   writeFileSync(page, saidOnPage(readFileSync(page, 'utf8')), 'utf8');
   const words = join(built.frontend, ARTIFACTS, WORDS_CARD);
   writeFileSync(words, `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(wordsOf(readFileSync(at(payload.words), 'utf8')), null, 2)});\nimport './${SPEAK_CARD}';\n`, 'utf8');
-  writeFileSync(join(built.frontend, ARTIFACTS, SPEAK_CARD), readFileSync(join(HARNESS, 'words.js'), 'utf8'), 'utf8');
+  const speak = readFileSync(at(payload.speaker), 'utf8');
+  writeFileSync(join(built.frontend, ARTIFACTS, SPEAK_CARD), `${speak}\nspeak();\n`, 'utf8');
 }
 
 /** The directory the bundle of this app stands at in the tree that builds the host: the row its builtin manifest reads. */
@@ -142,14 +132,12 @@ function payloadBundleOf(payload) {
  * The app the host seeds into `miniapps_dir` on first launch: every source file below `source` at the name
  * `builtin_source_files` reads it by, and beside it the card the host opens it by.
  */
-function landPayload(payload) {
+function landPayload(payload, built) {
   const bundle = payloadBundleOf(payload);
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(bundle, SOURCE), { recursive: true });
   writeFileSync(join(bundle, APP_CARD), metaOf(payload), 'utf8');
-  for (const [name, carried] of Object.entries(BUNDLE)) {
-    writeFileSync(join(bundle, SOURCE, name), readFileSync(join(HARNESS, carried), 'utf8'), 'utf8');
-  }
+  cpSync(built.frontend, join(bundle, SOURCE), { recursive: true });
 }
 
 /**
@@ -159,6 +147,6 @@ function landPayload(payload) {
 export function syncOpenAlgoFrontend(project, built) {
   const payload = declaration();
   landFrontend(payload, built);
-  landPayload(payload);
+  landPayload(payload, built);
   return [{ id: project.id, at: payloadBundleOf(payload) }];
 }
