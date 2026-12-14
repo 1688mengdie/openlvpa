@@ -58,7 +58,9 @@ function start() {
     child.stdout.on('data', (chunk) => {
       for (const line of chunk.split(/\r?\n/u)) {
         if (line === '') continue;
-        if (!heard && ORIGIN.test(line)) {
+        if (heard) console.log(line);
+        else if (!ORIGIN.test(line)) late.push(line);
+        else {
           heard = true;
           globalThis.__openalgoOrigin = line;
           server = child;
@@ -66,10 +68,7 @@ function start() {
           settle();
           ready(line);
           rpcEmit('origin', line);
-          continue;
         }
-        if (heard) console.log(line);
-        else late.push(line);
       }
     });
     const whole = [];
