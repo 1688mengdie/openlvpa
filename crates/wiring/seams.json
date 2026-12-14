@@ -12,7 +12,7 @@
         {
           "file": "src/providers/openai/common.rs",
           "function": "apply_headers",
-          "head": "builder = builder.header(\"Content-Type\", \"application/json\").header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));",
+          "head": "builder = builder\n            .header(\"Content-Type\", \"application/json\")\n            .header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));",
           "replacement": "builder = builder.header(\"Content-Type\", \"application/json\");\nif !lvpa_edge::wire::answers_for(&client.config.request_url) {\n    builder = builder.header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));\n}"
         },
         {
