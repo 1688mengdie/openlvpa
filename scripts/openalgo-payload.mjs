@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { frontendProduct, mirrorRoot, productRoot, segmentsOf, seriesHome } from './absorbed-sources.mjs';
+import { frontendProduct, mirrorRoot, productRoot, segmentsOf } from './absorbed-sources.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
 const PYTHON = /^cpython-3\.(\d+)\.(\d+)-([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)$/u;
@@ -88,18 +88,6 @@ function extract(file, root) {
   if (said.status !== 0) throw new Error(`[openalgo-payload] ${file} unpacks to nothing: ${said.stderr}`);
 }
 
-/** The one root this machine keeps the product's user configuration under, read off the tree the product carries. */
-function userRoot() {
-  const held = process.env.OPENBITFUN_USER_ROOT ?? process.env.OPENBITFUN_E2E_USER_ROOT;
-  if (held !== undefined && held !== '') return held;
-  const stated = readFileSync(join(mirrorRoot(seriesHome()), 'products', 'openbitfun', 'product.jsonc'), 'utf8');
-  const namespace = /"dataNamespace"\s*:\s*"([^"]+)"/u.exec(stated)?.[1];
-  if (namespace === undefined) throw new Error('[openalgo-payload] products/openbitfun/product.jsonc states no `dataNamespace`, and the root this payload lands under is the one it names');
-  const base = process.platform === 'win32' ? process.env.APPDATA : process.platform === 'darwin' ? join(process.env.HOME ?? '', 'Library', 'Application Support') : (process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? '', '.config'));
-  if (base === undefined || base === '') throw new Error('[openalgo-payload] this host states no configuration directory, and the root this payload lands under stands below one');
-  return join(base, namespace);
-}
-
 function copyTree(source, target) {
   cpSync(source, target, { recursive: true, dereference: true });
   const pending = [source];
@@ -162,18 +150,19 @@ export async function buildOpenAlgoPayload(project, environment) {
   if (!existsSync(entry)) throw new Error(`[openalgo-payload] ${entry} is absent from the served root`);
   copyTree(served, join(payload, 'app'));
   copyTree(frontendProduct(project).artifact, join(payload, 'app', 'frontend', 'dist'));
-  const runtime = join(userRoot(), 'runtimes', 'python', 'current');
+  const runtime = join(payload, 'python', 'current');
   rmSync(runtime, { recursive: true, force: true });
   const work = mkdtempSync(join(tmpdir(), 'openalgo-payload-'));
+  let interpreter;
   try {
     const target = nativeTarget();
     const uv = uvBinary(work, target);
     const uvEnvironment = environmentOf(environment, work);
-    const interpreter = installPython(uv, work, runtime, target, uvEnvironment);
+    interpreter = installPython(uv, work, runtime, target, uvEnvironment);
     command(uv, ['--no-config', '--no-python-downloads', 'pip', 'install', '--system', '--python', interpreter, '--link-mode', 'copy', '-r', requirements], work, uvEnvironment);
     copyFileSync(requirements, join(payload, 'requirements.txt'));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  return payload;
+  return { payload, interpreter };
 }

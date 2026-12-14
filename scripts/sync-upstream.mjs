@@ -35,7 +35,7 @@ function frontendBuild(projects, environment) {
 async function payload(projects, environment) {
   const project = payloadProject(projects, payloadDeclaration());
   const built = await buildOpenAlgoPayload(project, environment);
-  syncOpenAlgoFrontend(project, await backendOrigin(projects, process.env.PYTHON ?? 'python'));
+  syncOpenAlgoFrontend(project, await backendOrigin(projects, built.interpreter));
   return built;
 }
 
