@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
-import { mirrorRoot, seriesHome, segmentsOf } from './absorbed-sources.mjs';
+import { dirname, join, relative, sep } from 'node:path';
+import { frontendProduct, mirrorRoot, seriesHome, segmentsOf, takeRoot } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
@@ -160,12 +160,13 @@ function extract(file, root) {
   if (said.status !== 0) throw new Error(`[openalgo-payload] ${file} unpacks to nothing: ${said.stderr}`);
 }
 
-function copyTree(source, target) {
-  cpSync(source, target, { recursive: true, dereference: true });
+function copyTree(source, target, carried = () => true) {
+  cpSync(source, target, { recursive: true, dereference: true, filter: (at) => at === source || carried(at) });
   const pending = [source];
   for (let index = 0; index < pending.length; index += 1) {
     for (const member of readdirSync(pending[index], { withFileTypes: true })) {
       const from = join(pending[index], member.name);
+      if (!carried(from)) continue;
       const to = join(target, relative(source, from));
       if (member.isDirectory()) pending.push(from);
       else chmodSync(to, statSync(from).mode);
@@ -210,18 +211,23 @@ function installPython(uv, work, runtime, target, environment) {
 export async function buildOpenAlgoPayload(project, environment) {
   const product = mirrorRoot(seriesHome());
   const payload = join(product, ...PAYLOAD_PLACE);
-  rmSync(payload, { recursive: true, force: true });
-  mkdirSync(payload, { recursive: true });
   const source = mirrorRoot(project);
   const backend = project.sync.backend;
   for (const key of ['entry', 'requirements', 'served']) {
     if (typeof backend?.[key] !== 'string' || backend[key].length === 0) throw new Error(`[openalgo-payload] project.sync.backend.${key} is required`);
   }
   const served = join(source, ...segmentsOf(backend.served));
+  const frontend = frontendProduct(project, takeRoot);
   const requirements = join(source, ...segmentsOf(backend.requirements));
-  const entry = join(payload, 'app', ...segmentsOf(backend.entry));
+  const entry = join(source, ...segmentsOf(backend.entry));
   if (!existsSync(entry)) throw new Error(`[openalgo-payload] ${entry} is absent from the served root`);
-  copyTree(served, join(payload, 'app'));
+  const frontendTarget = relative(frontend.root, frontend.artifact);
+  rmSync(payload, { recursive: true, force: true });
+  mkdirSync(payload, { recursive: true });
+  copyTree(served, join(payload, 'app'), (at) => relative(served, at).split(sep)[0] !== frontendTarget.split(sep)[0]);
+  const servedFrontend = join(payload, 'app', frontendTarget);
+  mkdirSync(servedFrontend, { recursive: true });
+  cpSync(frontend.artifact, servedFrontend, { recursive: true, dereference: true });
   rewrite(join(payload, ...CSP), (text) => substitute(text, FRAME_DENIAL, '', 'the payload csp.py'));
   copyFileSync(join(REPOSITORY_ROOT, RUNTIME), join(payload, 'runtime.py'));
   rewrite(join(product, ...RESOURCE_CARD), (text) => substitute(text, RESOURCE_ROW, RESOURCE_ROW + RESOURCE_ADDITION, 'the product resource card'));

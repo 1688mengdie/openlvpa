@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
+import { frontendScript, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
@@ -11,8 +11,6 @@ const HARNESS = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-host');
 const SOURCE = 'source';
 
 const APP_CARD = 'meta.json';
-
-const FRONTEND = ['frontend', 'dist'];
 
 const ARTIFACTS = 'assets';
 
@@ -101,30 +99,38 @@ function metaOf(payload) {
   )}\n`;
 }
 
+/** The directory the build of this app's page writes that page at, in the middle place that build ran in. */
+function frontendOf(built) {
+  const served = join(built.payload, 'app');
+  const root = relative(served, built.frontend);
+  if (root === '' || root.split(sep).includes('..')) throw new Error(`[sync-openalgo-frontend] ${built.frontend} stands outside ${served}, and the server of this app answers the page of its build below that one place`);
+  return root.split(sep).join('/');
+}
+
 /**
- * The page the server of this app answers, in the two files it is said in at the addresses that server answers a file of the
- * build at. Both stand stated once, at the end of the document and before every module the build wrote, so a word reaches the
+ * The page the server of this app answers, in the two files it is said in at the addresses the build of that page roots every
+ * file at. Both stand stated once, at the end of the document and before every module the build wrote, so a word reaches the
  * screen before the page runs and every word the page says afterwards is said in the same language.
  */
-function saidOnPage(held) {
-  const tags = [`<script src="/${ARTIFACTS}/${WORDS_CARD}"></script>`, `<script src="/${ARTIFACTS}/${SPEAK_CARD}"></script>`].join('\n');
+function saidOnPage(held, root) {
+  const tags = [`<script src="${root}${WORDS_CARD}"></script>`, `<script src="${root}${SPEAK_CARD}"></script>`].join('\n');
   const closes = held.lastIndexOf('</body>');
   if (closes < 0) throw new Error(`[sync-openalgo-frontend] ${PAGE} closes no body, and the words the page is said in stand before one`);
   return `${held.slice(0, closes)}${tags}\n${held.slice(closes)}`;
 }
 
 /**
- * The page of the app this product carries: the one its own build wrote, said in the words this repository states. The files of
- * that page were built under the addresses that server answers them at, so they stand where the build put them and none of them
- * is carried anywhere else.
+ * The page of the app this product carries: the one the build of its server's frontend wrote, said in the words this repository
+ * states, carried into the payload of that server. The files of that page address the root the build was run at, so they stand
+ * where that build put them, at the root that build named, and none of them is carried anywhere else.
  */
 function landFrontend(payload, built) {
-  const frontend = join(built.payload, ...FRONTEND);
-  const page = join(frontend, PAGE);
-  writeFileSync(page, saidOnPage(readFileSync(page, 'utf8')), 'utf8');
-  const words = join(frontend, ARTIFACTS, WORDS_CARD);
+  const root = frontendOf(built);
+  const page = join(built.frontend, PAGE);
+  writeFileSync(page, saidOnPage(readFileSync(page, 'utf8'), `${payload.base}${root}/${ARTIFACTS}/`), 'utf8');
+  const words = join(built.frontend, ARTIFACTS, WORDS_CARD);
   writeFileSync(words, `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(wordsOf(readFileSync(at(payload.words), 'utf8')), null, 2)});\n`, 'utf8');
-  writeFileSync(join(frontend, ARTIFACTS, SPEAK_CARD), `${readFileSync(join(HARNESS, 'words.js'), 'utf8')}\nspeak();\n`, 'utf8');
+  writeFileSync(join(built.frontend, ARTIFACTS, SPEAK_CARD), `${readFileSync(join(HARNESS, 'words.js'), 'utf8')}\nspeak();\n`, 'utf8');
 }
 
 /** The directory the bundle of this app stands at in the tree that builds the host: the row its builtin manifest reads. */

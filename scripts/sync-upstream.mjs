@@ -3,7 +3,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
-import { frontendRoot, frontendScript, mechanism, takeRoot, workPath } from './absorbed-sources.mjs';
+import { frontendProduct, frontendRoot, frontendScript, mechanism, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams, landBuiltinApps } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
@@ -20,7 +20,11 @@ function take(projects, environment) {
   }
 }
 
-/** The page of every tree that carries one, built in the middle place by the tree's own build with the shape of its page stated on top: the product copies the page it built. */
+/**
+ * The page of every tree that carries one, built in the middle place by the tree's own build with the shape of its page stated on
+ * top, and the page read back where that build left it: the middle place is the only place the source of the product stands, and
+ * the product carries it from there.
+ */
 function frontendBuild(projects, environment) {
   for (const project of projects) {
     if (mechanism(project) !== PAYLOAD_MECHANISM) continue;
@@ -28,6 +32,7 @@ function frontendBuild(projects, environment) {
     const { body, base } = frontendScript(project);
     run('pnpm', ['install', '--frozen-lockfile=false'], cwd, environment);
     run('pnpm', ['run', ...body.split(/\s+/u), '--base', base], cwd, environment);
+    frontendProduct(project, takeRoot);
   }
 }
 
