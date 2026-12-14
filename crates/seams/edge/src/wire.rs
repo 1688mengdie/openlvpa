@@ -64,3 +64,18 @@ pub fn unfold(line: &str) -> Option<Frame> {
 pub fn drops_degenerate_finish_reason(finish_reason: Option<&str>) -> bool {
     lvpa_codebuddy_adapter::drops_degenerate_finish_reason(finish_reason)
 }
+
+pub fn settle_stream(
+    mut response: obf_agent_providers::StreamResponse,
+) -> obf_agent_providers::StreamResponse {
+    response.stream = Box::pin(response.stream.map(|item| {
+        item.map(|mut chunk| {
+            if drops_degenerate_finish_reason(chunk.finish_reason.as_deref()) {
+                chunk.finish_reason = None;
+                chunk.tool_call_completion = None;
+            }
+            chunk
+        })
+    }));
+    response
+}

@@ -22,52 +22,16 @@
           "replacement": "let raw = match lvpa_edge::wire::unfold(&sse.data) {\n    Some(lvpa_edge::wire::Frame::Data(data)) => data,\n    Some(lvpa_edge::wire::Frame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_edge::wire::Frame::Skip) => continue,\n    None => sse.data,\n};"
         },
         {
-          "file": "src/stream/stream_handler/openai.rs",
-          "function": "handle_openai_stream",
-          "head": "let sse = match next_stream_item(&mut stream, &timeout_controller).await {\nTimedStreamItem::Item(Ok(sse)) => sse,\nTimedStreamItem::End => {\nif received_finish_reason {\nfor normalized_response in normalizer.flush() {\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}\nstats.log_summary(\"stream_closed_after_finish_reason\");\nreturn;\n}\nlet error_msg = \"SSE stream closed before response completed\";\nstats.log_summary(\"stream_closed_before_completion\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::Item(Err(e)) => {\nlet error_msg = format!(\"SSE stream error: {}\", e);\nstats.log_summary(\"sse_stream_error\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::TimedOut(StreamTimeoutStage::Ttft) => {\nlet timeout_secs = ttft_timeout.map(|timeout| timeout.as_secs()).unwrap_or(0);\nlet error_msg = format!(\"OpenAI stream TTFT timeout after {}s waiting for first effective output\", timeout_secs);\nstats.log_summary(\"ttft_timeout\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::TimedOut(StreamTimeoutStage::Idle) => {\nlet timeout_secs = idle_timeout.map(|timeout| timeout.as_secs()).unwrap_or(0);\nlet error_msg = format!(\"SSE stream timeout after {}s\", timeout_secs);\nstats.log_summary(\"sse_stream_timeout\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\n};",
-          "replacement": "let sse = match next_stream_item(&mut stream, &timeout_controller).await {\nTimedStreamItem::Item(Ok(sse)) => sse,\nTimedStreamItem::End => {\nif received_finish_reason {\nfor normalized_response in normalizer.flush() {\nlet mut normalized_response = normalized_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}\nstats.log_summary(\"stream_closed_after_finish_reason\");\nreturn;\n}\nlet error_msg = \"SSE stream closed before response completed\";\nstats.log_summary(\"stream_closed_before_completion\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::Item(Err(e)) => {\nlet error_msg = format!(\"SSE stream error: {}\", e);\nstats.log_summary(\"sse_stream_error\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::TimedOut(StreamTimeoutStage::Ttft) => {\nlet timeout_secs = ttft_timeout.map(|timeout| timeout.as_secs()).unwrap_or(0);\nlet error_msg = format!(\"OpenAI stream TTFT timeout after {}s waiting for first effective output\", timeout_secs);\nstats.log_summary(\"ttft_timeout\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::TimedOut(StreamTimeoutStage::Idle) => {\nlet timeout_secs = idle_timeout.map(|timeout| timeout.as_secs()).unwrap_or(0);\nlet error_msg = format!(\"SSE stream timeout after {}s\", timeout_secs);\nstats.log_summary(\"sse_stream_timeout\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\n};"
+          "file": "src/client.rs",
+          "function": "send_prepared_message_stream",
+          "head": "return relay_transport::send_stream(self, messages, tools).await;",
+          "replacement": "return relay_transport::send_stream(self, messages, tools).await.map(lvpa_edge::wire::settle_stream);"
         },
         {
-          "file": "src/stream/stream_handler/openai.rs",
-          "function": "handle_openai_stream",
-          "head": "if raw == \"[DONE]\" {\nfor normalized_response in normalizer.flush() {\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}\nstats.increment(\"marker:done\");\nstats.log_summary(\"done_marker_received\");\nreturn;\n}",
-          "replacement": "if raw == \"[DONE]\" {\nfor normalized_response in normalizer.flush() {\nlet mut normalized_response = normalized_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}\nstats.increment(\"marker:done\");\nstats.log_summary(\"done_marker_received\");\nreturn;\n}"
-        },
-        {
-          "file": "src/stream/stream_handler/openai.rs",
-          "function": "handle_openai_stream",
-          "head": "for normalized_response in normalized_responses {\ntimeout_controller.observe_unified_response(&normalized_response);\nif normalized_response.finish_reason.is_some() {\nreceived_finish_reason = true;\n}\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}",
-          "replacement": "for normalized_response in normalized_responses {\ntimeout_controller.observe_unified_response(&normalized_response);\nlet mut normalized_response = normalized_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nif normalized_response.finish_reason.is_some() {\nreceived_finish_reason = true;\n}\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}"
-        },
-        {
-          "file": "src/stream/stream_handler/anthropic.rs",
-          "function": "emit_normalized_response",
-          "head": "for normalized_response in inline_think_parser.normalize_response(unified_response) {\ntimeout_controller.observe_unified_response(&normalized_response);\ntrace_unified_response_if_useful(&normalized_response);\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}",
-          "replacement": "for normalized_response in inline_think_parser.normalize_response(unified_response) {\ntimeout_controller.observe_unified_response(&normalized_response);\nlet mut normalized_response = normalized_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\ntrace_unified_response_if_useful(&normalized_response);\nstats.record_unified_response(&normalized_response);\nlet _ = tx_event.send(Ok(normalized_response));\n}"
-        },
-        {
-          "file": "src/stream/stream_handler/anthropic.rs",
-          "function": "handle_anthropic_stream",
-          "head": "let sse = match next_stream_item(&mut stream, &timeout_controller).await {\nTimedStreamItem::Item(Ok(sse)) => sse,\nTimedStreamItem::End => {\nif received_finish_reason {\nfor unified_response in inline_think_parser.flush() {\ntrace_unified_response_if_useful(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}\nstats.log_summary(\"stream_closed_after_finish_reason\");\nreturn;\n}\nlet error_msg = \"SSE Error: stream closed before response completed\";\nstats.log_summary(\"stream_closed_before_completion\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::Item(Err(e)) => {\nlet error_msg = format!(\"SSE Error: {}\", e);\nstats.log_summary(\"sse_stream_error\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::TimedOut(StreamTimeoutStage::Ttft) => {",
-          "replacement": "let sse = match next_stream_item(&mut stream, &timeout_controller).await {\nTimedStreamItem::Item(Ok(sse)) => sse,\nTimedStreamItem::End => {\nif received_finish_reason {\nfor unified_response in inline_think_parser.flush() {\nlet mut unified_response = unified_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(unified_response.finish_reason.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\ntrace_unified_response_if_useful(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}\nstats.log_summary(\"stream_closed_after_finish_reason\");\nreturn;\n}\nlet error_msg = \"SSE Error: stream closed before response completed\";\nstats.log_summary(\"stream_closed_before_completion\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::Item(Err(e)) => {\nlet error_msg = format!(\"SSE Error: {}\", e);\nstats.log_summary(\"sse_stream_error\");\nerror!(\"{}\", error_msg);\nlet _ = tx_event.send(Err(anyhow!(error_msg)));\nreturn;\n}\nTimedStreamItem::TimedOut(StreamTimeoutStage::Ttft) => {"
-        },
-        {
-          "file": "src/stream/stream_handler/anthropic.rs",
-          "function": "handle_anthropic_stream",
-          "head": "\"message_stop\" => {\nfor unified_response in inline_think_parser.flush() {\ntrace_unified_response_if_useful(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}\nstats.log_summary(\"message_stop\");\nreturn;\n}",
-          "replacement": "\"message_stop\" => {\nfor unified_response in inline_think_parser.flush() {\nlet mut unified_response = unified_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(unified_response.finish_reason.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\ntrace_unified_response_if_useful(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}\nstats.log_summary(\"message_stop\");\nreturn;\n}"
-        },
-        {
-          "file": "src/stream/stream_handler/responses.rs",
-          "function": "emit_unified_response",
-          "head": "let _ = tx_event.send(Ok(unified_response));",
-          "replacement": "let mut unified_response = unified_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(unified_response.finish_reason.as_deref()) {\n    unified_response.finish_reason = None;\n    unified_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(unified_response));"
-        },
-        {
-          "file": "src/stream/stream_handler/gemini.rs",
-          "function": "handle_gemini_stream",
-          "head": "for unified_response in unified_responses {\ntimeout_controller.observe_unified_response(&unified_response);\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}",
-          "replacement": "for unified_response in unified_responses {\ntimeout_controller.observe_unified_response(&unified_response);\nlet mut unified_response = unified_response;\nif lvpa_edge::wire::drops_degenerate_finish_reason(unified_response.finish_reason.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\nstats.record_unified_response(&unified_response);\nlet _ = tx_event.send(Ok(unified_response));\n}"
+          "file": "src/client.rs",
+          "function": "send_wire_message_stream",
+          "head": "return relay_transport::send_stream(self, messages, tools).await;",
+          "replacement": "return relay_transport::send_stream(self, messages, tools).await.map(lvpa_edge::wire::settle_stream);"
         }
       ]
     }
