@@ -5,3 +5,7 @@ edition = "2021"
 publish = false
 
 [workspace]
+
+[dependencies]
+syn = { version = "2", features = ["parsing", "full"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
