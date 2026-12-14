@@ -28,24 +28,13 @@ const SOURCE = /^src\//u;
 /** The table a built-in manifest states its apps in, and the field names one row of it carries. */
 const BUILTIN_TABLE = /^\s*pub\s+static\s+BUILTIN_APPS\b/u;
 
-const BUILTIN_FIELDS = Object.freeze(['meta_json', 'html', 'css', 'ui_js', 'worker_js', 'esm_dependencies_json', 'web']);
+const BUILTIN_FIELDS = Object.freeze(['meta_json', 'html', 'css', 'ui_js', 'worker_js', 'esm_dependencies_json']);
 
-const SUFFIXES = Object.freeze({
-  meta_json: 'meta.json',
-  html: 'source/index.html',
-  css: 'source/style.css',
-  ui_js: 'source/ui.js',
-  worker_js: 'source/worker.js',
-  esm_dependencies_json: 'source/esm_dependencies.json',
-});
+const SUFFIXES = Object.freeze({ meta_json: 'meta.json', html: 'index.html', css: 'style.css', ui_js: 'ui.js', worker_js: 'worker.js', esm_dependencies_json: 'esm_dependencies.json' });
 
 /** The row a manifest states one app at: the asset directory the card below us names, and its source files beside it. */
 function builtinRow(at) {
-  const fields = BUILTIN_FIELDS.map((field) =>
-    field === 'web'
-      ? `        web: include_dir!(${JSON.stringify(`${at}/source/web`)}),`
-      : `        ${field}: include_str!(${JSON.stringify(`${at}/${SUFFIXES[field]}`)}),`,
-  );
+  const fields = BUILTIN_FIELDS.map((field) => `        ${field}: include_str!(${JSON.stringify(`${at}/source/${SUFFIXES[field]}`)}),`);
   const card = readJsonIn(join(REPOSITORY_ROOT, ...segmentsOf(at), 'meta.json'));
   return [`    BuiltinMiniAppBundle {`, `        id: ${JSON.stringify(card.id)},`, `        version: ${card.version},`, ...fields, `    },`].join('\n');
 }
