@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, workPath } from './absorbed-sources.mjs';
@@ -6,9 +6,6 @@ import { membersRows } from './sync-absorbed-members.mjs';
 
 /** The one card this repository states of the crates it adds to the tree whose workspace it composes. */
 const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
-
-/** The one card this repository states of the apps it adds to the tree's own built-in manifest. */
-const BUILTIN_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'builtin-apps.json');
 
 /** The one card this repository states of the statements the product takes over, and of the text written in their place. */
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
@@ -23,57 +20,6 @@ const CARD = 'Cargo.toml';
 const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite';
 
 const SOURCE = /^src\//u;
-
-/** The table a built-in manifest states its apps in, and the field names one row of it carries. */
-const BUILTIN_TABLE = /^\s*pub\s+static\s+BUILTIN_APPS\b/u;
-
-const BUILTIN_FIELDS = Object.freeze(['meta_json', 'html', 'css', 'ui_js', 'worker_js', 'esm_dependencies_json']);
-
-const SUFFIXES = Object.freeze({ meta_json: 'meta.json', html: 'index.html', css: 'style.css', ui_js: 'ui.js', worker_js: 'worker.js', esm_dependencies_json: 'esm_dependencies.json' });
-
-/** The row a manifest states one app at: the asset directory the card below us names, and its source files beside it. */
-function builtinRow(at) {
-  const fields = BUILTIN_FIELDS.map((field) => `        ${field}: include_str!(${JSON.stringify(`${at}/source/${SUFFIXES[field]}`)}),`);
-  const card = readJsonIn(join(REPOSITORY_ROOT, ...segmentsOf(at), 'meta.json'));
-  return [`    BuiltinMiniAppBundle {`, `        id: ${JSON.stringify(card.id)},`, `        version: ${card.version},`, ...fields, `    },`].join('\n');
-}
-
-/** The card of the apps this repository adds: the manifest it states them in, and the directory of each one. */
-function builtinApps() {
-  if (!existsSync(BUILTIN_CARD)) return null;
-  const held = readJsonIn(BUILTIN_CARD);
-  const manifest = segmentsOf(held?.manifest).join('/');
-  const apps = (held?.apps ?? []).map((at) => segmentsOf(at).join('/'));
-  if (manifest === '' || apps.length === 0) {
-    throw new Error(`[seams] ${BUILTIN_CARD} states no manifest and no app, so it names no built-in app of this product`);
-  }
-  return { manifest, apps };
-}
-
-/**
- * The tree's own built-in manifest with every app this repository adds stated as one row of it: the row stands in the
- * table the manifest states its apps in, at the asset directory this repository puts that app's bundle at. One card, one
- * row: a directory the manifest already names stands stated once however often the chain runs.
- */
-export function builtinManifest(text) {
-  const apps = builtinApps();
-  if (apps === null) return text;
-  const lines = text.split('\n');
-  const open = lines.findIndex((line) => BUILTIN_TABLE.test(line));
-  if (open === -1) throw new Error(`[seams] ${apps.manifest} states no table of built-in apps, and every app this repository adds is a row of it`);
-  const close = lines.findIndex((line, at) => at > open && /^\s*\];/u.test(line)) + 1;
-  const rows = apps.apps.flatMap((at) => builtinRow(at).split('\n')).filter((line) => line.trim() !== '');
-  return [...lines.slice(0, close), ...rows, ...lines.slice(close)].join('\n');
-}
-
-/** Every app this repository adds, written into the one manifest the host reads its built-in apps off: the card stands written as stated, never appended to. */
-export function landBuiltinApps() {
-  const apps = builtinApps();
-  if (apps === null) return [];
-  const manifest = join(mirrorRoot(seriesHome()), ...segmentsOf(apps.manifest));
-  writeFileSync(manifest, builtinManifest(readFileSync(manifest, 'utf8')), 'utf8');
-  return apps.apps;
-}
 
 /**
  * The tree the product carries that the card's crates stand written in: the one base every `crate` and `file` the card states is

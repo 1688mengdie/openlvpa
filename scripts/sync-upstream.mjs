@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
 import { frontendProduct, frontendRoot, frontendScript, mechanism, mirrorRoot, segmentsOf, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { applySeams, landBuiltinApps } from './seams.mjs';
+import { applySeams } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
 import { buildOpenAlgoPayload } from './openalgo-payload.mjs';
 import { wordsBeside } from './word-css.mjs';
@@ -64,7 +64,7 @@ function frontendBuild(projects, environment) {
 function payload(projects, environment) {
   const project = payloadProject(projects, payloadDeclaration());
   const built = buildOpenAlgoPayload(project, environment);
-  syncOpenAlgoFrontend(project, built);
+  syncOpenAlgoFrontend(project, built, environment);
   return built;
 }
 
@@ -74,7 +74,6 @@ export async function compose(projects, environment) {
   applySeams(environment);
   frontendBuild(projects, environment);
   const built = payload(projects, environment);
-  landBuiltinApps();
   rmSync(workPath(), { recursive: true, force: true });
   return built;
 }
