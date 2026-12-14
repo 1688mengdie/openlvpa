@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { frontendProduct, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
-import { harnessOf, pageOf, scriptOf, stylesheetOf, filesOf } from '../crates/seams/openalgo-host/index.mjs';
+import { mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
@@ -13,7 +12,26 @@ const SOURCE = 'source';
 
 const APP_CARD = 'meta.json';
 
+const FRONTEND = ['frontend', 'dist'];
+
+const ARTIFACTS = 'assets';
+
+const PAGE = 'index.html';
+
+const WORDS_CARD = 'openalgo-words.js';
+
+const SPEAK_CARD = 'openalgo-i18n.js';
+
 const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words']);
+
+/** The five files the host seeds a built-in app by, and the one in this repository each is carried from. */
+const BUNDLE = Object.freeze({
+  'index.html': 'index.html',
+  'style.css': 'style.css',
+  'ui.js': 'ui.js',
+  'worker.js': 'worker.js',
+  'esm_dependencies.json': 'esm_dependencies.json',
+});
 
 export const payloadDeclaration = declaration;
 
@@ -50,10 +68,7 @@ export function payloadProject(projects, payload) {
   return project;
 }
 
-/**
- * The words a page speaks, read off the one table this repository states: a key, and the word the page says for it. The
- * module the landed page carries is that table whole, so every word a page says stands stated once, in this repository.
- */
+/** The words a page speaks, read off the one table this repository states: a key, and the word the page says for it. */
 function wordsOf(words) {
   const stated = /export\s+const\s+WORDS\s*:\s*Record<string,\s*string>\s*=\s*\{/u.exec(words);
   if (stated === null) throw new Error('[sync-openalgo-frontend] the words this repository states open no table, and a page speaks the words of one');
@@ -70,8 +85,7 @@ function wordsOf(words) {
 
 /**
  * The card the host opens the app by: the one card this repository states of it, with the identity and the version the
- * declaration names and the words it speaks in the locale the host runs. A card states its name, its description and its
- * tags once.
+ * declaration names and the words it speaks in the locale the host runs.
  */
 function metaOf(payload) {
   const said = readJsonIn(at(payload.cards[0]));
@@ -87,24 +101,30 @@ function metaOf(payload) {
   )}\n`;
 }
 
-function landAndReleasePayload(project, address) {
-  const payload = declaration();
-  const product = frontendProduct(project).artifact;
-  const card = readJsonIn(at(payload.cards[0]));
-  const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
-  const files = filesOf(product);
-  const page = pageOf(product, { ...card, locale: payload.locale });
-  landPayload(
-    payload,
-    new Map([
-      ['index.html', page],
-      ['style.css', stylesheetOf(product)],
-      ['ui.js', scriptOf(product, harnessOf(HARNESS, words, address, files))],
-      ['worker.js', ''],
-      ['esm_dependencies.json', '[]'],
-    ]),
-  );
-  return [{ id: project.id, at: payloadBundleOf(payload) }];
+/**
+ * The page the server of this app answers, in the two files it is said in at the addresses that server answers a file of the
+ * build at. Both stand stated once, at the end of the document and before every module the build wrote, so a word reaches the
+ * screen before the page runs and every word the page says afterwards is said in the same language.
+ */
+function saidOnPage(held) {
+  const tags = [`<script src="/${ARTIFACTS}/${WORDS_CARD}"></script>`, `<script src="/${ARTIFACTS}/${SPEAK_CARD}"></script>`].join('\n');
+  const closes = held.lastIndexOf('</body>');
+  if (closes < 0) throw new Error(`[sync-openalgo-frontend] ${PAGE} closes no body, and the words the page is said in stand before one`);
+  return `${held.slice(0, closes)}${tags}\n${held.slice(closes)}`;
+}
+
+/**
+ * The page of the app this product carries: the one its own build wrote, said in the words this repository states. The files of
+ * that page were built under the addresses that server answers them at, so they stand where the build put them and none of them
+ * is carried anywhere else.
+ */
+function landFrontend(payload, built) {
+  const frontend = join(built.payload, ...FRONTEND);
+  const page = join(frontend, PAGE);
+  writeFileSync(page, saidOnPage(readFileSync(page, 'utf8')), 'utf8');
+  const words = join(frontend, ARTIFACTS, WORDS_CARD);
+  writeFileSync(words, `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(wordsOf(readFileSync(at(payload.words), 'utf8')), null, 2)});\n`, 'utf8');
+  writeFileSync(join(frontend, ARTIFACTS, SPEAK_CARD), `${readFileSync(join(HARNESS, 'words.js'), 'utf8')}\nspeak();\n`, 'utf8');
 }
 
 /** The directory the bundle of this app stands at in the tree that builds the host: the row its builtin manifest reads. */
@@ -116,18 +136,23 @@ function payloadBundleOf(payload) {
  * The app the host seeds into `miniapps_dir` on first launch: every source file below `source` at the name
  * `builtin_source_files` reads it by, and beside it the card the host opens it by.
  */
-function landPayload(payload, held) {
+function landPayload(payload) {
   const bundle = payloadBundleOf(payload);
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(bundle, SOURCE), { recursive: true });
   writeFileSync(join(bundle, APP_CARD), metaOf(payload), 'utf8');
-  for (const [name, body] of held) {
-    const target = join(bundle, SOURCE, ...segmentsOf(name));
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, body, 'utf8');
+  for (const [name, carried] of Object.entries(BUNDLE)) {
+    writeFileSync(join(bundle, SOURCE, name), readFileSync(join(HARNESS, carried), 'utf8'), 'utf8');
   }
 }
 
-export function syncOpenAlgoFrontend(project, address) {
-  return landAndReleasePayload(project, address);
+/**
+ * The app this product carries, landed at the one place the host seeds it from and said in the words of this repository: the page
+ * and the server that answers it are the ones the payload holds, and this bundle states how the host opens them.
+ */
+export function syncOpenAlgoFrontend(project, built) {
+  const payload = declaration();
+  landFrontend(payload, built);
+  landPayload(payload);
+  return [{ id: project.id, at: payloadBundleOf(payload) }];
 }

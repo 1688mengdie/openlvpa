@@ -9,7 +9,7 @@
   "permissions": {
     "fs": { "read": ["{appdata}"], "write": ["{appdata}"] },
     "net": { "allow": ["*"] },
-    "node": { "enabled": false }
+    "node": { "enabled": true, "timeout_ms": 600000 }
   },
   "runtime_profile": "compatibility"
 }
