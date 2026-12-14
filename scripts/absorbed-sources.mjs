@@ -340,32 +340,38 @@ export function landTreeCards() {
   }
 }
 
-/** The page root of the tree that carries one, below the place it is built at or below the product it is laid in. */
+/** The page root of the tree that carries one, below the place it is built at or below the product it is laid in, and the base the page built there addresses every one of its files at. */
 export function frontendRoot(project, base) {
   const held = payloadFrontendRoot(project);
   if (held === null) {
     throw new Error(`[absorbed-sources] the project \`${project?.id}\` names no \`sync.frontend\` root as \`mini-app-payload\`, so no product of it is built`);
   }
-  return join(base(project), ...segmentsOf(held));
+  return { root: join(base(project), ...segmentsOf(held)), path: segmentsOf(held).join('/'), base: frontendBase(project) };
+}
+
+/** The base the built page addresses every one of its files at, off the one declaration the project states. */
+function frontendBase(project) {
+  const held = frontend(project).filter((root) => root.membership === 'mini-app-payload');
+  const one = held.length === 1 ? held[0] : {};
+  if (typeof one.base !== 'string' || one.base === '') {
+    throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root base ${JSON.stringify(one.base)}, and a base is the root the page it builds answers every one of its files at`);
+  }
+  return one.base;
 }
 
 /**
- * The row a page root states its build by, read off the root's own card: the body of the script that builds its page and the
- * base the page it builds addresses every one of its files at.
+ * The row a page root states its build by, read off the root's own card: the body of the script that builds its page.
  */
 export function frontendScript(project) {
   const held = frontend(project).filter((root) => root.membership === 'mini-app-payload');
   const one = held.length === 1 ? held[0] : {};
   const stated = typeof one.command === 'string' ? one.command : '';
-  const card = join(frontendRoot(project, takeRoot), PACKAGE_CARD);
+  const card = join(frontendRoot(project, takeRoot).root, PACKAGE_CARD);
   const body = readJsonIn(card)?.scripts?.[stated];
   if (stated === '' || typeof body !== 'string' || body === '') {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root with command ${JSON.stringify(stated)}, and ${card} states no such script, so the page of its root stands built by nothing`);
   }
-  if (typeof one.base !== 'string' || one.base === '') {
-    throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend\` root base ${JSON.stringify(one.base)}, and a base is the root the page it builds addresses every one of its files at`);
-  }
-  return { body, base: one.base };
+  return { body };
 }
 
 /** The page the tree built: the one place the page of this product stands, in the product and nowhere else. */
@@ -374,7 +380,7 @@ export function frontendProduct(project) {
   if (typeof value !== 'string' || value === '') {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend.artifact\` as ${JSON.stringify(value)}, and the product of its root is built and read below that root unless that key states the root itself as \`.\``);
   }
-  const root = frontendRoot(project, mirrorRoot);
+  const { root } = frontendRoot(project, mirrorRoot);
   const artifact = join(root, ...segmentsOf(value));
   if (relative(root, artifact).split(sep).includes('..')) {
     throw new Error(`[absorbed-sources] the project \`${project.id}\` names \`sync.frontend.artifact\` as ${JSON.stringify(value)}, which is no path inside its own root ${root}`);

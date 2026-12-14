@@ -295,7 +295,7 @@ export function buildOpenAlgoPayload(project, environment) {
       return [key, value];
     });
     const text = rows.map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join('\n');
-    for (const name of [SAMPLE, ENVIRONMENT_FILE]) writeFileSync(join(payload, name), `${text}\n`, 'utf8');
+    for (const name of [SAMPLE, ENVIRONMENT_FILE]) writeFileSync(join(payload, 'app', name), `${text}\n`, 'utf8');
     seal(interpreter, tool, served, payload, frontendTarget, work, uvEnvironment);
   } finally {
     rmSync(work, { recursive: true, force: true });

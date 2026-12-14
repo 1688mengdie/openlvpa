@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { frontendScript, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
 import { attributesOf, wordsScript } from './word-css.mjs';
@@ -12,8 +12,6 @@ const SOURCE = 'source';
 const APP_CARD = 'meta.json';
 
 const SUFFIXES = Object.freeze(['index.html', 'style.css', 'ui.js', 'worker.js', 'esm_dependencies.json']);
-
-const STYLE_MODULE = Object.freeze(['index.css']);
 
 const ARTIFACTS = 'assets';
 
@@ -134,10 +132,6 @@ function landPayload(payload) {
   writeFileSync(join(bundle, APP_CARD), metaOf(payload), 'utf8');
   for (const name of SUFFIXES) {
     writeFileSync(join(bundle, SOURCE, name), readFileSync(join(at(payload.shell), name), 'utf8'), 'utf8');
-  }
-  const root = at(payload.words);
-  for (const name of STYLE_MODULE) {
-    writeFileSync(join(bundle, SOURCE, name), readFileSync(join(dirname(root), name), 'utf8'), 'utf8');
   }
 }
 
