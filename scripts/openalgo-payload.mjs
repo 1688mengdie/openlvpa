@@ -2,10 +2,11 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
-import { frontendProduct, mirrorRoot, productRoot, segmentsOf } from './absorbed-sources.mjs';
+import { dirname, join, relative } from 'node:path';
+import { mirrorRoot, seriesHome, segmentsOf } from './absorbed-sources.mjs';
+import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
 const PYTHON = /^cpython-3\.(\d+)\.(\d+)-([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)$/u;
@@ -32,6 +33,77 @@ const UV_SHA256 = {
   'aarch64-apple-darwin.tar.gz': '737e1c2c4f97577aa7764141846e27de915eebb3b2a0f467451089a64824d2f7',
 };
 const UV_ENVIRONMENT = ['SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PATH', 'PATHEXT', 'LANG', 'TZ', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'ALL_PROXY'];
+
+const PAYLOAD_PLACE = ['src', 'apps', 'desktop', 'resources', 'openalgo-payload'];
+
+const RUNTIME = join('crates', 'seams', 'openalgo-backend', 'runtime.py');
+
+const CSP = ['app', 'csp.py'];
+
+const FRAME_DENIAL = '    headers["X-Frame-Options"] = "DENY"\n';
+
+const RESOURCE_CARD = ['scripts', 'desktop-nsh-package-common.mjs'];
+
+const RESOURCE_ROW = '    [join(desktop, "resources/worker_host.js"), "resources/worker_host.js"],\n';
+
+const RESOURCE_ADDITION = '    [join(desktop, "resources/openalgo-payload"), "resources/openalgo-payload"],\n';
+
+const WORKER_CARD = ['src', 'crates', 'services', 'services-integrations', 'src', 'miniapp', 'worker.rs'];
+
+const WORKER_IMPORTS = 'use tokio::process::{Child, ChildStdin};\n';
+
+const WORKER_IMPORTS_ADDITION = 'use openbitfun_services_core::process_tree::ProcessTreeChild;\nuse tokio::process::ChildStdin;\n';
+
+const WORKER_SPAWN = [
+  '        let mut child = openbitfun_services_core::process_manager::create_tokio_command(&*exe)\n',
+  '            .arg(&*host)\n',
+  '            .arg(policy_json)\n',
+  '            .current_dir(app_dir)\n',
+  '            .stdin(std::process::Stdio::piped())\n',
+  '            .stdout(std::process::Stdio::piped())\n',
+  '            .stderr(std::process::Stdio::piped())\n',
+  '            .kill_on_drop(true)\n',
+  '            .spawn()\n',
+  '            .map_err(|e| format!("Failed to spawn JS Worker: {}", e))?;\n',
+].join('');
+
+const WORKER_SPAWN_ADDITION = [
+  '        let mut command = openbitfun_services_core::process_manager::create_tokio_command(&*exe);\n',
+  '        command\n',
+  '            .arg(&*host)\n',
+  '            .arg(policy_json)\n',
+  '            .current_dir(app_dir)\n',
+  '            .stdin(std::process::Stdio::piped())\n',
+  '            .stdout(std::process::Stdio::piped())\n',
+  '            .stderr(std::process::Stdio::piped());\n',
+  '        let mut child = ProcessTreeChild::spawn(&mut command)\n',
+  '            .await\n',
+  '            .map_err(|e| format!("Failed to spawn JS Worker: {}", e))?;\n',
+].join('');
+
+const WORKER_FIELDS = [
+  ['child.stdin.take()', 'child.take_stdin()'],
+  ['child.stderr.take()', 'child.take_stderr()'],
+  ['child.stdout.take()', 'child.take_stdout()'],
+];
+
+const WORKER_KILL = [
+  '        let _ = self._child.start_kill();\n',
+  '        let _ = tokio::time::timeout(Duration::from_secs(2), self._child.wait()).await;\n',
+].join('');
+
+const WORKER_KILL_ADDITION = '        let _ = self._child.terminate(Duration::from_secs(2)).await;\n';
+
+function substitute(text, anchor, replacement, where) {
+  const at = text.indexOf(anchor);
+  if (at < 0) throw new Error(`[openalgo-payload] ${where} states no ${JSON.stringify(anchor)}`);
+  return text.slice(0, at) + replacement + text.slice(at + anchor.length);
+}
+
+function rewrite(at, change) {
+  const text = readFileSync(at, 'utf8');
+  writeFileSync(at, change(text));
+}
 
 function nativeTarget() {
   const architecture = { x64: 'x64', arm64: 'arm64', ia32: 'ia32', arm: 'arm' }[process.arch];
@@ -136,7 +208,8 @@ function installPython(uv, work, runtime, target, environment) {
 }
 
 export async function buildOpenAlgoPayload(project, environment) {
-  const payload = resolve(productRoot(), 'openalgo-payload');
+  const product = mirrorRoot(seriesHome());
+  const payload = join(product, ...PAYLOAD_PLACE);
   rmSync(payload, { recursive: true, force: true });
   mkdirSync(payload, { recursive: true });
   const source = mirrorRoot(project);
@@ -149,7 +222,15 @@ export async function buildOpenAlgoPayload(project, environment) {
   const entry = join(payload, 'app', ...segmentsOf(backend.entry));
   if (!existsSync(entry)) throw new Error(`[openalgo-payload] ${entry} is absent from the served root`);
   copyTree(served, join(payload, 'app'));
-  copyTree(frontendProduct(project).artifact, join(payload, 'app', 'frontend', 'dist'));
+  rewrite(join(payload, ...CSP), (text) => substitute(text, FRAME_DENIAL, '', 'the payload csp.py'));
+  copyFileSync(join(REPOSITORY_ROOT, RUNTIME), join(payload, 'runtime.py'));
+  rewrite(join(product, ...RESOURCE_CARD), (text) => substitute(text, RESOURCE_ROW, RESOURCE_ROW + RESOURCE_ADDITION, 'the product resource card'));
+  rewrite(join(product, ...WORKER_CARD), (text) => {
+    let card = substitute(text, WORKER_IMPORTS, WORKER_IMPORTS_ADDITION, 'the product worker');
+    card = substitute(card, WORKER_SPAWN, WORKER_SPAWN_ADDITION, 'the product worker');
+    for (const [anchor, replacement] of WORKER_FIELDS) card = substitute(card, anchor, replacement, 'the product worker');
+    return substitute(card, WORKER_KILL, WORKER_KILL_ADDITION, 'the product worker');
+  });
   const runtime = join(payload, 'python', 'current');
   rmSync(runtime, { recursive: true, force: true });
   const work = mkdtempSync(join(tmpdir(), 'openalgo-payload-'));
