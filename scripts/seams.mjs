@@ -1,7 +1,7 @@
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
-import { mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, workPath } from './absorbed-sources.mjs';
+import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, workPath } from './absorbed-sources.mjs';
 import { membersRows } from './sync-absorbed-members.mjs';
 
 /** The one card this repository states of the crates it adds to the tree whose workspace it composes. */
@@ -21,8 +21,6 @@ const EDGE_CRATE = 'lvpa_edge';
 const CARD = 'Cargo.toml';
 
 const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite';
-
-const MEMBER = /^\s*name\s*=\s*"([^"]+)"/mu;
 
 const SOURCE = /^src\//u;
 
@@ -75,51 +73,6 @@ export function landBuiltinApps() {
   const manifest = join(mirrorRoot(seriesHome()), ...segmentsOf(apps.manifest));
   writeFileSync(manifest, builtinManifest(readFileSync(manifest, 'utf8')), 'utf8');
   return apps.apps;
-}
-
-/**
- * The crates this repository adds to the product: the name each one is named by, and the directory it stands at below the
- * product root. One card states them once, and a name it states is the name the crate's own card states.
- */
-function adapterCrates() {
-  if (!existsSync(ADAPTER_CARD)) {
-    throw new Error(`[seams] ${ADAPTER_CARD} stands nowhere, and it is the one statement of the crates this product adds`);
-  }
-  const crates = readJsonIn(ADAPTER_CARD)?.crates;
-  if (!Array.isArray(crates) || crates.length === 0) {
-    throw new Error(`[seams] ${ADAPTER_CARD} names no crate, and every crate it names stands below the tree it is added to`);
-  }
-  const named = new Set();
-  return crates.map((crate) => {
-    const name = crate?.name;
-    const at = segmentsOf(crate?.at).join('/');
-    if (typeof name !== 'string' || name === '' || at === '') {
-      throw new Error(`[seams] ${ADAPTER_CARD} states ${JSON.stringify(crate)}, and a crate it adds stands stated by a name and a directory`);
-    }
-    if (named.has(name)) throw new Error(`[seams] ${ADAPTER_CARD} names two crates ${name}, so the one that answers to it is no one`);
-    named.add(name);
-    const card = join(REPOSITORY_ROOT, ...segmentsOf(at), CARD);
-    const stated = existsSync(card) ? MEMBER.exec(readFileSync(card, 'utf8'))?.[1] : undefined;
-    if (stated !== name) {
-      throw new Error(`[seams] ${ADAPTER_CARD} names ${name} at ${at}, and ${card} states the package ${JSON.stringify(stated)} there`);
-    }
-    return { name, at };
-  });
-}
-
-/** Every crate this repository adds, copied whole into the product at the directory the one card states it at. */
-export function landAdapters() {
-  const held = [];
-  for (const crate of adapterCrates()) {
-    const from = join(REPOSITORY_ROOT, ...segmentsOf(crate.at));
-    const to = join(productRoot(), ...segmentsOf(crate.at));
-    cpSync(from, to, {
-      recursive: true,
-      filter: (at) => !relative(from, at).split(sep).includes('target'),
-    });
-    held.push(`${crate.at}:${crate.name}`);
-  }
-  return held;
 }
 
 /**
@@ -177,17 +130,14 @@ function landEdgeDependency(crate, edge) {
   };
 }
 
-/** The members the product root states, one row each, written into the root card by the tool that reads keys of a TOML card. */
+/** The members the product root states, one row each, as the tool that reads a TOML card writes them into the root card. */
 function landMembersCard() {
-  const changes = membersRows().map((member) => ({
+  return membersRows().map((member) => ({
     file: CARD,
     table: ['workspace'],
     key: 'members',
     value: { append: JSON.stringify(member) },
   }));
-  const at = workPath('members.json');
-  writeFileSync(at, `${JSON.stringify({ changes })}\n`, 'utf8');
-  return at;
 }
 
 /** The rewrite tool this repository states, copied into the middle place so its build lands there and dissolves with it. */
@@ -226,12 +176,10 @@ export function applySeams(environment = process.env) {
   if (edge === undefined) throw new Error(`[seams] ${ADAPTER_CARD} names no ${EDGE_CRATE}, and every crate of ${SEAM_CARD} stands stated to read it`);
   const edges = crates.map((crate) => landEdgeDependency(crate.crate, edge));
   const changes = workPath('changes.json');
-  writeFileSync(changes, `${JSON.stringify({ changes: edges })}\n`, 'utf8');
-  const members = landMembersCard();
+  const rows = [...edges, ...landMembersCard()];
+  writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
-  standRun(rewrite, [seamRoot(), SEAM_CARD], { cwd: tool, environment });
   standRun(rewrite, [seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
-  standRun(rewrite, [seamRoot(), SEAM_CARD, members], { cwd: tool, environment });
   return { crates: crates.map((crate) => crate.crate), edges };
 }

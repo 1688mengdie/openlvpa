@@ -12,6 +12,12 @@ const PAYLOAD_MECHANISM = 'python-payload';
 
 const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
+const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
+
+const ADAPTER_MEMBER = /^\s*name\s*=\s*"([^"]+)"/mu;
+
+const CRATE_CARD = 'Cargo.toml';
+
 const MECHANISMS = Object.freeze(['cargo-workspace', PAYLOAD_MECHANISM]);
 
 const PRODUCT_PLACE = '成品仓';
@@ -168,6 +174,53 @@ export function seriesHome() {
     throw new Error(`[absorbed-sources] ${homes.length} cargo workspaces stand at the product root, and one root has one root card`);
   }
   return homes[0];
+}
+
+/**
+ * The crates this repository adds to the product: the name each one is named by, and the directory it stands at below the
+ * product root. One card states them once, and a name it states is the name the crate's own card states.
+ */
+export function adapterCrates() {
+  if (!existsSync(ADAPTER_CARD)) {
+    throw new Error(`[absorbed-sources] ${ADAPTER_CARD} stands nowhere, and it is the one statement of the crates this product adds`);
+  }
+  const crates = readJsonIn(ADAPTER_CARD)?.crates;
+  if (!Array.isArray(crates) || crates.length === 0) {
+    throw new Error(`[absorbed-sources] ${ADAPTER_CARD} names no crate, and every crate it names stands below the tree it is added to`);
+  }
+  const named = new Set();
+  return crates.map((crate) => {
+    const name = crate?.name;
+    const at = segmentsOf(crate?.at).join('/');
+    if (typeof name !== 'string' || name === '' || at === '') {
+      throw new Error(`[absorbed-sources] ${ADAPTER_CARD} states ${JSON.stringify(crate)}, and a crate it adds stands stated by a name and a directory`);
+    }
+    if (named.has(name)) {
+      throw new Error(`[absorbed-sources] ${ADAPTER_CARD} names two crates ${name}, so the one that answers to it is no one`);
+    }
+    named.add(name);
+    const card = join(REPOSITORY_ROOT, ...segmentsOf(at), CRATE_CARD);
+    const stated = existsSync(card) ? ADAPTER_MEMBER.exec(readFileSync(card, 'utf8'))?.[1] : undefined;
+    if (stated !== name) {
+      throw new Error(`[absorbed-sources] ${ADAPTER_CARD} names ${name} at ${at}, and ${card} states the package ${JSON.stringify(stated)} there`);
+    }
+    return { name, at };
+  });
+}
+
+/** Every crate this repository adds, copied whole into the product at the directory the one card states it at. */
+export function landAdapters() {
+  const held = [];
+  for (const crate of adapterCrates()) {
+    const from = join(REPOSITORY_ROOT, ...segmentsOf(crate.at));
+    const to = join(productRoot(), ...segmentsOf(crate.at));
+    cpSync(from, to, {
+      recursive: true,
+      filter: (at) => !relative(from, at).split(sep).includes('target'),
+    });
+    held.push(`${crate.at}:${crate.name}`);
+  }
+  return held;
 }
 
 function shape() {
