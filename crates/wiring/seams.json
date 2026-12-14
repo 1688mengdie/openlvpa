@@ -20,6 +20,30 @@
           "function": "handle_openai_stream",
           "head": "let raw = sse.data;",
           "replacement": "let raw = match lvpa_edge::wire::unfold(&sse.data) {\n    Some(lvpa_edge::wire::Frame::Data(data)) => data,\n    Some(lvpa_edge::wire::Frame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_edge::wire::Frame::Skip) => continue,\n    None => sse.data,\n};"
+        },
+        {
+          "file": "src/stream/stream_handler/anthropic.rs",
+          "function": "emit_normalized_response",
+          "head": "let _ = tx_event.send(Ok(normalized_response));",
+          "replacement": "let text = normalized_response.text.clone();\nif lvpa_edge::wire::drops_degenerate_finish_reason(text.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(normalized_response));"
+        },
+        {
+          "file": "src/stream/stream_handler/responses.rs",
+          "function": "emit_unified_response",
+          "head": "let _ = tx_event.send(Ok(unified_response));",
+          "replacement": "let text = unified_response.text.clone();\nif lvpa_edge::wire::drops_degenerate_finish_reason(text.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(unified_response));"
+        },
+        {
+          "file": "src/stream/stream_handler/gemini.rs",
+          "function": "handle_gemini_stream",
+          "head": "let _ = tx_event.send(Ok(unified_response));",
+          "replacement": "let text = unified_response.text.clone();\nif lvpa_edge::wire::drops_degenerate_finish_reason(text.as_deref()) {\nunified_response.finish_reason = None;\nunified_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(unified_response));"
+        },
+        {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "let _ = tx_event.send(Ok(normalized_response));",
+          "replacement": "let text = normalized_response.text.clone();\nif lvpa_edge::wire::drops_degenerate_finish_reason(text.as_deref()) {\nnormalized_response.finish_reason = None;\nnormalized_response.tool_call_completion = None;\n}\nlet _ = tx_event.send(Ok(normalized_response));"
         }
       ]
     }
