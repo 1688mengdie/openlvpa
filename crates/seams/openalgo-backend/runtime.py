@@ -26,7 +26,7 @@ def write_env(app_dir):
             "FLASK_DEBUG": "False",
             "CORS_ALLOWED_ORIGINS": addresses["HOST_SERVER"],
             "REDIRECT_URL": f"{addresses['HOST_SERVER']}/<broker>/callback",
-            "CSP_FRAME_ANCESTORS": "*",
+            "CSP_FRAME_ANCESTORS": "'*'",
         },
     )
     return addresses["HOST_SERVER"]
