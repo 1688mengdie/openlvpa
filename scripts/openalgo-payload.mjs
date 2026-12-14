@@ -52,12 +52,6 @@ const ENVIRONMENT_FILE = '.env';
 
 const SECRET = 'OPENALGO_PLACEHOLDER_';
 
-const SALT_ROW = 'SALT';
-
-const MINTED = 32;
-
-const SALT_MINTED = 16;
-
 const RESOURCE_CARD = ['scripts', 'desktop-nsh-package-common.mjs'];
 
 const RESOURCE_ROW = '    [join(desktop, "resources/worker_host.js"), "resources/worker_host.js"],\n';
@@ -293,11 +287,11 @@ export function buildOpenAlgoPayload(project, environment) {
     const tool = join(REPOSITORY_ROOT, ...segmentsOf(SEAL));
     const sample = join(served, SAMPLE);
     const stated = JSON.parse(command(interpreter, [tool, '--part', 'install', '--root', join(payload, 'app'), '--sample', sample], work, uvEnvironment));
-    const minted = Object.fromEntries(stated.secrets.map((name) => [name, randomBytes(name.includes(SALT_ROW) ? SALT_MINTED : MINTED).toString('hex')]));
+    const minted = Object.fromEntries(Object.entries(stated.secrets).map(([name, size]) => [name, randomBytes(size).toString('hex')]));
     const rows = stated.rows.map(([key, value]) => {
       if (Object.hasOwn(stated.values, key)) return [key, stated.values[key]];
       if (Object.hasOwn(minted, key)) return [key, minted[key]];
-      if (value.includes(SECRET) && !stated.secrets.includes(key)) throw new Error(`[openalgo-payload] ${SAMPLE} of this app states a placeholder it mints no value for on ${key}`);
+      if (value.includes(SECRET) && !Object.hasOwn(stated.secrets, key)) throw new Error(`[openalgo-payload] ${SAMPLE} of this app states a placeholder it mints no value for on ${key}`);
       return [key, value];
     });
     const text = rows.map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join('\n');

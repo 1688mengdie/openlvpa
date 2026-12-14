@@ -119,16 +119,24 @@ def value_of(node):
     return None
 
 
+def number_of(held):
+    if isinstance(held, ast.Call) and isinstance(held.func, ast.Attribute) and held.func.attr == "token_hex" and held.args:
+        size = held.args[0]
+        if isinstance(size, ast.Constant) and isinstance(size.value, int):
+            return size.value
+    raise SystemExit(f"[openalgo-payload] {SECRETS} mints a secret this build cannot make")
+
+
 def secrets_of(tree):
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and any(isinstance(leaf, ast.Name) and leaf.id == SECRETS for leaf in node.targets):
             if isinstance(node.value, ast.Dict):
-                names = []
+                names = {}
                 for key, held in zip(node.value.keys, node.value.values):
                     name = value_of(key) if key is not None else None
-                    if name is None or value_of(held) is None:
-                        raise SystemExit(f"[openalgo-payload] {SECRETS} names no secret this build can mint")
-                    names.append(name)
+                    if name is None:
+                        raise SystemExit(f"[openalgo-payload] {SECRETS} names a secret this build cannot mint")
+                    names[name] = number_of(held)
                 return names
     raise SystemExit(f"[openalgo-payload] the app of this product states no {SECRETS}")
 
