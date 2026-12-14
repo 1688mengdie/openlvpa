@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
-import { frontendProduct, mirrorRoot, seriesHome, segmentsOf, takeRoot } from './absorbed-sources.mjs';
+import { frontendProduct, mirrorRoot, seriesHome, segmentsOf } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
@@ -208,7 +208,7 @@ function installPython(uv, work, runtime, target, environment) {
   return join(runtime, target.executable);
 }
 
-export async function buildOpenAlgoPayload(project, environment) {
+export function buildOpenAlgoPayload(project, environment) {
   const product = mirrorRoot(seriesHome());
   const payload = join(product, ...PAYLOAD_PLACE);
   const source = mirrorRoot(project);
@@ -217,14 +217,14 @@ export async function buildOpenAlgoPayload(project, environment) {
     if (typeof backend?.[key] !== 'string' || backend[key].length === 0) throw new Error(`[openalgo-payload] project.sync.backend.${key} is required`);
   }
   const served = join(source, ...segmentsOf(backend.served));
-  const frontend = frontendProduct(project, takeRoot);
+  const frontend = frontendProduct(project);
   const requirements = join(source, ...segmentsOf(backend.requirements));
   const entry = join(source, ...segmentsOf(backend.entry));
   if (!existsSync(entry)) throw new Error(`[openalgo-payload] ${entry} is absent from the served root`);
-  const frontendTarget = relative(frontend.root, frontend.artifact);
+  const frontendTarget = segmentsOf(project.sync.frontend.artifact).join('/');
   rmSync(payload, { recursive: true, force: true });
   mkdirSync(payload, { recursive: true });
-  copyTree(served, join(payload, 'app'), (at) => relative(served, at).split(sep)[0] !== frontendTarget.split(sep)[0]);
+  copyTree(served, join(payload, 'app'), (at) => relative(served, at).split(sep)[0] !== segmentsOf(frontendTarget)[0]);
   const servedFrontend = join(payload, 'app', frontendTarget);
   mkdirSync(servedFrontend, { recursive: true });
   cpSync(frontend.artifact, servedFrontend, { recursive: true, dereference: true });

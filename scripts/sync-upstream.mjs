@@ -3,7 +3,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
-import { frontendProduct, frontendRoot, frontendScript, mechanism, takeRoot, workPath } from './absorbed-sources.mjs';
+import { frontendProduct, frontendRoot, frontendScript, mechanism, mirrorRoot, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams, landBuiltinApps } from './seams.mjs';
 import { payloadDeclaration, payloadProject, syncOpenAlgoFrontend } from './miniapp-entry.mjs';
@@ -21,34 +21,35 @@ function take(projects, environment) {
 }
 
 /**
- * The page of every tree that carries one, built in the middle place by the tree's own build with the shape of its page stated on
- * top, and the page read back where that build left it: the middle place is the only place the source of the product stands, and
- * the product carries it from there.
+ * The page of every tree that carries one, built by the tree's own build inside the product it stands as, with the shape of its
+ * page stated on top: the product is the tree the page of it stands in, so the build reads the tree above it at the product this
+ * chain laid there, and the page it writes stands where the server of that product answers it.
  */
 function frontendBuild(projects, environment) {
   for (const project of projects) {
     if (mechanism(project) !== PAYLOAD_MECHANISM) continue;
-    const cwd = frontendRoot(project, takeRoot);
+    const cwd = frontendRoot(project, mirrorRoot);
     const { body, base } = frontendScript(project);
     run('pnpm', ['install', '--frozen-lockfile=false'], cwd, environment);
     run('pnpm', ['run', ...body.split(/\s+/u), '--base', base], cwd, environment);
-    frontendProduct(project, takeRoot);
+    frontendProduct(project);
   }
 }
 
-async function payload(projects, environment) {
+function payload(projects, environment) {
   const project = payloadProject(projects, payloadDeclaration());
-  const built = await buildOpenAlgoPayload(project, environment);
+  const built = buildOpenAlgoPayload(project, environment);
   syncOpenAlgoFrontend(project, built);
   return built;
 }
 
 export async function compose(projects, environment) {
   take(projects, environment);
-  await frontendBuild(projects, environment);
   syncAbsorbedMembers();
   applySeams(environment);
-  await payload(projects, environment);
+  frontendBuild(projects, environment);
+  const built = payload(projects, environment);
   landBuiltinApps();
   rmSync(workPath(), { recursive: true, force: true });
+  return built;
 }
