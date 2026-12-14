@@ -13,7 +13,9 @@ const translated = (text) => {
 
 function speakNode(node) {
   if (node.nodeType === Node.TEXT_NODE) {
-    node.nodeValue = translated(node.nodeValue);
+    const stated = node.nodeValue;
+    const next = translated(stated);
+    if (next !== stated) node.nodeValue = next;
     return;
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return;
