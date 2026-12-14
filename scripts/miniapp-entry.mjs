@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { frontendProduct, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
-import { harnessOf, pageOf, scriptOf, stylesheetOf } from '../crates/seams/openalgo-host/index.mjs';
+import { harnessOf, pageOf, scriptOf, stylesheetOf, filesOf } from '../crates/seams/openalgo-host/index.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
@@ -92,13 +92,14 @@ function landAndReleasePayload(project, address) {
   const product = frontendProduct(project).artifact;
   const card = readJsonIn(at(payload.cards[0]));
   const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
+  const files = filesOf(product);
   const page = pageOf(product, { ...card, locale: payload.locale });
   landPayload(
     payload,
     new Map([
       ['index.html', page],
       ['style.css', stylesheetOf(product)],
-      ['ui.js', scriptOf(product, harnessOf(HARNESS, words, address))],
+      ['ui.js', scriptOf(product, harnessOf(HARNESS, words, address, files))],
       ['worker.js', ''],
       ['esm_dependencies.json', '[]'],
     ]),

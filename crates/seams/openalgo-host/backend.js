@@ -1,4 +1,4 @@
-const { address } = globalThis.__openalgoAddress;
+const address = globalThis.__openalgoAddress;
 
 const reach = globalThis.fetch;
 
@@ -10,8 +10,9 @@ const stated = (url) => (typeof url === 'string' ? url : url instanceof URL ? ur
  */
 globalThis.fetch = (url, init) => {
   const asked = stated(url);
-  const here = asked.startsWith('/');
-  if (!here && !asked.startsWith(address)) return reach(asked, init);
-  const target = here ? `${address}${asked}` : asked;
-  return reach(target, here ? { ...init, credentials: 'include', mode: 'cors' } : { ...init, credentials: 'include' });
+  if (asked.startsWith('/')) return reach(`${address}${asked}`, { ...init, credentials: 'include', mode: 'cors' });
+  if (asked.startsWith(address)) return reach(asked, { ...init, credentials: 'include' });
+  if (!asked.startsWith('http')) return reach(`${address}/${asked}`, { ...init, credentials: 'include', mode: 'cors' });
+  return reach(asked, init);
 };
+
