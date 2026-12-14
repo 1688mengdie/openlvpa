@@ -10,8 +10,6 @@ const SOURCE = 'source';
 
 const APP_CARD = 'meta.json';
 
-const BUNDLE_CARD = 'bundle.json';
-
 const SUFFIXES = Object.freeze(['index.html', 'style.css', 'ui.js', 'worker.js', 'esm_dependencies.json']);
 
 const ARTIFACTS = 'assets';
@@ -135,10 +133,9 @@ function payloadBundleOf(payload) {
 
 /**
  * The app the host seeds into `miniapps_dir` on first launch: every source file below `source` at the name
- * `builtin_source_files` reads it by, beside it the card the host opens it by, and beside them what the page is drawn
- * from: those five files, the bundle the page loads, and the page the server of this app answers once it is up.
+ * `builtin_source_files` reads it by, beside it the card the host opens it by: those five files the page is drawn from.
  */
-function landPayload(payload, built) {
+function landPayload(payload) {
   const bundle = payloadBundleOf(payload);
   rmSync(bundle, { recursive: true, force: true });
   mkdirSync(join(bundle, SOURCE), { recursive: true });
@@ -146,11 +143,6 @@ function landPayload(payload, built) {
   for (const name of SUFFIXES) {
     writeFileSync(join(bundle, SOURCE, name), readFileSync(join(at(payload.shell), name), 'utf8'), 'utf8');
   }
-  cpSync(built.frontend, join(bundle, SOURCE, BUNDLE_CARD), { recursive: true });
-  writeFileSync(join(bundle, SOURCE, PAGE), saidOnPage(readFileSync(join(built.frontend, PAGE), 'utf8')), 'utf8');
-  const words = join(bundle, SOURCE, BUNDLE_CARD, ARTIFACTS);
-  writeFileSync(join(words, WORDS_CARD), `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(wordsOf(readFileSync(at(payload.words), 'utf8')), null, 2)});\nimport './${SPEAK_CARD}';\n`, 'utf8');
-  writeFileSync(join(words, SPEAK_CARD), `${readFileSync(at(payload.speaker), 'utf8')}\nspeak();\n`, 'utf8');
 }
 
 /**
@@ -160,6 +152,6 @@ function landPayload(payload, built) {
 export function syncOpenAlgoFrontend(project, built) {
   const payload = declaration();
   landFrontend(payload, built);
-  landPayload(payload, built);
+  landPayload(payload);
   return [{ id: project.id, at: payloadBundleOf(payload) }];
 }
