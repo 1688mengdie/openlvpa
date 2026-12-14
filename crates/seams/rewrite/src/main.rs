@@ -4,25 +4,27 @@ use std::path::Path;
 use std::process::exit;
 
 mod rewrite;
+mod toml;
 
 use rewrite::Seam;
 
 fn main() {
     let given: Vec<String> = env::args().skip(1).collect();
-    let (root, card) = match given.as_slice() {
-        [root, card] => (Path::new(root), Path::new(card)),
+    let (root, card, changes) = match given.as_slice() {
+        [root, card, changes] => (Path::new(root), Path::new(card), Some(Path::new(changes))),
+        [root, card] => (Path::new(root), Path::new(card), None),
         _ => {
-            eprintln!("[rewrite] one call states the product root and the seam card, and this one states {} argument(s)", given.len());
+            eprintln!("[rewrite] one call states the product root and the seam card, or those and the card of the keys written into it, and this one states {} argument(s)", given.len());
             exit(2);
         }
     };
-    if let Err(said) = run(root, card) {
+    if let Err(said) = run(root, card, changes) {
         eprintln!("[rewrite] {said}");
         exit(1);
     }
 }
 
-fn run(root: &Path, card: &Path) -> Result<(), String> {
+fn run(root: &Path, card: &Path, changes: Option<&Path>) -> Result<(), String> {
     let said = fs::read_to_string(card).map_err(|error| format!("{} stands unread ({error})", card.display()))?;
     let held = parse(&said).map_err(|error| format!("{} is no card ({error})", card.display()))?;
     let crates = list(stated(&held, "crates")?)?;
@@ -38,7 +40,42 @@ fn run(root: &Path, card: &Path) -> Result<(), String> {
         let seams = rows.iter().map(seam).collect::<Result<Vec<_>, String>>()?;
         rewrite::apply(&root.join(&at), &seams).map_err(|error| format!("{at}: {error}"))?;
     }
+    if let Some(path) = changes {
+        let said = fs::read_to_string(path).map_err(|error| format!("{} stands unread ({error})", path.display()))?;
+        let held = parse(&said).map_err(|error| format!("{} is no card ({error})", path.display()))?;
+        let rows = list(stated(&held, "changes")?)?;
+        let picked = rows.iter().map(change).collect::<Result<Vec<_>, String>>()?;
+        toml::apply(root, &picked).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
     Ok(())
+}
+
+fn change(row: &Value) -> Result<toml::Change, String> {
+    Ok(toml::Change {
+        file: text(stated(row, "file")?)?,
+        table: list(stated(row, "table")?)?.iter().map(text).collect::<Result<Vec<_>, String>>()?,
+        key: text(stated(row, "key")?)?,
+        value: held(stated(row, "value")?)?,
+    })
+}
+
+fn held(value: &Value) -> Result<toml::Value, String> {
+    let held = match value {
+        Value::Map(held) => held,
+        _ => return Err("a card entry states its key value as no object".to_string()),
+    };
+    let mut picked = held.iter().filter(|(named, _)| named == "set" || named == "append");
+    let (named, found) = picked
+        .next()
+        .ok_or_else(|| "a card entry states neither a key set nor a key append".to_string())?;
+    if picked.next().is_some() {
+        return Err(format!("a card entry states `{named}` beside another, and a key value stands stated once"));
+    }
+    let found = text(found)?;
+    Ok(match named.as_str() {
+        "set" => toml::Value::Set(found),
+        _ => toml::Value::Append(found),
+    })
 }
 
 fn seam(row: &Value) -> Result<Seam, String> {
