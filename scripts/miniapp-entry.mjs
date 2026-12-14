@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { frontendScript, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
