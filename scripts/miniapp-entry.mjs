@@ -26,7 +26,7 @@ const WORDS_CARD = 'openalgo-words.js';
 
 const SPEAK_CARD = 'openalgo-i18n.mjs';
 
-const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'bundleRoot', 'cards', 'words', 'speaker', 'shell']);
+const STATED = Object.freeze(['_comment', 'appId', 'source', 'version', 'locale', 'cards', 'words', 'speaker', 'shell']);
 
 const NAMESPACE = 'openbitfun';
 
@@ -43,7 +43,7 @@ function declaration() {
   const payload = readJsonIn(DECLARATION);
   const extra = Object.keys(payload).filter((key) => !STATED.includes(key));
   if (extra.length > 0) throw new Error(`[sync-openalgo-frontend] ${DECLARATION} carries ${extra.join(', ')}, and this card states the app this product carries`);
-  for (const key of ['appId', 'source', 'locale', 'bundleRoot', 'words', 'speaker', 'shell']) {
+  for (const key of ['appId', 'source', 'locale', 'words', 'speaker', 'shell']) {
     if (typeof payload[key] !== 'string' || payload[key] === '' || payload[key].startsWith('/') || payload[key].includes('..')) {
       throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`${key}\` as ${JSON.stringify(payload[key])}, and it states a place inside this repository`);
     }
@@ -132,9 +132,12 @@ function userConfigRoot(environment) {
   return join(environment.XDG_CONFIG_HOME ?? join(home, '.config'), NAMESPACE);
 }
 
-/** The directory the app this product carries stands at: the one `PathManager::miniapps_dir` seeds the host's own built-in apps into. */
+/**
+ * The directory the app this product carries stands at: the one `PathManager::miniapps_dir` seeds the host's own built-in apps into,
+ * and the one `PathManager::miniapp_dir` reads an app of that id from.
+ */
 function payloadBundleOf(payload, environment) {
-  return join(userConfigRoot(environment), 'data', ...segmentsOf(payload.bundleRoot), payload.appId);
+  return join(userConfigRoot(environment), 'data', 'miniapps', payload.appId);
 }
 
 /**
