@@ -110,15 +110,6 @@ const WORKER_KILL_ADDITION = '        let _ = self._child.terminate(Duration::fr
 
 const SEED_CARD = ['src', 'crates', 'assembly', 'core', 'src', 'miniapp', 'builtin', 'mod.rs'];
 
-const SEED_IMPORTS = 'use std::path::Path;\n';
-
-const SEED_IMPORTS_ADDITION =
-  'use openbitfun_product_domains::miniapp::builtin::build_builtin_package_json;\n' +
-  'use openbitfun_product_domains::miniapp::storage::{\n' +
-  '    EMPTY_STORAGE_JSON, PACKAGE_JSON, STORAGE_JSON,\n' +
-  '};\n' +
-  'use std::path::Path;\n';
-
 const SEED_ANCHOR = [
   '    for report in seed_builtin_miniapps_with_host(&host).await {\n',
   '        log_builtin_seed_report(report);\n',
@@ -130,7 +121,7 @@ const SEED_ADDITION = [
   '    for report in seed_builtin_miniapps_with_host(&host).await {\n',
   '        log_builtin_seed_report(report);\n',
   '    }\n',
-  '    seed_carried_app(manager).await;\n',
+  '    seed_carried_app(manager).await?;\n',
   '    Ok(())\n',
 ].join('');
 
@@ -162,12 +153,6 @@ const SEED_FUNCTION = [
   '    };',
   `    let compiled_html = manager.compile_source(${CARRIED}, &source, &meta.permissions, "dark", None)?;`,
   '    tokio::fs::write(app_dir.join("compiled.html"), &compiled_html).await?;',
-  `    let package = serde_json::to_string_pretty(&build_builtin_package_json(${CARRIED}))?;`,
-  '    tokio::fs::write(app_dir.join(PACKAGE_JSON), package).await?;',
-  '    let storage = app_dir.join(STORAGE_JSON);',
-  '    if !storage.exists() {',
-  '        tokio::fs::write(&storage, EMPTY_STORAGE_JSON).await?;',
-  '    }',
   '    Ok(())',
   '}',
   '',
@@ -385,8 +370,7 @@ export function buildOpenAlgoPayload(project, environment) {
     return substitute(card, WORKER_KILL, WORKER_KILL_ADDITION, 'the product worker');
   });
   rewrite(join(product, ...SEED_CARD), (text) => {
-    const card = substitute(text, SEED_IMPORTS, SEED_IMPORTS_ADDITION, 'the product seed');
-    const seeded = substitute(card, SEED_ANCHOR, SEED_ADDITION, 'the product seed');
+    const seeded = substitute(text, SEED_ANCHOR, SEED_ADDITION, 'the product seed');
     return `${seeded}${SEED_FUNCTION}`;
   });
   return { payload, interpreter };
