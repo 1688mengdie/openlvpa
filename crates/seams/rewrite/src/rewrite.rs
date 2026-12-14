@@ -50,9 +50,7 @@ fn scan(items: &[Item], name: &str, held: &mut Vec<Block>) {
 fn blocks(stream: TokenStream, held: &mut Vec<TokenStream>) {
     for node in stream {
         if let TokenTree::Group(group) = node {
-            if group.delimiter() == Delimiter::Brace {
-                held.push(group.stream());
-            }
+            held.push(group.stream());
             blocks(group.stream(), held);
         }
     }
@@ -62,10 +60,7 @@ fn statements(block: &Block, held: &mut Vec<Range<usize>>, deeper: &mut Vec<Bloc
     for stmt in &block.stmts {
         held.push(stmt.span().byte_range());
         let mut found: Vec<TokenStream> = Vec::new();
-        match stmt {
-            Stmt::Item(Item::Fn(item)) => found.push(item.block.to_token_stream()),
-            _ => blocks(stmt.to_token_stream(), &mut found),
-        }
+        blocks(stmt.to_token_stream(), &mut found);
         for stream in found {
             if let Ok(nested) = syn::parse2::<Block>(stream) {
                 deeper.push(nested);
