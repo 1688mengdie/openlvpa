@@ -11,9 +11,22 @@ from pathlib import Path
 
 READY = "/auth/csrf-token"
 
+HOST = "FLASK_HOST_IP"
 
-def announce(server, timeout=180.0):
+PORT = "FLASK_PORT"
+
+
+def announce(app_dir, timeout=180.0):
     deadline = time.monotonic() + timeout
+    host = os.environ.get(HOST)
+    port = os.environ.get(PORT)
+    while host is None or port is None:
+        if time.monotonic() >= deadline:
+            return
+        time.sleep(0.1)
+        host = os.environ.get(HOST)
+        port = os.environ.get(PORT)
+    server = f"http://{host}:{port}"
     while time.monotonic() < deadline:
         try:
             with urllib.request.urlopen(f"{server}{READY}", timeout=1.0):
@@ -28,9 +41,5 @@ if __name__ == "__main__":
     sys.path.insert(0, str(app_dir))
     os.chdir(app_dir)
     sys.stdout.reconfigure(encoding="utf-8")
+    threading.Thread(target=announce, args=(app_dir,), daemon=True).start()
     runpy.run_path(str(app_dir / "app.py"), run_name="__main__")
-    threading.Thread(
-        target=announce,
-        args=(f"http://{os.environ['FLASK_HOST_IP']}:{os.environ['FLASK_PORT']}",),
-        daemon=True,
-    ).start()
