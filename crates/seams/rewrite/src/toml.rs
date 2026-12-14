@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use toml_edit::{Array, DocumentMut, Item, Table, Value as Held};
+use toml_edit::{Array, DocumentMut, Item, Key, Table, Value as Held};
 
 pub enum Value {
     Set(String),
@@ -50,13 +50,19 @@ pub fn apply(root: &Path, changes: &[Change]) -> Result<(), String> {
 fn one(card: &mut DocumentMut, change: &Change) -> Result<(), String> {
     let mut table: &mut Table = card.as_table_mut();
     for segment in &change.table {
-        if !table.contains_key(segment) {
-            table.insert(segment, Item::Table(Table::new()));
+        for path in Key::parse(segment).map_err(|error| format!("`{segment}` states no TOML key path ({error})"))? {
+            let named = path.display_repr().into_owned();
+            if !table.contains_key(&named) {
+                let quoted = path.as_repr().and_then(|repr| repr.as_raw().as_str()).is_some_and(|raw| raw != named);
+                let mut made = Table::new();
+                made.set_implicit(quoted);
+                table.insert_formatted(&path, Item::Table(made));
+            }
+            table = table
+                .get_mut(&named)
+                .and_then(Item::as_table_mut)
+                .ok_or_else(|| format!("`{named}` stands as no table"))?;
         }
-        table = table
-            .get_mut(segment)
-            .and_then(Item::as_table_mut)
-            .ok_or_else(|| format!("`{segment}` stands as no table"))?;
     }
     match &change.value {
         Value::Set(text) => set(table, &change.key, text),
