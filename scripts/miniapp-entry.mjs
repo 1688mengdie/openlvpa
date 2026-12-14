@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { frontendScript, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
+import { attributesOf, wordsScript } from './word-css.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
@@ -59,17 +60,7 @@ export function payloadProject(projects, payload) {
 
 /** The words a page speaks, read off the one table this repository states: a key, and the word the page says for it. */
 function wordsOf(words) {
-  const stated = /export\s+const\s+WORDS\s*:\s*Record<string,\s*string>\s*=\s*\{/u.exec(words);
-  if (stated === null) throw new Error('[sync-openalgo-frontend] the words this repository states open no table, and a page speaks the words of one');
-  const rows = [];
-  const row = /^\s*'([^']+)'\s*:\s*'((?:[^'\\]|\\.)+)'\s*,?\s*$/u;
-  for (const one of words.slice(stated.index + stated[0].length).split('\n')) {
-    if (one.trim() === '}') break;
-    const found = row.exec(one);
-    if (found !== null) rows.push([found[1], found[2].replace(/\\'/gu, "'")]);
-  }
-  if (rows.length === 0) throw new Error('[sync-openalgo-frontend] the words this repository states name no word, and a page speaks the words of one');
-  return Object.fromEntries(rows);
+  return Object.fromEntries(attributesOf(words));
 }
 
 /**
@@ -120,8 +111,7 @@ function saidOnPage(held) {
 function landFrontend(payload, built) {
   const page = join(built.frontend, PAGE);
   writeFileSync(page, saidOnPage(readFileSync(page, 'utf8')), 'utf8');
-  const words = join(built.frontend, ARTIFACTS, WORDS_CARD);
-  writeFileSync(words, `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(wordsOf(readFileSync(at(payload.words), 'utf8')), null, 2)});\nimport './${SPEAK_CARD}';\n`, 'utf8');
+  writeFileSync(join(built.frontend, ARTIFACTS, WORDS_CARD), wordsScript(at(payload.words)), 'utf8');
   const speak = readFileSync(at(payload.speaker), 'utf8');
   writeFileSync(join(built.frontend, ARTIFACTS, SPEAK_CARD), `${speak}\nspeak();\n`, 'utf8');
 }

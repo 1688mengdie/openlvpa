@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
-import { frontendProduct, mirrorRoot, seriesHome, segmentsOf } from './absorbed-sources.mjs';
+import { frontendProduct, frontendRoot, mirrorRoot, seriesHome, segmentsOf } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
+import { attributesOf, wordsCss } from './word-css.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
 const PYTHON = /^cpython-3\.(\d+)\.(\d+)-([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)$/u;
@@ -38,9 +39,51 @@ const PAYLOAD_PLACE = ['src', 'apps', 'desktop', 'resources', 'openalgo-payload'
 
 const RUNTIME = join('crates', 'seams', 'openalgo-backend', 'runtime.py');
 
-const CSP = ['app', 'csp.py'];
+const SEAL = join('crates', 'seams', 'openalgo-backend', 'seal_payload.py');
 
-const FRAME_DENIAL = '    headers["X-Frame-Options"] = "DENY"\n';
+const WORDS = 'crates/seams/openalgo-words/words.ts';
+
+const STYLE = ['src', 'index.css'];
+
+const WORD_ASSETS = ['src', 'assets'];
+
+const WORDS_FILE = 'openalgo-words.css';
+
+const WORDS_IMPORT = '@import "./assets/openalgo-words.css";';
+
+const TITLE = 'OpenAlgo';
+
+const LOCALE = 'zh-CN';
+
+const SAMPLE = '.sample.env';
+
+const ENVIRONMENT_FILE = '.env';
+
+const ENV_CHECK = ['utils', 'env_check.py'];
+
+const SECRETS = '_NEW_ENV_SECRETS';
+
+const REQUIRED = 'required_vars';
+
+const TEMPLATE = 'OPENALGO_PLACEHOLDER_';
+
+const SALT_ROW = 'SALT';
+
+const MINTED = 32;
+
+const SALT_MINTED = 16;
+
+const CLOSED_TABLE = '\n}';
+
+const ATTRIBUTE = /^\s*"([^"]+)"\s*:/u;
+
+const NAMED = /"([^"]+)"/u;
+
+const ROW_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+const SITE = 'HOST_SERVER';
+
+const CALLBACK = 'REDIRECT_URL';
 
 const RESOURCE_CARD = ['scripts', 'desktop-nsh-package-common.mjs'];
 
@@ -208,6 +251,86 @@ function installPython(uv, work, runtime, target, environment) {
   return join(runtime, target.executable);
 }
 
+function rowsOf(template) {
+  const rows = new Map();
+  for (const line of template.split('\n')) {
+    const held = line.trim();
+    if (held === '' || held.startsWith('#') || !held.includes('=')) continue;
+    const name = held.slice(0, held.indexOf('=')).trim();
+    if (ROW_NAME.test(name)) rows.set(name, line);
+  }
+  return rows;
+}
+
+function requiredOf(stated) {
+  const at = stated.indexOf(`${REQUIRED} = [`);
+  if (at < 0) throw new Error(`[openalgo-payload] ${ENV_CHECK.join('/')} states no ${REQUIRED}, and the variables the app boots on are named there`);
+  const names = [];
+  for (const line of stated.slice(at).split('\n').slice(1)) {
+    if (line.includes(']')) break;
+    const found = NAMED.exec(line);
+    if (found !== null) names.push(found[1]);
+  }
+  return names;
+}
+
+function secretsOf(stated) {
+  const at = stated.indexOf(`${SECRETS} = `);
+  if (at < 0) throw new Error(`[openalgo-payload] ${ENV_CHECK.join('/')} states no ${SECRETS}, and the secrets a new install mints stand named there`);
+  const body = stated.slice(at);
+  const closed = body.indexOf(CLOSED_TABLE);
+  return [...(closed < 0 ? body : body.slice(0, closed)).matchAll(ATTRIBUTE)].map((found) => found[1]);
+}
+
+/**
+ * The page of this app, said in the locale of this product and drawn under the frame the host runs it in: the shell is
+ * written in the locale, titled in the words of the one table this repository states, and every path the page addresses
+ * is answered by a route the app states in Python.
+ */
+function seal(interpreter, tool, served, payload, artifact, work, environment) {
+  const rules = JSON.parse(command(interpreter, [tool, '--part', 'routes', '--root', served], work, environment));
+  const answered = rules.map((rule) => rule.replace(/\/+$/u, '') || '/');
+  const frontend = join(payload, 'app', artifact);
+  const assets = join(frontend, 'assets');
+  const sources = [join(frontend, 'index.html'), ...(existsSync(assets) ? readdirSync(assets).filter((name) => name.endsWith('.js')).map((name) => join(assets, name)) : [])];
+  const drawn = new Set();
+  for (const file of sources) {
+    for (const piece of readFileSync(file, 'utf8').split(/["'`]/u)) {
+      if (!piece.startsWith('/') || piece.startsWith('//') || /\s/u.test(piece)) continue;
+      if (piece.length > 1) drawn.add(piece.replace(/\/+$/u, '') || '/');
+    }
+  }
+  const lost = [...drawn].filter(
+    (path) => !path.split('/').some((part) => part.startsWith(':')) && !answered.some((rule) => rule === path || (rule.endsWith('/*') && path.startsWith(rule.slice(0, -1)))),
+  );
+  if (lost.length > 0) throw new Error(`[openalgo-payload] the page of this app addresses paths no route of it answers: ${lost.slice(0, 8).join(', ')}`);
+  command(interpreter, [tool, '--part', 'framing', '--payload', payload], work, environment);
+  const words = new Map(attributesOf(readFileSync(join(REPOSITORY_ROOT, ...segmentsOf(WORDS)), 'utf8')));
+  rewrite(join(frontend, 'index.html'), (text) => {
+    const open = text.indexOf('<html');
+    const language = text.indexOf('lang=', open);
+    if (language < 0) throw new Error('[openalgo-payload] the page of this app states no language of its own');
+    const quote = text[language + 'lang='.length];
+    const rest = text.indexOf(quote, language + 'lang='.length + 1);
+    if (rest < 0) throw new Error('[openalgo-payload] the page of this app opens no language value');
+    const said = `${text.slice(0, language)}lang=${quote}${LOCALE}${text.slice(rest)}`;
+    const start = said.indexOf('<title>');
+    const end = said.indexOf('</title>');
+    if (start < 0 || end < 0) throw new Error('[openalgo-payload] the page of this app states no title');
+    return `${said.slice(0, start)}<title>${words.get(TITLE) ?? TITLE}</title>${said.slice(end + '</title>'.length)}`;
+  });
+}
+
+/** The words the page is said in, beside the one style sheet its build draws from, in the two lines that sheet opens on. */
+export function landWords(project) {
+  const root = frontendRoot(project, mirrorRoot);
+  const style = join(root, ...STYLE);
+  const held = readFileSync(style, 'utf8');
+  writeFileSync(style, `${WORDS_IMPORT}\n${held}`, 'utf8');
+  mkdirSync(join(root, ...WORD_ASSETS), { recursive: true });
+  writeFileSync(join(root, ...WORD_ASSETS, WORDS_FILE), wordsCss(join(REPOSITORY_ROOT, ...segmentsOf(WORDS))), 'utf8');
+}
+
 export function buildOpenAlgoPayload(project, environment) {
   const product = mirrorRoot(seriesHome());
   const payload = join(product, ...PAYLOAD_PLACE);
@@ -228,15 +351,8 @@ export function buildOpenAlgoPayload(project, environment) {
   const servedFrontend = join(payload, 'app', frontendTarget);
   mkdirSync(servedFrontend, { recursive: true });
   cpSync(frontend.artifact, servedFrontend, { recursive: true, dereference: true });
-  rewrite(join(payload, ...CSP), (text) => substitute(text, FRAME_DENIAL, '', 'the payload csp.py'));
   copyFileSync(join(REPOSITORY_ROOT, RUNTIME), join(payload, 'runtime.py'));
-  rewrite(join(product, ...RESOURCE_CARD), (text) => substitute(text, RESOURCE_ROW, RESOURCE_ROW + RESOURCE_ADDITION, 'the product resource card'));
-  rewrite(join(product, ...WORKER_CARD), (text) => {
-    let card = substitute(text, WORKER_IMPORTS, WORKER_IMPORTS_ADDITION, 'the product worker');
-    card = substitute(card, WORKER_SPAWN, WORKER_SPAWN_ADDITION, 'the product worker');
-    for (const [anchor, replacement] of WORKER_FIELDS) card = substitute(card, anchor, replacement, 'the product worker');
-    return substitute(card, WORKER_KILL, WORKER_KILL_ADDITION, 'the product worker');
-  });
+  copyFileSync(requirements, join(payload, 'requirements.txt'));
   const runtime = join(payload, 'python', 'current');
   rmSync(runtime, { recursive: true, force: true });
   const work = mkdtempSync(join(tmpdir(), 'openalgo-payload-'));
@@ -247,9 +363,38 @@ export function buildOpenAlgoPayload(project, environment) {
     const uvEnvironment = environmentOf(environment, work);
     interpreter = installPython(uv, work, runtime, target, uvEnvironment);
     command(uv, ['--no-config', '--no-python-downloads', 'pip', 'install', '--system', '--python', interpreter, '--link-mode', 'copy', '-r', requirements], work, uvEnvironment);
-    copyFileSync(requirements, join(payload, 'requirements.txt'));
+    const tool = join(REPOSITORY_ROOT, ...segmentsOf(SEAL));
+    const addresses = JSON.parse(command(interpreter, [tool, '--part', 'addresses', '--root', join(payload, 'app')], work, uvEnvironment));
+    const rows = rowsOf(readFileSync(join(served, SAMPLE), 'utf8'));
+    const stated = readFileSync(join(served, ...ENV_CHECK), 'utf8');
+    const secrets = secretsOf(stated);
+    const required = requiredOf(stated);
+    const plan = { ...addresses, CORS_ALLOWED_ORIGINS: addresses[SITE], FLASK_DEBUG: 'False', CSP_FRAME_ANCESTORS: "'*'", CSP_ENABLED: 'TRUE' };
+    plan[CALLBACK] = `${addresses[SITE]}/<broker>/callback`;
+    const missing = [...new Set([...Object.keys(plan), ...secrets, ...required])].filter((name) => !rows.has(name));
+    if (missing.length > 0) throw new Error(`[openalgo-payload] ${SAMPLE} of this app states no ${missing.join(', ')}`);
+    const minted = new Map();
+    for (const name of secrets) {
+      if (!rows.get(name).includes(TEMPLATE)) continue;
+      minted.set(name, randomBytes(name.includes(SALT_ROW) ? SALT_MINTED : MINTED).toString('hex'));
+    }
+    const text = [...rows]
+      .map(([name, line]) => {
+        if (Object.hasOwn(plan, name)) return `${name} = '${plan[name]}'`;
+        return minted.has(name) ? `${name} = '${minted.get(name)}'` : line;
+      })
+      .join('\n');
+    for (const name of [SAMPLE, ENVIRONMENT_FILE]) writeFileSync(join(payload, name), `${text}\n`, 'utf8');
+    seal(interpreter, tool, served, payload, frontendTarget, work, uvEnvironment);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+  rewrite(join(product, ...RESOURCE_CARD), (text) => substitute(text, RESOURCE_ROW, RESOURCE_ROW + RESOURCE_ADDITION, 'the product resource card'));
+  rewrite(join(product, ...WORKER_CARD), (text) => {
+    let card = substitute(text, WORKER_IMPORTS, WORKER_IMPORTS_ADDITION, 'the product worker');
+    card = substitute(card, WORKER_SPAWN, WORKER_SPAWN_ADDITION, 'the product worker');
+    for (const [anchor, replacement] of WORKER_FIELDS) card = substitute(card, anchor, replacement, 'the product worker');
+    return substitute(card, WORKER_KILL, WORKER_KILL_ADDITION, 'the product worker');
+  });
   return { payload, interpreter };
 }
