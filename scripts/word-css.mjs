@@ -98,7 +98,10 @@ export function wordsScript(path) {
     `  for (const record of records) for (const node of record.addedNodes) note(node);`,
     `}).observe(document.documentElement, { childList: true, subtree: true });`,
     `document.addEventListener('submit', restore, true);`,
+    `const STOP = new MessageChannel();`,
+    `const opened = new Promise((resolve) => { STOP.port1.onmessage = () => { if (globalThis.__openalgoWords === undefined) return; STOP.port1.onmessage = null; resolve(); }; });`,
+    `opened.then(() => import('./openalgo-i18n.mjs'));`,
     `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(table, null, 2)});`,
-    `import './openalgo-i18n.mjs';`,
+    `STOP.port2.postMessage(null);`,
   ].join('\n');
 }
