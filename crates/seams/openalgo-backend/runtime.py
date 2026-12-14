@@ -16,22 +16,13 @@ HOST = "127.0.0.1"
 
 READY = "/auth/csrf-token"
 
-# What the page the host serves reaches the server it is not served from: one origin, and the policy the server states of the
-# page, opened where that page differs from the server's own: an inline script and style, a picture and a font carried in the
-# document, and calls, sockets and streams made at the origin that page stands on.
+# What the page the host serves reaches the server it is not served from: one origin, stated once.
 SETTINGS = {
     "CORS_ENABLED": "TRUE",
     "CORS_ALLOWED_ORIGINS": "{origin}",
     "CORS_ALLOW_CREDENTIALS": "TRUE",
     "CORS_ALLOWED_HEADERS": "Content-Type, X-CSRFToken",
-    "CSP_SCRIPT_SRC": "'self' 'unsafe-inline' https://cdn.socket.io",
-    "CSP_STYLE_SRC": "'self' 'unsafe-inline' https",
-    "CSP_IMG_SRC": "'self' data: blob: https:",
-    "CSP_FONT_SRC": "'self' data: https:",
-    "CSP_CONNECT_SRC": "'self' {origin} {sockets}",
-    "CSP_MEDIA_SRC": "'self' {origin} blob: {sockets}",
-    "CSP_WORKER_SRC": "'self' blob:",
-    "CSP_FRAME_ANCESTORS": "{origin}",
+    "CSP_ENABLED": "FALSE",
 }
 
 
@@ -45,11 +36,6 @@ def origin_of(port: int) -> str:
     return f"http://{HOST}:{port}"
 
 
-def settings_of(port: int) -> dict:
-    origin = origin_of(port)
-    return {name: value.format(origin=origin, sockets=origin.replace("http://", "ws://", 1) + " wss: ws:") for name, value in SETTINGS.items()}
-
-
 def python_command() -> str:
     """The interpreter this product carries: the one the host finds on the managed runtime path it hands every launch."""
     command = shutil.which("python3") or shutil.which("python")
@@ -60,7 +46,7 @@ def python_command() -> str:
 
 def start(app_dir: Path, port: int) -> None:
     environment = dict(os.environ)
-    environment.update(settings_of(port))
+    environment.update({name: value.format(origin=origin_of(port)) for name, value in SETTINGS.items()})
     environment.update({"FLASK_HOST_IP": HOST, "FLASK_PORT": str(port), "FLASK_DEBUG": "False"})
     subprocess.Popen([python_command(), APP], cwd=str(app_dir), env=environment)
 

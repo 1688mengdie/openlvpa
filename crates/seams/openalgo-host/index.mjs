@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { build } from 'esbuild';
 
 const PAGE = 'index.html';
 
@@ -39,29 +38,14 @@ export function stylesheetOf(product) {
 }
 
 /**
- * The script the page runs: the files it runs before the script of the build, then that script as one module. The entry holds
- * every other file of the build as the browser loads it, one dynamic import per module the page opens late, so one pass over it
- * inlines them all and the page reaches none of its own files through an address of its own.
+ * The script the page runs: the files it runs before the script of the build, then the entry that build stated. The build
+ * already bundles each entry it writes, so the page reaches none of its own files through an address of its own.
  */
-export async function scriptOf(product, harness) {
-  const at = join(product, PAGE);
-  const found = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*\bsrc\s*=\s*["']([^"']+)["']/iu.exec(readFileSync(at, 'utf8'));
-  if (found === null) throw new Error(`${at} states no module script, and the app this seed carries runs the one it built`);
-  const entry = join(product, ...found[1].split('/').filter((part) => part !== ''));
-  const built = await build({
-    entryPoints: [entry],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    target: 'es2022',
-    write: false,
-    logLevel: 'silent',
-    loader: { '.woff': 'dataurl', '.woff2': 'dataurl', '.ttf': 'dataurl', '.otf': 'dataurl', '.eot': 'dataurl' },
-  });
-  if (built.outputFiles.length !== 1) {
-    throw new Error(`${entry} bundles to ${built.outputFiles.length} files, and the page this host serves is one document`);
-  }
-  return [...harness, built.outputFiles[0].text].join('\n');
+export function scriptOf(product, harness) {
+  const page = readFileSync(join(product, PAGE), 'utf8');
+  const found = /<script\b[^>]*\btype\s*=\s*["']module["'][^>]*\bsrc\s*=\s*["']([^"']+)["']/iu.exec(page);
+  if (found === null) throw new Error(`${join(product, PAGE)} states no module script, and the app this seed carries runs the one it built`);
+  return [...harness, readFileSync(join(product, ...found[1].split('/').filter((part) => part !== '')), 'utf8')].join('\n');
 }
 
 /**

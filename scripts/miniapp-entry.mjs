@@ -87,19 +87,18 @@ function metaOf(payload) {
   )}\n`;
 }
 
-async function landAndReleasePayload(project, address) {
+function landAndReleasePayload(project, address) {
   const payload = declaration();
   const product = frontendProduct(project).artifact;
   const card = readJsonIn(at(payload.cards[0]));
   const words = wordsOf(readFileSync(at(payload.words), 'utf8'));
   const page = pageOf(product, { ...card, locale: payload.locale });
-  const script = await scriptOf(product, harnessOf(HARNESS, words, address));
   landPayload(
     payload,
     new Map([
       ['index.html', page],
       ['style.css', stylesheetOf(product)],
-      ['ui.js', script],
+      ['ui.js', scriptOf(product, harnessOf(HARNESS, words, address))],
       ['worker.js', ''],
       ['esm_dependencies.json', '[]'],
     ]),

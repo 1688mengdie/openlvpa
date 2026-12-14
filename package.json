@@ -8,8 +8,5 @@
   "scripts": {
     "desktop:build": "node scripts/desktop-build.mjs",
     "desktop:dev": "node scripts/dev.mjs"
-  },
-  "devDependencies": {
-    "esbuild": "0.27.2"
   }
 }
