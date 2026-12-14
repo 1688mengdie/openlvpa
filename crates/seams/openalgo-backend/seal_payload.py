@@ -48,11 +48,73 @@ def route_of(decorators):
     return rules
 
 
+def prefix_of(rule):
+    return folded(rule.split("<", 1)[0])
+
+
+def storage_of(node):
+    names = set()
+    for held in node.body:
+        if not isinstance(held, ast.Assign):
+            continue
+        if not any(isinstance(leaf, ast.Call) and isinstance(leaf.func, ast.Name) and leaf.func.id == "Path" for leaf in ast.walk(held.value)):
+            continue
+        for target in held.targets:
+            if isinstance(target, ast.Name):
+                names.add(target.id)
+    return names
+
+
+def named_depth(node, names, depth):
+    if depth == 0:
+        return False
+    if isinstance(node, ast.Name):
+        return node.id in names
+    if isinstance(node, ast.Attribute):
+        return named_depth(node.value, names, depth - 1)
+    if isinstance(node, ast.BinOp):
+        return named_depth(node.left, names, depth - 1) or named_depth(node.right, names, depth - 1)
+    return False
+
+
+def directory_of(node, names):
+    for leaf in ast.walk(node):
+        if not isinstance(leaf, ast.Call):
+            continue
+        func = leaf.func
+        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        if name != "send_from_directory" or not leaf.args:
+            continue
+        if named_depth(leaf.args[0], names, 3):
+            return True
+    return False
+
+
+def reaches(node, wanted):
+    for leaf in ast.walk(node):
+        if isinstance(leaf, ast.Call):
+            func = leaf.func
+            name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+            if name == wanted:
+                return True
+    return False
+
+
 def routes(source):
     held = set()
-    for node in ast.walk(ast.parse(Path(source).read_text(encoding="utf-8"), filename=str(source))):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            held |= route_of(node.decorator_list)
+    trees = [ast.parse(path.read_text(encoding="utf-8"), filename=str(path)) for path in sorted(Path(source).rglob("*.py"))]
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                held |= route_of(node.decorator_list)
+    for tree in trees:
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if directory_of(node, storage_of(node)):
+                held |= {prefix_of(rule) for rule in route_of(node.decorator_list)}
+            if reaches(node, "serve_react_app"):
+                held.add("/")
     return sorted(held)
 
 
