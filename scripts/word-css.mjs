@@ -8,8 +8,6 @@ const STRING = /^[A-Za-z][A-Za-z0-9]*$/u;
 
 const COMBINING = /[\u0300-\u036f]/gu;
 
-const WORDS_ATTRIBUTE = 'data-lvpa-word';
-
 const unescaped = (held) => held.replace(/\\(.)/gu, '$1');
 
 const attribute = (value) => JSON.stringify(value).replace(/^"|"$/gu, '');
@@ -38,45 +36,37 @@ export function wordsCss(path) {
 }
 
 /**
- * The script the page of this app is said in: every word of the one table stands in it, the speaker of the table reads
- * it, and what the page puts in a form control is put back in the word the server reads it by.
+ * The script the page of this app is said in: every word of the one table stands in it, the reader of the table reads
+ * it, and no word the page is said in is ever put in a form control.
  */
-export function wordsScript(path, speaker) {
-  const rows = attributesOf(readFileSync(path, 'utf8'));
-  const table = Object.fromEntries(rows);
+export function wordsScript(path) {
+  const table = Object.fromEntries(attributesOf(readFileSync(path, 'utf8')));
   return [
     '(() => {',
     `const words = Object.freeze(${JSON.stringify(table)});`,
-    `const told = new WeakMap();`,
+    `const kept = [];`,
     `const note = (el) => {`,
     `  if (el.nodeType !== Node.ELEMENT_NODE) return;`,
-    `  for (const child of el.querySelectorAll('input,textarea,select')) {`,
-    `    if (told.has(child)) continue;`,
-    `    const saying = child.getAttribute('placeholder') ?? child.getAttribute('aria-label') ?? child.getAttribute('name') ?? '';`,
-    `    if (child.tagName === 'SELECT' || child.getAttribute('type') === 'password' || child.getAttribute('type') === 'hidden') continue;`,
-    `    if (!Object.hasOwn(words, saying.trim())) continue;`,
-    `    told.set(child, saying.trim());`,
-    `    child.setAttribute(${JSON.stringify(WORDS_ATTRIBUTE)}, saying.trim());`,
-    `    if (child.value === '') child.placeholder = words[saying.trim()];`,
+    `  for (const child of el.querySelectorAll('input,textarea')) {`,
+    `    if (kept.some((held) => held.el === child)) continue;`,
+    `    if (['password', 'hidden', 'checkbox', 'radio', 'file', 'submit', 'button'].includes(child.getAttribute('type') ?? '')) continue;`,
+    `    if (child.labels === undefined) continue;`,
+    `    const saying = child.getAttribute('placeholder') ?? '';`,
+    `    if (!Object.hasOwn(words, saying)) continue;`,
+    `    kept.push({ el: child, saying });`,
     `  }`,
     `};`,
-    `const original = globalThis.fetch;`,
-    `globalThis.fetch = async (...args) => {`,
-    `  const [where, init] = args;`,
-    `  const body = init?.body;`,
-    `  if (typeof body === 'string') {`,
-    `    let said = body;`,
-    `    for (const [source, target] of Object.entries(words)) said = said.split(JSON.stringify(target)).join(JSON.stringify(source));`,
-    `    args[1] = { ...init, body: said };`,
+    `const restore = () => {`,
+    `  for (const held of kept) {`,
+    `    if (held.el.value !== words[held.saying]) continue;`,
+    `    held.el.value = held.saying;`,
+    `    held.el.dispatchEvent(new Event('input', { bubbles: true }));`,
     `  }`,
-    `  const response = await original(...args);`,
-    `  note(document.body);`,
-    `  return response;`,
     `};`,
     `new MutationObserver((records) => {`,
     `  for (const record of records) for (const node of record.addedNodes) note(node);`,
     `}).observe(document.documentElement, { childList: true, subtree: true });`,
-    `})();`,
+    `document.addEventListener('submit', restore, true);`,
     `globalThis.__openalgoWords = Object.freeze(${JSON.stringify(table, null, 2)});`,
     `import './openalgo-i18n.mjs';`,
   ].join('\n');
