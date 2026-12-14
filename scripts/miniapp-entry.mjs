@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 import { frontendScript, mirrorRoot, readJsonIn, segmentsOf, seriesHome } from './absorbed-sources.mjs';
-import { attributesOf, wordsScript } from './word-css.mjs';
+import { wordsScript } from './word-css.mjs';
 
 const DECLARATION = join(REPOSITORY_ROOT, 'scripts', 'miniapp-payload.json');
 
@@ -56,11 +56,6 @@ export function payloadProject(projects, payload) {
     throw new Error(`[sync-openalgo-frontend] ${DECLARATION} names \`source\` as ${JSON.stringify(payload.source)}, and no absorbed tree is declared under that id`);
   }
   return project;
-}
-
-/** The words a page speaks, read off the one table this repository states: a key, and the word the page says for it. */
-function wordsOf(words) {
-  return Object.fromEntries(attributesOf(words));
 }
 
 /**
