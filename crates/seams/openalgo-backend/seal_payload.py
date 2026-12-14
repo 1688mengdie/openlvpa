@@ -65,15 +65,13 @@ def storage_of(node):
     return names
 
 
-def named_depth(node, names, depth):
-    if depth == 0:
-        return False
+def named_depth(node, names):
     if isinstance(node, ast.Name):
         return node.id in names
     if isinstance(node, ast.Attribute):
-        return named_depth(node.value, names, depth - 1)
+        return named_depth(node.value, names)
     if isinstance(node, ast.BinOp):
-        return named_depth(node.left, names, depth - 1) or named_depth(node.right, names, depth - 1)
+        return named_depth(node.left, names) or named_depth(node.right, names)
     return False
 
 
@@ -85,7 +83,7 @@ def directory_of(node, names):
         name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
         if name != "send_from_directory" or not leaf.args:
             continue
-        if named_depth(leaf.args[0], names, 3):
+        if named_depth(leaf.args[0], names):
             return True
     return False
 
