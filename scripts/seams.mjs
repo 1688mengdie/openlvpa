@@ -2,6 +2,7 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, workPath } from './absorbed-sources.mjs';
+import { membersRows } from './sync-absorbed-members.mjs';
 
 /** The one card this repository states of the crates it adds to the tree whose workspace it composes. */
 const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
@@ -167,20 +168,26 @@ export function seamSites() {
 /** The one row a crate of the seams states of this product's module: one path, relative to that crate's own card. */
 function landEdgeDependency(crate, edge) {
   const card = join(seamRoot(), ...segmentsOf(crate), CARD);
-  const lines = readFileSync(card, 'utf8').split('\n');
-  const open = lines.findIndex((line) => /^\s*\[dependencies\]\s*$/u.test(line));
-  if (open === -1) throw new Error(`[seams] ${card} states no [dependencies] table, and ${crate} reads ${EDGE_CRATE} through one`);
-  const close = lines.findIndex((line, at) => at > open && /^\s*\[/u.test(line));
-  const end = close === -1 ? lines.length : close;
-  const key = new RegExp(`^\\s*${EDGE_CRATE}\\s*=`, 'u');
-  if (lines.slice(open + 1, end).some((line) => key.test(line))) {
-    throw new Error(`[seams] ${card} states ${EDGE_CRATE} already, and the one row it states of it stands written once`);
-  }
   const path = relative(dirname(card), join(productRoot(), ...segmentsOf(edge.at))).split(sep).join('/');
-  const row = `${EDGE_CRATE} = { path = ${JSON.stringify(path)} }`;
-  const written = [...lines.slice(0, end), row, ...lines.slice(end)];
-  writeFileSync(card, written.join('\n'), 'utf8');
-  return `${crate}: ${row}`;
+  return {
+    file: relative(seamRoot(), card).split(sep).join('/'),
+    table: ['dependencies'],
+    key: EDGE_CRATE,
+    value: { set: `{ path = ${JSON.stringify(path)} }` },
+  };
+}
+
+/** The members the product root states, one row each, written into the root card by the tool that reads keys of a TOML card. */
+function landMembersCard() {
+  const changes = membersRows().map((member) => ({
+    file: CARD,
+    table: ['workspace'],
+    key: 'members',
+    value: { append: JSON.stringify(member) },
+  }));
+  const at = workPath('members.json');
+  writeFileSync(at, `${JSON.stringify({ changes })}\n`, 'utf8');
+  return at;
 }
 
 /** The rewrite tool this repository states, copied into the middle place so its build lands there and dissolves with it. */
@@ -218,8 +225,13 @@ export function applySeams(environment = process.env) {
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   if (edge === undefined) throw new Error(`[seams] ${ADAPTER_CARD} names no ${EDGE_CRATE}, and every crate of ${SEAM_CARD} stands stated to read it`);
   const edges = crates.map((crate) => landEdgeDependency(crate.crate, edge));
+  const changes = workPath('changes.json');
+  writeFileSync(changes, `${JSON.stringify({ changes: edges })}\n`, 'utf8');
+  const members = landMembersCard();
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
   standRun(rewrite, [seamRoot(), SEAM_CARD], { cwd: tool, environment });
+  standRun(rewrite, [seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
+  standRun(rewrite, [seamRoot(), SEAM_CARD, members], { cwd: tool, environment });
   return { crates: crates.map((crate) => crate.crate), edges };
 }

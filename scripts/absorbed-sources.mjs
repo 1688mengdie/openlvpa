@@ -2,7 +2,6 @@
 
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { readJsonText, readStringArray } from './toml-lines.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
@@ -29,7 +28,58 @@ const PAGE = 'index.html';
 const PACKAGE_CARD = 'package.json';
 
 export function readJsonIn(at) {
-  return readJsonText(readFileSync(at, 'utf8'), at);
+  const text = readFileSync(at, 'utf8');
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${at} is not readable as JSON (${error.message})`);
+  }
+}
+
+function readStringArray(text, key, sourceName) {
+  const lines = text.split('\n');
+  const open = new RegExp(`^\\s*${key}\\s*=\\s*\\[`);
+  let start = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (open.test(lines[i])) {
+      start = i + 1;
+      break;
+    }
+  }
+  if (start === -1) {
+    throw new Error(`${sourceName}: no "${key} = [" array found`);
+  }
+  const entries = [];
+  for (let i = start; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^\s*\]/.test(line)) {
+      return entries;
+    }
+    const trimmed = (line.endsWith('\r') ? line.slice(0, -1) : line).trim();
+    if (trimmed === '' || trimmed.startsWith('#')) {
+      continue;
+    }
+    const match = trimmed.match(/^"([^"]+)"\s*,?$/);
+    if (!match) {
+      throw new Error(`${sourceName}:${i + 1}: expected a quoted path, found: ${trimmed}`);
+    }
+    entries.push(match[1]);
+  }
+  throw new Error(`${sourceName}: "${key}" array is not closed`);
+}
+
+export function memberRows() {
+  const rows = [];
+  for (const project of compiledProjects()) {
+    const text = readFileSync(takenCard(project), 'utf8');
+    const prefix = relative(mirrorRoot(project), productRoot()).split(sep).join('/');
+    for (const entry of readStringArray(text, 'members', `${project.id}/${TREE_MANIFEST}`)) {
+      if (entry === '.') continue;
+      const member = prefix === '' ? treeMember(entry) : `${prefix}/${treeMember(entry)}`;
+      rows.push(member);
+    }
+  }
+  return [...new Set(rows)];
 }
 
 function declaration() {
@@ -193,10 +243,6 @@ export function segmentsOf(place) {
   return String(place ?? '').replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
 }
 
-export function rootCardPath() {
-  return join(productRoot(), TREE_MANIFEST);
-}
-
 export function shellCardOf(project) {
   const declared = project?.sync?.shell;
   const entry = typeof declared?.entry === 'string' ? declared.entry : null;
@@ -219,20 +265,6 @@ function treeMember(entry) {
     throw new Error(`[absorbed-sources] ${JSON.stringify(entry)} climbs above the tree root, and a member stands inside it`);
   }
   return segmentsOf(entry).join('/');
-}
-
-export function memberRows() {
-  const rows = [];
-  for (const project of compiledProjects()) {
-    const text = readFileSync(takenCard(project), 'utf8');
-    const prefix = relative(mirrorRoot(project), productRoot()).split(sep).join('/');
-    for (const entry of readStringArray(text, 'members', `${project.id}/${TREE_MANIFEST}`)) {
-      if (entry === '.') continue;
-      const member = prefix === '' ? treeMember(entry) : `${prefix}/${treeMember(entry)}`;
-      rows.push(`"${member}",`);
-    }
-  }
-  return [...new Set(rows)];
 }
 
 function hiddenFromWalk(where) {
