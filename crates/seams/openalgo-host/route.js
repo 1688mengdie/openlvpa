@@ -3,21 +3,14 @@ const own = (() => {
   return at.protocol === 'blob:' || at.protocol === 'data:' ? at : null;
 })();
 
-const shown = (url) => (url === undefined || url === null ? '/' : String(url));
-
-const under = () => (location.hash.startsWith('#/') ? location.hash.slice(1) : '/');
-
-/**
- * The page the host serves carries no address of its own: one document, and the path the page stands at is the one it keeps for
- * itself. A navigation stays in the document and the address the page reads back is the server's own, where the calls it makes
- * and the files it names stand.
- */
 if (own !== null) {
   const kept = { state: null };
+  const said = (url) => (url === undefined || url === null ? '/' : String(url));
+  const under = () => (location.hash.startsWith('#') ? location.hash.slice(1) : '/');
   const record = (state, url) => {
     kept.state = state ?? null;
-    const text = shown(url);
-    return text.startsWith('/') ? `#${text}` : text;
+    const text = said(url);
+    return text.startsWith('/') ? `${own.origin}${text}` : text;
   };
   const from = { pushState: history.pushState, replaceState: history.replaceState };
   history.pushState = function pushState(state, unused, url) {
