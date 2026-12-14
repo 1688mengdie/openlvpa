@@ -20,7 +20,11 @@ let server = null;
 
 let beat = null;
 
+let limit = null;
+
 function release() {
+  clearTimeout(limit);
+  limit = null;
   clearInterval(beat);
   beat = null;
   const child = server;
@@ -45,12 +49,14 @@ function start() {
     const child = spawn(interpreter, [join(target, 'runtime.py')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     const late = [];
     let heard = false;
-    const limit = setTimeout(() => {
+    limit = setTimeout(() => {
       release();
       refused(new Error(`the server this app carries answered no address within ${READY_MS} ms`));
     }, READY_MS);
+    beat = setInterval(() => rpcEmit('heartbeat', Date.now()), BEAT_MS);
     const settle = () => {
       clearTimeout(limit);
+      limit = null;
       for (const line of late) console.log(line);
       late.length = 0;
     };
@@ -64,7 +70,6 @@ function start() {
           heard = true;
           globalThis.__openalgoOrigin = line;
           server = child;
-          beat = setInterval(() => rpcEmit('heartbeat', Date.now()), BEAT_MS);
           settle();
           ready(line);
           rpcEmit('origin', line);
