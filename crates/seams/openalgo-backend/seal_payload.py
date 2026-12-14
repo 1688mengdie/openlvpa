@@ -65,7 +65,7 @@ def field_of(tokens, index):
     scan = index - 1
     while scan >= 0 and tokens[scan].type in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT):
         scan -= 1
-    if scan < 0 or tokens[scan].string not in ("]", ")"):
+    if scan < 0 or tokens[scan].type != tokenize.OP or tokens[scan].string not in ("]", ")"):
         return None
     depth = 0
     while scan >= 0:
@@ -77,8 +77,18 @@ def field_of(tokens, index):
                 break
         scan -= 1
     if scan >= 1 and tokens[scan - 1].type == tokenize.STRING:
-        return tokens[scan - 1].string[1:-1]
+        return literal_of(tokens[scan - 1].string)
     return None
+
+
+def literal_of(held):
+    head = held.find(held[0])
+    tail = held.rfind(held[-1])
+    return held[head + 1 : tail]
+
+
+def replacing(token, replacement):
+    return (token.start, token.end, replacement)
 
 
 def framing(payload):
@@ -89,22 +99,27 @@ def framing(payload):
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
         edits = []
         for index, token in enumerate(tokens):
-            if token.type != tokenize.STRING or token.string[:1] not in ('"', "'"):
+            if token.type != tokenize.STRING:
                 continue
             name = field_of(tokens, index)
-            if name not in FRAMING:
-                continue
-            following = index + 1
-            while following < len(tokens) and tokens[following].type in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT):
-                following += 1
-            if following >= len(tokens) or tokens[following].string != "=":
-                continue
-            edits.append((token, FRAMING[name]))
-            changed += 1
+            if name in FRAMING:
+                following = index + 1
+                while following < len(tokens) and tokens[following].type in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT):
+                    following += 1
+                if following < len(tokens) and tokens[following].string == "=":
+                    edits.append(replacing(token, FRAMING[name]))
+                    changed += 1
+                    continue
+            if name == "getenv" and index >= 2 and tokens[index - 2].type == tokenize.NAME and tokens[index - 2].string == "os":
+                if index + 3 < len(tokens) and tokens[index + 1].string == "," and tokens[index + 3].type == tokenize.STRING:
+                    wanted = FRAMING.get(literal_of(token.string))
+                    if wanted is not None:
+                        edits.append(replacing(tokens[index + 3], wanted))
+                        changed += 1
         if edits:
             fixed = text
-            for token, replacement in sorted(edits, key=lambda held: held[0].start, reverse=True):
-                fixed = f"{fixed[: offset(text, token.start)]}{replacement}{fixed[offset(text, token.end) :]}"
+            for start, end, replacement in sorted(edits, key=lambda held: (held[0][0], held[0][1]), reverse=True):
+                fixed = f"{fixed[: offset(text, start)]}{replacement}{fixed[offset(text, end) :]}"
             files[source] = fixed
     if changed == 0:
         raise SystemExit("[openalgo-payload] the payload states no field the page of this app is drawn under")
