@@ -70,6 +70,15 @@ fn apply(given: &[String]) -> Result<(), String> {
         for row in rows {
             match row {
                 Value::Map(held) if held.iter().any(|(named, _)| named == "after") => {
+                    let beside = held
+                        .iter()
+                        .find(|(named, _)| named == "table" || named == "key" || named == "value");
+                    if let Some((named, _)) = beside {
+                        return Err(format!(
+                            "{}: a line states `after` beside `{named}`, and a line stands stated in one form only",
+                            path.display()
+                        ));
+                    }
                     placed.push(inserted(row)?);
                 }
                 _ => written.push(change(row)?),

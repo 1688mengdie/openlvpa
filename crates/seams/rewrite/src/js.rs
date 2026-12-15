@@ -47,19 +47,28 @@ pub fn insert(text: &str, one: &Insert) -> Result<String, String> {
         [] => return Err(format!("states no line standing `{wanted}`")),
         many => return Err(format!("holds {} lines standing `{wanted}`", many.len())),
     };
-    let at = text
-        .match_indices('\n')
-        .nth(index)
-        .map_or(text.len(), |(at, _)| at);
+    let mut at = 0usize;
+    let mut carry = "\n";
+    let mut begin = 0usize;
+    for (on, line) in text.split_inclusive('\n').enumerate() {
+        let opening = line
+            .strip_suffix('\n')
+            .map_or(line, |head| head.strip_suffix('\r').map_or(head, |head| head));
+        if on == index {
+            at = begin + opening.len();
+            carry = if opening.len() + 2 > line.len() { "\n" } else { "\r\n" };
+            break;
+        }
+        begin = begin + line.len();
+    }
     let line = text[..at].rfind('\n').map_or(0, |one| one + 1);
     let indent: String = text[line..at]
         .chars()
         .take_while(|one| *one == ' ' || *one == '\t')
         .collect();
-    let ending = if text[..at].ends_with('\r') { "\r\n" } else { "\n" };
     let mut written = String::with_capacity(text.len() + indent.len() + one.insert.len() + 2);
     written.push_str(&text[..at]);
-    written.push_str(ending);
+    written.push_str(carry);
     written.push_str(&indent);
     written.push_str(one.insert.trim());
     written.push_str(&text[at..]);
