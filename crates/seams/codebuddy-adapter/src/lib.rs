@@ -7,11 +7,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const CODEBUDDY_HOST: &str = "copilot.tencent.com";
 
-pub struct AIConfig {
-    custom_headers: Option<HashMap<String, String>>,
-    api_key: String,
-}
-
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
 const ANONYMOUS_USER_PREFIX: &str = "anonymous_";
@@ -222,34 +217,30 @@ pub fn codebuddy_request_headers_from(
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
-    let config = AIConfig {
-        custom_headers: custom_headers.cloned(),
-        api_key: api_key.to_string(),
-    };
-    codebuddy_request_headers(&config, url, turn_request_id, request_body)
+    codebuddy_request_headers(custom_headers, api_key, url, turn_request_id, request_body)
 }
 
 pub(crate) fn codebuddy_request_headers(
-    config: &AIConfig,
+    custom_headers: Option<&HashMap<String, String>>,
+    api_key: &str,
     url: &str,
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
     debug_assert!(is_codebuddy_url(url));
-    let custom = config.custom_headers.as_ref();
     let mut headers: Vec<(&'static str, String)> = Vec::with_capacity(40);
 
     let anonymous = pinned_anonymous_identity();
     headers.push((
         "X-Conversation-Id",
-        configured_value(custom, "X-Conversation-Id")
+        configured_value(custom_headers, "X-Conversation-Id")
             .unwrap_or(&anonymous.conversation_id)
             .to_string(),
     ));
     headers.push(("X-CodeBuddy-Request", "1".to_string()));
-    headers.push(("X-Api-Key", config.api_key.clone()));
+    headers.push(("X-Api-Key", api_key.to_string()));
 
-    let conversation_request_id = configured_value(custom, "X-Conversation-Request-ID")
+    let conversation_request_id = configured_value(custom_headers, "X-Conversation-Request-ID")
         .map(str::to_string)
         .or_else(|| {
             turn_request_id
@@ -264,10 +255,10 @@ pub(crate) fn codebuddy_request_headers(
     headers.push(("X-Conversation-Request-ID", conversation_request_id));
 
     let (trace_id, parent_span_id) = codebuddy_turn_trace(request_body);
-    let trace_id = configured_value(custom, "X-B3-TraceId")
+    let trace_id = configured_value(custom_headers, "X-B3-TraceId")
         .unwrap_or(&trace_id)
         .to_string();
-    let parent_span_id = configured_value(custom, "X-B3-ParentSpanId")
+    let parent_span_id = configured_value(custom_headers, "X-B3-ParentSpanId")
         .unwrap_or(&parent_span_id)
         .to_string();
     let span_id = random_hex(16);
@@ -281,14 +272,10 @@ pub(crate) fn codebuddy_request_headers(
 
     headers.push((
         "X-User-Id",
-        configured_value(custom, "X-User-Id")
+        configured_value(custom_headers, "X-User-Id")
             .unwrap_or(&anonymous.user_id)
             .to_string(),
     ));
 
     headers
-}
-
-pub fn drops_degenerate_finish_reason(finish_reason: Option<&str>) -> bool {
-    finish_reason.is_some_and(|reason| reason.trim().is_empty())
 }

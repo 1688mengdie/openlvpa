@@ -1,21 +1,17 @@
 use std::collections::HashMap;
 
 use crate::wasm::QoderWasm;
+use crate::{QODER_GATEWAY_HOST, X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QODER_USER_INFO};
 
-pub(crate) const MODEL_BASE_URL: &str = "https://gateway.qoder.com.cn";
+pub const MODEL_BASE_URL: &str = QODER_GATEWAY_HOST;
 
-pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
+pub const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
 
-#[allow(dead_code)]
 pub(crate) const MODEL_LIST_URL: &str = "https://gateway.qoder.com.cn/api/v2/model/list?Encode=1";
 
 pub(crate) const DEFAULT_MODEL: &str = "auto";
 
 pub(crate) const MODEL_FORMAT: &str = "openai";
-
-pub(crate) const HEADER_UID: &str = "x-taiji-qoder-uid";
-pub(crate) const HEADER_USER_INFO: &str = "x-taiji-qoder-user-info";
-pub(crate) const HEADER_KEY: &str = "x-taiji-qoder-key";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QoderSignature {
@@ -27,9 +23,9 @@ pub struct QoderSignature {
 impl QoderSignature {
     pub fn to_materials(&self) -> HashMap<String, String> {
         let mut headers = HashMap::new();
-        headers.insert(HEADER_UID.to_string(), self.uid.clone());
-        headers.insert(HEADER_USER_INFO.to_string(), self.encrypt_user_info.clone());
-        headers.insert(HEADER_KEY.to_string(), self.key.clone());
+        headers.insert(X_TAIJI_QODER_UID.to_string(), self.uid.clone());
+        headers.insert(X_TAIJI_QODER_USER_INFO.to_string(), self.encrypt_user_info.clone());
+        headers.insert(X_TAIJI_QODER_KEY.to_string(), self.key.clone());
         headers
     }
 }

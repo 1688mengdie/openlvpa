@@ -2,22 +2,12 @@ use std::collections::HashMap;
 
 use crate::AIConfig;
 use crate::QoderSignedRequest;
+use crate::X_TAIJI_QODER_KEY;
+use crate::X_TAIJI_QODER_UID;
+use crate::X_TAIJI_QODER_USER_INFO;
+use crate::login::MODEL_BASE_URL;
 use crate::machine::qoder_machine_id;
 use crate::wasm::QoderWasm;
-
-pub(crate) const MODEL_BASE_URL: &str = "https://gateway.qoder.com.cn";
-
-#[allow(dead_code)]
-pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
-
-#[allow(dead_code)]
-pub(crate) const CLIENT_ID: &str = "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb";
-
-pub(crate) const X_TAIJI_QODER_UID: &str = "x-taiji-qoder-uid";
-
-pub(crate) const X_TAIJI_QODER_USER_INFO: &str = "x-taiji-qoder-user-info";
-
-pub(crate) const X_TAIJI_QODER_KEY: &str = "x-taiji-qoder-key";
 
 pub const QODER_COSY_VERSION: &str = "1.1.23";
 
@@ -72,7 +62,7 @@ pub(crate) fn signed_request(
     .to_string();
 
     let mut runtime = QoderWasm::instantiate()?;
-    let machine_id = qoder_machine_id();
+    let machine_id = qoder_machine_id()?;
     let ctx = runtime.context_new(
         &machine_id,
         QODER_COSY_VERSION,

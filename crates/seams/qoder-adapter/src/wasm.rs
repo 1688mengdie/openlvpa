@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
 use std::collections::HashMap;

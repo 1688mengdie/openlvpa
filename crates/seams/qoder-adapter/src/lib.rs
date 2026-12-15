@@ -1,7 +1,7 @@
 mod catalog;
 pub mod glue_spec;
 mod login;
-mod machine;
+pub mod machine;
 mod request;
 mod response;
 pub mod wasm;
@@ -30,18 +30,12 @@ pub struct AIConfig {
 }
 
 pub use login::{
-    QoderCredential, QoderRequestProfile, QoderSignature, derive_login_materials,
-    materials_for_pat, pat_login, refresh_credential, request_profile, suggested,
+    QoderCredential, QoderRequestProfile, QoderSignature, MODEL_BASE_URL, MODEL_REQUEST_URL,
+    derive_login_materials, materials_for_pat, pat_login, refresh_credential, request_profile,
+    suggested,
 };
 pub use request::{QODER_COSY_VERSION, gateway_model_key};
-pub use response::{
-    QueueRetryHint, UnfoldedFrame, envelope_is_unfamiliar, is_qoder_envelope, queue_retry_hint,
-    unfold_frame,
-};
-
-pub fn qoder_machine_id() -> String {
-    machine::qoder_machine_id()
-}
+pub use response::{QueueRetryHint, UnfoldedFrame, envelope_is_unfamiliar, queue_retry_hint};
 
 pub const QODER_GATEWAY_HOST: &str = "https://gateway.qoder.com.cn";
 
@@ -66,7 +60,9 @@ pub fn is_qoder_url(url: &str) -> bool {
         .next()
         .unwrap_or("");
     let host = authority.split(':').next().unwrap_or("");
-    host == "gateway.qoder.com.cn"
+    host == QODER_GATEWAY_HOST
+        .strip_prefix("https://")
+        .unwrap_or(QODER_GATEWAY_HOST)
 }
 
 pub fn qoder_header_pairs(
@@ -75,49 +71,32 @@ pub fn qoder_header_pairs(
     body: &str,
     signed_body: Option<&str>,
 ) -> Vec<(String, String)> {
-    qoder_header_map(&input.as_config(), url, body, signed_body)
-        .into_iter()
-        .filter_map(|(name, value)| {
-            let name = name?;
-            let value = value.to_str().ok()?;
-            Some((name.as_str().to_string(), value.to_string()))
-        })
-        .collect()
-}
-
-fn qoder_header_map(
-    config: &AIConfig,
-    url: &str,
-    body: &str,
-    signed_body: Option<&str>,
-) -> reqwest::header::HeaderMap {
-    if signed_body.is_none() {
-        return reqwest::header::HeaderMap::new();
-    }
-    let Some(signed) = request::signed_request(config, url, body, &config.model) else {
-        return reqwest::header::HeaderMap::new();
+    let Some(signed_body) = signed_body else {
+        return Vec::new();
     };
-    let mut headers = reqwest::header::HeaderMap::new();
-    if let Ok(value) = reqwest::header::HeaderValue::from_str("application/octet-stream") {
-        headers.insert(reqwest::header::CONTENT_TYPE, value);
+    let config = input.as_config();
+    let Some(signed) = request::signed_request(&config, url, body, &config.model) else {
+        return Vec::new();
+    };
+    let accept = signed
+        .headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("accept"));
+    let mut pairs = Vec::with_capacity(signed.headers.len() + 2);
+    pairs.push((
+        "content-type".to_string(),
+        "application/octet-stream".to_string(),
+    ));
+    pairs.extend(
+        signed
+            .headers
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value)),
+    );
+    if !accept {
+        pairs.push(("accept".to_string(), "text/event-stream".to_string()));
     }
-    let mut has_accept = false;
-    for (name, value) in &signed.headers {
-        let Ok(name) = reqwest::header::HeaderName::from_bytes(name.as_bytes()) else {
-            continue;
-        };
-        if name == reqwest::header::ACCEPT {
-            has_accept = true;
-        }
-        let Ok(value) = reqwest::header::HeaderValue::from_str(value) else {
-            continue;
-        };
-        headers.insert(name, value);
-    }
-    if !has_accept && let Ok(value) = reqwest::header::HeaderValue::from_str("text/event-stream") {
-        headers.insert(reqwest::header::ACCEPT, value);
-    }
-    headers
+    pairs
 }
 
 pub(crate) fn qoder_body_override(
