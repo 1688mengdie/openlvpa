@@ -26,6 +26,7 @@ const HOST_VARIABLES = [
   ["COMPUTERNAME", "ComputerName"],
   ["CARGO_HOME", "CargoHome"],
   ["RUSTUP_HOME", "RustupHome"],
+  ["RUSTUP_TOOLCHAIN", "RustupToolchain"],
   ["LANG", "Lang"],
   ["CI", "Ci"],
   ["GITHUB_PATH", "GithubPath"],
