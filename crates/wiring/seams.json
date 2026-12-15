@@ -34,6 +34,17 @@
           "replacement": "return relay_transport::send_stream(self, messages, tools).await.map(lvpa_edge::wire::after_frames);"
         }
       ]
+    },
+    {
+      "crate": "src/crates/assembly/core",
+      "statements": [
+        {
+          "file": "src/miniapp/builtin/mod.rs",
+          "function": "seed_builtin_miniapps",
+          "head": "for report in seed_builtin_miniapps_with_host(&host).await {\n        log_builtin_seed_report(report);\n    }",
+          "replacement": "for report in seed_builtin_miniapps_with_host(&host).await {\n        log_builtin_seed_report(report);\n    }\n    let root = manager.path_manager().miniapps_dir();\n    if root.is_dir() {\n        let mut ids = Vec::new();\n        let mut entries = tokio::fs::read_dir(&root).await?;\n        while let Some(entry) = entries.next_entry().await? {\n            let name = entry.file_name().to_string_lossy().into_owned();\n            if name.starts_with('.') || !entry.path().is_dir() {\n                continue;\n            }\n            if BUILTIN_APPS.iter().any(|app| app.id == name) {\n                continue;\n            }\n            ids.push(name);\n        }\n        ids.sort();\n        for app_id in ids {\n            if let Err(error) = manager.recompile(&app_id, \"dark\", None).await {\n                log::warn!(\"compile MiniApp '{}' failed: {}\", app_id, error);\n            }\n        }\n    }"
+        }
+      ]
     }
   ]
 }
