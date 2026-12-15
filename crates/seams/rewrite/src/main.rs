@@ -141,9 +141,9 @@ fn held(value: &Value) -> Result<toml::Value, String> {
 fn seam(row: &Value) -> Result<Seam, String> {
     Ok(Seam {
         file: text(stated(row, "file")?)?,
-        function: text(stated(row, "function")?)?,
+        function: empty_ok(stated(row, "function")?)?,
         head: text(stated(row, "head")?)?,
-        replacement: text(stated(row, "replacement")?)?,
+        replacement: empty_ok(stated(row, "replacement")?)?,
     })
 }
 
@@ -168,6 +168,13 @@ fn text(value: &Value) -> Result<String, String> {
     match value {
         Value::Text(held) if !held.is_empty() => Ok(held.clone()),
         Value::Text(_) => Err("a card entry states an empty text".to_string()),
+        _ => Err("a card entry stands as no text".to_string()),
+    }
+}
+
+fn empty_ok(value: &Value) -> Result<String, String> {
+    match value {
+        Value::Text(held) => Ok(held.clone()),
         _ => Err("a card entry stands as no text".to_string()),
     }
 }
