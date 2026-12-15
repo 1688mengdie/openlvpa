@@ -109,7 +109,7 @@ const WORKER = [
   '',
 ].join('\n');
 
-const PAGE = ["const words = require('./words.js');", '', "app.on('ready', () => app.t(words));", ''].join('\n');
+const PAGE = ["const words = require('../words.ts');", '', "app.on('ready', () => app.t(words));", ''].join('\n');
 
 function landApp(project, environment) {
   const bundle = join(userConfigRoot(environment), 'data', 'miniapps', APP_ID);
