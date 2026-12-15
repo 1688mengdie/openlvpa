@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::rewrite::indent;
+
 pub struct Insert {
     pub file: String,
     pub after: String,
@@ -59,19 +61,16 @@ pub fn insert(text: &str, one: &Insert) -> Result<String, String> {
         let opening = line
             .strip_suffix('\n')
             .map_or(line, |head| head.strip_suffix('\r').map_or(head, |head| head));
-        let carry = if opening.len() + 2 > line.len() { "\n" } else { "\r\n" };
-        let indent: String = line
-            .chars()
-            .take_while(|one| *one == ' ' || *one == '\t')
-            .collect();
+        let end_of_line = if opening.len() + 2 > line.len() { "\n" } else { "\r\n" };
+        let spaces = indent(opening);
         let mut written = String::with_capacity(
-            text.len() + replacement.iter().map(|held| held.len() + indent.len() + 2).sum::<usize>(),
+            text.len() + replacement.iter().map(|held| held.len() + spaces.len() + 2).sum::<usize>(),
         );
         written.push_str(&text[..begin]);
         for held in replacement {
-            written.push_str(&indent);
+            written.push_str(&spaces);
             written.push_str(held.trim());
-            written.push_str(carry);
+            written.push_str(end_of_line);
         }
         written.push_str(&text[begin + line.len()..]);
         return Ok(written);

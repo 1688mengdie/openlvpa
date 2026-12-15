@@ -38,8 +38,8 @@ fn apply_seams<T>(
             }
         };
         let standing = &texts[at];
-        let (mut range, indent) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
-        let written = reindent(written_of(seam), &indent);
+        let (mut range, carry) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
+        let written = reindent(written_of(seam), &carry);
         if written.is_empty() {
             range = row(standing, range);
         }
@@ -176,10 +176,16 @@ fn trunk(mut held: Vec<Atom>) -> Vec<Atom> {
     held
 }
 
+pub fn indent(text: &str) -> String {
+    text[..text
+        .char_indices()
+        .find_map(|(at, one)| (one != ' ' && one != '\t').then_some(at))
+        .unwrap_or(text.len())]
+    .to_string()
+}
+
 pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, String), String> {
-    let Some(stated) = head_of(head) else {
-        return Err("a card entry states no statement head".to_string());
-    };
+    let stated = head_of(head).ok_or_else(|| "a card entry states no statement head".to_string())?;
     let file = syn::parse_file(text).map_err(|error| format!("this file parses as no Rust ({error})"))?;
     let mut ranges = Vec::new();
     if !function.is_empty() {
@@ -210,20 +216,19 @@ pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, S
         [] => {}
         many => return Err(format!("`fn {function}` holds {} statements stating `{head}`", many.len())),
     }
-    match whole(text, &file, head)? {
-        Some(range) => Ok(indented(text, range)),
-        None if function.is_empty() => Err(format!("this file holds no statement stating `{head}`")),
-        None => Err(format!("`fn {function}` holds no statement stating `{head}`")),
+    if let Some(range) = whole(text, &file, &stated, head)? {
+        return Ok(indented(text, range));
+    }
+    if function.is_empty() {
+        Err(format!("this file holds no statement stating `{head}`"))
+    } else {
+        Err(format!("`fn {function}` holds no statement stating `{head}`"))
     }
 }
 
 fn head_of(head: &str) -> Option<Vec<Atom>> {
     let stated = syn::parse_str::<Stmt>(head).ok()?;
-    let stated = sequence(stated.to_token_stream());
-    if stated.is_empty() {
-        return None;
-    }
-    Some(stated)
+    Some(sequence(stated.to_token_stream()))
 }
 
 fn row(text: &str, range: Range<usize>) -> Range<usize> {
@@ -245,21 +250,18 @@ fn row(text: &str, range: Range<usize>) -> Range<usize> {
 
 fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
     let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
-    let indent: String = text[line..range.start].chars().take_while(|one| *one == ' ' || *one == '\t').collect();
-    (range, indent)
+    let leading = indent(&text[line..range.start]);
+    (range, leading)
 }
 
-fn whole(text: &str, file: &syn::File, head: &str) -> Result<Option<Range<usize>>, String> {
-    let Ok(item) = syn::parse_str::<Item>(head) else {
-        return Ok(None);
-    };
-    let stated = trunk(sequence(item.to_token_stream()));
+fn whole(text: &str, file: &syn::File, stated: &[Atom], head: &str) -> Result<Option<Range<usize>>, String> {
     let mut found = Vec::new();
+    let stated = trunk(stated.to_vec());
     for range in declared(file) {
         let Ok(one) = syn::parse_str::<Item>(&text[range.clone()]) else {
             continue;
         };
-        if same(&trunk(sequence(one.to_token_stream())), &stated) {
+        if same(&trunk(sequence(one.to_token_stream())), stated.as_slice()) {
             found.push(range);
         }
     }
