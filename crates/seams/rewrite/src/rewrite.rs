@@ -5,10 +5,8 @@ use std::path::Path;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::spanned::Spanned;
-use syn::{
-    Block, Expr, ExprAsync, ExprBlock, ExprClosure, ExprConst, ExprForLoop, ExprIf, ExprLoop, ExprMatch, ExprTryBlock,
-    ExprUnsafe, ExprWhile, ImplItem, Item, Stmt, TraitItem,
-};
+use syn::visit::Visit;
+use syn::{Block, ImplItem, Item, Stmt, TraitItem};
 
 pub struct Seam {
     pub file: String,
@@ -51,80 +49,14 @@ fn scan(items: &[Item], name: &str, held: &mut Vec<Block>) {
     }
 }
 
-fn statements(block: &Block, held: &mut Vec<Range<usize>>, deeper: &mut Vec<Block>) {
-    for stmt in &block.stmts {
-        held.push(stmt.span().byte_range());
-        match stmt {
-            Stmt::Local(local) => {
-                if let Some(init) = &local.init {
-                    inner_expr(&init.expr, held, deeper);
-                    if let Some((_, diverged)) = &init.diverge {
-                        inner_expr(diverged, held, deeper);
-                    }
-                }
-            }
-            Stmt::Expr(expr, _) => inner_expr(expr, held, deeper),
-            Stmt::Item(item) => inner_item(item, held, deeper),
-            Stmt::Macro(_) => {}
-        }
-    }
+struct Collector {
+    held: Vec<Range<usize>>,
 }
 
-fn inner_item(item: &Item, held: &mut Vec<Range<usize>>, deeper: &mut Vec<Block>) {
-    match item {
-        Item::Fn(item) => statements(&item.block, held, deeper),
-        Item::Mod(item) => {
-            if let Some((_, items)) = &item.content {
-                for inner in items {
-                    inner_item(inner, held, deeper);
-                }
-            }
-        }
-        Item::Impl(item) => {
-            for member in &item.items {
-                if let ImplItem::Fn(member) = member {
-                    statements(&member.block, held, deeper);
-                }
-            }
-        }
-        Item::Trait(item) => {
-            for member in &item.items {
-                if let TraitItem::Fn(member) = member {
-                    if let Some(block) = &member.default {
-                        statements(block, held, deeper);
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn inner_expr(expr: &Expr, held: &mut Vec<Range<usize>>, deeper: &mut Vec<Block>) {
-    match expr {
-        Expr::Block(ExprBlock { block, .. })
-        | Expr::Unsafe(ExprUnsafe { block, .. })
-        | Expr::Async(ExprAsync { block, .. })
-        | Expr::Const(ExprConst { block, .. })
-        | Expr::TryBlock(ExprTryBlock { block, .. })
-        | Expr::Loop(ExprLoop { body: block, .. })
-        | Expr::While(ExprWhile { body: block, .. })
-        | Expr::ForLoop(ExprForLoop { body: block, .. }) => deeper.push(block.clone()),
-        Expr::If(ExprIf { cond, then_branch, else_branch, .. }) => {
-            inner_expr(cond, held, deeper);
-            deeper.push(then_branch.clone());
-            if let Some((_, otherwise)) = else_branch {
-                inner_expr(otherwise, held, deeper);
-            }
-        }
-        Expr::Closure(ExprClosure { body, .. }) => inner_expr(body, held, deeper),
-        Expr::Match(ExprMatch { expr, arms, .. }) => {
-            inner_expr(expr, held, deeper);
-            for arm in arms {
-                inner_expr(&arm.body, held, deeper);
-            }
-        }
-        _ => {}
+impl<'ast> Visit<'ast> for Collector {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        self.held.push(stmt.span().byte_range());
+        syn::visit::visit_stmt(self, stmt);
     }
 }
 
@@ -183,13 +115,9 @@ pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, S
         [] => return Err(format!("no `fn {function}` stands in this file")),
         many => return Err(format!("{} `fn {function}` items stand in this file", many.len())),
     };
-    let mut ranges = Vec::new();
-    let mut pending = vec![body];
-    while let Some(block) = pending.pop() {
-        let mut deeper = Vec::new();
-        statements(&block, &mut ranges, &mut deeper);
-        pending.extend(deeper);
-    }
+    let mut collector = Collector { held: Vec::new() };
+    collector.visit_block(&body);
+    let mut ranges = collector.held;
     ranges.sort_by_key(|range| range.start);
     ranges.dedup();
     let mut found = Vec::new();
