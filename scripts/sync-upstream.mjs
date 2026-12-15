@@ -21,6 +21,93 @@ const SEED_WRAPPER = 'chain-seed.mjs';
 
 const OWN_BUILD = 'build';
 
+const SEED_ROOT_WRAPPER = join(REPOSITORY_ROOT, 'scripts', SEED_WRAPPER);
+
+function landSeedFiles() {
+  const root = productRoot();
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts', SEED_WRAPPER), wrapperOf(), 'utf8');
+}
+
+function wrapperOf() {
+  return [
+    "import { spawn } from 'node:child_process';",
+    "import { accessSync, constants, readFileSync } from 'node:fs';",
+    "import { dirname, extname, join } from 'node:path';",
+    "import { fileURLToPath } from 'node:url';",
+    '',
+    'const root = dirname(dirname(fileURLToPath(import.meta.url)));',
+    "const held = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));",
+    'const said = String(held.scripts?.[process.argv[2]] ?? \'\').trim();',
+    "const words = said.split(' ').filter((word) => word !== '');",
+    "if (words.length === 0) throw new Error(`[chain-seed] the product states no command ${process.argv[2]}`);",
+    "const [command, ...args] = words;",
+    'const LAID = process.platform === \'win32\' ? [\'.cmd\', \'.exe\', \'.bat\', \'\'] : [\'\'];',
+    'const WORD = /^[A-Za-z0-9\\\\/._:-]+$/u;',
+    '',
+    'function word(text) {',
+    '  return WORD.test(text) ? text : `"${text}"`;',
+    '}',
+    '',
+    'function line(file, held) {',
+    '  const at = word(file);',
+    "  if (at === file) return [file, ...held.map(word)].join(' ');",
+    "  return `\"${[at, ...held.map(word)].join(' ')}\"`;",
+    '}',
+    '',
+    'function stands(at) {',
+    '  try {',
+    '    accessSync(at, constants.F_OK);',
+    '    return true;',
+    '  } catch {',
+    '    return false;',
+    '  }',
+    '}',
+    '',
+    'function laidOnPath(named) {',
+    "  if (process.platform !== 'win32') return named;",
+    "  if (named.includes('/') || named.includes('\\\\')) return named;",
+    "  const stated = process.env.PATH ?? process.env.Path ?? '';",
+    "  for (const directory of stated.split(';')) {",
+    "    if (directory === '') continue;",
+    '    for (const extension of LAID) {',
+    '      const at = join(directory, `${named}${extension}`);',
+    '      if (stands(at)) return at;',
+    '    }',
+    '  }',
+    '  return named;',
+    '}',
+    '',
+    'function program(named, held) {',
+    '  const file = laidOnPath(named);',
+    "  if (process.platform !== 'win32' || !['.cmd', '.bat'].includes(extname(file).toLowerCase())) {",
+    '    return { file, argv: held, opts: {} };',
+    '  }',
+    '  return {',
+    '    file: process.env.ComSpec ?? process.env.COMSPEC ?? \'cmd.exe\',',
+    "    argv: ['/d', '/s', '/c', line(file, held)],",
+    '    opts: { windowsVerbatimArguments: true },',
+    '  };',
+    '}',
+    '',
+    'function step(named, held) {',
+    '  const { file, argv, opts } = program(named, held);',
+    '  return new Promise((settled, refused) => {',
+    "    const child = spawn(file, argv, { ...opts, cwd: root, env: process.env, stdio: 'inherit', windowsHide: true });",
+    "    child.on('error', refused);",
+    "    child.on('close', (code) => {",
+    '      if (code === 0) settled(undefined);',
+    "      else refused(new Error(`[chain-seed] ${named} ${held.join(' ')} leaves with ${code} at ${root}`));",
+    '    });',
+    '  });',
+    '}',
+    '',
+    "await step('pnpm', ['install']);",
+    'await step(command, args);',
+    '',
+  ].join('\n');
+}
+
 function take(projects, environment) {
   for (const project of projects) {
     const at = takeRoot(project);
@@ -37,91 +124,6 @@ function ownBuild(project, environment) {
     throw new Error(`[sync-upstream] ${project.id} states no ${OWN_BUILD} script in its own package.json, and its page stands built by nothing`);
   }
   run('pnpm', ['run', OWN_BUILD], root, environment);
-}
-
-function landSeedFiles() {
-  const root = productRoot();
-  mkdirSync(join(root, 'scripts'), { recursive: true });
-  writeFileSync(
-    join(root, 'scripts', SEED_WRAPPER),
-    [
-      "import { spawn } from 'node:child_process';",
-      "import { accessSync, constants, readFileSync } from 'node:fs';",
-      "import { dirname, extname, join } from 'node:path';",
-      "import { fileURLToPath } from 'node:url';",
-      '',
-      'const root = dirname(dirname(fileURLToPath(import.meta.url)));',
-      "const held = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));",
-      'const said = String(held.scripts?.[process.argv[2]] ?? \'\').trim();',
-      "const words = said.split(' ').filter((word) => word !== '');",
-      "if (words.length === 0) throw new Error(`[chain-seed] the product states no command ${process.argv[2]}`);",
-      "const [command, ...args] = words;",
-      'const LAID = process.platform === \'win32\' ? [\'.cmd\', \'.exe\', \'.bat\', \'\'] : [\'\'];',
-      'const WORD = /^[A-Za-z0-9\\\\/._:-]+$/u;',
-      '',
-      'function word(text) {',
-      '  return WORD.test(text) ? text : `"${text}"`;',
-      '}',
-      '',
-      'function line(file, held) {',
-      '  const at = word(file);',
-      "  if (at === file) return [file, ...held.map(word)].join(' ');",
-      "  return `\"${[at, ...held.map(word)].join(' ')}\"`;",
-      '}',
-      '',
-      'function stands(at) {',
-      '  try {',
-      '    accessSync(at, constants.F_OK);',
-      '    return true;',
-      '  } catch {',
-      '    return false;',
-      '  }',
-      '}',
-      '',
-      'function laidOnPath(named) {',
-      "  if (process.platform !== 'win32') return named;",
-      "  if (named.includes('/') || named.includes('\\\\')) return named;",
-      "  const stated = process.env.PATH ?? process.env.Path ?? '';",
-      "  for (const directory of stated.split(';')) {",
-      "    if (directory === '') continue;",
-      '    for (const extension of LAID) {',
-      '      const at = join(directory, `${named}${extension}`);',
-      '      if (stands(at)) return at;',
-      '    }',
-      '  }',
-      '  return named;',
-      '}',
-      '',
-      'function program(named, held) {',
-      '  const file = laidOnPath(named);',
-      "  if (process.platform !== 'win32' || !['.cmd', '.bat'].includes(extname(file).toLowerCase())) {",
-      '    return { file, argv: held, opts: {} };',
-      '  }',
-      '  return {',
-      '    file: process.env.ComSpec ?? process.env.COMSPEC ?? \'cmd.exe\',',
-      "    argv: ['/d', '/s', '/c', line(file, held)],",
-      '    opts: { windowsVerbatimArguments: true },',
-      '  };',
-      '}',
-      '',
-      'function step(named, held) {',
-      '  const { file, argv, opts } = program(named, held);',
-      '  return new Promise((settled, refused) => {',
-      "    const child = spawn(file, argv, { ...opts, cwd: root, env: process.env, stdio: 'inherit', windowsHide: true });",
-      "    child.on('error', refused);",
-      "    child.on('close', (code) => {",
-      '      if (code === 0) settled(undefined);',
-      "      else refused(new Error(`[chain-seed] ${named} ${held.join(' ')} leaves with ${code} at ${root}`));",
-      '    });',
-      '  });',
-      '}',
-      '',
-      "await step('pnpm', ['install']);",
-      'await step(command, args);',
-      '',
-    ].join('\n'),
-    'utf8',
-  );
 }
 
 function userConfigRoot(environment) {
@@ -210,3 +212,6 @@ export async function compose(projects, environment) {
   rmSync(workPath(), { recursive: true, force: true });
   return built;
 }
+
+landSeedFiles();
+writeFileSync(SEED_ROOT_WRAPPER, wrapperOf(), 'utf8');
