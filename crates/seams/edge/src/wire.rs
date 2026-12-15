@@ -5,10 +5,6 @@ use lvpa_qoder_adapter::QoderSigningInput;
 use obf_agent_providers::client::StreamResponse;
 use reqwest::RequestBuilder;
 
-pub fn answers_for(url: &str) -> bool {
-    lvpa_codebuddy_adapter::is_codebuddy_url(url) || lvpa_qoder_adapter::is_qoder_url(url)
-}
-
 pub fn envelope(
     custom_headers: &Option<HashMap<String, String>>,
     api_key: &str,
@@ -17,41 +13,44 @@ pub fn envelope(
     body: &str,
     request: RequestBuilder,
 ) -> RequestBuilder {
-    let request = if answers_for(url) {
-        request.header(reqwest::header::CONTENT_LENGTH, body.len().to_string())
-    } else {
-        request
-    };
-    if lvpa_codebuddy_adapter::is_codebuddy_url(url) {
-        let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
-        return lvpa_codebuddy_adapter::codebuddy_request_headers_from(
-            custom_headers.as_ref(),
-            api_key,
-            url,
-            Some(turn_request_id.as_str()),
-            body,
-        )
-        .into_iter()
-        .fold(request, |held, (name, value)| held.header(name, value));
-    }
-    if !lvpa_qoder_adapter::is_qoder_url(url) {
-        return request;
-    }
-    let input = QoderSigningInput {
-        model: model.to_string(),
-        api_key: api_key.to_string(),
-        custom_headers: custom_headers.clone(),
-    };
-    let Some((signed_url, encrypted)) =
-        lvpa_qoder_adapter::qoder_body_override_input(&input, url, body)
-    else {
-        return request;
-    };
-    lvpa_qoder_adapter::qoder_header_pairs(&input, url, body, Some(encrypted.as_str()))
-        .into_iter()
-        .fold(request.url(signed_url).body(encrypted), |held, (name, value)| {
-            held.header(name, value)
+    let request = lvpa_codebuddy_adapter::is_codebuddy_url(url)
+        .then(|| {
+            let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
+            lvpa_codebuddy_adapter::codebuddy_request_headers_from(
+                custom_headers.as_ref(),
+                api_key,
+                url,
+                Some(turn_request_id.as_str()),
+                body,
+            )
+            .into_iter()
+            .fold(request, |held, (name, value)| held.header(name, value))
         })
+        .unwrap_or(request);
+    let (request, body) = if lvpa_qoder_adapter::is_qoder_url(url) {
+        let input = QoderSigningInput {
+            model: model.to_string(),
+            api_key: api_key.to_string(),
+            custom_headers: custom_headers.clone(),
+        };
+        match lvpa_qoder_adapter::qoder_body_override_input(&input, url, body) {
+            Some((signed_url, encrypted)) => (
+                lvpa_qoder_adapter::qoder_header_pairs(&input, url, body, Some(encrypted.as_str()))
+                    .into_iter()
+                    .fold(request.url(signed_url), |held, (name, value)| {
+                        held.header(name, value)
+                    }),
+                encrypted,
+            ),
+            None => (request, body.to_string()),
+        }
+    } else {
+        (request, body.to_string())
+    };
+    request
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::CONTENT_LENGTH, body.len().to_string())
+        .body(body)
 }
 
 pub use lvpa_qoder_adapter::UnfoldedFrame as Frame;
