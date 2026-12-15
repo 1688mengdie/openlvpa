@@ -3,7 +3,7 @@
 import { cpSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { adapterCrates, compiledProjects, landAdapters, landTreeCards, productRoot } from './absorbed-sources.mjs';
+import { adapterCrates, compiledProjects, landAdapters, productRoot } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const PRODUCT_ROOT_FILES = Object.freeze(['LICENSE', 'LICENSE-MIT', 'NOTICE', 'README.md']);
@@ -18,7 +18,6 @@ function landProductRootFiles() {
 }
 
 export function syncAbsorbedMembers() {
-  landTreeCards();
   landProductRootFiles();
   return { cards: compiledProjects().length, adapters: landAdapters() };
 }
