@@ -69,19 +69,16 @@ fn one(card: &mut DocumentMut, change: &Change) -> Result<(), String> {
     }
 }
 
-fn string(text: &str) -> Result<Held, String> {
-    match text.parse::<Held>().map_err(|error| format!("`{text}` states no TOML value ({error})"))? {
-        held @ Held::String(_) => Ok(held),
-        _ => Err(format!("`{text}` states no TOML string")),
-    }
+fn value(text: &str) -> Result<Held, String> {
+    text.parse::<Held>().map_err(|error| format!("`{text}` states no TOML value ({error})"))
 }
 
 fn holds(held: &Held, value: &Held) -> bool {
-    held.as_str() == value.as_str()
+    held.to_string() == value.to_string()
 }
 
 fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
-    let value = string(text)?;
+    let value = value(text)?;
     match table.get(key) {
         None => {
             table.insert(key, Item::Value(value));
@@ -98,7 +95,10 @@ fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
 }
 
 fn append(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
-    let value = string(text)?;
+    let value = value(text)?;
+    if !value.is_str() {
+        return Err(format!("`{text}` states no TOML string"));
+    }
     match table.get_mut(key) {
         None => {
             let mut array = Array::new();
@@ -107,7 +107,7 @@ fn append(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
             Ok(())
         }
         Some(Item::Value(Held::Array(array))) => {
-            if array.iter().any(|held| holds(held, &value)) {
+            if array.iter().any(|one| holds(one, &value)) {
                 return Ok(());
             }
             array.push_formatted(value);
