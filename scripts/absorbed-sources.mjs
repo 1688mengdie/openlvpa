@@ -81,6 +81,7 @@ export function absorbedProjects() {
     }
     ids.add(project.id);
     mechanism(project);
+    if (mechanism(project) === PAYLOAD_MECHANISM) backend(project);
   }
   return projects;
 }
@@ -99,6 +100,16 @@ export function compiledProjects() {
   return absorbedProjects().filter((project) => mechanism(project) !== PAYLOAD_MECHANISM);
 }
 
+export function backend(project) {
+  for (const key of BACKEND_KEYS) {
+    const stated = project?.sync?.backend?.[key];
+    if (typeof stated !== 'string' || stated.length === 0) {
+      throw new Error(`[absorbed-sources] the project \`${project?.id}\` states \`sync.backend.${key}\` as ${JSON.stringify(stated)}, and the payload states where its program is read`);
+    }
+  }
+  return project.sync.backend;
+}
+
 export function payloadProject(projects, id) {
   const held = projects.find((project) => project.id === id);
   if (held === undefined) {
@@ -106,12 +117,6 @@ export function payloadProject(projects, id) {
   }
   if (mechanism(held) !== PAYLOAD_MECHANISM) {
     throw new Error(`[absorbed-sources] the project \`${held.id}\` declares \`sync.mechanism\` as ${JSON.stringify(held.sync.mechanism)}, which carries no payload`);
-  }
-  for (const key of BACKEND_KEYS) {
-    const stated = held?.sync?.backend?.[key];
-    if (typeof stated !== 'string' || stated.length === 0) {
-      throw new Error(`[absorbed-sources] the project \`${held.id}\` states \`sync.backend.${key}\` as ${JSON.stringify(stated)}, and the payload states where its program is read`);
-    }
   }
   return held;
 }

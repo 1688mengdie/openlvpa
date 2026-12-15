@@ -2,7 +2,7 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import { landPayload, payloadPlace, segmentsOf, takeRoot } from './absorbed-sources.mjs';
+import { backend, landPayload, payloadPlace, segmentsOf, takeRoot } from './absorbed-sources.mjs';
 import { run } from './target-dir.mjs';
 
 const APP_DIR = 'backend';
@@ -31,10 +31,10 @@ function environmentOf(served) {
 
 export function buildOpenAlgoPayload(project, environment) {
   const source = takeRoot(project);
-  const backend = project.sync.backend;
-  const served = join(source, ...segmentsOf(backend.served));
-  const requirements = join(source, ...segmentsOf(backend.requirements));
-  const entry = join(source, ...segmentsOf(backend.entry));
+  const stated = backend(project);
+  const served = join(source, ...segmentsOf(stated.served));
+  const requirements = join(source, ...segmentsOf(stated.requirements));
+  const entry = join(source, ...segmentsOf(stated.entry));
   if (!existsSync(entry)) {
     throw new Error(`[openalgo-payload] ${entry} stands nowhere, and ${project.id} is built from the entry its backend states`);
   }
