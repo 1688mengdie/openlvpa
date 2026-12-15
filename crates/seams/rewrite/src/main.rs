@@ -53,7 +53,7 @@ fn apply(given: &[String]) -> Result<(), String> {
         return Err(format!("{} names no crate, and a statement is taken over inside one", card.display()));
     }
     for entry in crates {
-        let at = text(stated(entry, "crate")?)?;
+        let at = text(stated(entry, "crate")?, false)?;
         let rows = list(stated(entry, "statements")?)?;
         if rows.is_empty() {
             return Err(format!("{} takes over no statement of {at}", card.display()));
@@ -99,22 +99,22 @@ fn inserted(row: &Value) -> Result<js::Insert, String> {
         .iter()
         .find(|(named, _)| named == "insert")
         .map(|(_, found)| match found {
-            Value::List(rows) if !rows.is_empty() => rows.iter().map(text).collect::<Result<Vec<_>, String>>(),
+            Value::List(rows) if !rows.is_empty() => rows.iter().map(|one| text(one, false)).collect::<Result<Vec<_>, String>>(),
             _ => return Err("a card entry states `insert` as no list of texts".to_string()),
         })
         .transpose()?;
     Ok(js::Insert {
-        file: text(stated(row, "file")?)?,
-        after: text(stated(row, "after")?)?,
+        file: text(stated(row, "file")?, false)?,
+        after: text(stated(row, "after")?, false)?,
         insert,
     })
 }
 
 fn change(row: &Value) -> Result<toml::Change, String> {
     Ok(toml::Change {
-        file: text(stated(row, "file")?)?,
-        table: list(stated(row, "table")?)?.iter().map(text).collect::<Result<Vec<_>, String>>()?,
-        key: text(stated(row, "key")?)?,
+        file: text(stated(row, "file")?, false)?,
+        table: list(stated(row, "table")?)?.iter().map(|one| text(one, false)).collect::<Result<Vec<_>, String>>()?,
+        key: text(stated(row, "key")?, false)?,
         value: held(stated(row, "value")?)?,
     })
 }
@@ -131,7 +131,7 @@ fn held(value: &Value) -> Result<toml::Value, String> {
     if picked.next().is_some() {
         return Err(format!("a card entry states `{named}` beside another, and a key value stands stated once"));
     }
-    let found = text(found)?;
+    let found = text(found, false)?;
     Ok(match named.as_str() {
         "set" => toml::Value::Set(found),
         _ => toml::Value::Append(found),
@@ -140,10 +140,10 @@ fn held(value: &Value) -> Result<toml::Value, String> {
 
 fn seam(row: &Value) -> Result<Seam, String> {
     Ok(Seam {
-        file: text(stated(row, "file")?)?,
-        function: empty_ok(stated(row, "function")?)?,
-        head: text(stated(row, "head")?)?,
-        replacement: empty_ok(stated(row, "replacement")?)?,
+        file: text(stated(row, "file")?, false)?,
+        function: text(stated(row, "function")?, true)?,
+        head: text(stated(row, "head")?, false)?,
+        replacement: text(stated(row, "replacement")?, true)?,
     })
 }
 
@@ -164,17 +164,10 @@ fn stated<'a>(value: &'a Value, key: &str) -> Result<&'a Value, String> {
     }
 }
 
-fn text(value: &Value) -> Result<String, String> {
+fn text(value: &Value, empty: bool) -> Result<String, String> {
     match value {
-        Value::Text(held) if !held.is_empty() => Ok(held.clone()),
+        Value::Text(held) if empty || !held.is_empty() => Ok(held.clone()),
         Value::Text(_) => Err("a card entry states an empty text".to_string()),
-        _ => Err("a card entry stands as no text".to_string()),
-    }
-}
-
-fn empty_ok(value: &Value) -> Result<String, String> {
-    match value {
-        Value::Text(held) => Ok(held.clone()),
         _ => Err("a card entry stands as no text".to_string()),
     }
 }
