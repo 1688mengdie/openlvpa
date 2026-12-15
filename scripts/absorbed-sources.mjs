@@ -279,9 +279,16 @@ export function payloadPlace() {
   return workPath('openalgo-payload');
 }
 
+export function miniappBundlePlace(id) {
+  return join(productRoot(), 'resources', 'miniapps', id);
+}
+
 export function landPayload(payload, project) {
   const at = landMiniApp(project);
   cpSync(payload, at, { recursive: true, dereference: true });
+  const bundle = miniappBundlePlace(project.id);
+  rmSync(bundle, { recursive: true, force: true });
+  cpSync(payload, bundle, { recursive: true, dereference: true });
   return at;
 }
 
@@ -301,6 +308,7 @@ export function landTreeCards() {
   }
   for (const project of absorbedProjects().filter((held) => mechanism(held) === PAYLOAD_MECHANISM)) {
     rmSync(mirrorRoot(project), { recursive: true, force: true });
+    rmSync(miniappBundlePlace(project.id), { recursive: true, force: true });
   }
 }
 
