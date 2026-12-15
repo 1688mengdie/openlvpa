@@ -38,8 +38,11 @@ fn apply_seams<T>(
             }
         };
         let standing = &texts[at];
-        let (range, indent) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
+        let (mut range, indent) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
         let written = reindent(written_of(seam), &indent);
+        if written.is_empty() {
+            range = row(standing, range);
+        }
         let mut out = String::with_capacity(standing.len() + written.len());
         out.push_str(&standing[..range.start]);
         out.push_str(&written);
@@ -214,6 +217,23 @@ pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, S
         None if function.is_empty() => Err(format!("this file holds no statement stating `{head}`")),
         None => Err(format!("`fn {function}` holds no statement stating `{head}`")),
     }
+}
+
+fn row(text: &str, range: Range<usize>) -> Range<usize> {
+    let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
+    let blank = text[line..range.start].chars().all(|one| one == ' ' || one == '\t');
+    let from = if blank { line } else { range.start };
+    let bytes = text.as_bytes();
+    let mut to = range.end;
+    if blank {
+        if bytes.get(to) == Some(&b'\r') {
+            to += 1;
+        }
+        if bytes.get(to) == Some(&b'\n') {
+            to += 1;
+        }
+    }
+    from..to
 }
 
 fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
