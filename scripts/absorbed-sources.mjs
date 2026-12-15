@@ -28,7 +28,13 @@ const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 const MINIAPP_META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
 
-const MINIAPP_WORDS_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-words.ts');
+const MINIAPP_UI_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-ui.js');
+
+const MINIAPP_INDEX_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-index.html');
+
+const MINIAPP_STYLE_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-style.css');
+
+const MINIAPP_WORKER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-worker.js');
 
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');
@@ -232,11 +238,22 @@ export function miniappDir(project) {
   return join(productRoot(), ...segmentsOf(project.product));
 }
 
+export function miniappSourceFiles() {
+  return [
+    ['index.html', MINIAPP_INDEX_CARD],
+    ['style.css', MINIAPP_STYLE_CARD],
+    ['ui.js', MINIAPP_UI_CARD],
+    ['worker.js', MINIAPP_WORKER_CARD],
+  ];
+}
+
 export function landMiniApp(project) {
   const at = miniappDir(project);
   mkdirSync(join(at, 'source'), { recursive: true });
   cpSync(MINIAPP_META_CARD, join(at, 'meta.json'));
-  cpSync(MINIAPP_WORDS_CARD, join(at, 'source', 'words.ts'));
+  for (const [name, card] of miniappSourceFiles()) {
+    cpSync(card, join(at, 'source', name));
+  }
   return at;
 }
 
