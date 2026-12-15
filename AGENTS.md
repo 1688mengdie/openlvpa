@@ -20,6 +20,8 @@
 
 种子可删即可重建，重建只凭种子加两颗吸收树。成品不入远端，每次重新展开。
 
+**成品的软件主体是 `openbitfun` 的强化定制版；`openalgo` 只作 MiniApp 接入，用 `openbitfun` 的 MiniApp 机制；机制不全时在种子合成逻辑里强化 MiniApp 机制，不另起炉灶。任何定制都是强化补充 `openbitfun` 原生机制与扩展定制，不是另起一套。**
+
 ## 二 展开
 
 **一步，叫展开。** 种子把两颗吸收树连同自己合成为成品。合成之后成品即完整可用，不留任何待后补的东西。
@@ -36,7 +38,7 @@
 
 **CodeBuddy 与 Qoder 两项供应商适配**：原版能力与增强定制能力全部在内，公开接口不裁剪，WASM 运行时不省。
 
-**`openalgo` 作 MiniApp**：全部功能，中文界面，功能完整。只做 MiniApp 改造与中文 i18n 定制：中文词表住在种子里，展开完成时已成中文，不留待补；中文 i18n 显示走 openbitfun 的 MiniApp 机制，不改 openalgo 原料树与它自己的页面。Python 后端与依赖随包自带，由 openbitfun 的 MiniApp 机制起进程与托管，不另立进程与托管。
+**`openalgo` 作 MiniApp**：全部功能，中文界面，功能完整。只做 MiniApp 改造与中文 i18n 定制：中文词表住在种子里，展开完成时已成中文，不留待补；中文 i18n 显示走 openbitfun 的 MiniApp 机制，不改 openalgo 原料树与它自己的页面。Python 后端与依赖随包自带，由 openbitfun 的 MiniApp 机制起进程与托管，不另立进程与托管。不足处在 openbitfun 的 MiniApp 机制那一层补强（种子合成期注入），不在种子里另写一套 MiniApp 运行时。
 
 **用户配置目录**：两颗原料树自带的安装释放位置，沿用原形，不另立落点。它本就是成品的一部分，构建时、安装时皆可写。`openalgo` 的 payload 落在这里，落点一处——就是 openbitfun 的 MiniApp 机制释放它的那一处。
 
