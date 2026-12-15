@@ -53,22 +53,20 @@ function landSeedFiles() {
       "import { compose } from './sync-upstream.mjs';",
       "import { speakRun } from './target-dir.mjs';",
       '',
-      "const entrance = readJsonIn(new URL('./chain.json', import.meta.url)).entrances.find((held) => held.name === process.argv[2]);",
+      'const entrance = process.argv[2];',
+      "const stated = readJsonIn(join(productRoot(), 'package.json')).scripts ?? {};",
       'const environment = hostEnvironment(process.env);',
-      'const cwd = join(productRoot(), entrance.at);',
-      'const spoken = { cwd, environment, stdio: \'inherit\', windowsHide: true };',
+      "const spoken = { cwd: productRoot(), environment, stdio: 'inherit', windowsHide: true };",
       'await compose(absorbedProjects(), environment);',
       "await speakRun('pnpm', ['install'], spoken);",
-      "await speakRun('pnpm', ['run', entrance.script], spoken);",
+      "await speakRun('pnpm', ['run', stated[entrance]], spoken);",
       '',
     ].join('\n'),
     'utf8',
   );
   const card = shapeEntrances();
   writeFileSync(join(root, 'scripts', 'chain.json'), `${JSON.stringify({ entrances: card }, null, 2)}\n`, 'utf8');
-  const scripts = Object.fromEntries(
-    card.map((entrance) => [entrance.script, `node scripts/${SEED_WRAPPER} ${entrance.name}`]),
-  );
+  const scripts = Object.fromEntries(card.map((entrance) => [entrance.name, `node scripts/${SEED_WRAPPER} ${entrance.name}`]));
   const held = readJsonIn(join(root, 'package.json'));
   writeFileSync(
     join(root, 'package.json'),
