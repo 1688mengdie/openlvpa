@@ -24,8 +24,6 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
 
 const DESKTOP_MEMBER = 'src/apps/desktop';
 
-const DESKTOP_EDGE_DEPENDENCY = 'lvpa-edge';
-
 function seamCard() {
   if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the statements this product takes over`);
   return readJsonIn(SEAM_CARD).crates.map((crate) => segmentsOf(crate?.crate).join('/'));
@@ -113,7 +111,7 @@ function landDesktopEdgeDependency() {
   return {
     file: `${DESKTOP_MEMBER}/${CARD}`,
     table: ['dependencies'],
-    key: DESKTOP_EDGE_DEPENDENCY,
+    key: EDGE_CRATE,
     value: { set: '{ workspace = true }' },
   };
 }
