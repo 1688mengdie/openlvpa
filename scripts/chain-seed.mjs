@@ -1,4 +1,4 @@
 #!/usr/bin/env node
 import { runChain } from './run-chain.mjs';
 
-await runChain('build');
+await runChain(process.argv[2]);
