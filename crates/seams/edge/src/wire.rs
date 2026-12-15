@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use futures::StreamExt;
 use lvpa_qoder_adapter::QoderSigningInput;
 use obf_agent_providers::client::StreamResponse;
 use reqwest::RequestBuilder;
