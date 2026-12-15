@@ -4,8 +4,6 @@
   "icon": "ChartCandlestick",
   "category": "finance",
   "tags": ["交易", "期权", "策略"],
-  "created_at": 0,
-  "updated_at": 0,
   "permissions": {
     "fs": { "read": ["{appdata}"], "write": ["{appdata}"] },
     "net": { "allow": ["*"] },
