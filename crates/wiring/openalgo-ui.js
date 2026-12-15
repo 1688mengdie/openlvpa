@@ -29,16 +29,18 @@
     "Trading Dashboard": "交易仪表盘",
     "Overview of your trading account and market positions": "交易账户与市场持仓概览"
   };
-  const SKIP = { SCRIPT: 1, STYLE: 1, CODE: 1, PRE: 1, TEXTAREA: 1 };
-  const NODES = new WeakSet();
+  const host = window.app;
+  const table = (word) => ({ 'zh-CN': WORDS[word] });
   const localize = (text) => {
     const trimmed = text.trim();
     if (trimmed === '') return text;
-    const held = WORDS[trimmed];
-    if (held === undefined) return text;
+    if (!Object.prototype.hasOwnProperty.call(WORDS, trimmed)) return text;
+    const held = host.t(table(trimmed), trimmed);
     const lead = text.slice(0, text.indexOf(trimmed));
     return lead + held + text.slice(lead.length + trimmed.length);
   };
+  const SKIP = { SCRIPT: 1, STYLE: 1, CODE: 1, PRE: 1, TEXTAREA: 1 };
+  const NODES = new WeakSet();
   const walk = (root) => {
     const stack = [root];
     while (stack.length) {
@@ -60,6 +62,7 @@
     }
   };
   const localizeDocument = () => {
+    document.documentElement.setAttribute('lang', host.locale);
     walk(document.body || document.documentElement);
   };
   const tree = new MutationObserver((records) => {
@@ -84,6 +87,7 @@
       subtree: true,
       characterData: true
     });
+    host.onLocaleChange(localizeDocument);
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', start, { once: true });
