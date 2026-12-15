@@ -130,9 +130,11 @@ function carryRewrite() {
 
 function buildRewrite(tool, environment) {
   const target = join(tool, 'target');
+  const toolchain =
+    environment.RUSTUP_TOOLCHAIN === undefined ? {} : { RUSTUP_TOOLCHAIN: environment.RUSTUP_TOOLCHAIN };
   standRun('cargo', ['build', '--manifest-path', join(tool, CARD)], {
     cwd: tool,
-    environment: { ...environment, CARGO_TARGET_DIR: target },
+    environment: { ...environment, ...toolchain, CARGO_TARGET_DIR: target },
   });
   const held = join(target, 'debug', BINARY);
   if (!existsSync(held)) throw new Error(`[seams] ${held} stands nowhere after the rewrite tool stands built, and the statements of this product are written by it`);
