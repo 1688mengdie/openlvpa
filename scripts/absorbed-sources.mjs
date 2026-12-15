@@ -215,15 +215,6 @@ export function segmentsOf(place) {
   return String(place ?? '').replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
 }
 
-export function shellCardOf(project) {
-  const declared = project?.sync?.shell;
-  const entry = typeof declared?.entry === 'string' ? declared.entry : null;
-  if (entry === null || entry === '' || entry.startsWith('/') || entry.includes('..')) {
-    throw new Error(`[absorbed-sources] the project \`${project?.id}\` declares \`sync.shell.entry\` as ${JSON.stringify(declared?.entry)}, which is no path inside its root`);
-  }
-  return segmentsOf(entry).join('/');
-}
-
 function hiddenFromWalk(where) {
   return segmentsOf(where).some((part) => CARRIED_DIRECTORIES.includes(part));
 }
