@@ -15,13 +15,6 @@ pub struct Seam {
     pub replacement: String,
 }
 
-pub struct ScriptSeam {
-    pub file: String,
-    pub opening: String,
-    pub key: String,
-    pub replacement: String,
-}
-
 fn apply_seams<T>(
     root: &Path,
     seams: &[T],
@@ -65,17 +58,6 @@ fn apply_seams<T>(
 
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     apply_seams(root, seams, |one| &one.file, |text, one| locate(text, &one.function, &one.head), |one| &one.replacement)
-}
-
-pub fn apply_scripts(root: &Path, seams: &[ScriptSeam]) -> Result<(), String> {
-    apply_seams(root, seams, |one| &one.file, |text, one| locate_in(text, &one.opening, &one.key), |one| &one.replacement)
-}
-
-pub struct ScriptSeam {
-    pub file: String,
-    pub opening: String,
-    pub key: String,
-    pub replacement: String,
 }
 
 fn scan(items: &[Item], name: &str, held: &mut Vec<Block>) {
@@ -202,35 +184,6 @@ pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, S
     Ok((range, indent))
 }
 
-pub fn locate_in(text: &str, opening: &str, key: &str) -> Result<(Range<usize>, String), String> {
-    let mut at = 0;
-    let mut found: Vec<Range<usize>> = Vec::new();
-    while let Some(offset) = text[at..].find(opening) {
-        let start = at + offset;
-        at = start + opening.len();
-        if text[..start].chars().next_back().is_some_and(|one| one.is_alphanumeric() || one == '_') {
-            continue;
-        }
-        let after = start + opening.len();
-        let rest = text[after..].trim_start();
-        let Some(named) = rest.strip_prefix(key) else {
-            continue;
-        };
-        let Some(tail) = named.trim_start().strip_prefix(':') else {
-            continue;
-        };
-        found.push(start..after + (rest.len() - tail.len()) + 1);
-    }
-    let range = match found.as_slice() {
-        [one] => one.clone(),
-        [] => return Err(format!("no file states `{opening}{key}:`")),
-        many => return Err(format!("a file states {} keys `{opening}{key}:`", many.len())),
-    };
-    let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
-    let indent: String = text[line..range.start].chars().take_while(|one| *one == ' ' || *one == '\t').collect();
-    Ok((range, indent))
-}
-
 pub fn reindent(replacement: &str, indent: &str) -> String {
     let mut lines = replacement.lines();
     let mut written = lines.next().map_or_else(String::new, |first| format!("{indent}{}", first.trim_start()));
@@ -246,8 +199,4 @@ pub fn reindent(replacement: &str, indent: &str) -> String {
 
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     apply_seams(root, seams, |one| &one.file, |text, one| locate(text, &one.function, &one.head), |one| &one.replacement)
-}
-
-pub fn apply_scripts(root: &Path, seams: &[ScriptSeam]) -> Result<(), String> {
-    apply_seams(root, seams, |one| &one.file, |text, one| locate_in(text, &one.opening, &one.key), |one| &one.replacement)
 }

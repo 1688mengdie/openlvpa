@@ -17,9 +17,8 @@ fn main() {
     if let Err(said) = match mode {
         "members" => members(rest),
         "apply" => apply(rest),
-        "apply-script" => apply_script(rest),
         _ => Err(format!(
-            "one call states `members` and a card, `apply` and the product root, the seam card and the card of the keys written into it, or `apply-script` and the product root and the card of the keys it writes, and this one states {} argument(s)",
+            "one call states `members` and a card, or `apply` and the product root, the seam card and the card of the keys written into it, and this one states {} argument(s)",
             given.len()
         )),
     } {
@@ -38,29 +37,6 @@ fn members(given: &[String]) -> Result<(), String> {
         println!("{member}");
     }
     Ok(())
-}
-
-fn apply_script(given: &[String]) -> Result<(), String> {
-    let [root, card] = given else {
-        return Err(format!(
-            "`apply-script` states the product root and the card of the keys written out of it, and this one states {} argument(s)",
-            given.len()
-        ));
-    };
-    let said = fs::read_to_string(card).map_err(|error| format!("{} stands unread ({error})", card.display()))?;
-    let held = parse(&said).map_err(|error| format!("{} is no card ({error})", card.display()))?;
-    let rows = list(stated(&held, "scripts")?)?;
-    let scripted = rows.iter().map(script_seam).collect::<Result<Vec<_>, String>>()?;
-    rewrite::apply_scripts(Path::new(root), &scripted)
-}
-
-fn script_seam(row: &Value) -> Result<rewrite::ScriptSeam, String> {
-    Ok(rewrite::ScriptSeam {
-        file: text(stated(row, "file")?)?,
-        opening: text(stated(row, "opening")?)?,
-        key: text(stated(row, "key")?)?,
-        replacement: text(stated(row, "replacement")?)?,
-    })
 }
 
 fn apply(given: &[String]) -> Result<(), String> {
