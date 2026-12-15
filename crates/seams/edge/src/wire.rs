@@ -13,20 +13,20 @@ pub fn envelope(
     body: &str,
     request: RequestBuilder,
 ) -> RequestBuilder {
-    let request = lvpa_codebuddy_adapter::is_codebuddy_url(url)
-        .then(|| {
-            let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
-            lvpa_codebuddy_adapter::codebuddy_request_headers_from(
-                custom_headers.as_ref(),
-                api_key,
-                url,
-                Some(turn_request_id.as_str()),
-                body,
-            )
-            .into_iter()
-            .fold(request, |held, (name, value)| held.header(name, value))
-        })
-        .unwrap_or(request);
+    let request = if lvpa_codebuddy_adapter::is_codebuddy_url(url) {
+        let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
+        lvpa_codebuddy_adapter::codebuddy_request_headers_from(
+            custom_headers.as_ref(),
+            api_key,
+            url,
+            Some(turn_request_id.as_str()),
+            body,
+        )
+        .into_iter()
+        .fold(request, |held, (name, value)| held.header(name, value))
+    } else {
+        request
+    };
     let (request, body) = if lvpa_qoder_adapter::is_qoder_url(url) {
         let input = QoderSigningInput {
             model: model.to_string(),
@@ -34,14 +34,19 @@ pub fn envelope(
             custom_headers: custom_headers.clone(),
         };
         match lvpa_qoder_adapter::qoder_body_override_input(&input, url, body) {
-            Some((signed_url, encrypted)) => (
-                lvpa_qoder_adapter::qoder_header_pairs(&input, url, body, Some(encrypted.as_str()))
-                    .into_iter()
-                    .fold(request.url(signed_url), |held, (name, value)| {
-                        held.header(name, value)
-                    }),
-                encrypted,
-            ),
+            Some((signed_url, encrypted)) => {
+                let request = lvpa_qoder_adapter::qoder_header_pairs(
+                    &input,
+                    url,
+                    body,
+                    Some(encrypted.as_str()),
+                )
+                .into_iter()
+                .fold(request.url(signed_url), |held, (name, value)| {
+                    held.header(name, value)
+                });
+                (request, encrypted)
+            }
             None => (request, body.to_string()),
         }
     } else {
