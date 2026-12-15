@@ -21,8 +21,6 @@ const PAYLOAD_RESOURCES = ['resources', 'miniapps'];
 
 const PACKAGE_COMMON = ['scripts', 'desktop-nsh-package-common.mjs'];
 
-const BACKEND_RESOURCES_KEY = 'dshProfile';
-
 const WORKSPACE_DEPENDENCIES = Object.freeze([
   ['wasmi', '"0.31.2"'],
   ['getrandom', '"0.2"'],
@@ -153,17 +151,21 @@ function landDesktopEdgeDependency() {
 function landPayloadResources() {
   const card = join(productRoot(), ...PACKAGE_COMMON);
   if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and every platform packaging script reads its resource list off it`);
-  const held = readFileSync(card, 'utf8');
-  if (!/export function backendResources\(/u.test(held)) {
-    throw new Error(`[seams] ${card} states no backendResources, and the resources a package ships stand stated in it`);
-  }
   const placed = PAYLOAD_RESOURCES.join('/');
-  return {
-    file: PACKAGE_COMMON.join('/'),
-    opening: '{',
-    key: BACKEND_RESOURCES_KEY,
-    replacement: `${BACKEND_RESOURCES_KEY}: [join(root, ${JSON.stringify(placed)}), ${JSON.stringify(placed)}],`,
-  };
+  return [
+    {
+      file: PACKAGE_COMMON.join('/'),
+      table: ['workspace'],
+      key: 'lvpaPayloadResources',
+      value: { set: JSON.stringify(placed) },
+    },
+    {
+      file: PACKAGE_COMMON.join('/'),
+      table: ['workspace'],
+      key: 'resources',
+      value: { append: JSON.stringify(placed) },
+    },
+  ];
 }
 
 export function applySeams(environment = process.env) {
@@ -177,12 +179,10 @@ export function applySeams(environment = process.env) {
     ...landWorkspaceDependencies(),
     landDesktopEdgeDependency(),
     ...landMembersCard(rewrite, environment),
+    ...landPayloadResources(),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
-  const scripts = workPath('scripts.json');
-  writeFileSync(scripts, `${JSON.stringify({ scripts: [landPayloadResources()] })}\n`, 'utf8');
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
-  standRun(rewrite, ['apply-script', productRoot(), scripts], { cwd: tool, environment });
   return { crates: crates.map((crate) => crate.crate) };
 }
