@@ -23,6 +23,10 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
   ['rustls', '{ version = "0.23", default-features = false, features = ["ring"] }'],
 ]);
 
+const DESKTOP_MEMBER = 'src/apps/desktop';
+
+const DESKTOP_EDGE_DEPENDENCY = 'lvpa-edge';
+
 function landEdgeDependency(edge) {
   const card = join(productRoot(), CARD);
   if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and the one dependency statement of this product stands in it`);
@@ -129,13 +133,29 @@ function landWorkspaceDependencies() {
   }));
 }
 
+function landDesktopEdgeDependency() {
+  const card = join(productRoot(), ...segmentsOf(DESKTOP_MEMBER), CARD);
+  if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and the desktop member reads the edge crate off it`);
+  return {
+    file: `${DESKTOP_MEMBER}/${CARD}`,
+    table: ['dependencies'],
+    key: DESKTOP_EDGE_DEPENDENCY,
+    value: { set: '{ workspace = true }' },
+  };
+}
+
 export function applySeams(environment = process.env) {
   const crates = seamSites();
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   if (edge === undefined) throw new Error(`[seams] ${ADAPTER_CARD} names no ${EDGE_CRATE}, and every crate of ${SEAM_CARD} stands stated to read it`);
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
-  const rows = [landEdgeDependency(edge), ...landWorkspaceDependencies(), ...landMembersCard(rewrite, environment)];
+  const rows = [
+    landEdgeDependency(edge),
+    ...landWorkspaceDependencies(),
+    landDesktopEdgeDependency(),
+    ...landMembersCard(rewrite, environment),
+  ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });

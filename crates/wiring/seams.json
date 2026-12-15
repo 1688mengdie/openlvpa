@@ -45,6 +45,72 @@
           "replacement": "for report in seed_builtin_miniapps_with_host(&host).await {\n        log_builtin_seed_report(report);\n    }\n    let root = manager.path_manager().miniapps_dir();\n    if root.is_dir() {\n        let mut ids = Vec::new();\n        let mut entries = tokio::fs::read_dir(&root).await?;\n        while let Some(entry) = entries.next_entry().await? {\n            let name = entry.file_name().to_string_lossy().into_owned();\n            if name.starts_with('.') || !entry.path().is_dir() {\n                continue;\n            }\n            if BUILTIN_APPS.iter().any(|app| app.id == name) {\n                continue;\n            }\n            ids.push(name);\n        }\n        ids.sort();\n        for app_id in ids {\n            if let Err(error) = manager.recompile(&app_id, \"dark\", None).await {\n                log::warn!(\"compile MiniApp '{}' failed: {}\", app_id, error);\n            }\n        }\n    }"
         }
       ]
+    },
+    {
+      "crate": "src/crates/contracts/product-domains",
+      "statements": [
+        {
+          "file": "src/miniapp/bridge_builder.rs",
+          "function": "build_bridge_script",
+          "head": "appDataDir: {app_data_esc},",
+          "replacement": "appDataDir: {app_root_esc},"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/contracts/product-domains",
+      "statements": [
+        {
+          "file": "src/miniapp/bridge_builder.rs",
+          "function": "build_bridge_script",
+          "head": "let app_id_esc = escape_js_str(app_id);",
+          "replacement": "let app_id_esc = escape_js_str(app_id);\n    let app_root_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/assembly/core",
+      "statements": [
+        {
+          "file": "src/miniapp/manager.rs",
+          "function": "compile_source",
+          "head": "let app_data_dir = self.path_manager.miniapp_data_dir(app_id);",
+          "replacement": "let app_data_dir = self.path_manager.miniapp_dir(app_id);"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/assembly/core",
+      "statements": [
+        {
+          "file": "src/miniapp/manager.rs",
+          "function": "resolve_policy_for_app",
+          "head": "let app_data_dir = self.path_manager.miniapp_data_dir(app_id);",
+          "replacement": "let app_data_dir = self.path_manager.miniapp_dir(app_id);"
+        }
+      ]
+    },
+    {
+      "crate": "src/apps/desktop",
+      "statements": [
+        {
+          "file": "src/api/miniapp_api.rs",
+          "function": "miniapp_worker_call",
+          "head": "let app_data_dir = resolve_miniapp_data_dir(&state, &request.app_id).await;",
+          "replacement": "let app_data_dir = state.miniapp_manager.path_manager().miniapp_dir(&request.app_id);"
+        }
+      ]
+    },
+    {
+      "crate": "src/apps/desktop",
+      "statements": [
+        {
+          "file": "src/api/miniapp_api.rs",
+          "function": "miniapp_worker_call",
+          "head": "let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;",
+          "replacement": "let policy = lvpa_edge::wire::worker_policy(policy, &app_data_dir);\n    let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;"
+        }
+      ]
     }
   ]
 }

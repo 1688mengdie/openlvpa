@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
@@ -254,6 +254,11 @@ export function landMiniApp(project) {
   for (const [name, card] of miniappSourceFiles()) {
     cpSync(card, join(at, 'source', name));
   }
+  writeFileSync(
+    join(at, 'package.json'),
+    `${JSON.stringify({ name: `miniapp-${project.id}`, private: true, dependencies: {} }, null, 2)}\n`,
+  );
+  writeFileSync(join(at, 'storage.json'), '{}\n');
   return at;
 }
 

@@ -84,3 +84,17 @@ pub fn after_frames(response: StreamResponse) -> StreamResponse {
         trace_handle,
     }
 }
+
+pub fn worker_policy(mut policy: serde_json::Value, app_dir: &std::path::Path) -> serde_json::Value {
+    let root = serde_json::Value::String(app_dir.to_string_lossy().into_owned());
+    if let Some(fs) = policy.get_mut("fs").and_then(serde_json::Value::as_object_mut) {
+        for key in ["read", "write"] {
+            if let Some(scopes) = fs.get_mut(key).and_then(serde_json::Value::as_array_mut) {
+                let mut held = vec![root.clone()];
+                held.append(scopes);
+                *scopes = held;
+            }
+        }
+    }
+    policy
+}
