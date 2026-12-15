@@ -43,6 +43,8 @@ MiniApp 机制的作用是网页打开、进程托管、i18n 前端资源替换�
 
 **上线即用**：装起来之后，`openbitfun` 完整可用，CodeBuddy 与 Qoder 接入可用。`openalgo` 的中文显示、MiniApp 改造与托管 Python 进程三样，全部通过 openbitfun 的 MiniApp 机制实现。
 
+**定制归属**：LNFU 侧没有继承之说，它所能参考的只有 CodeBuddy 与 Qoder 两个适配器的功能，属定制范畴。openbitfun 才能算继承与转换。`openalgo` 提供的是构建后的成品，算继承加转换，没有定制。全部定制功能只在 openbitfun 侧承载。
+
 ## 四 纪律
 
 **改的只能是种子。** 吸收树内没有不能改的东西，最后一关在种子手里，合成逻辑由种子决定。
