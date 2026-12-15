@@ -15,12 +15,6 @@ const CARD = 'Cargo.toml';
 
 const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite';
 
-const SOURCE = /^src\//u;
-
-const PAYLOAD_RESOURCES = ['resources', 'miniapps'];
-
-const PACKAGE_COMMON = ['scripts', 'desktop-nsh-package-common.mjs'];
-
 const WORKSPACE_DEPENDENCIES = Object.freeze([
   ['wasmi', '"0.31.2"'],
   ['getrandom', '"0.2"'],
@@ -30,6 +24,11 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
 const DESKTOP_MEMBER = 'src/apps/desktop';
 
 const DESKTOP_EDGE_DEPENDENCY = 'lvpa-edge';
+
+function seamCard() {
+  if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the statements this product takes over`);
+  return readJsonIn(SEAM_CARD).crates.map((crate) => segmentsOf(crate?.crate).join('/'));
+}
 
 function landEdgeDependency(edge) {
   const card = join(productRoot(), CARD);
@@ -45,36 +44,6 @@ function landEdgeDependency(edge) {
 
 function seamRoot() {
   return mirrorRoot(seriesHome());
-}
-
-export function seamSites() {
-  if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the statements this product takes over`);
-  const tree = seamRoot();
-  const crates = readJsonIn(SEAM_CARD)?.crates;
-  if (!Array.isArray(crates) || crates.length === 0) throw new Error(`[seams] ${SEAM_CARD} names no crate, and a statement is taken over inside one`);
-  return crates.map((crate) => {
-    const at = segmentsOf(crate?.crate).join('/');
-    const card = join(tree, ...segmentsOf(at), CARD);
-    if (at === '' || !existsSync(card)) throw new Error(`[seams] ${SEAM_CARD} names ${JSON.stringify(crate?.crate)}, and ${card} states no package`);
-    const statements = crate.statements ?? [];
-    if (statements.length === 0) throw new Error(`[seams] ${SEAM_CARD} takes over no statement of ${at}`);
-    return {
-      crate: at,
-      statements: statements.map((row) => {
-        const file = segmentsOf(row?.file).join('/');
-        if (!SOURCE.test(file)) {
-          throw new Error(`[seams] ${at} states ${JSON.stringify(row?.file)}, and a statement of it stands in a file below the crate's own src`);
-        }
-        if (typeof row.function !== 'string' || row.function === '' || typeof row.head !== 'string' || row.head === '' || typeof row.replacement !== 'string' || row.replacement === '') {
-          throw new Error(`[seams] ${at} states ${JSON.stringify(row)}, and a statement is a function, the words it opens on and the text written in its place`);
-        }
-        if (!existsSync(join(tree, ...segmentsOf(at), ...segmentsOf(file)))) {
-          throw new Error(`[seams] ${at} states ${file}, and the product holds no such file`);
-        }
-        return { file, function: row.function, head: row.head, replacement: row.replacement };
-      }),
-    };
-  });
 }
 
 function carryRewrite() {
@@ -148,28 +117,8 @@ function landDesktopEdgeDependency() {
   };
 }
 
-function landPayloadResources() {
-  const card = join(productRoot(), ...PACKAGE_COMMON);
-  if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and every platform packaging script reads its resource list off it`);
-  const placed = PAYLOAD_RESOURCES.join('/');
-  return [
-    {
-      file: PACKAGE_COMMON.join('/'),
-      table: ['workspace'],
-      key: 'lvpaPayloadResources',
-      value: { set: JSON.stringify(placed) },
-    },
-    {
-      file: PACKAGE_COMMON.join('/'),
-      table: ['workspace'],
-      key: 'resources',
-      value: { append: JSON.stringify(placed) },
-    },
-  ];
-}
-
 export function applySeams(environment = process.env) {
-  const crates = seamSites();
+  const crates = seamCard();
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   if (edge === undefined) throw new Error(`[seams] ${ADAPTER_CARD} names no ${EDGE_CRATE}, and every crate of ${SEAM_CARD} stands stated to read it`);
   const tool = carryRewrite();
@@ -179,10 +128,9 @@ export function applySeams(environment = process.env) {
     ...landWorkspaceDependencies(),
     landDesktopEdgeDependency(),
     ...landMembersCard(rewrite, environment),
-    ...landPayloadResources(),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
-  return { crates: crates.map((crate) => crate.crate) };
+  return { crates };
 }
