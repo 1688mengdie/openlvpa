@@ -169,6 +169,7 @@ L2 与 L3 可报阻塞交接换人，报前收拾盘面：工作树无未提交�
 | `E:/lvpa-baselines` | 原料定位面，唯一一处。三份只读浅克隆：`openbitfun`、`openalgo`、`lnfu`。读之前先更新到其声明分支最新 |
 | `G:/taiji-custom/lnfu` | 旧 LNFU 工作面，已封存；取材一律读 `E:/lvpa-baselines/lnfu` |
 | `G:/external-references` | 外部参考区，只读取材 |
+| `G:/C_Link/Users/Administrator/AppData/Roaming/openbitfun/agents` | 军团全员 Agent 提示词根目录，`legion-lh001-cpo.md` 起 |
 
 | 项 | 值 |
 |:--|:--|
