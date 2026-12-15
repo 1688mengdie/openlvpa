@@ -22,7 +22,7 @@ const PRODUCT_PLACE = '成品仓';
 
 const WORK_PLACE = '中间区';
 
-const ENTRANCE_KEYS = Object.freeze(['name', 'at', 'script']);
+const ENTRANCE_KEYS = Object.freeze(['name', 'script']);
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
@@ -167,7 +167,7 @@ function shape() {
   for (const entrance of entrances) {
     for (const key of ENTRANCE_KEYS) {
       if (typeof entrance?.[key] !== 'string' || entrance[key] === '' || segmentsOf(entrance[key]).includes('..')) {
-        throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${JSON.stringify(entrance)}, and an entrance states a name, where it runs and what it runs`);
+        throw new Error(`[absorbed-sources] ${SHAPE_PATH} states ${JSON.stringify(entrance)}, and an entrance states a name and the command it runs`);
       }
     }
   }
@@ -189,11 +189,11 @@ export function entranceOf(name) {
   if (held === undefined) {
     throw new Error(`[absorbed-sources] ${name} is no entrance ${SHAPE_PATH} states: ${entrances.map((entrance) => entrance.name).join(', ')}`);
   }
-  return { name: held.name, at: held.at, script: held.script };
+  return { name: held.name, script: held.script };
 }
 
 export function shapeEntrances() {
-  return shape().entrances.map((entrance) => ({ name: entrance.name, at: entrance.at, script: entrance.script }));
+  return shape().entrances.map((entrance) => ({ name: entrance.name, script: entrance.script }));
 }
 
 export function statedPlace(name) {
