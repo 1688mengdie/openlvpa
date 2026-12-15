@@ -1,10 +1,7 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnfoldedFrame {
-    
     Data(String),
-    
     Done,
-    
     Skip,
 }
 
@@ -25,7 +22,6 @@ pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
         return None;
     }
     let value: serde_json::Value = serde_json::from_str(payload).ok()?;
-    
     if let Some(status) = value.get("statusCodeValue").and_then(|v| v.as_u64())
         && !(200..300).contains(&status)
     {
@@ -44,9 +40,7 @@ pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueRetryHint {
-    
     pub retry_after_seconds: u64,
-    
     pub model_key: Option<String>,
 }
 
@@ -56,12 +50,10 @@ pub fn queue_retry_hint(line: &str) -> Option<QueueRetryHint> {
         return None;
     }
     let outer: serde_json::Value = serde_json::from_str(payload).ok()?;
-    
     let status = outer.get("statusCodeValue").and_then(|v| v.as_u64())?;
     if (200..300).contains(&status) {
         return None;
     }
-    
     let mut candidate = outer
         .get("body")
         .or_else(|| outer.get("message"))

@@ -8,16 +8,12 @@ pub mod wasm;
 
 #[derive(Debug, Clone, Default)]
 pub struct QoderSigningInput {
-    
     pub model: String,
-    
     pub api_key: String,
-    
     pub custom_headers: Option<std::collections::HashMap<String, String>>,
 }
 
 impl QoderSigningInput {
-    
     fn as_config(&self) -> AIConfig {
         AIConfig {
             api_key: self.api_key.clone(),
@@ -28,11 +24,8 @@ impl QoderSigningInput {
 }
 
 pub struct AIConfig {
-    
     api_key: String,
-    
     model: String,
-    
     custom_headers: Option<std::collections::HashMap<String, String>>,
 }
 
@@ -104,7 +97,6 @@ fn qoder_header_map(
     let Some(signed) = request::signed_request(config, url, body, &config.model) else {
         return reqwest::header::HeaderMap::new();
     };
-    
     let mut headers = reqwest::header::HeaderMap::new();
     if let Ok(value) = reqwest::header::HeaderValue::from_str("application/octet-stream") {
         headers.insert(reqwest::header::CONTENT_TYPE, value);
@@ -122,7 +114,6 @@ fn qoder_header_map(
         };
         headers.insert(name, value);
     }
-    
     if !has_accept && let Ok(value) = reqwest::header::HeaderValue::from_str("text/event-stream") {
         headers.insert(reqwest::header::ACCEPT, value);
     }

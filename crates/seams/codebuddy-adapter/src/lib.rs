@@ -8,9 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const CODEBUDDY_HOST: &str = "copilot.tencent.com";
 
 pub struct AIConfig {
-    
     custom_headers: Option<HashMap<String, String>>,
-    
     api_key: String,
 }
 
@@ -20,21 +18,17 @@ const ANONYMOUS_USER_PREFIX: &str = "anonymous_";
 
 pub fn is_codebuddy_url(url: &str) -> bool {
     let trimmed = url.trim();
-    
     let Some((_, after_scheme)) = trimmed.split_once("://") else {
         return false;
     };
-    
     let authority_end = after_scheme
         .find(['/', '?', '#'])
         .unwrap_or(after_scheme.len());
     let authority = &after_scheme[..authority_end];
-    
     let host_port = authority
         .rsplit_once('@')
         .map(|(_, host_port)| host_port)
         .unwrap_or(authority);
-    
     let host = host_port
         .rsplit_once(':')
         .map(|(host, _)| host)
@@ -78,7 +72,6 @@ struct TurnState {
 }
 
 impl TurnState {
-    
     fn generate() -> Self {
         Self {
             conversation_request_id: uuid_v7(),
@@ -89,7 +82,6 @@ impl TurnState {
 }
 
 impl TurnStateMap {
-    
     fn remember(&mut self, fingerprint: String, mint: impl FnOnce() -> TurnState) -> TurnState {
         if let Some(existing) = self.turns.get(&fingerprint) {
             let existing = existing.clone();
@@ -129,7 +121,6 @@ struct AnonymousIdentity {
 impl AnonymousIdentity {
     fn generate() -> Self {
         Self {
-            
             conversation_id: uuid_v7(),
             conversation_request_id: random_request_id(),
             user_id: format!("{ANONYMOUS_USER_PREFIX}{}", random_hex(8)),
@@ -155,7 +146,6 @@ fn random_hex(len: usize) -> String {
         state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        
         let shifted = state >> ((index % 13) * 5);
         let mixed = (shifted & 0x0F) ^ ((counter >> (index % 16 * 4)) & 0x0F);
         *byte = HEX[mixed as usize & 0x0F];
@@ -178,11 +168,9 @@ fn uuid_v7() -> String {
         .unwrap_or(0);
     let timestamp = format!("{millis:012x}");
     let mut out = String::with_capacity(36);
-    
     out.push_str(&timestamp[0..8]);
     out.push('-');
     out.push_str(&timestamp[8..12]);
-    
     out.push_str("-7");
     out.push_str(&join(0..3));
     out.push('-');
@@ -200,7 +188,6 @@ fn first_user_message_fingerprint(request_body: &str) -> Option<String> {
         .iter()
         .find(|message| message.get("role").and_then(|role| role.as_str()) == Some("user"))?
         .get("content")?;
-    
     Some(content.to_string())
 }
 
@@ -248,10 +235,8 @@ pub(crate) fn codebuddy_request_headers(
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
-    
     debug_assert!(is_codebuddy_url(url));
     let custom = config.custom_headers.as_ref();
-    
     let mut headers: Vec<(&'static str, String)> = Vec::with_capacity(40);
 
     let anonymous = pinned_anonymous_identity();
@@ -272,11 +257,9 @@ pub(crate) fn codebuddy_request_headers(
                 .filter(|turn_id| !turn_id.is_empty())
         })
         .unwrap_or_else(|| anonymous.conversation_request_id.clone());
-    
     let request_id = random_request_id();
     headers.push(("X-Request-ID", request_id.clone()));
     headers.push(("X-Conversation-Message-ID", request_id));
-    
     headers.push(("X-Root-Request-Id", conversation_request_id.clone()));
     headers.push(("X-Conversation-Request-ID", conversation_request_id));
 

@@ -16,15 +16,10 @@ enum JsValue {
     Undefined,
     Null,
     Bool(bool),
-    
     Map(HashMap<String, String>),
-    
     U8Array(U8ArrayData),
-    
     Str(String),
-    
     Function,
-    
     Object,
 }
 
@@ -43,7 +38,6 @@ struct RefTable {
 impl RefTable {
     fn new() -> Self {
         let mut slots = vec![None; JS_REF_BASE as usize];
-        
         for value in [
             JsValue::Undefined,
             JsValue::Null,
@@ -93,7 +87,6 @@ impl RefTable {
 struct QoderWasmHost {
     refs: RefTable,
     memory: Option<Memory>,
-    
     stack_pointer: i32,
 }
 
@@ -102,9 +95,7 @@ pub(crate) struct QoderContextPtr(pub(crate) u32);
 
 pub(crate) struct PreparedRequest {
     pub(crate) url: String,
-    
     pub(crate) headers_json: String,
-    
     pub(crate) body: Option<Vec<u8>>,
 }
 
@@ -116,13 +107,11 @@ const _: () = {
 };
 
 impl PreparedRequest {
-    
     pub(crate) fn headers(&self) -> Option<Vec<(&'static str, String)>> {
         if self.headers_json.trim().is_empty() {
             return Some(Vec::new());
         }
         let map: HashMap<String, String> = serde_json::from_str(&self.headers_json).ok()?;
-        
         Some(
             map.into_iter()
                 .map(|(name, value)| (intern_header_name(name), value))
@@ -183,17 +172,13 @@ pub(crate) struct QoderWasm {
     model_cache_decrypt: TypedFunc<(i32, i32, i32, i32, i32), ()>,
     generate_runtime_auth_fields: TypedFunc<(i32, i32, i32), ()>,
     add_to_stack_pointer: TypedFunc<(i32,), i32>,
-    
     malloc: TypedFunc<(i32, i32), i32>,
-    
     free_mem: TypedFunc<(i32, i32, i32), ()>,
     memory: Memory,
 }
 
 impl QoderWasm {
-    
     pub(crate) fn instantiate() -> Option<Self> {
-        
         let mut config = wasmi::Config::default();
         config.consume_fuel(true);
         let engine = Engine::new(&config);
@@ -345,7 +330,6 @@ impl QoderWasm {
 
     fn read_string_result(&mut self, ptr: i32, len: i32, err: i32, is_err: i32) -> Option<String> {
         if is_err != 0 {
-            
             let _ = self.read_js_error(err);
             return None;
         }
@@ -388,7 +372,6 @@ impl QoderWasm {
         let (d_ptr, d_len) = self.write_string(client_metadata_json)?;
 
         let stack = self.alloc_stack(16)?;
-        
         let fuel_before = self.store.fuel_consumed().unwrap_or(0);
         if let Err(trap) = self.qodercontext_new.call(
             &mut self.store,
@@ -522,7 +505,6 @@ impl QoderWasm {
     }
 
     fn read_request_result(&mut self, ptr: u32) -> Option<PreparedRequest> {
-        
         let stack = self.alloc_stack(16)?;
         self.requestresult_url
             .call(&mut self.store, (stack, ptr as i32))
@@ -561,7 +543,6 @@ impl QoderWasm {
             self.store.data_mut().refs.free(headers_ref as u32);
             match value {
                 Some(JsValue::Str(text)) => text,
-                
                 Some(JsValue::Map(map)) => serde_json::to_string(&map).unwrap_or_default(),
                 _ => String::new(),
             }
@@ -729,7 +710,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 },
             )
         }),
-        
         ("__wbg___wbindgen_is_object_40c5a80572e8f9d3", |linker| {
             reg(
                 linker,
@@ -1098,7 +1078,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 },
             )
         }),
-        
         ("__wbindgen_add_to_stack_pointer", |linker| {
             reg(
                 linker,

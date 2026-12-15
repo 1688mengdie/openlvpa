@@ -14,7 +14,6 @@ pub struct GlueImport {
 }
 
 impl GlueImport {
-    
     pub fn arity(&self) -> usize {
         self.params.len()
     }
@@ -22,9 +21,7 @@ impl GlueImport {
 
 #[derive(Debug)]
 pub enum SpecError {
-    
     Parse(String),
-    
     NotAFunction { module: String, field: String },
 }
 
@@ -43,7 +40,6 @@ impl std::error::Error for SpecError {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GlueSpec {
-    
     imports: Vec<GlueImport>,
 }
 
@@ -67,7 +63,6 @@ impl GlueSpec {
 }
 
 pub fn derive_from_wasm(wasm: &[u8]) -> Result<GlueSpec, SpecError> {
-    
     let engine = Engine::new(&Config::default());
     let module = Module::new(&engine, wasm).map_err(|error| SpecError::Parse(error.to_string()))?;
 
@@ -98,7 +93,6 @@ pub fn derive_from_wasm(wasm: &[u8]) -> Result<GlueSpec, SpecError> {
                 .collect(),
         });
     }
-    
     imports.sort_by(|left, right| (&left.module, &left.field).cmp(&(&right.module, &right.field)));
     Ok(GlueSpec { imports })
 }

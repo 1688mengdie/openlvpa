@@ -25,7 +25,6 @@ pub struct QoderSignature {
 }
 
 impl QoderSignature {
-    
     pub fn to_materials(&self) -> HashMap<String, String> {
         let mut headers = HashMap::new();
         headers.insert(HEADER_UID.to_string(), self.uid.clone());
@@ -42,7 +41,6 @@ pub(crate) fn derive_auth_fields(
     data_policy_agreed: Option<&serde_json::Value>,
 ) -> Option<(String, String)> {
     let mut runtime = QoderWasm::instantiate()?;
-    
     let request = serde_json::json!({
         "uid": uid,
         "organization_id": organization_id.unwrap_or(""),
@@ -85,13 +83,9 @@ pub fn derive_login_materials(
 }
 
 pub struct QoderCredential {
-    
     pub job_token: String,
-    
     pub personal_token: String,
-    
     pub expires_at_ms: i64,
-    
     pub materials: HashMap<String, String>,
 }
 
@@ -131,7 +125,6 @@ fn now_ms() -> i64 {
 }
 
 fn login_client() -> reqwest::Result<reqwest::Client> {
-    
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder().build()
 }
@@ -156,7 +149,6 @@ async fn exchange_job_token(
             "Qoder job-token exchange failed with status {status}"
         ));
     }
-    
     body.get("token")
         .and_then(|value| value.as_str())
         .or_else(|| {
@@ -221,7 +213,6 @@ pub async fn pat_login(personal_token: &str) -> anyhow::Result<QoderCredential> 
 }
 
 impl QoderCredential {
-    
     pub fn is_live(&self) -> bool {
         !self.job_token.is_empty() && self.expires_at_ms > now_ms()
     }

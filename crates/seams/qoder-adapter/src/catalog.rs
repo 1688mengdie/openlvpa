@@ -21,7 +21,6 @@ pub(crate) fn model_catalog(raw_body: &str) -> Option<Vec<String>> {
         .filter_map(|item| {
             let key = item.get("key").and_then(|value| value.as_str())?;
             let display = item.get("display_name").and_then(|value| value.as_str());
-            
             let id = match display {
                 Some(display) if key != "auto" => display.to_string(),
                 _ => key.to_string(),

@@ -56,7 +56,6 @@ fn persist(path: &PathBuf, value: &str) {
 fn new_uuid_v4() -> String {
     let mut bytes = [0u8; 16];
     fill_random(&mut bytes);
-    
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     format!(

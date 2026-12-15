@@ -79,7 +79,6 @@ pub(crate) fn signed_request(
         &user_info,
         r#"{"client_type":5}"#,
     )?;
-    
     let gateway_key = gateway_model_key(model_key);
     let prepared = runtime.prepare_infer_request(
         ctx,
