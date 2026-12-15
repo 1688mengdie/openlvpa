@@ -188,12 +188,19 @@ function landDesktopEdgeDependency() {
   };
 }
 
+const TOOLCHAIN_CARD = join(REPOSITORY_ROOT, 'crates', 'seams', 'rewrite', 'rust-toolchain.toml');
+
+function landSeamProductRoot() {
+  cpSync(TOOLCHAIN_CARD, join(productRoot(), 'rust-toolchain.toml'));
+}
+
 export function applySeams(environment = process.env) {
   const crates = seamCard();
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   if (edge === undefined) throw new Error(`[seams] ${ADAPTER_CARD} names no ${EDGE_CRATE}, and every crate of ${SEAM_CARD} stands stated to read it`);
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
+  landSeamProductRoot();
   const rows = [
     landEdgeDependency(edge),
     ...landWorkspaceDependencies(),
