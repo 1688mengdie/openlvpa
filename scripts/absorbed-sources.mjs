@@ -10,6 +10,8 @@ export const TREE_MANIFEST = 'Cargo.toml';
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
+const BACKEND_KEYS = Object.freeze(['root', 'entry', 'requirements', 'served']);
+
 const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
 const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
@@ -104,6 +106,12 @@ export function payloadProject(projects, id) {
   }
   if (mechanism(held) !== PAYLOAD_MECHANISM) {
     throw new Error(`[absorbed-sources] the project \`${held.id}\` declares \`sync.mechanism\` as ${JSON.stringify(held.sync.mechanism)}, which carries no payload`);
+  }
+  for (const key of BACKEND_KEYS) {
+    const stated = held?.sync?.backend?.[key];
+    if (typeof stated !== 'string' || stated.length === 0) {
+      throw new Error(`[absorbed-sources] the project \`${held.id}\` states \`sync.backend.${key}\` as ${JSON.stringify(stated)}, and the payload states where its program is read`);
+    }
   }
   return held;
 }
@@ -262,6 +270,16 @@ export function landMiniApp(project) {
   return at;
 }
 
+export function payloadPlace() {
+  return workPath('openalgo-payload');
+}
+
+export function landPayload(payload, project) {
+  const at = landMiniApp(project);
+  cpSync(payload, at, { recursive: true, dereference: true });
+  return at;
+}
+
 export function landTreeCards() {
   for (const project of compiledProjects()) {
     const from = takeRoot(project);
@@ -275,6 +293,9 @@ export function landTreeCards() {
       verbatimSymlinks: true,
       filter: (at) => at === from || !hiddenFromWalk(relative(from, at).split(sep).join('/')),
     });
+  }
+  for (const project of absorbedProjects().filter((held) => mechanism(held) === PAYLOAD_MECHANISM)) {
+    rmSync(mirrorRoot(project), { recursive: true, force: true });
   }
 }
 

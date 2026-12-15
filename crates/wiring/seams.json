@@ -111,6 +111,17 @@
           "replacement": "let policy = lvpa_edge::wire::worker_policy(policy, &app_data_dir);\n    let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;"
         }
       ]
+    },
+    {
+      "crate": "src/crates/services/services-integrations",
+      "statements": [
+        {
+          "file": "src/miniapp/worker.rs",
+          "function": "spawn",
+          "head": "let _stdout = child.stdout.take();",
+          "replacement": "let _stdout = child.stdout.take();\n        if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            openbitfun_services_core::process_manager::create_tokio_command(interpreter)\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdout(std::process::Stdio::null())\n                .stderr(std::process::Stdio::null())\n                .spawn()\n                .map_err(|e| format!(\"Failed to spawn MiniApp backend '{}': {}\", app_id, e))?;\n        }"
+        }
+      ]
     }
   ]
 }

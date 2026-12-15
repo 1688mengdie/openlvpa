@@ -3,8 +3,9 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
-import { absorbedProjects, landMiniApp, landTreeCards, payloadProject, takeRoot, workPath } from './absorbed-sources.mjs';
+import { absorbedProjects, landTreeCards, payloadProject, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { buildOpenAlgoPayload } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
@@ -22,8 +23,9 @@ export async function compose(projects, environment) {
   take(projects, environment);
   landTreeCards();
   syncAbsorbedMembers();
-  landMiniApp(payloadProject(projects, PAYLOAD_ID));
+  const payload = payloadProject(projects, PAYLOAD_ID);
+  buildOpenAlgoPayload(payload, environment);
   applySeams(environment);
   rmSync(workPath(), { recursive: true, force: true });
-  return payloadProject(projects, PAYLOAD_ID).id;
+  return payload.id;
 }
