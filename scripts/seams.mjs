@@ -88,19 +88,18 @@ function landMembersCard() {
 
 const TABLE = /^\s*\[([^\]]+)\]\s*$/u;
 
-const INLINE = /\{[^}]*\}/u;
-
-const VERSION = /^version\s*=\s*"([^"]*)"$/u;
-
-const PATH = /^path\s*=\s*"([^"]*)"$/u;
-
 const NAMED = /^"?([A-Za-z0-9_-]+)"?\s*=\s*(.+)$/u;
 
 const DEPENDENCY_TABLE = /(^|\.)dependencies$/u;
 
+const INLINE = /\{[^}]*\}/u;
+
+const INHERITS = /(^|[^A-Za-z0-9_-])workspace\s*=\s*true([^A-Za-z0-9_-]|$)/u;
+
+const DOTTED_INHERITS = /^"?([A-Za-z0-9_-]+)"?\.\s*workspace\s*=\s*true$/u;
+
 /**
- * The root card's dependency table and the keys it states: every key a member reads as inherited is answered there, so a
- * member asking for one the table carries nothing of stops the product at the first build it reaches.
+ * The root card's dependency table and the keys it states: the one answer every member reads its inherited keys off.
  */
 function workspaceCard(text) {
   const lines = text.split('\n');
@@ -113,11 +112,11 @@ function workspaceCard(text) {
     const named = NAMED.exec(trimmed);
     if (named !== null) keys.add(named[1]);
   }
-  return { lines, keys, open };
+  return keys;
 }
 
-/** Every dependency row the card states, under the table it states it under. */
-function dependencyRows(text) {
+/** Every dependency row the card states that reads its key as inherited, under the table it states it under. */
+function inheritedRows(text) {
   const rows = [];
   let table = '';
   for (const line of text.split('\n')) {
@@ -127,104 +126,42 @@ function dependencyRows(text) {
       continue;
     }
     if (!DEPENDENCY_TABLE.test(table)) continue;
-    const named = NAMED.exec(line.trim());
-    if (named !== null) rows.push({ table, key: named[1], stated: named[2].trim() });
+    const trimmed = line.trim();
+    const dotted = DOTTED_INHERITS.exec(trimmed);
+    if (dotted !== null) {
+      rows.push({ key: dotted[1] });
+      continue;
+    }
+    const named = NAMED.exec(trimmed);
+    if (named === null) continue;
+    const held = INLINE.exec(named[2]);
+    if (held !== null && INHERITS.test(held[0])) rows.push({ key: named[1] });
   }
   return rows;
 }
 
 /**
- * The qualifiers a member states beside the version of a key, and the entry the root card answers every member with: the
- * version the member states, or the path of the crate the key names when it stands in the product the tree lays.
- */
-function statedParts(stated, key, file) {
-  const held = INLINE.exec(stated);
-  if (held === null) return { answered: JSON.stringify(stated.replace(/^"|"$/gu, '')), qualifiers: [] };
-  let version = null;
-  let path = null;
-  const qualifiers = [];
-  for (const part of held[0].slice(1, -1).split(',').map((one) => one.trim()).filter((one) => one !== '')) {
-    const found = VERSION.exec(part);
-    const located = PATH.exec(part);
-    if (found !== null) version = found[1];
-    else if (located !== null) path = located[1];
-    else qualifiers.push(part);
-  }
-  if (path !== null) {
-    const at = join(dirname(join(productRoot(), ...segmentsOf(file))), ...segmentsOf(path), CARD);
-    if (!existsSync(at)) return { answered: null, qualifiers };
-    const taken = /^\s*name\s*=\s*"([^"]+)"/mu.exec(readFileSync(at, 'utf8'))?.[1];
-    if (taken !== key) return { answered: null, qualifiers };
-    return {
-      answered: `{ path = ${JSON.stringify(relative(productRoot(), dirname(at)).split(sep).join('/'))} }`,
-      qualifiers,
-    };
-  }
-  if (version === null) return { answered: null, qualifiers };
-  return { answered: `{ version = ${JSON.stringify(version)} }`, qualifiers };
-}
-
-/**
- * The keys that close the root card over every key its members read as inherited: a key the table states nothing of enters
- * it with the value its members state — the version of the key, or the path of the crate of that name the product holds —
- * and every member row that states that key reads the workspace key instead, so one key answers the same way for every
- * member. Keys the table already states stand as they are.
+ * Every key a member card of the product reads as inherited, answered by the product root card: a key the table states
+ * nothing of stops the product here, named together with the member card that reads it. A key the table answers stands as
+ * it is, and a member row that states a version or a path of its own stands as it is.
  */
 function landWorkspaceKeys() {
   const card = join(productRoot(), CARD);
-  const { lines, keys, open } = workspaceCard(readFileSync(card, 'utf8'));
-  const members = membersRows().map((member) => {
+  const keys = workspaceCard(readFileSync(card, 'utf8'));
+  for (const member of membersRows()) {
     const at = join(productRoot(), ...segmentsOf(member), CARD);
     if (!existsSync(at)) throw new Error(`[seams] ${at} stands nowhere, and the member ${member} reads its inherited keys off it`);
-    return { at, file: relative(productRoot(), at).split(sep).join('/'), rows: dependencyRows(readFileSync(at, 'utf8')) };
-  });
-  const closed = new Map();
-  const stated = new Map();
-  for (const { file, rows } of members) {
-    for (const row of rows) {
+    for (const row of inheritedRows(readFileSync(at, 'utf8'))) {
       if (keys.has(row.key)) continue;
-      const { answered, qualifiers } = statedParts(row.stated, row.key, file);
-      if (answered !== null) {
-        if (!closed.has(row.key)) closed.set(row.key, answered);
-        if (closed.get(row.key) !== answered) {
-          throw new Error(`[seams] ${row.key} stands as ${closed.get(row.key)} in the product root card and as ${answered} in ${file}, and one key answers every member one way`);
-        }
-      }
-      if (!stated.has(row.key)) stated.set(row.key, qualifiers);
+      throw new Error(`[seams] ${at} reads ${row.key} as a workspace key, and the product root card states no such key in [workspace.dependencies]`);
     }
   }
-  const added = [...closed];
-  const rows = [];
-  for (const { file, rows: held } of members) {
-    for (const row of held) {
-      if (keys.has(row.key) || !closed.has(row.key)) continue;
-      rows.push({
-        file,
-        table: [row.table],
-        key: row.key,
-        value: { set: `{ ${[...(stated.get(row.key) ?? []), 'workspace = true'].join(', ')} }` },
-      });
-    }
-  }
-  for (const { at, rows: held } of members) {
-    for (const row of held) {
-      if (keys.has(row.key) || closed.has(row.key)) continue;
-      throw new Error(`[seams] ${row.key} is read as a workspace key by ${at}, and no member card states a version of it or the path of a crate of that name for the product root card to answer with`);
-    }
-  }
-  if (added.length > 0) {
-    const written = [...lines.slice(0, open + 1), ...added.map(([key, value]) => `${key} = ${value}`), ...lines.slice(open + 1)].join('\n');
-    writeFileSync(card, written, 'utf8');
-  }
-  return [
-    ...added.map(([key, value]) => ({ file: CARD, table: ['workspace', 'dependencies'], key, value: { set: value } })),
-    ...rows,
-  ];
 }
 
-/** The members the product root states, closed over every key they read as inherited, and the rows that state each of them. */
+/** The members the product root states, and the row each of them lands as. */
 function landWorkspace() {
-  return [...landMembersCard(), ...landWorkspaceKeys()];
+  landWorkspaceKeys();
+  return landMembersCard();
 }
 
 /** The rewrite tool this repository states, copied into the middle place so its build lands there and dissolves with it. */

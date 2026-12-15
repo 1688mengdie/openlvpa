@@ -18,7 +18,7 @@ rustls = { workspace = true, default-features = false, features = ["ring"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time"] }
 wasmi = "0.31.2"
-getrandom = { workspace = true }
+getrandom = "0.2"
 
 [dev-dependencies]
 reqwest = { workspace = true, default-features = false, features = ["json", "rustls-no-provider", "stream"] }
