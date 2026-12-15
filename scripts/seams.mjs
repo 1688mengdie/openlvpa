@@ -118,11 +118,10 @@ function landWorkspaceDependencies() {
   const card = join(productRoot(), CARD);
   if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and every member reads its inherited keys off it`);
   const held = readFileSync(card, 'utf8');
-  const table = held.match(/^\[workspace\.dependencies\][^\n]*\n([\s\S]*?)(?=^\[|$)/mu)?.[1];
-  if (table === undefined) {
+  if (!/^\[workspace\.dependencies\][^\n]*$/mu.test(held)) {
     throw new Error(`[seams] ${card} states no workspace dependency table, and the keys its members inherit stand read there`);
   }
-  return WORKSPACE_DEPENDENCIES.filter(([key]) => !new RegExp(`^\\s*${key}\\s*=`, 'mu').test(table)).map(([key, value]) => ({
+  return WORKSPACE_DEPENDENCIES.map(([key, value]) => ({
     file: CARD,
     table: ['workspace', 'dependencies'],
     key,
