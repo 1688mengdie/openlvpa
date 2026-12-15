@@ -7,7 +7,6 @@
   ],
   "entrances": [
     { "name": "build", "at": ".lvpa", "script": "desktop:build" },
-    { "name": "dev", "at": ".lvpa", "script": "desktop:dev" },
-    { "name": "screen", "at": ".", "script": "chain:seed" }
+    { "name": "dev", "at": ".lvpa", "script": "desktop:dev" }
   ]
 }
