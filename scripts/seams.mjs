@@ -128,6 +128,11 @@ export function applySeams(environment = process.env) {
     ...landWorkspaceDependencies(),
     landDesktopEdgeDependency(),
     ...landMembersCard(rewrite, environment),
+    {
+      file: 'scripts/desktop-nsh-package-common.mjs',
+      after: '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
+      insert: '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
+    },
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');

@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 use std::process::exit;
 
+mod js;
 mod rewrite;
 mod toml;
 
@@ -64,10 +65,28 @@ fn apply(given: &[String]) -> Result<(), String> {
         let said = fs::read_to_string(path).map_err(|error| format!("{} stands unread ({error})", path.display()))?;
         let held = parse(&said).map_err(|error| format!("{} is no card ({error})", path.display()))?;
         let rows = list(stated(&held, "changes")?)?;
-        let picked = rows.iter().map(change).collect::<Result<Vec<_>, String>>()?;
-        toml::apply(root, &picked).map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut written = Vec::new();
+        let mut placed = Vec::new();
+        for row in rows {
+            match row {
+                Value::Map(held) if held.iter().any(|(named, _)| named == "after") => {
+                    placed.push(inserted(row)?);
+                }
+                _ => written.push(change(row)?),
+            }
+        }
+        toml::apply(root, &written).map_err(|error| format!("{}: {error}", path.display()))?;
+        js::apply(root, &placed).map_err(|error| format!("{}: {error}", path.display()))?;
     }
     Ok(())
+}
+
+fn inserted(row: &Value) -> Result<js::Insert, String> {
+    Ok(js::Insert {
+        file: text(stated(row, "file")?)?,
+        after: text(stated(row, "after")?)?,
+        insert: text(stated(row, "insert")?)?,
+    })
 }
 
 fn change(row: &Value) -> Result<toml::Change, String> {
