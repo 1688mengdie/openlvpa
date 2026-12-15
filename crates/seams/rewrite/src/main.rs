@@ -91,10 +91,19 @@ fn apply(given: &[String]) -> Result<(), String> {
 }
 
 fn inserted(row: &Value) -> Result<js::Insert, String> {
+    let held = match row {
+        Value::Map(held) => held,
+        _ => return Err("a card entry states `after` as no object".to_string()),
+    };
+    let insert = held
+        .iter()
+        .find(|(named, _)| named == "insert")
+        .map(|(_, found)| text(found))
+        .transpose()?;
     Ok(js::Insert {
         file: text(stated(row, "file")?)?,
         after: text(stated(row, "after")?)?,
-        insert: text(stated(row, "insert")?)?,
+        insert,
     })
 }
 

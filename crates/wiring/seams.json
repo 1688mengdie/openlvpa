@@ -175,7 +175,7 @@
           "file": "src/miniapp_desktop/inline.rs",
           "function": "open",
           "head": "    let miniapp = miniapp_api::get_miniapp(",
-          "replacement": "    let app_data_dir = miniapp_api::resolve_miniapp_data_dir(crate::host::State::from(app.state()), &app_id).await;\n    let miniapp = miniapp_api::get_miniapp("
+          "replacement": "    let app_data_dir = crate::host::State::from(app.state::<crate::api::AppState>()).miniapp_manager.path_manager().miniapp_dir(&app_id);\n    let miniapp = miniapp_api::get_miniapp("
         },
         {
           "file": "src/miniapp_desktop/inline.rs",
@@ -200,6 +200,12 @@
     {
       "crate": "src/apps/desktop",
       "statements": [
+        {
+          "file": "src/api/miniapp_api.rs",
+          "function": "get_miniapp",
+          "head": "let app_data_dir = resolve_miniapp_data_dir(&state, &request.app_id).await;",
+          "replacement": "let app_data_dir = state.miniapp_manager.path_manager().miniapp_dir(&request.app_id);"
+        },
         {
           "file": "src/api/miniapp_api.rs",
           "function": "miniapp_worker_call",
@@ -240,53 +246,6 @@
           "function": "generated_package_roundtrips_through_strict_validator",
           "head": "            chrome: Some(",
           "replacement": "            url: None,\n            chrome: Some("
-        }
-      ]
-    },
-    {
-      "crate": "src/nsh-ui",
-      "statements": [
-        {
-          "file": "src/spaceFrame.ts",
-          "function": "",
-          "head": "  html: string;",
-          "replacement": "  html: string;\n  url?: string;\n  bridgeScript?: string;\n  uiScript?: string;"
-        },
-        {
-          "file": "src/spaceFrame.ts",
-          "function": "open",
-          "head": "      const html = text(app.compiled_html ?? app.compiledHtml);",
-          "replacement": "      const html = text(app.compiled_html ?? app.compiledHtml);\n      const url = text(app.url);\n      const uiScript = text((app.source as Record<string, unknown> | undefined)?.ui_js);"
-        },
-        {
-          "file": "src/spaceFrame.ts",
-          "function": "open",
-          "head": "      if (!html.trim()) throw new Error(\"MiniApp document is empty; rebuild it in OpenBitFun\");",
-          "replacement": "      if (!html.trim() && !url) throw new Error(\"MiniApp document is empty; rebuild it in OpenBitFun\");"
-        },
-        {
-          "file": "src/spaceFrame.ts",
-          "function": "open",
-          "head": "        html,",
-          "replacement": "        html: url ? \"\" : html,\n        url: url || undefined,"
-        },
-        {
-          "file": "src/spaceFrame.ts",
-          "function": "open",
-          "head": "        baseUrl: spaceDocumentBaseUrl(platform.os, html),",
-          "replacement": "        baseUrl: spaceDocumentBaseUrl(platform.os, html),\n        bridgeScript: text(answer?.bridgeScript) || undefined,\n        uiScript: uiScript || undefined,"
-        },
-        {
-          "file": "src/ui/miniAppFrame.tsx",
-          "function": "MiniAppFrame",
-          "head": "            <WebView\n              ref={node => {\n                frame = node;\n                attachFrame(node ? script => frame?.injectJavaScript(script) : null);\n              }}\n              accessibilityLabel=\"space-frame\"\n              html={boot().html}\n              baseUrl={boot().baseUrl}\n              incognito\n              injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}",
-          "replacement": "            <WebView\n              ref={node => {\n                frame = node;\n                attachFrame(node ? script => frame?.injectJavaScript(script) : null);\n              }}\n              accessibilityLabel=\"space-frame\"\n              html={boot().url ? undefined : boot().html}\n              src={boot().url}\n              baseUrl={boot().url ? undefined : boot().baseUrl}\n              incognito\n              injectedJavaScriptBeforeContentLoaded={[SPACE_FRAME_SHIM, boot().bridgeScript, boot().uiScript].filter(Boolean).join(\"\\n\")}"
-        },
-        {
-          "file": "src/miniappWindows.tsx",
-          "function": "",
-          "head": "              <WebView\n                ref={node => {\n                  webViewRef = node;\n                  if (node) {\n                    for (const script of pendingScripts.splice(0)) node.injectJavaScript(script);\n                  }\n                }}\n                accessibilityLabel={`miniapp-window-webview-${props.request.appId}`}\n                html={boot().html}\n                baseUrl={boot().baseUrl}\n                incognito\n                injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}",
-          "replacement": "              <WebView\n                ref={node => {\n                  webViewRef = node;\n                  if (node) {\n                    for (const script of pendingScripts.splice(0)) node.injectJavaScript(script);\n                  }\n                }}\n                accessibilityLabel={`miniapp-window-webview-${props.request.appId}`}\n                html={boot().url ? undefined : boot().html}\n                src={boot().url}\n                baseUrl={boot().url ? undefined : boot().baseUrl}\n                incognito\n                injectedJavaScriptBeforeContentLoaded={[SPACE_FRAME_SHIM, boot().bridgeScript, boot().uiScript].filter(Boolean).join(\"\\n\")}"
         }
       ]
     }
