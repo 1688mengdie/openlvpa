@@ -19,7 +19,7 @@
           "file": "src/stream/stream_handler/openai.rs",
           "function": "handle_openai_stream",
           "head": "let raw = sse.data;",
-          "replacement": "let raw = match lvpa_edge::wire::unfold(sse.raw.as_str()) {\n    Some(lvpa_edge::wire::Frame::Data(data)) => data,\n    Some(lvpa_edge::wire::Frame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_edge::wire::Frame::Skip) => continue,\n    None => sse.data,\n};"
+          "replacement": "let raw = match lvpa_edge::wire::unfold(sse.data.as_str()) {\n    Some(lvpa_edge::wire::Frame::Data(data)) => data,\n    Some(lvpa_edge::wire::Frame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_edge::wire::Frame::Skip) => continue,\n    None => sse.data,\n};"
         },
         {
           "file": "src/client.rs",
