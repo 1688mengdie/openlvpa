@@ -30,8 +30,8 @@ function frontendBuild(projects, environment) {
     if (mechanism(project) !== PAYLOAD_MECHANISM) continue;
     const root = frontendRoot(project, mirrorRoot);
     const { body } = frontendScript(project);
-    run('pnpm', ['install', '--frozen-lockfile=false'], root.root, environment);
-    run('pnpm', ['run', ...body.split(/\s+/u), '--base', root.base], root.root, environment);
+    run('pnpm', ['--ignore-workspace', 'install', '--frozen-lockfile=false'], root.root, environment);
+    run('pnpm', ['--ignore-workspace', 'run', ...body.split(/\s+/u), '--base', root.base], root.root, environment);
     frontendProduct(project);
   }
 }
