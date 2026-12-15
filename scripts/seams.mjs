@@ -90,9 +90,7 @@ const TABLE = /^\s*\[([^\]]+)\]\s*$/u;
 
 const INLINE = /\{[^}]*\}/u;
 
-const INHERITED = /\bworkspace\s*=\s*true\b/u;
-
-const VERSION = /\bversion\s*=\s*"([^"]*)"/u;
+const VERSION = /^version\s*=\s*"([^"]*)"$/u;
 
 const NAMED = /^"?([A-Za-z0-9_-]+)"?\s*=\s*(.+)$/u;
 
@@ -133,34 +131,23 @@ function dependencyRows(text) {
   return rows;
 }
 
-/** A member crate's dependency row rewritten to read the workspace key, keeping every qualifier it states beside the version. */
-function inheritedRow(stated) {
-  return stated.replace(INLINE, (held) => {
-    const qualifiers = INLINE.exec(held)[0]
-      .slice(1, -1)
-      .split(',')
-      .map((part) => part.trim())
-      .filter((part) => part !== '' && part !== 'workspace = true' && !/^version\s*=/u.test(part));
-    return `{ ${[...qualifiers, 'workspace = true'].join(', ')} }`;
-  });
-}
-
-/** The version a member states for a key the root card carries none of, in the table the card states its own keys in. */
-function versionOf(cards, key) {
-  for (const card of cards) {
-    for (const row of dependencyRows(card)) {
-      if (row.key !== key) continue;
-      const stated = INLINE.exec(row.stated);
-      const found = stated === null ? null : VERSION.exec(stated[0]);
-      if (found !== null) return found[1];
-    }
+/** The qualifiers a member states beside the version of a key, and the version it states there. */
+function statedParts(stated) {
+  const held = INLINE.exec(stated);
+  if (held === null) return { version: stated.replace(/^"|"$/gu, ''), qualifiers: [] };
+  let version = null;
+  const qualifiers = [];
+  for (const part of held[0].slice(1, -1).split(',').map((one) => one.trim()).filter((one) => one !== '')) {
+    const found = VERSION.exec(part);
+    if (found === null) qualifiers.push(part);
+    else version = found[1];
   }
-  return null;
+  return { version, qualifiers };
 }
 
 /**
- * The rows that close the root card over every key its members read as inherited: a key the table states nothing of enters
- * it with the version its members state and the member row that stated the version reads the workspace key instead, so one
+ * The keys that close the root card over every key its members read as inherited: a key the table states nothing of enters
+ * it with the version its members state, and every member row that states that key reads the workspace key instead, so one
  * key answers the same way for every member. Keys the table already states stand as they are.
  */
 function landWorkspaceKeys() {
@@ -169,35 +156,43 @@ function landWorkspaceKeys() {
   const members = membersRows().map((member) => {
     const at = join(productRoot(), ...segmentsOf(member), CARD);
     if (!existsSync(at)) throw new Error(`[seams] ${at} stands nowhere, and the member ${member} reads its inherited keys off it`);
-    return { at, text: readFileSync(at, 'utf8') };
+    return { at, file: relative(productRoot(), at).split(sep).join('/'), rows: dependencyRows(readFileSync(at, 'utf8')) };
   });
-  const rows = [];
-  const added = new Map();
-  for (const { at, text } of members) {
-    for (const row of dependencyRows(text)) {
-      if (!INHERITED.test(row.stated) || keys.has(row.key)) continue;
-      if (!added.has(row.key)) {
-        const version = versionOf(members.map((held) => held.text), row.key);
-        if (version === null) {
-          throw new Error(`[seams] ${row.key} is read as a workspace key and stated with no version in any member card, so the product root card cannot state it`);
-        }
-        added.set(row.key, `{ version = ${JSON.stringify(version)} }`);
+  const closed = new Map();
+  for (const { rows } of members) {
+    for (const row of rows) {
+      if (keys.has(row.key) || closed.has(row.key)) continue;
+      const { version } = statedParts(row.stated);
+      if (version !== null) closed.set(row.key, version);
+    }
+  }
+  for (const { at, rows } of members) {
+    for (const row of rows) {
+      if (!keys.has(row.key) && !closed.has(row.key)) {
+        throw new Error(`[seams] ${row.key} is read as a workspace key by ${at}, and no member card states a version of it for the product root card to answer with`);
       }
-      if (!VERSION.test(INLINE.exec(row.stated)?.[0] ?? '')) continue;
+    }
+  }
+  const added = [...closed].map(([key, version]) => [key, `{ version = ${JSON.stringify(version)} }`]);
+  const rows = [];
+  for (const { file, rows: stated } of members) {
+    for (const row of stated) {
+      if (!closed.has(row.key)) continue;
+      const { qualifiers } = statedParts(row.stated);
       rows.push({
-        file: relative(productRoot(), at).split(sep).join('/'),
+        file,
         table: [row.table],
         key: row.key,
-        value: { set: inheritedRow(row.stated) },
+        value: { set: `{ ${[...qualifiers, 'workspace = true'].join(', ')} }` },
       });
     }
   }
-  if (added.size > 0) {
-    const written = [...lines.slice(0, open + 1), ...[...added].map(([key, value]) => `${key} = ${value}`), ...lines.slice(open + 1)].join('\n');
+  if (added.length > 0) {
+    const written = [...lines.slice(0, open + 1), ...added.map(([key, value]) => `${key} = ${value}`), ...lines.slice(open + 1)].join('\n');
     writeFileSync(card, written, 'utf8');
   }
   return [
-    ...[...added].map(([key, value]) => ({ file: CARD, table: ['workspace', 'dependencies'], key, value: { set: value } })),
+    ...added.map(([key, value]) => ({ file: CARD, table: ['workspace', 'dependencies'], key, value: { set: value } })),
     ...rows,
   ];
 }
