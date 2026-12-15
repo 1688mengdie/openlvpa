@@ -225,7 +225,7 @@ function hiddenFromWalk(where) {
 }
 
 export function landTreeCards() {
-  for (const project of absorbedProjects()) {
+  for (const project of compiledProjects()) {
     const from = takeRoot(project);
     const to = mirrorRoot(project);
     if (!existsSync(from)) {
