@@ -12,8 +12,8 @@ export async function runChain(entranceName, host = process.env) {
   const cwd = join(productRoot(), at);
   const spoken = { cwd, environment, stdio: 'inherit', windowsHide: true };
   await compose(absorbedProjects(), environment);
-  await speakRun('pnpm', ['--ignore-workspace', 'install'], spoken);
-  await speakRun('pnpm', ['--ignore-workspace', 'run', script], spoken);
+  await speakRun('pnpm', ['install'], spoken);
+  await speakRun('pnpm', ['run', script], spoken);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

@@ -9,14 +9,6 @@
         "mechanism": "cargo-workspace",
         "shell": {
           "entry": "src/apps/desktop-nsh/native"
-        },
-        "frontend": {
-          "roots": [
-            {
-              "path": "src/apps/extension-host",
-              "membership": "own-resolver"
-            }
-          ]
         }
       }
     },
@@ -26,23 +18,7 @@
       "url": "https://github.com/marketcalls/openalgo.git",
       "branch": "main",
       "sync": {
-        "mechanism": "python-payload",
-        "backend": {
-          "entry": "app.py",
-          "requirements": "requirements.txt",
-          "served": "."
-        },
-        "frontend": {
-          "roots": [
-            {
-              "path": "frontend",
-              "membership": "mini-app-payload",
-              "command": "build",
-              "base": "/"
-            }
-          ],
-          "artifact": "dist"
-        }
+        "mechanism": "python-payload"
       }
     }
   ]
