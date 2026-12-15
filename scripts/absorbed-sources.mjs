@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
@@ -25,6 +25,10 @@ const WORK_PLACE = '中间区';
 const ENTRANCE_KEYS = Object.freeze(['name']);
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
+
+const MINIAPP_META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
+
+const MINIAPP_WORDS_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-words.ts');
 
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');
@@ -222,6 +226,18 @@ export function segmentsOf(place) {
 
 function hiddenFromWalk(where) {
   return segmentsOf(where).some((part) => CARRIED_DIRECTORIES.includes(part));
+}
+
+export function miniappDir(project) {
+  return join(productRoot(), ...segmentsOf(project.product));
+}
+
+export function landMiniApp(project) {
+  const at = miniappDir(project);
+  mkdirSync(at, { recursive: true });
+  cpSync(MINIAPP_META_CARD, join(at, 'meta.json'));
+  cpSync(MINIAPP_WORDS_CARD, join(at, 'words.ts'));
+  return at;
 }
 
 export function landTreeCards() {

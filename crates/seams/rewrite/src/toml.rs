@@ -101,6 +101,22 @@ fn holds(held: &Held, value: &Held) -> bool {
     held.to_string() == value.to_string()
 }
 
+fn covers(held: &Held, stated: &Held) -> bool {
+    let Some(stated) = stated.as_inline_table() else {
+        return holds(held, stated);
+    };
+    let Some(held) = held.as_inline_table() else {
+        return false;
+    };
+    stated.iter().all(|(name, wanted)| match name.as_str() {
+        "features" => match (wanted.as_array(), held.get("features").and_then(|one| one.as_array())) {
+            (Some(wanted), Some(held)) => wanted.iter().all(|one| held.iter().any(|two| two == one)),
+            _ => false,
+        },
+        _ => held.get(name).is_some_and(|one| holds(one, wanted)),
+    })
+}
+
 fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
     let value = value(text)?;
     match table.get(key) {
@@ -109,7 +125,7 @@ fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
             Ok(())
         }
         Some(Item::Value(held)) => {
-            if holds(held, &value) {
+            if covers(held, &value) {
                 return Ok(());
             }
             Err(format!("`{key}` stands as {held}, and the card states {text}"))

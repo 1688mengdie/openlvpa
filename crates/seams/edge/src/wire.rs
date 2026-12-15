@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use lvpa_qoder_adapter::QoderSigningInput;
+use obf_agent_providers::client::StreamResponse;
 use reqwest::RequestBuilder;
 
 pub fn answers_for(url: &str) -> bool {
@@ -15,6 +16,11 @@ pub fn envelope(
     body: &str,
     request: RequestBuilder,
 ) -> RequestBuilder {
+    let request = if answers_for(url) {
+        request.header(reqwest::header::CONTENT_LENGTH, body.len().to_string())
+    } else {
+        request
+    };
     if lvpa_codebuddy_adapter::is_codebuddy_url(url) {
         let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
         return lvpa_codebuddy_adapter::codebuddy_request_headers_from(
@@ -57,17 +63,23 @@ pub fn drops_degenerate_finish_reason(finish_reason: Option<&str>) -> bool {
     lvpa_codebuddy_adapter::drops_degenerate_finish_reason(finish_reason)
 }
 
-pub fn settle_stream(
-    mut response: obf_agent_providers::StreamResponse,
-) -> obf_agent_providers::StreamResponse {
-    response.stream = Box::pin(response.stream.map(|item| {
-        item.map(|mut chunk| {
-            if drops_degenerate_finish_reason(chunk.finish_reason.as_deref()) {
-                chunk.finish_reason = None;
-                chunk.tool_call_completion = None;
-            }
-            chunk
-        })
-    }));
-    response
+pub fn after_frames(response: StreamResponse) -> StreamResponse {
+    let StreamResponse {
+        stream,
+        raw_sse_rx,
+        trace_handle,
+    } = response;
+    StreamResponse {
+        stream: Box::pin(stream.map(|item| {
+            item.map(|mut chunk| {
+                if drops_degenerate_finish_reason(chunk.finish_reason.as_deref()) {
+                    chunk.finish_reason = None;
+                    chunk.tool_call_completion = None;
+                }
+                chunk
+            })
+        })),
+        raw_sse_rx,
+        trace_handle,
+    }
 }

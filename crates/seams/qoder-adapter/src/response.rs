@@ -17,10 +17,10 @@ pub fn is_qoder_envelope(line: &str) -> bool {
 }
 
 pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
-    let payload = line.strip_prefix("data:")?.trim();
     if !is_qoder_envelope(line) {
         return None;
     }
+    let payload = line.strip_prefix("data:")?.trim();
     let value: serde_json::Value = serde_json::from_str(payload).ok()?;
     if let Some(status) = value.get("statusCodeValue").and_then(|v| v.as_u64())
         && !(200..300).contains(&status)
@@ -35,7 +35,7 @@ pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
     if body.is_empty() {
         return Some(UnfoldedFrame::Skip);
     }
-    Some(UnfoldedFrame::Data(format!("data:{body}")))
+    Some(UnfoldedFrame::Data(body.to_string()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

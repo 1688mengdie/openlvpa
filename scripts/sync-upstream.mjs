@@ -3,7 +3,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
-import { absorbedProjects, landTreeCards, payloadProject, takeRoot, workPath } from './absorbed-sources.mjs';
+import { absorbedProjects, landMiniApp, landTreeCards, payloadProject, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams } from './seams.mjs';
 
@@ -22,6 +22,7 @@ export async function compose(projects, environment) {
   take(projects, environment);
   landTreeCards();
   syncAbsorbedMembers();
+  landMiniApp(payloadProject(projects, PAYLOAD_ID));
   applySeams(environment);
   rmSync(workPath(), { recursive: true, force: true });
   return payloadProject(projects, PAYLOAD_ID).id;
