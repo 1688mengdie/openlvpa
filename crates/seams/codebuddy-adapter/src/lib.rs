@@ -279,3 +279,7 @@ pub(crate) fn codebuddy_request_headers(
 
     headers
 }
+
+pub fn drops_degenerate_finish_reason(finish_reason: Option<&str>) -> bool {
+    finish_reason.is_some_and(|reason| reason.trim().is_empty())
+}

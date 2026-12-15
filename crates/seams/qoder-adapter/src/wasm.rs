@@ -1,5 +1,3 @@
-#![allow(clippy::type_complexity, clippy::too_many_arguments)]
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use wasmi::core::ValueType;
@@ -135,6 +133,7 @@ fn intern_header_name(name: String) -> &'static str {
     leaked
 }
 
+#[allow(clippy::type_complexity)]
 pub(crate) struct QoderWasm {
     store: Store<QoderWasmHost>,
     qodercontext_new: TypedFunc<(i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>,
@@ -176,6 +175,7 @@ pub(crate) struct QoderWasm {
 }
 
 impl QoderWasm {
+    #[allow(clippy::type_complexity)]
     pub(crate) fn instantiate() -> Option<Self> {
         let mut config = wasmi::Config::default();
         config.consume_fuel(true);

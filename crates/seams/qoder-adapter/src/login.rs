@@ -5,13 +5,17 @@ use crate::{QODER_GATEWAY_HOST, X_TAIJI_QODER_KEY, X_TAIJI_QODER_UID, X_TAIJI_QO
 
 pub const MODEL_BASE_URL: &str = QODER_GATEWAY_HOST;
 
-pub const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
+const MODEL_REQUEST_PATH: &str = "/model/v1/chat/completions";
 
-pub(crate) const MODEL_LIST_URL: &str = "https://gateway.qoder.com.cn/api/v2/model/list?Encode=1";
+const MODEL_LIST_PATH: &str = "/api/v2/model/list?Encode=1";
 
 pub(crate) const DEFAULT_MODEL: &str = "auto";
 
 pub(crate) const MODEL_FORMAT: &str = "openai";
+
+fn gateway_url(path: &str) -> String {
+    format!("{QODER_GATEWAY_HOST}{path}")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QoderSignature {
@@ -98,7 +102,7 @@ pub fn request_profile(credential: &QoderCredential) -> QoderRequestProfile {
     QoderRequestProfile {
         api_key: credential.job_token.clone(),
         base_url: MODEL_BASE_URL.to_string(),
-        request_url: MODEL_REQUEST_URL.to_string(),
+        request_url: gateway_url(MODEL_REQUEST_PATH),
         format: MODEL_FORMAT.to_string(),
         extra_headers: credential.materials.clone(),
         expires_at: Some(credential.expires_at_ms),
