@@ -92,6 +92,8 @@ const INLINE = /\{[^}]*\}/u;
 
 const VERSION = /^version\s*=\s*"([^"]*)"$/u;
 
+const PATH = /^path\s*=\s*"([^"]*)"$/u;
+
 const NAMED = /^"?([A-Za-z0-9_-]+)"?\s*=\s*(.+)$/u;
 
 const DEPENDENCY_TABLE = /(^|\.)dependencies$/u;
@@ -131,24 +133,42 @@ function dependencyRows(text) {
   return rows;
 }
 
-/** The qualifiers a member states beside the version of a key, and the version it states there. */
-function statedParts(stated) {
+/**
+ * The qualifiers a member states beside the version of a key, and the entry the root card answers every member with: the
+ * version the member states, or the path of the crate the key names when it stands in the product the tree lays.
+ */
+function statedParts(stated, key, file) {
   const held = INLINE.exec(stated);
-  if (held === null) return { version: stated.replace(/^"|"$/gu, ''), qualifiers: [] };
+  if (held === null) return { answered: JSON.stringify(stated.replace(/^"|"$/gu, '')), qualifiers: [] };
   let version = null;
+  let path = null;
   const qualifiers = [];
   for (const part of held[0].slice(1, -1).split(',').map((one) => one.trim()).filter((one) => one !== '')) {
     const found = VERSION.exec(part);
-    if (found === null) qualifiers.push(part);
-    else version = found[1];
+    const located = PATH.exec(part);
+    if (found !== null) version = found[1];
+    else if (located !== null) path = located[1];
+    else qualifiers.push(part);
   }
-  return { version, qualifiers };
+  if (path !== null) {
+    const at = join(dirname(join(productRoot(), ...segmentsOf(file))), ...segmentsOf(path), CARD);
+    if (!existsSync(at)) return { answered: null, qualifiers };
+    const taken = /^\s*name\s*=\s*"([^"]+)"/mu.exec(readFileSync(at, 'utf8'))?.[1];
+    if (taken !== key) return { answered: null, qualifiers };
+    return {
+      answered: `{ path = ${JSON.stringify(relative(productRoot(), dirname(at)).split(sep).join('/'))} }`,
+      qualifiers,
+    };
+  }
+  if (version === null) return { answered: null, qualifiers };
+  return { answered: `{ version = ${JSON.stringify(version)} }`, qualifiers };
 }
 
 /**
  * The keys that close the root card over every key its members read as inherited: a key the table states nothing of enters
- * it with the version its members state, and every member row that states that key reads the workspace key instead, so one
- * key answers the same way for every member. Keys the table already states stand as they are.
+ * it with the value its members state — the version of the key, or the path of the crate of that name the product holds —
+ * and every member row that states that key reads the workspace key instead, so one key answers the same way for every
+ * member. Keys the table already states stand as they are.
  */
 function landWorkspaceKeys() {
   const card = join(productRoot(), CARD);
@@ -159,32 +179,37 @@ function landWorkspaceKeys() {
     return { at, file: relative(productRoot(), at).split(sep).join('/'), rows: dependencyRows(readFileSync(at, 'utf8')) };
   });
   const closed = new Map();
-  for (const { rows } of members) {
+  const stated = new Map();
+  for (const { file, rows } of members) {
     for (const row of rows) {
-      if (keys.has(row.key) || closed.has(row.key)) continue;
-      const { version } = statedParts(row.stated);
-      if (version !== null) closed.set(row.key, version);
-    }
-  }
-  for (const { at, rows } of members) {
-    for (const row of rows) {
-      if (!keys.has(row.key) && !closed.has(row.key)) {
-        throw new Error(`[seams] ${row.key} is read as a workspace key by ${at}, and no member card states a version of it for the product root card to answer with`);
+      if (keys.has(row.key)) continue;
+      const { answered, qualifiers } = statedParts(row.stated, row.key, file);
+      if (answered !== null) {
+        if (!closed.has(row.key)) closed.set(row.key, answered);
+        if (closed.get(row.key) !== answered) {
+          throw new Error(`[seams] ${row.key} stands as ${closed.get(row.key)} in the product root card and as ${answered} in ${file}, and one key answers every member one way`);
+        }
       }
+      if (!stated.has(row.key)) stated.set(row.key, qualifiers);
     }
   }
-  const added = [...closed].map(([key, version]) => [key, `{ version = ${JSON.stringify(version)} }`]);
+  const added = [...closed];
   const rows = [];
-  for (const { file, rows: stated } of members) {
-    for (const row of stated) {
-      if (!closed.has(row.key)) continue;
-      const { qualifiers } = statedParts(row.stated);
+  for (const { file, rows: held } of members) {
+    for (const row of held) {
+      if (keys.has(row.key) || !closed.has(row.key)) continue;
       rows.push({
         file,
         table: [row.table],
         key: row.key,
-        value: { set: `{ ${[...qualifiers, 'workspace = true'].join(', ')} }` },
+        value: { set: `{ ${[...(stated.get(row.key) ?? []), 'workspace = true'].join(', ')} }` },
       });
+    }
+  }
+  for (const { at, rows: held } of members) {
+    for (const row of held) {
+      if (keys.has(row.key) || closed.has(row.key)) continue;
+      throw new Error(`[seams] ${row.key} is read as a workspace key by ${at}, and no member card states a version of it or the path of a crate of that name for the product root card to answer with`);
     }
   }
   if (added.length > 0) {
