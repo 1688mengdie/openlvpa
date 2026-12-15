@@ -1,4 +1,4 @@
-export const WORDS: Record<string, string> = {
+module.exports = {
   'Dashboard': '仪表盘',
   'Orderbook': '委托单',
   'Tradebook': '成交记录',

@@ -17,10 +17,6 @@ const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite
 
 const SOURCE = /^src\//u;
 
-/**
- * The keys the product root card states once for every member: the two crates the seam crates are added beside state
- * them as inherited, and the TLS provider stands only here.
- */
 const WORKSPACE_DEPENDENCIES = Object.freeze([
   ['wasmi', '"0.31.2"'],
   ['getrandom', '"0.2"'],
