@@ -140,7 +140,7 @@ function buildRewrite(tool, environment) {
 }
 
 function membersOf(rewrite, environment) {
-  const said = standRun(rewrite, ['members', takeRoot(seriesHome())], {
+  const said = standRun(rewrite, ['members', join(takeRoot(seriesHome()), CARD)], {
     cwd: workPath('tools', 'rewrite'),
     environment,
     encoding: 'utf8',
