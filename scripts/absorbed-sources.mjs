@@ -26,6 +26,8 @@ const WORK_PLACE = '中间区';
 
 const ENTRANCE_KEYS = Object.freeze(['name']);
 
+const REWRITE_TOOLING = ['crates', 'seams', 'rewrite'];
+
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 const MINIAPP_META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
@@ -246,7 +248,12 @@ export function segmentsOf(place) {
 }
 
 function hiddenFromWalk(where) {
-  return segmentsOf(where).some((part) => CARRIED_DIRECTORIES.includes(part));
+  const parts = segmentsOf(where);
+  return (
+    parts.some((part) => CARRIED_DIRECTORIES.includes(part)) ||
+    parts.join('/') === REWRITE_TOOLING.join('/') ||
+    parts.join('/').startsWith(`${REWRITE_TOOLING.join('/')}/`)
+  );
 }
 
 export function miniappDir(project) {
