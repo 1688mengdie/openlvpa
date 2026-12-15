@@ -1,16 +1,22 @@
 #!/usr/bin/env node
-import { dirname } from 'node:path';
+import { dirname, parse } from 'node:path';
 import { speakRun } from './target-dir.mjs';
 import { hostEnvironment } from './build-environment.mjs';
 import { absorbedProjects, entranceOf, productRoot } from './absorbed-sources.mjs';
 import { compose } from './sync-upstream.mjs';
 
+function laidHome(cargoHome) {
+  if (cargoHome === undefined) return null;
+  const root = parse(cargoHome);
+  const profile = dirname(cargoHome);
+  return { USERPROFILE: profile, HOME: profile, HOMEDRIVE: root.root, HOMEPATH: root.dir.slice(root.root.length) };
+}
+
 export async function runChain(entranceName, extra = [], host = process.env) {
   const { name } = entranceOf(entranceName);
   const inherited = hostEnvironment(host);
-  const cargoHome = inherited.CARGO_HOME;
-  const environment =
-    cargoHome === undefined ? inherited : { ...inherited, USERPROFILE: dirname(cargoHome), HOME: dirname(cargoHome) };
+  const home = laidHome(inherited.CARGO_HOME);
+  const environment = home === null ? inherited : { ...inherited, ...home };
   const cwd = productRoot();
   const spoken = { cwd, environment, stdio: 'inherit', windowsHide: true };
   await compose(absorbedProjects(), environment);
