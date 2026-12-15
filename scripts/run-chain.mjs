@@ -5,11 +5,11 @@ import { absorbedProjects, entranceOf, productRoot } from './absorbed-sources.mj
 import { compose } from './sync-upstream.mjs';
 
 export async function runChain(entranceName, host = process.env) {
-  const { script } = entranceOf(entranceName);
+  const { name } = entranceOf(entranceName);
   const environment = hostEnvironment(host);
   const cwd = productRoot();
   const spoken = { cwd, environment, stdio: 'inherit', windowsHide: true };
   await compose(absorbedProjects(), environment);
   await speakRun('pnpm', ['install'], spoken);
-  await speakRun('pnpm', ['run', script], spoken);
+  await speakRun('pnpm', ['run', name], spoken);
 }
