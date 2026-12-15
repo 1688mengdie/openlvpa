@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { frontendProduct, frontendRoot, mirrorRoot, seriesHome, segmentsOf } from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
-import { attributesOf } from './word-css.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
 const PYTHON = /^cpython-3\.(\d+)\.(\d+)-([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)$/u;
@@ -45,11 +44,6 @@ const RUNTIME = join('crates', 'seams', 'openalgo-backend', 'runtime.py');
 
 const SEAL = join('crates', 'seams', 'openalgo-backend', 'seal_payload.py');
 
-const WORDS = 'crates/seams/openalgo-words/words.ts';
-
-const TITLE = 'OpenAlgo';
-
-const LOCALE = 'zh-CN';
 const SAMPLE = '.sample.env';
 
 const ENVIRONMENT_FILE = '.env';
@@ -280,7 +274,7 @@ function installPython(uv, work, runtime, target, environment) {
   return interpreter;
 }
 
-/** The page of this app, said in the locale of this product and drawn under the frame the host runs it in: the shell is written in the locale, titled in the words of the one table this repository states, and every path the page addresses is answered by a route the app states in Python. */
+/** The page of this app, served under the frame the host runs it in: every path the page addresses is answered by a route the app states in Python. */
 function seal(interpreter, tool, served, payload, artifact, work, environment) {
   const rules = JSON.parse(command(interpreter, [tool, '--part', 'routes', '--root', served], work, environment));
   const answered = rules.map((rule) => rule.replace(/\/+$/u, '') || '/');
@@ -299,20 +293,6 @@ function seal(interpreter, tool, served, payload, artifact, work, environment) {
   );
   if (lost.length > 0) throw new Error(`[openalgo-payload] the page of this app addresses paths no route of it answers: ${lost.slice(0, 8).join(', ')}`);
   command(interpreter, [tool, '--part', 'framing', '--payload', payload], work, environment);
-  const words = new Map(attributesOf(readFileSync(join(REPOSITORY_ROOT, ...segmentsOf(WORDS)), 'utf8')));
-  rewrite(join(frontend, 'index.html'), (text) => {
-    const open = text.indexOf('<html');
-    const language = text.indexOf('lang=', open);
-    if (language < 0) throw new Error('[openalgo-payload] the page of this app states no language of its own');
-    const quote = text[language + 'lang='.length];
-    const rest = text.indexOf(quote, language + 'lang='.length + 1);
-    if (rest < 0) throw new Error('[openalgo-payload] the page of this app opens no language value');
-    const said = `${text.slice(0, language)}lang=${quote}${LOCALE}${text.slice(rest)}`;
-    const start = said.indexOf('<title>');
-    const end = said.indexOf('</title>');
-    if (start < 0 || end < 0) throw new Error('[openalgo-payload] the page of this app states no title');
-    return `${said.slice(0, start)}<title>${words.get(TITLE) ?? TITLE}</title>${said.slice(end + '</title>'.length)}`;
-  });
 }
 export function buildOpenAlgoPayload(project, environment) {
   const product = mirrorRoot(seriesHome());
