@@ -146,7 +146,8 @@ export function landAdapters() {
 function shape() {
   const card = readJsonIn(SHAPE_PATH);
   const places = [...(card?.products ?? []), ...(card?.work ?? [])];
-  const entrances = card?.entrances ?? [];  if (places.length === 0 || entrances.length === 0) {
+  const entrances = card?.entrances ?? [];
+  if (places.length === 0 || entrances.length === 0) {
     throw new Error(`[absorbed-sources] ${SHAPE_PATH} states no place or no entrance, and this chain writes only where it states`);
   }
   const at = places.map((place) => {
@@ -189,6 +190,10 @@ export function entranceOf(name) {
     throw new Error(`[absorbed-sources] ${name} is no entrance ${SHAPE_PATH} states: ${entrances.map((entrance) => entrance.name).join(', ')}`);
   }
   return { name: held.name, at: held.at, script: held.script };
+}
+
+export function shapeEntrances() {
+  return shape().entrances.map((entrance) => ({ name: entrance.name, at: entrance.at, script: entrance.script }));
 }
 
 export function statedPlace(name) {

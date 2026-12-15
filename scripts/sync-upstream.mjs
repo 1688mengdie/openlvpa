@@ -3,7 +3,7 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
-import { absorbedProjects, landTreeCards, mirrorRoot, payloadProject, productRoot, readJsonIn, takeRoot, workPath } from './absorbed-sources.mjs';
+import { absorbedProjects, landTreeCards, mirrorRoot, payloadProject, productRoot, readJsonIn, shapeEntrances, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { applySeams } from './seams.mjs';
 
@@ -18,6 +18,8 @@ const SEED_WORDS = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo-words', 'w
 const SEED_CARD = join(REPOSITORY_ROOT, 'crates', 'seams', 'openalgo', 'meta.json');
 
 const SEED_SCRIPTS = join(REPOSITORY_ROOT, 'scripts');
+
+const SEED_WRAPPER = 'chain-seed.mjs';
 
 const OWN_BUILD = 'build';
 
@@ -41,14 +43,38 @@ function ownBuild(project, environment) {
 
 function landSeedFiles() {
   const root = productRoot();
-  const card = readJsonIn(join(REPOSITORY_ROOT, 'package.json'));
+  cpSync(SEED_SCRIPTS, join(root, 'scripts'), { recursive: true });
+  writeFileSync(
+    join(root, 'scripts', SEED_WRAPPER),
+    [
+      "import { join } from 'node:path';",
+      "import { hostEnvironment } from './build-environment.mjs';",
+      "import { absorbedProjects, productRoot, readJsonIn } from './absorbed-sources.mjs';",
+      "import { compose } from './sync-upstream.mjs';",
+      "import { speakRun } from './target-dir.mjs';",
+      '',
+      "const entrance = readJsonIn(new URL('./chain.json', import.meta.url)).entrances.find((held) => held.name === process.argv[2]);",
+      'const environment = hostEnvironment(process.env);',
+      'const cwd = join(productRoot(), entrance.at);',
+      'const spoken = { cwd, environment, stdio: \'inherit\', windowsHide: true };',
+      'await compose(absorbedProjects(), environment);',
+      "await speakRun('pnpm', ['install'], spoken);",
+      "await speakRun('pnpm', ['run', entrance.script], spoken);",
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  const card = shapeEntrances();
+  writeFileSync(join(root, 'scripts', 'chain.json'), `${JSON.stringify({ entrances: card }, null, 2)}\n`, 'utf8');
+  const scripts = Object.fromEntries(
+    card.map((entrance) => [entrance.script, `node scripts/${SEED_WRAPPER} ${entrance.name}`]),
+  );
   const held = readJsonIn(join(root, 'package.json'));
   writeFileSync(
     join(root, 'package.json'),
-    `${JSON.stringify({ ...held, ...card, scripts: { ...held.scripts, ...card.scripts } }, null, 2)}\n`,
+    `${JSON.stringify({ ...held, scripts: { ...held.scripts, ...scripts } }, null, 2)}\n`,
     'utf8',
   );
-  cpSync(SEED_SCRIPTS, join(root, 'scripts'), { recursive: true });
 }
 
 function userConfigRoot(environment) {
