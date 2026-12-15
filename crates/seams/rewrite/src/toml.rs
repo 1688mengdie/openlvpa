@@ -15,6 +15,30 @@ pub struct Change {
     pub value: Value,
 }
 
+pub fn members(text: &str) -> Result<Vec<String>, String> {
+    let card = text
+        .parse::<DocumentMut>()
+        .map_err(|error| format!("parses as no TOML ({error})"))?;
+    let table = card
+        .get("workspace")
+        .and_then(|held| held.as_table())
+        .ok_or_else(|| "states no workspace table, so no member of it stands read".to_string())?;
+    let rows = table
+        .get("members")
+        .and_then(|held| held.as_array())
+        .ok_or_else(|| "states no workspace members array".to_string())?;
+    let mut held = Vec::new();
+    for row in rows {
+        let one = row
+            .as_str()
+            .ok_or_else(|| format!("states {row} in its workspace members, which is no path"))?;
+        if one != "." {
+            held.push(one.to_string());
+        }
+    }
+    Ok(held)
+}
+
 pub fn apply(root: &Path, changes: &[Change]) -> Result<(), String> {
     let mut opened: Vec<(PathBuf, DocumentMut)> = Vec::new();
     for change in changes {

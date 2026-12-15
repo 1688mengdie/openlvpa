@@ -10,21 +10,41 @@ use rewrite::Seam;
 
 fn main() {
     let given: Vec<String> = env::args().skip(1).collect();
-    let (root, card, changes) = match given.as_slice() {
-        [root, card, changes] => (Path::new(root), Path::new(card), Some(Path::new(changes))),
-        [root, card] => (Path::new(root), Path::new(card), None),
-        _ => {
-            eprintln!("[rewrite] one call states the product root and the seam card, or those and the card of the keys written into it, and this one states {} argument(s)", given.len());
-            exit(2);
-        }
+    let (mode, rest) = match given.split_first() {
+        Some((mode, rest)) => (mode.as_str(), rest),
+        None => ("", &[][..]),
     };
-    if let Err(said) = run(root, card, changes) {
+    if let Err(said) = match mode {
+        "members" => members(rest),
+        "apply" => apply(rest),
+        _ => Err(format!(
+            "one call states `members` and a card, or `apply` and the product root, the seam card and the card of the keys written into it, and this one states {} argument(s)",
+            given.len()
+        )),
+    } {
         eprintln!("[rewrite] {said}");
         exit(1);
     }
 }
 
-fn run(root: &Path, card: &Path, changes: Option<&Path>) -> Result<(), String> {
+fn members(given: &[String]) -> Result<(), String> {
+    let [card] = given else {
+        return Err("`members` states the one card it reads the workspace members off".to_string());
+    };
+    let said = fs::read_to_string(card).map_err(|error| format!("{card} stands unread ({error})"))?;
+    let held = toml::members(&said).map_err(|error| format!("{card}: {error}"))?;
+    for member in held {
+        println!("{member}");
+    }
+    Ok(())
+}
+
+fn apply(given: &[String]) -> Result<(), String> {
+    let (root, card, changes) = match given {
+        [root, card, changes] => (Path::new(root), Path::new(card), Some(Path::new(changes))),
+        [root, card] => (Path::new(root), Path::new(card), None),
+        _ => return Err(format!("`apply` states the product root and the seam card, or those and the card of the keys written into it, and this one states {} argument(s)", given.len())),
+    };
     let said = fs::read_to_string(card).map_err(|error| format!("{} stands unread ({error})", card.display()))?;
     let held = parse(&said).map_err(|error| format!("{} is no card ({error})", card.display()))?;
     let crates = list(stated(&held, "crates")?)?;
