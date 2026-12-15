@@ -51,10 +51,12 @@ function landSeedFiles() {
       "import { fileURLToPath } from 'node:url';",
       '',
       'const root = dirname(dirname(fileURLToPath(import.meta.url)));',
-      "const held = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts ?? {};",
-      'const said = String(held[process.argv[2]] ?? \'\').trim();',
+      "const held = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));",
+      "const entrance = (held.chainEntrances ?? []).find((one) => one.name === process.argv[2]);",
+      "if (entrance === undefined) throw new Error(`[chain-seed] the product states no entrance ${process.argv[2]}`);",
+      'const said = String(held.scripts?.[entrance.script] ?? \'\').trim();',
       "const words = said.split(' ').filter((word) => word !== '');",
-      "if (words.length === 0) throw new Error(`[chain-seed] the product states no command ${process.argv[2]}`);",
+      "if (words.length === 0) throw new Error(`[chain-seed] the product states no command ${entrance.script}`);",
       "const [command, ...args] = words;",
       'const LAID = process.platform === \'win32\' ? [\'.cmd\', \'.exe\', \'.bat\', \'\'] : [\'\'];',
       'const WORD = /^[A-Za-z0-9\\\\/._:-]+$/u;',
@@ -127,7 +129,7 @@ function landSeedFiles() {
   const held = readJsonIn(join(root, 'package.json'));
   writeFileSync(
     join(root, 'package.json'),
-    `${JSON.stringify({ ...held, scripts: { ...held.scripts, ...scripts } }, null, 2)}\n`,
+    `${JSON.stringify({ ...held, chainEntrances: card, scripts: { ...held.scripts, ...scripts } }, null, 2)}\n`,
     'utf8',
   );
 }
