@@ -11,5 +11,6 @@ export async function runChain(entranceName, host = process.env) {
   const spoken = { cwd, environment, stdio: 'inherit', windowsHide: true };
   await compose(absorbedProjects(), environment);
   await speakRun('pnpm', ['install'], spoken);
+  await speakRun('pnpm', ['run', 'nsh:install'], spoken);
   await speakRun('pnpm', ['run', name], spoken);
 }
