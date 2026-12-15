@@ -1,4 +1,4 @@
-import { cpSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, workPath } from './absorbed-sources.mjs';
@@ -86,6 +86,127 @@ function landMembersCard() {
   }));
 }
 
+const TABLE = /^\s*\[([^\]]+)\]\s*$/u;
+
+const INLINE = /\{[^}]*\}/u;
+
+const INHERITED = /\bworkspace\s*=\s*true\b/u;
+
+const VERSION = /\bversion\s*=\s*"([^"]*)"/u;
+
+const NAMED = /^"?([A-Za-z0-9_-]+)"?\s*=\s*(.+)$/u;
+
+const DEPENDENCY_TABLE = /(^|\.)dependencies$/u;
+
+/**
+ * The root card's dependency table and the keys it states: every key a member reads as inherited is answered there, so a
+ * member asking for one the table carries nothing of stops the product at the first build it reaches.
+ */
+function workspaceCard(text) {
+  const lines = text.split('\n');
+  const open = lines.findIndex((line) => TABLE.exec(line)?.[1].trim() === 'workspace.dependencies');
+  if (open === -1) throw new Error('[seams] the product root card states no [workspace.dependencies] table, and every member reads its inherited keys there');
+  const keys = new Set();
+  for (let at = open + 1; at < lines.length; at += 1) {
+    const trimmed = lines[at].trim();
+    if (/^\[/u.test(trimmed)) break;
+    const named = NAMED.exec(trimmed);
+    if (named !== null) keys.add(named[1]);
+  }
+  return { lines, keys, open };
+}
+
+/** Every dependency row the card states, under the table it states it under. */
+function dependencyRows(text) {
+  const rows = [];
+  let table = '';
+  for (const line of text.split('\n')) {
+    const head = TABLE.exec(line);
+    if (head !== null) {
+      table = head[1].trim();
+      continue;
+    }
+    if (!DEPENDENCY_TABLE.test(table)) continue;
+    const named = NAMED.exec(line.trim());
+    if (named !== null) rows.push({ table, key: named[1], stated: named[2].trim() });
+  }
+  return rows;
+}
+
+/** A member crate's dependency row rewritten to read the workspace key, keeping every qualifier it states beside the version. */
+function inheritedRow(stated) {
+  return stated.replace(INLINE, (held) => {
+    const qualifiers = INLINE.exec(held)[0]
+      .slice(1, -1)
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== '' && part !== 'workspace = true' && !/^version\s*=/u.test(part));
+    return `{ ${[...qualifiers, 'workspace = true'].join(', ')} }`;
+  });
+}
+
+/** The version a member states for a key the root card carries none of, in the table the card states its own keys in. */
+function versionOf(cards, key) {
+  for (const card of cards) {
+    for (const row of dependencyRows(card)) {
+      if (row.key !== key) continue;
+      const stated = INLINE.exec(row.stated);
+      const found = stated === null ? null : VERSION.exec(stated[0]);
+      if (found !== null) return found[1];
+    }
+  }
+  return null;
+}
+
+/**
+ * The rows that close the root card over every key its members read as inherited: a key the table states nothing of enters
+ * it with the version its members state and the member row that stated the version reads the workspace key instead, so one
+ * key answers the same way for every member. Keys the table already states stand as they are.
+ */
+function landWorkspaceKeys() {
+  const card = join(productRoot(), CARD);
+  const { lines, keys, open } = workspaceCard(readFileSync(card, 'utf8'));
+  const members = membersRows().map((member) => {
+    const at = join(productRoot(), ...segmentsOf(member), CARD);
+    if (!existsSync(at)) throw new Error(`[seams] ${at} stands nowhere, and the member ${member} reads its inherited keys off it`);
+    return { at, text: readFileSync(at, 'utf8') };
+  });
+  const rows = [];
+  const added = new Map();
+  for (const { at, text } of members) {
+    for (const row of dependencyRows(text)) {
+      if (!INHERITED.test(row.stated) || keys.has(row.key)) continue;
+      if (!added.has(row.key)) {
+        const version = versionOf(members.map((held) => held.text), row.key);
+        if (version === null) {
+          throw new Error(`[seams] ${row.key} is read as a workspace key and stated with no version in any member card, so the product root card cannot state it`);
+        }
+        added.set(row.key, `{ version = ${JSON.stringify(version)} }`);
+      }
+      if (!VERSION.test(INLINE.exec(row.stated)?.[0] ?? '')) continue;
+      rows.push({
+        file: relative(productRoot(), at).split(sep).join('/'),
+        table: [row.table],
+        key: row.key,
+        value: { set: inheritedRow(row.stated) },
+      });
+    }
+  }
+  if (added.size > 0) {
+    const written = [...lines.slice(0, open + 1), ...[...added].map(([key, value]) => `${key} = ${value}`), ...lines.slice(open + 1)].join('\n');
+    writeFileSync(card, written, 'utf8');
+  }
+  return [
+    ...[...added].map(([key, value]) => ({ file: CARD, table: ['workspace', 'dependencies'], key, value: { set: value } })),
+    ...rows,
+  ];
+}
+
+/** The members the product root states, closed over every key they read as inherited, and the rows that state each of them. */
+function landWorkspace() {
+  return [...landMembersCard(), ...landWorkspaceKeys()];
+}
+
 /** The rewrite tool this repository states, copied into the middle place so its build lands there and dissolves with it. */
 function carryRewrite() {
   const from = join(REPOSITORY_ROOT, ...segmentsOf(REWRITE_CRATE));
@@ -122,7 +243,7 @@ export function applySeams(environment = process.env) {
   if (edge === undefined) throw new Error(`[seams] ${ADAPTER_CARD} names no ${EDGE_CRATE}, and every crate of ${SEAM_CARD} stands stated to read it`);
   const edges = crates.map((crate) => landEdgeDependency(crate.crate, edge));
   const changes = workPath('changes.json');
-  const rows = [...edges, ...landMembersCard()];
+  const rows = [...edges, ...landWorkspace()];
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
