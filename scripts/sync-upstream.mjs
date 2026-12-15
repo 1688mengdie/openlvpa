@@ -125,7 +125,7 @@ function landSeedFiles() {
     'utf8',
   );
   const card = shapeEntrances();
-  const scripts = Object.fromEntries(card.map((entrance) => [entrance.name, `node scripts/${SEED_WRAPPER} ${entrance.name}`]));
+  const scripts = Object.fromEntries(card.map((entrance) => [entrance.script, `node scripts/${SEED_WRAPPER} ${entrance.name}`]));
   const held = readJsonIn(join(root, 'package.json'));
   writeFileSync(
     join(root, 'package.json'),
