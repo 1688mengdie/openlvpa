@@ -15,11 +15,3 @@ export async function runChain(entranceName, host = process.env) {
   await speakRun('pnpm', ['install'], spoken);
   await speakRun('pnpm', ['run', script], spoken);
 }
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const entrance = process.argv[2];
-  runChain(entrance).catch((error) => {
-    process.stderr.write(`${error.message}\n`);
-    process.exitCode = 1;
-  });
-}
