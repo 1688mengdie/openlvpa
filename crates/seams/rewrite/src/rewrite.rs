@@ -10,7 +10,7 @@ use syn::{Block, ImplItem, Item, Stmt, TraitItem};
 
 pub struct Seam {
     pub file: String,
-    pub function: String,
+    pub function: Option<String>,
     pub head: String,
     pub replacement: String,
 }
@@ -57,7 +57,7 @@ fn apply_seams<T>(
 }
 
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
-    apply_seams(root, seams, |one| &one.file, |text, one| locate(text, &one.function, &one.head), |one| &one.replacement)
+    apply_seams(root, seams, |one| &one.file, |text, one| locate(text, one.function.as_deref(), &one.head), |one| &one.replacement)
 }
 
 fn scan(items: &[Item], name: &str, held: &mut Vec<Block>) {
@@ -181,11 +181,11 @@ pub fn indent(text: &str) -> String {
     .to_string()
 }
 
-pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, String), String> {
+pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
     let stated = head_of(head).ok_or_else(|| "a card entry states no statement head".to_string())?;
     let file = syn::parse_file(text).map_err(|error| format!("this file parses as no Rust ({error})"))?;
     let mut ranges = Vec::new();
-    if !function.is_empty() {
+    if let Some(function) = function {
         let mut bodies = Vec::new();
         scan(&file.items, function, &mut bodies);
         let body = match bodies.as_slice() {
@@ -211,16 +211,17 @@ pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, S
     match found.as_slice() {
         [one] => return Ok(indented(text, one.clone())),
         [] => {}
-        many => return Err(format!("`fn {function}` holds {} statements stating `{head}`", many.len())),
+        many => {
+            return Err(match function {
+                Some(function) => format!("`fn {function}` holds {} statements stating `{head}`", many.len()),
+                None => format!("this file holds {} statements stating `{head}`", many.len()),
+            })
+        }
     }
     if let Some(range) = whole(text, &file, &stated, head)? {
         return Ok(indented(text, range));
     }
-    if function.is_empty() {
-        Err(format!("this file holds no statement stating `{head}`"))
-    } else {
-        Err(format!("`fn {function}` holds no statement stating `{head}`"))
-    }
+    Err(format!("this file holds no statement stating `{head}`"))
 }
 
 fn head_of(head: &str) -> Option<Vec<Atom>> {

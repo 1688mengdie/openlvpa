@@ -50,7 +50,7 @@ fn apply(given: &[String]) -> Result<(), String> {
     let held = parse(&said).map_err(|error| format!("{} is no card ({error})", card.display()))?;
     let crates = listed(&held, "crates")?;
     for entry in crates {
-        let at = filled(entry, "crate")?;
+        let at = text(stated(entry, "crate")?)?;
         let rows = listed(entry, "statements")?;
         let seams = rows.iter().map(seam).collect::<Result<Vec<_>, String>>()?;
         rewrite::apply(&root.join(&at), &seams).map_err(|error| format!("{at}: {error}"))?;
@@ -86,8 +86,8 @@ fn apply(given: &[String]) -> Result<(), String> {
 
 fn inserted(row: &Value) -> Result<js::Insert, String> {
     Ok(js::Insert {
-        file: filled(row, "file")?,
-        after: filled(row, "after")?,
+        file: text(stated(row, "file")?)?,
+        after: text(stated(row, "after")?)?,
         insert: match looked(row, "insert")? {
             None => None,
             Some(one) => Some(texts(one)?),
@@ -97,9 +97,9 @@ fn inserted(row: &Value) -> Result<js::Insert, String> {
 
 fn change(row: &Value) -> Result<toml::Change, String> {
     Ok(toml::Change {
-        file: filled(row, "file")?,
+        file: text(stated(row, "file")?)?,
         table: texts(stated(row, "table")?)?,
-        key: filled(row, "key")?,
+        key: text(stated(row, "key")?)?,
         value: keyvalue(stated(row, "value")?)?,
     })
 }
@@ -113,7 +113,7 @@ fn keyvalue(value: &Value) -> Result<toml::Value, String> {
     if picked.next().is_some() {
         return Err(format!("a card entry states `{named}` beside another, and a key value stands stated once"));
     }
-    let found = filled(found, named)?;
+    let found = text(found)?;
     Ok(match named.as_str() {
         "set" => toml::Value::Set(found),
         _ => toml::Value::Append(found),
@@ -122,10 +122,13 @@ fn keyvalue(value: &Value) -> Result<toml::Value, String> {
 
 fn seam(row: &Value) -> Result<Seam, String> {
     Ok(Seam {
-        file: filled(row, "file")?,
-        function: text(row, "function")?,
-        head: filled(row, "head")?,
-        replacement: filled(row, "replacement")?,
+        file: text(stated(row, "file")?)?,
+        function: match looked(row, "function")? {
+            Some(one) => Some(text(one)?),
+            None => None,
+        },
+        head: text(stated(row, "head")?)?,
+        replacement: text(stated(row, "replacement")?)?,
     })
 }
 
@@ -153,21 +156,10 @@ fn stated<'a>(value: &'a Value, key: &str) -> Result<&'a Value, String> {
     looked(value, key)?.ok_or_else(|| format!("a card entry states no `{key}`"))
 }
 
-fn words<'a>(value: &'a Value) -> Result<&'a str, String> {
+fn text(value: &Value) -> Result<String, String> {
     match value {
-        Value::Text(held) => Ok(held),
+        Value::Text(held) => Ok(held.clone()),
         _ => Err("a card entry stands as no text".to_string()),
-    }
-}
-
-fn text(value: &Value, key: &str) -> Result<String, String> {
-    Ok(words(stated(value, key)?)?.to_string())
-}
-
-fn filled(value: &Value, key: &str) -> Result<String, String> {
-    match words(value)? {
-        "" => Err(format!("a card entry states an empty `{key}`")),
-        held => Ok(held.to_string()),
     }
 }
 
@@ -183,7 +175,7 @@ fn listed<'a>(value: &'a Value, key: &str) -> Result<&'a [Value], String> {
 }
 
 fn texts(value: &Value) -> Result<Vec<String>, String> {
-    list(value)?.iter().map(|one| filled(one, "row")).collect()
+    list(value)?.iter().map(text).collect()
 }
 
 fn parse(card: &str) -> Result<Value, String> {
