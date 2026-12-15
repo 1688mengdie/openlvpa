@@ -234,9 +234,9 @@ export function miniappDir(project) {
 
 export function landMiniApp(project) {
   const at = miniappDir(project);
-  mkdirSync(at, { recursive: true });
+  mkdirSync(join(at, 'source'), { recursive: true });
   cpSync(MINIAPP_META_CARD, join(at, 'meta.json'));
-  cpSync(MINIAPP_WORDS_CARD, join(at, 'words.ts'));
+  cpSync(MINIAPP_WORDS_CARD, join(at, 'source', 'words.ts'));
   return at;
 }
 
