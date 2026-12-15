@@ -4,7 +4,7 @@ import { hostEnvironment } from './build-environment.mjs';
 import { absorbedProjects, entranceOf, productRoot } from './absorbed-sources.mjs';
 import { compose } from './sync-upstream.mjs';
 
-export async function runChain(entranceName, host = process.env) {
+export async function runChain(entranceName, extra = [], host = process.env) {
   const { name } = entranceOf(entranceName);
   const environment = hostEnvironment(host);
   const cwd = productRoot();
@@ -12,5 +12,5 @@ export async function runChain(entranceName, host = process.env) {
   await compose(absorbedProjects(), environment);
   await speakRun('pnpm', ['install'], spoken);
   await speakRun('pnpm', ['run', 'nsh:install'], spoken);
-  await speakRun('pnpm', ['run', name], spoken);
+  await speakRun('pnpm', ['run', name, ...extra], spoken);
 }
