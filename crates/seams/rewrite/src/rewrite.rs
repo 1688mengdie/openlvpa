@@ -38,11 +38,8 @@ fn apply_seams<T>(
             }
         };
         let standing = &texts[at];
-        let (mut range, carry) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
+        let (range, carry) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
         let written = reindent(written_of(seam), &carry);
-        if written.is_empty() {
-            range = row(standing, range);
-        }
         let mut out = String::with_capacity(standing.len() + written.len());
         out.push_str(&standing[..range.start]);
         out.push_str(&written);
@@ -160,7 +157,7 @@ fn same(one: &[Atom], other: &[Atom]) -> bool {
         })
 }
 
-fn trunk(mut held: Vec<Atom>) -> Vec<Atom> {
+fn trunk(held: &[Atom]) -> &[Atom] {
     let mut at = 0usize;
     while at + 2 < held.len() {
         if matches!(held[at], Atom::Punct('#', _)) && matches!(held[at + 1], Atom::Open(Delimiter::Bracket)) {
@@ -169,11 +166,11 @@ fn trunk(mut held: Vec<Atom>) -> Vec<Atom> {
         }
         break;
     }
-    held.drain(0..at);
-    while matches!(held.last(), Some(Atom::Punct(';', _)) | Some(Atom::Close(Delimiter::Brace))) {
-        held.pop();
+    let mut end = held.len();
+    while end > at && matches!(held.get(end - 1), Some(Atom::Punct(';', _)) | Some(Atom::Close(Delimiter::Brace))) {
+        end -= 1;
     }
-    held
+    &held[at..end]
 }
 
 pub fn indent(text: &str) -> String {
@@ -231,23 +228,6 @@ fn head_of(head: &str) -> Option<Vec<Atom>> {
     Some(sequence(stated.to_token_stream()))
 }
 
-fn row(text: &str, range: Range<usize>) -> Range<usize> {
-    let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
-    let blank = text[line..range.start].chars().all(|one| one == ' ' || one == '\t');
-    let from = if blank { line } else { range.start };
-    let bytes = text.as_bytes();
-    let mut to = range.end;
-    if blank {
-        if bytes.get(to) == Some(&b'\r') {
-            to += 1;
-        }
-        if bytes.get(to) == Some(&b'\n') {
-            to += 1;
-        }
-    }
-    from..to
-}
-
 fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
     let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
     let leading = indent(&text[line..range.start]);
@@ -256,12 +236,13 @@ fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
 
 fn whole(text: &str, file: &syn::File, stated: &[Atom], head: &str) -> Result<Option<Range<usize>>, String> {
     let mut found = Vec::new();
-    let stated = trunk(stated.to_vec());
+    let stated = trunk(stated);
     for range in declared(file) {
         let Ok(one) = syn::parse_str::<Item>(&text[range.clone()]) else {
             continue;
         };
-        if same(&trunk(sequence(one.to_token_stream())), stated.as_slice()) {
+        let held = sequence(one.to_token_stream());
+        if same(trunk(&held), stated) {
             found.push(range);
         }
     }
