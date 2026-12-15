@@ -81,10 +81,6 @@ function metaOf(payload) {
   )}\n`;
 }
 
-const SCRIPT = 'ui.js';
-
-const SPEAKER = 'words.js';
-
 /** The root `PathManager::get_user_config_root` reads off the environment this chain runs in: the namespace its own identity states. */
 function userConfigRoot(environment) {
   const stated = environment.OPENBITFUN_USER_ROOT ?? environment.OPENBITFUN_E2E_USER_ROOT;
