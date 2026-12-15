@@ -38,7 +38,7 @@
 
 **CodeBuddy 与 Qoder 两项供应商适配**：原版能力与增强定制能力全部在内，公开接口不裁剪，WASM 运行时不省。CodeBuddy 与 Qoder 两个适配器是接缝上编入的 wrapper 机制，该机制已在 LNFU 上验证成功。
 
-**`openalgo` 作 MiniApp**：`openalgo` 作为 Python 软件的功能本体不动，也不需要动。原料树给的是 `openalgo` 的源码，不是 MiniApp 的运行时成品。OpenAlgo 与 Openbitfun 的依赖构建两者解耦，各自构建各自的。OpenAlgo 一半只产出完整的原生运行时成品，OpenAlgo 原生只构建一次，其余改动一概不落 OpenAlgo 本体。这份原生成品随 Openbitfun 内置的 MiniApp 一起释放进 MiniApp 对应的用户配置目录，释放发生在安装时，走 Openbitfun 内置的 MiniApp 释放机制，不另立落点，不另起释放步。MiniApp 化改造、i18n 界面补丁、进程托管三样，只要符合 Openbitfun 的扩展机制，就都像 CodeBuddy 与 Qoder 两个适配器那样在运行时生效，不在合成阶段给 OpenAlgo 打盘上补丁，一切改动只落在强化定制的 Openbitfun 这一侧。整条链路相对原料树的改动只在路径转换，依赖与编译顺序不变；对 openbitfun 来说只是 workspace 路径换了、被种子合成阶段加了强化补丁与定制功能，主体仍是 openbitfun，对 `openalgo` 来说只是成品输出路径变了，OpenAlgo 本体不动。MiniApp 机制的作用是网页打开、进程托管、i18n 前端资源替换三样，都走 openbitfun 已有的 MiniApp 机制，机制不全就在种子合成逻辑里强化 MiniApp 机制，不另起一套。中文词表住在种子里，展开完成时已成中文，不留待补。Python 后端与依赖随包自带。
+**`openalgo` 作 MiniApp**：`openalgo` 作为 Python 软件的功能本体不动，也不需要动。原料树给的是 `openalgo` 的源码，不是 MiniApp 的运行时成品。OpenAlgo 与 Openbitfun 的依赖构建互相解耦，各自独立构建。OpenAlgo 原生只构建一次，产出完整的原生运行时成品；OpenAlgo 本体不做任何其它改动。这份原生成品随 Openbitfun 内置的 MiniApp 一起释放进 MiniApp 对应的用户配置目录，释放发生在安装时，走 Openbitfun 内置的 MiniApp 释放机制，不另立落点，不另起释放步。MiniApp 化改造、i18n 界面补丁、进程托管三样，只要符合 Openbitfun 的扩展机制，就和 CodeBuddy 与 Qoder 两个适配器一样在运行时生效，不在合成阶段给 OpenAlgo 打盘上补丁；一切改动只落在强化定制的 Openbitfun 这一侧。整条链路相对原料树的改动只在路径转换，依赖与编译顺序不变。对 openbitfun 来说只是 workspace 路径换了、被种子合成阶段加了强化补丁与定制功能，主体仍是 openbitfun；对 `openalgo` 来说只是成品输出路径变了，成品输出后被加了补丁、改造了部分前端显示。MiniApp 机制的作用是网页打开、进程托管、i18n 前端资源替换三样，都走 openbitfun 已有的 MiniApp 机制，机制不全就在种子合成逻辑里强化 MiniApp 机制，不另起一套。中文词表住在种子里，展开完成时已成中文，不留待补。Python 后端与依赖随包自带。
 
 **用户配置目录**：沿用两颗原料树自带的安装释放位置，不另立落点。它本就是成品的一部分，构建时、安装时皆可写。`openalgo` 的 payload 落在这里，落点一处，就是 openbitfun 的 MiniApp 机制释放它的那一处。
 
