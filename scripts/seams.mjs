@@ -51,56 +51,49 @@ function landSpaceFrame() {
     {
       file,
       after: '  html: string;',
-      insert: '  url?: string; bridgeScript?: string; uiScript?: string;',
+      insert: ['  html: string;', '  url?: string;', '  bridgeScript?: string;', '  uiScript?: string;'],
     },
     {
       file,
       after: '      const html = text(app.compiled_html ?? app.compiledHtml);',
-      insert:
-        '      const url = text(app.url); const uiScript = text((app.source as Record<string, unknown> | undefined)?.ui_js);',
+      insert: [
+        '      const html = text(app.compiled_html ?? app.compiledHtml);',
+        '      const url = text(app.url);',
+        '      const uiScript = text((app.source as Record<string, unknown> | undefined)?.ui_js);',
+      ],
     },
     {
       file,
       after: '      if (!html.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
-    },
-    {
-      file,
-      after: '      if (!html.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
-      insert: '      if (!html.trim() && !url) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
+      insert: ['      if (!html.trim() && !url) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");'],
     },
     {
       file,
       after: '        html,',
-      insert: '        html: url ? "" : html, url: url || undefined,',
-    },
-    {
-      file,
-      after: '        html,',
+      insert: ['        html: url ? "" : html,', '        url: url || undefined,'],
     },
     {
       file,
       after: '        baseUrl: spaceDocumentBaseUrl(platform.os, html),',
-      insert: '        bridgeScript: text(answer?.bridgeScript) || undefined, uiScript: uiScript || undefined,',
+      insert: [
+        '        baseUrl: spaceDocumentBaseUrl(platform.os, html),',
+        '        bridgeScript: text(answer?.bridgeScript) || undefined,',
+        '        uiScript: uiScript || undefined,',
+      ],
     },
   ];
 }
 
 function landWebViewFrame(file) {
-  const url = 'url ? undefined : ';
   return [
     {
       file,
       after: 'html={boot().html}',
-      insert: `html={boot().${url}html}`,
-    },
-    {
-      file,
-      after: 'html={boot().html}',
-    },
-    {
-      file,
-      after: 'html={boot().url ? undefined : boot().html}',
-      insert: `html={boot().${url}html} src={boot().url} baseUrl={boot().${url}baseUrl}`,
+      insert: [
+        'html={boot().url ? undefined : boot().html}',
+        'src={boot().url}',
+        'baseUrl={boot().url ? undefined : boot().baseUrl}',
+      ],
     },
     {
       file,
@@ -108,18 +101,10 @@ function landWebViewFrame(file) {
     },
     {
       file,
-      after: 'baseUrl={boot().url ? undefined : boot().baseUrl}',
-      insert: `baseUrl={boot().${url}baseUrl}`,
-    },
-    {
-      file,
       after: 'injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}',
-    },
-    {
-      file,
-      after: 'injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}',
-      insert:
-        'injectedJavaScriptBeforeContentLoaded={[SPACE_FRAME_SHIM, boot().bridgeScript, boot().uiScript].filter(Boolean).join("\\n")}',
+      insert: [
+        `injectedJavaScriptBeforeContentLoaded={[SPACE_FRAME_SHIM, boot().bridgeScript, boot().uiScript].filter(Boolean).join("\\n")}`,
+      ],
     },
   ];
 }
@@ -217,7 +202,10 @@ export function applySeams(environment = process.env) {
     {
       file: 'scripts/desktop-nsh-package-common.mjs',
       after: '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
-      insert: '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
+      insert: [
+        '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
+        '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
+      ],
     },
     ...landNshUi(),
   ];

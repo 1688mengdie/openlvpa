@@ -98,7 +98,10 @@ fn inserted(row: &Value) -> Result<js::Insert, String> {
     let insert = held
         .iter()
         .find(|(named, _)| named == "insert")
-        .map(|(_, found)| text(found))
+        .map(|(_, found)| match found {
+            Value::List(rows) if !rows.is_empty() => rows.iter().map(text).collect::<Result<Vec<_>, String>>(),
+            _ => return Err("a card entry states `insert` as no list of texts".to_string()),
+        })
         .transpose()?;
     Ok(js::Insert {
         file: text(stated(row, "file")?)?,
