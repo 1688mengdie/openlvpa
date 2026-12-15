@@ -23,9 +23,9 @@ export async function compose(projects, environment) {
   take(projects, environment);
   landTreeCards();
   syncAbsorbedMembers();
+  applySeams(environment);
   const payload = payloadProject(projects, PAYLOAD_ID);
   buildOpenAlgoPayload(payload, environment);
-  applySeams(environment);
   rmSync(workPath(), { recursive: true, force: true });
   return payload.id;
 }
