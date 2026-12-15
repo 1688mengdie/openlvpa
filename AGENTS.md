@@ -36,11 +36,11 @@
 
 **CodeBuddy 与 Qoder 两项供应商适配**：原版能力与增强定制能力全部在内，公开接口不裁剪，WASM 运行时不省。
 
-**`openalgo` 作 MiniApp**：全部功能，中文界面，功能完整，Python 后端与依赖随包自带。只做中文 i18n 化与 MiniApp 改造定制，不添加跳过登录选项等任何未点名的功能，禁止一切加码。中文词表住在种子里，展开完成时已成中文，不留待补。
+**`openalgo` 作 MiniApp**：全部功能，中文界面，功能完整。只做 MiniApp 改造与中文 i18n 定制：中文词表住在种子里，展开完成时已成中文，不留待补；中文 i18n 显示走 openbitfun 的 MiniApp 机制，不改 openalgo 原料树与它自己的页面。Python 后端与依赖随包自带，由 openbitfun 的 MiniApp 机制起进程与托管，不另立进程与托管。
 
-**用户配置目录**：两颗原料树自带的安装释放位置，沿用原形，不另立落点。它本就是成品的一部分，构建时、安装时皆可写。`openalgo` 的 payload 落在这里，落点一处。
+**用户配置目录**：两颗原料树自带的安装释放位置，沿用原形，不另立落点。它本就是成品的一部分，构建时、安装时皆可写。`openalgo` 的 payload 落在这里，落点一处——就是 openbitfun 的 MiniApp 机制释放它的那一处。
 
-**上线即用**：装起来之后，`openbitfun` 完整可用，`openalgo` 的 MiniApp 完整可用、界面中文，CodeBuddy 与 Qoder 接入可用。
+**上线即用**：装起来之后，`openbitfun` 完整可用，`openalgo` 的 MiniApp 完整可用、界面中文，CodeBuddy 与 Qoder 接入可用。`openalgo` 的中文显示、MiniApp 改造与托管 Python 进程三样，全部通过 openbitfun 的 MiniApp 机制实现。
 
 ## 四 纪律
 
