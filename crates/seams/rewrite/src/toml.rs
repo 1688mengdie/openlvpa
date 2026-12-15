@@ -110,7 +110,7 @@ fn covers(held: &Held, stated: &Held) -> bool {
     };
     stated.iter().all(|(name, wanted)| match wanted {
         Held::Array(wanted) => match held.get(name).and_then(|one| one.as_array()) {
-            Some(held) => wanted.iter().all(|one| held.iter().any(|two| two == one)),
+            Some(held) => wanted.iter().all(|one| held.iter().any(|two| holds(two, one))),
             None => false,
         },
         wanted => held.get(name).is_some_and(|one| holds(one, wanted)),
@@ -136,7 +136,7 @@ fn widen(table: &mut Table, key: &str, stated: &Held) -> bool {
                     continue;
                 };
                 for one in wanted.iter() {
-                    if !listed.iter().any(|two| two == one) {
+                    if !listed.iter().any(|two| holds(two, one)) {
                         listed.push_formatted(one.clone());
                         changed = true;
                     }
