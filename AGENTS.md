@@ -34,11 +34,11 @@
 
 ## 三 成品必须有的
 
-**`openbitfun` 的骨架**：Rust workspace，原生外壳 NSH，全部原生能力。
+**`openbitfun` 的骨架**：Rust workspace，原生外壳 NSH，全部原生能力。用现行种子合成阶段逻辑合成定制强化版 openbitfun，依赖与编译打包骨架不大动，基本是原装功能。
 
-**CodeBuddy 与 Qoder 两项供应商适配**：原版能力与增强定制能力全部在内，公开接口不裁剪，WASM 运行时不省。
+**CodeBuddy 与 Qoder 两项供应商适配**：原版能力与增强定制能力全部在内，公开接口不裁剪，WASM 运行时不省。CodeBuddy 与 Qoder 适配器是 JNFU 已验证成功的 wrapper 机制编进接缝的实现。
 
-**`openalgo` 作 MiniApp**：`openalgo` 作为 Python 软件的功能本体不动，也不需要动。原料树给的是 `openalgo` 的源码，不是 MiniApp 的运行时成品。构建阶段先由 `openalgo` 自己的构建把它独立打包成成品，释放到 MiniApp 机制对应的目录，再由种子合成阶段给这份成品打上 MiniApp 改造补丁，然后跑 openbitfun 的依赖构建。对 openbitfun 来说只是 workspace 路径换了、被种子合成阶段加了强化补丁与定制功能，主体仍是 openbitfun；对 `openalgo` 来说只是成品输出路径变了，成品输出后被加了补丁、改造了部分前端显示。MiniApp 机制的作用是网页打开、进程托管、i18n 前端资源替换三样，都走 openbitfun 已有的 MiniApp 机制，机制不全就在种子合成逻辑里强化 MiniApp 机制，不另起一套。中文词表住在种子里，展开完成时已成中文，不留待补。Python 后端与依赖随包自带。
+**`openalgo` 作 MiniApp**：`openalgo` 作为 Python 软件的功能本体不动，也不需要动。原料树给的是 `openalgo` 的源码，不是 MiniApp 的运行时成品。构建阶段先由 `openalgo` 自己的构建把它独立打包成成品，释放到 MiniApp 机制对应的目录，再由种子合成阶段给这份成品打上 MiniApp 改造补丁，然后跑 openbitfun 的依赖构建。对 OpenAlgo 原生是一次构建，合成后的 OpenBitfun 强化定制版再构建一次；整条链路相对原料树的改动只在路径转换，依赖与编译顺序不变。对 openbitfun 来说只是 workspace 路径换了、被种子合成阶段加了强化补丁与定制功能，主体仍是 openbitfun；对 `openalgo` 来说只是成品输出路径变了，成品输出后被加了补丁、改造了部分前端显示。MiniApp 机制的作用是网页打开、进程托管、i18n 前端资源替换三样，都走 openbitfun 已有的 MiniApp 机制，机制不全就在种子合成逻辑里强化 MiniApp 机制，不另起一套。中文词表住在种子里，展开完成时已成中文，不留待补。Python 后端与依赖随包自带。
 
 **用户配置目录**：沿用两颗原料树自带的安装释放位置，不另立落点。它本就是成品的一部分，构建时、安装时皆可写。`openalgo` 的 payload 落在这里，落点一处，就是 openbitfun 的 MiniApp 机制释放它的那一处。
 
