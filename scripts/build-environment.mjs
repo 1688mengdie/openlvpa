@@ -11,7 +11,6 @@ const HOST_VARIABLES = [
   ["PNPM_HOME", "PnpmHome"],
   ["LOCALAPPDATA", "Localappdata"],
   ["USERPROFILE", "UserProfile"],
-  ["HOME", "Home"],
   ["HOMEDRIVE", "Homedrive"],
   ["HOMEPATH", "Homepath"],
   ["PROGRAMFILES", "ProgramFiles"],
