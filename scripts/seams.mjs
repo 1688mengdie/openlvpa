@@ -1,9 +1,7 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
-
-const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
@@ -25,19 +23,19 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
 const DESKTOP_MEMBER = 'src/apps/desktop';
 
 function seamCard() {
-  if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the statements this product takes over`);
-  return readJsonIn(SEAM_CARD).crates.map((crate) => segmentsOf(crate?.crate).join('/'));
+  return readJsonIn(SEAM_CARD);
+}
+
+function declaredPath(inside) {
+  return join(productRoot(), ...segmentsOf(inside));
 }
 
 function landEdgeDependency(edge) {
-  const card = join(productRoot(), CARD);
-  if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and the one dependency statement of this product stands in it`);
-  const path = relative(productRoot(), join(productRoot(), ...segmentsOf(edge.at))).split(sep).join('/');
   return {
     file: CARD,
     table: ['workspace', 'dependencies'],
     key: EDGE_CRATE,
-    value: { set: `{ path = ${JSON.stringify(path)} }` },
+    value: { set: `{ path = ${JSON.stringify(relative(productRoot(), declaredPath(edge.at)).split(sep).join('/'))} }` },
   };
 }
 
@@ -134,9 +132,7 @@ function buildRewrite(tool, environment) {
     cwd: tool,
     environment: { ...environment, CARGO_TARGET_DIR: target },
   });
-  const held = join(target, 'debug', BINARY);
-  if (!existsSync(held)) throw new Error(`[seams] ${held} stands nowhere after the rewrite tool stands built, and the statements of this product are written by it`);
-  return held;
+  return join(target, 'debug', BINARY);
 }
 
 function membersOf(rewrite, environment) {
@@ -153,8 +149,8 @@ function membersOf(rewrite, environment) {
 }
 
 function landMembersCard(rewrite, environment) {
-  const rows = [...new Set([...membersOf(rewrite, environment), ...adapterCrates().map((crate) => crate.at)])];
-  return rows.map((member) => ({
+  const rows = new Set([...membersOf(rewrite, environment), ...adapterCrates().map((crate) => crate.at)]);
+  return [...rows].map((member) => ({
     file: CARD,
     table: ['workspace'],
     key: 'members',
@@ -163,12 +159,6 @@ function landMembersCard(rewrite, environment) {
 }
 
 function landWorkspaceDependencies() {
-  const card = join(productRoot(), CARD);
-  if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and every member reads its inherited keys off it`);
-  const held = readFileSync(card, 'utf8');
-  if (!/^\[workspace\.dependencies\][^\n]*$/mu.test(held)) {
-    throw new Error(`[seams] ${card} states no workspace dependency table, and the keys its members inherit stand read there`);
-  }
   return WORKSPACE_DEPENDENCIES.map(([key, value]) => ({
     file: CARD,
     table: ['workspace', 'dependencies'],
@@ -178,8 +168,6 @@ function landWorkspaceDependencies() {
 }
 
 function landDesktopEdgeDependency() {
-  const card = join(productRoot(), ...segmentsOf(DESKTOP_MEMBER), CARD);
-  if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and the desktop member reads the edge crate off it`);
   return {
     file: `${DESKTOP_MEMBER}/${CARD}`,
     table: ['dependencies'],
@@ -195,9 +183,8 @@ function landSeamProductRoot() {
 }
 
 export function applySeams(environment = process.env) {
-  const crates = seamCard();
+  const crates = seamCard().crates.map((crate) => segmentsOf(crate?.crate).join('/'));
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
-  if (edge === undefined) throw new Error(`[seams] ${ADAPTER_CARD} names no ${EDGE_CRATE}, and every crate of ${SEAM_CARD} stands stated to read it`);
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
   landSeamProductRoot();
@@ -213,6 +200,10 @@ export function applySeams(environment = process.env) {
         '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
         '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
       ],
+    },
+    {
+      file: 'src/apps/desktop/src/miniapp_desktop/inline.rs',
+      after: '        object.remove("source");',
     },
     ...landNshUi(),
   ];

@@ -48,12 +48,10 @@ fn apply(given: &[String]) -> Result<(), String> {
     };
     let said = fs::read_to_string(card).map_err(|error| format!("{} stands unread ({error})", card.display()))?;
     let held = parse(&said).map_err(|error| format!("{} is no card ({error})", card.display()))?;
-    let crates = listed(&held, "crates", || {
-        format!("{} names no crate, and a statement is taken over inside one", card.display())
-    })?;
+    let crates = listed(&held, "crates")?;
     for entry in crates {
         let at = filled(entry, "crate")?;
-        let rows = listed(entry, "statements", || format!("{} takes over no statement of {at}", card.display()))?;
+        let rows = listed(entry, "statements")?;
         let seams = rows.iter().map(seam).collect::<Result<Vec<_>, String>>()?;
         rewrite::apply(&root.join(&at), &seams).map_err(|error| format!("{at}: {error}"))?;
     }
@@ -127,7 +125,7 @@ fn seam(row: &Value) -> Result<Seam, String> {
         file: filled(row, "file")?,
         function: text(row, "function")?,
         head: filled(row, "head")?,
-        replacement: text(row, "replacement")?,
+        replacement: filled(row, "replacement")?,
     })
 }
 
@@ -180,12 +178,8 @@ fn list(value: &Value) -> Result<&Vec<Value>, String> {
     }
 }
 
-fn listed<'a>(value: &'a Value, key: &str, absent: impl FnOnce() -> String) -> Result<&'a [Value], String> {
-    let held = list(stated(value, key)?)?;
-    if held.is_empty() {
-        return Err(absent());
-    }
-    Ok(held)
+fn listed<'a>(value: &'a Value, key: &str) -> Result<&'a [Value], String> {
+    Ok(list(stated(value, key)?)?)
 }
 
 fn texts(value: &Value) -> Result<Vec<String>, String> {
