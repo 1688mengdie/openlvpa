@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
@@ -18,16 +18,33 @@ const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite
 const WORKSPACE_DEPENDENCIES = Object.freeze([
   ['wasmi', '"0.31.2"'],
   ['getrandom', '"0.2"'],
-  ['rustls', '{ version = "0.23", default-features = false, features = ["ring"] }'],
+  ['reqwest', '{ version = "0.13.4", default-features = false }'],
+  ['rustls', '{ version = "0.23", default-features = false }'],
 ]);
 
 const DESKTOP_MEMBER = 'src/apps/desktop';
 
 const DESKTOP_EDGE_DEPENDENCY = 'lvpa-edge';
 
+const EXCLUDED = 'exclude';
+
+const CRATES = 'crates';
+
 function seamCard() {
   if (!existsSync(SEAM_CARD)) throw new Error(`[seams] ${SEAM_CARD} stands nowhere, and it is the one statement of the statements this product takes over`);
   return readJsonIn(SEAM_CARD).crates.map((crate) => segmentsOf(crate?.crate).join('/'));
+}
+
+function underlyingCrates(at, own) {
+  const card = join(at, CARD);
+  if (!existsSync(card)) {
+    throw new Error(`[seams] ${card} stands nowhere, and ${own} of ${SEAM_CARD} states statements inside it`);
+  }
+  const held = readFileSync(card, 'utf8');
+  if (!/^\[workspace\][^\n]*$/mu.test(held)) return [own];
+  return readdirSync(join(at, CRATES), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(at, CRATES, entry.name, CARD)))
+    .map((entry) => `${at}/${CRATES}/${entry.name}`);
 }
 
 function landEdgeDependency(edge) {
@@ -91,6 +108,27 @@ function landMembersCard(rewrite, environment) {
   }));
 }
 
+function landAbsorbedMembers() {
+  const at = seamRoot();
+  return seamCard()
+    .filter((crate) => crate.startsWith(`${at}/`))
+    .flatMap((crate) => underlyingCrates(crate, crate))
+    .flatMap((member) => [
+      {
+        file: CARD,
+        table: ['workspace'],
+        key: EXCLUDED,
+        value: { append: JSON.stringify(member) },
+      },
+      {
+        file: CARD,
+        table: ['workspace'],
+        key: 'members',
+        value: { append: JSON.stringify(member) },
+      },
+    ]);
+}
+
 function landWorkspaceDependencies() {
   const card = join(productRoot(), CARD);
   if (!existsSync(card)) throw new Error(`[seams] ${card} stands nowhere, and every member reads its inherited keys off it`);
@@ -128,6 +166,7 @@ export function applySeams(environment = process.env) {
     ...landWorkspaceDependencies(),
     landDesktopEdgeDependency(),
     ...landMembersCard(rewrite, environment),
+    ...landAbsorbedMembers(),
     {
       file: 'scripts/desktop-nsh-package-common.mjs',
       after: '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',

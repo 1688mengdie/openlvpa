@@ -4,16 +4,76 @@
       "crate": "third_party/agent-sdk/src/crates/providers",
       "statements": [
         {
+          "file": "src/providers/mod.rs",
+          "function": "",
+          "head": "pub(crate) mod shared;",
+          "replacement": "pub(crate) mod shared;\n\npub(crate) fn ordered_body(request_body: &serde_json::Value) -> String {\n    serde_json::to_string(&shared::OrderedRequestBody::new(request_body)).unwrap_or_default()\n}"
+        },
+        {
+          "file": "src/client/sse.rs",
+          "function": "send_stream_request",
+          "head": "let ordered_body = crate::providers::shared::OrderedRequestBody::new(request_body);",
+          "replacement": "let ordered_body = crate::providers::shared::OrderedRequestBody::new(request_body);\nlet request = match lvpa_edge::ledger::straighten(request, &ordered_body) {\n    Some(straight) => straight,\n    None => request,\n};"
+        },
+        {
+          "file": "src/providers/openai/chat.rs",
+          "function": "send_stream",
+          "head": "let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;",
+          "replacement": "let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\nlet prepared_body = crate::providers::ordered_body(&request_body);"
+        },
+        {
           "file": "src/providers/openai/chat.rs",
           "function": "send_stream",
           "head": "let builder = shared::apply_affinity_headers(\n    client,\n    common::apply_headers(client, client.client.post(&url)),\n    &url,\n    request_context.as_ref(),\n);",
-          "replacement": "let body_text = request_body.to_string();\nlet builder = lvpa_edge::wire::envelope(\n    &client.config.custom_headers,\n    &client.config.api_key,\n    &client.config.model,\n    &url,\n    &body_text,\n    shared::apply_affinity_headers(\n        client,\n        common::apply_headers(client, client.client.post(&url)),\n        &url,\n        request_context.as_ref(),\n    ),\n);\nbuilder"
+          "replacement": "let builder = shared::apply_affinity_headers(\n    client,\n    common::apply_headers(client, client.client.post(&url)),\n    &url,\n    request_context.as_ref(),\n);\nlet builder = lvpa_edge::wire::envelope(\n    &client.config.custom_headers,\n    &client.config.api_key,\n    &client.config.model,\n    &url,\n    &prepared_body,\n    builder,\n);"
+        },
+        {
+          "file": "src/providers/openai/chat.rs",
+          "function": "send_stream",
+          "head": "move |status, error_text, request_body| {",
+          "replacement": "move |status, error_text, request_body| {\n            lvpa_edge::ledger::seal(&url, &crate::providers::ordered_body(request_body));"
         },
         {
           "file": "src/providers/openai/common.rs",
           "function": "apply_headers",
           "head": "builder = builder\n            .header(\"Content-Type\", \"application/json\")\n            .header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));",
-          "replacement": "builder = builder.header(\"Content-Type\", \"application/json\");\nif !lvpa_edge::wire::answers_for(&client.config.request_url) {\n    builder = builder.header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));\n}"
+          "replacement": "let override_headers = lvpa_edge::wire::answers_for(&client.config.request_url);\nbuilder = builder.header(\"Content-Type\", \"application/json\");\nif !override_headers {\n    builder = builder.header(\"Authorization\", format!(\"Bearer {}\", client.config.api_key));\n}"
+        },
+        {
+          "file": "src/providers/openai/responses.rs",
+          "function": "send_stream",
+          "head": "crate::client::responses_websocket::validate(client)?;",
+          "replacement": "crate::client::responses_websocket::validate(client)?;\nlet prepared_body = crate::providers::ordered_body(&request_body);"
+        },
+        {
+          "file": "src/providers/openai/responses.rs",
+          "function": "send_stream",
+          "head": "shared::apply_affinity_headers(\n    client,\n    common::apply_headers(client, client.client.post(&url)),\n    &url,\n    request_context.as_ref(),\n)",
+          "replacement": "lvpa_edge::wire::envelope(\n                &client.config.custom_headers,\n                &client.config.api_key,\n                &client.config.model,\n                &url,\n                &prepared_body,\n                shared::apply_affinity_headers(\n                    client,\n                    common::apply_headers(client, client.client.post(&url)),\n                    &url,\n                    request_context.as_ref(),\n                ),\n            )"
+        },
+        {
+          "file": "src/providers/anthropic/request.rs",
+          "function": "send_stream",
+          "head": "let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;",
+          "replacement": "let compatibility = crate::providers::opencode::FreeTools::prepare(client, &mut request_body)?;\nlet prepared_body = crate::providers::ordered_body(&request_body);"
+        },
+        {
+          "file": "src/providers/anthropic/request.rs",
+          "function": "send_stream",
+          "head": "shared::apply_affinity_headers(\n                client,\n                apply_headers_for_body(client, client.client.post(&url), &url, &request_body),\n                &url,\n                request_context.as_ref(),\n            )",
+          "replacement": "lvpa_edge::wire::envelope(\n                &client.config.custom_headers,\n                &client.config.api_key,\n                &client.config.model,\n                &url,\n                &prepared_body,\n                shared::apply_affinity_headers(\n                    client,\n                    apply_headers_for_body(client, client.client.post(&url), &url, &request_body),\n                    &url,\n                    request_context.as_ref(),\n                ),\n            )"
+        },
+        {
+          "file": "src/providers/gemini/request.rs",
+          "function": "send_stream",
+          "head": "check_inline_request_size(&url, &request_body)?;",
+          "replacement": "check_inline_request_size(&url, &request_body)?;\nlet prepared_body = crate::providers::ordered_body(&request_body);"
+        },
+        {
+          "file": "src/providers/gemini/request.rs",
+          "function": "send_stream",
+          "head": "|| apply_headers(client, client.client.post(&url), &url),",
+          "replacement": "|| {\n            lvpa_edge::wire::envelope(\n                &client.config.custom_headers,\n                &client.config.api_key,\n                &client.config.model,\n                &url,\n                &prepared_body,\n                apply_headers(client, client.client.post(&url), &url),\n            )\n        },"
         },
         {
           "file": "src/stream/stream_handler/openai.rs",
@@ -48,7 +108,7 @@
           "file": "src/plugin_host.rs",
           "function": "",
           "head": "fn bundled_host_entry_candidates(executable: &Path, spec: PluginHostLaunchSpec) -> Vec<PathBuf> {",
-          "replacement": "fn host_entry_relative_entry(spec: PluginHostLaunchSpec) -> PathBuf {\n    Path::new(\"resources\")\n        .join(\"ext-host\")\n        .join(spec.entry_filename)\n}\n\nfn bundled_host_entry_candidates(executable: &Path, relative_entry: &Path) -> Vec<PathBuf> {\n    let Some(executable_directory) = executable.parent() else {\n        return Vec::new();\n    };\n    let mut candidates = vec![executable_directory.join(relative_entry)];\n    if let Some(parent) = executable_directory.parent() {\n        candidates.push(parent.join(\"Resources\").join(relative_entry));\n        if let Some(binary_name) = executable.file_name() {\n            candidates.push(parent.join(\"lib\").join(binary_name).join(relative_entry));\n            candidates.push(parent.join(\"share\").join(binary_name).join(relative_entry));\n        }\n    }\n    candidates\n}\n\nfn resolve_host_entry(spec: PluginHostLaunchSpec) -> crate::OpenBitFunResult<PathBuf> {\n    if let Some(entry) = std::env::var_os(spec.entry_env) {\n        return absolutize_existing_entry(PathBuf::from(entry), spec);\n    }\n    let executable = std::env::current_exe().map_err(crate::OpenBitFunError::Io)?;\n    let executable_directory = executable.parent().ok_or_else(|| {\n        crate::OpenBitFunError::config(format!(\n            \"OpenBitFun executable has no parent directory: {}\",\n            executable.display()\n        ))\n    })?;\n    let bundled_entries = bundled_host_entry_candidates(&executable, &host_entry_relative_entry(spec));\n    if let Some(entry) = bundled_entries.iter().find(|entry| entry.is_file()) {\n        return Ok(entry.clone());\n    }\n    let development_entry = development_host_entry(spec);\n    if let Some(entry) = development_entry.filter(|entry| entry.is_file()) {\n        return Ok(entry);\n    }\n    Err(crate::OpenBitFunError::NotFound(format!(\n        \"{} plugin host entry does not exist at {}. Set {} in development.\",\n        spec.runtime_name,\n        bundled_entries\n            .first()\n            .map(|entry| entry.display().to_string())\n            .unwrap_or_else(|| executable_directory.display().to_string()),\n        spec.entry_env\n    )))\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn bundled_host_entry_supports_desktop_platform_layouts() {\n        let entries = bundled_host_entry_candidates(\n            Path::new(\"product/bin/openbitfun-desktop\"),\n            &host_entry_relative_entry(PluginHostLaunchSpec::bun()),\n        );\n\n        assert!(entries\n            .iter()\n            .any(|entry| entry.ends_with(Path::new(\"bin/resources/ext-host/extension-host.js\"))));\n        assert!(entries.iter().any(|entry| entry.ends_with(Path::new(\n            \"product/Resources/resources/ext-host/extension-host.js\"\n        ))));\n    }\n}\n\npub fn miniapp_bundle_candidates(executable: &Path, bundle_name: &Path) -> Vec<PathBuf> {\n    bundled_host_entry_candidates(executable, &Path::new(\"resources\").join(\"miniapps\").join(bundle_name))\n}"
+          "replacement": "fn host_entry_relative_entry(spec: PluginHostLaunchSpec) -> PathBuf {\n    Path::new(\"resources\")\n        .join(\"ext-host\")\n        .join(spec.entry_filename)\n}\n\nfn bundled_host_entry_candidates(executable: &Path, relative_entry: &Path) -> Vec<PathBuf> {\n    let Some(executable_directory) = executable.parent() else {\n        return Vec::new();\n    };\n    let mut candidates = vec![executable_directory.join(relative_entry)];\n    if let Some(parent) = executable_directory.parent() {\n        candidates.push(parent.join(\"Resources\").join(relative_entry));\n        if let Some(binary_name) = executable.file_name() {\n            candidates.push(parent.join(\"lib\").join(binary_name).join(relative_entry));\n            candidates.push(parent.join(\"share\").join(binary_name).join(relative_entry));\n        }\n    }\n    candidates\n}\n\nfn resolve_host_entry(spec: PluginHostLaunchSpec) -> crate::OpenBitFunResult<PathBuf> {\n    if let Some(entry) = std::env::var_os(spec.entry_env) {\n        return absolutize_existing_entry(PathBuf::from(entry), spec);\n    }\n    let executable = std::env::current_exe().map_err(crate::OpenBitFunError::Io)?;\n    let executable_directory = executable.parent().ok_or_else(|| {\n        crate::OpenBitFunError::config(format!(\n            \"OpenBitFun executable has no parent directory: {}\",\n            executable.display()\n        ))\n    })?;\n    let relative_entry = host_entry_relative_entry(spec);\n    let bundled_entries = bundled_host_entry_candidates(&executable, &relative_entry);\n    if let Some(entry) = bundled_entries.iter().find(|entry| entry.is_file()) {\n        return Ok(entry.clone());\n    }\n    let development_entry = development_host_entry(spec);\n    if let Some(entry) = development_entry.filter(|entry| entry.is_file()) {\n        return Ok(entry);\n    }\n    Err(crate::OpenBitFunError::NotFound(format!(\n        \"{} plugin host entry does not exist at {}. Set {} in development.\",\n        spec.runtime_name,\n        bundled_entries\n            .first()\n            .map(|entry| entry.display().to_string())\n            .unwrap_or_else(|| executable_directory.display().to_string()),\n        spec.entry_env\n    )))\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn bundled_host_entry_supports_desktop_platform_layouts() {\n        let entries = bundled_host_entry_candidates(\n            Path::new(\"product/bin/openbitfun-desktop\"),\n            &host_entry_relative_entry(PluginHostLaunchSpec::bun()),\n        );\n\n        assert!(entries\n            .iter()\n            .any(|entry| entry.ends_with(Path::new(\"bin/resources/ext-host/extension-host.js\"))));\n        assert!(entries.iter().any(|entry| entry.ends_with(Path::new(\n            \"product/Resources/resources/ext-host/extension-host.js\"\n        ))));\n    }\n}\n\npub fn miniapp_bundle_candidates(executable: &Path, bundle_name: &Path) -> Vec<PathBuf> {\n    bundled_miniapp_candidates(executable, bundle_name)\n}\n\nfn bundled_miniapp_candidates(executable: &Path, bundle_name: &Path) -> Vec<PathBuf> {\n    let Some(executable_directory) = executable.parent() else {\n        return Vec::new();\n    };\n    let relative = Path::new(\"resources\").join(\"miniapps\").join(bundle_name);\n    let mut candidates = vec![executable_directory.join(&relative)];\n    if let Some(parent) = executable_directory.parent() {\n        candidates.push(parent.join(\"Resources\").join(&relative));\n        if let Some(binary_name) = executable.file_name() {\n            candidates.push(parent.join(\"lib\").join(binary_name).join(&relative));\n            candidates.push(parent.join(\"share\").join(binary_name).join(&relative));\n        }\n    }\n    candidates\n}"
         }
       ]
     },
