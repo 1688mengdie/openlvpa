@@ -3,8 +3,9 @@ use std::ops::Range;
 use std::path::Path;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use quote::ToTokens;
 use syn::spanned::Spanned;
-use syn::{Block, ImplItem, Item, Stmt, ToTokens, TraitItem};
+use syn::{Block, ImplItem, Item, Stmt, TraitItem};
 
 pub struct Seam {
     pub file: String,
@@ -16,7 +17,7 @@ pub struct Seam {
 fn scan(items: &[Item], name: &str, held: &mut Vec<Block>) {
     for item in items {
         match item {
-            Item::Fn(item) if item.sig.ident == name => held.push(item.block.clone()),
+            Item::Fn(item) if item.sig.ident == name => held.push((*item.block).clone()),
             Item::Mod(item) => {
                 if let Some((_, items)) = &item.content {
                     scan(items, name, held);

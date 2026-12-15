@@ -76,6 +76,10 @@ fn string(text: &str) -> Result<Held, String> {
     }
 }
 
+fn holds(held: &Held, value: &Held) -> bool {
+    held.as_str() == value.as_str()
+}
+
 fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
     let value = string(text)?;
     match table.get(key) {
@@ -84,7 +88,7 @@ fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
             Ok(())
         }
         Some(Item::Value(held)) => {
-            if *held == value {
+            if holds(held, &value) {
                 return Ok(());
             }
             Err(format!("`{key}` stands as {held}, and the card states {text}"))
@@ -98,15 +102,15 @@ fn append(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
     match table.get_mut(key) {
         None => {
             let mut array = Array::new();
-            array.push_formatted(value, None);
+            array.push_formatted(value);
             table.insert(key, Item::Value(Held::Array(array)));
             Ok(())
         }
         Some(Item::Value(Held::Array(array))) => {
-            if array.iter().any(|held| *held == value) {
+            if array.iter().any(|held| holds(held, &value)) {
                 return Ok(());
             }
-            array.push_formatted(value, None);
+            array.push_formatted(value);
             Ok(())
         }
         Some(_) => Err(format!("`{key}` stands as no array")),
