@@ -58,23 +58,13 @@
           "file": "src/agentic/tools/implementations/miniapp_publish_tool.rs",
           "function": "meta",
           "head": "            chrome: None,",
-          "no_url": "chrome:"
+          "replacement": "            chrome: None,"
         },
         {
           "file": "src/miniapp/manager.rs",
           "function": "write_import_source",
           "head": "            chrome: None,",
-          "no_url": "chrome:"
-        },
-        {
-          "file": "src/miniapp_desktop/inline.rs",
-          "function": "open",
-          "head": "    if miniapp.compiled_html.trim().is_empty() {",
-          "no_url": "compiled_html"
-        },
-        {
-          "file": "src/apps/desktop/src/miniapp_desktop/inline.rs",
-          "no_url": "object.remove(\"source\");"
+          "replacement": "            chrome: None,"
         }
       ]
     },
@@ -97,49 +87,49 @@
           "file": "src/miniapp/types.rs",
           "function": "MiniApp",
           "head": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,",
-          "no_url": "chrome:"
+          "replacement": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,"
         },
         {
           "file": "src/miniapp/types.rs",
           "function": "MiniAppMeta",
           "head": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,",
-          "no_url": "chrome:"
+          "replacement": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,"
         },
         {
           "file": "src/miniapp/types.rs",
           "function": "from",
           "head": "            chrome: app.chrome.clone(),",
-          "no_url": "chrome:"
+          "replacement": "            chrome: app.chrome.clone(),"
         },
         {
           "file": "src/miniapp/lifecycle.rs",
           "function": "miniapp_content_hash",
           "head": "    if let Some(chrome) = &app.chrome {\n        payload[\"chrome\"] = json!(chrome);\n    }",
-          "no_url": "chrome"
+          "replacement": "    if let Some(chrome) = &app.chrome {\n        payload[\"chrome\"] = json!(chrome);\n    }"
         },
         {
           "file": "src/miniapp/lifecycle.rs",
           "function": "apply_draft_to_active",
           "head": "    app.chrome = draft.chrome;",
-          "no_url": "chrome:"
+          "replacement": "    app.chrome = draft.chrome;"
         },
         {
           "file": "src/miniapp/lifecycle.rs",
           "function": "build_created_app",
           "head": "        chrome: input.chrome,",
-          "no_url": "chrome:"
+          "replacement": "        chrome: input.chrome,"
         },
         {
           "file": "src/miniapp/lifecycle.rs",
           "function": "prepare_imported_meta_rehomes_identity_and_timestamps_without_changing_product_fields",
           "head": "            chrome: None,",
-          "no_url": "chrome:"
+          "replacement": "            chrome: None,"
         },
         {
           "file": "src/miniapp/runtime_facade.rs",
           "function": "imported_app",
           "head": "            chrome: None,",
-          "no_url": "chrome:"
+          "replacement": "            chrome: None,"
         }
       ]
     },
@@ -167,7 +157,7 @@
           "file": "src/miniapp_desktop/inline.rs",
           "function": "open",
           "head": "    let miniapp = miniapp_api::get_miniapp(",
-          "no_url": "    let miniapp = miniapp_api::get_miniapp("
+          "replacement": "    let miniapp = miniapp_api::get_miniapp("
         },
         {
           "file": "src/miniapp_desktop/inline.rs",

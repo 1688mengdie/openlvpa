@@ -236,8 +236,9 @@ fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
 }
 
 fn whole(text: &str, file: &syn::File, head: &str) -> Result<Option<Range<usize>>, String> {
-    let stated = syn::parse_str::<Item>(head)
-        .map_err(|_| format!("`{head}` stands as no item"))?;
+    let Ok(stated) = syn::parse_str::<Item>(head) else {
+        return Ok(None);
+    };
     let stated = trunk(&sequence(stated.to_token_stream()));
     let mut found = Vec::new();
     for range in declared(file) {

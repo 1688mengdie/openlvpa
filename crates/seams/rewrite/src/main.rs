@@ -122,38 +122,15 @@ fn keyvalue(value: &Value) -> Result<toml::Value, String> {
 }
 
 fn seam(row: &Value) -> Result<Seam, String> {
-    let head = text(stated(row, "head")?)?;
     Ok(Seam {
         file: text(stated(row, "file")?)?,
         function: match looked(row, "function")? {
             Some(one) => Some(text(one)?),
             None => None,
         },
-        replacement: replacement(row, &head)?,
-        head,
+        head: text(stated(row, "head")?)?,
+        replacement: text(stated(row, "replacement")?)?,
     })
-}
-
-fn replacement(row: &Value, head: &str) -> Result<String, String> {
-    if let Some(gap) = looked(row, "no_url")? {
-        let gap = text(gap)?;
-        return dropped_url(head, &gap)
-            .ok_or_else(|| format!("`{head}` states no line standing `{gap}`"));
-    }
-    text(stated(row, "replacement")?)
-}
-
-fn dropped_url(head: &str, gap: &str) -> Option<String> {
-    let mut said = String::with_capacity(head.len());
-    let mut dropped = false;
-    for line in head.split_inclusive('\n') {
-        if !dropped && line.trim() == gap {
-            dropped = true;
-            continue;
-        }
-        said.push_str(line);
-    }
-    dropped.then_some(said)
 }
 
 enum Value {
@@ -192,6 +169,10 @@ fn list(value: &Value) -> Result<&Vec<Value>, String> {
         Value::List(held) => Ok(held),
         _ => Err("a card entry stands as no list".to_string()),
     }
+}
+
+fn listed<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
+    list(stated(value, key)?)
 }
 
 fn texts(value: &Value) -> Result<Vec<String>, String> {

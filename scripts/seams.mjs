@@ -1,7 +1,7 @@
 import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
-import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
+import { adapterCrates, mirrorRoot, productRoot, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
@@ -21,10 +21,6 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
 ]);
 
 const DESKTOP_MEMBER = 'src/apps/desktop';
-
-function seamCard() {
-  return readJsonIn(SEAM_CARD);
-}
 
 function declaredPath(inside) {
   return join(productRoot(), ...segmentsOf(inside));
