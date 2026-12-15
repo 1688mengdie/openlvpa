@@ -20,7 +20,7 @@
           "root": "openalgo",
           "entry": "openalgo/app.py",
           "requirements": "requirements.txt",
-          "served": "static"
+          "served": "."
         }
       }
     }
