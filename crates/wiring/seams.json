@@ -17,7 +17,7 @@
         },
         {
           "file": "src/client/sse.rs",
-          "function": "single_attempt_timeout_keeps_the_actual_cause_visible",
+          "function": "short_ttft_still_cancels_stalled_proxy_tls_setup",
           "head": "let outcome = send_stream_request(\n            client.post(\"https://transport-budget.invalid/v1/chat/completions\"),\n            &serde_json::json!({}),\n            Some(Duration::from_millis(100)),\n        )\n        .await;",
           "replacement": "let outcome = send_stream_request(\n            client.post(\"https://transport-budget.invalid/v1/chat/completions\"),\n            &serde_json::json!({}),\n            Some(Duration::from_millis(100)),\n            None,\n            \"https://transport-budget.invalid/v1/chat/completions\",\n        )\n        .await;"
         },
