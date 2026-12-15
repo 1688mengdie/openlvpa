@@ -30,7 +30,6 @@ const HOST_VARIABLES = [
 ];
 
 export function hostEnvironment(environment) {
-  if (environment === undefined) throw new Error("[build-environment] hostEnvironment reads the host the chain entry gives it once, and this call gave none: no step of the chain reads the host");
   const held = {};
   for (const [stated, cased] of HOST_VARIABLES) {
     const value = environment[stated] ?? environment[cased];

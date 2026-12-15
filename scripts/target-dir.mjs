@@ -9,32 +9,16 @@ export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
 
 const LAID = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
 
-export function laid(at) {
-  return existsSync(at) ? at : null;
-}
-
-function laidAt(directory, command) {
-  for (const extension of LAID) {
-    const at = laid(join(directory, `${command}${extension}`));
-    if (at !== null) return at;
-  }
-  return null;
-}
-
 function laidOnPath(command, environment) {
-  const listed = whereOnPath(command, environment);
-  return listed === null ? command : listed;
-}
-
-function whereOnPath(command, environment) {
-  if (process.platform !== 'win32') return null;
-  if (command.includes('/') || command.includes('\\')) return null;
-  const stated = environment.PATH ?? environment.Path ?? '';
-  for (const directory of stated.split(';')) {
-    const at = directory === '' ? null : laidAt(directory, command);
-    if (at !== null) return at;
+  if (process.platform !== 'win32' || command.includes('/') || command.includes('\\')) return command;
+  for (const directory of (environment.PATH ?? environment.Path ?? '').split(';')) {
+    if (directory === '') continue;
+    for (const extension of LAID) {
+      const at = join(directory, `${command}${extension}`);
+      if (existsSync(at)) return at;
+    }
   }
-  return null;
+  return command;
 }
 
 function runFile(command) {
@@ -70,25 +54,19 @@ function statedAt(cwd, environment) {
   return `${cwd} under ${held}`;
 }
 
-function standsNoProgram(command, args, at, error) {
-  return new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${at} and comes up as no program, so the step it serves stands still (${error.message})`);
-}
-
 export function standRun(command, args, { environment, cwd = REPOSITORY_ROOT, ...options } = {}) {
   const held = program(command, args, environment);
   const { file, argv } = held;
-  let settled;
-  try {
-    settled = spawnSync(file, argv, { ...held.opts, ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment });
-  } catch (error) {
-    throw new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${statedAt(cwd, environment)} and reads back nothing (${error.message})`);
+  const settled = spawnSync(file, argv, { ...held.opts, ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment });
+  if (settled.error !== undefined) {
+    throw new Error(
+      `[target-dir] ${command} ${args.join(' ')} stands run in ${statedAt(cwd, environment)} and comes up as no program (${settled.error.message})`,
+    );
   }
-  if (settled.error !== undefined) throw standsNoProgram(command, args, statedAt(cwd, environment), settled.error);
   const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim();
   if (settled.status !== 0) {
     throw new Error(
-      `[target-dir] ${command} ${args.join(' ')} leaves with ${settled.status ?? settled.signal} in ${statedAt(cwd, environment)}, and the step it serves reads ` +
-        `the product it was to lay: ${said}`,
+      `[target-dir] ${command} ${args.join(' ')} leaves with ${settled.status ?? settled.signal} in ${statedAt(cwd, environment)}: ${said}`,
     );
   }
   return { said, read: String(settled.stdout ?? '') };
@@ -105,13 +83,13 @@ export async function speakRun(command, args, { environment, cwd = REPOSITORY_RO
   const { file, argv } = held;
   return new Promise((resolve, reject) => {
     const child = spawn(file, argv, { ...held.opts, ...options, cwd, env: environment });
-    child.on('error', (error) => reject(standsNoProgram(command, args, statedAt(cwd, environment), error)));
+    child.on('error', (error) => reject(new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${statedAt(cwd, environment)} and comes up as no program (${error.message})`)));
     child.on('close', (code, signal) => {
       if (code === 0) {
         resolve({ command, args, cwd, status: 0 });
         return;
       }
-      reject(new Error(`[target-dir] ${command} ${args.join(' ')} leaves with ${code ?? signal} in ${cwd}, and the step it serves reads the product it was to lay`));
+      reject(new Error(`[target-dir] ${command} ${args.join(' ')} leaves with ${code ?? signal} in ${statedAt(cwd, environment)}`));
     });
   });
 }

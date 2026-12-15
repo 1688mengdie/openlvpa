@@ -51,15 +51,7 @@ export function buildOpenAlgoPayload(project, environment) {
     process.platform === 'win32' ? 'Scripts' : 'bin',
     process.platform === 'win32' ? 'python.exe' : 'python3',
   );
-  if (!existsSync(interpreter)) {
-    throw new Error(`[openalgo-payload] the interpreter the payload carries stands nowhere at ${interpreter}`);
-  }
-  run(
-    interpreter,
-    ['-m', 'pip', 'install', '--no-warn-script-location', '-r', join(payload, 'requirements.txt')],
-    payload,
-    environment,
-  );
+  run(interpreter, ['-m', 'pip', 'install', '--no-warn-script-location', '-r', join(payload, 'requirements.txt')], payload, environment);
   const text = environmentOf(served);
   for (const name of [SAMPLE, ENVIRONMENT_FILE]) writeFileSync(join(app, name), text, 'utf8');
   landPayload(payload, project);
