@@ -55,16 +55,10 @@
           "replacement": "pub fn miniapp_bundle_candidates(executable: &Path, bundle_name: &Path) -> Vec<PathBuf> {\n    let Some(executable_directory) = executable.parent() else {\n        return Vec::new();\n    };\n    let relative = Path::new(\"resources\").join(\"miniapps\").join(bundle_name);\n    let mut candidates = vec![executable_directory.join(&relative)];\n    if let Some(parent) = executable_directory.parent() {\n        candidates.push(parent.join(\"Resources\").join(&relative));\n        if let Some(binary_name) = executable.file_name() {\n            candidates.push(parent.join(\"lib\").join(binary_name).join(&relative));\n            candidates.push(parent.join(\"share\").join(binary_name).join(&relative));\n        }\n    }\n    candidates\n}\n\nfn absolutize_existing_entry(\n    entry: PathBuf,\n    spec: PluginHostLaunchSpec,\n) -> crate::OpenBitFunResult<PathBuf> {"
         },
         {
-          "file": "src/agentic/tools/implementations/miniapp_publish_tool.rs",
-          "function": "meta",
-          "head": "            chrome: None,",
-          "replacement": "            chrome: None,"
-        },
-        {
           "file": "src/miniapp/manager.rs",
-          "function": "write_import_source",
-          "head": "            chrome: None,",
-          "replacement": "            chrome: None,"
+          "function": "resolve_policy_for_app",
+          "head": "let app_data_dir = self.path_manager.miniapp_data_dir(app_id);",
+          "replacement": "let app_data_dir = self.path_manager.miniapp_dir(app_id);"
         }
       ]
     },
@@ -82,65 +76,6 @@
           "function": "build_bridge_script",
           "head": "let app_id_esc = escape_js_str(app_id);",
           "replacement": "let app_id_esc = escape_js_str(app_id);\n    let app_root_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
-        },
-        {
-          "file": "src/miniapp/types.rs",
-          "function": "MiniApp",
-          "head": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,",
-          "replacement": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,"
-        },
-        {
-          "file": "src/miniapp/types.rs",
-          "function": "MiniAppMeta",
-          "head": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,",
-          "replacement": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub chrome: Option<crate::miniapp::chrome::MiniAppChrome>,"
-        },
-        {
-          "file": "src/miniapp/types.rs",
-          "function": "from",
-          "head": "            chrome: app.chrome.clone(),",
-          "replacement": "            chrome: app.chrome.clone(),"
-        },
-        {
-          "file": "src/miniapp/lifecycle.rs",
-          "function": "miniapp_content_hash",
-          "head": "    if let Some(chrome) = &app.chrome {\n        payload[\"chrome\"] = json!(chrome);\n    }",
-          "replacement": "    if let Some(chrome) = &app.chrome {\n        payload[\"chrome\"] = json!(chrome);\n    }"
-        },
-        {
-          "file": "src/miniapp/lifecycle.rs",
-          "function": "apply_draft_to_active",
-          "head": "    app.chrome = draft.chrome;",
-          "replacement": "    app.chrome = draft.chrome;"
-        },
-        {
-          "file": "src/miniapp/lifecycle.rs",
-          "function": "build_created_app",
-          "head": "        chrome: input.chrome,",
-          "replacement": "        chrome: input.chrome,"
-        },
-        {
-          "file": "src/miniapp/lifecycle.rs",
-          "function": "prepare_imported_meta_rehomes_identity_and_timestamps_without_changing_product_fields",
-          "head": "            chrome: None,",
-          "replacement": "            chrome: None,"
-        },
-        {
-          "file": "src/miniapp/runtime_facade.rs",
-          "function": "imported_app",
-          "head": "            chrome: None,",
-          "replacement": "            chrome: None,"
-        }
-      ]
-    },
-    {
-      "crate": "src/crates/assembly/core",
-      "statements": [
-        {
-          "file": "src/miniapp/manager.rs",
-          "function": "resolve_policy_for_app",
-          "head": "let app_data_dir = self.path_manager.miniapp_data_dir(app_id);",
-          "replacement": "let app_data_dir = self.path_manager.miniapp_dir(app_id);"
         }
       ]
     },
@@ -156,20 +91,9 @@
         {
           "file": "src/miniapp_desktop/inline.rs",
           "function": "open",
-          "head": "    let miniapp = miniapp_api::get_miniapp(",
-          "replacement": "    let miniapp = miniapp_api::get_miniapp("
+          "head": "    Ok(json!({\n        \"presentationCapabilities\": capabilities,",
+          "replacement": "    Ok(json!({\n        \"presentationCapabilities\": capabilities,\n        \"transferConfirmed\": transfer_confirmed,\n        \"instance\": instance,\n        \"view\": view,\n        \"app\": document,\n        \"hostEpoch\": host.instances.snapshot().host_epoch,\n        \"locale\": locale,\n        \"appearanceMode\": appearance,\n        \"bridgeScript\": openbitfun_product_domains::miniapp::bridge_builder::build_bridge_script(\n            &miniapp.id,\n            &crate::host::State::from(app.state::<crate::api::AppState>())\n                .miniapp_manager\n                .path_manager()\n                .miniapp_dir(&miniapp.id)\n                .to_string_lossy(),\n            workspace.as_deref().unwrap_or(\"\"),\n            &appearance,\n            if cfg!(target_os = \"windows\") {\n                \"win32\"\n            } else if cfg!(target_os = \"macos\") {\n                \"darwin\"\n            } else {\n                \"linux\"\n            },\n        ),\n    }))"
         },
-        {
-          "file": "src/miniapp_desktop/inline.rs",
-          "function": "open",
-          "head": "        \"appearanceMode\": appearance,",
-          "replacement": "        \"appearanceMode\": appearance,\n        \"bridgeScript\": openbitfun_product_domains::miniapp::bridge_builder::build_bridge_script(\n            &miniapp.id,\n            &crate::host::State::from(app.state::<crate::api::AppState>())\n                .miniapp_manager\n                .path_manager()\n                .miniapp_dir(&miniapp.id)\n                .to_string_lossy(),\n            workspace.as_deref().unwrap_or(\"\"),\n            &appearance,\n            if cfg!(target_os = \"windows\") {\n                \"win32\"\n            } else if cfg!(target_os = \"macos\") {\n                \"darwin\"\n            } else {\n                \"linux\"\n            },\n        ),"
-        }
-      ]
-    },
-    {
-      "crate": "src/apps/desktop",
-      "statements": [
         {
           "file": "src/api/miniapp_api.rs",
           "function": "get_miniapp",
@@ -191,13 +115,7 @@
           "file": "src/miniapp/worker.rs",
           "function": "spawn",
           "head": "let _stdout = child.stdout.take();",
-          "replacement": "let _stdout = child.stdout.take();\n        if app_dir.join(\"backend\").join(\"app.py\").is_file() {"
-        },
-        {
-          "file": "src/miniapp/worker.rs",
-          "function": "spawn",
-          "head": "        if app_dir.join(\"backend\").join(\"app.py\").is_file() {",
-          "replacement": "        if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            openbitfun_services_core::process_manager::create_tokio_command(interpreter)\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdout(std::process::Stdio::null())\n                .stderr(std::process::Stdio::null())\n                .spawn()\n                .map_err(|e| format!(\"Failed to spawn MiniApp backend '{}': {}\", app_id, e))?;\n        }"
+          "replacement": "let _stdout = child.stdout.take();\n        if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            openbitfun_services_core::process_manager::create_tokio_command(interpreter)\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdout(std::process::Stdio::null())\n                .stderr(std::process::Stdio::null())\n                .spawn()\n                .map_err(|e| format!(\"Failed to spawn MiniApp backend '{}': {}\", app_id, e))?;\n        }"
         }
       ]
     }
