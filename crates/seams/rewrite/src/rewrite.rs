@@ -177,6 +177,13 @@ fn trunk(mut held: Vec<Atom>) -> Vec<Atom> {
 }
 
 pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, String), String> {
+    let stated = match syn::parse_str::<Stmt>(head) {
+        Ok(stated) => sequence(stated.to_token_stream()),
+        Err(_) => return Err("a card entry states no statement head".to_string()),
+    };
+    if stated.is_empty() {
+        return Err("a card entry states no statement head".to_string());
+    }
     let file = syn::parse_file(text).map_err(|error| format!("this file parses as no Rust ({error})"))?;
     let mut ranges = Vec::new();
     if !function.is_empty() {
@@ -192,11 +199,6 @@ pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, S
         ranges = collected.held;
         ranges.sort_by_key(|range| range.start);
         ranges.dedup();
-    }
-    let stated = syn::parse_str::<Stmt>(head).map_err(|error| format!("`{head}` states no statement ({error})"))?;
-    let stated = sequence(stated.to_token_stream());
-    if stated.is_empty() {
-        return Err(format!("`{head}` states no statement"));
     }
     let mut found = Vec::new();
     for range in &ranges {

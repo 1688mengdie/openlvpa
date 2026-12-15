@@ -91,18 +91,10 @@ fn apply(given: &[String]) -> Result<(), String> {
 }
 
 fn inserted(row: &Value) -> Result<js::Insert, String> {
-    let held = match row {
-        Value::Map(held) => held,
-        _ => return Err("a card entry states `after` as no object".to_string()),
+    let insert = match stated(row, "insert") {
+        Err(_) => None,
+        Ok(one) => Some(texts(one)?),
     };
-    let insert = held
-        .iter()
-        .find(|(named, _)| named == "insert")
-        .map(|(_, found)| match found {
-            Value::List(rows) if !rows.is_empty() => rows.iter().map(|one| text(one, false)).collect::<Result<Vec<_>, String>>(),
-            _ => return Err("a card entry states `insert` as no list of texts".to_string()),
-        })
-        .transpose()?;
     Ok(js::Insert {
         file: text(stated(row, "file")?, false)?,
         after: text(stated(row, "after")?, false)?,
@@ -113,7 +105,7 @@ fn inserted(row: &Value) -> Result<js::Insert, String> {
 fn change(row: &Value) -> Result<toml::Change, String> {
     Ok(toml::Change {
         file: text(stated(row, "file")?, false)?,
-        table: list(stated(row, "table")?)?.iter().map(|one| text(one, false)).collect::<Result<Vec<_>, String>>()?,
+        table: texts(stated(row, "table")?)?,
         key: text(stated(row, "key")?, false)?,
         value: held(stated(row, "value")?)?,
     })
@@ -160,7 +152,7 @@ fn stated<'a>(value: &'a Value, key: &str) -> Result<&'a Value, String> {
             .find(|(named, _)| named == key)
             .map(|(_, found)| found)
             .ok_or_else(|| format!("a card entry states no `{key}`")),
-        _ => Err(format!("a card entry stating `{key}` stands as no object")),
+        _ => Err("a card entry stands as no object".to_string()),
     }
 }
 
@@ -177,6 +169,10 @@ fn list(value: &Value) -> Result<&Vec<Value>, String> {
         Value::List(held) => Ok(held),
         _ => Err("a card entry stands as no list".to_string()),
     }
+}
+
+fn texts(value: &Value) -> Result<Vec<String>, String> {
+    list(value)?.iter().map(|one| text(one, false)).collect()
 }
 
 fn parse(card: &str) -> Result<Value, String> {
