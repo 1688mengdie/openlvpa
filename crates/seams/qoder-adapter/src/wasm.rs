@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use wasmi::core::ValueType;
 use wasmi::{Caller, Engine, Linker, Memory, Module, Store, TypedFunc};
 
-pub use crate::glue_spec::QODER_AUTH_WASM;
+const EMBEDDED_WASM: &[u8] = include_bytes!("../resources/qoder_auth_wasm_bg.wasm");
+
+pub const QODER_AUTH_WASM: &[u8] = EMBEDDED_WASM;
 
 const JS_REF_BASE: u32 = 1024;
 
@@ -627,41 +628,6 @@ fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
 }
 
 type Installer = fn(&mut Linker<QoderWasmHost>) -> Option<()>;
-
-pub const REGISTERED_HOST_FIELDS: &[&str] = &[
-    "__wbindgen_object_drop_ref",
-    "__wbindgen_object_clone_ref",
-    "__wbg___wbindgen_is_object_40c5a80572e8f9d3",
-    "__wbg___wbindgen_is_string_b29b5c5a8065ba1a",
-    "__wbg___wbindgen_is_function_49868bde5eb1e745",
-    "__wbg___wbindgen_is_undefined_c0cca72b82b86f4d",
-    "__wbg_static_accessor_GLOBAL_THIS_a1248013d790bf5f",
-    "__wbg_static_accessor_SELF_24f78b6d23f286ea",
-    "__wbg_static_accessor_GLOBAL_f2e0f995a21329ff",
-    "__wbg_static_accessor_WINDOW_59fd959c540fe405",
-    "__wbg_crypto_38df2bab126b63dc",
-    "__wbg_process_44c7a14e11e9f69e",
-    "__wbg_versions_276b2795b1c6a219",
-    "__wbg_node_84ea875411254db1",
-    "__wbg_msCrypto_bd5a034af96bcba6",
-    "__wbg_require_b4edbdcf3e2a1ef0",
-    "__wbg_now_88621c9c9a4f3ffc",
-    "__wbg_new_99cabae501c0a8a0",
-    "__wbg_set_08463b1df38a7e29",
-    "__wbg_new_with_length_9cedd08484b73942",
-    "__wbg_length_0c32cb8543c8e4c8",
-    "__wbg_subarray_0f98d3fb634508ad",
-    "__wbg_prototypesetcall_3e05eb9545565046",
-    "__wbg_getRandomValues_d49329ff89a07af1",
-    "__wbg_getRandomValues_c44a50d8cfdaebeb",
-    "__wbg_randomFillSync_6c25eac9869eb53c",
-    "__wbg_call_d578befcc3145dee",
-    "__wbg_Error_2e59b1b37a9a34c3",
-    "__wbg___wbindgen_throw_81fc77679af83bc6",
-    "__wbindgen_cast_0000000000000001",
-    "__wbindgen_cast_0000000000000002",
-    "__wbindgen_add_to_stack_pointer",
-];
 
 fn reg<Params, Args>(
     linker: &mut Linker<QoderWasmHost>,
