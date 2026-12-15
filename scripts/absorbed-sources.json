@@ -15,12 +15,7 @@
       "url": "https://github.com/marketcalls/openalgo.git",
       "branch": "main",
       "sync": {
-        "mechanism": "python-payload",
-        "backend": {
-          "entry": "app.py",
-          "requirements": "requirements.txt",
-          "served": "."
-        }
+        "mechanism": "python-payload"
       }
     }
   ]
