@@ -6,6 +6,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { frontendProduct, frontendRoot, mirrorRoot, seriesHome, segmentsOf } from './absorbed-sources.mjs';
+import { payloadBundleOf, payloadDeclaration } from './miniapp-entry.mjs';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const UV_RELEASE = 'https://github.com/astral-sh/uv/releases/download/0.9.9';
@@ -34,8 +35,6 @@ const UV_SHA256 = {
 };
 const UV_ENVIRONMENT = ['SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PATH', 'PATHEXT', 'LANG', 'TZ', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'ALL_PROXY'];
 
-const PAYLOAD_PLACE = ['src', 'apps', 'desktop', 'resources', 'openalgo-payload'];
-
 const PYTHON_ROOT = ['python', 'current'];
 
 const INTERPRETER_CARD = 'interpreter.json';
@@ -49,12 +48,6 @@ const SAMPLE = '.sample.env';
 const ENVIRONMENT_FILE = '.env';
 
 const SECRET = 'OPENALGO_PLACEHOLDER_';
-
-const RESOURCE_CARD = ['scripts', 'desktop-nsh-package-common.mjs'];
-
-const RESOURCE_ROW = '    [join(desktop, "resources/worker_host.js"), "resources/worker_host.js"],\n';
-
-const RESOURCE_ADDITION = '    [join(desktop, "resources/openalgo-payload"), "resources/openalgo-payload"],\n';
 
 const WORKER_CARD = ['src', 'crates', 'services', 'services-integrations', 'src', 'miniapp', 'worker.rs'];
 
@@ -295,8 +288,7 @@ function seal(interpreter, tool, served, payload, artifact, work, environment) {
   command(interpreter, [tool, '--part', 'framing', '--payload', payload], work, environment);
 }
 export function buildOpenAlgoPayload(project, environment) {
-  const product = mirrorRoot(seriesHome());
-  const payload = join(product, ...PAYLOAD_PLACE);
+  const payload = payloadBundleOf(payloadDeclaration(), environment);
   const source = mirrorRoot(project);
   const backend = project.sync.backend;
   for (const key of ['entry', 'requirements', 'served']) {
@@ -308,6 +300,7 @@ export function buildOpenAlgoPayload(project, environment) {
   const entry = join(source, ...segmentsOf(backend.entry));
   if (!existsSync(entry)) throw new Error(`[openalgo-payload] ${entry} is absent from the served root`);
   const frontendTarget = segmentsOf(project.sync.frontend.artifact).join('/');
+  const product = mirrorRoot(seriesHome());
   rmSync(payload, { recursive: true, force: true });
   mkdirSync(payload, { recursive: true });
   copyTree(served, join(payload, 'app'), (at) => relative(served, at).split(sep)[0] !== segmentsOf(frontendTarget)[0]);
@@ -342,7 +335,6 @@ export function buildOpenAlgoPayload(project, environment) {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  rewrite(join(product, ...RESOURCE_CARD), (text) => substitute(text, RESOURCE_ROW, RESOURCE_ROW + RESOURCE_ADDITION, 'the product resource card'));
   rewrite(join(product, ...WORKER_CARD), (text) => {
     let card = substitute(text, WORKER_IMPORTS, WORKER_IMPORTS_ADDITION, 'the product worker');
     card = substitute(card, WORKER_SPAWN, WORKER_SPAWN_ADDITION, 'the product worker');

@@ -103,7 +103,7 @@ function userConfigRoot(environment) {
  * The directory the app this product carries stands at: the one `PathManager::miniapps_dir` seeds the host's own built-in apps into,
  * and the one `PathManager::miniapp_dir` reads an app of that id from.
  */
-function payloadBundleOf(payload, environment) {
+export function payloadBundleOf(payload, environment = process.env) {
   return join(userConfigRoot(environment), 'data', 'miniapps', payload.appId);
 }
 
