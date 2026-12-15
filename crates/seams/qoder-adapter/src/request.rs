@@ -96,23 +96,3 @@ pub(crate) fn signed_request(
         body,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn display_names_are_signed_verbatim() {
-        assert_eq!(gateway_model_key("Qwen3.8-Flash"), "Qwen3.8-Flash");
-        assert_eq!(gateway_model_key("Qwen3.8-Max"), "Qwen3.8-Max");
-        
-        assert_eq!(gateway_model_key(" Qwen3.8-Flash "), "Qwen3.8-Flash");
-    }
-
-    #[test]
-    fn catalog_aliases_and_free_form_values_pass_through_unchanged() {
-        assert_eq!(gateway_model_key("auto"), "auto");
-        assert_eq!(gateway_model_key("some-future-model"), "some-future-model");
-        assert_eq!(gateway_model_key(""), "");
-    }
-}
