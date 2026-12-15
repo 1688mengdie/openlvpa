@@ -177,13 +177,9 @@ fn trunk(mut held: Vec<Atom>) -> Vec<Atom> {
 }
 
 pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, String), String> {
-    let stated = match syn::parse_str::<Stmt>(head) {
-        Ok(stated) => sequence(stated.to_token_stream()),
-        Err(_) => return Err("a card entry states no statement head".to_string()),
-    };
-    if stated.is_empty() {
+    let Some(stated) = head_of(head) else {
         return Err("a card entry states no statement head".to_string());
-    }
+    };
     let file = syn::parse_file(text).map_err(|error| format!("this file parses as no Rust ({error})"))?;
     let mut ranges = Vec::new();
     if !function.is_empty() {
@@ -221,6 +217,15 @@ pub fn locate(text: &str, function: &str, head: &str) -> Result<(Range<usize>, S
     }
 }
 
+fn head_of(head: &str) -> Option<Vec<Atom>> {
+    let stated = syn::parse_str::<Stmt>(head).ok()?;
+    let stated = sequence(stated.to_token_stream());
+    if stated.is_empty() {
+        return None;
+    }
+    Some(stated)
+}
+
 fn row(text: &str, range: Range<usize>) -> Range<usize> {
     let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
     let blank = text[line..range.start].chars().all(|one| one == ' ' || one == '\t');
@@ -245,16 +250,12 @@ fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
 }
 
 fn whole(text: &str, file: &syn::File, head: &str) -> Result<Option<Range<usize>>, String> {
-    let Ok(stated) = syn::parse_str::<Item>(head) else {
+    let Ok(item) = syn::parse_str::<Item>(head) else {
         return Ok(None);
     };
-    let stated = trunk(sequence(stated.to_token_stream()));
-    let mut declared = Declared { held: Vec::new() };
-    declared.visit_file(file);
-    declared.held.sort_by_key(|range| range.start);
-    declared.held.dedup();
+    let stated = trunk(sequence(item.to_token_stream()));
     let mut found = Vec::new();
-    for range in declared.held {
+    for range in declared(file) {
         let Ok(one) = syn::parse_str::<Item>(&text[range.clone()]) else {
             continue;
         };
@@ -267,6 +268,14 @@ fn whole(text: &str, file: &syn::File, head: &str) -> Result<Option<Range<usize>
         [] => Ok(None),
         many => Err(format!("this file declares {} items stating `{head}`", many.len())),
     }
+}
+
+fn declared(file: &syn::File) -> Vec<Range<usize>> {
+    let mut declared = Declared { held: Vec::new() };
+    declared.visit_file(file);
+    declared.held.sort_by_key(|range| range.start);
+    declared.held.dedup();
+    declared.held
 }
 
 pub fn reindent(replacement: &str, indent: &str) -> String {

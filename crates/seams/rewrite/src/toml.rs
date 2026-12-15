@@ -19,14 +19,12 @@ pub fn members(text: &str) -> Result<Vec<String>, String> {
     let card = text
         .parse::<DocumentMut>()
         .map_err(|error| format!("parses as no TOML ({error})"))?;
-    let table = card
-        .get("workspace")
-        .and_then(|held| held.as_table())
-        .ok_or_else(|| "states no workspace table, so no member of it stands read".to_string())?;
-    let rows = table
-        .get("members")
-        .and_then(|held| held.as_array())
-        .ok_or_else(|| "states no workspace members array".to_string())?;
+    let table = stated(card.as_table(), "workspace", "states no workspace table, so no member of it stands read")?
+        .as_table()
+        .ok_or_else(|| "states a workspace that stands as no table".to_string())?;
+    let rows = stated(table, "members", "states no workspace members array")?
+        .as_array()
+        .ok_or_else(|| "states a workspace members that stands as no array".to_string())?;
     let mut held = Vec::new();
     for row in rows {
         let one = row
@@ -37,6 +35,10 @@ pub fn members(text: &str) -> Result<Vec<String>, String> {
         }
     }
     Ok(held)
+}
+
+fn stated<'a>(table: &'a Table, key: &str, absent: &str) -> Result<&'a Item, String> {
+    table.get(key).ok_or_else(|| absent.to_string())
 }
 
 pub fn apply(root: &Path, changes: &[Change]) -> Result<(), String> {
