@@ -46,27 +46,15 @@
         },
         {
           "file": "src/plugin_host.rs",
-          "function": "bundled_host_entry_supports_desktop_platform_layouts",
-          "head": "let entries = bundled_host_entry_candidates(\n            Path::new(\"product/bin/openbitfun-desktop\"),\n            PluginHostLaunchSpec::bun(),\n        );",
-          "replacement": "let entries = bundled_host_entry_candidates(\n            Path::new(\"product/bin/openbitfun-desktop\"),\n            &Path::new(\"resources\").join(\"ext-host\").join(PluginHostLaunchSpec::bun().entry_filename),\n        );"
+          "function": "bundled_host_entry_candidates",
+          "head": "let relative_entry = Path::new(\"resources\")\n        .join(\"ext-host\")\n        .join(spec.entry_filename);",
+          "replacement": "let relative_entry = Path::new(\"resources\")\n        .join(\"ext-host\")\n        .join(spec.entry_filename);\n    let relative_entry = Path::new(\"resources/_\").join(spec.entry_filename);"
         },
         {
           "file": "src/plugin_host.rs",
           "function": "bundled_host_entry_candidates",
           "head": "fn bundled_host_entry_candidates(executable: &Path, spec: PluginHostLaunchSpec) -> Vec<PathBuf> {",
-          "replacement": "pub fn bundled_host_entry_candidates(executable: &Path, relative_entry: &Path) -> Vec<PathBuf> {"
-        },
-        {
-          "file": "src/plugin_host.rs",
-          "function": "bundled_host_entry_candidates",
-          "head": "let relative_entry = Path::new(\"resources\")\n        .join(\"ext-host\")\n        .join(spec.entry_filename);",
-          "replacement": "pub fn miniapp_bundle_candidates(executable: &Path, bundle_name: &Path) -> Vec<PathBuf> {\n    let spec = PluginHostLaunchSpec::bun();\n    bundled_host_entry_candidates(executable, &Path::new(\"resources\").join(\"miniapps\").join(bundle_name))\n}"
-        },
-        {
-          "file": "src/plugin_host.rs",
-          "function": "resolve_host_entry",
-          "head": "let bundled_entries = bundled_host_entry_candidates(&executable, spec);",
-          "replacement": "let bundled_entries = bundled_host_entry_candidates(&executable, &Path::new(\"resources\").join(\"ext-host\").join(spec.entry_filename));"
+          "replacement": "pub fn bundled_host_entry_candidates(executable: &Path, spec: PluginHostLaunchSpec) -> Vec<PathBuf> {\n    pub fn miniapp_bundle_candidates(\n        executable: &Path,\n        spec: PluginHostLaunchSpec,\n        bundle_name: &str,\n    ) -> Vec<PathBuf> {\n        bundled_host_entry_candidates(executable, spec)\n    }"
         }
       ]
     },
