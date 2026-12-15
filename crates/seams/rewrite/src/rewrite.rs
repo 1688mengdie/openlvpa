@@ -196,7 +196,3 @@ pub fn reindent(replacement: &str, indent: &str) -> String {
     }
     written
 }
-
-pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
-    apply_seams(root, seams, |one| &one.file, |text, one| locate(text, &one.function, &one.head), |one| &one.replacement)
-}
