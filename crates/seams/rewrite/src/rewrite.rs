@@ -167,7 +167,12 @@ fn trunk(held: &[Atom]) -> &[Atom] {
         break;
     }
     let mut end = held.len();
-    while end > at && matches!(held.get(end - 1), Some(Atom::Punct(';', _)) | Some(Atom::Close(Delimiter::Brace))) {
+    while end > at
+        && matches!(
+            held.get(end - 1),
+            Some(Atom::Punct(';', _)) | Some(Atom::Close(Delimiter::Brace)) | Some(Atom::Open(Delimiter::Brace))
+        )
+    {
         end -= 1;
     }
     &held[at..end]
@@ -182,9 +187,7 @@ pub fn indent(text: &str) -> String {
 }
 
 pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
-    let stated = head_of(head).ok_or_else(|| "a card entry states no statement head".to_string())?;
     let file = syn::parse_file(text).map_err(|error| format!("this file parses as no Rust ({error})"))?;
-    let mut ranges = Vec::new();
     if let Some(function) = function {
         let mut bodies = Vec::new();
         scan(&file.items, function, &mut bodies);
@@ -193,40 +196,37 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
             [] => return Err(format!("no `fn {function}` stands in this file")),
             many => return Err(format!("{} `fn {function}` items stand in this file", many.len())),
         };
+        let stated = head_of(head)?;
         let mut collected = Body { held: Vec::new() };
         collected.visit_block(&body);
-        ranges = collected.held;
+        let mut ranges = collected.held;
         ranges.sort_by_key(|range| range.start);
         ranges.dedup();
-    }
-    let mut found = Vec::new();
-    for range in &ranges {
-        let Ok(one) = syn::parse_str::<Stmt>(&text[range.clone()]) else {
-            continue;
+        let mut found = Vec::new();
+        for range in &ranges {
+            let Ok(one) = syn::parse_str::<Stmt>(&text[range.clone()]) else {
+                continue;
+            };
+            if same(&sequence(one.to_token_stream()), &stated) {
+                found.push(range.clone());
+            }
+        }
+        return match found.as_slice() {
+            [one] => Ok(indented(text, one.clone())),
+            [] => Err(format!("`fn {function}` holds no statement stating `{head}`")),
+            many => Err(format!("`fn {function}` holds {} statements stating `{head}`", many.len())),
         };
-        if same(&sequence(one.to_token_stream()), &stated) {
-            found.push(range.clone());
-        }
     }
-    match found.as_slice() {
-        [one] => return Ok(indented(text, one.clone())),
-        [] => {}
-        many => {
-            return Err(match function {
-                Some(function) => format!("`fn {function}` holds {} statements stating `{head}`", many.len()),
-                None => format!("this file holds {} statements stating `{head}`", many.len()),
-            })
-        }
-    }
-    if let Some(range) = whole(text, &file, &stated, head)? {
+    if let Some(range) = whole(text, &file, head)? {
         return Ok(indented(text, range));
     }
-    Err(format!("this file holds no statement stating `{head}`"))
+    Err(format!("this file holds no item stating `{head}`"))
 }
 
-fn head_of(head: &str) -> Option<Vec<Atom>> {
-    let stated = syn::parse_str::<Stmt>(head).ok()?;
-    Some(sequence(stated.to_token_stream()))
+fn head_of(head: &str) -> Result<Vec<Atom>, String> {
+    let stated = syn::parse_str::<Stmt>(head)
+        .map_err(|error| format!("`{head}` stands as no statement ({error})"))?;
+    Ok(sequence(stated.to_token_stream()))
 }
 
 fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
@@ -235,9 +235,11 @@ fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
     (range, leading)
 }
 
-fn whole(text: &str, file: &syn::File, stated: &[Atom], head: &str) -> Result<Option<Range<usize>>, String> {
+fn whole(text: &str, file: &syn::File, head: &str) -> Result<Option<Range<usize>>, String> {
+    let stated = syn::parse_str::<Item>(head)
+        .map_err(|_| format!("`{head}` stands as no item"))?;
+    let stated = trunk(&sequence(stated.to_token_stream()));
     let mut found = Vec::new();
-    let stated = trunk(stated);
     for range in declared(file) {
         let Ok(one) = syn::parse_str::<Item>(&text[range.clone()]) else {
             continue;

@@ -48,20 +48,20 @@ fn apply(given: &[String]) -> Result<(), String> {
     };
     let said = fs::read_to_string(card).map_err(|error| format!("{} stands unread ({error})", card.display()))?;
     let held = parse(&said).map_err(|error| format!("{} is no card ({error})", card.display()))?;
-    let crates = listed(&held, "crates")?;
-    for entry in crates {
+    for entry in listed(&held, "crates")? {
         let at = text(stated(entry, "crate")?)?;
-        let rows = listed(entry, "statements")?;
-        let seams = rows.iter().map(seam).collect::<Result<Vec<_>, String>>()?;
+        let seams = listed(entry, "statements")?
+            .iter()
+            .map(seam)
+            .collect::<Result<Vec<_>, String>>()?;
         rewrite::apply(&root.join(&at), &seams).map_err(|error| format!("{at}: {error}"))?;
     }
     if let Some(path) = changes {
         let said = fs::read_to_string(path).map_err(|error| format!("{} stands unread ({error})", path.display()))?;
         let held = parse(&said).map_err(|error| format!("{} is no card ({error})", path.display()))?;
-        let rows = list(stated(&held, "changes")?)?;
         let mut written = Vec::new();
         let mut placed = Vec::new();
-        for row in rows {
+        for row in listed(&held, "changes")? {
             match row {
                 Value::Map(held) if held.iter().any(|(named, _)| named == "after") => {
                     let beside = held
@@ -105,8 +105,9 @@ fn change(row: &Value) -> Result<toml::Change, String> {
 }
 
 fn keyvalue(value: &Value) -> Result<toml::Value, String> {
-    let held = entries(value)?;
-    let mut picked = held.iter().filter(|(named, _)| named == "set" || named == "append");
+    let mut picked = entries(value)?
+        .iter()
+        .filter(|(named, _)| named == "set" || named == "append");
     let (named, found) = picked
         .next()
         .ok_or_else(|| "a card entry states neither a key set nor a key append".to_string())?;
@@ -121,15 +122,38 @@ fn keyvalue(value: &Value) -> Result<toml::Value, String> {
 }
 
 fn seam(row: &Value) -> Result<Seam, String> {
+    let head = text(stated(row, "head")?)?;
     Ok(Seam {
         file: text(stated(row, "file")?)?,
         function: match looked(row, "function")? {
             Some(one) => Some(text(one)?),
             None => None,
         },
-        head: text(stated(row, "head")?)?,
-        replacement: text(stated(row, "replacement")?)?,
+        replacement: replacement(row, &head)?,
+        head,
     })
+}
+
+fn replacement(row: &Value, head: &str) -> Result<String, String> {
+    if let Some(gap) = looked(row, "no_url")? {
+        let gap = text(gap)?;
+        return dropped_url(head, &gap)
+            .ok_or_else(|| format!("`{head}` states no line standing `{gap}`"));
+    }
+    text(stated(row, "replacement")?)
+}
+
+fn dropped_url(head: &str, gap: &str) -> Option<String> {
+    let mut said = String::with_capacity(head.len());
+    let mut dropped = false;
+    for line in head.split_inclusive('\n') {
+        if !dropped && line.trim() == gap {
+            dropped = true;
+            continue;
+        }
+        said.push_str(line);
+    }
+    dropped.then_some(said)
 }
 
 enum Value {
@@ -168,10 +192,6 @@ fn list(value: &Value) -> Result<&Vec<Value>, String> {
         Value::List(held) => Ok(held),
         _ => Err("a card entry stands as no list".to_string()),
     }
-}
-
-fn listed<'a>(value: &'a Value, key: &str) -> Result<&'a [Value], String> {
-    Ok(list(stated(value, key)?)?)
 }
 
 fn texts(value: &Value) -> Result<Vec<String>, String> {

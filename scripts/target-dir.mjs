@@ -54,20 +54,25 @@ function statedAt(cwd, environment) {
   return `${cwd} under ${held}`;
 }
 
+function noProgram(command, args, cwd, environment, error) {
+  return `[target-dir] ${command} ${args.join(' ')} stands run in ${statedAt(cwd, environment)} and comes up as no program (${error.message})`;
+}
+
+function failed(command, args, cwd, environment, status, said) {
+  const tail = said === undefined ? '' : `: ${said}`;
+  return `[target-dir] ${command} ${args.join(' ')} leaves with ${status} in ${statedAt(cwd, environment)}${tail}`;
+}
+
 export function standRun(command, args, { environment, cwd = REPOSITORY_ROOT, ...options } = {}) {
   const held = program(command, args, environment);
   const { file, argv } = held;
   const settled = spawnSync(file, argv, { ...held.opts, ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment });
   if (settled.error !== undefined) {
-    throw new Error(
-      `[target-dir] ${command} ${args.join(' ')} stands run in ${statedAt(cwd, environment)} and comes up as no program (${settled.error.message})`,
-    );
+    throw new Error(noProgram(command, args, cwd, environment, settled.error));
   }
   const said = `${settled.stderr ?? ''}\n${settled.stdout ?? ''}`.trim();
   if (settled.status !== 0) {
-    throw new Error(
-      `[target-dir] ${command} ${args.join(' ')} leaves with ${settled.status ?? settled.signal} in ${statedAt(cwd, environment)}: ${said}`,
-    );
+    throw new Error(failed(command, args, cwd, environment, settled.status ?? settled.signal, said));
   }
   return { said, read: String(settled.stdout ?? '') };
 }
@@ -83,13 +88,13 @@ export async function speakRun(command, args, { environment, cwd = REPOSITORY_RO
   const { file, argv } = held;
   return new Promise((resolve, reject) => {
     const child = spawn(file, argv, { ...held.opts, ...options, cwd, env: environment });
-    child.on('error', (error) => reject(new Error(`[target-dir] ${command} ${args.join(' ')} stands run in ${statedAt(cwd, environment)} and comes up as no program (${error.message})`)));
+    child.on('error', (error) => reject(new Error(noProgram(command, args, cwd, environment, error))));
     child.on('close', (code, signal) => {
       if (code === 0) {
         resolve({ command, args, cwd, status: 0 });
         return;
       }
-      reject(new Error(`[target-dir] ${command} ${args.join(' ')} leaves with ${code ?? signal} in ${statedAt(cwd, environment)}`));
+      reject(new Error(failed(command, args, cwd, environment, code ?? signal)));
     });
   });
 }

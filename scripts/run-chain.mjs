@@ -14,3 +14,5 @@ export async function runChain(entranceName, extra = [], host = process.env) {
   await speakRun('pnpm', ['run', 'nsh:install'], spoken);
   await speakRun('pnpm', ['run', name, ...extra], spoken);
 }
+
+await runChain(process.argv[2], process.argv.slice(3));

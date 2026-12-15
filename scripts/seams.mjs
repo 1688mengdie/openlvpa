@@ -49,26 +49,15 @@ function landSpaceFrame() {
     {
       file,
       after: '  html: string;',
-      insert: ['  html: string;', '  url?: string;', '  bridgeScript?: string;', '  uiScript?: string;'],
+      insert: ['  html: string;', '  bridgeScript?: string;', '  uiScript?: string;'],
     },
     {
       file,
       after: '      const html = text(app.compiled_html ?? app.compiledHtml);',
       insert: [
         '      const html = text(app.compiled_html ?? app.compiledHtml);',
-        '      const url = text(app.url);',
         '      const uiScript = text((app.source as Record<string, unknown> | undefined)?.ui_js);',
       ],
-    },
-    {
-      file,
-      after: '      if (!html.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
-      insert: ['      if (!html.trim() && !url) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");'],
-    },
-    {
-      file,
-      after: '        html,',
-      insert: ['        html: url ? "" : html,', '        url: url || undefined,'],
     },
     {
       file,
@@ -84,19 +73,6 @@ function landSpaceFrame() {
 
 function landWebViewFrame(file) {
   return [
-    {
-      file,
-      after: 'html={boot().html}',
-      insert: [
-        'html={boot().url ? undefined : boot().html}',
-        'src={boot().url}',
-        'baseUrl={boot().url ? undefined : boot().baseUrl}',
-      ],
-    },
-    {
-      file,
-      after: 'baseUrl={boot().baseUrl}',
-    },
     {
       file,
       after: 'injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}',
@@ -176,18 +152,10 @@ function landDesktopEdgeDependency() {
   };
 }
 
-const TOOLCHAIN_CARD = join(REPOSITORY_ROOT, 'crates', 'seams', 'rewrite', 'rust-toolchain.toml');
-
-function landSeamProductRoot() {
-  cpSync(TOOLCHAIN_CARD, join(productRoot(), 'rust-toolchain.toml'));
-}
-
 export function applySeams(environment = process.env) {
-  const crates = seamCard().crates.map((crate) => segmentsOf(crate?.crate).join('/'));
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
-  landSeamProductRoot();
   const rows = [
     landEdgeDependency(edge),
     ...landWorkspaceDependencies(),
@@ -201,14 +169,9 @@ export function applySeams(environment = process.env) {
         '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
       ],
     },
-    {
-      file: 'src/apps/desktop/src/miniapp_desktop/inline.rs',
-      after: '        object.remove("source");',
-    },
     ...landNshUi(),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
-  return { crates };
 }

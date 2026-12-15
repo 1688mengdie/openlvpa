@@ -34,10 +34,6 @@ export function buildOpenAlgoPayload(project, environment) {
   const stated = backend(project);
   const served = join(source, ...segmentsOf(stated.served));
   const requirements = join(source, ...segmentsOf(stated.requirements));
-  const entry = join(source, ...segmentsOf(stated.entry));
-  if (!existsSync(entry)) {
-    throw new Error(`[openalgo-payload] ${entry} stands nowhere, and ${project.id} is built from the entry its backend states`);
-  }
   const payload = payloadPlace();
   rmSync(payload, { recursive: true, force: true });
   mkdirSync(payload, { recursive: true });

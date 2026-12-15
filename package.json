@@ -6,7 +6,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "desktop:build": "node scripts/chain-seed.mjs desktop:build",
-    "desktop:dev": "node scripts/chain-seed.mjs desktop:dev"
+    "desktop:build": "node scripts/run-chain.mjs desktop:build",
+    "desktop:dev": "node scripts/run-chain.mjs desktop:dev"
   }
 }

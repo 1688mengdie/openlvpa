@@ -64,7 +64,9 @@ export function backend(project) {
 }
 
 export function payloadProject(projects, id) {
-  return projects.find((project) => project.id === id);
+  const project = projects.find((held) => held.id === id);
+  if (project === undefined) throw new Error(`no payload project \`${id}\` stands in the declaration`);
+  return project;
 }
 
 export function seriesHome() {
@@ -91,15 +93,19 @@ export function landAdapters() {
 
 function shape() {
   const card = readJsonIn(SHAPE_PATH);
-  return { places: [...(card?.products ?? []), ...(card?.work ?? [])], entrances: card?.entrances };
+  return { places: [...(card?.products ?? []), ...(card?.work ?? [])], entrances: card?.entrances ?? [] };
 }
 
 function placeAt(name) {
-  return shape().places.find((place) => place.name === name).at;
+  const place = shape().places.find((held) => held.name === name);
+  if (place === undefined) throw new Error(`no place \`${name}\` stands in the chain card`);
+  return place.at;
 }
 
 export function entranceOf(name) {
-  return shape().entrances.find((entrance) => entrance.name === name);
+  const entrance = shape().entrances.find((held) => held.name === name);
+  if (entrance === undefined) throw new Error(`no entrance \`${name}\` stands in the chain card`);
+  return entrance;
 }
 
 export function statedPlace(name) {
@@ -136,7 +142,7 @@ function hiddenFromWalk(where) {
 }
 
 export function miniappDir(project) {
-  return join(productRoot(), ...segmentsOf(project.product));
+  return mirrorRoot(project);
 }
 
 export function miniappSourceFiles() {
