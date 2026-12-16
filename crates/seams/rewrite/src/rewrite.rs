@@ -157,14 +157,38 @@ fn same(one: &[Atom], other: &[Atom]) -> bool {
         })
 }
 
+fn attribute(held: &[Atom], at: usize) -> Option<usize> {
+    let mut cursor = at;
+    if matches!(held.get(cursor), Some(Atom::Punct('!', _))) {
+        cursor += 1;
+    }
+    if !matches!(held.get(cursor), Some(Atom::Punct('#', _)))
+        || !matches!(held.get(cursor + 1), Some(Atom::Open(Delimiter::Bracket)))
+    {
+        return None;
+    }
+    cursor += 1;
+    let mut depth = 0usize;
+    while let Some(atom) = held.get(cursor) {
+        match atom {
+            Atom::Open(Delimiter::Bracket) => depth += 1,
+            Atom::Close(Delimiter::Bracket) if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(cursor + 1);
+                }
+            }
+            _ => {}
+        }
+        cursor += 1;
+    }
+    None
+}
+
 fn trunk(held: &[Atom]) -> Range<usize> {
     let mut at = 0usize;
-    while at + 2 < held.len() {
-        if matches!(held[at], Atom::Punct('#', _)) && matches!(held[at + 1], Atom::Open(Delimiter::Bracket)) {
-            at += 2;
-            continue;
-        }
-        break;
+    while let Some(next) = attribute(held, at) {
+        at = next;
     }
     let mut end = held.len();
     while end > at && matches!(held.get(end - 1), Some(Atom::Punct(';', _)) | Some(Atom::Close(Delimiter::Brace))) {
