@@ -44,7 +44,7 @@ function line(file, args) {
 
 const MADE_BY_PNPM = 'pnpm';
 
-let packageManagerLay = new Set();
+let packageManagerLay = new Map();
 
 function packageManagerAt(cwd) {
   const at = join(cwd, 'package.json');
@@ -54,19 +54,21 @@ function packageManagerAt(cwd) {
   return held === null ? null : { name: held[1], version: held[2] };
 }
 
-function withLaidPath(laid, environment) {
-  const where = dirname(laid);
-  const key = 'Path' in environment ? 'Path' : 'PATH';
+function withLaidPath(where, environment) {
   const separator = process.platform === 'win32' ? ';' : ':';
-  return { ...environment, [key]: `${where}${separator}${environment[key] ?? ''}` };
+  const held = environment.PATH ?? environment.Path ?? '';
+  const raised = held === '' ? where : `${where}${separator}${held}`;
+  return { ...environment, PATH: raised, Path: raised };
 }
 
 function layPackageManager(held, environment) {
   const key = `${held.name}@${held.version}`;
-  if (packageManagerLay.has(key)) return environment;
+  const laid = packageManagerLay.get(key);
+  if (laid !== undefined) return withLaidPath(laid, environment);
   standRun('npm', ['install', '--global', `${held.name}@${held.version}`], { environment });
-  packageManagerLay.add(key);
-  return withLaidPath(laidOnPath(held.name, environment, LAID.pnpm), environment);
+  const where = standRun('npm', ['prefix', '--global'], { environment }).read.trim();
+  packageManagerLay.set(key, where);
+  return withLaidPath(where, environment);
 }
 
 function laidByPackageManager(command, cwd, environment) {
