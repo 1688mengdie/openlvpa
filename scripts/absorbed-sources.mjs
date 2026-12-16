@@ -24,8 +24,6 @@ const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 const MINIAPP_META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
 
-const MINIAPP_UI_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-ui.js');
-
 const MINIAPP_INDEX_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-index.html');
 
 const MINIAPP_STYLE_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-style.css');
@@ -147,7 +145,7 @@ export function miniappSourceFiles() {
   return [
     ['index.html', MINIAPP_INDEX_CARD],
     ['style.css', MINIAPP_STYLE_CARD],
-    ['ui.js', MINIAPP_UI_CARD],
+    ['ui.js', null],
     ['worker.js', null],
   ];
 }

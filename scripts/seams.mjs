@@ -1,9 +1,11 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
-import { adapterCrates, mirrorRoot, productRoot, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
+import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
+
+const WORDINGS_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-wordings.json');
 
 const REWRITE_CRATE = 'crates/seams/rewrite';
 
@@ -72,10 +74,49 @@ function landSpaceFrame() {
       insert: [
         '        baseUrl: spaceDocumentBaseUrl(platform.os, html),',
         '        src: src || undefined,',
-        '        bridgeScript: text(answer?.bridgeScript) || undefined,',
+        `        bridgeScript: [text(answer?.bridgeScript), ${JSON.stringify(wordingScript())}].filter(Boolean).join("\\n"),`,
       ],
     },
   ];
+}
+
+function wordingScript() {
+  const table = readJsonIn(WORDINGS_CARD);
+  const written = JSON.stringify(table).replace(/[\u007f-\uffff]/gu, (held) => `\\u${held.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return (
+    '(()=>{' +
+    'var T=' +
+    written +
+    ',n=/(?:^|[^A-Za-z0-9])[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*$/,' +
+    'r=/^[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*/,' +
+    'L=()=>{var g=(document.documentElement.lang||navigator.language||"en-US").replace(/_/g,"-");' +
+    'return /^zh/i.test(g)?(/hant|tw|hk|mo/i.test(g)?"zh-TW":"zh-CN"):g};' +
+    'function m(s){var t=s.trim();if(!Object.prototype.hasOwnProperty.call(T,t))return false;' +
+    'for(var i=0;i<t.length;i++){var c=t.charAt(i),a=t.charAt(i-1),b=t.charAt(i+1);' +
+    'if((a&&/[A-Za-z0-9]/.test(a)||b&&/[A-Za-z0-9]/.test(b))&&/[A-Za-z0-9]/.test(c))return false}return true}' +
+    'function f(k,l){var s=T[k];return Object.prototype.hasOwnProperty.call(s,l)?s[l]:s["en-US"]}' +
+    'function s(x,l){var v=x.nodeValue;if(!v||v.length>200)return;' +
+    'var q=v.replace(n,function(t){return m(t)?f(t.trim(),l):t});' +
+    'q=q.replace(r,function(t){return m(t)?f(t,l):t});' +
+    'if(q!==v)x.nodeValue=q}' +
+    'function b(){var l=L(),d=document;' +
+    'var w=d.createTreeWalker(d.body||d.documentElement,NodeFilter.SHOW_TEXT,null),o=[];' +
+    'for(var i=w.nextNode();i;i=w.nextNode())o.push(i);' +
+    'for(var j=0;j<o.length;j++)s(o[j],l);' +
+    'if(d.documentElement.lang!==l)d.documentElement.lang=l;' +
+    'if(window.MutationObserver){new MutationObserver(function(a){' +
+    'for(var i=0;i<a.length;i++){var c=a[i];' +
+    'if(c.type==="characterData"){s(c.target,l);continue}' +
+    'for(var j=0;j<c.addedNodes.length;j++){var x=c.addedNodes[j];' +
+    'if(x.nodeType===3){s(x,l);continue}' +
+    'if(x.nodeType!==1)continue;' +
+    'var t=d.createTreeWalker(x,NodeFilter.SHOW_TEXT,null);' +
+    'for(var y=t.nextNode();y;y=t.nextNode())s(y,l)}}' +
+    '}).observe(d.documentElement,{childList:true,subtree:true,characterData:true})}}' +
+    'function g(){if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",b);else b()}' +
+    'if(window.app&&typeof window.app.onLocaleChange==="function")window.app.onLocaleChange(function(){b()});g()' +
+    '})()'
+  ).replace(/\s*\n\s*/gu, '');
 }
 
 function landWebViewFrame(file) {
