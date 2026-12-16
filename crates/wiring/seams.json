@@ -40,7 +40,7 @@
           "file": "tests/miniapp_contracts.rs",
           "function": "miniapp_csp_content_preserves_net_allow_contract",
           "head": "    assert_eq!(\n        csp,\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' 'self' https://esm.sh api.example.com; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\"\n    );",
-          "replacement": "assert_eq!(\n    csp,\n    \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' 'self' https://esm.sh api.example.com; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src blob: data: http://127.0.0.1:5000; object-src 'none'; base-uri 'self';\"\n);"
+          "replacement": "assert_eq!(\n    csp,\n    \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' 'self' https://esm.sh api.example.com http://127.0.0.1:5000; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src blob: data: http://127.0.0.1:5000; object-src 'none'; base-uri 'self';\"\n);"
         },
         {
           "file": "src/miniapp/builtin.rs",
