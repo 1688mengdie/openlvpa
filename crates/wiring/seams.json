@@ -120,7 +120,7 @@
           "file": "src/miniapp/worker.rs",
           "function": "kill",
           "head": "let _ = self._child.start_kill();",
-          "replacement": "let _ = self._child.start_kill();\n        if let Some(backend) = self._backend.as_mut() {\n            let _ = backend.terminate(Duration::from_millis(500)).await;\n        }"
+          "replacement": "let _ = self._child.start_kill();\n        if let Some(backend) = self._backend.as_mut() {\n            let _ = backend.terminate(Duration::from_millis(500)).await;\n        }\n        let _ = tokio::time::timeout(Duration::from_secs(2), self._child.wait()).await;"
         }
       ]
     },
