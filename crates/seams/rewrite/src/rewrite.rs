@@ -157,7 +157,7 @@ fn same(one: &[Atom], other: &[Atom]) -> bool {
         })
 }
 
-fn trunk(held: &[Atom]) -> &[Atom] {
+fn trunk(held: &[Atom]) -> Range<usize> {
     let mut at = 0usize;
     while at + 2 < held.len() {
         if matches!(held[at], Atom::Punct('#', _)) && matches!(held[at + 1], Atom::Open(Delimiter::Bracket)) {
@@ -170,7 +170,7 @@ fn trunk(held: &[Atom]) -> &[Atom] {
     while end > at && matches!(held.get(end - 1), Some(Atom::Punct(';', _)) | Some(Atom::Close(Delimiter::Brace))) {
         end -= 1;
     }
-    &held[at..end]
+    at..end
 }
 
 pub fn indent(text: &str) -> String {
@@ -202,7 +202,8 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
             let Ok(one) = syn::parse_str::<Stmt>(&text[range.clone()]) else {
                 continue;
             };
-            if same(&sequence(one.to_token_stream()), &stated) {
+            let held = sequence(one.to_token_stream());
+            if same(&held[trunk(&held)], &stated[trunk(&stated)]) {
                 found.push(range.clone());
             }
         }
@@ -234,14 +235,15 @@ fn whole(text: &str, file: &syn::File, head: &str) -> Result<Option<Range<usize>
     let Ok(stated) = syn::parse_str::<Item>(head) else {
         return Ok(None);
     };
-    let stated = trunk(&sequence(stated.to_token_stream()));
+    let stated = sequence(stated.to_token_stream());
+    let stated = &stated[trunk(&stated)];
     let mut found = Vec::new();
     for range in declared(file) {
         let Ok(one) = syn::parse_str::<Item>(&text[range.clone()]) else {
             continue;
         };
         let held = sequence(one.to_token_stream());
-        if same(trunk(&held), stated) {
+        if same(&held[trunk(&held)], stated) {
             found.push(range);
         }
     }
