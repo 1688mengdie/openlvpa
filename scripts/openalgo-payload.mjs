@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   CARRIED_DIRECTORIES,
@@ -25,6 +25,10 @@ const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json'
 
 const ASSET_DIR = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-assets');
 
+const WORDINGS_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-wordings.json');
+
+const UI_FILE = 'ui.js';
+
 function carried(where) {
   return !where.split(sep).some((part) => CARRIED_DIRECTORIES.includes(part));
 }
@@ -46,6 +50,8 @@ export function installBuiltinAsset(project) {
   mkdirSync(place, { recursive: true });
   cpSync(ASSET_DIR, place, { recursive: true });
   cpSync(META_CARD, join(place, META_FILE));
+  const ui = join(place, UI_FILE);
+  writeFileSync(ui, `const WORDINGS = ${readFileSync(WORDINGS_CARD, 'utf8').trim()};\n${readFileSync(ui, 'utf8')}`, 'utf8');
 }
 
 export function installOpenAlgoDependencies(project, environment) {

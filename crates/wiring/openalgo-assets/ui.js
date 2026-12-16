@@ -1,7 +1,8 @@
 function applyLocale() {
   document.querySelectorAll('[data-i18n]').forEach((node) => {
-    const entry = window.__obfWords[node.getAttribute('data-i18n')];
-    if (entry) node.textContent = window.app.t(entry, node.getAttribute('data-i18n'));
+    const key = node.getAttribute('data-i18n');
+    const entry = WORDINGS[key];
+    if (entry) node.textContent = window.app.t(entry, key);
   });
 }
 

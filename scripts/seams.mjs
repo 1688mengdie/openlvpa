@@ -5,8 +5,6 @@ import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesH
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
-const WORDINGS_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-wordings.json');
-
 const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
 
 const REWRITE_CRATE = 'crates/seams/rewrite';
@@ -45,106 +43,15 @@ function seamRoot() {
   return mirrorRoot(seriesHome());
 }
 
-function landSpaceFrame() {
-  const file = 'src/nsh-ui/src/spaceFrame.ts';
-  return [
-    {
-      file,
-      after: '  html: string;',
-      insert: ['  html: string;', '  bridgeScript: string;'],
-    },
-    {
-      file,
-      after: 'html,',
-      insert: [
-        'html,',
-        `bridgeScript: [text(answer?.bridgeScript), ${JSON.stringify(wordingScript())}].filter(Boolean).join("\\n"),`,
-      ],
-    },
-  ];
-}
-
-function wordingScript() {
-  const table = readJsonIn(WORDINGS_CARD);
-  const locales = Object.keys(readJsonIn(META_CARD).i18n.locales);
-  const written = JSON.stringify(table).replace(/[\u007f-\uffff]/gu, (held) => `\\u${held.charCodeAt(0).toString(16).padStart(4, '0')}`);
-  return (
-    '(()=>{' +
-    'window.__obfWords=' +
-    written +
-    ';' +
-    'var T=window.__obfWords,n=/(?:^|[^A-Za-z0-9])[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*$/,' +
-    'r=/^[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*/,' +
-    `L=(function(K){return function(v){var g=String(v||"").replace(/_/g,"-");` +
-    'if(K.indexOf(g)>=0)return g;' +
-    'var b=g.split("-")[0],m=K.filter(function(k){return k.split("-")[0]===b});' +
-    'if(m.length===1)return m[0];' +
-    'if(m.length>1){var x=/hant|tw|hk|mo/i.test(g)?m.filter(function(k){return /hant|tw/i.test(k)}):m.filter(function(k){return !/hant|tw/i.test(k)});' +
-    'if(x.length>0)return x[0]}' +
-    'return K.indexOf("en-US")>=0?"en-US":K[0]}})([' +
-    locales.map((one) => JSON.stringify(one)).join(',') +
-    ']);' +
-    'function m(s){var t=s.trim();if(!Object.prototype.hasOwnProperty.call(T,t))return false;' +
-    'for(var i=0;i<t.length;i++){var c=t.charAt(i),a=t.charAt(i-1),b=t.charAt(i+1);' +
-    'if((a&&/[A-Za-z0-9]/.test(a)||b&&/[A-Za-z0-9]/.test(b))&&/[A-Za-z0-9]/.test(c))return false}return true}' +
-    'function f(k,l){var s=T[k];if(!s)return k;' +
-    'return Object.prototype.hasOwnProperty.call(s,l)?s[l]:(s["en-US"]===undefined?k:s["en-US"])}' +
-    'function s(x,l){var v=x.nodeValue;if(!v||v.length>200)return;' +
-    'var q=v.replace(n,function(t){return m(t)?f(t.trim(),l):t});' +
-    'q=q.replace(r,function(t){return m(t)?f(t,l):t});' +
-    'if(q!==v)x.nodeValue=q}' +
-    'var h="";' +
-    'function b(v){var l=L(v||h),d=document;h=l;' +
-    'var w=d.createTreeWalker(d.body||d.documentElement,NodeFilter.SHOW_TEXT,null),o=[];' +
-    'for(var i=w.nextNode();i;i=w.nextNode())o.push(i);' +
-    'for(var j=0;j<o.length;j++)s(o[j],l);' +
-    'if(d.documentElement.lang!==l)d.documentElement.lang=l;}' +
-    'if(window.MutationObserver){new MutationObserver(function(a){' +
-    'for(var i=0;i<a.length;i++){var c=a[i];' +
-    'if(c.type==="characterData"){if(h)s(c.target,h);continue}' +
-    'for(var j=0;j<c.addedNodes.length;j++){var x=c.addedNodes[j];' +
-    'if(x.nodeType===3){if(h)s(x,h);continue}' +
-    'if(x.nodeType!==1)continue;' +
-    'var t=document.createTreeWalker(x,NodeFilter.SHOW_TEXT,null);' +
-    'for(var y=t.nextNode();y;y=t.nextNode())if(h)s(y,h)}}' +
-    '}).observe(document.documentElement,{childList:true,subtree:true,characterData:true})}' +
-    'function g(){var v=typeof window.__obfLocale==="string"?window.__obfLocale:"";if(v)b(v)}' +
-    'if(window.app&&typeof window.app.onLocaleChange==="function")window.app.onLocaleChange(function(v){b(v)});' +
-    'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",g);else g()' +
-    '})()'
-  ).replace(/\s*\n\s*/gu, '');
-}
-
-function landWebViewFrame(file) {
-  return [
-    {
-      file,
-      after: 'injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}',
-      insert: [
-        `injectedJavaScriptBeforeContentLoaded={["window.__obfLocale=" + JSON.stringify(boot().locale || ""), SPACE_FRAME_SHIM, boot().bridgeScript].filter(Boolean).join("\\n")}`,
-      ],
-    },
-  ];
-}
-
 function landWebHostedFrame() {
   return [
     {
       file: 'src/nsh-ui/src/ui/miniAppFrame.tsx',
       after: 'postToHost({ type: "render", html, shim: SPACE_FRAME_SHIM });',
       insert: [
-        'postToHost({ type: "render", html, shim: ["window.__obfLocale=" + JSON.stringify(props.session.bootstrap()?.locale || ""), props.session.bootstrap()?.bridgeScript, SPACE_FRAME_SHIM].filter(Boolean).join("\\n") });',
+        'postToHost({ type: "render", html, shim: [props.session.bootstrap()?.bridgeScript, SPACE_FRAME_SHIM].filter(Boolean).join("\\n") });',
       ],
     },
-  ];
-}
-
-function landNshUi() {
-  return [
-    ...landSpaceFrame(),
-    ...landWebViewFrame('src/nsh-ui/src/ui/miniAppFrame.tsx'),
-    ...landWebViewFrame('src/nsh-ui/src/miniAppWindows.tsx'),
-    ...landWebHostedFrame(),
   ];
 }
 
@@ -216,7 +123,7 @@ export function applySeams(environment = process.env) {
         '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
       ],
     },
-    ...landNshUi(),
+    ...landWebHostedFrame(),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
