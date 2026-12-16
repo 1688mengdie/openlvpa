@@ -103,78 +103,9 @@ fn holds(held: &Held, value: &Held) -> bool {
     held.to_string() == value.to_string()
 }
 
-fn covers(held: &Held, stated: &Held) -> bool {
-    let Some(stated) = stated.as_inline_table() else {
-        return holds(held, stated);
-    };
-    let Some(held) = held.as_inline_table() else {
-        return false;
-    };
-    stated.iter().all(|(name, wanted)| match wanted {
-        Held::Array(wanted) => match held.get(name).and_then(|one| one.as_array()) {
-            Some(held) => wanted.iter().all(|one| held.iter().any(|two| holds(two, one))),
-            None => false,
-        },
-        wanted => held.get(name).is_some_and(|one| holds(one, wanted)),
-    })
-}
-
-fn widen(table: &mut Table, key: &str, stated: &Held) -> bool {
-    let Some(Item::Value(held)) = table.get_mut(key) else {
-        return false;
-    };
-    let Some(held) = held.as_inline_table_mut() else {
-        return false;
-    };
-    let Some(stated) = stated.as_inline_table() else {
-        return false;
-    };
-    let mut changed = false;
-    for (name, wanted) in stated.iter() {
-        match wanted {
-            Held::Array(wanted) => {
-                let listed = held.entry(name).or_insert_with(|| Held::Array(Array::new()));
-                let Some(listed) = listed.as_array_mut() else {
-                    continue;
-                };
-                for one in wanted.iter() {
-                    if !listed.iter().any(|two| holds(two, one)) {
-                        listed.push_formatted(one.clone());
-                        changed = true;
-                    }
-                }
-            }
-            wanted => {
-                if held.get(name).is_some_and(|one| holds(one, wanted)) {
-                    continue;
-                }
-                held.insert(name, wanted.clone());
-                changed = true;
-            }
-        }
-    }
-    changed
-}
-
 fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
-    let value = value(text)?;
-    match table.get(key) {
-        None => {
-            table.insert(key, Item::Value(value));
-            Ok(())
-        }
-        Some(Item::Value(held)) => {
-            let said = held.to_string();
-            if covers(held, &value) {
-                return Ok(());
-            }
-            if widen(table, key, &value) {
-                return Ok(());
-            }
-            Err(format!("`{key}` stands as {said}, and the card states {text}"))
-        }
-        Some(_) => Err(format!("`{key}` stands as no value")),
-    }
+    table.insert(key, Item::Value(value(text)?));
+    Ok(())
 }
 
 fn append(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
