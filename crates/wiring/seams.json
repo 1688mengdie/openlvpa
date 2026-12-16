@@ -96,6 +96,12 @@
         },
         {
           "file": "src/api/miniapp_api.rs",
+          "function": "miniapp_host_call",
+          "head": "dispatch_host(\n        &app.permissions,\n        &request.app_id,\n        &app_data_dir,\n        workspace_root.as_deref(),\n        &granted,\n        &request.method,\n        request.params,\n    )\n    .await\n    .map_err(|e| e.to_string())",
+          "replacement": "dispatch_host(\n        &app.permissions,\n        &request.app_id,\n        &state.miniapp_manager.path_manager().miniapp_dir(&request.app_id),\n        workspace_root.as_deref(),\n        &granted,\n        &request.method,\n        request.params,\n    )\n    .await\n    .map_err(|e| e.to_string())"
+        },
+        {
+          "file": "src/api/miniapp_api.rs",
           "function": "miniapp_worker_call",
           "head": "let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;",
           "replacement": "let policy = lvpa_edge::wire::worker_policy(policy, &app_data_dir);\n    let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;"
