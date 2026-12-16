@@ -1,4 +1,4 @@
-import { cpSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { adapterCrates, mirrorRoot, productRoot, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
@@ -24,7 +24,7 @@ const DESKTOP_MEMBER = 'src/apps/desktop';
 
 const TOOLCHAIN_CARD = 'rust-toolchain.toml';
 
-const TOOLCHAIN_KEYS = Object.freeze([['release:', 'release'], ['host:', 'host']]);
+const RUST_VERSION_OWNER = 'src/apps/desktop-nsh/native';
 
 function declaredPath(inside) {
   return join(productRoot(), ...segmentsOf(inside));
@@ -102,23 +102,17 @@ function carryRewrite() {
   return to;
 }
 
-function toolchainChannel(environment, at) {
-  const said = standRun('rustc', ['-vV'], { cwd: at, environment, encoding: 'utf8' }).read;
-  const held = Object.fromEntries(
-    TOOLCHAIN_KEYS.map(([key, field]) => [field, said.match(new RegExp(`^${key}\\s*(\\S+)\\s*$`, 'mu'))?.[1] ?? '']),
-  );
-  if (held.release === '' || held.host === '') {
-    throw new Error(`rustc -vV states no release-host at ${at}`);
-  }
-  return `${held.release}-${held.host}`;
+function toolchainChannel() {
+  const owner = join(productRoot(), ...segmentsOf(RUST_VERSION_OWNER), CARD);
+  const said = readFileSync(owner, 'utf8');
+  const found = said.match(/^[ \t]*rust-version[ \t]*=[ \t]*["']([^"']+)["']/mu);
+  if (found === null) throw new Error(`${owner} states no rust-version`);
+  return found[1];
 }
 
-function landToolchain(tool, environment) {
-  const stated = [
-    [tool, toolchainChannel(environment, tool)],
-    [productRoot(), toolchainChannel(environment, productRoot())],
-  ];
-  for (const [at, channel] of stated) {
+function landToolchain(tool) {
+  const channel = toolchainChannel();
+  for (const at of [tool, productRoot()]) {
     const card = join(at, TOOLCHAIN_CARD);
     if (existsSync(card)) continue;
     writeFileSync(card, `[toolchain]\nchannel = "${channel}"\n`, 'utf8');
@@ -178,7 +172,7 @@ function landDesktopEdgeDependency() {
 export function applySeams(environment = process.env) {
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   const tool = carryRewrite();
-  landToolchain(tool, environment);
+  landToolchain(tool);
   const rewrite = buildRewrite(tool, environment);
   const rows = [
     landEdgeDependency(edge),
