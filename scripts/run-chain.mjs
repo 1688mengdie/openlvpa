@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 import { speakRun } from './target-dir.mjs';
-import { hostEnvironment } from './build-environment.mjs';
 import { absorbedProjects, entranceOf, productRoot } from './absorbed-sources.mjs';
 import { compose } from './sync-upstream.mjs';
 
 export async function runChain(entranceName, extra = [], host = process.env) {
   const { name } = entranceOf(entranceName);
-  const environment = hostEnvironment(host);
+  const environment = Object.freeze({ ...host });
   const cwd = productRoot();
   const spoken = { cwd, environment, stdio: 'inherit', windowsHide: true };
   await compose(absorbedProjects(), environment);

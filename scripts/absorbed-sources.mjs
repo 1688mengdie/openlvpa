@@ -18,8 +18,6 @@ const PRODUCT_PLACE = '成品仓';
 
 const WORK_PLACE = '中间区';
 
-const REWRITE_TOOLING = ['crates', 'seams', 'rewrite'];
-
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
 
 export function readJsonIn(at) {
@@ -122,11 +120,7 @@ export function segmentsOf(place) {
 
 function hiddenFromWalk(where) {
   const parts = segmentsOf(where);
-  return (
-    parts.some((part) => CARRIED_DIRECTORIES.includes(part)) ||
-    parts.join('/') === REWRITE_TOOLING.join('/') ||
-    parts.join('/').startsWith(`${REWRITE_TOOLING.join('/')}/`)
-  );
+  return parts.some((part) => CARRIED_DIRECTORIES.includes(part));
 }
 
 export function payloadPlace() {

@@ -99,10 +99,6 @@ fn value(text: &str) -> Result<Held, String> {
     text.parse::<Held>().map_err(|error| format!("`{text}` states no TOML value ({error})"))
 }
 
-fn holds(held: &Held, value: &Held) -> bool {
-    held.to_string() == value.to_string()
-}
-
 fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
     table.insert(key, Item::Value(value(text)?));
     Ok(())
@@ -121,7 +117,7 @@ fn append(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
             Ok(())
         }
         Some(Item::Value(Held::Array(array))) => {
-            if array.iter().any(|one| holds(one, &value)) {
+            if array.iter().any(|one| one.to_string() == value.to_string()) {
                 return Ok(());
             }
             array.push_formatted(value);
