@@ -44,57 +44,71 @@ fn model_of(body: &str) -> String {
         .unwrap_or_default()
 }
 
-fn rebuilt(request: &RequestBuilder) -> Option<(RequestBuilder, HeaderMap)> {
+struct Asked {
+    base: RequestBuilder,
+    url: String,
+    headers: HeaderMap,
+}
+
+fn asked(request: &RequestBuilder) -> Option<Asked> {
     let held = request.try_clone()?.build().ok()?;
+    let url = held.url().to_string();
     let headers = held.headers().clone();
-    Some((RequestBuilder::new(held), headers))
+    Some(Asked {
+        base: RequestBuilder::new(held),
+        url,
+        headers,
+    })
 }
 
 pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
-    let url = request
-        .try_clone()
-        .and_then(|held| held.build().ok())
-        .map(|held| held.url().to_string())
-        .unwrap_or_default();
-    if lvpa_codebuddy_adapter::is_codebuddy_url(&url) {
-        if let Some((base, headers)) = rebuilt(&request) {
-            let pairs = lvpa_codebuddy_adapter::codebuddy_request_headers_from(
-                carried(&headers).as_ref(),
-                &credential(&headers),
-                &url,
-                None,
+    let Some(held) = asked(&request) else {
+        return request.body(body.to_owned());
+    };
+    if lvpa_codebuddy_adapter::is_codebuddy_url(&held.url) {
+        let pairs = lvpa_codebuddy_adapter::codebuddy_request_headers_from(
+            carried(&held.headers).as_ref(),
+            &credential(&held.headers),
+            &held.url,
+            None,
+            body,
+        );
+        return pairs
+            .into_iter()
+            .fold(
+                held.base.header(CONTENT_TYPE, JSON_CONTENT_TYPE),
+                |builder, (name, value)| builder.header(name, value),
+            )
+            .body(body.to_owned());
+    }
+    if lvpa_qoder_adapter::is_qoder_url(&held.url) {
+        let input = QoderSigningInput {
+            model: model_of(body),
+            api_key: credential(&held.headers),
+            custom_headers: carried(&held.headers),
+        };
+        if let Some((signed_url, encrypted)) =
+            lvpa_qoder_adapter::qoder_body_override_input(&input, &held.url, body)
+        {
+            let mut builder = held
+                .base
+                .url(signed_url)
+                .header(CONTENT_TYPE, JSON_CONTENT_TYPE);
+            for (name, value) in lvpa_qoder_adapter::qoder_header_pairs(
+                &input,
+                &held.url,
                 body,
-            );
-            return pairs
-                .into_iter()
-                .fold(base.header(CONTENT_TYPE, JSON_CONTENT_TYPE), |builder, (name, value)| {
-                    builder.header(name, value)
-                })
-                .body(body.to_owned());
-        }
-    }
-    if lvpa_qoder_adapter::is_qoder_url(&url) {
-        if let Some((base, headers)) = rebuilt(&request) {
-            let input = QoderSigningInput {
-                model: model_of(body),
-                api_key: credential(&headers),
-                custom_headers: carried(&headers),
-            };
-            if let Some((signed_url, encrypted)) =
-                lvpa_qoder_adapter::qoder_body_override_input(&input, &url, body)
-            {
-                let mut builder = base.url(signed_url).header(CONTENT_TYPE, JSON_CONTENT_TYPE);
-                for (name, value) in
-                    lvpa_qoder_adapter::qoder_header_pairs(&input, &url, body, Some(encrypted.as_str()))
-                {
-                    if name.eq_ignore_ascii_case(CONTENT_TYPE.as_str()) {
-                        continue;
-                    }
-                    builder = builder.header(name, value);
+                Some(encrypted.as_str()),
+            ) {
+                if name.eq_ignore_ascii_case(CONTENT_TYPE.as_str()) {
+                    continue;
                 }
-                return builder.body(encrypted);
+                builder = builder.header(name, value);
             }
+            return builder.body(encrypted);
         }
     }
-    request.header(CONTENT_TYPE, JSON_CONTENT_TYPE).body(body.to_owned())
+    held.base
+        .header(CONTENT_TYPE, JSON_CONTENT_TYPE)
+        .body(body.to_owned())
 }
