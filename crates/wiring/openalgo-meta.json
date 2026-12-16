@@ -1,0 +1,39 @@
+{
+  "id": "openalgo",
+  "name": "OpenAlgo 算法交易",
+  "description": "自托管的算法交易平台：下单、持仓、期权链、策略与回测。",
+  "icon": "Box",
+  "category": "productivity",
+  "tags": ["交易", "期权", "策略"],
+  "version": 1,
+  "created_at": 0,
+  "updated_at": 0,
+  "permissions": {
+    "fs": { "read": ["{appdata}"], "write": ["{appdata}"] },
+    "net": { "allow": ["*"] },
+    "node": { "enabled": true }
+  },
+  "chrome": {
+    "sourceUrl": "http://127.0.0.1:5000/"
+  },
+  "runtime_profile": "compatibility",
+  "i18n": {
+    "locales": {
+      "zh-CN": {
+        "name": "OpenAlgo 算法交易",
+        "description": "自托管的算法交易平台：下单、持仓、期权链、策略与回测。",
+        "tags": ["交易", "期权", "策略"]
+      },
+      "zh-TW": {
+        "name": "OpenAlgo 演算法交易",
+        "description": "自托管的演算法交易平台：下單、持倉、選擇權鏈、策略與回測。",
+        "tags": ["交易", "選擇權", "策略"]
+      },
+      "en-US": {
+        "name": "OpenAlgo Algorithmic Trading",
+        "description": "Self-hosted algorithmic trading platform: orders, positions, option chain, strategies and backtests.",
+        "tags": ["trading", "options", "strategy"]
+      }
+    }
+  }
+}

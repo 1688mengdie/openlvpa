@@ -3,7 +3,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { backend, landPayload, payloadPlace, segmentsOf, takeRoot } from './absorbed-sources.mjs';
-import { run } from './target-dir.mjs';
+import { REPOSITORY_ROOT, run } from './target-dir.mjs';
 
 const APP_DIR = 'backend';
 
@@ -16,6 +16,14 @@ const SAMPLE = '.sample.env';
 const SKIPPED = ['.git', 'node_modules', '__pycache__', '.venv'];
 
 const PLACEHOLDERS = ['API_KEY_PEPPER', 'APP_KEY', 'FERNET_SALT'];
+
+const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
+
+const META_FILE = 'meta.json';
+
+const COMPILED_FILE = 'compiled.html';
+
+const PLACEHOLDER_COMPILED = '<!DOCTYPE html><html><body>Loading...</body></html>';
 
 function carried(where) {
   return !where.split(sep).some((part) => SKIPPED.includes(part));
@@ -57,6 +65,8 @@ export function buildOpenAlgoPayload(project, environment) {
   run(interpreter, ['-m', 'pip', 'install', '--no-warn-script-location', '-r', join(payload, 'requirements.txt')], payload, environment);
   const text = environmentOf(served);
   writeFileSync(join(app, ENVIRONMENT_FILE), text, 'utf8');
+  cpSync(META_CARD, join(payload, META_FILE));
+  writeFileSync(join(payload, COMPILED_FILE), PLACEHOLDER_COMPILED, 'utf8');
   landPayload(payload, project);
   rmSync(payload, { recursive: true, force: true });
 }
