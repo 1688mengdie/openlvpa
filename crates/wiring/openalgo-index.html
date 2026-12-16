@@ -3,54 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title data-i18n="Dashboard">仪表盘</title>
+    <title data-i18n="title">OpenAlgo 算法交易</title>
     <style>
       html,
-      body {
+      body,
+      #app {
         height: 100%;
         margin: 0;
       }
-      [data-i18n] {
-        display: none;
+      #app {
+        display: block;
+        width: 100%;
+        border: 0;
       }
     </style>
   </head>
   <body>
-    <div id="root"></div>
-    <span data-i18n="Home">首页</span>
-    <span data-i18n="Dashboard">仪表盘</span>
-    <span data-i18n="Orders">订单</span>
-    <span data-i18n="Positions">持仓</span>
-    <span data-i18n="Holdings">持仓</span>
-    <span data-i18n="Tradebook">成交簿</span>
-    <span data-i18n="Orderbook">订单簿</span>
-    <span data-i18n="Options Chain">期权链</span>
-    <span data-i18n="Option Chain">期权链</span>
-    <span data-i18n="Strategy">策略</span>
-    <span data-i18n="Strategies">策略</span>
-    <span data-i18n="Sandbox">沙盒</span>
-    <span data-i18n="Analyzer">分析器</span>
-    <span data-i18n="Platforms">平台</span>
-    <span data-i18n="Settings">设置</span>
-    <span data-i18n="Profile">个人资料</span>
-    <span data-i18n="API Key">API 密钥</span>
-    <span data-i18n="Broker">经纪商</span>
-    <span data-i18n="Search">搜索</span>
-    <span data-i18n="Buy">买入</span>
-    <span data-i18n="Sell">卖出</span>
-    <span data-i18n="Symbol">标的</span>
-    <span data-i18n="Quantity">数量</span>
-    <span data-i18n="Price">价格</span>
-    <span data-i18n="Product">产品</span>
-    <span data-i18n="Action">操作</span>
-    <span data-i18n="Submit">提交</span>
-    <span data-i18n="Cancel">取消</span>
-    <span data-i18n="Save">保存</span>
-    <span data-i18n="Login">登录</span>
-    <span data-i18n="Logout">退出登录</span>
-    <span data-i18n="P&amp;L">盈亏</span>
-    <span data-i18n="Total P&amp;L">总盈亏</span>
-    <span data-i18n="Open Positions">持仓中</span>
-    <span data-i18n="Order Status">订单状态</span>
+    <iframe id="app" src="http://127.0.0.1:5000/"></iframe>
   </body>
 </html>

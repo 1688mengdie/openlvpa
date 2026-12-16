@@ -8,11 +8,10 @@
   "version": 1,
   "created_at": 0,
   "updated_at": 0,
-  "url": "file:///miniapp/index.html",
   "permissions": {
     "fs": { "read": ["{appdata}"], "write": ["{appdata}"] },
     "net": { "allow": ["*"] },
-    "node": { "enabled": true, "timeout_ms": 600000 }
+    "node": { "enabled": false }
   },
   "runtime_profile": "compatibility",
   "i18n": {

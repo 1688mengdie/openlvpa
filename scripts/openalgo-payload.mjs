@@ -15,6 +15,10 @@ const SAMPLE = '.sample.env';
 
 const SKIPPED = ['.git', 'node_modules', '__pycache__', '.venv'];
 
+const REWRITTEN = [
+  ['CSP_FRAME_SRC', `"http://127.0.0.1:5000"`],
+];
+
 function carried(where) {
   return !where.split(sep).some((part) => SKIPPED.includes(part));
 }
@@ -26,7 +30,13 @@ function environmentOf(served) {
     .split(/\r?\n/u)
     .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*\s*=/u.test(line))
     .map((line) => line.split('=')[0].trim());
-  return `${keys.map((key) => `${key} = ${JSON.stringify(`OPENALGO_PLACEHOLDER_${key}`)}`).join('\n')}\n`;
+  return `${keys
+    .map((key) => {
+      const rewritten = REWRITTEN.find(([held]) => held === key);
+      if (rewritten !== undefined) return `${key} = ${rewritten[1]}`;
+      return `${key} = ${JSON.stringify(`OPENALGO_PLACEHOLDER_${key}`)}`;
+    })
+    .join('\n')}\n`;
 }
 
 export function buildOpenAlgoPayload(project, environment) {

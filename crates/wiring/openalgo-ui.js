@@ -1,34 +1,19 @@
 (function () {
   const app = window.app;
   if (!app) return;
-  const root = String(app.appDataDir || "").replace(/\/+$/u, "");
-  const wordings = {};
 
-  const write = (selector, attribute) => {
-    for (const host of document.querySelectorAll(selector)) {
-      const key = String(host.getAttribute("data-i18n") || "");
-      const table = wordings[key];
-      if (!table) continue;
-      const next = app.t(table, key);
-      const bound = host.getAttribute("data-i18n-attr");
-      const name = bound === null ? attribute : bound;
-      if (name === null) host.textContent = next;
-      else host.setAttribute(name, next);
-    }
+  const WORDINGS = {
+    title: {
+      "zh-CN": "OpenAlgo 算法交易",
+      "zh-TW": "OpenAlgo 演算法交易",
+      "en-US": "OpenAlgo",
+    },
   };
 
   const render = () => {
-    write("[data-i18n]", null);
+    document.title = app.t(WORDINGS.title, "OpenAlgo");
   };
 
-  Promise.resolve(app.fs.readFile(root + "/source/wordings.json"))
-    .then((text) => (typeof text === "string" ? JSON.parse(text) : text))
-    .then((table) => {
-      if (table && typeof table === "object") Object.assign(wordings, table);
-    })
-    .catch(() => undefined)
-    .then(() => {
-      render();
-      if (typeof app.onLocaleChange === "function") app.onLocaleChange(() => render());
-    });
+  render();
+  if (typeof app.onLocaleChange === "function") app.onLocaleChange(() => render());
 })();
