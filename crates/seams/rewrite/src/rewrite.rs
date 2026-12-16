@@ -213,7 +213,8 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
             many => Err(format!("`fn {function}` holds {} elements stating `{head}`", many.len())),
         };
     }
-    if let Some(range) = whole(text, &file, head)? {
+    let kind = anchor(head)?;
+    if let Some(range) = whole(text, &file, &kind, head)? {
         return Ok(indented(text, range));
     }
     Err(format!("this file holds no item stating `{head}`"))
@@ -267,18 +268,17 @@ fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
     (range, leading)
 }
 
-fn whole(text: &str, file: &syn::File, head: &str) -> Result<Option<Range<usize>>, String> {
-    let Ok(stated) = parse_str::<Item>(head) else {
-        return Ok(None);
+fn whole(text: &str, file: &syn::File, kind: &Anchor, head: &str) -> Result<Option<Range<usize>>, String> {
+    let Anchor::Item(_) = kind else {
+        return Err(format!("`{head}` stands as no item"));
     };
-    let stated = sequence(stated.to_token_stream());
+    let stated = kind.tokens();
     let stated = &stated[trunk(&stated)];
     let mut found = Vec::new();
     for range in declared(file) {
-        let Ok(one) = parse_str::<Item>(&text[range.clone()]) else {
+        let Ok(held) = kind.parse(&text[range.clone()]) else {
             continue;
         };
-        let held = sequence(one.to_token_stream());
         if same(&held[trunk(&held)], stated) {
             found.push(range);
         }
