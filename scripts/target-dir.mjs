@@ -39,11 +39,6 @@ function line(file, args) {
 
 const MADE_BY_PNPM = 'pnpm';
 
-const LAID_ROOTS = Object.freeze([
-  ['LOCALAPPDATA', ['node', 'corepack', 'v1']],
-  ['APPDATA', ['npm', 'node_modules']],
-]);
-
 let packageManagerLay = false;
 
 function packageManagerAt(cwd) {
@@ -52,28 +47,6 @@ function packageManagerAt(cwd) {
   const named = JSON.parse(readFileSync(at, 'utf8')).packageManager;
   const held = /^([a-z]+)@([^+\s]+)/u.exec(named ?? '');
   return held === null ? null : { name: held[1], version: held[2] };
-}
-
-function packageManagerVersion(at) {
-  const card = join(at, 'package.json');
-  return existsSync(card) ? JSON.parse(readFileSync(card, 'utf8')).version : null;
-}
-
-function packageManagerBin(at) {
-  const bin = join(at, 'bin', `${MADE_BY_PNPM}.mjs`);
-  return existsSync(bin) ? bin : null;
-}
-
-function laidPackage(environment, held) {
-  for (const [root, inside] of LAID_ROOTS) {
-    const home = environment[root];
-    if (home === undefined || home === '') continue;
-    const base = join(home, ...inside, held.name);
-    for (const at of [join(base, held.version), base]) {
-      if (packageManagerVersion(at) === held.version) return packageManagerBin(at);
-    }
-  }
-  return null;
 }
 
 function layPackageManager(held, environment) {
@@ -85,14 +58,12 @@ function layPackageManager(held, environment) {
 function laidByPackageManager(command, cwd, environment) {
   const held = packageManagerAt(cwd);
   if (command !== MADE_BY_PNPM || held === null || held.name !== MADE_BY_PNPM) return null;
-  const laid = laidPackage(environment, held);
-  if (laid !== null) return laid;
   layPackageManager(held, environment);
-  return laidPackage(environment, held);
+  return laidOnPath(command, environment);
 }
 
 function program(command, args, environment, cwd) {
-  const file = laidByPackageManager(command, cwd, environment) ?? laidOnPath(command, environment);
+  const file = laidByPackageManager(command, cwd, environment) ?? command;
   if (!runFile(file)) return { file, argv: args, opts: {} };
   return {
     file: environment.ComSpec ?? 'cmd.exe',
