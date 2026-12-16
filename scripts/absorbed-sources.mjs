@@ -26,8 +26,6 @@ const MINIAPP_META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-me
 
 const MINIAPP_UI_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-ui.js');
 
-const MINIAPP_WORDINGS_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-wordings.json');
-
 const MINIAPP_INDEX_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-index.html');
 
 const MINIAPP_STYLE_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-style.css');
@@ -158,7 +156,6 @@ export function landMiniApp(project) {
   const at = miniappDir(project);
   mkdirSync(join(at, 'source'), { recursive: true });
   cpSync(MINIAPP_META_CARD, join(at, 'meta.json'));
-  cpSync(MINIAPP_WORDINGS_CARD, join(at, 'source', 'wordings.json'));
   for (const [name, card] of miniappSourceFiles()) {
     cpSync(card, join(at, 'source', name));
   }

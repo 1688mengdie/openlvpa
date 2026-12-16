@@ -64,12 +64,6 @@
           "function": "build_bridge_script",
           "head": "let app_data_esc = escape_js_str(app_data_dir);",
           "replacement": "let app_data_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
-        },
-        {
-          "file": "src/miniapp/compiler.rs",
-          "function": "compile_internal",
-          "head": "    let bridge = build_bridge_script(\n        app_id,\n        app_data_dir,\n        workspace_dir,\n        appearance_mode,\n        platform,\n    );",
-          "replacement": "    let bridge = build_bridge_script(\n        app_id,\n        app_data_dir,\n        workspace_dir,\n        appearance_mode,\n        platform,\n    );\n    if std::path::Path::new(app_data_dir).join(\"backend\").join(\"app.py\").is_file() {\n        return Ok(format!(\n            \"<!DOCTYPE html>\\n<html data-openbitfun-appearance-mode=\\\"{}\\\">\\n<head>\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width, initial-scale=1\\\">\\n<style>\\nhtml, body, #openalgo-frame {{ height: 100%; margin: 0; }}\\n#openalgo-frame {{ display: block; width: 100%; border: 0; }}\\n</style>\\n<script>\\n{}\\n</script>\\n</head>\\n<body>\\n<iframe id=\\\"openalgo-frame\\\" src=\\\"http://127.0.0.1:5000/\\\"></iframe>\\n</body>\\n</html>\",\n            escape_html_attr(appearance_mode),\n            bridge,\n        ));\n    }"
         }
       ]
     },
@@ -99,12 +93,6 @@
           "function": "miniapp_host_call",
           "head": "let app_data_dir = resolve_miniapp_data_dir(&state, &request.app_id).await;",
           "replacement": "let app_data_dir = state.miniapp_manager.path_manager().miniapp_dir(&request.app_id);"
-        },
-        {
-          "file": "src/api/miniapp_api.rs",
-          "function": "miniapp_worker_call",
-          "head": "let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;",
-          "replacement": "let policy = lvpa_edge::wire::worker_policy(policy, &app_data_dir);\n    let policy_json = serde_json::to_string(&policy).map_err(|e| e.to_string())?;"
         }
       ]
     },

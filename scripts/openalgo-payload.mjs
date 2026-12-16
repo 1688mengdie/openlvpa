@@ -56,7 +56,7 @@ export function buildOpenAlgoPayload(project, environment) {
   );
   run(interpreter, ['-m', 'pip', 'install', '--no-warn-script-location', '-r', join(payload, 'requirements.txt')], payload, environment);
   const text = environmentOf(served);
-  for (const name of [SAMPLE, ENVIRONMENT_FILE]) writeFileSync(join(app, name), text, 'utf8');
+  writeFileSync(join(app, ENVIRONMENT_FILE), text, 'utf8');
   landPayload(payload, project);
   rmSync(payload, { recursive: true, force: true });
 }
