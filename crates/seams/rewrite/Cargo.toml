@@ -7,7 +7,4 @@ publish = false
 [workspace]
 
 [dependencies]
-syn = { version = "2", features = ["parsing", "full", "visit"] }
-proc-macro2 = { version = "1", features = ["span-locations"] }
-quote = "1"
 toml_edit = "0.22"
