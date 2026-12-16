@@ -49,7 +49,7 @@ function landSpaceFrame() {
     {
       file,
       after: '  html: string;',
-      insert: ['  html: string;', '  src?: string;', '  bridgeScript?: string;', '  uiScript?: string;'],
+      insert: ['  html: string;', '  src?: string;', '  bridgeScript?: string;'],
     },
     {
       file,
@@ -64,7 +64,6 @@ function landSpaceFrame() {
       after: '      if (!html.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
       insert: [
         '      if (!html.trim() && !src.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
-        '      const uiScript = text((app.source as Record<string, unknown> | undefined)?.ui_js);',
       ],
     },
     {
@@ -74,7 +73,6 @@ function landSpaceFrame() {
         '        baseUrl: spaceDocumentBaseUrl(platform.os, html),',
         '        src: src || undefined,',
         '        bridgeScript: text(answer?.bridgeScript) || undefined,',
-        '        uiScript: uiScript || undefined,',
       ],
     },
   ];
@@ -91,7 +89,7 @@ function landWebViewFrame(file) {
       file,
       after: 'injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}',
       insert: [
-        `injectedJavaScriptBeforeContentLoaded={[SPACE_FRAME_SHIM, boot().bridgeScript, boot().uiScript].filter(Boolean).join("\\n")}`,
+        `injectedJavaScriptBeforeContentLoaded={[SPACE_FRAME_SHIM, boot().bridgeScript].filter(Boolean).join("\\n")}`,
       ],
     },
   ];
