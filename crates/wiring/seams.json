@@ -60,12 +60,6 @@
           "replacement": "    pub esm_dependencies_json: &'static str,\n    pub assets_dir: Option<&'static str>,\n}"
         },
         {
-          "file": "src/miniapp/builtin.rs",
-          "function": "builtin_content_hash",
-          "head": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))",
-          "replacement": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))"
-        },
-        {
           "file": "tests/miniapp_contracts.rs",
           "function": "miniapp_builtin_contract_preserves_seed_marker_and_hash_policy",
           "head": "        esm_dependencies_json: \"[]\",\n    };\n    let content_hash = builtin_content_hash(&app);",
