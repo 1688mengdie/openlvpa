@@ -11,7 +11,10 @@
   "permissions": {
     "fs": { "read": ["{appdata}"], "write": ["{appdata}"] },
     "net": { "allow": ["*"] },
-    "node": { "enabled": false }
+    "node": { "enabled": true }
+  },
+  "chrome": {
+    "sourceUrl": "http://127.0.0.1:5000/"
   },
   "runtime_profile": "compatibility",
   "i18n": {

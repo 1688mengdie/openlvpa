@@ -49,13 +49,21 @@ function landSpaceFrame() {
     {
       file,
       after: '  html: string;',
-      insert: ['  html: string;', '  bridgeScript?: string;', '  uiScript?: string;'],
+      insert: ['  html: string;', '  src?: string;', '  bridgeScript?: string;', '  uiScript?: string;'],
     },
     {
       file,
       after: '      const html = text(app.compiled_html ?? app.compiledHtml);',
       insert: [
         '      const html = text(app.compiled_html ?? app.compiledHtml);',
+        '      const src = text((app.source as Record<string, unknown> | undefined)?.source_url);',
+      ],
+    },
+    {
+      file,
+      after: '      if (!html.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
+      insert: [
+        '      if (!html.trim() && !src.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
         '      const uiScript = text((app.source as Record<string, unknown> | undefined)?.ui_js);',
       ],
     },
@@ -64,6 +72,7 @@ function landSpaceFrame() {
       after: '        baseUrl: spaceDocumentBaseUrl(platform.os, html),',
       insert: [
         '        baseUrl: spaceDocumentBaseUrl(platform.os, html),',
+        '        src: src || undefined,',
         '        bridgeScript: text(answer?.bridgeScript) || undefined,',
         '        uiScript: uiScript || undefined,',
       ],
@@ -73,6 +82,11 @@ function landSpaceFrame() {
 
 function landWebViewFrame(file) {
   return [
+    {
+      file,
+      after: 'html={boot().html}',
+      insert: ['html={boot().src ? undefined : boot().html}', 'src={boot().src}'],
+    },
     {
       file,
       after: 'injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}',

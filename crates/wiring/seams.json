@@ -83,6 +83,18 @@
           "replacement": "    Ok(json!({\n        \"presentationCapabilities\": capabilities,\n        \"transferConfirmed\": transfer_confirmed,\n        \"instance\": instance,\n        \"view\": view,\n        \"app\": document,\n        \"hostEpoch\": host.instances.snapshot().host_epoch,\n        \"locale\": locale,\n        \"appearanceMode\": appearance,\n        \"bridgeScript\": openbitfun_product_domains::miniapp::bridge_builder::build_bridge_script(\n            &miniapp.id,\n            &crate::host::State::from(app.state::<crate::api::AppState>())\n                .miniapp_manager\n                .path_manager()\n                .miniapp_dir(&miniapp.id)\n                .to_string_lossy(),\n            workspace.as_deref().unwrap_or(\"\"),\n            &appearance,\n            if cfg!(target_os = \"windows\") {\n                \"win32\"\n            } else if cfg!(target_os = \"macos\") {\n                \"darwin\"\n            } else {\n                \"linux\"\n            },\n        ),\n    }))"
         },
         {
+          "file": "src/miniapp_desktop/inline.rs",
+          "function": "open",
+          "head": "    if miniapp.compiled_html.trim().is_empty() {\n        return Err(\"MiniApp document is empty; rebuild it in OpenBitFun\".into());\n    }",
+          "replacement": "    let source_url = miniapp\n        .chrome\n        .as_ref()\n        .and_then(|chrome| chrome.extra.get(\"sourceUrl\"))\n        .and_then(Value::as_str)\n        .map(str::to_owned);\n    if source_url.is_none() && miniapp.compiled_html.trim().is_empty() {\n        return Err(\"MiniApp document is empty; rebuild it in OpenBitFun\".into());\n    }"
+        },
+        {
+          "file": "src/miniapp_desktop/inline.rs",
+          "function": "open",
+          "head": "        object.remove(\"source\");",
+          "replacement": "        if let Some(source_url) = source_url.as_deref() {\n            if let Some(source) = object.get_mut(\"source\").and_then(Value::as_object_mut) {\n                source.insert(\"source_url\".to_string(), json!(source_url));\n            }\n        } else {\n            object.remove(\"source\");\n        }"
+        },
+        {
           "file": "src/api/miniapp_api.rs",
           "function": "get_miniapp",
           "head": "let app_data_dir = resolve_miniapp_data_dir(&state, &request.app_id).await;",
