@@ -2,53 +2,99 @@ use std::collections::HashMap;
 
 use lvpa_qoder_adapter::QoderSigningInput;
 use reqwest::RequestBuilder;
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap};
 
 const JSON_CONTENT_TYPE: &str = "application/json";
+const CODEBUDDY_API_KEY: &str = "x-api-key";
 
-pub fn envelope(
-    custom_headers: &Option<HashMap<String, String>>,
-    api_key: &str,
-    model: &str,
-    url: &str,
-    body: &str,
-    request: RequestBuilder,
-) -> RequestBuilder {
-    if lvpa_codebuddy_adapter::is_codebuddy_url(url) {
-        let pairs = lvpa_codebuddy_adapter::codebuddy_request_headers_from(
-            custom_headers.as_ref(),
-            api_key,
-            url,
-            None,
-            body,
-        );
-        return pairs
-            .into_iter()
-            .fold(request.header(CONTENT_TYPE, JSON_CONTENT_TYPE), |held, (name, value)| {
-                held.header(name, value)
-            })
-            .body(body.to_owned());
-    }
-    if lvpa_qoder_adapter::is_qoder_url(url) {
-        let input = QoderSigningInput {
-            model: model.to_string(),
-            api_key: api_key.to_string(),
-            custom_headers: custom_headers.clone(),
-        };
-        if let Some((signed_url, encrypted)) =
-            lvpa_qoder_adapter::qoder_body_override_input(&input, url, body)
-        {
-            let mut held = request.url(signed_url).header(CONTENT_TYPE, JSON_CONTENT_TYPE);
-            for (name, value) in
-                lvpa_qoder_adapter::qoder_header_pairs(&input, url, body, Some(encrypted.as_str()))
-            {
-                if name.eq_ignore_ascii_case(CONTENT_TYPE) {
-                    continue;
-                }
-                held = held.header(name, value);
-            }
-            return held.body(encrypted);
+fn credential(headers: &HeaderMap) -> String {
+    let raw = headers
+        .get(AUTHORIZATION)
+        .or_else(|| headers.get(CODEBUDDY_API_KEY))
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .trim();
+    raw.strip_prefix("Bearer ")
+        .or_else(|| raw.strip_prefix("bearer "))
+        .unwrap_or(raw)
+        .to_string()
+}
+
+fn carried(headers: &HeaderMap) -> Option<HashMap<String, String>> {
+    let held = headers
+        .iter()
+        .filter(|(name, _)| {
+            let name = name.as_str();
+            !name.eq_ignore_ascii_case(AUTHORIZATION.as_str()) && !name.eq_ignore_ascii_case(CODEBUDDY_API_KEY)
+        })
+        .filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|value| (name.as_str().to_string(), value.to_string()))
+        })
+        .collect::<HashMap<String, String>>();
+    (!held.is_empty()).then_some(held)
+}
+
+fn model_of(body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|held| held.get("model").and_then(serde_json::Value::as_str).map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn rebuilt(request: &RequestBuilder) -> Option<(RequestBuilder, HeaderMap)> {
+    let held = request.try_clone()?.build().ok()?;
+    let headers = held.headers().clone();
+    Some((RequestBuilder::new(held), headers))
+}
+
+pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
+    let url = request
+        .try_clone()
+        .and_then(|held| held.build().ok())
+        .map(|held| held.url().to_string())
+        .unwrap_or_default();
+    if lvpa_codebuddy_adapter::is_codebuddy_url(&url) {
+        if let Some((base, headers)) = rebuilt(&request) {
+            let pairs = lvpa_codebuddy_adapter::codebuddy_request_headers_from(
+                carried(&headers).as_ref(),
+                &credential(&headers),
+                &url,
+                None,
+                body,
+            );
+            return pairs
+                .into_iter()
+                .fold(base.header(CONTENT_TYPE, JSON_CONTENT_TYPE), |builder, (name, value)| {
+                    builder.header(name, value)
+                })
+                .body(body.to_owned());
         }
     }
-    request.body(body.to_owned())
+    if lvpa_qoder_adapter::is_qoder_url(&url) {
+        if let Some((base, headers)) = rebuilt(&request) {
+            let input = QoderSigningInput {
+                model: model_of(body),
+                api_key: credential(&headers),
+                custom_headers: carried(&headers),
+            };
+            if let Some((signed_url, encrypted)) =
+                lvpa_qoder_adapter::qoder_body_override_input(&input, &url, body)
+            {
+                let mut builder = base.url(signed_url).header(CONTENT_TYPE, JSON_CONTENT_TYPE);
+                for (name, value) in
+                    lvpa_qoder_adapter::qoder_header_pairs(&input, &url, body, Some(encrypted.as_str()))
+                {
+                    if name.eq_ignore_ascii_case(CONTENT_TYPE.as_str()) {
+                        continue;
+                    }
+                    builder = builder.header(name, value);
+                }
+                return builder.body(encrypted);
+            }
+        }
+    }
+    request.header(CONTENT_TYPE, JSON_CONTENT_TYPE).body(body.to_owned())
 }
