@@ -139,35 +139,14 @@ pub(crate) struct QoderWasm {
     store: Store<QoderWasmHost>,
     qodercontext_new: TypedFunc<(i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>,
     qodercontext_free: TypedFunc<(i32, i32), ()>,
-    qodercontext_prepare_request: TypedFunc<
-        (
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-        ),
-        (),
-    >,
     qodercontext_prepare_infer_request:
         TypedFunc<(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>,
-    qodercontext_refresh_auth_fields: TypedFunc<(i32, i32, i32, i32), ()>,
     requestresult_free: TypedFunc<(i32, i32), ()>,
     requestresult_url: TypedFunc<(i32, i32), ()>,
     requestresult_body: TypedFunc<(i32, i32), ()>,
     requestresult_headers: TypedFunc<(i32,), i32>,
     requestresult_header_count: TypedFunc<(i32,), i32>,
     decrypt_server_response: TypedFunc<(i32, i32, i32), ()>,
-    model_cache_decrypt: TypedFunc<(i32, i32, i32, i32, i32), ()>,
     generate_runtime_auth_fields: TypedFunc<(i32, i32, i32), ()>,
     add_to_stack_pointer: TypedFunc<(i32,), i32>,
     malloc: TypedFunc<(i32, i32), i32>,
@@ -208,34 +187,10 @@ impl QoderWasm {
         let qodercontext_free = instance
             .get_typed_func::<(i32, i32), ()>(&mut store, "__wbg_qodercontext_free")
             .ok()?;
-        let qodercontext_prepare_request = instance
-            .get_typed_func::<(
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-            ), ()>(&mut store, "qodercontext_prepareRequest")
-            .ok()?;
         let qodercontext_prepare_infer_request = instance
             .get_typed_func::<(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>(
                 &mut store,
                 "qodercontext_prepareInferRequest",
-            )
-            .ok()?;
-        let qodercontext_refresh_auth_fields = instance
-            .get_typed_func::<(i32, i32, i32, i32), ()>(
-                &mut store,
-                "qodercontext_refreshAuthFields",
             )
             .ok()?;
         let requestresult_free = instance
@@ -256,9 +211,6 @@ impl QoderWasm {
         let decrypt_server_response = instance
             .get_typed_func::<(i32, i32, i32), ()>(&mut store, "decrypt_server_response")
             .ok()?;
-        let model_cache_decrypt = instance
-            .get_typed_func::<(i32, i32, i32, i32, i32), ()>(&mut store, "model_cache_decrypt")
-            .ok()?;
         let generate_runtime_auth_fields = instance
             .get_typed_func::<(i32, i32, i32), ()>(&mut store, "generate_runtime_auth_fields")
             .ok()?;
@@ -275,16 +227,13 @@ impl QoderWasm {
             store,
             qodercontext_new,
             qodercontext_free,
-            qodercontext_prepare_request,
             qodercontext_prepare_infer_request,
-            qodercontext_refresh_auth_fields,
             requestresult_free,
             requestresult_url,
             requestresult_body,
             requestresult_headers,
             requestresult_header_count,
             decrypt_server_response,
-            model_cache_decrypt,
             generate_runtime_auth_fields,
             add_to_stack_pointer,
             malloc,
@@ -346,10 +295,6 @@ impl QoderWasm {
         Some(text)
     }
 
-    pub(crate) fn fuel_now(&self) -> Option<u64> {
-        self.store.fuel_consumed()
-    }
-
     fn read_stack_i32(&mut self, base: usize, offset: usize) -> Option<i32> {
         let mut buf = [0u8; 4];
         self.memory
@@ -397,62 +342,6 @@ impl QoderWasm {
             return None;
         }
         Some(QoderContextPtr(ptr as u32))
-    }
-
-    pub(crate) fn prepare_request(
-        &mut self,
-        ctx: QoderContextPtr,
-        endpoint: &str,
-        path: &str,
-        method: &str,
-        auth_mode: &str,
-        body: Option<&str>,
-        headers: Option<&str>,
-    ) -> Option<PreparedRequest> {
-        let (e_ptr, e_len) = self.write_string(endpoint)?;
-        let (p_ptr, p_len) = self.write_string(path)?;
-        let (m_ptr, m_len) = self.write_string(method)?;
-        let (a_ptr, a_len) = self.write_string(auth_mode)?;
-        let (b_ptr, b_len) = match body {
-            Some(text) => self.write_string(text)?,
-            None => (0, 0),
-        };
-        let (h_ptr, h_len) = match headers {
-            Some(text) => self.write_string(text)?,
-            None => (0, 0),
-        };
-
-        let stack = self.alloc_stack(16)?;
-        self.qodercontext_prepare_request
-            .call(
-                &mut self.store,
-                (
-                    stack,
-                    ctx.0 as i32,
-                    e_ptr,
-                    e_len,
-                    p_ptr,
-                    p_len,
-                    m_ptr,
-                    m_len,
-                    a_ptr,
-                    a_len,
-                    b_ptr,
-                    b_len,
-                    h_ptr,
-                    h_len,
-                ),
-            )
-            .ok()?;
-        let ptr = self.read_stack_i32(stack as usize, 0)?;
-        let err = self.read_stack_i32(stack as usize, 4)?;
-        let is_err = self.read_stack_i32(stack as usize, 8)?;
-        self.free_stack(16)?;
-        if is_err != 0 {
-            let _ = self.read_js_error(err);
-            return None;
-        }
-        self.read_request_result(ptr as u32)
     }
 
     pub(crate) fn prepare_infer_request(
@@ -574,21 +463,6 @@ impl QoderWasm {
         self.read_string_result(ptr, len, err, is_err)
     }
 
-    pub(crate) fn model_cache_decrypt(&mut self, ciphertext: &str, key: &str) -> Option<String> {
-        let (c_ptr, c_len) = self.write_string(ciphertext)?;
-        let (k_ptr, k_len) = self.write_string(key)?;
-        let stack = self.alloc_stack(16)?;
-        self.model_cache_decrypt
-            .call(&mut self.store, (stack, c_ptr, c_len, k_ptr, k_len))
-            .ok()?;
-        let ptr = self.read_stack_i32(stack as usize, 0)?;
-        let len = self.read_stack_i32(stack as usize, 4)?;
-        let err = self.read_stack_i32(stack as usize, 8)?;
-        let is_err = self.read_stack_i32(stack as usize, 12)?;
-        self.free_stack(16)?;
-        self.read_string_result(ptr, len, err, is_err)
-    }
-
     pub(crate) fn generate_runtime_auth_fields(&mut self, user_json: &str) -> Option<String> {
         let (u_ptr, u_len) = self.write_string(user_json)?;
         let stack = self.alloc_stack(16)?;
@@ -601,22 +475,6 @@ impl QoderWasm {
         let is_err = self.read_stack_i32(stack as usize, 12)?;
         self.free_stack(16)?;
         self.read_string_result(ptr, len, err, is_err)
-    }
-
-    pub(crate) fn refresh_auth_fields(&mut self, ctx: QoderContextPtr, uid: &str) -> Option<()> {
-        let (u_ptr, u_len) = self.write_string(uid)?;
-        let stack = self.alloc_stack(16)?;
-        self.qodercontext_refresh_auth_fields
-            .call(&mut self.store, (stack, ctx.0 as i32, u_ptr, u_len))
-            .ok()?;
-        let err = self.read_stack_i32(stack as usize, 0)?;
-        let is_err = self.read_stack_i32(stack as usize, 4)?;
-        self.free_stack(16)?;
-        if is_err != 0 {
-            let _ = self.read_js_error(err);
-            return None;
-        }
-        Some(())
     }
 }
 
@@ -944,11 +802,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg_getRandomValues_c44a50d8cfdaebeb",
                 |caller: Caller<'_, QoderWasmHost>, _reference: i32, arr_ref: i32| {
-                    if !matches!(
-                        caller.data().refs.get(arr_ref as u32),
-                        Some(JsValue::U8Array(_))
-                    ) {
-                    }
                     fill_random_via_ref(caller, arr_ref);
                 },
             )

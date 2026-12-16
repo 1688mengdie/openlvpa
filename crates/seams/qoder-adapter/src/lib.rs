@@ -30,14 +30,10 @@ pub struct AIConfig {
 
 pub use login::{
     QoderCredential, QoderRequestProfile, QoderSignature, MODEL_BASE_URL,
-    derive_login_materials, materials_for_pat, pat_login, refresh_credential, request_profile,
-    suggested,
+    derive_login_materials, materials_for_pat, pat_login, request_profile, suggested,
 };
 pub use request::{QODER_COSY_VERSION, gateway_model_key};
-pub use response::{
-    QueueRetryHint, UnfoldedFrame, envelope_is_unfamiliar, is_qoder_envelope, queue_retry_hint,
-    unfold_frame,
-};
+pub use response::{UnfoldedFrame, is_qoder_envelope, unfold_frame};
 
 pub const QODER_GATEWAY_HOST: &str = "https://gateway.qoder.com.cn";
 
