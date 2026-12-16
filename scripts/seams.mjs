@@ -103,8 +103,9 @@ export function applySeams(environment = process.env) {
     ...landMembersCard(rewrite, environment),
     {
       file: 'scripts/desktop-nsh-package-common.mjs',
-      after: '    [join(root, "THIRD_PARTY_NOTICES.md"), "THIRD_PARTY_NOTICES.md"],',
+      after: '    [join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
       insert: [
+        '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
         '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
       ],
     },

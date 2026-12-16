@@ -205,8 +205,32 @@ pub fn indent(text: &str) -> String {
     .to_string()
 }
 
+fn within(text: &str, body: &Block, function: &str, kind: &Anchor, head: &str) -> Result<Option<Range<usize>>, String> {
+    let stated = kind.tokens();
+    let mut collected = Body { held: Vec::new() };
+    collected.visit_block(body);
+    let mut ranges = collected.held;
+    ranges.sort_by_key(|range| range.start);
+    ranges.dedup();
+    let mut found = Vec::new();
+    for range in &ranges {
+        let Ok(held) = kind.parse(&text[range.clone()]) else {
+            continue;
+        };
+        if same(&held[trunk(&held)], &stated[trunk(&stated)]) {
+            found.push(range.clone());
+        }
+    }
+    match found.as_slice() {
+        [one] => Ok(Some(one.clone())),
+        [] => Ok(None),
+        many => Err(format!("`fn {function}` holds {} elements stating `{head}`", many.len())),
+    }
+}
+
 pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
     let file = syn::parse_file(text).map_err(|error| format!("this file parses as no Rust ({error})"))?;
+    let kind = anchor(head)?;
     if let Some(function) = function {
         let mut bodies = Vec::new();
         scan(&file.items, function, &mut bodies);
@@ -215,29 +239,16 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
             [] => return Err(format!("no `fn {function}` stands in this file")),
             many => return Err(format!("{} `fn {function}` items stand in this file", many.len())),
         };
-        let kind = anchor(head)?;
-        let stated = kind.tokens();
-        let mut collected = Body { held: Vec::new() };
-        collected.visit_block(&body);
-        let mut ranges = collected.held;
-        ranges.sort_by_key(|range| range.start);
-        ranges.dedup();
-        let mut found = Vec::new();
-        for range in &ranges {
-            let Ok(held) = kind.parse(&text[range.clone()]) else {
-                continue;
-            };
-            if same(&held[trunk(&held)], &stated[trunk(&stated)]) {
-                found.push(range.clone());
+        return match within(text, &body, function, &kind, head)? {
+            Some(one) => Ok(indented(text, one)),
+            None => {
+                if let Some(range) = whole(text, &file, &kind, head)? {
+                    return Ok(indented(text, range));
+                }
+                Err(format!("`fn {function}` holds no element stating `{head}`"))
             }
-        }
-        return match found.as_slice() {
-            [one] => Ok(indented(text, one.clone())),
-            [] => Err(format!("`fn {function}` holds no element stating `{head}`")),
-            many => Err(format!("`fn {function}` holds {} elements stating `{head}`", many.len())),
         };
     }
-    let kind = anchor(head)?;
     if let Some(range) = whole(text, &file, &kind, head)? {
         return Ok(indented(text, range));
     }
