@@ -27,15 +27,18 @@ function take(projects, environment) {
 
 export async function compose(projects, environment) {
   rmSync(productRoot(), { recursive: true, force: true });
-  rmSync(workPath(), { recursive: true, force: true });
-  take(projects, environment);
-  const payload = payloadProject(projects, PAYLOAD_ID);
-  installOpenAlgoDependencies(payload, environment);
-  buildOpenAlgoRuntime(payload);
-  landTreeCards();
-  syncAbsorbedMembers();
-  installBuiltinAsset(payload);
-  applySeams(environment);
-  rmSync(workPath(), { recursive: true, force: true });
-  return payload.id;
+  mkdirSync(workPath(), { recursive: true });
+  try {
+    take(projects, environment);
+    const payload = payloadProject(projects, PAYLOAD_ID);
+    installOpenAlgoDependencies(payload, environment);
+    buildOpenAlgoRuntime(payload);
+    landTreeCards();
+    syncAbsorbedMembers();
+    installBuiltinAsset(payload);
+    applySeams(environment);
+    return payload.id;
+  } finally {
+    rmSync(workPath(), { recursive: true, force: true });
+  }
 }
