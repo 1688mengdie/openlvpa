@@ -11,20 +11,6 @@ pub fn envelope(
     body: &str,
     request: RequestBuilder,
 ) -> RequestBuilder {
-    let request = if lvpa_codebuddy_adapter::is_codebuddy_url(url) {
-        let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
-        lvpa_codebuddy_adapter::codebuddy_request_headers_from(
-            custom_headers.as_ref(),
-            api_key,
-            url,
-            Some(turn_request_id.as_str()),
-            body,
-        )
-        .into_iter()
-        .fold(request, |held, (name, value)| held.header(name, value))
-    } else {
-        request
-    };
     let (request, body) = if lvpa_qoder_adapter::is_qoder_url(url) {
         let input = QoderSigningInput {
             model: model.to_string(),
@@ -50,14 +36,5 @@ pub fn envelope(
     } else {
         (request, body.to_string())
     };
-    request
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .header(reqwest::header::CONTENT_LENGTH, body.len().to_string())
-        .body(body)
-}
-
-pub use lvpa_qoder_adapter::UnfoldedFrame as Frame;
-
-pub fn unfold(line: &str) -> Option<Frame> {
-    lvpa_qoder_adapter::unfold_frame(line)
+    request.body(body)
 }

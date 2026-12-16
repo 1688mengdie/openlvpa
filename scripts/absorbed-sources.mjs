@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
@@ -141,7 +141,6 @@ export function builtinAssetPlace(id) {
 
 export function landPayload(payload, project) {
   const bundle = miniappBundlePlace(project.id);
-  rmSync(bundle, { recursive: true, force: true });
   cpSync(payload, bundle, { recursive: true, dereference: true });
   return bundle;
 }
@@ -150,7 +149,6 @@ export function landTreeCards() {
   for (const project of compiledProjects()) {
     const from = takeRoot(project);
     const to = mirrorRoot(project);
-    rmSync(to, { recursive: true, force: true });
     cpSync(from, to, {
       recursive: true,
       verbatimSymlinks: true,

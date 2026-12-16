@@ -103,9 +103,8 @@ export function applySeams(environment = process.env) {
     ...landMembersCard(rewrite, environment),
     {
       file: 'scripts/desktop-nsh-package-common.mjs',
-      after: '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
+      after: '    [join(root, "THIRD_PARTY_NOTICES.md"), "THIRD_PARTY_NOTICES.md"],',
       insert: [
-        '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
         '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
       ],
     },
@@ -113,4 +112,5 @@ export function applySeams(environment = process.env) {
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
+  rmSync(workPath(), { recursive: true, force: true });
 }

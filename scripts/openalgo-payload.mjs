@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   CARRIED_DIRECTORIES,
@@ -56,7 +56,6 @@ export function installBuiltinAsset(project) {
 
 export function installOpenAlgoDependencies(project, environment) {
   const held = seated(project);
-  rmSync(held.payload, { recursive: true, force: true });
   mkdirSync(held.payload, { recursive: true });
   cpSync(held.served, join(held.payload, APP_DIR), { recursive: true, dereference: true, filter: carried });
   cpSync(held.requirements, join(held.payload, REQUIREMENTS_FILE));
@@ -72,5 +71,4 @@ export function installOpenAlgoDependencies(project, environment) {
 export function buildOpenAlgoRuntime(project) {
   const held = seated(project);
   landPayload(held.payload, project);
-  rmSync(held.payload, { recursive: true, force: true });
 }
