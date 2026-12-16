@@ -70,7 +70,13 @@ pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
             .into_iter()
             .fold(
                 held.base.header(CONTENT_TYPE, JSON_CONTENT_TYPE),
-                |builder, (name, value)| builder.header(name, value),
+                |builder, (name, value)| {
+                    if held.headers.contains_key(name) {
+                        builder
+                    } else {
+                        builder.header(name, value)
+                    }
+                },
             )
             .body(body.to_owned());
     }
@@ -83,19 +89,13 @@ pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
         if let Some((signed_url, encrypted)) =
             lvpa_qoder_adapter::qoder_body_override_input(&input, &held.url, body)
         {
-            let mut builder = held
-                .base
-                .url(signed_url)
-                .header(CONTENT_TYPE, JSON_CONTENT_TYPE);
+            let mut builder = held.base.url(signed_url);
             for (name, value) in lvpa_qoder_adapter::qoder_header_pairs(
                 &input,
                 &held.url,
                 body,
                 Some(encrypted.as_str()),
             ) {
-                if name.eq_ignore_ascii_case(CONTENT_TYPE.as_str()) {
-                    continue;
-                }
                 builder = builder.header(name, value);
             }
             return builder.body(encrypted);
