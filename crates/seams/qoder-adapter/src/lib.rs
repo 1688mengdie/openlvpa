@@ -80,11 +80,17 @@ pub fn qoder_header_pairs(
         .headers
         .iter()
         .any(|(name, _)| name.eq_ignore_ascii_case("accept"));
+    let content_type = signed
+        .headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
     let mut pairs = Vec::with_capacity(signed.headers.len() + 2);
-    pairs.push((
-        "content-type".to_string(),
-        "application/octet-stream".to_string(),
-    ));
+    if !content_type {
+        pairs.push((
+            "content-type".to_string(),
+            "application/octet-stream".to_string(),
+        ));
+    }
     pairs.extend(
         signed
             .headers
