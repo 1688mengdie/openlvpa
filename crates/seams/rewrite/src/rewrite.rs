@@ -205,6 +205,48 @@ pub fn indent(text: &str) -> String {
     .to_string()
 }
 
+enum Anchor {
+    Item(Item),
+    Stmt(Stmt),
+    Expr(Expr),
+}
+
+impl Anchor {
+    fn parse(&self, text: &str) -> Result<Vec<Atom>, String> {
+        let held = match self {
+            Anchor::Item(_) => sequence(parse_str::<Item>(text)?.to_token_stream()),
+            Anchor::Stmt(_) => sequence(parse_str::<Stmt>(text)?.to_token_stream()),
+            Anchor::Expr(_) => sequence(parse_str::<Expr>(text)?.to_token_stream()),
+        };
+        Ok(held)
+    }
+
+    fn tokens(&self) -> Vec<Atom> {
+        match self {
+            Anchor::Item(one) => sequence(one.to_token_stream()),
+            Anchor::Stmt(one) => sequence(one.to_token_stream()),
+            Anchor::Expr(one) => sequence(one.to_token_stream()),
+        }
+    }
+}
+
+fn parse_str<T: syn::parse::Parse>(text: &str) -> Result<T, String> {
+    syn::parse_str::<T>(text).map_err(|error| error.to_string())
+}
+
+fn anchor(head: &str) -> Result<Anchor, String> {
+    if let Ok(one) = parse_str::<Item>(head) {
+        return Ok(Anchor::Item(one));
+    }
+    if let Ok(one) = parse_str::<Stmt>(head) {
+        return Ok(Anchor::Stmt(one));
+    }
+    if let Ok(one) = parse_str::<Expr>(head) {
+        return Ok(Anchor::Expr(one));
+    }
+    Err(format!("`{head}` stands as no item, no statement and no expression"))
+}
+
 pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
     let file = syn::parse_file(text).map_err(|error| format!("this file parses as no Rust ({error})"))?;
     let kind = anchor(head)?;
