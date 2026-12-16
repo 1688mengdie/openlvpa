@@ -13,7 +13,4 @@ crate-type = ["rlib"]
 [dependencies]
 lvpa-codebuddy-adapter = { path = "../codebuddy-adapter" }
 lvpa-qoder-adapter = { path = "../qoder-adapter" }
-futures = { workspace = true }
-obf-agent-providers = { workspace = true }
 reqwest = { workspace = true, default-features = false, features = ["json"] }
-rustls = { workspace = true }

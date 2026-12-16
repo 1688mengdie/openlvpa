@@ -24,8 +24,6 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
   ['rustls', '{ version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }'],
 ]);
 
-const DESKTOP_MEMBER = 'src/apps/desktop';
-
 const PROVIDERS_MEMBER = 'third_party/agent-sdk/src/crates/providers';
 
 function declaredPath(inside) {
@@ -34,12 +32,6 @@ function declaredPath(inside) {
 
 function landEdgeDependency(edge) {
   return [
-    {
-      file: CARD,
-      table: ['workspace', 'dependencies'],
-      key: EDGE_CRATE,
-      value: { set: `{ path = ${JSON.stringify(relative(productRoot(), declaredPath(edge.at)).split(sep).join('/'))} }` },
-    },
     {
       file: `${PROVIDERS_MEMBER}/${CARD}`,
       table: ['dependencies'],
@@ -207,15 +199,6 @@ function landWorkspaceDependencies() {
   }));
 }
 
-function landDesktopEdgeDependency() {
-  return {
-    file: `${DESKTOP_MEMBER}/${CARD}`,
-    table: ['dependencies'],
-    key: EDGE_CRATE,
-    value: { set: '{ workspace = true }' },
-  };
-}
-
 export function applySeams(environment = process.env) {
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   const tool = carryRewrite();
@@ -223,7 +206,6 @@ export function applySeams(environment = process.env) {
   const rows = [
     ...landEdgeDependency(edge),
     ...landWorkspaceDependencies(),
-    landDesktopEdgeDependency(),
     ...landMembersCard(rewrite, environment),
     {
       file: 'scripts/desktop-nsh-package-common.mjs',

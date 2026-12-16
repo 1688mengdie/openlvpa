@@ -25,18 +25,6 @@
           "function": "handle_openai_stream",
           "head": "let raw = sse.data;",
           "replacement": "let raw = match lvpa_edge::wire::unfold(sse.data.as_str()) {\n    Some(lvpa_edge::wire::Frame::Data(data)) => data,\n    Some(lvpa_edge::wire::Frame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_edge::wire::Frame::Skip) => continue,\n    None => sse.data,\n};"
-        },
-        {
-          "file": "src/client.rs",
-          "function": "send_prepared_message_stream",
-          "head": "return relay_transport::send_stream(self, messages, tools).await;",
-          "replacement": "return relay_transport::send_stream(self, messages, tools).await.map(lvpa_edge::wire::after_frames);"
-        },
-        {
-          "file": "src/client.rs",
-          "function": "send_wire_message_stream",
-          "head": "return relay_transport::send_stream(self, messages, tools).await;",
-          "replacement": "return relay_transport::send_stream(self, messages, tools).await.map(lvpa_edge::wire::after_frames);"
         }
       ]
     },

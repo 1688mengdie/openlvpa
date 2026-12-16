@@ -1,8 +1,6 @@
 use std::collections::HashMap;
 
-use futures::StreamExt;
 use lvpa_qoder_adapter::QoderSigningInput;
-use obf_agent_providers::client::StreamResponse;
 use reqwest::RequestBuilder;
 
 pub fn envelope(
@@ -62,29 +60,4 @@ pub use lvpa_qoder_adapter::UnfoldedFrame as Frame;
 
 pub fn unfold(line: &str) -> Option<Frame> {
     lvpa_qoder_adapter::unfold_frame(line)
-}
-
-pub fn drops_degenerate_finish_reason(finish_reason: Option<&str>) -> bool {
-    lvpa_codebuddy_adapter::drops_degenerate_finish_reason(finish_reason)
-}
-
-pub fn after_frames(response: StreamResponse) -> StreamResponse {
-    let StreamResponse {
-        stream,
-        raw_sse_rx,
-        trace_handle,
-    } = response;
-    StreamResponse {
-        stream: Box::pin(stream.map(|item| {
-            item.map(|mut chunk| {
-                if drops_degenerate_finish_reason(chunk.finish_reason.as_deref()) {
-                    chunk.finish_reason = None;
-                    chunk.tool_call_completion = None;
-                }
-                chunk
-            })
-        })),
-        raw_sse_rx,
-        trace_handle,
-    }
 }
