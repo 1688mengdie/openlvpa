@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
 import { absorbedProjects, landTreeCards, payloadProject, takeRoot, workPath } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
+import { buildOpenAlgoRuntime, installBuiltinAsset, installOpenAlgoDependencies } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
@@ -24,6 +24,7 @@ export async function compose(projects, environment) {
   syncAbsorbedMembers();
   landTreeCards();
   const payload = payloadProject(projects, PAYLOAD_ID);
+  installBuiltinAsset(payload);
   installOpenAlgoDependencies(payload, environment);
   buildOpenAlgoRuntime(payload);
   applySeams(environment);

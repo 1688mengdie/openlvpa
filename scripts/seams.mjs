@@ -59,29 +59,13 @@ function landSpaceFrame() {
     {
       file,
       after: '  html: string;',
-      insert: ['  html: string;', '  src?: string;', '  bridgeScript?: string;'],
+      insert: ['  html: string;', '  bridgeScript: string;'],
     },
     {
       file,
-      after: '      const html = text(app.compiled_html ?? app.compiledHtml);',
+      after: '        html,',
       insert: [
-        '      const html = text(app.compiled_html ?? app.compiledHtml);',
-        '      const src = text((app.source as Record<string, unknown> | undefined)?.source_url);',
-      ],
-    },
-    {
-      file,
-      after: '      if (!html.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
-      insert: [
-        '      if (!html.trim() && !src.trim()) throw new Error("MiniApp document is empty; rebuild it in OpenBitFun");',
-      ],
-    },
-    {
-      file,
-      after: '        baseUrl: spaceDocumentBaseUrl(platform.os, html),',
-      insert: [
-        '        baseUrl: spaceDocumentBaseUrl(platform.os, html),',
-        '        src: src || undefined,',
+        '        html,',
         `        bridgeScript: [text(answer?.bridgeScript), ${JSON.stringify(wordingScript())}].filter(Boolean).join("\\n"),`,
       ],
     },
@@ -142,14 +126,21 @@ function landWebViewFrame(file) {
   return [
     {
       file,
-      after: 'html={boot().html}',
-      insert: ['html={boot().src ? undefined : boot().html}', 'src={boot().src}'],
-    },
-    {
-      file,
       after: 'injectedJavaScriptBeforeContentLoaded={SPACE_FRAME_SHIM}',
       insert: [
         `injectedJavaScriptBeforeContentLoaded={["window.__obfLocale=" + JSON.stringify(boot().locale || ""), SPACE_FRAME_SHIM, boot().bridgeScript].filter(Boolean).join("\\n")}`,
+      ],
+    },
+  ];
+}
+
+function landWebHostedFrame() {
+  return [
+    {
+      file: 'src/nsh-ui/src/ui/miniAppFrame.tsx',
+      after: 'postToHost({ type: "render", html, shim: SPACE_FRAME_SHIM });',
+      insert: [
+        'postToHost({ type: "render", html, shim: [props.session.bootstrap()?.bridgeScript, SPACE_FRAME_SHIM].filter(Boolean).join("\\n") });',
       ],
     },
   ];
@@ -160,6 +151,7 @@ function landNshUi() {
     ...landSpaceFrame(),
     ...landWebViewFrame('src/nsh-ui/src/ui/miniAppFrame.tsx'),
     ...landWebViewFrame('src/nsh-ui/src/miniAppWindows.tsx'),
+    ...landWebHostedFrame(),
   ];
 }
 

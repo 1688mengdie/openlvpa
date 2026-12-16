@@ -131,6 +131,14 @@ export function miniappBundlePlace(id) {
   return join(productRoot(), 'resources', 'miniapps', id);
 }
 
+export function builtinAssetPlace(id) {
+  return join(
+    productRoot(),
+    ...segmentsOf('src/crates/contracts/product-domains/src/miniapp/builtin/assets'),
+    id,
+  );
+}
+
 export function landPayload(payload, project) {
   const bundle = miniappBundlePlace(project.id);
   rmSync(bundle, { recursive: true, force: true });
