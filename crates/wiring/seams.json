@@ -88,17 +88,6 @@
           "function": "miniapp_host_call",
           "head": "let app_data_dir = resolve_miniapp_data_dir(&state, &request.app_id).await;",
           "replacement": "let app_data_dir = state.miniapp_manager.path_manager().miniapp_dir(&request.app_id);"
-        },
-        {
-          "file": "src/api/miniapp_api.rs",
-          "head": "fn copy_dir_missing_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {\n    std::fs::create_dir_all(dst)?;\n    for entry in std::fs::read_dir(src)? {\n        let entry = entry?;\n        let file_type = entry.file_type()?;\n        let target = dst.join(entry.file_name());\n        if file_type.is_dir() {\n            copy_dir_missing_recursive(&entry.path(), &target)?;\n        } else if file_type.is_file() && !target.exists() {\n            let _ = std::fs::copy(entry.path(), &target);\n        }\n    }\n    Ok(())\n}",
-          "replacement": "pub(crate) fn copy_dir_missing_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {\n    std::fs::create_dir_all(dst)?;\n    for entry in std::fs::read_dir(src)? {\n        let entry = entry?;\n        let file_type = entry.file_type()?;\n        let target = dst.join(entry.file_name());\n        if file_type.is_dir() {\n            copy_dir_missing_recursive(&entry.path(), &target)?;\n        } else if file_type.is_file() && !target.exists() {\n            let _ = std::fs::copy(entry.path(), &target);\n        }\n    }\n    Ok(())\n}"
-        },
-        {
-          "file": "src/api/app_state.rs",
-          "function": "new_async",
-          "head": "        if let Err(e) = seed_builtin_miniapps(&miniapp_manager).await {\n            log::warn!(\"Failed to seed built-in miniapps: {}\", e);\n        }",
-          "replacement": "        if let Err(e) = seed_builtin_miniapps(&miniapp_manager).await {\n            log::warn!(\"Failed to seed built-in miniapps: {}\", e);\n        }\n        if let Some(bundles) = std::env::current_exe()\n            .ok()\n            .and_then(|executable| executable.parent().map(|directory| directory.join(\"resources\").join(\"miniapps\")))\n            .filter(|bundles| bundles.is_dir())\n        {\n            match std::fs::read_dir(&bundles) {\n                Ok(entries) => {\n                    for entry in entries.flatten() {\n                        if !entry.path().is_dir() {\n                            continue;\n                        }\n                        let id = entry.file_name().to_string_lossy().into_owned();\n                        let target = path_manager.miniapp_dir(&id);\n                        if let Err(error) = crate::api::miniapp_api::copy_dir_missing_recursive(&entry.path(), &target) {\n                            log::warn!(\"Failed to copy runtime MiniApp bundle '{}': {}\", id, error);\n                        }\n                    }\n                }\n                Err(error) => {\n                    log::warn!(\"Failed to read runtime MiniApp bundles {}: {}\", bundles.display(), error);\n                }\n            }\n        }"
         }
       ]
     },

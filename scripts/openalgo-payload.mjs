@@ -60,7 +60,6 @@ export function installOpenAlgoDependencies(project, environment) {
   mkdirSync(held.payload, { recursive: true });
   cpSync(held.served, join(held.payload, APP_DIR), { recursive: true, dereference: true, filter: carried });
   cpSync(held.requirements, join(held.payload, REQUIREMENTS_FILE));
-  cpSync(META_CARD, join(held.payload, META_FILE));
   run('python', ['-m', 'venv', '--copies', held.runtime], held.payload, environment);
   const interpreter = join(
     held.runtime,
