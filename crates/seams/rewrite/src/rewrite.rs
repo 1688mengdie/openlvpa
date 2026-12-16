@@ -213,10 +213,7 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
     let declared = declared(&file);
     let mut found = Vec::new();
     for range in stated_ranges(&file, function, &declared) {
-        if content(&text[range.clone()], function.is_none())
-            .into_iter()
-            .any(|held| cut(&text[held], &kind).is_some_and(|held| same(&held, stated)))
-        {
+        if cut(&text[range.clone()], &kind).is_some_and(|held| same(&held, stated)) {
             found.push(range);
         }
     }
@@ -255,22 +252,6 @@ fn stated_ranges(file: &syn::File, function: Option<&str>, whole: &[Range<usize>
     let mut held = Vec::new();
     for body in &bodies {
         held.extend(walk(body));
-    }
-    held
-}
-
-fn content(text: &str, whole: bool) -> Vec<Range<usize>> {
-    let Ok(file) = syn::parse_file(text) else {
-        return Vec::new();
-    };
-    if whole {
-        return declared(&file);
-    }
-    let mut held = Vec::new();
-    for item in &file.items {
-        if let Item::Fn(item) = item {
-            held.extend(walk(&item.block));
-        }
     }
     held
 }
