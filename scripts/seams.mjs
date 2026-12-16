@@ -153,21 +153,6 @@ function landNshUi() {
   ];
 }
 
-function landEntrances() {
-  return [
-    {
-      file: 'package.json',
-      after: '"desktop:build": "node scripts/desktop-nsh-package.mjs",',
-      insert: ['"desktop:build": "node ../scripts/run-chain.mjs desktop:build",'],
-    },
-    {
-      file: 'package.json',
-      after: '"desktop:dev": "node scripts/desktop-nsh-dev.mjs",',
-      insert: ['"desktop:dev": "node ../scripts/run-chain.mjs desktop:dev",'],
-    },
-  ];
-}
-
 function carryRewrite() {
   const from = join(REPOSITORY_ROOT, ...segmentsOf(REWRITE_CRATE));
   const to = workPath('tools', 'rewrite');
@@ -211,9 +196,9 @@ function landMembersCard(rewrite, environment) {
   }));
 }
 
-function forWorkspaceDependencies(file) {
+function landWorkspaceDependencies() {
   return WORKSPACE_DEPENDENCIES.map(([key, value]) => ({
-    file,
+    file: CARD,
     table: ['workspace', 'dependencies'],
     key,
     value: { set: value },
@@ -235,8 +220,7 @@ export function applySeams(environment = process.env) {
   const rewrite = buildRewrite(tool, environment);
   const rows = [
     ...landEdgeDependency(edge),
-    ...forWorkspaceDependencies(CARD),
-    ...forWorkspaceDependencies(`${PROVIDERS_MEMBER}/${CARD}`),
+    ...landWorkspaceDependencies(),
     landDesktopEdgeDependency(),
     ...landMembersCard(rewrite, environment),
     {
@@ -248,7 +232,6 @@ export function applySeams(environment = process.env) {
       ],
     },
     ...landNshUi(),
-    ...landEntrances(),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
