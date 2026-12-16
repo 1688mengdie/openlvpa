@@ -39,6 +39,13 @@ function line(file, args) {
 
 const MADE_BY_PNPM = 'pnpm';
 
+const LAID_ROOTS = Object.freeze([
+  ['LOCALAPPDATA', ['node', 'corepack', 'v1']],
+  ['APPDATA', ['npm', 'node_modules']],
+]);
+
+let packageManagerLay = false;
+
 function packageManagerAt(cwd) {
   const at = join(cwd, 'package.json');
   if (!existsSync(at)) return null;
@@ -47,13 +54,41 @@ function packageManagerAt(cwd) {
   return held === null ? null : { name: held[1], version: held[2] };
 }
 
+function packageManagerVersion(at) {
+  const card = join(at, 'package.json');
+  return existsSync(card) ? JSON.parse(readFileSync(card, 'utf8')).version : null;
+}
+
+function packageManagerBin(at) {
+  const bin = join(at, 'bin', `${MADE_BY_PNPM}.mjs`);
+  return existsSync(bin) ? bin : null;
+}
+
+function laidPackage(environment, held) {
+  for (const [root, inside] of LAID_ROOTS) {
+    const home = environment[root];
+    if (home === undefined || home === '') continue;
+    const base = join(home, ...inside, held.name);
+    for (const at of [join(base, held.version), base]) {
+      if (packageManagerVersion(at) === held.version) return packageManagerBin(at);
+    }
+  }
+  return null;
+}
+
+function layPackageManager(held, environment) {
+  if (packageManagerLay) return;
+  packageManagerLay = true;
+  standRun('npm', ['install', '--global', `${held.name}@${held.version}`], { environment });
+}
+
 function laidByPackageManager(command, cwd, environment) {
   const held = packageManagerAt(cwd);
   if (command !== MADE_BY_PNPM || held === null || held.name !== MADE_BY_PNPM) return null;
-  const at = join(environment.APPDATA ?? '', 'npm', 'node_modules', MADE_BY_PNPM);
-  const bin = join(at, 'bin', 'pnpm.mjs');
-  if (!existsSync(bin)) return null;
-  return JSON.parse(readFileSync(join(at, 'package.json'), 'utf8')).version === held.version ? bin : null;
+  const laid = laidPackage(environment, held);
+  if (laid !== null) return laid;
+  layPackageManager(held, environment);
+  return laidPackage(environment, held);
 }
 
 function program(command, args, environment, cwd) {

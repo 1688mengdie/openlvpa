@@ -21,12 +21,12 @@ function take(projects, environment) {
 
 export async function compose(projects, environment) {
   take(projects, environment);
-  syncAbsorbedMembers();
-  landTreeCards();
   const payload = payloadProject(projects, PAYLOAD_ID);
-  installBuiltinAsset(payload);
   installOpenAlgoDependencies(payload, environment);
   buildOpenAlgoRuntime(payload);
+  syncAbsorbedMembers();
+  landTreeCards();
+  installBuiltinAsset(payload);
   applySeams(environment);
   rmSync(workPath(), { recursive: true, force: true });
   return payload.id;
