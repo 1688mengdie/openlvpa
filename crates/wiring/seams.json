@@ -120,8 +120,8 @@
         {
           "file": "src/miniapp/worker.rs",
           "function": "spawn",
-          "head": "        Ok(Self {\n            _child: child,\n            stdin,",
-          "replacement": "        Ok(Self {\n            _child: child,\n            _backend,\n            stdin,"
+          "head": "Ok(Self {\n            _child: child,\n            stdin,\n            pending,\n            last_activity,\n        })",
+          "replacement": "Ok(Self {\n            _child: child,\n            _backend,\n            stdin,\n            pending,\n            last_activity,\n        })"
         },
         {
           "file": "src/miniapp/worker.rs",
