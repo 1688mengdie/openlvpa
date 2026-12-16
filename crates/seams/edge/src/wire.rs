@@ -23,15 +23,8 @@ fn credential(headers: &HeaderMap) -> String {
 fn carried(headers: &HeaderMap) -> Option<HashMap<String, String>> {
     let held = headers
         .iter()
-        .filter(|(name, _)| {
-            let name = name.as_str();
-            !name.eq_ignore_ascii_case(AUTHORIZATION.as_str()) && !name.eq_ignore_ascii_case(CODEBUDDY_API_KEY)
-        })
         .filter_map(|(name, value)| {
-            value
-                .to_str()
-                .ok()
-                .map(|value| (name.as_str().to_string(), value.to_string()))
+            value.to_str().ok().map(|value| (name.as_str().to_string(), value.to_string()))
         })
         .collect::<HashMap<String, String>>();
     (!held.is_empty()).then_some(held)
