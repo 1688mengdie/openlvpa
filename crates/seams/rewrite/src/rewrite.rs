@@ -241,12 +241,7 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
         };
         return match within(text, &body, function, &kind, head)? {
             Some(one) => Ok(indented(text, one)),
-            None => {
-                if let Some(range) = whole(text, &file, &kind, head)? {
-                    return Ok(indented(text, range));
-                }
-                Err(format!("`fn {function}` holds no element stating `{head}`"))
-            }
+            None => Err(format!("`fn {function}` holds no element stating `{head}`")),
         };
     }
     if let Some(range) = whole(text, &file, &kind, head)? {
