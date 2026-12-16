@@ -93,6 +93,24 @@ function landWorkspaceDependencies() {
   }));
 }
 
+function landResources(bundle) {
+  return [
+    {
+      file: 'scripts/desktop-nsh-package-common.mjs',
+      after: 'export function backendResources({ webSite, dshProfile = null }) {',
+      insert: ['const present = join(root, "target", "desktop-dev");'],
+    },
+    {
+      file: 'scripts/desktop-nsh-package-common.mjs',
+      after: '[join(desktop, "resources/worker_host.js"), "resources/worker_host.js"],',
+      insert: [
+        `[join(present, "backend"), "resources/${bundle}/backend"],`,
+        `[join(present, "python"), "resources/${bundle}/python"],`,
+      ],
+    },
+  ];
+}
+
 export function applySeams(environment = process.env) {
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   const tool = carryRewrite();
@@ -101,11 +119,7 @@ export function applySeams(environment = process.env) {
     ...landEdgeDependency(edge),
     ...landWorkspaceDependencies(),
     ...landMembersCard(rewrite, environment),
-    {
-      file: 'scripts/desktop-nsh-package-common.mjs',
-      after: '    [join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
-      insert: ['[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],'],
-    },
+    ...landResources('miniapps/openalgo'),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');

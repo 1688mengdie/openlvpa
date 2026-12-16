@@ -8,6 +8,7 @@ import {
   builtinAssetPlace,
   landPayload,
   payloadPlace,
+  productRoot,
   segmentsOf,
   takeRoot,
 } from './absorbed-sources.mjs';
@@ -71,4 +72,12 @@ export function installOpenAlgoDependencies(project, environment) {
 export function buildOpenAlgoRuntime(project) {
   const held = seated(project);
   landPayload(held.payload, project);
+  return held.payload;
+}
+
+export function stageOpenAlgoRuntime(payload) {
+  const present = join(productRoot(), 'target', 'desktop-dev');
+  for (const part of [APP_DIR, 'python']) {
+    cpSync(join(payload, part), join(present, part), { recursive: true, dereference: true });
+  }
 }
