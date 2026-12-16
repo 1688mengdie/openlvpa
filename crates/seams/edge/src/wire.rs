@@ -24,7 +24,9 @@ pub fn envelope(
         );
         return pairs
             .into_iter()
-            .fold(request, |held, (name, value)| held.header(name, value))
+            .fold(request.header(CONTENT_TYPE, JSON_CONTENT_TYPE), |held, (name, value)| {
+                held.header(name, value)
+            })
             .body(body.to_owned());
     }
     if lvpa_qoder_adapter::is_qoder_url(url) {

@@ -104,10 +104,7 @@ export function applySeams(environment = process.env) {
     {
       file: 'scripts/desktop-nsh-package-common.mjs',
       after: '    [join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
-      insert: [
-        '[join(root, "src/apps/extension-host/dist/extension-host.js"), "resources/ext-host/extension-host.js"],',
-        '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
-      ],
+      insert: ['[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],'],
     },
   ];
   const changes = workPath('changes.json');
