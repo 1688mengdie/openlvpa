@@ -6,7 +6,7 @@ use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::spanned::Spanned;
 use syn::visit::Visit;
-use syn::{Block, ImplItem, Item, Stmt, TraitItem};
+use syn::{Block, Expr, ImplItem, Item, Stmt, TraitItem};
 
 pub struct Seam {
     pub file: String,
@@ -191,7 +191,8 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
             [] => return Err(format!("no `fn {function}` stands in this file")),
             many => return Err(format!("{} `fn {function}` items stand in this file", many.len())),
         };
-        let stated = head_of(head)?;
+        let kind = anchor(head)?;
+        let stated = kind.tokens();
         let mut collected = Body { held: Vec::new() };
         collected.visit_block(&body);
         let mut ranges = collected.held;
@@ -199,18 +200,17 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
         ranges.dedup();
         let mut found = Vec::new();
         for range in &ranges {
-            let Ok(one) = syn::parse_str::<Stmt>(&text[range.clone()]) else {
+            let Ok(held) = kind.parse(&text[range.clone()]) else {
                 continue;
             };
-            let held = sequence(one.to_token_stream());
             if same(&held[trunk(&held)], &stated[trunk(&stated)]) {
                 found.push(range.clone());
             }
         }
         return match found.as_slice() {
             [one] => Ok(indented(text, one.clone())),
-            [] => Err(format!("`fn {function}` holds no statement stating `{head}`")),
-            many => Err(format!("`fn {function}` holds {} statements stating `{head}`", many.len())),
+            [] => Err(format!("`fn {function}` holds no element stating `{head}`")),
+            many => Err(format!("`fn {function}` holds {} elements stating `{head}`", many.len())),
         };
     }
     if let Some(range) = whole(text, &file, head)? {
@@ -219,10 +219,42 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
     Err(format!("this file holds no item stating `{head}`"))
 }
 
-fn head_of(head: &str) -> Result<Vec<Atom>, String> {
-    let stated = syn::parse_str::<Stmt>(head)
-        .map_err(|error| format!("`{head}` stands as no statement ({error})"))?;
-    Ok(sequence(stated.to_token_stream()))
+enum Anchor {
+    Item(Item),
+    Stmt(Stmt),
+    Expr(Expr),
+}
+
+impl Anchor {
+    fn parse(&self, text: &str) -> Result<Vec<Atom>, String> {
+        let held = match self {
+            Anchor::Item(_) => sequence(syn::parse_str::<Item>(text)?.to_token_stream()),
+            Anchor::Stmt(_) => sequence(syn::parse_str::<Stmt>(text)?.to_token_stream()),
+            Anchor::Expr(_) => sequence(syn::parse_str::<Expr>(text)?.to_token_stream()),
+        };
+        Ok(held)
+    }
+
+    fn tokens(&self) -> Vec<Atom> {
+        match self {
+            Anchor::Item(one) => sequence(one.to_token_stream()),
+            Anchor::Stmt(one) => sequence(one.to_token_stream()),
+            Anchor::Expr(one) => sequence(one.to_token_stream()),
+        }
+    }
+}
+
+fn anchor(head: &str) -> Result<Anchor, String> {
+    if let Ok(one) = syn::parse_str::<Item>(head) {
+        return Ok(Anchor::Item(one));
+    }
+    if let Ok(one) = syn::parse_str::<Stmt>(head) {
+        return Ok(Anchor::Stmt(one));
+    }
+    if let Ok(one) = syn::parse_str::<Expr>(head) {
+        return Ok(Anchor::Expr(one));
+    }
+    Err(format!("`{head}` stands as no item, no statement and no expression"))
 }
 
 fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
