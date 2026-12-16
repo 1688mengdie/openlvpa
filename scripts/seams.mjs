@@ -59,7 +59,6 @@ function landSpaceFrame() {
       insert: [
         '      const html = text(app.compiled_html ?? app.compiledHtml);',
         '      const src = text((app.source as Record<string, unknown> | undefined)?.source_url);',
-        '      const locale = text(answer?.locale);',
       ],
     },
     {
@@ -107,11 +106,6 @@ function wordingScript() {
     'for(var i=w.nextNode();i;i=w.nextNode())o.push(i);' +
     'for(var j=0;j<o.length;j++)s(o[j],l);' +
     'if(d.documentElement.lang!==l)d.documentElement.lang=l;}' +
-    'var r=0,bl=0;' +
-    'function k(){if(!r&&!h)r=window.setInterval(function(){if(window.app&&typeof window.app.t==="function"){' +
-    'clearInterval(r);r=0;' +
-    'var u=window.app.t({"zh-CN":"zh-CN","zh-TW":"zh-TW","en-US":"en-US"},"");' +
-    'if((u==="zh-CN"||u==="zh-TW"||u==="en-US")&&u!==h)b(u)}},bl<120?bl+=1:bl)}' +
     'if(window.MutationObserver){new MutationObserver(function(a){' +
     'for(var i=0;i<a.length;i++){var c=a[i];' +
     'if(c.type==="characterData"){if(h)s(c.target,h);continue}' +
@@ -121,7 +115,7 @@ function wordingScript() {
     'var t=document.createTreeWalker(x,NodeFilter.SHOW_TEXT,null);' +
     'for(var y=t.nextNode();y;y=t.nextNode())if(h)s(y,h)}}' +
     '}).observe(document.documentElement,{childList:true,subtree:true,characterData:true})}' +
-    'function g(){var v=typeof window.__obfLocale==="string"?window.__obfLocale:"";if(v)b(v);else k()}' +
+    'function g(){var v=typeof window.__obfLocale==="string"?window.__obfLocale:"";if(v)b(v)}' +
     'if(window.app&&typeof window.app.onLocaleChange==="function")window.app.onLocaleChange(function(v){b(v)});' +
     'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",g);else g()' +
     '})()'
