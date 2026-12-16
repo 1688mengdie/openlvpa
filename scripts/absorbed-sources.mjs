@@ -18,7 +18,7 @@ const PRODUCT_PLACE = '成品仓';
 
 const WORK_PLACE = '中间区';
 
-const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
+export const CARRIED_DIRECTORIES = ['.git', 'node_modules', '__pycache__', '.venv'];
 
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');

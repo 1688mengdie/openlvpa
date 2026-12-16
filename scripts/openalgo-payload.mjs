@@ -2,7 +2,14 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import { backend, landPayload, payloadPlace, segmentsOf, takeRoot } from './absorbed-sources.mjs';
+import {
+  CARRIED_DIRECTORIES,
+  backend,
+  landPayload,
+  payloadPlace,
+  segmentsOf,
+  takeRoot,
+} from './absorbed-sources.mjs';
 import { REPOSITORY_ROOT, run } from './target-dir.mjs';
 
 const APP_DIR = 'backend';
@@ -13,8 +20,6 @@ const ENVIRONMENT_FILE = '.env';
 
 const SAMPLE = '.sample.env';
 
-const SKIPPED = ['.git', 'node_modules', '__pycache__', '.venv'];
-
 const PLACEHOLDERS = ['API_KEY_PEPPER', 'APP_KEY', 'FERNET_SALT'];
 
 const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
@@ -24,7 +29,7 @@ const META_FILE = 'meta.json';
 const COMPILED_FILE = 'compiled.html';
 
 function carried(where) {
-  return !where.split(sep).some((part) => SKIPPED.includes(part));
+  return !where.split(sep).some((part) => CARRIED_DIRECTORIES.includes(part));
 }
 
 function environmentOf(served) {
