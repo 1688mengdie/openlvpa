@@ -16,6 +16,4 @@
 
   render();
   if (typeof app.onLocaleChange === "function") app.onLocaleChange(() => render());
-
-  if (typeof app.call === "function") app.call("launch", {});
 })();

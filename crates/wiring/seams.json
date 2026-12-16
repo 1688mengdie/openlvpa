@@ -115,7 +115,7 @@
           "file": "src/miniapp/worker.rs",
           "function": "spawn",
           "head": "let _stdout = child.stdout.take();",
-          "replacement": "let _stdout = child.stdout.take();\n        let _backend = if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            let mut command = openbitfun_services_core::process_manager::create_tokio_command(interpreter);\n            command\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdout(std::process::Stdio::null())\n                .stderr(std::process::Stdio::null());\n            Some(\n                openbitfun_services_core::process_tree::ProcessTreeChild::spawn(&mut command)\n                    .await\n                    .map_err(|e| format!(\"Failed to spawn MiniApp backend '{}': {}\", app_id, e))?,\n            )\n        } else {\n            None\n        };"
+          "replacement": "let _stdout = child.stdout.take();\n        let _backend = if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            let mut command = openbitfun_services_core::process_manager::create_tokio_command(interpreter);\n            command\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdout(std::process::Stdio::piped())\n                .stderr(std::process::Stdio::piped());\n            Some(\n                openbitfun_services_core::process_tree::ProcessTreeChild::spawn(&mut command)\n                    .await\n                    .map_err(|e| format!(\"Failed to spawn MiniApp backend '{}': {}\", app_id, e))?,\n            )\n        } else {\n            None\n        };"
         },
         {
           "file": "src/miniapp/worker.rs",
@@ -127,6 +127,12 @@
           "file": "src/miniapp/worker.rs",
           "head": "pub struct JsWorker {\n    _child: Child,\n    stdin: Arc<Mutex<Option<ChildStdin>>>,",
           "replacement": "pub struct JsWorker {\n    _child: Child,\n    _backend: Option<openbitfun_services_core::process_tree::ProcessTreeChild>,\n    stdin: Arc<Mutex<Option<ChildStdin>>>,"
+        },
+        {
+          "file": "src/miniapp/worker.rs",
+          "function": "kill",
+          "head": "let _ = self._child.start_kill();",
+          "replacement": "let _ = self._child.start_kill();\n        if let Some(backend) = self._backend.as_mut() {\n            let _ = backend.terminate(Duration::from_millis(500)).await;\n        }"
         }
       ]
     }

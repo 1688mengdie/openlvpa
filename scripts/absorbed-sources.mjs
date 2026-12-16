@@ -30,7 +30,7 @@ const MINIAPP_INDEX_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-i
 
 const MINIAPP_STYLE_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-style.css');
 
-const MINIAPP_WORKER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-worker.js');
+const EMPTY_SOURCE_FILE = '';
 
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');
@@ -148,7 +148,7 @@ export function miniappSourceFiles() {
     ['index.html', MINIAPP_INDEX_CARD],
     ['style.css', MINIAPP_STYLE_CARD],
     ['ui.js', MINIAPP_UI_CARD],
-    ['worker.js', MINIAPP_WORKER_CARD],
+    ['worker.js', null],
   ];
 }
 
@@ -157,6 +157,10 @@ export function landMiniApp(project) {
   mkdirSync(join(at, 'source'), { recursive: true });
   cpSync(MINIAPP_META_CARD, join(at, 'meta.json'));
   for (const [name, card] of miniappSourceFiles()) {
+    if (card === null) {
+      writeFileSync(join(at, 'source', name), EMPTY_SOURCE_FILE);
+      continue;
+    }
     cpSync(card, join(at, 'source', name));
   }
   writeFileSync(
