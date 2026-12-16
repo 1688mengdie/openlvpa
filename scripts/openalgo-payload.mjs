@@ -15,9 +15,7 @@ const SAMPLE = '.sample.env';
 
 const SKIPPED = ['.git', 'node_modules', '__pycache__', '.venv'];
 
-const REWRITTEN = [
-  ['CSP_FRAME_SRC', `"http://127.0.0.1:5000"`],
-];
+const PLACEHOLDERS = ['API_KEY_PEPPER', 'APP_KEY', 'FERNET_SALT'];
 
 function carried(where) {
   return !where.split(sep).some((part) => SKIPPED.includes(part));
@@ -26,16 +24,15 @@ function carried(where) {
 function environmentOf(served) {
   const sample = join(served, SAMPLE);
   const stated = existsSync(sample) ? readFileSync(sample, 'utf8') : '';
-  const keys = stated
-    .split(/\r?\n/u)
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*\s*=/u.test(line))
-    .map((line) => line.split('=')[0].trim());
-  return `${keys
-    .map((key) => {
-      const rewritten = REWRITTEN.find(([held]) => held === key);
-      if (rewritten !== undefined) return `${key} = ${rewritten[1]}`;
-      return `${key} = ${JSON.stringify(`OPENALGO_PLACEHOLDER_${key}`)}`;
+  return `${stated
+    .replace(/\r\n/gu, '\n')
+    .split('\n')
+    .map((line) => {
+      const key = /^([A-Za-z_][A-Za-z0-9_]*)\s*=/u.exec(line);
+      if (key === null || !PLACEHOLDERS.includes(key[1])) return line;
+      return `${key[1]} = 'OPENALGO_PLACEHOLDER_${key[1]}_REGENERATE_BEFORE_USE'`;
     })
+    .filter((line) => line !== '')
     .join('\n')}\n`;
 }
 

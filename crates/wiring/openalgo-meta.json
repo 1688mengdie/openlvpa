@@ -11,7 +11,7 @@
   "permissions": {
     "fs": { "read": ["{appdata}"], "write": ["{appdata}"] },
     "net": { "allow": ["*"] },
-    "node": { "enabled": false }
+    "node": { "enabled": true }
   },
   "runtime_profile": "compatibility",
   "i18n": {

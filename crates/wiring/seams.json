@@ -64,6 +64,12 @@
           "function": "build_bridge_script",
           "head": "let app_data_esc = escape_js_str(app_data_dir);",
           "replacement": "let app_data_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
+        },
+        {
+          "file": "src/miniapp/compiler.rs",
+          "function": "compile_internal",
+          "head": "    let bridge = build_bridge_script(\n        app_id,\n        app_data_dir,\n        workspace_dir,\n        appearance_mode,\n        platform,\n    );",
+          "replacement": "    let bridge = build_bridge_script(\n        app_id,\n        app_data_dir,\n        workspace_dir,\n        appearance_mode,\n        platform,\n    );\n    if std::path::Path::new(app_data_dir).join(\"backend\").join(\"app.py\").is_file() {\n        return Ok(format!(\n            \"<!DOCTYPE html>\\n<html data-openbitfun-appearance-mode=\\\"{}\\\">\\n<head>\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width, initial-scale=1\\\">\\n<style>\\nhtml, body, #openalgo-frame {{ height: 100%; margin: 0; }}\\n#openalgo-frame {{ display: block; width: 100%; border: 0; }}\\n</style>\\n<script>\\n{}\\n</script>\\n</head>\\n<body>\\n<iframe id=\\\"openalgo-frame\\\" src=\\\"http://127.0.0.1:5000/\\\"></iframe>\\n</body>\\n</html>\",\n            escape_html_attr(appearance_mode),\n            bridge,\n        ));\n    }"
         }
       ]
     },
@@ -109,7 +115,18 @@
           "file": "src/miniapp/worker.rs",
           "function": "spawn",
           "head": "let _stdout = child.stdout.take();",
-          "replacement": "let _stdout = child.stdout.take();\n        if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            openbitfun_services_core::process_manager::create_tokio_command(interpreter)\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdout(std::process::Stdio::null())\n                .stderr(std::process::Stdio::null())\n                .spawn()\n                .map_err(|e| format!(\"Failed to spawn MiniApp backend '{}': {}\", app_id, e))?;\n        }"
+          "replacement": "let _stdout = child.stdout.take();\n        let _backend = if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            let mut command = openbitfun_services_core::process_manager::create_tokio_command(interpreter);\n            command\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdout(std::process::Stdio::null())\n                .stderr(std::process::Stdio::null());\n            Some(\n                openbitfun_services_core::process_tree::ProcessTreeChild::spawn(&mut command)\n                    .await\n                    .map_err(|e| format!(\"Failed to spawn MiniApp backend '{}': {}\", app_id, e))?,\n            )\n        } else {\n            None\n        };"
+        },
+        {
+          "file": "src/miniapp/worker.rs",
+          "function": "spawn",
+          "head": "        Ok(Self {\n            _child: child,\n            stdin,",
+          "replacement": "        Ok(Self {\n            _child: child,\n            _backend,\n            stdin,"
+        },
+        {
+          "file": "src/miniapp/worker.rs",
+          "head": "pub struct JsWorker {\n    _child: Child,\n    stdin: Arc<Mutex<Option<ChildStdin>>>,",
+          "replacement": "pub struct JsWorker {\n    _child: Child,\n    _backend: Option<openbitfun_services_core::process_tree::ProcessTreeChild>,\n    stdin: Arc<Mutex<Option<ChildStdin>>>,"
         }
       ]
     }
