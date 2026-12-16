@@ -67,19 +67,20 @@ function withLaidPath(where, environment) {
 function layPackageManager(held, environment) {
   const key = `${held.name}@${held.version}`;
   const laid = packageManagerLay.get(key);
-  if (laid !== undefined) return withLaidPath(laid, environment);
+  if (laid !== undefined) return laid;
   standRun('npm', ['install', '--global', `${held.name}@${held.version}`], { environment });
   const root = standRun('npm', ['root', '--global'], { environment }).read.trim();
   const where = dirname(dirname(join(root, held.name)));
   packageManagerLay.set(key, where);
-  return withLaidPath(where, environment);
+  return where;
 }
 
 function laidByPackageManager(command, cwd, environment) {
   if (command !== MADE_BY_PNPM) return null;
   const held = packageManagerAt(cwd ?? REPOSITORY_ROOT);
   if (held === null || held.name !== MADE_BY_PNPM) return null;
-  return layPackageManager(held, environment);
+  const where = layPackageManager(held, environment);
+  return withLaidPath(where, environment);
 }
 
 const MADE_BY_CARGO = 'cargo';
