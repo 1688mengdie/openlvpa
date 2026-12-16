@@ -7,6 +7,8 @@ const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
 const WORDINGS_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-wordings.json');
 
+const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
+
 const REWRITE_CRATE = 'crates/seams/rewrite';
 
 const EDGE_CRATE = 'lvpa_edge';
@@ -88,6 +90,7 @@ function landSpaceFrame() {
 
 function wordingScript() {
   const table = readJsonIn(WORDINGS_CARD);
+  const locales = Object.keys(readJsonIn(META_CARD).i18n.locales);
   const written = JSON.stringify(table).replace(/[\u007f-\uffff]/gu, (held) => `\\u${held.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return (
     '(()=>{' +
@@ -95,8 +98,15 @@ function wordingScript() {
     written +
     ',n=/(?:^|[^A-Za-z0-9])[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*$/,' +
     'r=/^[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*/,' +
-    'L=(v)=>{var g=String(v||"en-US").replace(/_/g,"-");' +
-    'return /^zh/i.test(g)?(/hant|tw|hk|mo/i.test(g)?"zh-TW":"zh-CN"):"en-US"};' +
+    `L=(function(K){return function(v){var g=String(v||"").replace(/_/g,"-");` +
+    'if(K.indexOf(g)>=0)return g;' +
+    'var b=g.split("-")[0],m=K.filter(function(k){return k.split("-")[0]===b});' +
+    'if(m.length===1)return m[0];' +
+    'if(m.length>1){var x=/hant|tw|hk|mo/i.test(g)?m.filter(function(k){return /hant|tw/i.test(k)}):m.filter(function(k){return !/hant|tw/i.test(k)});' +
+    'if(x.length>0)return x[0]}' +
+    'return K.indexOf("en-US")>=0?"en-US":K[0]}})([' +
+    locales.map((one) => JSON.stringify(one)).join(',') +
+    ']);' +
     'function m(s){var t=s.trim();if(!Object.prototype.hasOwnProperty.call(T,t))return false;' +
     'for(var i=0;i<t.length;i++){var c=t.charAt(i),a=t.charAt(i-1),b=t.charAt(i+1);' +
     'if((a&&/[A-Za-z0-9]/.test(a)||b&&/[A-Za-z0-9]/.test(b))&&/[A-Za-z0-9]/.test(c))return false}return true}' +

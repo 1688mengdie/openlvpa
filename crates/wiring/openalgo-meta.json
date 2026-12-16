@@ -24,6 +24,11 @@
         "description": "自托管的算法交易平台：下单、持仓、期权链、策略与回测。",
         "tags": ["交易", "期权", "策略"]
       },
+      "en-US": {
+        "name": "OpenAlgo Algorithmic Trading",
+        "description": "Self-hosted algorithmic trading platform: orders, positions, option chain, strategies and backtests.",
+        "tags": ["trading", "options", "strategy"]
+      },
       "zh-TW": {
         "name": "OpenAlgo 演算法交易",
         "description": "自托管的演算法交易平台：下單、持倉、選擇權鏈、策略與回測。",

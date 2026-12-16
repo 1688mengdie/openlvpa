@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   CARRIED_DIRECTORIES,
@@ -16,60 +16,46 @@ const APP_DIR = 'backend';
 
 const RUNTIME_DIR = ['python', 'current'];
 
-const ENVIRONMENT_FILE = '.env';
-
-const SAMPLE = '.sample.env';
-
-const PLACEHOLDERS = ['API_KEY_PEPPER', 'APP_KEY', 'FERNET_SALT'];
-
-const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
+const REQUIREMENTS_FILE = 'requirements.txt';
 
 const META_FILE = 'meta.json';
 
-const COMPILED_FILE = 'compiled.html';
+const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
 
 function carried(where) {
   return !where.split(sep).some((part) => CARRIED_DIRECTORIES.includes(part));
 }
 
-function environmentOf(served) {
-  const sample = join(served, SAMPLE);
-  const stated = existsSync(sample) ? readFileSync(sample, 'utf8') : '';
-  return `${stated
-    .replace(/\r\n/gu, '\n')
-    .split('\n')
-    .map((line) => {
-      const key = /^([A-Za-z_][A-Za-z0-9_]*)\s*=/u.exec(line);
-      if (key === null || !PLACEHOLDERS.includes(key[1])) return line;
-      return `${key[1]} = 'OPENALGO_PLACEHOLDER_${key[1]}_REGENERATE_BEFORE_USE'`;
-    })
-    .filter((line) => line !== '')
-    .join('\n')}\n`;
-}
-
-export function buildOpenAlgoPayload(project, environment) {
+function seated(project) {
   const source = takeRoot(project);
   const stated = backend(project);
-  const served = join(source, ...segmentsOf(stated.served));
-  const requirements = join(source, ...segmentsOf(stated.requirements));
-  const payload = payloadPlace();
-  rmSync(payload, { recursive: true, force: true });
-  mkdirSync(payload, { recursive: true });
-  const app = join(payload, APP_DIR);
-  cpSync(served, app, { recursive: true, dereference: true, filter: carried });
-  cpSync(requirements, join(payload, 'requirements.txt'));
-  const runtime = join(payload, ...RUNTIME_DIR);
-  run('python', ['-m', 'venv', '--copies', runtime], payload, environment);
+  return {
+    source,
+    served: join(source, ...segmentsOf(stated.served)),
+    requirements: join(source, ...segmentsOf(stated.requirements)),
+    payload: payloadPlace(),
+    runtime: join(payloadPlace(), ...RUNTIME_DIR),
+  };
+}
+
+export function installOpenAlgoDependencies(project, environment) {
+  const held = seated(project);
+  rmSync(held.payload, { recursive: true, force: true });
+  mkdirSync(held.payload, { recursive: true });
+  cpSync(held.served, join(held.payload, APP_DIR), { recursive: true, dereference: true, filter: carried });
+  cpSync(held.requirements, join(held.payload, REQUIREMENTS_FILE));
+  cpSync(META_CARD, join(held.payload, META_FILE));
+  run('python', ['-m', 'venv', '--copies', held.runtime], held.payload, environment);
   const interpreter = join(
-    runtime,
+    held.runtime,
     process.platform === 'win32' ? 'Scripts' : 'bin',
     process.platform === 'win32' ? 'python.exe' : 'python3',
   );
-  run(interpreter, ['-m', 'pip', 'install', '--no-warn-script-location', '-r', join(payload, 'requirements.txt')], payload, environment);
-  const text = environmentOf(served);
-  writeFileSync(join(app, ENVIRONMENT_FILE), text, 'utf8');
-  cpSync(META_CARD, join(payload, META_FILE));
-  writeFileSync(join(payload, COMPILED_FILE), '', 'utf8');
-  landPayload(payload, project);
-  rmSync(payload, { recursive: true, force: true });
+  run(interpreter, ['-m', 'pip', 'install', '--no-warn-script-location', '-r', join(held.payload, REQUIREMENTS_FILE)], held.payload, environment);
+}
+
+export function buildOpenAlgoRuntime(project) {
+  const held = seated(project);
+  landPayload(held.payload, project);
+  rmSync(held.payload, { recursive: true, force: true });
 }
