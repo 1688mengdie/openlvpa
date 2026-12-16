@@ -68,8 +68,8 @@
         {
           "file": "src/miniapp/bridge_builder.rs",
           "function": "build_bridge_script",
-          "head": "let app_id_esc = escape_js_str(app_id);",
-          "replacement": "let app_id_esc = escape_js_str(app_id);\n    let app_root_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
+          "head": "let app_data_esc = escape_js_str(app_data_dir);",
+          "replacement": "let app_data_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
         }
       ]
     },
