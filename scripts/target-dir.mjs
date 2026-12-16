@@ -57,8 +57,11 @@ function packageManagerAt(cwd) {
 function withLaidPath(where, environment) {
   const separator = process.platform === 'win32' ? ';' : ':';
   const held = environment.PATH ?? environment.Path ?? '';
-  const raised = held === '' ? where : `${where}${separator}${held}`;
-  return { ...environment, PATH: raised, Path: raised };
+  const lifted = held === '' ? where : `${where}${separator}${held}`;
+  if (environment.PATH === undefined && environment.Path !== undefined) {
+    return { ...environment, Path: lifted };
+  }
+  return { ...environment, PATH: lifted };
 }
 
 function layPackageManager(held, environment) {
@@ -79,9 +82,28 @@ function laidByPackageManager(command, cwd, environment) {
   return layPackageManager(held, environment);
 }
 
+const MADE_BY_CARGO = 'cargo';
+
+const SEPARATOR = process.platform === 'win32' ? ';' : ':';
+
+const READ_ON_PATH = process.platform === 'win32' ? 'cargo.exe' : 'cargo';
+
+function laidByToolchain(command, environment) {
+  if (command !== MADE_BY_CARGO) return null;
+  const home = environment.CARGO_HOME;
+  if (home === undefined || home === '') return null;
+  const where = join(home, 'bin');
+  if (!existsSync(join(where, READ_ON_PATH))) return null;
+  const held = environment.PATH ?? environment.Path ?? '';
+  const entries = held.split(SEPARATOR).filter((entry) => entry !== '');
+  if (entries.includes(where)) return null;
+  return withLaidPath(where, environment);
+}
+
 function program(command, args, environment, cwd) {
   const settings = environment ?? process.env;
-  const raised = laidByPackageManager(command, cwd, settings) ?? settings;
+  const withPackageManager = laidByPackageManager(command, cwd, settings) ?? settings;
+  const raised = laidByToolchain(command, withPackageManager) ?? withPackageManager;
   const file = laidOnPath(command, raised, LAID[command] ?? LAID.other);
   if (!runFile(file)) return { file, argv: args, opts: {}, environment: raised };
   return {
