@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
@@ -21,14 +21,6 @@ const WORK_PLACE = '中间区';
 const REWRITE_TOOLING = ['crates', 'seams', 'rewrite'];
 
 const CARRIED_DIRECTORIES = ['.git', 'node_modules'];
-
-const MINIAPP_META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
-
-const MINIAPP_INDEX_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-index.html');
-
-const MINIAPP_STYLE_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-style.css');
-
-const EMPTY_SOURCE_FILE = '';
 
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');
@@ -137,38 +129,6 @@ function hiddenFromWalk(where) {
   );
 }
 
-export function miniappDir(project) {
-  return mirrorRoot(project);
-}
-
-export function miniappSourceFiles() {
-  return [
-    ['index.html', MINIAPP_INDEX_CARD],
-    ['style.css', MINIAPP_STYLE_CARD],
-    ['ui.js', null],
-    ['worker.js', null],
-  ];
-}
-
-export function landMiniApp(project) {
-  const at = miniappDir(project);
-  mkdirSync(join(at, 'source'), { recursive: true });
-  cpSync(MINIAPP_META_CARD, join(at, 'meta.json'));
-  for (const [name, card] of miniappSourceFiles()) {
-    if (card === null) {
-      writeFileSync(join(at, 'source', name), EMPTY_SOURCE_FILE);
-      continue;
-    }
-    cpSync(card, join(at, 'source', name));
-  }
-  writeFileSync(
-    join(at, 'package.json'),
-    `${JSON.stringify({ name: `miniapp-${project.id}`, private: true, dependencies: {} }, null, 2)}\n`,
-  );
-  writeFileSync(join(at, 'storage.json'), '{}\n');
-  return at;
-}
-
 export function payloadPlace() {
   return workPath('openalgo-payload');
 }
@@ -178,12 +138,10 @@ export function miniappBundlePlace(id) {
 }
 
 export function landPayload(payload, project) {
-  const at = landMiniApp(project);
-  cpSync(payload, at, { recursive: true, dereference: true });
   const bundle = miniappBundlePlace(project.id);
   rmSync(bundle, { recursive: true, force: true });
   cpSync(payload, bundle, { recursive: true, dereference: true });
-  return at;
+  return bundle;
 }
 
 export function landTreeCards() {
