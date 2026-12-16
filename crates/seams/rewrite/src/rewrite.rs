@@ -228,9 +228,9 @@ enum Anchor {
 impl Anchor {
     fn parse(&self, text: &str) -> Result<Vec<Atom>, String> {
         let held = match self {
-            Anchor::Item(_) => sequence(syn::parse_str::<Item>(text)?.to_token_stream()),
-            Anchor::Stmt(_) => sequence(syn::parse_str::<Stmt>(text)?.to_token_stream()),
-            Anchor::Expr(_) => sequence(syn::parse_str::<Expr>(text)?.to_token_stream()),
+            Anchor::Item(_) => sequence(parse_str::<Item>(text)?.to_token_stream()),
+            Anchor::Stmt(_) => sequence(parse_str::<Stmt>(text)?.to_token_stream()),
+            Anchor::Expr(_) => sequence(parse_str::<Expr>(text)?.to_token_stream()),
         };
         Ok(held)
     }
@@ -244,14 +244,18 @@ impl Anchor {
     }
 }
 
+fn parse_str<T: syn::parse::Parse>(text: &str) -> Result<T, String> {
+    syn::parse_str::<T>(text).map_err(|error| error.to_string())
+}
+
 fn anchor(head: &str) -> Result<Anchor, String> {
-    if let Ok(one) = syn::parse_str::<Item>(head) {
+    if let Ok(one) = parse_str::<Item>(head) {
         return Ok(Anchor::Item(one));
     }
-    if let Ok(one) = syn::parse_str::<Stmt>(head) {
+    if let Ok(one) = parse_str::<Stmt>(head) {
         return Ok(Anchor::Stmt(one));
     }
-    if let Ok(one) = syn::parse_str::<Expr>(head) {
+    if let Ok(one) = parse_str::<Expr>(head) {
         return Ok(Anchor::Expr(one));
     }
     Err(format!("`{head}` stands as no item, no statement and no expression"))
@@ -264,14 +268,14 @@ fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
 }
 
 fn whole(text: &str, file: &syn::File, head: &str) -> Result<Option<Range<usize>>, String> {
-    let Ok(stated) = syn::parse_str::<Item>(head) else {
+    let Ok(stated) = parse_str::<Item>(head) else {
         return Ok(None);
     };
     let stated = sequence(stated.to_token_stream());
     let stated = &stated[trunk(&stated)];
     let mut found = Vec::new();
     for range in declared(file) {
-        let Ok(one) = syn::parse_str::<Item>(&text[range.clone()]) else {
+        let Ok(one) = parse_str::<Item>(&text[range.clone()]) else {
             continue;
         };
         let held = sequence(one.to_token_stream());
