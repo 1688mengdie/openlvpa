@@ -1,11 +1,9 @@
 import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
-import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
+import { adapterCrates, mirrorRoot, productRoot, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
-
-const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
 
 const REWRITE_CRATE = 'crates/seams/rewrite';
 
@@ -41,18 +39,6 @@ function landEdgeDependency(edge) {
 
 function seamRoot() {
   return mirrorRoot(seriesHome());
-}
-
-function landWebHostedFrame() {
-  return [
-    {
-      file: 'src/nsh-ui/src/ui/miniAppFrame.tsx',
-      after: 'postToHost({ type: "render", html, shim: SPACE_FRAME_SHIM });',
-      insert: [
-        'postToHost({ type: "render", html, shim: [props.session.bootstrap()?.bridgeScript, SPACE_FRAME_SHIM].filter(Boolean).join("\\n") });',
-      ],
-    },
-  ];
 }
 
 function carryRewrite() {
@@ -123,7 +109,6 @@ export function applySeams(environment = process.env) {
         '[join(root, "resources/miniapps/openalgo"), "resources/miniapps/openalgo"],',
       ],
     },
-    ...landWebHostedFrame(),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
