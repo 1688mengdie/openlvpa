@@ -23,8 +23,6 @@ const META_FILE = 'meta.json';
 
 const COMPILED_FILE = 'compiled.html';
 
-const PLACEHOLDER_COMPILED = '<!DOCTYPE html><html><body>Loading...</body></html>';
-
 function carried(where) {
   return !where.split(sep).some((part) => SKIPPED.includes(part));
 }
@@ -66,7 +64,7 @@ export function buildOpenAlgoPayload(project, environment) {
   const text = environmentOf(served);
   writeFileSync(join(app, ENVIRONMENT_FILE), text, 'utf8');
   cpSync(META_CARD, join(payload, META_FILE));
-  writeFileSync(join(payload, COMPILED_FILE), PLACEHOLDER_COMPILED, 'utf8');
+  writeFileSync(join(payload, COMPILED_FILE), '', 'utf8');
   landPayload(payload, project);
   rmSync(payload, { recursive: true, force: true });
 }
