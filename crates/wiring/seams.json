@@ -45,8 +45,8 @@
         {
           "file": "src/miniapp/builtin.rs",
           "function": "builtin_miniapp_bundles_keep_product_domain_asset_owner_contract",
-          "head": "let ids = BUILTIN_APPS.iter().map(|app| app.id).collect::<Vec<_>>();\n\n        assert_eq!(\n            ids,\n            vec![\n                \"builtin-gomoku\",\n                \"builtin-daily-divination\",\n                \"builtin-regex-playground\",\n                \"builtin-coding-selfie\",\n                \"builtin-ppt-live\",\n            ]\n        );\n",
-          "replacement": ""
+          "head": "assert_eq!(\n            ids,\n            vec![\n                \"builtin-gomoku\",\n                \"builtin-daily-divination\",\n                \"builtin-regex-playground\",\n                \"builtin-coding-selfie\",\n                \"builtin-ppt-live\",\n            ]\n        );",
+          "replacement": "assert_eq!(\n            ids,\n            vec![\n                \"builtin-gomoku\",\n                \"builtin-daily-divination\",\n                \"builtin-regex-playground\",\n                \"builtin-coding-selfie\",\n                \"builtin-ppt-live\",\n                \"openalgo\",\n            ]\n        );"
         },
         {
           "file": "src/miniapp/builtin.rs",
