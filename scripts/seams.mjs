@@ -63,10 +63,10 @@ function landSpaceFrame() {
     },
     {
       file,
-      after: '        html,',
+      after: 'html,',
       insert: [
-        '        html,',
-        `        bridgeScript: [text(answer?.bridgeScript), ${JSON.stringify(wordingScript())}].filter(Boolean).join("\\n"),`,
+        'html,',
+        `bridgeScript: [text(answer?.bridgeScript), ${JSON.stringify(wordingScript())}].filter(Boolean).join("\\n"),`,
       ],
     },
   ];

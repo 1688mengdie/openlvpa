@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   CARRIED_DIRECTORIES,
@@ -23,15 +23,7 @@ const META_FILE = 'meta.json';
 
 const META_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json');
 
-const ASSET_FILES = Object.freeze({
-  'index.html':
-    '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>\n' +
-    'try { if (window.app && window.app.sourceUrl) location.replace(window.app.sourceUrl); } catch (e) {}\n' +
-    '</script></body></html>\n',
-  'style.css': '/* openalgo */\n',
-  'ui.js': '/* openalgo */\n',
-  'worker.js': 'module.exports = {};\n',
-});
+const ASSET_DIR = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-assets');
 
 function carried(where) {
   return !where.split(sep).some((part) => CARRIED_DIRECTORIES.includes(part));
@@ -52,9 +44,7 @@ function seated(project) {
 export function installBuiltinAsset(project) {
   const place = builtinAssetPlace(project.id);
   mkdirSync(place, { recursive: true });
-  for (const [name, content] of Object.entries(ASSET_FILES)) {
-    writeFileSync(join(place, name), content, 'utf8');
-  }
+  cpSync(ASSET_DIR, place, { recursive: true });
   cpSync(META_CARD, join(place, META_FILE));
 }
 
