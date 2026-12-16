@@ -1,4 +1,4 @@
-import { cpSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { adapterCrates, mirrorRoot, productRoot, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
@@ -21,6 +21,10 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
 ]);
 
 const DESKTOP_MEMBER = 'src/apps/desktop';
+
+const TOOLCHAIN_CARD = 'rust-toolchain.toml';
+
+const RUST_VERSION_OWNER = 'src/apps/desktop-nsh/native';
 
 function declaredPath(inside) {
   return join(productRoot(), ...segmentsOf(inside));
@@ -98,6 +102,19 @@ function carryRewrite() {
   return to;
 }
 
+function toolchainChannel() {
+  const owner = join(productRoot(), ...segmentsOf(RUST_VERSION_OWNER), CARD);
+  const said = readFileSync(owner, 'utf8');
+  const found = said.match(/^[ \t]*rust-version[ \t]*=[ \t]*["']([^"']+)["']/mu);
+  if (found === null) throw new Error(`${owner} states no rust-version`);
+  return found[1];
+}
+
+function landToolchain(tool) {
+  writeFileSync(join(tool, TOOLCHAIN_CARD), `[toolchain]\nchannel = "${toolchainChannel()}"\n`, 'utf8');
+  cpSync(join(tool, TOOLCHAIN_CARD), join(productRoot(), TOOLCHAIN_CARD));
+}
+
 function buildRewrite(tool, environment) {
   const target = join(tool, 'target');
   standRun('cargo', ['build', '--manifest-path', join(tool, CARD)], {
@@ -151,6 +168,7 @@ function landDesktopEdgeDependency() {
 export function applySeams(environment = process.env) {
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   const tool = carryRewrite();
+  landToolchain(tool);
   const rewrite = buildRewrite(tool, environment);
   const rows = [
     landEdgeDependency(edge),
