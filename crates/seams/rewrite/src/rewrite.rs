@@ -167,12 +167,7 @@ fn trunk(held: &[Atom]) -> &[Atom] {
         break;
     }
     let mut end = held.len();
-    while end > at
-        && matches!(
-            held.get(end - 1),
-            Some(Atom::Punct(';', _)) | Some(Atom::Close(Delimiter::Brace)) | Some(Atom::Open(Delimiter::Brace))
-        )
-    {
+    while end > at && matches!(held.get(end - 1), Some(Atom::Punct(';', _)) | Some(Atom::Close(Delimiter::Brace))) {
         end -= 1;
     }
     &held[at..end]

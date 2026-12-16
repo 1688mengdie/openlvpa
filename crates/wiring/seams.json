@@ -51,8 +51,8 @@
         },
         {
           "file": "src/plugin_host.rs",
-          "head": "fn absolutize_existing_entry(\n    entry: PathBuf,\n    spec: PluginHostLaunchSpec,\n) -> crate::OpenBitFunResult<PathBuf> {",
-          "replacement": "pub fn miniapp_bundle_candidates(executable: &Path, bundle_name: &Path) -> Vec<PathBuf> {\n    let Some(executable_directory) = executable.parent() else {\n        return Vec::new();\n    };\n    let relative = Path::new(\"resources\").join(\"miniapps\").join(bundle_name);\n    let mut candidates = vec![executable_directory.join(&relative)];\n    if let Some(parent) = executable_directory.parent() {\n        candidates.push(parent.join(\"Resources\").join(&relative));\n        if let Some(binary_name) = executable.file_name() {\n            candidates.push(parent.join(\"lib\").join(binary_name).join(&relative));\n            candidates.push(parent.join(\"share\").join(binary_name).join(&relative));\n        }\n    }\n    candidates\n}\n\nfn absolutize_existing_entry(\n    entry: PathBuf,\n    spec: PluginHostLaunchSpec,\n) -> crate::OpenBitFunResult<PathBuf> {"
+          "head": "fn absolutize_existing_entry(\n    entry: PathBuf,\n    spec: PluginHostLaunchSpec,\n) -> crate::OpenBitFunResult<PathBuf> {\n    let entry = if entry.is_absolute() {\n        entry\n    } else {\n        std::env::current_dir()\n            .map_err(crate::OpenBitFunError::Io)?\n            .join(entry)\n    };\n    if !entry.is_file() {\n        return Err(crate::OpenBitFunError::NotFound(format!(\n            \"{} plugin host entry does not exist: {}. Set {} in development.\",\n            spec.runtime_name,\n            entry.display(),\n            spec.entry_env\n        )));\n    }\n    Ok(entry)\n}",
+          "replacement": "pub fn miniapp_bundle_candidates(executable: &Path, bundle_name: &Path) -> Vec<PathBuf> {\n    let Some(executable_directory) = executable.parent() else {\n        return Vec::new();\n    };\n    let relative = Path::new(\"resources\").join(\"miniapps\").join(bundle_name);\n    let mut candidates = vec![executable_directory.join(&relative)];\n    if let Some(parent) = executable_directory.parent() {\n        candidates.push(parent.join(\"Resources\").join(&relative));\n        if let Some(binary_name) = executable.file_name() {\n            candidates.push(parent.join(\"lib\").join(binary_name).join(&relative));\n            candidates.push(parent.join(\"share\").join(binary_name).join(&relative));\n        }\n    }\n    candidates\n}\n\nfn absolutize_existing_entry(\n    entry: PathBuf,\n    spec: PluginHostLaunchSpec,\n) -> crate::OpenBitFunResult<PathBuf> {\n    let entry = if entry.is_absolute() {\n        entry\n    } else {\n        std::env::current_dir()\n            .map_err(crate::OpenBitFunError::Io)?\n            .join(entry)\n    };\n    if !entry.is_file() {\n        return Err(crate::OpenBitFunError::NotFound(format!(\n            \"{} plugin host entry does not exist: {}. Set {} in development.\",\n            spec.runtime_name,\n            entry.display(),\n            spec.entry_env\n        )));\n    }\n    Ok(entry)\n}"
         },
         {
           "file": "src/miniapp/manager.rs",
@@ -65,12 +65,6 @@
     {
       "crate": "src/crates/contracts/product-domains",
       "statements": [
-        {
-          "file": "src/miniapp/bridge_builder.rs",
-          "function": "build_bridge_script",
-          "head": "appDataDir: {app_data_esc},",
-          "replacement": "appDataDir: {app_root_esc},"
-        },
         {
           "file": "src/miniapp/bridge_builder.rs",
           "function": "build_bridge_script",
@@ -91,7 +85,7 @@
         {
           "file": "src/miniapp_desktop/inline.rs",
           "function": "open",
-          "head": "    Ok(json!({\n        \"presentationCapabilities\": capabilities,",
+          "head": "    Ok(json!({\n        \"presentationCapabilities\": capabilities,\n        \"transferConfirmed\": transfer_confirmed,\n        \"instance\": instance,\n        \"view\": view,\n        \"app\": document,\n        \"hostEpoch\": host.instances.snapshot().host_epoch,\n        \"locale\": locale,\n        \"appearanceMode\": appearance,\n    }))",
           "replacement": "    Ok(json!({\n        \"presentationCapabilities\": capabilities,\n        \"transferConfirmed\": transfer_confirmed,\n        \"instance\": instance,\n        \"view\": view,\n        \"app\": document,\n        \"hostEpoch\": host.instances.snapshot().host_epoch,\n        \"locale\": locale,\n        \"appearanceMode\": appearance,\n        \"bridgeScript\": openbitfun_product_domains::miniapp::bridge_builder::build_bridge_script(\n            &miniapp.id,\n            &crate::host::State::from(app.state::<crate::api::AppState>())\n                .miniapp_manager\n                .path_manager()\n                .miniapp_dir(&miniapp.id)\n                .to_string_lossy(),\n            workspace.as_deref().unwrap_or(\"\"),\n            &appearance,\n            if cfg!(target_os = \"windows\") {\n                \"win32\"\n            } else if cfg!(target_os = \"macos\") {\n                \"darwin\"\n            } else {\n                \"linux\"\n            },\n        ),\n    }))"
         },
         {
