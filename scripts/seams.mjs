@@ -143,6 +143,21 @@ function landNshUi() {
   ];
 }
 
+function landEntrances() {
+  return [
+    {
+      file: 'package.json',
+      after: '"desktop:build": "node scripts/desktop-nsh-package.mjs",',
+      insert: ['"desktop:build": "node ../scripts/run-chain.mjs desktop:build",'],
+    },
+    {
+      file: 'package.json',
+      after: '"desktop:dev": "node scripts/desktop-nsh-dev.mjs",',
+      insert: ['"desktop:dev": "node ../scripts/run-chain.mjs desktop:dev",'],
+    },
+  ];
+}
+
 function carryRewrite() {
   const from = join(REPOSITORY_ROOT, ...segmentsOf(REWRITE_CRATE));
   const to = workPath('tools', 'rewrite');
@@ -222,6 +237,7 @@ export function applySeams(environment = process.env) {
       ],
     },
     ...landNshUi(),
+    ...landEntrances(),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
