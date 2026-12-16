@@ -1,0 +1,87 @@
+use std::collections::HashMap;
+
+use crate::AIConfig;
+use crate::QoderSignedRequest;
+use crate::X_TAIJI_QODER_KEY;
+use crate::X_TAIJI_QODER_UID;
+use crate::X_TAIJI_QODER_USER_INFO;
+use crate::login::MODEL_BASE_URL;
+use crate::machine::qoder_machine_id;
+use crate::wasm::QoderWasm;
+
+pub const QODER_COSY_VERSION: &str = "1.1.23";
+
+pub fn gateway_model_key(display_name: &str) -> &str {
+    display_name.trim()
+}
+
+fn signature_materials(config: &AIConfig) -> Option<(&str, &str, &str)> {
+    let headers = config.custom_headers.as_ref()?;
+    let uid = headers.get(X_TAIJI_QODER_UID)?.as_str();
+    let user_info = headers.get(X_TAIJI_QODER_USER_INFO)?.as_str();
+    let key = headers.get(X_TAIJI_QODER_KEY)?.as_str();
+    if uid.is_empty() || user_info.is_empty() || key.is_empty() {
+        return None;
+    }
+    Some((uid, user_info, key))
+}
+
+fn resolve_materials(config: &AIConfig) -> Option<HashMap<String, String>> {
+    if let Some((uid, user_info, key)) = signature_materials(config) {
+        return Some(HashMap::from([
+            (X_TAIJI_QODER_UID.to_string(), uid.to_string()),
+            (X_TAIJI_QODER_USER_INFO.to_string(), user_info.to_string()),
+            (X_TAIJI_QODER_KEY.to_string(), key.to_string()),
+        ]));
+    }
+    let token = config.api_key.trim();
+    if token.is_empty() || !token.starts_with("pt-") {
+        return None;
+    }
+    crate::login::materials_for_pat(token)
+}
+
+pub(crate) fn signed_request(
+    config: &AIConfig,
+    url: &str,
+    body: &str,
+    model_key: &str,
+) -> Option<QoderSignedRequest> {
+    if !crate::is_qoder_url(url) {
+        return None;
+    }
+    let materials = resolve_materials(config)?;
+    let uid = materials.get(X_TAIJI_QODER_UID)?;
+    let encrypt_user_info = materials.get(X_TAIJI_QODER_USER_INFO)?;
+    let key = materials.get(X_TAIJI_QODER_KEY)?;
+    let user_info = serde_json::json!({
+        "uid": uid,
+        "encrypt_user_info": encrypt_user_info,
+        "key": key,
+    })
+    .to_string();
+
+    let mut runtime = QoderWasm::instantiate()?;
+    let machine_id = qoder_machine_id()?;
+    let ctx = runtime.context_new(
+        &machine_id,
+        QODER_COSY_VERSION,
+        &user_info,
+        r#"{"client_type":5}"#,
+    )?;
+    let gateway_key = gateway_model_key(model_key);
+    let prepared = runtime.prepare_infer_request(
+        ctx,
+        MODEL_BASE_URL,
+        body,
+        Some(gateway_key),
+        Some("system"),
+    )?;
+    let headers = prepared.headers()?;
+    let body = prepared.body.unwrap_or_else(|| body.as_bytes().to_vec());
+    Some(QoderSignedRequest {
+        url: prepared.url,
+        headers,
+        body,
+    })
+}

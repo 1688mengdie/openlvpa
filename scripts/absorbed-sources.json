@@ -1,0 +1,28 @@
+{
+  "projects": [
+    {
+      "id": "openbitfun",
+      "product": ".",
+      "url": "https://github.com/GCWing/BitFun.git",
+      "branch": "2.0.0-beta-prerelease",
+      "sync": {
+        "mechanism": "cargo-workspace"
+      }
+    },
+    {
+      "id": "openalgo",
+      "product": "openalgo",
+      "url": "https://github.com/marketcalls/openalgo.git",
+      "branch": "main",
+      "sync": {
+        "mechanism": "python-payload",
+        "backend": {
+          "root": "openalgo",
+          "entry": "openalgo/app.py",
+          "requirements": "requirements.txt",
+          "served": "."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "crates": [
+    { "name": "lvpa_edge", "at": "crates/seams/edge" },
+    { "name": "lvpa-codebuddy-adapter", "at": "crates/seams/codebuddy-adapter" },
+    { "name": "lvpa-qoder-adapter", "at": "crates/seams/qoder-adapter" }
+  ]
+}
