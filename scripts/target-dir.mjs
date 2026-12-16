@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,8 +37,27 @@ function line(file, args) {
   return `"${[at, ...args.map(word)].join(' ')}"`;
 }
 
-function program(command, args, environment) {
-  const file = laidOnPath(command, environment);
+const MADE_BY_PNPM = 'pnpm';
+
+function packageManagerAt(cwd) {
+  const at = join(cwd, 'package.json');
+  if (!existsSync(at)) return null;
+  const named = JSON.parse(readFileSync(at, 'utf8')).packageManager;
+  const held = /^([a-z]+)@([^+\s]+)/u.exec(named ?? '');
+  return held === null ? null : { name: held[1], version: held[2] };
+}
+
+function laidByPackageManager(command, cwd, environment) {
+  const held = packageManagerAt(cwd);
+  if (command !== MADE_BY_PNPM || held === null || held.name !== MADE_BY_PNPM) return null;
+  const at = join(environment.APPDATA ?? '', 'npm', 'node_modules', MADE_BY_PNPM);
+  const bin = join(at, 'bin', 'pnpm.mjs');
+  if (!existsSync(bin)) return null;
+  return JSON.parse(readFileSync(join(at, 'package.json'), 'utf8')).version === held.version ? bin : null;
+}
+
+function program(command, args, environment, cwd) {
+  const file = laidByPackageManager(command, cwd, environment) ?? laidOnPath(command, environment);
   if (!runFile(file)) return { file, argv: args, opts: {} };
   return {
     file: environment.ComSpec ?? 'cmd.exe',
@@ -64,7 +83,7 @@ function failed(command, args, cwd, environment, status, said) {
 }
 
 export function standRun(command, args, { environment, cwd = REPOSITORY_ROOT, ...options } = {}) {
-  const held = program(command, args, environment);
+  const held = program(command, args, environment, cwd);
   const { file, argv } = held;
   const settled = spawnSync(file, argv, { ...held.opts, ...options, cwd, maxBuffer: 1024 * 1024 * 1024, env: environment });
   if (settled.error !== undefined) {
@@ -84,7 +103,7 @@ export function run(command, args, cwd, environment) {
 }
 
 export async function speakRun(command, args, { environment, cwd = REPOSITORY_ROOT, ...options } = {}) {
-  const held = program(command, args, environment);
+  const held = program(command, args, environment, cwd);
   const { file, argv } = held;
   return new Promise((resolve, reject) => {
     const child = spawn(file, argv, { ...held.opts, ...options, cwd, env: environment });
