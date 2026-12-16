@@ -227,7 +227,6 @@ pub(crate) fn codebuddy_request_headers(
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
-    debug_assert!(is_codebuddy_url(url));
     let mut headers: Vec<(&'static str, String)> = Vec::with_capacity(40);
 
     let anonymous = pinned_anonymous_identity();
