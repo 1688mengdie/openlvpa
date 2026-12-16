@@ -24,17 +24,27 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
 
 const DESKTOP_MEMBER = 'src/apps/desktop';
 
+const PROVIDERS_MEMBER = 'third_party/agent-sdk/src/crates/providers';
+
 function declaredPath(inside) {
   return join(productRoot(), ...segmentsOf(inside));
 }
 
 function landEdgeDependency(edge) {
-  return {
-    file: CARD,
-    table: ['workspace', 'dependencies'],
-    key: EDGE_CRATE,
-    value: { set: `{ path = ${JSON.stringify(relative(productRoot(), declaredPath(edge.at)).split(sep).join('/'))} }` },
-  };
+  return [
+    {
+      file: CARD,
+      table: ['workspace', 'dependencies'],
+      key: EDGE_CRATE,
+      value: { set: `{ path = ${JSON.stringify(relative(productRoot(), declaredPath(edge.at)).split(sep).join('/'))} }` },
+    },
+    {
+      file: `${PROVIDERS_MEMBER}/${CARD}`,
+      table: ['dependencies'],
+      key: EDGE_CRATE,
+      value: { set: `{ path = ${JSON.stringify(relative(declaredPath(PROVIDERS_MEMBER), declaredPath(edge.at)).split(sep).join('/'))} }` },
+    },
+  ];
 }
 
 function seamRoot() {
@@ -201,9 +211,9 @@ function landMembersCard(rewrite, environment) {
   }));
 }
 
-function landWorkspaceDependencies() {
+function forWorkspaceDependencies(file) {
   return WORKSPACE_DEPENDENCIES.map(([key, value]) => ({
-    file: CARD,
+    file,
     table: ['workspace', 'dependencies'],
     key,
     value: { set: value },
@@ -224,8 +234,9 @@ export function applySeams(environment = process.env) {
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
   const rows = [
-    landEdgeDependency(edge),
-    ...landWorkspaceDependencies(),
+    ...landEdgeDependency(edge),
+    ...forWorkspaceDependencies(CARD),
+    ...forWorkspaceDependencies(`${PROVIDERS_MEMBER}/${CARD}`),
     landDesktopEdgeDependency(),
     ...landMembersCard(rewrite, environment),
     {
