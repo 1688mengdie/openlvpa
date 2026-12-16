@@ -97,16 +97,8 @@ function landResources(bundle) {
   return [
     {
       file: 'scripts/desktop-nsh-package-common.mjs',
-      after: 'export function backendResources({ webSite, dshProfile = null }) {',
-      insert: ['const present = join(root, "target", "desktop-dev");'],
-    },
-    {
-      file: 'scripts/desktop-nsh-package-common.mjs',
-      after: '[join(desktop, "resources/worker_host.js"), "resources/worker_host.js"],',
-      insert: [
-        `[join(present, "backend"), "resources/${bundle}/backend"],`,
-        `[join(present, "python"), "resources/${bundle}/python"],`,
-      ],
+      after: '    [join(root, "THIRD_PARTY_NOTICES.md"), "THIRD_PARTY_NOTICES.md"],',
+      insert: [`    [join(root, "resources/${bundle}"), "resources/${bundle}"],`],
     },
   ];
 }

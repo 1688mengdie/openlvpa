@@ -12,7 +12,7 @@ import {
   workPath,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { buildOpenAlgoRuntime, installBuiltinAsset, installOpenAlgoDependencies, stageOpenAlgoRuntime } from './openalgo-payload.mjs';
+import { buildOpenAlgoRuntime, installBuiltinAsset, installOpenAlgoDependencies } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
@@ -31,12 +31,11 @@ export async function compose(projects, environment) {
   take(projects, environment);
   const payload = payloadProject(projects, PAYLOAD_ID);
   installOpenAlgoDependencies(payload, environment);
-  const runtime = buildOpenAlgoRuntime(payload);
+  buildOpenAlgoRuntime(payload);
   landTreeCards();
   syncAbsorbedMembers();
   installBuiltinAsset(payload);
   applySeams(environment);
-  stageOpenAlgoRuntime(runtime);
   rmSync(workPath(), { recursive: true, force: true });
   return payload.id;
 }
