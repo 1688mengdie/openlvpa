@@ -198,9 +198,5 @@ export function landTreeCards() {
       filter: (at) => at === from || !hiddenFromWalk(relative(from, at).split(sep).join('/')),
     });
   }
-  for (const project of absorbedProjects().filter((held) => mechanism(held) === PAYLOAD_MECHANISM)) {
-    rmSync(mirrorRoot(project), { recursive: true, force: true });
-    rmSync(miniappBundlePlace(project.id), { recursive: true, force: true });
-  }
 }
 

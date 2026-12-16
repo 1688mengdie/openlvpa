@@ -113,9 +113,7 @@ function toolchainChannel() {
 function landToolchain(tool) {
   const channel = toolchainChannel();
   for (const at of [tool, productRoot()]) {
-    const card = join(at, TOOLCHAIN_CARD);
-    if (existsSync(card)) continue;
-    writeFileSync(card, `[toolchain]\nchannel = "${channel}"\n`, 'utf8');
+    writeFileSync(join(at, TOOLCHAIN_CARD), `[toolchain]\nchannel = "${channel}"\n`, 'utf8');
   }
 }
 
