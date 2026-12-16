@@ -28,9 +28,9 @@ function take(projects, environment) {
 export async function compose(projects, environment) {
   rmSync(productRoot(), { recursive: true, force: true });
   mkdirSync(workPath(), { recursive: true });
+  const payload = payloadProject(projects, PAYLOAD_ID);
   try {
     take(projects, environment);
-    const payload = payloadProject(projects, PAYLOAD_ID);
     installOpenAlgoDependencies(payload, environment);
     buildOpenAlgoRuntime(payload);
     landTreeCards();
