@@ -45,14 +45,8 @@
         {
           "file": "src/miniapp/bridge_builder.rs",
           "function": "build_csp_content",
-          "head": "    let connect_src = if net_allow.is_empty() {\n        \"'self'\".to_string()\n    } else if net_allow.contains(&\"*\") {\n        \"'self' *\".to_string()\n    } else {\n        let safe: Vec<String> = net_allow\n            .iter()\n            .map(|d| {\n                d.replace('&', \"&amp;\")\n                    .replace('<', \"&lt;\")\n                    .replace('>', \"&gt;\")\n                    .replace('\"', \"&quot;\")\n            })\n            .collect();\n        format!(\"'self' https://esm.sh {}\", safe.join(\" \"))\n    };",
-          "replacement": "    let connect_src = if net_allow.is_empty() {\n        \"'self'\".to_string()\n    } else if net_allow.contains(&\"*\") {\n        \"'self' *\".to_string()\n    } else {\n        let safe: Vec<String> = net_allow\n            .iter()\n            .map(|d| {\n                d.replace('&', \"&amp;\")\n                    .replace('<', \"&lt;\")\n                    .replace('>', \"&gt;\")\n                    .replace('\"', \"&quot;\")\n            })\n            .collect();\n        format!(\"'self' https://esm.sh {}\", safe.join(\" \"))\n    };\n    let frame_src = \"blob: data: http://127.0.0.1:5000\";"
-        },
-        {
-          "file": "src/miniapp/bridge_builder.rs",
-          "function": "build_csp_content",
           "head": "    format!(\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\",\n        connect_src\n    )",
-          "replacement": "    format!(\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src {}; object-src 'none'; base-uri 'self';\",\n        connect_src, frame_src\n    )"
+          "replacement": "    format!(\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {} http://127.0.0.1:5000; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src blob: data: http://127.0.0.1:5000; object-src 'none'; base-uri 'self';\",\n        connect_src\n    )"
         },
         {
           "file": "src/miniapp/builtin.rs",
