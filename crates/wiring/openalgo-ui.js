@@ -4,21 +4,21 @@
   const root = String(app.appDataDir || "").replace(/\/+$/u, "");
   const wordings = {};
 
-  const write = (selector, attribute, bind) => {
+  const write = (selector, attribute) => {
     for (const host of document.querySelectorAll(selector)) {
-      const key = String(host.getAttribute(bind) || "");
+      const key = String(host.getAttribute("data-i18n") || "");
       const table = wordings[key];
       if (!table) continue;
       const next = app.t(table, key);
-      if (attribute === null) host.textContent = next;
-      else host.setAttribute(attribute, next);
+      const bound = host.getAttribute("data-i18n-attr");
+      const name = bound === null ? attribute : bound;
+      if (name === null) host.textContent = next;
+      else host.setAttribute(name, next);
     }
   };
 
   const render = () => {
-    write("[data-i18n]", null, "data-i18n");
-    write("[data-i18n-placeholder]", "placeholder", "data-i18n-placeholder");
-    write("[data-i18n-title]", "title", "data-i18n-title");
+    write("[data-i18n]", null);
   };
 
   Promise.resolve(app.fs.readFile(root + "/source/wordings.json"))

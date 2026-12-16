@@ -8,3 +8,7 @@ body,
   height: 100%;
   margin: 0;
 }
+
+[data-i18n] {
+  display: none;
+}
