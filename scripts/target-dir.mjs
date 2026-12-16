@@ -54,17 +54,9 @@ function packageManagerAt(cwd) {
   return held === null ? null : { name: held[1], version: held[2] };
 }
 
-function laidVersionOf(laid, name) {
-  try {
-    return JSON.parse(readFileSync(join(dirname(dirname(laid)), 'node_modules', name, 'package.json'), 'utf8')).version ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function withLaidPath(laid, environment) {
   const where = dirname(laid);
-  const key = environment.Path === undefined ? 'PATH' : 'Path';
+  const key = 'Path' in environment ? 'Path' : 'PATH';
   const separator = process.platform === 'win32' ? ';' : ':';
   return { ...environment, [key]: `${where}${separator}${environment[key] ?? ''}` };
 }
@@ -74,30 +66,25 @@ function layPackageManager(held, environment) {
   if (packageManagerLay.has(key)) return environment;
   standRun('npm', ['install', '--global', `${held.name}@${held.version}`], { environment });
   packageManagerLay.add(key);
-  const laid = laidOnPath(held.name, environment, LAID.pnpm);
-  const version = laid === held.name ? null : laidVersionOf(laid, held.name);
-  if (version !== held.version) {
-    throw new Error(`[target-dir] ${held.name}@${held.version} stands installed and comes up as version ${version ?? 'none'}`);
-  }
-  return withLaidPath(laid, environment);
+  return withLaidPath(laidOnPath(held.name, environment, LAID.pnpm), environment);
 }
 
 function laidByPackageManager(command, cwd, environment) {
   const held = packageManagerAt(cwd);
   if (command !== MADE_BY_PNPM || held === null || held.name !== MADE_BY_PNPM) return null;
-  const laid = layPackageManager(held, environment);
-  return laidOnPath(command, laid, LAID.pnpm);
+  return layPackageManager(held, environment);
 }
 
 function program(command, args, environment, cwd) {
   const settings = environment ?? process.env;
-  const file = laidByPackageManager(command, cwd, settings) ?? laidOnPath(command, settings, LAID[command] ?? LAID.other);
-  if (!runFile(file)) return { file, argv: args, opts: {}, environment: settings };
+  const raised = laidByPackageManager(command, cwd, settings) ?? settings;
+  const file = laidOnPath(command, raised, LAID[command] ?? LAID.other);
+  if (!runFile(file)) return { file, argv: args, opts: {}, environment: raised };
   return {
-    file: settings.ComSpec ?? 'cmd.exe',
+    file: raised.ComSpec ?? 'cmd.exe',
     argv: ['/d', '/s', '/c', line(file, args)],
     opts: { windowsVerbatimArguments: true },
-    environment: settings,
+    environment: raised,
   };
 }
 
