@@ -1,4 +1,6 @@
 {
+  "title": { "en-US": "OpenAlgo Algorithmic Trading", "zh-CN": "OpenAlgo 算法交易", "zh-TW": "OpenAlgo 演算法交易" },
+  "name": { "en-US": "OpenAlgo", "zh-CN": "OpenAlgo 算法交易", "zh-TW": "OpenAlgo 演算法交易" },
   "Home": { "en-US": "Home", "zh-CN": "首页", "zh-TW": "首頁" },
   "Dashboard": { "en-US": "Dashboard", "zh-CN": "仪表盘", "zh-TW": "儀表板" },
   "Orders": { "en-US": "Orders", "zh-CN": "订单", "zh-TW": "訂單" },

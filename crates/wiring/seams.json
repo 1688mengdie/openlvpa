@@ -129,6 +129,16 @@
           "replacement": "let _ = self._child.start_kill();\n        if let Some(backend) = self._backend.as_mut() {\n            let _ = backend.terminate(Duration::from_millis(500)).await;\n        }"
         }
       ]
+    },
+    {
+      "crate": "src/crates/adapters/obp",
+      "statements": [
+        {
+          "file": "src/server/http.rs",
+          "head": "const MINIAPP_FRAME_CSP: &str =\n    \"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: https:; \\\nstyle-src 'unsafe-inline' blob: data: https:; img-src 'self' blob: data: https:; \\\nfont-src 'self' data: https:; connect-src 'self' blob: data: https:; \\\nmedia-src blob: data: https:; worker-src blob:; frame-src blob: data:; \\\nobject-src 'none'; base-uri 'self' blob: data:; form-action 'none'; frame-ancestors 'self'\";",
+          "replacement": "const MINIAPP_FRAME_CSP: &str =\n    \"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: https:; \\\nstyle-src 'unsafe-inline' blob: data: https:; img-src 'self' blob: data: https:; \\\nfont-src 'self' data: https:; connect-src 'self' blob: data: https:; \\\nmedia-src blob: data: https:; worker-src blob:; frame-src blob: data: http://127.0.0.1:5000; \\\nobject-src 'none'; base-uri 'self' blob: data:; form-action 'none'; frame-ancestors 'self'\";"
+        }
+      ]
     }
   ]
 }

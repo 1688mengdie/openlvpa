@@ -70,9 +70,10 @@ function wordingScript() {
   const written = JSON.stringify(table).replace(/[\u007f-\uffff]/gu, (held) => `\\u${held.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return (
     '(()=>{' +
-    'var T=' +
+    'window.__obfWords=' +
     written +
-    ',n=/(?:^|[^A-Za-z0-9])[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*$/,' +
+    ';' +
+    'var T=window.__obfWords,n=/(?:^|[^A-Za-z0-9])[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*$/,' +
     'r=/^[A-Za-z][A-Za-z0-9]*(?:[ &][A-Za-z][A-Za-z0-9]*)*/,' +
     `L=(function(K){return function(v){var g=String(v||"").replace(/_/g,"-");` +
     'if(K.indexOf(g)>=0)return g;' +
@@ -132,7 +133,7 @@ function landWebHostedFrame() {
       file: 'src/nsh-ui/src/ui/miniAppFrame.tsx',
       after: 'postToHost({ type: "render", html, shim: SPACE_FRAME_SHIM });',
       insert: [
-        'postToHost({ type: "render", html, shim: [props.session.bootstrap()?.bridgeScript, SPACE_FRAME_SHIM].filter(Boolean).join("\\n") });',
+        'postToHost({ type: "render", html, shim: ["window.__obfLocale=" + JSON.stringify(props.session.bootstrap()?.locale || ""), props.session.bootstrap()?.bridgeScript, SPACE_FRAME_SHIM].filter(Boolean).join("\\n") });',
       ],
     },
   ];

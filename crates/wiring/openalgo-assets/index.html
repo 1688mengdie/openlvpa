@@ -1,11 +1,16 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-openbitfun-appearance-mode="dark">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>OpenAlgo 算法交易</title>
+  <title data-i18n="title"></title>
 </head>
 <body>
-  <div id="openalgo" class="openalgo"></div>
+  <div id="openalgo" class="openalgo">
+    <div class="openalgo__bar">
+      <span class="openalgo__name" data-i18n="name"></span>
+    </div>
+    <iframe id="openalgo-ui" class="openalgo__ui" src="http://127.0.0.1:5000/" title="OpenAlgo"></iframe>
+  </div>
 </body>
 </html>
