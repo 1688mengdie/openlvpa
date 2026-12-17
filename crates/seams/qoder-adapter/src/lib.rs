@@ -1,7 +1,7 @@
 mod catalog;
 pub mod glue_spec;
 mod login;
-pub mod machine;
+mod machine;
 mod request;
 mod response;
 pub mod wasm;
