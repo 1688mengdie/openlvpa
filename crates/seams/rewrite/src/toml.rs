@@ -117,7 +117,7 @@ fn append(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
             Ok(())
         }
         Some(Item::Value(Held::Array(array))) => {
-            if array.iter().any(|one| one.to_string() == value.to_string()) {
+            if array.iter().any(|one| one.as_str() == value.as_str()) {
                 return Ok(());
             }
             array.push_formatted(value);
