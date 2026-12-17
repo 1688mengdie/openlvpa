@@ -118,7 +118,7 @@ export function segmentsOf(place) {
   return String(place ?? '').replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
 }
 
-export function hiddenFromWalk(where) {
+function hiddenFromWalk(where) {
   const parts = segmentsOf(where);
   return parts.some((part) => CARRIED_DIRECTORIES.includes(part));
 }
