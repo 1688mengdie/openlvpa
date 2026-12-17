@@ -78,13 +78,20 @@ function expand(projects, environment, payload) {
 
 async function installProductDependencies(environment) {
   const cwd = productRoot();
-  await speakRun('pnpm', ['install'], {
+  if (!existsSync(join(cwd, 'node_modules'))) {
+    await speakRun('pnpm', ['install', '--frozen-lockfile'], {
+      cwd,
+      environment: { ...environment, OPENBITFUN_SKIP_NSH_INSTALL: '1' },
+      stdio: 'inherit',
+      windowsHide: true,
+    });
+  }
+  await speakRun('node', ['scripts/ci/install-nsh.mjs', '--ensure', '--with-web'], {
     cwd,
-    environment: { ...environment, OPENBITFUN_SKIP_NSH_INSTALL: '1' },
+    environment,
     stdio: 'inherit',
     windowsHide: true,
   });
-  await speakRun('pnpm', ['run', 'nsh:install'], { cwd, environment, stdio: 'inherit', windowsHide: true });
   await speakRun('pnpm', ['run', 'desktop-nsh:web'], { cwd, environment, stdio: 'inherit', windowsHide: true });
 }
 
