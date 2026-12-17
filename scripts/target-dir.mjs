@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,9 +15,11 @@ const LAID = process.platform === 'win32'
   })
   : Object.freeze({ pnpm: Object.freeze(['']), other: Object.freeze(['']) });
 
+const SEPARATOR = process.platform === 'win32' ? ';' : ':';
+
 function laidOnPath(command, environment, extensions) {
   if (process.platform !== 'win32' || command.includes('/') || command.includes('\\')) return command;
-  for (const directory of (environment.PATH ?? environment.Path ?? '').split(';')) {
+  for (const directory of (environment.PATH ?? environment.Path ?? '').split(SEPARATOR)) {
     if (directory === '') continue;
     for (const extension of extensions) {
       const at = join(directory, `${command}${extension}`);
@@ -44,6 +47,16 @@ function line(file, args) {
 
 const MADE_BY_PNPM = 'pnpm';
 
+const MADE_BY_CARGO = 'cargo';
+
+const MADE_BY_RUSTUP = 'rustup';
+
+const TOOLCHAIN_CHANNEL = 'stable';
+
+const READ_ON_PATH = process.platform === 'win32' ? 'cargo.exe' : 'cargo';
+
+const READ_ON_RUSTUP = process.platform === 'win32' ? 'rustup.exe' : 'rustup';
+
 let packageManagerLay = new Map();
 
 function packageManagerAt(cwd) {
@@ -55,50 +68,107 @@ function packageManagerAt(cwd) {
 }
 
 function withLaidPath(where, environment) {
-  const separator = process.platform === 'win32' ? ';' : ':';
   const held = environment.PATH ?? environment.Path ?? '';
-  const lifted = held === '' ? where : `${where}${separator}${held}`;
+  const lifted = held === '' ? where : `${where}${SEPARATOR}${held}`;
   if (environment.PATH === undefined && environment.Path !== undefined) {
     return { ...environment, Path: lifted };
   }
   return { ...environment, PATH: lifted };
 }
 
-function layPackageManager(held, environment) {
+function laidVersion(modules, held) {
+  const at = join(modules, held.name, 'package.json');
+  if (!existsSync(at)) return null;
+  return JSON.parse(readFileSync(at, 'utf8')).version ?? null;
+}
+
+function globalBinOf(modules) {
+  return process.platform === 'win32' ? dirname(modules) : join(dirname(dirname(modules)), 'bin');
+}
+
+function layPackageManager(held, cwd, environment) {
   const key = `${held.name}@${held.version}`;
   const laid = packageManagerLay.get(key);
   if (laid !== undefined) return laid;
-  standRun('npm', ['install', '--global', `${held.name}@${held.version}`], { environment });
-  const root = standRun('npm', ['root', '--global'], { environment }).read.trim();
-  const where = dirname(dirname(join(root, held.name)));
+  const modules = standRun('npm', ['root', '--global'], { cwd, environment }).read.trim();
+  if (laidVersion(modules, held) !== held.version) {
+    standRun('npm', ['install', '--global', `${held.name}@${held.version}`], { cwd, environment });
+  }
+  const where = globalBinOf(modules);
   packageManagerLay.set(key, where);
   return where;
 }
 
 function laidByPackageManager(command, cwd, environment) {
   if (command !== MADE_BY_PNPM) return null;
-  const held = packageManagerAt(cwd ?? REPOSITORY_ROOT);
+  const at = cwd ?? REPOSITORY_ROOT;
+  const held = packageManagerAt(at);
   if (held === null || held.name !== MADE_BY_PNPM) return null;
-  const where = layPackageManager(held, environment);
+  return raisedPath(layPackageManager(held, at, environment), environment);
+}
+
+function rustupHome(environment) {
+  const home = environment.RUSTUP_HOME;
+  return home === undefined || home === '' ? join(homedir(), '.rustup') : home;
+}
+
+function toolchainRoot(environment) {
+  return join(rustupHome(environment), 'toolchains');
+}
+
+function toolchainNames(environment) {
+  const root = toolchainRoot(environment);
+  return existsSync(root) ? readdirSync(root) : [];
+}
+
+function isDeclaredToolchain(name) {
+  return name === TOOLCHAIN_CHANNEL || name.startsWith(`${TOOLCHAIN_CHANNEL}-`);
+}
+
+function toolchainBins(environment, names) {
+  const root = toolchainRoot(environment);
+  return names
+    .map((name) => join(root, name, 'bin'))
+    .filter((where) => existsSync(join(where, READ_ON_PATH)));
+}
+
+function declaredToolchainBins(environment) {
+  return toolchainBins(environment, toolchainNames(environment).filter(isDeclaredToolchain).sort());
+}
+
+function allToolchainBins(environment) {
+  const names = toolchainNames(environment);
+  const declared = names.filter(isDeclaredToolchain).sort();
+  const rest = names.filter((name) => !isDeclaredToolchain(name)).sort();
+  return toolchainBins(environment, [...declared, ...rest]);
+}
+
+function cargoHomeBin(environment) {
+  const home = environment.CARGO_HOME;
+  return home === undefined || home === '' ? null : join(home, 'bin');
+}
+
+function raisedPath(where, environment) {
+  if (where === null) return null;
+  const held = environment.PATH ?? environment.Path ?? '';
+  if (held.split(SEPARATOR).includes(where)) return null;
   return withLaidPath(where, environment);
 }
 
-const MADE_BY_CARGO = 'cargo';
-
-const SEPARATOR = process.platform === 'win32' ? ';' : ':';
-
-const READ_ON_PATH = process.platform === 'win32' ? 'cargo.exe' : 'cargo';
-
 function laidByToolchain(command, environment) {
-  if (command !== MADE_BY_CARGO) return null;
-  const home = environment.CARGO_HOME;
-  if (home === undefined || home === '') return null;
-  const where = join(home, 'bin');
-  if (!existsSync(join(where, READ_ON_PATH))) return null;
-  const held = environment.PATH ?? environment.Path ?? '';
-  const entries = held.split(SEPARATOR).filter((entry) => entry !== '');
-  if (entries.includes(where)) return null;
-  return withLaidPath(where, environment);
+  const named = command === MADE_BY_CARGO
+    ? READ_ON_PATH
+    : command === MADE_BY_RUSTUP ? READ_ON_RUSTUP : null;
+  if (named === null) return null;
+  const home = cargoHomeBin(environment);
+  const places = [...allToolchainBins(environment), ...(home === null ? [] : [home])];
+  const carried = places.find((where) => existsSync(join(where, named))) ?? null;
+  return raisedPath(carried, environment);
+}
+
+export function layToolchain(environment = process.env) {
+  if (declaredToolchainBins(environment).length > 0) return;
+  standRun('rustup', ['toolchain', 'install', TOOLCHAIN_CHANNEL], { environment });
 }
 
 function program(command, args, environment, cwd) {
