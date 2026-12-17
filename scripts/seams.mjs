@@ -16,8 +16,6 @@ const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite
 const WORKSPACE_DEPENDENCIES = Object.freeze([
   ['wasmi', '"0.31.2"'],
   ['getrandom', '"0.2"'],
-  ['reqwest', '{ version = "0.13.4", default-features = false, features = ["rustls-no-provider"] }'],
-  ['rustls', '{ version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }'],
 ]);
 
 const PROVIDERS_MEMBER = 'third_party/agent-sdk/src/crates/providers';
