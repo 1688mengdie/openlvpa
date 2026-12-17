@@ -7,7 +7,8 @@ pub const MODEL_BASE_URL: &str = QODER_GATEWAY_HOST;
 
 const MODEL_REQUEST_PATH: &str = "/model/v1/chat/completions";
 
-const MODEL_LIST_PATH: &str = "/api/v2/model/list?Encode=1";
+#[allow(dead_code)]
+pub(crate) const MODEL_LIST_URL: &str = "https://gateway.qoder.com.cn/api/v2/model/list?Encode=1";
 
 pub(crate) const DEFAULT_MODEL: &str = "auto";
 
