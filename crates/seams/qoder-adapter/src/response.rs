@@ -69,7 +69,7 @@ pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
     if body.is_empty() {
         return Some(UnfoldedFrame::Skip);
     }
-    Some(UnfoldedFrame::Data(format!("data:{body}")))
+    Some(UnfoldedFrame::Data(body.to_string()))
 }
 
 /// Queue-admission hint carried by a Qoder rate-limit envelope.
@@ -162,7 +162,7 @@ mod tests {
         let unfolded = unfold_frame(FRAME_P).expect("frame is a qoder envelope");
         match unfolded {
             UnfoldedFrame::Data(payload) => {
-                assert!(payload.starts_with("data:{"));
+                assert!(payload.starts_with('{'));
                 assert!(payload.contains("\"choices\""));
                 assert!(payload.contains("\"content\":\"P\""));
                 // The outer envelope must be gone, not merely wrapped.

@@ -44,11 +44,12 @@ struct Asked {
 }
 
 fn asked(request: &RequestBuilder) -> Option<Asked> {
-    let held = request.try_clone()?.build().ok()?;
+    let (client, built) = request.try_clone()?.build_split();
+    let held = built.ok()?;
     let url = held.url().to_string();
     let headers = held.headers().clone();
     Some(Asked {
-        base: RequestBuilder::new(held),
+        base: RequestBuilder::from_parts(client, held),
         url,
         headers,
     })
