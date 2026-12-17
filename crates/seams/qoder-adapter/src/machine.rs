@@ -1,5 +1,16 @@
+//! Qoder machine-id sourcing (CLI-same origin).
+//!
+//! The gateway validates the signature against the id the Qoder CN CLI used, so
+//! the seam reads the CLI's own file (`~/.qoder-cn/.auth/machine_id`) rather
+//! than minting an independent one. A fresh UUID v4 is persisted to that same
+//! location on first use, so the host and the CLI stay in lockstep.
+
 use std::path::PathBuf;
 
+/// Returns the machine id, creating and persisting a fresh UUID v4 on first use.
+///
+/// Read/write failures are non-fatal: the generated value is still returned so
+/// callers can sign a request, and a later run retries persistence.
 pub fn qoder_machine_id() -> String {
     let Some(path) = machine_id_path() else {
         return new_uuid_v4();
@@ -15,13 +26,19 @@ pub fn qoder_machine_id() -> String {
     generated
 }
 
+/// Absolute path of the machine-id file: `~/.qoder-cn/.auth/machine_id`.
+///
+/// This is the CLI's own location; reading and writing it keeps the seam's
+/// signature byte-identical to the client the gateway expects.
 pub(crate) fn machine_id_path() -> Option<PathBuf> {
     let home = home_dir()?;
     Some(home.join(LEGACY_AUTH_DIR).join("machine_id"))
 }
 
+/// The CLI's auth directory relative to the user home.
 const LEGACY_AUTH_DIR: &str = ".qoder-cn/.auth";
 
+/// Resolves the user home directory without pulling an extra dependency.
 fn home_dir() -> Option<PathBuf> {
     if let Some(value) = std::env::var_os("HOME")
         && !value.is_empty()
@@ -43,6 +60,7 @@ fn home_dir() -> Option<PathBuf> {
     Some(home)
 }
 
+/// Best-effort persist; failure keeps the in-memory value usable.
 fn persist(path: &PathBuf, value: &str) {
     let Some(parent) = path.parent() else {
         return;
@@ -53,9 +71,11 @@ fn persist(path: &PathBuf, value: &str) {
     let _ = std::fs::write(path, value);
 }
 
+/// Produces a UUID v4 string (RFC 4122 layout) from 16 random bytes.
 fn new_uuid_v4() -> String {
     let mut bytes = [0u8; 16];
     fill_random(&mut bytes);
+    // Version 4 and variant 1 markers.
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     format!(
@@ -79,12 +99,15 @@ fn new_uuid_v4() -> String {
     )
 }
 
+/// Fills `bytes` with entropy from the CSPRNG, falling back to a time/pid-derived
+/// mix when the OS source refuses.
 fn fill_random(bytes: &mut [u8]) {
     if getrandom::getrandom(bytes).is_err() {
         fill_random_fallback(bytes);
     }
 }
 
+/// Non-cryptographic fallback used only when the CSPRNG refuses.
 fn fill_random_fallback(bytes: &mut [u8]) {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
