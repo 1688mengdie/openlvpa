@@ -1,4 +1,9 @@
+function currentLocale() {
+  return (window.app && window.app.locale) || 'en-US';
+}
+
 function applyLocale() {
+  document.documentElement.setAttribute('lang', currentLocale());
   document.querySelectorAll('[data-i18n]').forEach((node) => {
     const key = node.getAttribute('data-i18n');
     const entry = WORDINGS[key];
