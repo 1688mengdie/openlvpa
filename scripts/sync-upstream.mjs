@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { REPOSITORY_ROOT, layWasm32Clang, run, speakRun, standRun } from './target-dir.mjs';
+import { REPOSITORY_ROOT, layWasm32Toolchain, run, speakRun, standRun } from './target-dir.mjs';
 import {
   landTreeCards,
   payloadProject,
@@ -96,7 +96,7 @@ export async function compose(projects, environment) {
       expand(projects, environment, payload);
       seatStamp(line);
     }
-    layWasm32Clang(environment);
+    await layWasm32Toolchain(environment);
     await installProductDependencies(environment);
     return payload.id;
   } finally {

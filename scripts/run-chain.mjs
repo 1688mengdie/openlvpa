@@ -5,7 +5,7 @@ import { compose } from './sync-upstream.mjs';
 
 export async function runChain(entranceName, extra = [], host = process.env) {
   const { name } = entranceOf(entranceName);
-  const environment = layToolchain({ ...host });
+  const environment = await layToolchain({ ...host });
   const spoken = { cwd: productRoot(), environment, stdio: 'inherit', windowsHide: true };
   await compose(absorbedProjects(), environment);
   await speakRun('pnpm', ['run', name, ...extra], spoken);

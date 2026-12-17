@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { REPOSITORY_ROOT, productRoot, workPath } from './absorbed-sources.mjs';
 
 export { REPOSITORY_ROOT };
@@ -65,17 +66,23 @@ const WASM_CC = 'CC_wasm32_unknown_unknown';
 
 const WASM_AR = 'AR_wasm32_unknown_unknown';
 
-const WASM_TOOLCHAIN_PACKAGE = 'clang+llvm-22.1.0-x86_64-pc-windows-msvc';
-
-const WASM_TOOLCHAIN_URL = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.0/clang%2Bllvm-22.1.0-x86_64-pc-windows-msvc.tar.xz';
-
-const UV_INSTALL_LINE = 'curl -LsSf https://astral.sh/uv/install.sh | sh';
-
-const RUSTUP_INSTALL_LINE = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y";
-
 const RUSTUP_INIT_URL = 'https://win.rustup.rs/x86_64';
 
 const RUSTUP_INIT_FILE = 'rustup-init.exe';
+
+const RUSTUP_SCRIPT_URL = 'https://sh.rustup.rs';
+
+const RUSTUP_SCRIPT_FILE = 'rustup-init.sh';
+
+const VISUAL_STUDIO_INSTALLER_DIR = 'Microsoft Visual Studio';
+
+const VISUAL_STUDIO_WHERE = 'vswhere.exe';
+
+const VISUAL_STUDIO_INSTALLER = 'vs_installer.exe';
+
+const VISUAL_STUDIO_CLANG_COMPONENT = 'Microsoft.VisualStudio.Component.VC.Llvm.Clang';
+
+const VISUAL_STUDIO_CLANG_RELATIVE = join('VC', 'Tools', 'Llvm', 'x64', 'bin', 'clang.exe');
 
 let uvLay = null;
 
@@ -214,36 +221,76 @@ function uvThroughPython(environment) {
   return answers(MADE_BY_PYTHON, ['-m', MADE_BY_UV, '--version'], environment);
 }
 
-export function layWasm32Clang(environment) {
-  if (process.platform !== 'win32') return environment;
-  const toolchainRoot = join(productRoot(), 'target', WASM_TOOLCHAIN_PACKAGE);
-  if (!existsSync(join(toolchainRoot, 'bin', 'clang.exe'))) {
-    const archive = join(workPath(), `${WASM_TOOLCHAIN_PACKAGE}.tar.xz`);
-    mkdirSync(dirname(archive), { recursive: true });
-    try {
-      standRun('curl', [
-        '--proto', '=https',
-        '--proto-redir', '=https',
-        '--fail',
-        '--silent',
-        '--show-error',
-        '--location',
-        WASM_TOOLCHAIN_URL,
-        '--output', archive,
-      ], { environment });
-      mkdirSync(join(productRoot(), 'target'), { recursive: true });
-      standRun('tar', ['-x', '-f', archive, '-C', join(productRoot(), 'target')], { environment });
-    } finally {
-      rmSync(archive, { force: true });
-    }
+async function fetchTo(url, at) {
+  const answered = await fetch(url);
+  if (!answered.ok) {
+    throw new Error(`[target-dir] ${url} answers ${answered.status}`);
   }
-  environment[WASM_CC] = join(toolchainRoot, 'bin', 'clang.exe');
-  environment[WASM_AR] = join(toolchainRoot, 'bin', 'llvm-ar.exe');
+  mkdirSync(dirname(at), { recursive: true });
+  writeFileSync(at, Buffer.from(await answered.arrayBuffer()));
+  return at;
+}
+
+async function absorbedNsh() {
+  return import(pathToFileURL(join(productRoot(), 'scripts', 'ci', 'install-nsh.mjs')).href);
+}
+
+function visualStudioWhere(environment) {
+  const roots = environment['ProgramFiles(x86)'] ?? process.env['ProgramFiles(x86)'];
+  return join(roots, VISUAL_STUDIO_INSTALLER_DIR, 'Installer', VISUAL_STUDIO_WHERE);
+}
+
+function layVisualStudioClang(environment) {
+  const where = visualStudioWhere(environment);
+  const instance = standRun(where, ['-latest', '-products', '*', '-property', 'installationPath'], { environment })
+    .read.trim();
+  standRun(
+    join(dirname(where), VISUAL_STUDIO_INSTALLER),
+    [
+      'modify',
+      '--installPath', instance,
+      '--add', VISUAL_STUDIO_CLANG_COMPONENT,
+      '--quiet',
+      '--norestart',
+      '--wait',
+    ],
+    { environment },
+  );
+  environment[WASM_CC] = standRun(where, ['-latest', '-products', '*', '-find', VISUAL_STUDIO_CLANG_RELATIVE], { environment })
+    .read.trim();
+}
+
+function layPlatformWasm32Toolchain(environment) {
+  if (process.platform === 'win32') {
+    layVisualStudioClang(environment);
+    return;
+  }
+  if (process.platform === 'darwin') {
+    standRun('brew', ['install', 'llvm'], { environment });
+    const prefix = standRun('brew', ['--prefix', 'llvm'], { environment }).read.trim();
+    environment[WASM_CC] = join(prefix, 'bin', 'clang');
+    environment[WASM_AR] = join(prefix, 'bin', 'llvm-ar');
+    return;
+  }
+  standRun('sudo', ['apt-get', 'install', '-y', '--no-install-recommends', 'clang', 'llvm'], { environment });
+}
+
+export async function layWasm32Toolchain(environment) {
+  const { findWasm32Toolchain } = await absorbedNsh();
+  let held;
+  try {
+    held = findWasm32Toolchain(environment, process.platform);
+  } catch {
+    layPlatformWasm32Toolchain(environment);
+    held = findWasm32Toolchain(environment, process.platform);
+  }
+  environment[WASM_CC] = held.cc;
+  environment[WASM_AR] = held.ar;
   return environment;
 }
 
-export function layToolchain(environment = process.env) {
-  const host = layRustup(environment);
+export async function layToolchain(environment = process.env) {
+  const host = await layRustup(environment);
   if (declaredToolchainBins(host).length === 0) {
     standRun(MADE_BY_RUSTUP, ['toolchain', 'install', TOOLCHAIN_CHANNEL], { environment: host });
   }
@@ -256,29 +303,19 @@ export function layToolchain(environment = process.env) {
   return lifted;
 }
 
-function layRustup(environment) {
+async function layRustup(environment) {
   const host = raisedPath(cargoHomeBin(environment), environment) ?? environment;
   if (rustupStands(host)) return host;
-  if (process.platform === 'win32') {
-    const stage = join(workPath(), RUSTUP_INIT_FILE);
-    mkdirSync(dirname(stage), { recursive: true });
-    try {
-      standRun('curl', [
-        '--proto', '=https',
-        '--proto-redir', '=https',
-        '--fail',
-        '--silent',
-        '--show-error',
-        '--location',
-        RUSTUP_INIT_URL,
-        '--output', stage,
-      ], { environment: host });
+  const stage = join(workPath(), process.platform === 'win32' ? RUSTUP_INIT_FILE : RUSTUP_SCRIPT_FILE);
+  try {
+    await fetchTo(process.platform === 'win32' ? RUSTUP_INIT_URL : RUSTUP_SCRIPT_URL, stage);
+    if (process.platform === 'win32') {
       standRun(stage, ['-y', '--no-modify-path'], { environment: host });
-    } finally {
-      rmSync(stage, { force: true });
+    } else {
+      standRun('sh', [stage, '-y'], { environment: host });
     }
-  } else {
-    standRun('sh', ['-c', RUSTUP_INSTALL_LINE], { environment: host });
+  } finally {
+    rmSync(stage, { force: true });
   }
   if (!rustupStands(host)) {
     throw new Error(`[target-dir] ${MADE_BY_RUSTUP} stands laid and comes up as no program`);
@@ -293,11 +330,7 @@ export function layUv(environment = process.env) {
     uvLay = true;
     return;
   }
-  if (process.platform === 'win32') {
-    standRun(MADE_BY_PYTHON, ['-m', 'pip', 'install', MADE_BY_UV], { environment });
-  } else {
-    standRun('sh', ['-c', UV_INSTALL_LINE], { environment });
-  }
+  standRun(MADE_BY_PYTHON, ['-m', 'pip', 'install', MADE_BY_UV], { environment });
   if (!uvStands(host) && !uvThroughPython(host)) {
     throw new Error(`[target-dir] ${MADE_BY_UV} stands laid and comes up as no program`);
   }
