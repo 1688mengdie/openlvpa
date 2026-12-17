@@ -10,7 +10,11 @@ export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
 
 const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
 
+const SERIES_MECHANISM = 'cargo-workspace';
+
 const PAYLOAD_MECHANISM = 'python-payload';
+
+const PAYLOAD_SERVED = '.';
 
 const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
@@ -40,15 +44,18 @@ export function absorbedProjects() {
 }
 
 export function mechanism(project) {
-  return project?.sync?.mechanism;
+  return project?.product === '.' ? SERIES_MECHANISM : PAYLOAD_MECHANISM;
 }
 
 export function compiledProjects() {
-  return absorbedProjects().filter((project) => mechanism(project) !== PAYLOAD_MECHANISM);
+  return absorbedProjects().filter((project) => mechanism(project) === SERIES_MECHANISM);
 }
 
 export function backend(project) {
-  return project.sync.backend;
+  if (mechanism(project) !== PAYLOAD_MECHANISM) {
+    throw new Error(`\`${project?.id}\` stands as no payload tree`);
+  }
+  return { served: PAYLOAD_SERVED };
 }
 
 export function payloadProject(projects, id) {
@@ -58,7 +65,7 @@ export function payloadProject(projects, id) {
 }
 
 export function seriesHome() {
-  return absorbedProjects().find((project) => project.product === '.' && mechanism(project) === 'cargo-workspace');
+  return absorbedProjects().find((project) => project.product === '.');
 }
 
 function crateCard(dir) {
@@ -102,19 +109,13 @@ export function landAdapters() {
 
 function shape() {
   const card = readJsonIn(SHAPE_PATH);
-  return { places: [...(card?.products ?? []), ...(card?.work ?? [])], entrances: card?.entrances ?? [] };
+  return [...(card?.products ?? []), ...(card?.work ?? [])];
 }
 
 function placeAt(name) {
-  const place = shape().places.find((held) => held.name === name);
+  const place = shape().find((held) => held.name === name);
   if (place === undefined) throw new Error(`no place \`${name}\` stands in the chain card`);
   return place.at;
-}
-
-export function entranceOf(name) {
-  const entrance = shape().entrances.find((held) => held.name === name);
-  if (entrance === undefined) throw new Error(`no entrance \`${name}\` stands in the chain card`);
-  return entrance;
 }
 
 export function statedPlace(name) {
