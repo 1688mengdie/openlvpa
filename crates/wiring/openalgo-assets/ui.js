@@ -1,3 +1,8 @@
+const WORDINGS = {
+  title: { 'en-US': 'OpenAlgo Algorithmic Trading', 'zh-CN': 'OpenAlgo 算法交易', 'zh-TW': 'OpenAlgo 演算法交易' },
+  name: { 'en-US': 'OpenAlgo', 'zh-CN': 'OpenAlgo 算法交易', 'zh-TW': 'OpenAlgo 演算法交易' },
+};
+
 function currentLocale() {
   return (window.app && window.app.locale) || 'en-US';
 }

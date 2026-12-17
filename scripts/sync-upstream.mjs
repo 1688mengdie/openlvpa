@@ -11,7 +11,7 @@ import {
   workPath,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { buildOpenAlgoRuntime, installBuiltinAsset, installOpenAlgoDependencies } from './openalgo-payload.mjs';
+import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
@@ -71,7 +71,6 @@ function expand(projects, environment, payload) {
   buildOpenAlgoRuntime(payload);
   landTreeCards();
   syncAbsorbedMembers();
-  installBuiltinAsset(payload);
   applySeams(environment);
 }
 
