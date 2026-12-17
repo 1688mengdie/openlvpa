@@ -6,8 +6,6 @@ import { REPOSITORY_ROOT } from './target-dir.mjs';
 
 const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
 
-export const TREE_MANIFEST = 'Cargo.toml';
-
 const PAYLOAD_MECHANISM = 'python-payload';
 
 const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
