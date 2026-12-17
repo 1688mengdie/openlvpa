@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, isAbsolute, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { REPOSITORY_ROOT, productRoot, workPath } from './absorbed-sources.mjs';
 
 export { REPOSITORY_ROOT };
@@ -65,19 +65,9 @@ const WASM_CC = 'CC_wasm32_unknown_unknown';
 
 const WASM_AR = 'AR_wasm32_unknown_unknown';
 
-const WASM_TARGET_FLAG = '--target=wasm32-unknown-unknown';
+const WASM_TOOLCHAIN_PACKAGE = 'clang+llvm-22.1.0-x86_64-pc-windows-msvc';
 
-const CLANG_NAME = process.platform === 'win32' ? 'clang.exe' : 'clang';
-
-const LLVM_AR_NAME = process.platform === 'win32' ? 'llvm-ar.exe' : 'llvm-ar';
-
-const WINDOWS_LLVM_CLANG = 'C:\\Program Files\\LLVM\\bin\\clang.exe';
-
-const WINDOWS_LLVM_AR = 'C:\\Program Files\\LLVM\\bin\\llvm-ar.exe';
-
-const HOMEBREW_LLVM_BINS = Object.freeze(['/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm/bin']);
-
-const LINUX_LLVM_ARS = Object.freeze(['llvm-ar-20', 'llvm-ar-19', 'llvm-ar-18', 'llvm-ar-17', 'llvm-ar-16']);
+const WASM_TOOLCHAIN_URL = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.0/clang%2Bllvm-22.1.0-x86_64-pc-windows-msvc.tar.xz';
 
 const UV_INSTALL_LINE = 'curl -LsSf https://astral.sh/uv/install.sh | sh';
 
@@ -224,151 +214,32 @@ function uvThroughPython(environment) {
   return answers(MADE_BY_PYTHON, ['-m', MADE_BY_UV, '--version'], environment);
 }
 
-function compilesWasm32(compiler, environment) {
-  const root = workPath();
-  mkdirSync(root, { recursive: true });
-  const work = mkdtempSync(join(root, 'wasm-probe-'));
-  try {
-    const source = join(work, 'probe.c');
-    const object = join(work, 'probe.o');
-    writeFileSync(source, 'int openlvpa_wasm_probe(void) { return 0; }\n');
-    const probed = spawnSync(compiler, [WASM_TARGET_FLAG, '-c', source, '-o', object], {
-      env: environment,
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    return probed.error === undefined && probed.status === 0 && existsSync(object);
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-}
-
-function listed(pathTo) {
-  try {
-    return readdirSync(pathTo);
-  } catch {
-    return [];
-  }
-}
-
-function androidNdkClangs(environment) {
-  const roots = ['ANDROID_NDK_HOME', 'ANDROID_NDK_ROOT', 'NDK_HOME']
-    .map((name) => environment[name])
-    .filter((root) => root !== undefined && root !== '');
-  const sdks = [
-    environment.ANDROID_HOME,
-    environment.ANDROID_SDK_ROOT,
-    process.platform === 'darwin' ? join(homedir(), 'Library', 'Android', 'sdk') : null,
-    process.platform === 'linux' ? join(homedir(), 'Android', 'Sdk') : null,
-    process.platform === 'win32' && environment.LOCALAPPDATA !== undefined
-      ? join(environment.LOCALAPPDATA, 'Android', 'Sdk')
-      : null,
-  ].filter((sdk) => sdk !== undefined && sdk !== null && sdk !== '');
-  for (const sdk of sdks) {
-    const ndk = join(sdk, 'ndk');
-    if (!existsSync(ndk)) continue;
-    for (const version of listed(ndk).sort().reverse()) roots.push(join(ndk, version));
-  }
-  const found = [];
-  for (const root of roots) {
-    const prebuilt = join(root, 'toolchains', 'llvm', 'prebuilt');
-    if (!existsSync(prebuilt)) continue;
-    for (const host of listed(prebuilt)) {
-      const candidate = join(prebuilt, host, 'bin', CLANG_NAME);
-      if (existsSync(candidate)) found.push(candidate);
+export function layWasm32Clang(environment) {
+  if (process.platform !== 'win32') return environment;
+  const toolchainRoot = join(productRoot(), 'target', WASM_TOOLCHAIN_PACKAGE);
+  if (!existsSync(join(toolchainRoot, 'bin', 'clang.exe'))) {
+    const archive = join(workPath(), `${WASM_TOOLCHAIN_PACKAGE}.tar.xz`);
+    mkdirSync(dirname(archive), { recursive: true });
+    try {
+      standRun('curl', [
+        '--proto', '=https',
+        '--proto-redir', '=https',
+        '--fail',
+        '--silent',
+        '--show-error',
+        '--location',
+        WASM_TOOLCHAIN_URL,
+        '--output', archive,
+      ], { environment });
+      mkdirSync(join(productRoot(), 'target'), { recursive: true });
+      standRun('tar', ['-x', '-f', archive, '-C', join(productRoot(), 'target')], { environment });
+    } finally {
+      rmSync(archive, { force: true });
     }
   }
-  return found;
-}
-
-function wasmCompilerCandidates(environment) {
-  const candidates = [];
-  if (environment[WASM_CC]) candidates.push(environment[WASM_CC]);
-  if (environment.CC) candidates.push(environment.CC);
-  candidates.push(CLANG_NAME);
-  if (process.platform === 'darwin') {
-    candidates.push(...HOMEBREW_LLVM_BINS.map((where) => join(where, CLANG_NAME)));
-  } else if (process.platform === 'win32') {
-    candidates.push(WINDOWS_LLVM_CLANG);
-  }
-  candidates.push(...androidNdkClangs(environment));
-  return [...new Set(candidates)];
-}
-
-function wasmCompiler(environment) {
-  return wasmCompilerCandidates(environment).find((candidate) => compilesWasm32(candidate, environment)) ?? null;
-}
-
-function rustupLlvmAr(environment) {
-  try {
-    const sysroot = standRun('rustc', ['--print', 'sysroot'], { environment }).read.trim();
-    const host = /^host:\s*(\S+)$/mu.exec(standRun('rustc', ['-vV'], { environment }).read)?.[1];
-    if (host === undefined) return null;
-    const at = join(sysroot, 'lib', 'rustlib', host, 'bin', LLVM_AR_NAME);
-    return existsSync(at) ? at : null;
-  } catch {
-    return null;
-  }
-}
-
-function wasmArchiver(environment, compiler) {
-  const candidates = [];
-  if (environment[WASM_AR]) candidates.push(environment[WASM_AR]);
-  if (environment.AR) candidates.push(environment.AR);
-  if (isAbsolute(compiler)) {
-    const sibling = join(dirname(compiler), LLVM_AR_NAME);
-    if (existsSync(sibling)) candidates.push(sibling);
-  }
-  candidates.push(LLVM_AR_NAME);
-  if (process.platform === 'darwin') {
-    candidates.push(...HOMEBREW_LLVM_BINS.map((where) => join(where, LLVM_AR_NAME)));
-  } else if (process.platform === 'win32') {
-    candidates.push(WINDOWS_LLVM_AR);
-  } else {
-    candidates.push(...LINUX_LLVM_ARS);
-  }
-  const fromRustup = rustupLlvmAr(environment);
-  if (fromRustup !== null) candidates.push(fromRustup);
-  return candidates.find((candidate) => candidate && answers(candidate, ['--version'], environment)) ?? null;
-}
-
-function aptOnLinux(args, environment) {
-  const root = (process.getuid?.() ?? 1) === 0;
-  const runner = root ? 'apt-get' : 'sudo';
-  standRun(runner, root ? args : ['apt-get', ...args], { environment });
-}
-
-function installWasm32C(environment) {
-  if (process.platform === 'win32') {
-    standRun('choco', ['install', 'llvm', '-y', '--no-progress'], { environment });
-    return;
-  }
-  if (process.platform === 'darwin') {
-    standRun('brew', ['install', 'llvm'], { environment: { ...environment, HOMEBREW_NO_AUTO_UPDATE: '1' } });
-    return;
-  }
-  aptOnLinux(['update'], environment);
-  aptOnLinux(['install', '-y', '--no-install-recommends', 'clang', 'llvm'], environment);
-}
-
-function layWasm32C(environment) {
-  let compiler = wasmCompiler(environment);
-  if (compiler === null) {
-    installWasm32C(environment);
-    compiler = wasmCompiler(environment);
-  }
-  if (compiler === null) {
-    throw new Error(`[target-dir] no ${CLANG_NAME} compiles ${WASM_TARGET_FLAG} even after installation`);
-  }
-  let archiver = wasmArchiver(environment, compiler);
-  if (archiver === null) {
-    standRun(MADE_BY_RUSTUP, ['component', 'add', 'llvm-tools'], { environment });
-    archiver = wasmArchiver(environment, compiler);
-  }
-  if (archiver === null) {
-    throw new Error(`[target-dir] ${LLVM_AR_NAME} stands missing for wasm32-unknown-unknown even after llvm-tools`);
-  }
-  return { ...environment, [WASM_CC]: compiler, [WASM_AR]: archiver };
+  environment[WASM_CC] = join(toolchainRoot, 'bin', 'clang.exe');
+  environment[WASM_AR] = join(toolchainRoot, 'bin', 'llvm-ar.exe');
+  return environment;
 }
 
 export function layToolchain(environment = process.env) {
@@ -382,7 +253,7 @@ export function layToolchain(environment = process.env) {
   }
   laidByPackageManager(MADE_BY_PNPM, lifted);
   layUv(lifted);
-  return layWasm32C(lifted);
+  return lifted;
 }
 
 function layRustup(environment) {
