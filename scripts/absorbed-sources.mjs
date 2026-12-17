@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT } from './target-dir.mjs';
 
@@ -118,13 +118,9 @@ export function segmentsOf(place) {
   return String(place ?? '').replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
 }
 
-function hiddenFromWalk(where) {
+export function hiddenFromWalk(where) {
   const parts = segmentsOf(where);
   return parts.some((part) => CARRIED_DIRECTORIES.includes(part));
-}
-
-export function payloadPlace() {
-  return workPath('openalgo-payload');
 }
 
 export function miniappBundlePlace(id) {
@@ -139,9 +135,18 @@ export function builtinAssetPlace(id) {
   );
 }
 
-export function landPayload(payload, project) {
-  const bundle = miniappBundlePlace(project.id);
-  cpSync(payload, bundle, { recursive: true, dereference: true });
+export function payloadLanding(project) {
+  return join(miniappBundlePlace(project.id), 'backend');
+}
+
+export function landPayload(served, project) {
+  const bundle = payloadLanding(project);
+  mkdirSync(bundle, { recursive: true });
+  cpSync(served, bundle, {
+    recursive: true,
+    dereference: true,
+    filter: (at) => at === served || !hiddenFromWalk(relative(served, at).split(sep).join('/')),
+  });
   return bundle;
 }
 
