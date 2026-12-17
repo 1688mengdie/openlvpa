@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   backend,
@@ -19,9 +19,7 @@ const RUNTIME_DIR = ['python', 'current'];
 
 const RUNTIME_MARK = 'pyvenv.cfg';
 
-const LOCK_FILES = ['pyproject.toml', 'uv.lock'];
-
-const SYNC_ARGS = ['sync', '--locked', '--no-install-project', '--no-dev'];
+const SYNC_ARGS = ['sync'];
 
 const META_FILE = 'meta.json';
 
@@ -33,12 +31,6 @@ const WORDINGS_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-wordin
 
 const UI_FILE = 'ui.js';
 
-function newest(at) {
-  const stat = statSync(at);
-  if (!stat.isDirectory()) return stat.mtimeMs;
-  return readdirSync(at).reduce((held, name) => Math.max(held, newest(join(at, name))), stat.mtimeMs);
-}
-
 function seated(project) {
   const source = takeRoot(project);
   const stated = backend(project);
@@ -49,14 +41,10 @@ function seated(project) {
   };
 }
 
-function laidAfter(mark, sources) {
-  return existsSync(mark) && sources.every((at) => newest(at) <= statSync(mark).mtimeMs);
-}
-
 export function installBuiltinAsset(project) {
   const place = builtinAssetPlace(project.id);
   const ui = join(place, UI_FILE);
-  if (laidAfter(ui, [ASSET_DIR, META_CARD, WORDINGS_CARD])) return;
+  if (existsSync(ui)) return;
   mkdirSync(place, { recursive: true });
   cpSync(ASSET_DIR, place, { recursive: true });
   cpSync(META_CARD, join(place, META_FILE));
@@ -65,7 +53,7 @@ export function installBuiltinAsset(project) {
 
 export function installOpenAlgoDependencies(project, environment) {
   const held = seated(project);
-  if (laidAfter(join(held.runtime, RUNTIME_MARK), LOCK_FILES.map((name) => join(held.source, name)))) return;
+  if (existsSync(join(held.runtime, RUNTIME_MARK))) return;
   mkdirSync(dirname(held.runtime), { recursive: true });
   run('uv', SYNC_ARGS, held.source, { ...environment, UV_PROJECT_ENVIRONMENT: held.runtime });
 }
