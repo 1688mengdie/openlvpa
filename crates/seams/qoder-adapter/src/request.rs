@@ -11,6 +11,12 @@ use crate::wasm::QoderWasm;
 
 pub const QODER_COSY_VERSION: &str = "1.1.23";
 
+#[allow(dead_code)]
+pub(crate) const MODEL_REQUEST_URL: &str = "https://gateway.qoder.com.cn/model/v1/chat/completions";
+
+#[allow(dead_code)]
+pub(crate) const CLIENT_ID: &str = "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb";
+
 pub fn gateway_model_key(display_name: &str) -> &str {
     display_name.trim()
 }
@@ -62,7 +68,7 @@ pub(crate) fn signed_request(
     .to_string();
 
     let mut runtime = QoderWasm::instantiate()?;
-    let machine_id = qoder_machine_id()?;
+    let machine_id = qoder_machine_id();
     let ctx = runtime.context_new(
         &machine_id,
         QODER_COSY_VERSION,

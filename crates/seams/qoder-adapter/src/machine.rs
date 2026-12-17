@@ -1,16 +1,18 @@
 use std::path::PathBuf;
 
-pub fn qoder_machine_id() -> Option<String> {
-    let path = machine_id_path()?;
+pub fn qoder_machine_id() -> String {
+    let Some(path) = machine_id_path() else {
+        return new_uuid_v4();
+    };
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let trimmed = existing.trim();
         if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
+            return trimmed.to_string();
         }
     }
     let generated = new_uuid_v4();
-    persist(&path, &generated)?;
-    Some(generated)
+    persist(&path, &generated);
+    generated
 }
 
 pub(crate) fn machine_id_path() -> Option<PathBuf> {
@@ -41,11 +43,14 @@ fn home_dir() -> Option<PathBuf> {
     Some(home)
 }
 
-fn persist(path: &PathBuf, value: &str) -> Option<()> {
-    let parent = path.parent()?;
-    std::fs::create_dir_all(parent).ok()?;
-    std::fs::write(path, value).ok()?;
-    Some(())
+fn persist(path: &PathBuf, value: &str) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let _ = std::fs::write(path, value);
 }
 
 fn new_uuid_v4() -> String {
