@@ -65,7 +65,7 @@ pub fn indent(text: &str) -> String {
 pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
     let found: Vec<Range<usize>> = text.match_indices(head).map(|(at, held)| at..at + held.len()).collect();
     match found.as_slice() {
-        [one] => Ok(indented(text, one.clone(), head)),
+        [one] => Ok(indented(text, one.clone())),
         [] => Err(missed(function, head)),
         many => Err(stated_many(function, head, many.len())),
     }
@@ -85,17 +85,14 @@ fn stated_many(function: Option<&str>, head: &str, many: usize) -> String {
     }
 }
 
-fn indented(text: &str, range: Range<usize>, head: &str) -> (Range<usize>, String) {
-    if head.starts_with([' ', '\t', '\n']) {
-        return (range, String::new());
-    }
+fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
     let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
     (range.clone(), indent(&text[line..range.start]))
 }
 
 pub fn reindent(replacement: &str, indent: &str) -> String {
     let mut lines = replacement.lines();
-    let mut written = lines.next().map_or_else(String::new, |first| format!("{indent}{}", first.trim_start()));
+    let mut written = lines.next().map_or_else(String::new, |first| format!("{indent}{first}"));
     for line in lines {
         written.push('\n');
         if !line.trim().is_empty() {

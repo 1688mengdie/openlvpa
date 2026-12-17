@@ -56,7 +56,7 @@ pub fn insert(text: &str, one: &Insert) -> Result<String, String> {
             continue;
         }
         let Some(replacement) = one.insert.as_ref() else {
-            return Ok(format!("{}{}", &text[..begin], &text[begin + line.len()..]));
+            return Ok(text.to_string());
         };
         let opening = line
             .strip_suffix('\n')
@@ -66,7 +66,7 @@ pub fn insert(text: &str, one: &Insert) -> Result<String, String> {
         let mut written = String::with_capacity(
             text.len() + replacement.iter().map(|held| held.len() + spaces.len() + 2).sum::<usize>(),
         );
-        written.push_str(&text[..begin]);
+        written.push_str(&text[..begin + line.len()]);
         for held in replacement {
             written.push_str(&spaces);
             written.push_str(held.trim());

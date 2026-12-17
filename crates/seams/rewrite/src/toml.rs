@@ -100,12 +100,18 @@ fn value(text: &str) -> Result<Held, String> {
 }
 
 fn set(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
-    table.insert(key, Item::Value(value(text)?));
+    let item = Item::Value(value(text)?);
+    match table.get_mut(key) {
+        Some(held) => *held = item,
+        None => {
+            table.insert(key, item);
+        }
+    }
     Ok(())
 }
 
 fn append(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
-    let value = value(text)?;
+    let mut value = value(text)?;
     if !value.is_str() {
         return Err(format!("`{text}` states no TOML string"));
     }
@@ -119,6 +125,9 @@ fn append(table: &mut Table, key: &str, text: &str) -> Result<(), String> {
         Some(Item::Value(Held::Array(array))) => {
             if array.iter().any(|one| one.as_str() == value.as_str()) {
                 return Ok(());
+            }
+            if let Some(held) = array.iter().last().map(|one| one.decor().clone()) {
+                *value.decor_mut() = held;
             }
             array.push_formatted(value);
             Ok(())

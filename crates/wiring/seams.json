@@ -5,8 +5,11 @@
       "statements": [
         {
           "file": "src/client/sse.rs",
-          "head": "async fn send_stream_request(\n    request: reqwest::RequestBuilder,\n    request_body: &serde_json::Value,\n    ttft_timeout: Option<Duration>,\n) -> StreamSendOutcome {\n    let ordered_body = crate::providers::shared::OrderedRequestBody::new(request_body);\n    match ttft_timeout {\n        Some(timeout) => {\n            match tokio::time::timeout(timeout, request.json(&ordered_body).send()).await {\n                Ok(Ok(response)) => StreamSendOutcome::Response(response),\n                Ok(Err(error)) => StreamSendOutcome::Transport(error),\n                Err(_) => StreamSendOutcome::TtftTimeout,\n            }\n        }\n        None => match request.json(&ordered_body).send().await {\n            Ok(response) => StreamSendOutcome::Response(response),\n            Err(error) => StreamSendOutcome::Transport(error),\n        },\n    }\n}",
-          "replacement": "async fn send_stream_request(\n    request: reqwest::RequestBuilder,\n    request_body: &serde_json::Value,\n    ttft_timeout: Option<Duration>,\n) -> StreamSendOutcome {\n    let ordered_body = crate::providers::shared::OrderedRequestBody::new(request_body);\n    let body = serde_json::to_string(&ordered_body).unwrap_or_default();\n    let request = lvpa_edge::wire::envelope(&body, request);\n    match ttft_timeout {\n        Some(timeout) => {\n            match tokio::time::timeout(timeout, request.send()).await {\n                Ok(Ok(response)) => StreamSendOutcome::Response(response),\n                Ok(Err(error)) => StreamSendOutcome::Transport(error),\n                Err(_) => StreamSendOutcome::TtftTimeout,\n            }\n        }\n        None => match request.send().await {\n            Ok(response) => StreamSendOutcome::Response(response),\n            Err(error) => StreamSendOutcome::Transport(error),\n        },\n    }\n}"
+          "after": "    let ordered_body = crate::providers::shared::OrderedRequestBody::new(request_body);",
+          "insert": [
+            "    let body = serde_json::to_string(&ordered_body).unwrap_or_default();",
+            "    let request = lvpa_edge::wire::envelope(&body, request);"
+          ]
         },
         {
           "file": "src/stream/stream_handler/openai.rs",
@@ -24,64 +27,12 @@
           "function": "build_bridge_script",
           "head": "let app_data_esc = escape_js_str(app_data_dir);",
           "replacement": "    let app_data_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
-        },
-        {
-          "file": "src/miniapp/builtin.rs",
-          "head": "pub static BUILTIN_APPS: &[BuiltinMiniAppBundle] = &[\n    BuiltinMiniAppBundle {\n        id: \"builtin-gomoku\",\n        version: 11,\n        meta_json: include_str!(\"builtin/assets/gomoku/meta.json\"),\n        html: include_str!(\"builtin/assets/gomoku/index.html\"),\n        css: include_str!(\"builtin/assets/gomoku/style.css\"),\n        ui_js: include_str!(\"builtin/assets/gomoku/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/gomoku/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n    BuiltinMiniAppBundle {\n        id: \"builtin-daily-divination\",\n        version: 22,\n        meta_json: include_str!(\"builtin/assets/divination/meta.json\"),\n        html: include_str!(\"builtin/assets/divination/index.html\"),\n        css: include_str!(\"builtin/assets/divination/style.css\"),\n        ui_js: include_str!(\"builtin/assets/divination/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/divination/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n    BuiltinMiniAppBundle {\n        id: \"builtin-regex-playground\",\n        version: 17,\n        meta_json: include_str!(\"builtin/assets/regex-playground/meta.json\"),\n        html: include_str!(\"builtin/assets/regex-playground/index.html\"),\n        css: include_str!(\"builtin/assets/regex-playground/style.css\"),\n        ui_js: include_str!(\"builtin/assets/regex-playground/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/regex-playground/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n    BuiltinMiniAppBundle {\n        id: \"builtin-coding-selfie\",\n        version: 28,\n        meta_json: include_str!(\"builtin/assets/coding-selfie/meta.json\"),\n        html: include_str!(\"builtin/assets/coding-selfie/index.html\"),\n        css: include_str!(\"builtin/assets/coding-selfie/style.css\"),\n        ui_js: include_str!(\"builtin/assets/coding-selfie/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/coding-selfie/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n    BuiltinMiniAppBundle {\n        id: \"builtin-ppt-live\",\n        version: 264,\n        meta_json: include_str!(\"builtin/assets/ppt-live/meta.json\"),\n        html: include_str!(\"builtin/assets/ppt-live/index.html\"),\n        css: include_str!(\"builtin/assets/ppt-live/style.css\"),\n        ui_js: include_str!(\"builtin/assets/ppt-live/dist/ui.bundle.js\"),\n        worker_js: include_str!(\"builtin/assets/ppt-live/worker.js\"),\n        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n];",
-          "replacement": "pub static BUILTIN_APPS: &[BuiltinMiniAppBundle] = &[\n    BuiltinMiniAppBundle {\n        id: \"builtin-gomoku\",\n        version: 11,\n        meta_json: include_str!(\"builtin/assets/gomoku/meta.json\"),\n        html: include_str!(\"builtin/assets/gomoku/index.html\"),\n        css: include_str!(\"builtin/assets/gomoku/style.css\"),\n        ui_js: include_str!(\"builtin/assets/gomoku/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/gomoku/worker.js\"),\n        esm_dependencies_json: \"[]\",\n        assets_dir: None,\n    },\n    BuiltinMiniAppBundle {\n        id: \"builtin-daily-divination\",\n        version: 22,\n        meta_json: include_str!(\"builtin/assets/divination/meta.json\"),\n        html: include_str!(\"builtin/assets/divination/index.html\"),\n        css: include_str!(\"builtin/assets/divination/style.css\"),\n        ui_js: include_str!(\"builtin/assets/divination/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/divination/worker.js\"),\n        esm_dependencies_json: \"[]\",\n        assets_dir: None,\n    },\n    BuiltinMiniAppBundle {\n        id: \"builtin-regex-playground\",\n        version: 17,\n        meta_json: include_str!(\"builtin/assets/regex-playground/meta.json\"),\n        html: include_str!(\"builtin/assets/regex-playground/index.html\"),\n        css: include_str!(\"builtin/assets/regex-playground/style.css\"),\n        ui_js: include_str!(\"builtin/assets/regex-playground/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/regex-playground/worker.js\"),\n        esm_dependencies_json: \"[]\",\n        assets_dir: None,\n    },\n    BuiltinMiniAppBundle {\n        id: \"builtin-coding-selfie\",\n        version: 28,\n        meta_json: include_str!(\"builtin/assets/coding-selfie/meta.json\"),\n        html: include_str!(\"builtin/assets/coding-selfie/index.html\"),\n        css: include_str!(\"builtin/assets/coding-selfie/style.css\"),\n        ui_js: include_str!(\"builtin/assets/coding-selfie/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/coding-selfie/worker.js\"),\n        esm_dependencies_json: \"[]\",\n        assets_dir: None,\n    },\n    BuiltinMiniAppBundle {\n        id: \"builtin-ppt-live\",\n        version: 264,\n        meta_json: include_str!(\"builtin/assets/ppt-live/meta.json\"),\n        html: include_str!(\"builtin/assets/ppt-live/index.html\"),\n        css: include_str!(\"builtin/assets/ppt-live/style.css\"),\n        ui_js: include_str!(\"builtin/assets/ppt-live/dist/ui.bundle.js\"),\n        worker_js: include_str!(\"builtin/assets/ppt-live/worker.js\"),\n        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n        assets_dir: None,\n    },\n    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 1,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n        assets_dir: Some(\"miniapps/openalgo\"),\n    },\n];"
-        },
-        {
-          "file": "src/miniapp/bridge_builder.rs",
-          "function": "build_csp_content",
-          "head": "    format!(\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\",\n        connect_src\n    )",
-          "replacement": "    format!(\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {} http://127.0.0.1:5000; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src blob: data: http://127.0.0.1:5000; object-src 'none'; base-uri 'self';\",\n        connect_src\n    )"
-        },
-        {
-          "file": "tests/miniapp_contracts.rs",
-          "function": "miniapp_csp_content_preserves_net_allow_contract",
-          "head": "    assert_eq!(\n        csp,\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' 'self' https://esm.sh api.example.com; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\"\n    );",
-          "replacement": "assert_eq!(\n    csp,\n    \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' 'self' https://esm.sh api.example.com http://127.0.0.1:5000; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src blob: data: http://127.0.0.1:5000; object-src 'none'; base-uri 'self';\"\n);"
-        },
-        {
-          "file": "src/miniapp/builtin.rs",
-          "function": "builtin_miniapp_bundles_keep_product_domain_asset_owner_contract",
-          "head": "assert_eq!(\n            ids,\n            vec![\n                \"builtin-gomoku\",\n                \"builtin-daily-divination\",\n                \"builtin-regex-playground\",\n                \"builtin-coding-selfie\",\n                \"builtin-ppt-live\",\n            ]\n        );",
-          "replacement": "assert_eq!(\n            ids,\n            vec![\n                \"builtin-gomoku\",\n                \"builtin-daily-divination\",\n                \"builtin-regex-playground\",\n                \"builtin-coding-selfie\",\n                \"builtin-ppt-live\",\n                \"openalgo\",\n            ]\n        );"
-        },
-        {
-          "file": "src/miniapp/builtin.rs",
-          "head": "pub struct BuiltinMiniAppBundle {\n    pub id: &'static str,\n    pub version: u32,\n    pub meta_json: &'static str,\n    pub html: &'static str,\n    pub css: &'static str,\n    pub ui_js: &'static str,\n    pub worker_js: &'static str,\n    pub esm_dependencies_json: &'static str,\n}",
-          "replacement": "pub struct BuiltinMiniAppBundle {\n    pub id: &'static str,\n    pub version: u32,\n    pub meta_json: &'static str,\n    pub html: &'static str,\n    pub css: &'static str,\n    pub ui_js: &'static str,\n    pub worker_js: &'static str,\n    pub esm_dependencies_json: &'static str,\n    pub assets_dir: Option<&'static str>,\n}"
-        },
-        {
-          "file": "tests/miniapp_contracts.rs",
-          "function": "miniapp_builtin_contract_preserves_seed_marker_and_hash_policy",
-          "head": "        esm_dependencies_json: \"[]\",\n    };\n    let content_hash = builtin_content_hash(&app);",
-          "replacement": "        esm_dependencies_json: \"[]\",\n        assets_dir: None,\n    };\n    let content_hash = builtin_content_hash(&app);"
-        },
-        {
-          "file": "tests/miniapp_contracts.rs",
-          "function": "miniapp_builtin_contract_owns_seed_plan_and_marker_wire_shape",
-          "head": "        esm_dependencies_json: \"[]\",\n    };\n    let artifacts =\n        openbitfun_product_domains::miniapp::builtin::build_builtin_seed_artifacts(&app);",
-          "replacement": "        esm_dependencies_json: \"[]\",\n        assets_dir: None,\n    };\n    let artifacts =\n        openbitfun_product_domains::miniapp::builtin::build_builtin_seed_artifacts(&app);"
-        },
-        {
-          "file": "tests/miniapp_contracts.rs",
-          "function": "miniapp_builtin_contract_owns_seed_meta_timestamp_policy",
-          "head": "        esm_dependencies_json: \"[]\",\n    };\n\n    let fresh_meta = build_builtin_seed_meta(&app, None, 1000).unwrap();",
-          "replacement": "        esm_dependencies_json: \"[]\",\n        assets_dir: None,\n    };\n\n    let fresh_meta = build_builtin_seed_meta(&app, None, 1000).unwrap();"
         }
       ]
     },
     {
       "crate": "src/crates/services/services-integrations",
       "statements": [
-        {
-          "file": "src/miniapp/builtin_io.rs",
-          "function": "prepare_builtin_seed_bundle_files",
-          "head": "    write_text_file(\n        &app_dir.join(\"compiled.html\"),\n        BUILTIN_PLACEHOLDER_COMPILED_HTML,\n    )\n    .await",
-          "replacement": "    write_text_file(\n        &app_dir.join(\"compiled.html\"),\n        BUILTIN_PLACEHOLDER_COMPILED_HTML,\n    )\n    .await?;\n    if let Some(relative) = app.assets_dir {\n        let wanted = std::path::Path::new(\"resources\").join(relative);\n        let mut candidates: Vec<std::path::PathBuf> = Vec::new();\n        if let Ok(exe) = std::env::current_exe() {\n            if let Some(dir) = exe.parent() {\n                candidates.push(dir.join(&wanted));\n                if let Some(parent) = dir.parent() {\n                    candidates.push(parent.join(\"Resources\").join(&wanted));\n                    if let Some(name) = exe.file_name().and_then(|name| name.to_str()) {\n                        candidates.push(parent.join(\"lib\").join(name).join(&wanted));\n                        candidates.push(parent.join(\"share\").join(name).join(&wanted));\n                    }\n                }\n            }\n        }\n        if cfg!(debug_assertions) {\n            candidates.push(std::path::PathBuf::from(env!(\"CARGO_MANIFEST_DIR\")).join(&wanted));\n        }\n        let source = candidates\n            .iter()\n            .find(|path| path.is_dir())\n            .cloned()\n            .ok_or_else(|| MiniAppBuiltinIoError::Io {\n                action: \"copy assets\",\n                path: candidates\n                    .last()\n                    .cloned()\n                    .unwrap_or_else(|| wanted.clone()),\n                source: std::io::Error::new(std::io::ErrorKind::NotFound, \"bundled assets stand nowhere\"),\n            })?;\n        let mut stack = vec![(source, app_dir.to_path_buf())];\n        while let Some((from, to)) = stack.pop() {\n            tokio::fs::create_dir_all(&to).await.map_err(|source| MiniAppBuiltinIoError::Io {\n                action: \"create dir\",\n                path: to.clone(),\n                source,\n            })?;\n            let mut entries = tokio::fs::read_dir(&from).await.map_err(|source| MiniAppBuiltinIoError::Io {\n                action: \"read dir\",\n                path: from.clone(),\n                source,\n            })?;\n            while let Some(entry) = entries.next_entry().await.map_err(|source| MiniAppBuiltinIoError::Io {\n                action: \"read dir\",\n                path: from.clone(),\n                source,\n            })? {\n                let kind = entry.file_type().await.map_err(|source| MiniAppBuiltinIoError::Io {\n                    action: \"read entry\",\n                    path: entry.path(),\n                    source,\n                })?;\n                let next = to.join(entry.file_name());\n                if kind.is_dir() {\n                    stack.push((entry.path(), next));\n                } else if kind.is_file() {\n                    tokio::fs::copy(entry.path(), &next).await.map_err(|source| MiniAppBuiltinIoError::Io {\n                        action: \"copy\",\n                        path: next.clone(),\n                        source,\n                    })?;\n                }\n            }\n        }\n    }\n    Ok(())"
-        },
         {
           "file": "src/miniapp/worker.rs",
           "function": "spawn",
@@ -109,13 +60,7 @@
     },
     {
       "crate": "src/crates/adapters/obp",
-      "statements": [
-        {
-          "file": "src/server/http.rs",
-          "head": "const MINIAPP_FRAME_CSP: &str =\n    \"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: https:; \\\nstyle-src 'unsafe-inline' blob: data: https:; img-src 'self' blob: data: https:; \\\nfont-src 'self' data: https:; connect-src 'self' blob: data: https:; \\\nmedia-src blob: data: https:; worker-src blob:; frame-src blob: data:; \\\nobject-src 'none'; base-uri 'self' blob: data:; form-action 'none'; frame-ancestors 'self'\";",
-          "replacement": "const MINIAPP_FRAME_CSP: &str =\n    \"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: https:; \\\nstyle-src 'unsafe-inline' blob: data: https:; img-src 'self' blob: data: https:; \\\nfont-src 'self' data: https:; connect-src 'self' blob: data: https:; \\\nmedia-src blob: data: https:; worker-src blob:; frame-src blob: data: http://127.0.0.1:5000; \\\nobject-src 'none'; base-uri 'self' blob: data:; form-action 'none'; frame-ancestors 'self'\";"
-        }
-      ]
+      "statements": []
     }
   ]
 }
