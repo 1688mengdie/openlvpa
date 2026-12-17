@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT, layWasm32Clang, run, speakRun, standRun } from './target-dir.mjs';
 import {
-  absorbedProjects,
   landTreeCards,
   payloadProject,
   productRoot,
