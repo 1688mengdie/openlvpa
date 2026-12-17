@@ -1,5 +1,5 @@
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
 import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
 
@@ -9,13 +9,25 @@ const REWRITE_CRATE = 'crates/seams/rewrite';
 
 const EDGE_CRATE = 'lvpa_edge';
 
+const EDGE_MEMBER = 'crates/seams/edge';
+
 const CARD = 'Cargo.toml';
+
+const AGENT_SDK = 'third_party/agent-sdk';
+
+const AGENT_SDK_CARD = `${AGENT_SDK}/${CARD}`;
 
 const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite';
 
+function pathDependency(card, member) {
+  return `{ path = ${JSON.stringify(relative(dirname(card), member).split(sep).join('/'))} }`;
+}
+
 const WORKSPACE_DEPENDENCIES = Object.freeze([
-  ['wasmi', '"0.31.2"'],
-  ['getrandom', '"0.2"'],
+  [CARD, 'wasmi', '"0.31.2"'],
+  [CARD, 'getrandom', '"0.2"'],
+  [CARD, EDGE_CRATE, pathDependency(CARD, EDGE_MEMBER)],
+  [AGENT_SDK_CARD, EDGE_CRATE, pathDependency(AGENT_SDK_CARD, EDGE_MEMBER)],
 ]);
 
 const PROVIDERS_MEMBER = 'third_party/agent-sdk/src/crates/providers';
@@ -24,17 +36,13 @@ const PACKAGE_SCRIPT = 'scripts/desktop-nsh-package-common.mjs';
 
 const MINIAPP_BUNDLE = 'miniapps/openalgo';
 
-function declaredPath(inside) {
-  return join(productRoot(), ...segmentsOf(inside));
-}
-
-function landEdgeDependency(edge) {
+function landEdgeDependency() {
   return [
     {
       file: `${PROVIDERS_MEMBER}/${CARD}`,
       table: ['dependencies'],
       key: EDGE_CRATE,
-      value: { set: `{ path = ${JSON.stringify(relative(declaredPath(PROVIDERS_MEMBER), declaredPath(edge.at)).split(sep).join('/'))} }` },
+      value: { set: '{ workspace = true }' },
     },
   ];
 }
@@ -87,8 +95,8 @@ function landMembersCard(rewrite, environment) {
 }
 
 function landWorkspaceDependencies() {
-  return WORKSPACE_DEPENDENCIES.map(([key, value]) => ({
-    file: CARD,
+  return WORKSPACE_DEPENDENCIES.map(([file, key, value]) => ({
+    file,
     table: ['workspace', 'dependencies'],
     key,
     value: { set: value },
@@ -138,13 +146,19 @@ function landed() {
   );
 }
 
+function syncCargoLocks(environment) {
+  for (const root of [seamRoot(), join(seamRoot(), ...segmentsOf(AGENT_SDK))]) {
+    if (!existsSync(join(root, 'Cargo.lock'))) continue;
+    standRun('cargo', ['update', '--workspace'], { cwd: root, environment });
+  }
+}
+
 export function applySeams(environment = process.env) {
   if (landed()) return;
-  const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
   const rows = [
-    ...landEdgeDependency(edge),
+    ...landEdgeDependency(),
     ...landWorkspaceDependencies(),
     ...landMembersCard(rewrite, environment),
     ...landResources(MINIAPP_BUNDLE),
@@ -152,4 +166,5 @@ export function applySeams(environment = process.env) {
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
+  syncCargoLocks(environment);
 }
