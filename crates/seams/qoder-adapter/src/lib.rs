@@ -35,7 +35,10 @@ pub use login::{
     suggested,
 };
 pub use request::{QODER_COSY_VERSION, gateway_model_key};
-pub use response::{UnfoldedFrame, is_qoder_envelope, unfold_frame};
+pub use response::{
+    QueueRetryHint, UnfoldedFrame, envelope_is_unfamiliar, is_qoder_envelope, queue_retry_hint,
+    unfold_frame,
+};
 
 pub fn qoder_machine_id() -> String {
     machine::qoder_machine_id()
