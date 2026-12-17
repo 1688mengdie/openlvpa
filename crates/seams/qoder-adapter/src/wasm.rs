@@ -1,3 +1,6 @@
+#![allow(dead_code)]
+#![allow(clippy::type_complexity, clippy::too_many_arguments)]
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use wasmi::{Caller, Engine, Linker, Memory, Module, Store, TypedFunc};
@@ -134,19 +137,39 @@ fn intern_header_name(name: String) -> &'static str {
     leaked
 }
 
-#[allow(clippy::type_complexity)]
 pub(crate) struct QoderWasm {
     store: Store<QoderWasmHost>,
     qodercontext_new: TypedFunc<(i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>,
     qodercontext_free: TypedFunc<(i32, i32), ()>,
+    qodercontext_prepare_request: TypedFunc<
+        (
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+        ),
+        (),
+    >,
     qodercontext_prepare_infer_request:
         TypedFunc<(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>,
+    qodercontext_refresh_auth_fields: TypedFunc<(i32, i32, i32, i32), ()>,
     requestresult_free: TypedFunc<(i32, i32), ()>,
     requestresult_url: TypedFunc<(i32, i32), ()>,
     requestresult_body: TypedFunc<(i32, i32), ()>,
     requestresult_headers: TypedFunc<(i32,), i32>,
     requestresult_header_count: TypedFunc<(i32,), i32>,
     decrypt_server_response: TypedFunc<(i32, i32, i32), ()>,
+    model_cache_decrypt: TypedFunc<(i32, i32, i32, i32, i32), ()>,
     generate_runtime_auth_fields: TypedFunc<(i32, i32, i32), ()>,
     add_to_stack_pointer: TypedFunc<(i32,), i32>,
     malloc: TypedFunc<(i32, i32), i32>,
@@ -155,7 +178,6 @@ pub(crate) struct QoderWasm {
 }
 
 impl QoderWasm {
-    #[allow(clippy::type_complexity)]
     pub(crate) fn instantiate() -> Option<Self> {
         let mut config = wasmi::Config::default();
         config.consume_fuel(true);
@@ -187,10 +209,34 @@ impl QoderWasm {
         let qodercontext_free = instance
             .get_typed_func::<(i32, i32), ()>(&mut store, "__wbg_qodercontext_free")
             .ok()?;
+        let qodercontext_prepare_request = instance
+            .get_typed_func::<(
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+            ), ()>(&mut store, "qodercontext_prepareRequest")
+            .ok()?;
         let qodercontext_prepare_infer_request = instance
             .get_typed_func::<(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>(
                 &mut store,
                 "qodercontext_prepareInferRequest",
+            )
+            .ok()?;
+        let qodercontext_refresh_auth_fields = instance
+            .get_typed_func::<(i32, i32, i32, i32), ()>(
+                &mut store,
+                "qodercontext_refreshAuthFields",
             )
             .ok()?;
         let requestresult_free = instance
@@ -211,6 +257,9 @@ impl QoderWasm {
         let decrypt_server_response = instance
             .get_typed_func::<(i32, i32, i32), ()>(&mut store, "decrypt_server_response")
             .ok()?;
+        let model_cache_decrypt = instance
+            .get_typed_func::<(i32, i32, i32, i32, i32), ()>(&mut store, "model_cache_decrypt")
+            .ok()?;
         let generate_runtime_auth_fields = instance
             .get_typed_func::<(i32, i32, i32), ()>(&mut store, "generate_runtime_auth_fields")
             .ok()?;
@@ -227,13 +276,16 @@ impl QoderWasm {
             store,
             qodercontext_new,
             qodercontext_free,
+            qodercontext_prepare_request,
             qodercontext_prepare_infer_request,
+            qodercontext_refresh_auth_fields,
             requestresult_free,
             requestresult_url,
             requestresult_body,
             requestresult_headers,
             requestresult_header_count,
             decrypt_server_response,
+            model_cache_decrypt,
             generate_runtime_auth_fields,
             add_to_stack_pointer,
             malloc,
@@ -295,6 +347,10 @@ impl QoderWasm {
         Some(text)
     }
 
+    pub(crate) fn fuel_now(&self) -> Option<u64> {
+        self.store.fuel_consumed()
+    }
+
     fn read_stack_i32(&mut self, base: usize, offset: usize) -> Option<i32> {
         let mut buf = [0u8; 4];
         self.memory
@@ -342,6 +398,62 @@ impl QoderWasm {
             return None;
         }
         Some(QoderContextPtr(ptr as u32))
+    }
+
+    pub(crate) fn prepare_request(
+        &mut self,
+        ctx: QoderContextPtr,
+        endpoint: &str,
+        path: &str,
+        method: &str,
+        auth_mode: &str,
+        body: Option<&str>,
+        headers: Option<&str>,
+    ) -> Option<PreparedRequest> {
+        let (e_ptr, e_len) = self.write_string(endpoint)?;
+        let (p_ptr, p_len) = self.write_string(path)?;
+        let (m_ptr, m_len) = self.write_string(method)?;
+        let (a_ptr, a_len) = self.write_string(auth_mode)?;
+        let (b_ptr, b_len) = match body {
+            Some(text) => self.write_string(text)?,
+            None => (0, 0),
+        };
+        let (h_ptr, h_len) = match headers {
+            Some(text) => self.write_string(text)?,
+            None => (0, 0),
+        };
+
+        let stack = self.alloc_stack(16)?;
+        self.qodercontext_prepare_request
+            .call(
+                &mut self.store,
+                (
+                    stack,
+                    ctx.0 as i32,
+                    e_ptr,
+                    e_len,
+                    p_ptr,
+                    p_len,
+                    m_ptr,
+                    m_len,
+                    a_ptr,
+                    a_len,
+                    b_ptr,
+                    b_len,
+                    h_ptr,
+                    h_len,
+                ),
+            )
+            .ok()?;
+        let ptr = self.read_stack_i32(stack as usize, 0)?;
+        let err = self.read_stack_i32(stack as usize, 4)?;
+        let is_err = self.read_stack_i32(stack as usize, 8)?;
+        self.free_stack(16)?;
+        if is_err != 0 {
+            let _ = self.read_js_error(err);
+            return None;
+        }
+        self.read_request_result(ptr as u32)
     }
 
     pub(crate) fn prepare_infer_request(
@@ -463,6 +575,21 @@ impl QoderWasm {
         self.read_string_result(ptr, len, err, is_err)
     }
 
+    pub(crate) fn model_cache_decrypt(&mut self, ciphertext: &str, key: &str) -> Option<String> {
+        let (c_ptr, c_len) = self.write_string(ciphertext)?;
+        let (k_ptr, k_len) = self.write_string(key)?;
+        let stack = self.alloc_stack(16)?;
+        self.model_cache_decrypt
+            .call(&mut self.store, (stack, c_ptr, c_len, k_ptr, k_len))
+            .ok()?;
+        let ptr = self.read_stack_i32(stack as usize, 0)?;
+        let len = self.read_stack_i32(stack as usize, 4)?;
+        let err = self.read_stack_i32(stack as usize, 8)?;
+        let is_err = self.read_stack_i32(stack as usize, 12)?;
+        self.free_stack(16)?;
+        self.read_string_result(ptr, len, err, is_err)
+    }
+
     pub(crate) fn generate_runtime_auth_fields(&mut self, user_json: &str) -> Option<String> {
         let (u_ptr, u_len) = self.write_string(user_json)?;
         let stack = self.alloc_stack(16)?;
@@ -476,6 +603,22 @@ impl QoderWasm {
         self.free_stack(16)?;
         self.read_string_result(ptr, len, err, is_err)
     }
+
+    pub(crate) fn refresh_auth_fields(&mut self, ctx: QoderContextPtr, uid: &str) -> Option<()> {
+        let (u_ptr, u_len) = self.write_string(uid)?;
+        let stack = self.alloc_stack(16)?;
+        self.qodercontext_refresh_auth_fields
+            .call(&mut self.store, (stack, ctx.0 as i32, u_ptr, u_len))
+            .ok()?;
+        let err = self.read_stack_i32(stack as usize, 0)?;
+        let is_err = self.read_stack_i32(stack as usize, 4)?;
+        self.free_stack(16)?;
+        if is_err != 0 {
+            let _ = self.read_js_error(err);
+            return None;
+        }
+        Some(())
+    }
 }
 
 fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
@@ -483,6 +626,101 @@ fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
         installer(linker)?;
     }
     Some(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredHost {
+    pub field: String,
+    pub params: Vec<String>,
+    pub results: Vec<String>,
+}
+
+fn registered_type(linker: &Linker<QoderWasmHost>) -> Option<(Vec<String>, Vec<String>)> {
+    let rendered = format!("{linker:?}");
+    let definitions = &rendered[rendered.find("definitions: {")?..];
+    let params_marker = "params: [";
+    let params_at = definitions.find(params_marker)? + params_marker.len();
+    let params_end = params_at + definitions[params_at..].find(']')?;
+    let results_marker = "results: [";
+    let results_at =
+        definitions[params_end..].find(results_marker)? + params_end + results_marker.len();
+    let results_end = results_at + definitions[results_at..].find(']')?;
+
+    let read = |text: &str| -> Option<Vec<String>> {
+        text.split(',')
+            .map(str::trim)
+            .filter(|piece| !piece.is_empty())
+            .map(|piece| {
+                Some(
+                    match piece {
+                        "I32" => "i32",
+                        "I64" => "i64",
+                        "F32" => "f32",
+                        "F64" => "f64",
+                        "FuncRef" => "funcref",
+                        "ExternRef" => "externref",
+                        _ => return None,
+                    }
+                    .to_string(),
+                )
+            })
+            .collect()
+    };
+    Some((
+        read(&definitions[params_at..params_end])?,
+        read(&definitions[results_at..results_end])?,
+    ))
+}
+
+pub const REGISTERED_HOST_FIELDS: &[&str] = &[
+    "__wbindgen_object_drop_ref",
+    "__wbindgen_object_clone_ref",
+    "__wbg___wbindgen_is_object_40c5a80572e8f9d3",
+    "__wbg___wbindgen_is_string_b29b5c5a8065ba1a",
+    "__wbg___wbindgen_is_function_49868bde5eb1e745",
+    "__wbg___wbindgen_is_undefined_c0cca72b82b86f4d",
+    "__wbg_static_accessor_GLOBAL_THIS_a1248013d790bf5f",
+    "__wbg_static_accessor_SELF_24f78b6d23f286ea",
+    "__wbg_static_accessor_GLOBAL_f2e0f995a21329ff",
+    "__wbg_static_accessor_WINDOW_59fd959c540fe405",
+    "__wbg_crypto_38df2bab126b63dc",
+    "__wbg_process_44c7a14e11e9f69e",
+    "__wbg_versions_276b2795b1c6a219",
+    "__wbg_node_84ea875411254db1",
+    "__wbg_msCrypto_bd5a034af96bcba6",
+    "__wbg_require_b4edbdcf3e2a1ef0",
+    "__wbg_now_88621c9c9a4f3ffc",
+    "__wbg_new_99cabae501c0a8a0",
+    "__wbg_set_08463b1df38a7e29",
+    "__wbg_new_with_length_9cedd08484b73942",
+    "__wbg_length_0c32cb8543c8e4c8",
+    "__wbg_subarray_0f98d3fb634508ad",
+    "__wbg_prototypesetcall_3e05eb9545565046",
+    "__wbg_getRandomValues_d49329ff89a07af1",
+    "__wbg_getRandomValues_c44a50d8cfdaebeb",
+    "__wbg_randomFillSync_6c25eac9869eb53c",
+    "__wbg_call_d578befcc3145dee",
+    "__wbg_Error_2e59b1b37a9a34c3",
+    "__wbg___wbindgen_throw_81fc77679af83bc6",
+    "__wbindgen_cast_0000000000000001",
+    "__wbindgen_cast_0000000000000002",
+    "__wbindgen_add_to_stack_pointer",
+];
+
+pub fn registered_hosts() -> Option<Vec<RegisteredHost>> {
+    let mut hosts = Vec::new();
+    for field in REGISTERED_HOST_FIELDS {
+        let engine = Engine::default();
+        let mut linker = <Linker<QoderWasmHost>>::new(&engine);
+        installer_for(field)?(&mut linker)?;
+        let (params, results) = registered_type(&linker)?;
+        hosts.push(RegisteredHost {
+            field: (*field).to_string(),
+            params,
+            results,
+        });
+    }
+    Some(hosts)
 }
 
 type Installer = fn(&mut Linker<QoderWasmHost>) -> Option<()>;
@@ -911,6 +1149,36 @@ fn installers() -> &'static [(&'static str, Installer)] {
 
 const STACK_POINTER_INITIAL: i32 = 0x0010_0000;
 
+fn installer_for(field: &str) -> Option<Installer> {
+    installers()
+        .iter()
+        .find(|(name, _)| *name == field)
+        .map(|(_, installer)| *installer)
+}
+
+pub fn registry_field_count() -> usize {
+    REGISTERED_HOST_FIELDS.len()
+}
+
+pub fn installed_host_count() -> usize {
+    let engine = Engine::default();
+    let mut linker = <Linker<QoderWasmHost>>::new(&engine);
+    if register_host_imports(&mut linker).is_none() {
+        return 0;
+    }
+    let rendered = format!("{linker:?}");
+    match rendered.find("definitions: {") {
+        Some(at) => rendered[at..].matches("HostFunc {").count(),
+        None => 0,
+    }
+}
+
+const _: () = {
+    if REGISTERED_HOST_FIELDS.is_empty() {
+        panic!("REGISTERED_HOST_FIELDS must name the registered host functions");
+    }
+};
+
 trait QoderCaller {
     fn js_string(&self, reference: i32) -> String;
 }
@@ -945,5 +1213,44 @@ fn fill_random_buffer(buffer: &Arc<Mutex<Vec<u8>>>) {
 fn fill_entropy(bytes: &mut [u8]) {
     if getrandom::getrandom(bytes).is_err() {
         panic!("qoder wasm getrandom failed");
+    }
+}
+
+fn copy_set_call(caller: &mut Caller<'_, QoderWasmHost>, dest_ptr: i32, src_ref: i32) {
+    let view = match caller.data().refs.get(src_ref as u32) {
+        Some(JsValue::U8Array(U8ArrayData::HostBuf(buffer))) => {
+            let bytes = buffer.lock().map(|data| data.clone()).unwrap_or_default();
+            Some((bytes, None))
+        }
+        Some(JsValue::U8Array(U8ArrayData::MemView { ptr, len })) => {
+            Some((Vec::new(), Some((*ptr, *len))))
+        }
+        _ => None,
+    };
+    let (bytes, memory) = match view {
+        Some((bytes, view)) => match (view, caller.data().memory) {
+            (Some((ptr, len)), Some(memory)) => {
+                let mut buf = vec![0u8; len as usize];
+                match memory.read(&*caller, ptr as usize, &mut buf) {
+                    Ok(()) => (buf, Some(memory)),
+                    Err(_) => (Vec::new(), Some(memory)),
+                }
+            }
+            _ => (bytes, None),
+        },
+        None => (Vec::new(), None),
+    };
+    if let (Some(memory), false) = (memory, bytes.is_empty()) {
+        let _ = memory.write(caller, dest_ptr as usize, &bytes);
+    }
+}
+
+fn fill_random_via_ref(caller: Caller<'_, QoderWasmHost>, arr_ref: i32) {
+    match caller.data().refs.get(arr_ref as u32).cloned() {
+        Some(JsValue::U8Array(U8ArrayData::HostBuf(buffer))) => fill_random_buffer(&buffer),
+        Some(JsValue::U8Array(U8ArrayData::MemView { ptr, len })) => {
+            fill_random_memory(caller, ptr as usize, len as usize);
+        }
+        _ => {}
     }
 }
