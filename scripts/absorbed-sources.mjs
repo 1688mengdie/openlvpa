@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +14,7 @@ const PAYLOAD_MECHANISM = 'python-payload';
 
 const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
-const ADAPTER_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'adapters.json');
+const SEAMS_PLACE = join(REPOSITORY_ROOT, 'crates', 'seams');
 
 const PRODUCT_PLACE = '成品仓';
 
@@ -61,8 +61,29 @@ export function seriesHome() {
   return absorbedProjects().find((project) => project.product === '.' && mechanism(project) === 'cargo-workspace');
 }
 
+function crateCard(dir) {
+  const at = join(SEAMS_PLACE, dir, 'Cargo.toml');
+  const lines = readFileSync(at, 'utf8').split(/\r?\n/u);
+  let section = '';
+  let name;
+  for (const line of lines) {
+    const header = /^\[([^\]]+)\]/u.exec(line.trim());
+    if (header !== null) {
+      section = header[1].trim();
+      if (section === 'workspace') return null;
+      continue;
+    }
+    const declared = /^name\s*=\s*"([^"]+)"/u.exec(line.trim());
+    if (section === 'package' && declared !== null) name = declared[1];
+  }
+  return name === undefined ? null : { name, at: `crates/seams/${dir}` };
+}
+
 export function adapterCrates() {
-  return readJsonIn(ADAPTER_CARD).crates.map((crate) => ({ name: crate?.name, at: segmentsOf(crate?.at).join('/') }));
+  return readdirSync(SEAMS_PLACE, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => crateCard(entry.name))
+    .filter((crate) => crate !== null);
 }
 
 export function landAdapters() {
