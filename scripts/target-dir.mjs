@@ -57,6 +57,16 @@ const READ_ON_PATH = process.platform === 'win32' ? 'cargo.exe' : 'cargo';
 
 const READ_ON_RUSTUP = process.platform === 'win32' ? 'rustup.exe' : 'rustup';
 
+const MADE_BY_UV = 'uv';
+
+const MADE_BY_PYTHON = process.platform === 'win32' ? 'python' : 'python3';
+
+const UV_BIN = join(homedir(), '.local', 'bin');
+
+const UV_INSTALL_LINE = 'curl -LsSf https://astral.sh/uv/install.sh | sh';
+
+let uvLay = null;
+
 let packageManagerLay = new Map();
 
 function packageManagerAt(cwd) {
@@ -166,20 +176,69 @@ function laidByToolchain(command, environment) {
   return raisedPath(carried, environment);
 }
 
+function answers(command, args, environment) {
+  const file = laidOnPath(command, environment, LAID[command] ?? LAID.other);
+  const probed = spawnSync(file, args, { env: environment, encoding: 'utf8', windowsHide: true, maxBuffer: 1024 * 1024 });
+  return probed.error === undefined && probed.status === 0;
+}
+
+function uvHost(environment) {
+  return process.platform === 'win32' ? environment : withLaidPath(UV_BIN, environment);
+}
+
+function uvStands(environment) {
+  return answers(MADE_BY_UV, ['--version'], environment);
+}
+
+function uvThroughPython(environment) {
+  return answers(MADE_BY_PYTHON, ['-m', MADE_BY_UV, '--version'], environment);
+}
+
 export function layToolchain(environment = process.env) {
   if (declaredToolchainBins(environment).length > 0) return;
   standRun('rustup', ['toolchain', 'install', TOOLCHAIN_CHANNEL], { environment });
 }
 
+export function layUv(environment = process.env) {
+  if (uvLay) return;
+  const host = uvHost(environment);
+  if (uvStands(host) || uvThroughPython(host)) {
+    uvLay = true;
+    return;
+  }
+  if (process.platform === 'win32') {
+    standRun(MADE_BY_PYTHON, ['-m', 'pip', 'install', MADE_BY_UV], { environment });
+  } else {
+    standRun('sh', ['-c', UV_INSTALL_LINE], { environment });
+  }
+  if (!uvStands(host) && !uvThroughPython(host)) {
+    throw new Error(`[target-dir] ${MADE_BY_UV} stands laid and comes up as no program`);
+  }
+  uvLay = true;
+}
+
+function uvCall(command, args, environment) {
+  if (command !== MADE_BY_UV) return { command, args, environment };
+  const host = uvHost(environment);
+  layUv(host);
+  if (uvStands(host)) return { command, args, environment: host };
+  if (uvThroughPython(host)) {
+    return { command: MADE_BY_PYTHON, args: ['-m', MADE_BY_UV, ...args], environment: host };
+  }
+  throw new Error(`[target-dir] ${MADE_BY_UV} stands laid and comes up as no program`);
+}
+
 function program(command, args, environment, cwd) {
   const settings = environment ?? process.env;
   const withPackageManager = laidByPackageManager(command, cwd, settings) ?? settings;
-  const raised = laidByToolchain(command, withPackageManager) ?? withPackageManager;
-  const file = laidOnPath(command, raised, LAID[command] ?? LAID.other);
-  if (!runFile(file)) return { file, argv: args, opts: {}, environment: raised };
+  const lifted = laidByToolchain(command, withPackageManager) ?? withPackageManager;
+  const called = uvCall(command, args, lifted);
+  const raised = called.environment;
+  const file = laidOnPath(called.command, raised, LAID[called.command] ?? LAID.other);
+  if (!runFile(file)) return { file, argv: called.args, opts: {}, environment: raised };
   return {
     file: raised.ComSpec ?? 'cmd.exe',
-    argv: ['/d', '/s', '/c', line(file, args)],
+    argv: ['/d', '/s', '/c', line(file, called.args)],
     opts: { windowsVerbatimArguments: true },
     environment: raised,
   };
