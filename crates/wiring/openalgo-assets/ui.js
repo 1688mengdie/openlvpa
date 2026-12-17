@@ -18,3 +18,15 @@ function applyLocale() {
 
 applyLocale();
 window.app.onLocaleChange(() => applyLocale());
+
+async function loadEndpoint() {
+  const frame = document.getElementById('openalgo-ui');
+  try {
+    const text = await window.app.fs.readFile(`${window.app.appDataDir}/openalgo-endpoint.json`, { encoding: 'utf8' });
+    frame.src = JSON.parse(text).origin;
+  } catch (error) {
+    void error;
+  }
+}
+
+loadEndpoint();

@@ -27,6 +27,12 @@
           "function": "build_bridge_script",
           "head": "let app_data_esc = escape_js_str(app_data_dir);",
           "replacement": "    let app_data_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
+        },
+        {
+          "file": "src/miniapp/bridge_builder.rs",
+          "function": "build_csp_content",
+          "head": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\"",
+          "replacement": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src 'self' http://127.0.0.1:* blob: data:; object-src 'none'; base-uri 'self';\""
         }
       ]
     },
@@ -37,7 +43,7 @@
           "file": "src/miniapp/worker.rs",
           "function": "spawn",
           "head": "let _stdout = child.stdout.take();",
-          "replacement": "let _stdout = child.stdout.take();\n        let _backend = if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            let mut command = openbitfun_services_core::process_manager::create_tokio_command(&interpreter);\n            command\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdin(std::process::Stdio::null())\n                .stdout(std::process::Stdio::null())\n                .stderr(std::process::Stdio::null());\n            openbitfun_services_core::process_tree::ProcessTreeChild::spawn(&mut command)\n                .await\n                .ok()\n        } else {\n            None\n        };"
+          "replacement": "let _stdout = child.stdout.take();\n        let _backend = if app_dir.join(\"backend\").join(\"app.py\").is_file() {\n            let runtime = app_dir.join(\"python\").join(\"current\");\n            let interpreter = if cfg!(target_os = \"windows\") {\n                runtime.join(\"Scripts\").join(\"python.exe\")\n            } else {\n                runtime.join(\"bin\").join(\"python3\")\n            };\n            let mut command = openbitfun_services_core::process_manager::create_tokio_command(&interpreter);\n            command\n                .arg(app_dir.join(\"backend\").join(\"app.py\"))\n                .current_dir(app_dir.join(\"backend\"))\n                .stdin(std::process::Stdio::piped())\n                .stdout(std::process::Stdio::piped())\n                .stderr(std::process::Stdio::piped());\n            let port = std::net::TcpListener::bind(\"127.0.0.1:0\")\n                .and_then(|listener| listener.local_addr())\n                .map(|at| at.port())\n                .map_err(|e| format!(\"OpenAlgo backend states no free port: {}\", e))?;\n            command.env(\"FLASK_PORT\", port.to_string());\n            if let Some(root) = serde_json::from_str::<Value>(policy_json)\n                .ok()\n                .and_then(|policy| policy[\"fs\"][\"write\"][0].as_str().map(|held| held.to_string()))\n            {\n                let _ = std::fs::write(\n                    std::path::Path::new(&root).join(\"openalgo-endpoint.json\"),\n                    serde_json::json!({\n                        \"port\": port,\n                        \"origin\": format!(\"http://127.0.0.1:{}\", port)\n                    })\n                    .to_string(),\n                );\n            }\n            Some(\n                openbitfun_services_core::process_tree::ProcessTreeChild::spawn(&mut command)\n                    .await\n                    .map_err(|e| format!(\"Failed to spawn OpenAlgo backend: {}\", e))?,\n            )\n        } else {\n            None\n        };"
         },
         {
           "file": "src/miniapp/worker.rs",
