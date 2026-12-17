@@ -17,7 +17,6 @@
       "sync": {
         "mechanism": "python-payload",
         "backend": {
-          "requirements": "requirements.txt",
           "served": "."
         }
       }
