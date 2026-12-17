@@ -35,7 +35,7 @@ pub fn unfold_frame(line: &str) -> Option<UnfoldedFrame> {
     if body.is_empty() {
         return Some(UnfoldedFrame::Skip);
     }
-    Some(UnfoldedFrame::Data(format!("data:{body}")))
+    Some(UnfoldedFrame::Data(body.to_string()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
