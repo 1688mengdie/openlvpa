@@ -62,6 +62,10 @@ const MADE_BY_PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 
 const UV_BIN = join(homedir(), '.local', 'bin');
 
+const UV_INSTALL_URL = 'https://astral.sh/uv/install.sh';
+
+const UV_INSTALL_FILE = 'uv-install.sh';
+
 const WASM_CC = 'CC_wasm32_unknown_unknown';
 
 const WASM_AR = 'AR_wasm32_unknown_unknown';
@@ -83,6 +87,8 @@ const VISUAL_STUDIO_INSTALLER = 'vs_installer.exe';
 const VISUAL_STUDIO_CLANG_COMPONENT = 'Microsoft.VisualStudio.Component.VC.Llvm.Clang';
 
 const VISUAL_STUDIO_CLANG_RELATIVE = join('VC', 'Tools', 'Llvm', 'x64', 'bin', 'clang.exe');
+
+const ELEVATION_CHECK = 'fltmc';
 
 let uvLay = null;
 
@@ -242,6 +248,7 @@ function visualStudioWhere(environment) {
 
 function layVisualStudioClang(environment) {
   const where = visualStudioWhere(environment);
+  if (!existsSync(where) || !answers(ELEVATION_CHECK, [], environment)) return false;
   const instance = standRun(where, ['-latest', '-products', '*', '-property', 'installationPath'], { environment })
     .read.trim();
   standRun(
@@ -258,21 +265,26 @@ function layVisualStudioClang(environment) {
   );
   environment[WASM_CC] = standRun(where, ['-latest', '-products', '*', '-find', VISUAL_STUDIO_CLANG_RELATIVE], { environment })
     .read.trim();
+  return true;
 }
 
 function layPlatformWasm32Toolchain(environment) {
-  if (process.platform === 'win32') {
-    layVisualStudioClang(environment);
-    return;
+  try {
+    if (process.platform === 'win32') return layVisualStudioClang(environment);
+    if (process.platform === 'darwin') {
+      standRun('brew', ['install', 'llvm'], { environment });
+      const prefix = standRun('brew', ['--prefix', 'llvm'], { environment }).read.trim();
+      environment[WASM_CC] = join(prefix, 'bin', 'clang');
+      environment[WASM_AR] = join(prefix, 'bin', 'llvm-ar');
+      return true;
+    }
+    const held = ['apt-get', 'install', '-y', '--no-install-recommends', 'clang', 'llvm'];
+    if (process.getuid?.() === 0) standRun(held[0], held.slice(1), { environment });
+    else standRun('sudo', ['-n', ...held], { environment });
+    return true;
+  } catch {
+    return false;
   }
-  if (process.platform === 'darwin') {
-    standRun('brew', ['install', 'llvm'], { environment });
-    const prefix = standRun('brew', ['--prefix', 'llvm'], { environment }).read.trim();
-    environment[WASM_CC] = join(prefix, 'bin', 'clang');
-    environment[WASM_AR] = join(prefix, 'bin', 'llvm-ar');
-    return;
-  }
-  standRun('sudo', ['apt-get', 'install', '-y', '--no-install-recommends', 'clang', 'llvm'], { environment });
 }
 
 export async function layWasm32Toolchain(environment) {
@@ -280,8 +292,8 @@ export async function layWasm32Toolchain(environment) {
   let held;
   try {
     held = findWasm32Toolchain(environment, process.platform);
-  } catch {
-    layPlatformWasm32Toolchain(environment);
+  } catch (missing) {
+    if (!layPlatformWasm32Toolchain(environment)) throw missing;
     held = findWasm32Toolchain(environment, process.platform);
   }
   environment[WASM_CC] = held.cc;
@@ -299,7 +311,7 @@ export async function layToolchain(environment = process.env) {
     throw new Error(`[target-dir] ${MADE_BY_CARGO} stands laid and comes up as no program`);
   }
   laidByPackageManager(MADE_BY_PNPM, lifted);
-  layUv(lifted);
+  await layUv(lifted);
   return lifted;
 }
 
@@ -323,14 +335,24 @@ async function layRustup(environment) {
   return host;
 }
 
-export function layUv(environment = process.env) {
+export async function layUv(environment = process.env) {
   if (uvLay) return;
   const host = uvHost(environment);
   if (uvStands(host) || uvThroughPython(host)) {
     uvLay = true;
     return;
   }
-  standRun(MADE_BY_PYTHON, ['-m', 'pip', 'install', MADE_BY_UV], { environment });
+  if (process.platform === 'win32') {
+    standRun(MADE_BY_PYTHON, ['-m', 'pip', 'install', MADE_BY_UV], { environment });
+  } else {
+    const stage = join(workPath(), UV_INSTALL_FILE);
+    try {
+      await fetchTo(UV_INSTALL_URL, stage);
+      standRun('sh', [stage], { environment: host });
+    } finally {
+      rmSync(stage, { force: true });
+    }
+  }
   if (!uvStands(host) && !uvThroughPython(host)) {
     throw new Error(`[target-dir] ${MADE_BY_UV} stands laid and comes up as no program`);
   }
@@ -340,7 +362,6 @@ export function layUv(environment = process.env) {
 function uvCall(command, args, environment) {
   if (command !== MADE_BY_UV) return { command, args, environment };
   const host = uvHost(environment);
-  layUv(host);
   if (uvStands(host)) return { command, args, environment: host };
   if (uvThroughPython(host)) {
     return { command: MADE_BY_PYTHON, args: ['-m', MADE_BY_UV, ...args], environment: host };
