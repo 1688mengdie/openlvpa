@@ -323,7 +323,7 @@ function unpackArchive(archive, staging, environment) {
     ], { environment });
     return;
   }
-  standRun('tar', ['-xf', archive, staging], { environment });
+  standRun('tar', ['-xf', archive], { environment, cwd: staging });
 }
 
 function envelopedContent(staging) {
@@ -417,10 +417,13 @@ export async function layToolchain(environment = process.env) {
   if (!cargoStands(lifted)) {
     throw new Error(`[target-dir] ${MADE_BY_CARGO} stands laid and comes up as no program`);
   }
-  const held = packageManagerAt(productRoot());
-  if (held !== null && held.name === MADE_BY_PNPM) await layPackageManager(held, lifted);
   await layUv(lifted);
   return lifted;
+}
+
+export async function layDeclaredPackageManager(environment) {
+  const held = packageManagerAt(productRoot());
+  if (held !== null && held.name === MADE_BY_PNPM) await layPackageManager(held, environment);
 }
 
 async function layRustup(environment) {
