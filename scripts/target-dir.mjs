@@ -1,12 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, extname, join } from 'node:path';
+import { REPOSITORY_ROOT, productRoot, workPath } from './absorbed-sources.mjs';
 
-export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
-  ? resolve(process.env.OPENLVPA_REPO_ROOT)
-  : dirname(dirname(fileURLToPath(import.meta.url)));
+export { REPOSITORY_ROOT };
 
 const LAID = process.platform === 'win32'
   ? Object.freeze({
@@ -65,6 +63,12 @@ const UV_BIN = join(homedir(), '.local', 'bin');
 
 const UV_INSTALL_LINE = 'curl -LsSf https://astral.sh/uv/install.sh | sh';
 
+const RUSTUP_INSTALL_LINE = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y";
+
+const RUSTUP_INIT_URL = 'https://win.rustup.rs/x86_64';
+
+const RUSTUP_INIT_FILE = 'rustup-init.exe';
+
 let uvLay = null;
 
 let packageManagerLay = new Map();
@@ -109,9 +113,9 @@ function layPackageManager(held, cwd, environment) {
   return where;
 }
 
-function laidByPackageManager(command, cwd, environment) {
+function laidByPackageManager(command, environment) {
   if (command !== MADE_BY_PNPM) return null;
-  const at = cwd ?? REPOSITORY_ROOT;
+  const at = productRoot();
   const held = packageManagerAt(at);
   if (held === null || held.name !== MADE_BY_PNPM) return null;
   return raisedPath(layPackageManager(held, at, environment), environment);
@@ -155,7 +159,7 @@ function allToolchainBins(environment) {
 
 function cargoHomeBin(environment) {
   const home = environment.CARGO_HOME;
-  return home === undefined || home === '' ? null : join(home, 'bin');
+  return home === undefined || home === '' ? join(homedir(), '.cargo', 'bin') : join(home, 'bin');
 }
 
 function raisedPath(where, environment) {
@@ -171,7 +175,7 @@ function laidByToolchain(command, environment) {
     : command === MADE_BY_RUSTUP ? READ_ON_RUSTUP : null;
   if (named === null) return null;
   const home = cargoHomeBin(environment);
-  const places = [...allToolchainBins(environment), ...(home === null ? [] : [home])];
+  const places = [...allToolchainBins(environment), home];
   const carried = places.find((where) => existsSync(join(where, named))) ?? null;
   return raisedPath(carried, environment);
 }
@@ -186,6 +190,14 @@ function uvHost(environment) {
   return process.platform === 'win32' ? environment : withLaidPath(UV_BIN, environment);
 }
 
+function rustupStands(environment) {
+  return answers(MADE_BY_RUSTUP, ['--version'], environment);
+}
+
+function cargoStands(environment) {
+  return answers(MADE_BY_CARGO, ['--version'], environment);
+}
+
 function uvStands(environment) {
   return answers(MADE_BY_UV, ['--version'], environment);
 }
@@ -195,8 +207,46 @@ function uvThroughPython(environment) {
 }
 
 export function layToolchain(environment = process.env) {
-  if (declaredToolchainBins(environment).length > 0) return;
-  standRun('rustup', ['toolchain', 'install', TOOLCHAIN_CHANNEL], { environment });
+  const host = layRustup(environment);
+  if (declaredToolchainBins(host).length === 0) {
+    standRun(MADE_BY_RUSTUP, ['toolchain', 'install', TOOLCHAIN_CHANNEL], { environment: host });
+  }
+  const lifted = laidByToolchain(MADE_BY_CARGO, host) ?? host;
+  if (!cargoStands(lifted)) {
+    throw new Error(`[target-dir] ${MADE_BY_CARGO} stands laid and comes up as no program`);
+  }
+  laidByPackageManager(MADE_BY_PNPM, lifted);
+  layUv(lifted);
+}
+
+function layRustup(environment) {
+  const host = raisedPath(cargoHomeBin(environment), environment) ?? environment;
+  if (rustupStands(host)) return host;
+  if (process.platform === 'win32') {
+    const stage = join(workPath(), RUSTUP_INIT_FILE);
+    mkdirSync(dirname(stage), { recursive: true });
+    try {
+      standRun('curl', [
+        '--proto', '=https',
+        '--proto-redir', '=https',
+        '--fail',
+        '--silent',
+        '--show-error',
+        '--location',
+        RUSTUP_INIT_URL,
+        '--output', stage,
+      ], { environment: host });
+      standRun(stage, ['-y', '--no-modify-path'], { environment: host });
+    } finally {
+      rmSync(stage, { force: true });
+    }
+  } else {
+    standRun('sh', ['-c', RUSTUP_INSTALL_LINE], { environment: host });
+  }
+  if (!rustupStands(host)) {
+    throw new Error(`[target-dir] ${MADE_BY_RUSTUP} stands laid and comes up as no program`);
+  }
+  return host;
 }
 
 export function layUv(environment = process.env) {
@@ -230,7 +280,7 @@ function uvCall(command, args, environment) {
 
 function program(command, args, environment, cwd) {
   const settings = environment ?? process.env;
-  const withPackageManager = laidByPackageManager(command, cwd, settings) ?? settings;
+  const withPackageManager = laidByPackageManager(command, settings) ?? settings;
   const lifted = laidByToolchain(command, withPackageManager) ?? withPackageManager;
   const called = uvCall(command, args, lifted);
   const raised = called.environment;

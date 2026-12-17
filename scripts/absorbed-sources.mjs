@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 
 import { cpSync, mkdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
-import { REPOSITORY_ROOT } from './target-dir.mjs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
+  ? resolve(process.env.OPENLVPA_REPO_ROOT)
+  : dirname(dirname(fileURLToPath(import.meta.url)));
 
 const DECLARATION_PATH = join(REPOSITORY_ROOT, 'scripts', 'absorbed-sources.json');
 
