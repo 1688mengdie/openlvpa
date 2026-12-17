@@ -7,9 +7,42 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const CODEBUDDY_HOST: &str = "copilot.tencent.com";
 
+pub struct AIConfig {
+    custom_headers: Option<HashMap<String, String>>,
+    api_key: String,
+}
+
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
+const CLI_VERSION: &str = "2.151.0";
+const DEFAULT_INTENT: &str = "craft";
+const DEFAULT_IDE_TYPE: &str = "CLI";
+const DEFAULT_IDE_NAME: &str = "CLI";
+const DEFAULT_IDE_VERSION: &str = CLI_VERSION;
+const DEFAULT_USER_AGENT: &str = "CLI/2.151.0 CodeBuddy/2.151.0";
+const DEFAULT_AGENT_PURPOSE: &str = "conversation";
+const DEFAULT_AGENT_TYPE: &str = "main";
+const DEFAULT_REQUESTED_WITH: &str = "XMLHttpRequest";
+const DEFAULT_PRODUCT: &str = "SaaS";
+const DEFAULT_PRIVATE_DATA: &str = "true";
 const ANONYMOUS_USER_PREFIX: &str = "anonymous_";
+
+const STAINLESS_ARCH: &str = "x64";
+const STAINLESS_LANG: &str = "js";
+const STAINLESS_OS: &str = "Windows";
+const STAINLESS_PACKAGE_VERSION: &str = "6.25.0";
+const STAINLESS_RETRY_COUNT: &str = "0";
+const STAINLESS_RUNTIME: &str = "node";
+const STAINLESS_RUNTIME_VERSION: &str = "v25.2.1";
+
+const IDENTITY_HEADER_NAMES: [&str; 6] = [
+    "X-Userinfo",
+    "X-Enterprise-Id",
+    "X-Tenant-Id",
+    "X-Department-Info",
+    "X-Id-Source",
+    "X-Auth-Method",
+];
 
 pub fn is_codebuddy_url(url: &str) -> bool {
     let trimmed = url.trim();
@@ -217,29 +250,64 @@ pub fn codebuddy_request_headers_from(
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
-    codebuddy_request_headers(custom_headers, api_key, url, turn_request_id, request_body)
+    let config = AIConfig {
+        custom_headers: custom_headers.cloned(),
+        api_key: api_key.to_string(),
+    };
+    codebuddy_request_headers(&config, url, turn_request_id, request_body)
 }
 
 pub(crate) fn codebuddy_request_headers(
-    custom_headers: Option<&HashMap<String, String>>,
-    api_key: &str,
+    config: &AIConfig,
     url: &str,
     turn_request_id: Option<&str>,
     request_body: &str,
 ) -> Vec<(&'static str, String)> {
+    debug_assert!(is_codebuddy_url(url));
+    let custom = config.custom_headers.as_ref();
     let mut headers: Vec<(&'static str, String)> = Vec::with_capacity(40);
+
+    headers.push(("X-Requested-With", DEFAULT_REQUESTED_WITH.to_string()));
+    headers.push(("X-Stainless-Arch", STAINLESS_ARCH.to_string()));
+    headers.push(("X-Stainless-Lang", STAINLESS_LANG.to_string()));
+    headers.push(("X-Stainless-Os", STAINLESS_OS.to_string()));
+    headers.push((
+        "X-Stainless-Package-Version",
+        STAINLESS_PACKAGE_VERSION.to_string(),
+    ));
+    headers.push(("X-Stainless-Retry-Count", STAINLESS_RETRY_COUNT.to_string()));
+    headers.push(("X-Stainless-Runtime", STAINLESS_RUNTIME.to_string()));
+    headers.push((
+        "X-Stainless-Runtime-Version",
+        STAINLESS_RUNTIME_VERSION.to_string(),
+    ));
 
     let anonymous = pinned_anonymous_identity();
     headers.push((
         "X-Conversation-Id",
-        configured_value(custom_headers, "X-Conversation-Id")
+        configured_value(custom, "X-Conversation-Id")
             .unwrap_or(&anonymous.conversation_id)
             .to_string(),
     ));
+    headers.push(("X-Agent-Intent", DEFAULT_INTENT.to_string()));
+    headers.push(("X-Agent-Purpose", DEFAULT_AGENT_PURPOSE.to_string()));
+    headers.push(("X-IDE-Type", DEFAULT_IDE_TYPE.to_string()));
+    headers.push((
+        "X-IDE-Name",
+        configured_value(custom, "X-IDE-Name")
+            .unwrap_or(DEFAULT_IDE_NAME)
+            .to_string(),
+    ));
+    headers.push((
+        "X-IDE-Version",
+        configured_value(custom, "X-IDE-Version")
+            .unwrap_or(DEFAULT_IDE_VERSION)
+            .to_string(),
+    ));
     headers.push(("X-CodeBuddy-Request", "1".to_string()));
-    headers.push(("X-Api-Key", api_key.to_string()));
-
-    let conversation_request_id = configured_value(custom_headers, "X-Conversation-Request-ID")
+    headers.push(("X-Private-Data", DEFAULT_PRIVATE_DATA.to_string()));
+    headers.push(("X-Api-Key", config.api_key.clone()));
+    let conversation_request_id = configured_value(custom, "X-Conversation-Request-ID")
         .map(str::to_string)
         .or_else(|| {
             turn_request_id
@@ -252,12 +320,13 @@ pub(crate) fn codebuddy_request_headers(
     headers.push(("X-Conversation-Message-ID", request_id));
     headers.push(("X-Root-Request-Id", conversation_request_id.clone()));
     headers.push(("X-Conversation-Request-ID", conversation_request_id));
+    headers.push(("X-Agent-Type", DEFAULT_AGENT_TYPE.to_string()));
 
     let (trace_id, parent_span_id) = codebuddy_turn_trace(request_body);
-    let trace_id = configured_value(custom_headers, "X-B3-TraceId")
+    let trace_id = configured_value(custom, "X-B3-TraceId")
         .unwrap_or(&trace_id)
         .to_string();
-    let parent_span_id = configured_value(custom_headers, "X-B3-ParentSpanId")
+    let parent_span_id = configured_value(custom, "X-B3-ParentSpanId")
         .unwrap_or(&parent_span_id)
         .to_string();
     let span_id = random_hex(16);
@@ -271,10 +340,23 @@ pub(crate) fn codebuddy_request_headers(
 
     headers.push((
         "X-User-Id",
-        configured_value(custom_headers, "X-User-Id")
+        configured_value(custom, "X-User-Id")
             .unwrap_or(&anonymous.user_id)
             .to_string(),
     ));
+    headers.push(("X-Product", DEFAULT_PRODUCT.to_string()));
+    headers.push((
+        "User-Agent",
+        configured_value(custom, "User-Agent")
+            .unwrap_or(DEFAULT_USER_AGENT)
+            .to_string(),
+    ));
+
+    for name in IDENTITY_HEADER_NAMES {
+        if let Some(value) = configured_value(custom, name) {
+            headers.push((name, value.to_string()));
+        }
+    }
 
     headers
 }
