@@ -1,7 +1,7 @@
-import { cpSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
-import { adapterCrates, mirrorRoot, productRoot, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
+import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
@@ -19,6 +19,10 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
 ]);
 
 const PROVIDERS_MEMBER = 'third_party/agent-sdk/src/crates/providers';
+
+const PACKAGE_SCRIPT = 'scripts/desktop-nsh-package-common.mjs';
+
+const MINIAPP_BUNDLE = 'miniapps/openalgo';
 
 function declaredPath(inside) {
   return join(productRoot(), ...segmentsOf(inside));
@@ -91,17 +95,47 @@ function landWorkspaceDependencies() {
   }));
 }
 
+function trimmed(text) {
+  return text.replace(/\s+/gu, '');
+}
+
 function landResources(bundle) {
   return [
     {
-      file: 'scripts/desktop-nsh-package-common.mjs',
-      after: '    [join(root, "THIRD_PARTY_NOTICES.md"), "THIRD_PARTY_NOTICES.md"],',
+      file: PACKAGE_SCRIPT,
+      after: `    [join(root, "THIRD_PARTY_NOTICES.md"), "THIRD_PARTY_NOTICES.md"],`,
       insert: [`    [join(root, "resources/${bundle}"), "resources/${bundle}"],`],
     },
   ];
 }
 
+function standingLines(at) {
+  return new Set(readFileSync(at, 'utf8').split(/\r?\n/u).map((line) => line.trim()));
+}
+
+function carriedResources() {
+  return landResources(MINIAPP_BUNDLE).every((row) => {
+    const at = join(productRoot(), ...segmentsOf(row.file));
+    return existsSync(at) && row.insert.every((line) => standingLines(at).has(line.trim()));
+  });
+}
+
+function landed() {
+  const statements = readJsonIn(SEAM_CARD).crates.flatMap((entry) =>
+    entry.statements.map((statement) => ({
+      at: join(seamRoot(), ...segmentsOf(entry.crate), ...segmentsOf(statement.file)),
+      replacement: statement.replacement,
+    })),
+  );
+  if (statements.length === 0 || !carriedResources()) return false;
+  return statements.every(
+    (statement) =>
+      existsSync(statement.at) && trimmed(readFileSync(statement.at, 'utf8')).includes(trimmed(statement.replacement)),
+  );
+}
+
 export function applySeams(environment = process.env) {
+  if (landed()) return;
   const edge = adapterCrates().find((held) => held.name === EDGE_CRATE);
   const tool = carryRewrite();
   const rewrite = buildRewrite(tool, environment);
@@ -109,7 +143,7 @@ export function applySeams(environment = process.env) {
     ...landEdgeDependency(edge),
     ...landWorkspaceDependencies(),
     ...landMembersCard(rewrite, environment),
-    ...landResources('miniapps/openalgo'),
+    ...landResources(MINIAPP_BUNDLE),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
