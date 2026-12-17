@@ -5,9 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use wasmi::{Caller, Engine, Linker, Memory, Module, Store, TypedFunc};
 
-const EMBEDDED_WASM: &[u8] = include_bytes!("../resources/qoder_auth_wasm_bg.wasm");
-
-pub const QODER_AUTH_WASM: &[u8] = EMBEDDED_WASM;
+pub use crate::glue_spec::QODER_AUTH_WASM;
 
 const JS_REF_BASE: u32 = 1024;
 
