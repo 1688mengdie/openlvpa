@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,7 +9,7 @@ export { REPOSITORY_ROOT };
 
 const LAID = process.platform === 'win32'
   ? Object.freeze({
-    pnpm: Object.freeze(['.cmd']),
+    pnpm: Object.freeze(['.exe', '.cmd']),
     other: Object.freeze(['.exe', '.cmd', '.bat', '']),
   })
   : Object.freeze({ pnpm: Object.freeze(['']), other: Object.freeze(['']) });
@@ -58,17 +58,17 @@ const READ_ON_RUSTUP = process.platform === 'win32' ? 'rustup.exe' : 'rustup';
 
 const MADE_BY_UV = 'uv';
 
-const MADE_BY_PYTHON = process.platform === 'win32' ? 'python' : 'python3';
-
 const UV_BIN = join(homedir(), '.local', 'bin');
 
-const UV_INSTALL_URL = 'https://astral.sh/uv/install.sh';
-
-const UV_INSTALL_FILE = 'uv-install.sh';
+const UV_RELEASE_URL = 'https://api.github.com/repos/astral-sh/uv/releases/latest';
 
 const WASM_CC = 'CC_wasm32_unknown_unknown';
 
 const WASM_AR = 'AR_wasm32_unknown_unknown';
+
+const WASI_SDK_RELEASE_URL = 'https://api.github.com/repos/WebAssembly/wasi-sdk/releases/latest';
+
+const PNPM_RELEASE_URL_PREFIX = 'https://api.github.com/repos/pnpm/pnpm/releases/tags/v';
 
 const RUSTUP_INIT_URL = 'https://win.rustup.rs/x86_64';
 
@@ -77,18 +77,6 @@ const RUSTUP_INIT_FILE = 'rustup-init.exe';
 const RUSTUP_SCRIPT_URL = 'https://sh.rustup.rs';
 
 const RUSTUP_SCRIPT_FILE = 'rustup-init.sh';
-
-const VISUAL_STUDIO_INSTALLER_DIR = 'Microsoft Visual Studio';
-
-const VISUAL_STUDIO_WHERE = 'vswhere.exe';
-
-const VISUAL_STUDIO_INSTALLER = 'vs_installer.exe';
-
-const VISUAL_STUDIO_CLANG_COMPONENT = 'Microsoft.VisualStudio.Component.VC.Llvm.Clang';
-
-const VISUAL_STUDIO_CLANG_RELATIVE = join('VC', 'Tools', 'Llvm', 'x64', 'bin', 'clang.exe');
-
-const ELEVATION_CHECK = 'fltmc';
 
 let uvLay = null;
 
@@ -111,35 +99,43 @@ function withLaidPath(where, environment) {
   return { ...environment, PATH: lifted };
 }
 
-function laidVersion(modules, held) {
-  const at = join(modules, held.name, 'package.json');
-  if (!existsSync(at)) return null;
-  return JSON.parse(readFileSync(at, 'utf8')).version ?? null;
+function pnpmHome(environment = process.env) {
+  if (process.platform === 'win32') {
+    const local = environment.LOCALAPPDATA ?? process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
+    return join(local, 'pnpm');
+  }
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'pnpm');
+  return join(homedir(), '.local', 'share', 'pnpm');
 }
 
-function globalBinOf(modules) {
-  return process.platform === 'win32' ? dirname(modules) : join(dirname(dirname(modules)), 'bin');
+function packageManagerKey(held) {
+  return `${held.name}@${held.version}`;
 }
 
-function layPackageManager(held, cwd, environment) {
-  const key = `${held.name}@${held.version}`;
+function pnpmStands(held, environment) {
+  try {
+    return standRun(MADE_BY_PNPM, ['--version'], { environment }).read.trim() === held.version;
+  } catch {
+    return false;
+  }
+}
+
+async function layPackageManager(held, environment) {
+  const key = packageManagerKey(held);
   const laid = packageManagerLay.get(key);
   if (laid !== undefined) return laid;
-  const modules = standRun('npm', ['root', '--global'], { cwd, environment }).read.trim();
-  if (laidVersion(modules, held) !== held.version) {
-    standRun('npm', ['install', '--global', `${held.name}@${held.version}`], { cwd, environment });
-  }
-  const where = globalBinOf(modules);
-  packageManagerLay.set(key, where);
-  return where;
+  const home = pnpmHome(environment);
+  if (!pnpmStands(held, withLaidPath(home, environment))) await layPnpm(held, environment);
+  packageManagerLay.set(key, home);
+  return home;
 }
 
 function laidByPackageManager(command, environment) {
   if (command !== MADE_BY_PNPM) return null;
-  const at = productRoot();
-  const held = packageManagerAt(at);
+  const held = packageManagerAt(productRoot());
   if (held === null || held.name !== MADE_BY_PNPM) return null;
-  return raisedPath(layPackageManager(held, at, environment), environment);
+  const laid = packageManagerLay.get(packageManagerKey(held));
+  return laid === undefined ? null : raisedPath(laid, environment);
 }
 
 function rustupHome(environment) {
@@ -207,10 +203,6 @@ function answers(command, args, environment) {
   return probed.error === undefined && probed.status === 0;
 }
 
-function uvHost(environment) {
-  return process.platform === 'win32' ? environment : withLaidPath(UV_BIN, environment);
-}
-
 function rustupStands(environment) {
   return answers(MADE_BY_RUSTUP, ['--version'], environment);
 }
@@ -221,10 +213,6 @@ function cargoStands(environment) {
 
 function uvStands(environment) {
   return answers(MADE_BY_UV, ['--version'], environment);
-}
-
-function uvThroughPython(environment) {
-  return answers(MADE_BY_PYTHON, ['-m', MADE_BY_UV, '--version'], environment);
 }
 
 async function fetchTo(url, at) {
@@ -241,64 +229,183 @@ async function absorbedNsh() {
   return import(pathToFileURL(join(productRoot(), 'scripts', 'ci', 'install-nsh.mjs')).href);
 }
 
-function visualStudioWhere(environment) {
-  const roots = environment['ProgramFiles(x86)'] ?? process.env['ProgramFiles(x86)'];
-  return join(roots, VISUAL_STUDIO_INSTALLER_DIR, 'Installer', VISUAL_STUDIO_WHERE);
+function wordOf(words, key, what) {
+  const held = words[key];
+  if (held === undefined) throw new Error(`[target-dir] ${what} states no word for ${key}`);
+  return held;
 }
 
-function layVisualStudioClang(environment) {
-  const where = visualStudioWhere(environment);
-  if (!existsSync(where) || !answers(ELEVATION_CHECK, [], environment)) return false;
-  const instance = standRun(where, ['-latest', '-products', '*', '-property', 'installationPath'], { environment })
-    .read.trim();
-  standRun(
-    join(dirname(where), VISUAL_STUDIO_INSTALLER),
-    [
-      'modify',
-      '--installPath', instance,
-      '--add', VISUAL_STUDIO_CLANG_COMPONENT,
-      '--quiet',
-      '--norestart',
-      '--wait',
-    ],
-    { environment },
-  );
-  environment[WASM_CC] = standRun(where, ['-latest', '-products', '*', '-find', VISUAL_STUDIO_CLANG_RELATIVE], { environment })
-    .read.trim();
-  return true;
-}
-
-function layPlatformWasm32Toolchain(environment) {
+async function releaseAssets(url) {
+  const at = join(workPath(), 'release.json');
   try {
-    if (process.platform === 'win32') return layVisualStudioClang(environment);
-    if (process.platform === 'darwin') {
-      standRun('brew', ['install', 'llvm'], { environment });
-      const prefix = standRun('brew', ['--prefix', 'llvm'], { environment }).read.trim();
-      environment[WASM_CC] = join(prefix, 'bin', 'clang');
-      environment[WASM_AR] = join(prefix, 'bin', 'llvm-ar');
-      return true;
-    }
-    const held = ['apt-get', 'install', '-y', '--no-install-recommends', 'clang', 'llvm'];
-    if (process.getuid?.() === 0) standRun(held[0], held.slice(1), { environment });
-    else standRun('sudo', ['-n', ...held], { environment });
-    return true;
-  } catch {
-    return false;
+    await fetchTo(url, at);
+    return JSON.parse(readFileSync(at, 'utf8')).assets ?? [];
+  } finally {
+    rmSync(at, { force: true });
+  }
+}
+
+function onlyAsset(assets, holds, what) {
+  const kept = assets.filter((asset) => holds(String(asset.name ?? '')));
+  if (kept.length !== 1) {
+    throw new Error(`[target-dir] ${what} release serves ${kept.length} matching assets`);
+  }
+  return kept[0];
+}
+
+const WASI_ARCH_WORDS = Object.freeze({ x64: 'x86_64', arm64: 'arm64' });
+
+const WASI_SYSTEM_WORDS = Object.freeze({ win32: 'windows', darwin: 'macos', linux: 'linux' });
+
+const UV_ARCH_WORDS = Object.freeze({ x64: 'x86_64', arm64: 'aarch64' });
+
+const UV_SYSTEM_WORDS = Object.freeze({
+  win32: 'pc-windows-msvc',
+  darwin: 'apple-darwin',
+  linux: 'unknown-linux-gnu',
+});
+
+function wasiSdkArchive(assets, arch, platform) {
+  const archWord = wordOf(WASI_ARCH_WORDS, arch, 'wasi-sdk');
+  const systemWord = wordOf(WASI_SYSTEM_WORDS, platform, 'wasi-sdk');
+  const tail = `-${archWord}-${systemWord}.tar.gz`;
+  return onlyAsset(
+    assets,
+    (name) => name.startsWith('wasi-sdk-') && name.endsWith(tail) && !name.includes('+'),
+    'wasi-sdk',
+  );
+}
+
+function uvArchive(assets, arch, platform) {
+  const archWord = wordOf(UV_ARCH_WORDS, arch, MADE_BY_UV);
+  const systemWord = wordOf(UV_SYSTEM_WORDS, platform, MADE_BY_UV);
+  const tail = platform === 'win32' ? '.zip' : '.tar.gz';
+  return onlyAsset(
+    assets,
+    (name) => name.startsWith('uv-') && name.endsWith(tail)
+      && name.includes(`-${archWord}-`) && name.includes(`-${systemWord}${tail}`),
+    MADE_BY_UV,
+  );
+}
+
+function pnpmArchive(assets, arch, platform) {
+  const tail = platform === 'win32' ? '.zip' : '.tar.gz';
+  const wanted = `pnpm-${platform}-${arch}${tail}`;
+  return onlyAsset(assets, (name) => name === wanted, MADE_BY_PNPM);
+}
+
+async function layPnpm(held, environment) {
+  const assets = await releaseAssets(PNPM_RELEASE_URL_PREFIX + held.version);
+  const archive = pnpmArchive(assets, process.arch, process.platform);
+  const at = join(workPath(), archive.name);
+  const staging = join(workPath(), 'pnpm');
+  const home = pnpmHome(environment);
+  try {
+    await fetchTo(archive.browser_download_url, at);
+    unpackArchive(at, staging, environment);
+    plantInto(envelopedContent(staging), home);
+  } finally {
+    rmSync(at, { force: true });
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function unpackArchive(archive, staging, environment) {
+  mkdirSync(staging, { recursive: true });
+  if (archive.endsWith('.zip')) {
+    standRun('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      `Expand-Archive -LiteralPath "${archive}" -DestinationPath "${staging}"`,
+    ], { environment });
+    return;
+  }
+  standRun('tar', ['-xf', archive, staging], { environment });
+}
+
+function envelopedContent(staging) {
+  const held = readdirSync(staging);
+  if (held.length === 1) {
+    const only = join(staging, held[0]);
+    if (statSync(only).isDirectory()) return only;
+  }
+  return staging;
+}
+
+function plantInto(content, home) {
+  mkdirSync(home, { recursive: true });
+  for (const name of readdirSync(content)) {
+    cpSync(join(content, name), join(home, name), { recursive: true });
+  }
+}
+
+function wasm32ToolchainHome() {
+  return join(productRoot(), 'target', 'wasm32-toolchain');
+}
+
+function laidWasm32Binaries() {
+  const bin = join(wasm32ToolchainHome(), 'bin');
+  const suffixes = process.platform === 'win32' ? ['.exe'] : [''];
+  const carried = suffixes
+    .map((suffix) => ({
+      cc: join(bin, `clang${suffix}`),
+      ar: join(bin, `llvm-ar${suffix}`),
+    }))
+    .find((held) => existsSync(held.cc) && existsSync(held.ar));
+  return carried ?? null;
+}
+
+function settleWasm32(held, environment) {
+  environment[WASM_CC] = held.cc;
+  environment[WASM_AR] = held.ar;
+  return environment;
+}
+
+async function layWasiSdk(environment) {
+  const assets = await releaseAssets(WASI_SDK_RELEASE_URL);
+  const archive = wasiSdkArchive(assets, process.arch, process.platform);
+  const at = join(workPath(), archive.name);
+  const staging = join(workPath(), 'wasi-sdk');
+  const home = wasm32ToolchainHome();
+  try {
+    await fetchTo(archive.browser_download_url, at);
+    unpackArchive(at, staging, environment);
+    rmSync(home, { recursive: true, force: true });
+    plantInto(envelopedContent(staging), home);
+  } finally {
+    rmSync(at, { force: true });
+    rmSync(staging, { recursive: true, force: true });
   }
 }
 
 export async function layWasm32Toolchain(environment) {
   const { findWasm32Toolchain } = await absorbedNsh();
-  let held;
-  try {
-    held = findWasm32Toolchain(environment, process.platform);
-  } catch (missing) {
-    if (!layPlatformWasm32Toolchain(environment)) throw missing;
-    held = findWasm32Toolchain(environment, process.platform);
+  const read = () => findWasm32Toolchain(environment, process.platform);
+  const attempt = () => {
+    try {
+      return settleWasm32(read(), environment);
+    } catch {
+      return null;
+    }
+  };
+  const layFromLaid = () => {
+    const laid = laidWasm32Binaries();
+    if (laid === null) return false;
+    settleWasm32(laid, environment);
+    return true;
+  };
+  const first = attempt();
+  if (first !== null) return first;
+  if (layFromLaid()) {
+    const laid = attempt();
+    if (laid !== null) return laid;
   }
-  environment[WASM_CC] = held.cc;
-  environment[WASM_AR] = held.ar;
-  return environment;
+  await layWasiSdk(environment);
+  layFromLaid();
+  return settleWasm32(read(), environment);
 }
 
 export async function layToolchain(environment = process.env) {
@@ -310,7 +417,8 @@ export async function layToolchain(environment = process.env) {
   if (!cargoStands(lifted)) {
     throw new Error(`[target-dir] ${MADE_BY_CARGO} stands laid and comes up as no program`);
   }
-  laidByPackageManager(MADE_BY_PNPM, lifted);
+  const held = packageManagerAt(productRoot());
+  if (held !== null && held.name === MADE_BY_PNPM) await layPackageManager(held, lifted);
   await layUv(lifted);
   return lifted;
 }
@@ -337,23 +445,24 @@ async function layRustup(environment) {
 
 export async function layUv(environment = process.env) {
   if (uvLay) return;
-  const host = uvHost(environment);
-  if (uvStands(host) || uvThroughPython(host)) {
+  const host = withLaidPath(UV_BIN, environment);
+  if (uvStands(host)) {
     uvLay = true;
     return;
   }
-  if (process.platform === 'win32') {
-    standRun(MADE_BY_PYTHON, ['-m', 'pip', 'install', MADE_BY_UV], { environment });
-  } else {
-    const stage = join(workPath(), UV_INSTALL_FILE);
-    try {
-      await fetchTo(UV_INSTALL_URL, stage);
-      standRun('sh', [stage], { environment: host });
-    } finally {
-      rmSync(stage, { force: true });
-    }
+  const assets = await releaseAssets(UV_RELEASE_URL);
+  const archive = uvArchive(assets, process.arch, process.platform);
+  const at = join(workPath(), archive.name);
+  const staging = join(workPath(), 'uv');
+  try {
+    await fetchTo(archive.browser_download_url, at);
+    unpackArchive(at, staging, host);
+    plantInto(envelopedContent(staging), UV_BIN);
+  } finally {
+    rmSync(at, { force: true });
+    rmSync(staging, { recursive: true, force: true });
   }
-  if (!uvStands(host) && !uvThroughPython(host)) {
+  if (!uvStands(host)) {
     throw new Error(`[target-dir] ${MADE_BY_UV} stands laid and comes up as no program`);
   }
   uvLay = true;
@@ -361,11 +470,8 @@ export async function layUv(environment = process.env) {
 
 function uvCall(command, args, environment) {
   if (command !== MADE_BY_UV) return { command, args, environment };
-  const host = uvHost(environment);
+  const host = withLaidPath(UV_BIN, environment);
   if (uvStands(host)) return { command, args, environment: host };
-  if (uvThroughPython(host)) {
-    return { command: MADE_BY_PYTHON, args: ['-m', MADE_BY_UV, ...args], environment: host };
-  }
   throw new Error(`[target-dir] ${MADE_BY_UV} stands laid and comes up as no program`);
 }
 
