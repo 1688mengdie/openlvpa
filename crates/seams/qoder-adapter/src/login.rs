@@ -212,6 +212,37 @@ pub async fn pat_login(personal_token: &str) -> anyhow::Result<QoderCredential> 
     })
 }
 
+impl QoderCredential {
+    pub fn is_live(&self) -> bool {
+        !self.job_token.is_empty() && self.expires_at_ms > now_ms()
+    }
+
+    pub fn to_store_blob(&self) -> String {
+        format!("{}\n{}", self.personal_token, self.job_token)
+    }
+
+    pub fn parse_store_blob(blob: &str) -> Option<(String, String)> {
+        let mut parts = blob.splitn(2, '\n');
+        let personal_token = parts.next()?;
+        if personal_token.is_empty() {
+            return None;
+        }
+        Some((
+            personal_token.to_string(),
+            parts.next().unwrap_or("").to_string(),
+        ))
+    }
+}
+
+pub async fn refresh_credential(
+    credential: &QoderCredential,
+) -> anyhow::Result<Option<QoderCredential>> {
+    if credential.is_live() {
+        return Ok(None);
+    }
+    Ok(Some(pat_login(&credential.personal_token).await?))
+}
+
 static MATERIALS_CACHE: std::sync::OnceLock<
     std::sync::Mutex<HashMap<String, HashMap<String, String>>>,
 > = std::sync::OnceLock::new();
