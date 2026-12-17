@@ -50,11 +50,25 @@ fn apply(given: &[String]) -> Result<(), String> {
     let held = parse(&said).map_err(|error| format!("{} is no card ({error})", card.display()))?;
     for entry in listed(&held, "crates")? {
         let at = text(stated(entry, "crate")?)?;
-        let seams = listed(entry, "statements")?
-            .iter()
-            .map(seam)
-            .collect::<Result<Vec<_>, String>>()?;
+        let mut seams = Vec::new();
+        let mut placed = Vec::new();
+        for row in listed(entry, "statements")? {
+            if looked(row, "after")?.is_none() {
+                seams.push(seam(row)?);
+                continue;
+            }
+            if let Some((named, _)) = entries(row)?
+                .iter()
+                .find(|(named, _)| named == "head" || named == "replacement")
+            {
+                return Err(format!(
+                    "{at}: a statement states `after` beside `{named}`, and a statement stands stated in one form only"
+                ));
+            }
+            placed.push(inserted(row)?);
+        }
         rewrite::apply(&root.join(&at), &seams).map_err(|error| format!("{at}: {error}"))?;
+        js::apply(&root.join(&at), &placed).map_err(|error| format!("{at}: {error}"))?;
     }
     if let Some(path) = changes {
         let said = fs::read_to_string(path).map_err(|error| format!("{} stands unread ({error})", path.display()))?;

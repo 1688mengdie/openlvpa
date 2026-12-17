@@ -120,17 +120,21 @@ function carriedResources() {
   });
 }
 
+function statementText(statement) {
+  return statement.after === undefined ? statement.replacement : (statement.insert ?? []).join('');
+}
+
 function landed() {
   const statements = readJsonIn(SEAM_CARD).crates.flatMap((entry) =>
     entry.statements.map((statement) => ({
       at: join(seamRoot(), ...segmentsOf(entry.crate), ...segmentsOf(statement.file)),
-      replacement: statement.replacement,
+      text: statementText(statement),
     })),
   );
   if (statements.length === 0 || !carriedResources()) return false;
   return statements.every(
     (statement) =>
-      existsSync(statement.at) && trimmed(readFileSync(statement.at, 'utf8')).includes(trimmed(statement.replacement)),
+      existsSync(statement.at) && trimmed(readFileSync(statement.at, 'utf8')).includes(trimmed(statement.text)),
   );
 }
 
