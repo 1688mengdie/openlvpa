@@ -84,6 +84,18 @@
     {
       "crate": "src/crates/adapters/obp",
       "statements": []
+    },
+    {
+      "crate": "",
+      "statements": [
+        {
+          "file": "scripts/desktop-nsh-package-common.mjs",
+          "after": "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
+          "insert": [
+            "[join(root, \"resources/miniapps\"), \"resources/miniapps\"],"
+          ]
+        }
+      ]
     }
   ]
 }
