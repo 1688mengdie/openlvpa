@@ -49,6 +49,18 @@ function landEdgeDependency() {
       key: QODER_CRATE,
       value: { set: '{ workspace = true }' },
     },
+    {
+      file: 'src/crates/assembly/core/Cargo.toml',
+      table: ['dependencies'],
+      key: EDGE_CRATE,
+      value: { set: '{ workspace = true }' },
+    },
+    {
+      file: 'src/crates/services/services-integrations/Cargo.toml',
+      table: ['dependencies'],
+      key: EDGE_CRATE,
+      value: { set: '{ workspace = true }' },
+    },
   ];
 }
 
