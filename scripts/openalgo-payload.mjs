@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  REPOSITORY_ROOT,
   backend,
   landPayload,
   miniappBundlePlace,
@@ -45,10 +44,6 @@ export function installOpenAlgoDependencies(project, environment) {
 
 export function buildOpenAlgoRuntime(project) {
   const held = seated(project);
-  const bundle = miniappBundlePlace(project.id);
-  mkdirSync(join(bundle, 'source'), { recursive: true });
-  cpSync(join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-meta.json'), join(bundle, 'meta.json'));
-  cpSync(join(REPOSITORY_ROOT, 'crates', 'wiring', 'openalgo-assets'), join(bundle, 'source'), { recursive: true });
   const landed = payloadLanding(project);
   if (existsSync(join(landed, APP_ENTRY))) return landed;
   return landPayload(held.served, project);
