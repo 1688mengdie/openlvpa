@@ -16,6 +16,18 @@
           "function": "handle_openai_stream",
           "head": "let raw = sse.data;",
           "replacement": "let raw = match lvpa_qoder_adapter::unfold_frame(sse.data.as_str()) {\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Data(data)) => data,\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => continue,\n    None => sse.data,\n};"
+        },
+        {
+          "file": "src/client/sse.rs",
+          "function": "send_stream_request",
+          "head": "match tokio::time::timeout(timeout, request.json(&ordered_body).send()).await {",
+          "replacement": "match tokio::time::timeout(timeout, request.send()).await {"
+        },
+        {
+          "file": "src/client/sse.rs",
+          "function": "send_stream_request",
+          "head": "None => match request.json(&ordered_body).send().await {",
+          "replacement": "None => match request.send().await {"
         }
       ]
     },
@@ -27,12 +39,6 @@
           "function": "build_bridge_script",
           "head": "let app_data_esc = escape_js_str(app_data_dir);",
           "replacement": "    let app_data_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
-        },
-        {
-          "file": "src/miniapp/bridge_builder.rs",
-          "function": "build_csp_content",
-          "head": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\"",
-          "replacement": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src 'self' http://127.0.0.1:* blob: data:; object-src 'none'; base-uri 'self';\""
         }
       ]
     },
