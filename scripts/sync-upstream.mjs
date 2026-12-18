@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { REPOSITORY_ROOT, layDeclaredPackageManager, layWasm32Toolchain, run, speakRun } from './target-dir.mjs';
 import {
   landTreeCards,
