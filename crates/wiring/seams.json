@@ -71,6 +71,17 @@
       ]
     },
     {
+      "crate": "src/crates/assembly/core",
+      "statements": [
+        {
+          "file": "src/miniapp/builtin/mod.rs",
+          "function": "seed_builtin_miniapps",
+          "head": "for report in seed_builtin_miniapps_with_host(&host).await {\n        log_builtin_seed_report(report);\n    }",
+          "replacement": "for report in seed_builtin_miniapps_with_host(&host).await {\n    log_builtin_seed_report(report);\n}\nlet app_dir = manager.path_manager().miniapp_dir(\"openalgo\");\nif !app_dir.exists() {\n    let mut roots = vec![std::path::PathBuf::from(env!(\"CARGO_MANIFEST_DIR\"))\n        .join(\"resources\")\n        .join(\"miniapps\")\n        .join(\"openalgo\")];\n    if let Ok(exe) = std::env::current_exe() {\n        if let Some(exe_dir) = exe.parent() {\n            roots.push(exe_dir.join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n            if let Some(parent) = exe_dir.parent() {\n                roots.push(parent.join(\"Resources\").join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n                if let Some(name) = exe.file_name().and_then(|name| name.to_str()) {\n                    roots.push(parent.join(\"lib\").join(name).join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n                    roots.push(parent.join(\"share\").join(name).join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n                }\n            }\n        }\n    }\n    if let Some(source_path) = roots.into_iter().find(|path| path.is_dir()) {\n        let storage = crate::miniapp::MiniAppStorage::new(Arc::clone(manager.path_manager()));\n        let now = Utc::now().timestamp_millis();\n        if let Err(error) = crate::product_domain_runtime::CoreProductDomainRuntime::miniapp_runtime_facade(&storage)\n            .import_from_path(\n                &storage,\n                &**manager,\n                openbitfun_product_domains::miniapp::ports::MiniAppImportFromPathRequest {\n                    source_path,\n                    app_id: \"openalgo\".to_string(),\n                    appearance_mode: \"dark\".to_string(),\n                    workspace_root: None,\n                    imported_at: now,\n                    recompiled_at: now,\n                },\n            )\n            .await\n        {\n            log::warn!(\"seed openalgo miniapp failed: {}\", error);\n        }\n    }\n}"
+        }
+      ]
+    },
+    {
       "crate": "src/crates/adapters/obp",
       "statements": []
     }
