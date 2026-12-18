@@ -1,6 +1,8 @@
 const WORDINGS = {
   title: { 'en-US': 'OpenAlgo Algorithmic Trading', 'zh-CN': 'OpenAlgo 算法交易', 'zh-TW': 'OpenAlgo 演算法交易' },
   name: { 'en-US': 'OpenAlgo', 'zh-CN': 'OpenAlgo 算法交易', 'zh-TW': 'OpenAlgo 演算法交易' },
+  open: { 'en-US': 'Open in browser', 'zh-CN': '在浏览器中打开', 'zh-TW': '在瀏覽器中開啟' },
+  unavailable: { 'en-US': 'Backend unavailable', 'zh-CN': '后端不可用', 'zh-TW': '後端無法使用' },
 };
 
 function currentLocale() {
@@ -16,5 +18,22 @@ function applyLocale() {
   });
 }
 
+function loadOrigin() {
+  window.app
+    .call('openalgo.origin', {})
+    .then((reply) => {
+      document.querySelector('.openalgo__origin').textContent = reply.origin;
+      const open = document.querySelector('button.openalgo__open');
+      open.hidden = false;
+      open.addEventListener('click', () => {
+        window.app.system.openExternal(reply.origin).catch(() => {});
+      });
+    })
+    .catch(() => {
+      document.querySelector('.openalgo__status').hidden = false;
+    });
+}
+
 applyLocale();
 window.app.onLocaleChange(() => applyLocale());
+loadOrigin();
