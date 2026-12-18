@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { REPOSITORY_ROOT, layDeclaredPackageManager, layWasm32Toolchain, run, speakRun, standRun } from './target-dir.mjs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { REPOSITORY_ROOT, layDeclaredPackageManager, layWasm32Toolchain, run, speakRun } from './target-dir.mjs';
 import {
   landTreeCards,
   payloadProject,
@@ -12,13 +12,9 @@ import {
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
-import { applySeams } from './seams.mjs';
+import { applySeams, seamsLaid } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
-
-const PROVENANCE_FILE = 'NOTICE';
-
-const STAMP_PREFIX = 'sync: ';
 
 function take(projects, environment) {
   for (const project of projects) {
@@ -28,43 +24,7 @@ function take(projects, environment) {
   }
 }
 
-function remoteHead(project, environment) {
-  const said = standRun('git', ['ls-remote', project.url, `refs/heads/${project.branch}`], { environment }).read.trim();
-  const head = said.split(/\s+/u)[0];
-  if (head === undefined || head === '') throw new Error(`branch \`${project.branch}\` of ${project.url} states no head`);
-  return head;
-}
-
-function seedState(environment) {
-  const head = standRun('git', ['rev-parse', 'HEAD'], { environment }).read.trim();
-  const dirty = standRun('git', ['status', '--porcelain'], { environment }).read.trim();
-  return dirty ? `${head}.dirty` : head;
-}
-
-function stampLine(projects, environment) {
-  const rows = [['seed', seedState(environment)]];
-  for (const project of projects) rows.push([project.id, remoteHead(project, environment)]);
-  return `${STAMP_PREFIX}${rows.map(([key, value]) => `${key}=${value}`).join(' ')}`;
-}
-
-function standingLine() {
-  const at = join(productRoot(), PROVENANCE_FILE);
-  if (!existsSync(at)) return null;
-  return readFileSync(at, 'utf8').split(/\r?\n/u).find((held) => held.startsWith(STAMP_PREFIX)) ?? null;
-}
-
-function seatStamp(line) {
-  const at = join(productRoot(), PROVENANCE_FILE);
-  const kept = readFileSync(at, 'utf8')
-    .split(/\r?\n/u)
-    .filter((held) => !held.startsWith(STAMP_PREFIX))
-    .join('\n')
-    .trimEnd();
-  writeFileSync(at, `${kept}\n${line}\n`, 'utf8');
-}
-
 function expand(projects, environment, payload) {
-  rmSync(productRoot(), { recursive: true, force: true });
   rmSync(workPath(), { recursive: true, force: true });
   take(projects, environment);
   installOpenAlgoDependencies(payload, environment);
@@ -84,17 +44,12 @@ async function installProductDependencies(environment) {
       windowsHide: true,
     });
   }
-  await speakRun('pnpm', ['run', 'desktop-nsh:web'], { cwd, environment, stdio: 'inherit', windowsHide: true });
 }
 
 export async function compose(projects, environment) {
   const payload = payloadProject(projects, PAYLOAD_ID);
-  const line = stampLine(projects, environment);
   try {
-    if (standingLine() !== line) {
-      expand(projects, environment, payload);
-      seatStamp(line);
-    }
+    if (!seamsLaid(environment)) expand(projects, environment, payload);
     await layWasm32Toolchain(environment);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);

@@ -1,7 +1,7 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { REPOSITORY_ROOT, standRun } from './target-dir.mjs';
-import { adapterCrates, mirrorRoot, productRoot, readJsonIn, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
+import { adapterCrates, mirrorRoot, productRoot, segmentsOf, seriesHome, takeRoot, workPath } from './absorbed-sources.mjs';
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
@@ -31,10 +31,6 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
 ]);
 
 const PROVIDERS_MEMBER = 'third_party/agent-sdk/src/crates/providers';
-
-const PACKAGE_SCRIPT = 'scripts/desktop-nsh-package-common.mjs';
-
-const MINIAPP_BUNDLE = 'miniapps/openalgo';
 
 function landEdgeDependency() {
   return [
@@ -71,6 +67,16 @@ function buildRewrite(tool, environment) {
   return join(target, 'debug', BINARY);
 }
 
+let laidTool = null;
+
+function laidRewrite(environment) {
+  if (laidTool === null || !existsSync(laidTool.tool)) {
+    const tool = carryRewrite();
+    laidTool = { tool, rewrite: buildRewrite(tool, environment) };
+  }
+  return laidTool;
+}
+
 function membersOf(rewrite, environment) {
   const said = standRun(rewrite, ['members', join(takeRoot(seriesHome()), CARD)], {
     cwd: workPath('tools', 'rewrite'),
@@ -103,49 +109,6 @@ function landWorkspaceDependencies() {
   }));
 }
 
-function trimmed(text) {
-  return text.replace(/\s+/gu, '');
-}
-
-function landResources(bundle) {
-  return [
-    {
-      file: PACKAGE_SCRIPT,
-      after: `    [join(root, "THIRD_PARTY_NOTICES.md"), "THIRD_PARTY_NOTICES.md"],`,
-      insert: [`    [join(root, "resources/${bundle}"), "resources/${bundle}"],`],
-    },
-  ];
-}
-
-function standingLines(at) {
-  return new Set(readFileSync(at, 'utf8').split(/\r?\n/u).map((line) => line.trim()));
-}
-
-function carriedResources() {
-  return landResources(MINIAPP_BUNDLE).every((row) => {
-    const at = join(productRoot(), ...segmentsOf(row.file));
-    return existsSync(at) && row.insert.every((line) => standingLines(at).has(line.trim()));
-  });
-}
-
-function statementText(statement) {
-  return statement.after === undefined ? statement.replacement : (statement.insert ?? []).join('');
-}
-
-function landed() {
-  const statements = readJsonIn(SEAM_CARD).crates.flatMap((entry) =>
-    entry.statements.map((statement) => ({
-      at: join(seamRoot(), ...segmentsOf(entry.crate), ...segmentsOf(statement.file)),
-      text: statementText(statement),
-    })),
-  );
-  if (statements.length === 0 || !carriedResources()) return false;
-  return statements.every(
-    (statement) =>
-      existsSync(statement.at) && trimmed(readFileSync(statement.at, 'utf8')).includes(trimmed(statement.text)),
-  );
-}
-
 function syncCargoLocks(environment) {
   for (const root of [seamRoot(), join(seamRoot(), ...segmentsOf(AGENT_SDK))]) {
     if (!existsSync(join(root, 'Cargo.lock'))) continue;
@@ -153,15 +116,25 @@ function syncCargoLocks(environment) {
   }
 }
 
+export function seamsLaid(environment) {
+  const card = join(seamRoot(), CARD);
+  if (!existsSync(card)) return false;
+  const { rewrite } = laidRewrite(environment);
+  const said = standRun(rewrite, ['members', card], {
+    cwd: workPath('tools', 'rewrite'),
+    environment,
+    encoding: 'utf8',
+  });
+  return said.read.split(/\r?\n/u).filter((one) => one !== '').includes(EDGE_MEMBER);
+}
+
 export function applySeams(environment = process.env) {
-  if (landed()) return;
-  const tool = carryRewrite();
-  const rewrite = buildRewrite(tool, environment);
+  if (seamsLaid(environment)) return;
+  const { tool, rewrite } = laidRewrite(environment);
   const rows = [
     ...landEdgeDependency(),
     ...landWorkspaceDependencies(),
     ...landMembersCard(rewrite, environment),
-    ...landResources(MINIAPP_BUNDLE),
   ];
   const changes = workPath('changes.json');
   writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');

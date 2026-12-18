@@ -62,11 +62,13 @@ const UV_BIN = join(homedir(), '.local', 'bin');
 
 const UV_RELEASE_URL = 'https://api.github.com/repos/astral-sh/uv/releases/latest';
 
+const LLVM_BIN_ROOT = join(homedir(), '.local', 'llvm');
+
+const LLVM_RELEASE_LIST_URL = 'https://api.github.com/repos/llvm/llvm-project/releases?per_page=100';
+
 const WASM_CC = 'CC_wasm32_unknown_unknown';
 
 const WASM_AR = 'AR_wasm32_unknown_unknown';
-
-const WASI_SDK_RELEASE_URL = 'https://api.github.com/repos/WebAssembly/wasi-sdk/releases/latest';
 
 const PNPM_RELEASE_URL_PREFIX = 'https://api.github.com/repos/pnpm/pnpm/releases/tags/v';
 
@@ -245,6 +247,18 @@ async function releaseAssets(url) {
   }
 }
 
+async function releaseList(url) {
+  const at = join(workPath(), 'releases.json');
+  try {
+    await fetchTo(url, at);
+    const held = JSON.parse(readFileSync(at, 'utf8'));
+    if (!Array.isArray(held)) throw new Error(`[target-dir] ${url} states no release list`);
+    return held;
+  } finally {
+    rmSync(at, { force: true });
+  }
+}
+
 function onlyAsset(assets, holds, what) {
   const kept = assets.filter((asset) => holds(String(asset.name ?? '')));
   if (kept.length !== 1) {
@@ -252,10 +266,6 @@ function onlyAsset(assets, holds, what) {
   }
   return kept[0];
 }
-
-const WASI_ARCH_WORDS = Object.freeze({ x64: 'x86_64', arm64: 'arm64' });
-
-const WASI_SYSTEM_WORDS = Object.freeze({ win32: 'windows', darwin: 'macos', linux: 'linux' });
 
 const UV_ARCH_WORDS = Object.freeze({ x64: 'x86_64', arm64: 'aarch64' });
 
@@ -265,15 +275,25 @@ const UV_SYSTEM_WORDS = Object.freeze({
   linux: 'unknown-linux-gnu',
 });
 
-function wasiSdkArchive(assets, arch, platform) {
-  const archWord = wordOf(WASI_ARCH_WORDS, arch, 'wasi-sdk');
-  const systemWord = wordOf(WASI_SYSTEM_WORDS, platform, 'wasi-sdk');
-  const tail = `-${archWord}-${systemWord}.tar.gz`;
-  return onlyAsset(
-    assets,
-    (name) => name.startsWith('wasi-sdk-') && name.endsWith(tail) && !name.includes('+'),
-    'wasi-sdk',
-  );
+const LLVM_ARCH_WORDS = Object.freeze({
+  win32: Object.freeze({ x64: 'x86_64', arm64: 'aarch64' }),
+  darwin: Object.freeze({ x64: 'x64', arm64: 'arm64' }),
+  linux: Object.freeze({ x64: 'x64', arm64: 'arm64' }),
+});
+
+const LLVM_SYSTEM_WORDS = Object.freeze({ win32: 'windows', darwin: 'macos', linux: 'linux' });
+
+function llvmArchive(assets, arch, platform) {
+  const archWord = wordOf(wordOf(LLVM_ARCH_WORDS, platform, 'llvm'), arch, 'llvm');
+  const systemWord = wordOf(LLVM_SYSTEM_WORDS, platform, 'llvm');
+  return assets.find((asset) => {
+    const name = String(asset.name ?? '');
+    if (!name.endsWith('.tar.xz')) return false;
+    const words = name.slice(0, -'.tar.xz'.length).toLowerCase().split('-');
+    return (words[0] === 'clang+llvm' || words[0] === 'llvm')
+      && words.includes(archWord)
+      && words.includes(systemWord);
+  }) ?? null;
 }
 
 function uvArchive(assets, arch, platform) {
@@ -342,39 +362,26 @@ function plantInto(content, home) {
   }
 }
 
-function wasm32ToolchainHome() {
-  return join(productRoot(), 'target', 'wasm32-toolchain');
-}
-
-function laidWasm32Binaries() {
-  const bin = join(wasm32ToolchainHome(), 'bin');
-  const suffixes = process.platform === 'win32' ? ['.exe'] : [''];
-  const carried = suffixes
-    .map((suffix) => ({
-      cc: join(bin, `clang${suffix}`),
-      ar: join(bin, `llvm-ar${suffix}`),
-    }))
-    .find((held) => existsSync(held.cc) && existsSync(held.ar));
-  return carried ?? null;
-}
-
 function settleWasm32(held, environment) {
   environment[WASM_CC] = held.cc;
   environment[WASM_AR] = held.ar;
   return environment;
 }
 
-async function layWasiSdk(environment) {
-  const assets = await releaseAssets(WASI_SDK_RELEASE_URL);
-  const archive = wasiSdkArchive(assets, process.arch, process.platform);
+async function layLlvm(environment) {
+  const releases = await releaseList(LLVM_RELEASE_LIST_URL);
+  const archive = releases
+    .map((release) => llvmArchive(release.assets ?? [], process.arch, process.platform))
+    .find((held) => held !== null);
+  if (archive === undefined) {
+    throw new Error(`[target-dir] llvm releases serve no archive for ${process.arch} on ${process.platform}`);
+  }
   const at = join(workPath(), archive.name);
-  const staging = join(workPath(), 'wasi-sdk');
-  const home = wasm32ToolchainHome();
+  const staging = join(workPath(), 'llvm');
   try {
     await fetchTo(archive.browser_download_url, at);
     unpackArchive(at, staging, environment);
-    rmSync(home, { recursive: true, force: true });
-    plantInto(envelopedContent(staging), home);
+    plantInto(envelopedContent(staging), LLVM_BIN_ROOT);
   } finally {
     rmSync(at, { force: true });
     rmSync(staging, { recursive: true, force: true });
@@ -384,28 +391,17 @@ async function layWasiSdk(environment) {
 export async function layWasm32Toolchain(environment) {
   const { findWasm32Toolchain } = await absorbedNsh();
   const read = () => findWasm32Toolchain(environment, process.platform);
-  const attempt = () => {
-    try {
-      return settleWasm32(read(), environment);
-    } catch {
-      return null;
-    }
-  };
-  const layFromLaid = () => {
-    const laid = laidWasm32Binaries();
-    if (laid === null) return false;
-    settleWasm32(laid, environment);
-    return true;
-  };
-  const first = attempt();
-  if (first !== null) return first;
-  if (layFromLaid()) {
-    const laid = attempt();
-    if (laid !== null) return laid;
+  try {
+    return settleWasm32(read(), environment);
+  } catch {
+    await layLlvm(environment);
+    const suffix = process.platform === 'win32' ? '.exe' : '';
+    settleWasm32({
+      cc: join(LLVM_BIN_ROOT, 'bin', `clang${suffix}`),
+      ar: join(LLVM_BIN_ROOT, 'bin', `llvm-ar${suffix}`),
+    }, environment);
+    return settleWasm32(read(), environment);
   }
-  await layWasiSdk(environment);
-  layFromLaid();
-  return settleWasm32(read(), environment);
 }
 
 export async function layToolchain(environment = process.env) {
