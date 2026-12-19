@@ -173,7 +173,7 @@ export function landTreeCards() {
     cpSync(from, to, {
       recursive: true,
       verbatimSymlinks: true,
-      filter: (at) => at === from || !hiddenFromWalk(relative(from, at).split(sep).join('/')),
+      filter: (at) => at === from || !hiddenFromWalk(relative(from, at).replace(/\\/gu, '/')),
     });
   }
 }

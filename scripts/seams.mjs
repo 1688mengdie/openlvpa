@@ -156,7 +156,10 @@ function seamStamp() {
 }
 
 function seamParts() {
-  return [['seams', treeFingerprint(SEAMS_PLACE)]];
+  return [
+    ['seams', treeFingerprint(SEAMS_PLACE)],
+    ['wiring', treeFingerprint(SEAM_CARD)],
+  ];
 }
 
 function seamFingerprint(parts) {
