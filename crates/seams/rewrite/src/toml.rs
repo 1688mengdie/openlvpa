@@ -86,11 +86,9 @@ fn same(held: &Held, expected: &Held) -> bool {
         (Held::String(one), Held::String(other)) => one.value() == other.value(),
         (Held::InlineTable(one), Held::InlineTable(other)) => {
             one.len() == other.len()
-                && one.iter().all(|(name, item)| {
-                    other
-                        .get(name)
-                        .is_some_and(|other| item.as_value().is_some_and(|one| same(one, other)))
-                })
+                && one
+                    .iter()
+                    .all(|(name, item)| other.get(name).is_some_and(|other| same(item, other)))
         }
         (Held::Array(one), Held::Array(other)) => {
             one.len() == other.len()
