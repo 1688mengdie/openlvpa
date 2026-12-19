@@ -33,6 +33,9 @@ fn apply_seams<T>(
         };
         let standing = &texts[at];
         let (range, carry) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
+        if range.start == range.end && carry.is_empty() {
+            continue;
+        }
         let written = reindent(written_of(seam), &carry);
         let mut out = String::with_capacity(standing.len() + written.len());
         out.push_str(&standing[..range.start]);
@@ -51,7 +54,15 @@ fn apply_seams<T>(
 }
 
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
-    apply_seams(root, seams, |one| &one.file, |text, one| locate(text, one.function.as_deref(), &one.head), |one| &one.replacement)
+    apply_seams(root, seams, |one| &one.file, |text, one| seated(text, one), |one| &one.replacement)
+}
+
+fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
+    let head = text.match_indices(&one.head).count();
+    if head == 0 && text.contains(&one.replacement) {
+        return Ok((0..0, String::new()));
+    }
+    locate(text, one.function.as_deref(), &one.head)
 }
 
 pub fn indent(text: &str) -> String {
