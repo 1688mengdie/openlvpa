@@ -94,7 +94,6 @@ pub fn insert(text: &str, one: &Insert) -> Result<String, String> {
     let written = reindent(&replacement.join("\n"), &spaces);
     let mut out = String::with_capacity(text.len() + written.len() + spaces.len() + 4);
     out.push_str(&text[..landing.end]);
-    out.push_str(&spaces);
     out.push_str(&written);
     out.push_str(ending(line));
     out.push_str(&text[landing.end..]);

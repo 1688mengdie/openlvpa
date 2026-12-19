@@ -70,17 +70,14 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
 }
 
 fn landed(text: &str, replacement: &str) -> bool {
-    let wanted: Vec<&str> = replacement.lines().filter(|line| !line.trim().is_empty()).collect();
-    let Some(first) = wanted.first() else {
-        return false;
-    };
-    let held: Vec<&str> = text.split_inclusive('\n').collect();
-    held.iter().enumerate().any(|(at, _)| {
-        held[at].trim() == first.trim()
-            && wanted
-                .iter()
-                .enumerate()
-                .all(|(step, one)| held.get(at + step).is_some_and(|held| held.trim() == one.trim()))
+    let held: Vec<&str> = text
+        .split_inclusive('\n')
+        .map(|line| line.trim_end_matches(['\n', '\r']))
+        .collect();
+    held.iter().enumerate().any(|(at, line)| {
+        let written = reindent(replacement, &indent(line));
+        let wanted: Vec<&str> = written.split('\n').collect();
+        held.len() - at >= wanted.len() && held[at..at + wanted.len()] == wanted[..]
     })
 }
 
@@ -124,7 +121,8 @@ fn stated_many(function: Option<&str>, head: &str, many: usize) -> String {
 
 fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
     let at = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
-    (range.clone(), indent(&text[at..]))
+    let spaces = indent(&text[at..]);
+    (at..range.end, spaces)
 }
 
 pub fn reindent(replacement: &str, spaces: &str) -> String {
@@ -137,7 +135,8 @@ pub fn reindent(replacement: &str, spaces: &str) -> String {
             let one = indent(line);
             shared(&at, &one).to_string()
         });
-    let mut written = String::from(&first[meeting.len()..]);
+    let mut written = String::from(spaces);
+    written.push_str(&first[meeting.len()..]);
     for line in lines {
         written.push('\n');
         if line.trim().is_empty() {
