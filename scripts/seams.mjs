@@ -142,10 +142,16 @@ function landWorkspaceDependencies() {
 }
 
 function syncCargoLocks(environment) {
+  const unsettled = [];
   for (const root of [seamRoot(), join(seamRoot(), ...segmentsOf(AGENT_SDK))]) {
     if (!existsSync(join(root, 'Cargo.lock'))) continue;
-    standRun('cargo', ['update', '--workspace'], { cwd: root, environment });
+    try {
+      standRun('cargo', ['update', '--workspace'], { cwd: root, environment });
+    } catch (error) {
+      unsettled.push(error.message);
+    }
   }
+  if (unsettled.length > 0) throw new Error(unsettled.join('\n'));
 }
 
 function seamRows(rewrite, environment) {
@@ -183,5 +189,9 @@ export function applySeams(environment = process.env) {
   const { tool, rewrite } = laidRewrite(environment);
   const changes = seamChanges(seamRows(rewrite, environment));
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
-  syncCargoLocks(environment);
+  try {
+    syncCargoLocks(environment);
+  } catch (error) {
+    throw new Error(`[seams] rows laid, locks not updated: ${error.message}`);
+  }
 }
