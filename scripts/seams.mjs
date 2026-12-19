@@ -40,6 +40,7 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
   [CARD, 'wasmi', '"0.31.2"'],
   [CARD, 'getrandom', '"0.2"'],
   [CARD, EDGE_CRATE, pathDependency(CARD, EDGE_MEMBER)],
+  [CARD, QODER_CRATE, pathDependency(CARD, 'crates/seams/qoder-adapter')],
   [AGENT_SDK_CARD, EDGE_CRATE, pathDependency(AGENT_SDK_CARD, EDGE_MEMBER)],
   [AGENT_SDK_CARD, QODER_CRATE, pathDependency(AGENT_SDK_CARD, 'crates/seams/qoder-adapter')],
 ]);
