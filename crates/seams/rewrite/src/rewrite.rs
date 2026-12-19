@@ -53,6 +53,18 @@ fn apply_seams<T>(
     Ok(())
 }
 
+pub fn laid(root: &Path, seams: &[Seam]) -> Vec<bool> {
+    seams
+        .iter()
+        .map(|one| {
+            let Ok(text) = fs::read_to_string(root.join(&one.file)) else {
+                return false;
+            };
+            matches!(seated(&text, one), Ok((range, carry)) if range.start == range.end && carry.is_empty())
+        })
+        .collect()
+}
+
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     apply_seams(root, seams, |one| &one.file, |text, one| seated(text, one), |one| &one.replacement)
 }

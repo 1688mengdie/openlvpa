@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::exit;
 
 pub mod js;
@@ -19,8 +19,9 @@ fn main() {
         "members" => members(rest),
         "apply" => apply(rest),
         "read" => read(rest),
+        "seams" => seams(rest),
         _ => Err(format!(
-            "one call states `members` and a card, `apply` and the product root, the seam card and the card of the keys written into it, or `read` and those two roots, and this one states {} argument(s)",
+            "one call states `members` and a card, `apply` and the product root, the seam card and the card of the keys written into it, `seams` and those two roots, or `read` and those two roots, and this one states {} argument(s)",
             given.len()
         )),
     } {
@@ -221,6 +222,55 @@ fn list(value: &Value) -> Result<&Vec<Value>, String> {
 
 fn listed<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
     list(stated(value, key)?)
+}
+
+fn seams(given: &[String]) -> Result<(), String> {
+    let (root, card) = match given {
+        [root, card] => (PathBuf::from(root), PathBuf::from(card)),
+        _ => {
+            return Err(format!(
+                "`seams` states the product root and the seam card, and this one states {} argument(s)",
+                given.len()
+            ))
+        }
+    };
+    let said = fs::read_to_string(&card).map_err(|error| format!("{} stands unread ({error})", card.display()))?;
+    let held = parse(&said).map_err(|error| format!("{} is no seam card ({error})", card.display()))?;
+    let mut missing = Vec::new();
+    for entry in listed(&held, "crates")? {
+        let at = text(stated(entry, "crate")?)?;
+        let crate_root = root.join(&at);
+        let mut stated = Vec::new();
+        let mut placed = Vec::new();
+        for row in listed(entry, "statements")? {
+            if looked(row, "after")?.is_none() {
+                stated.push(seam(row)?);
+                continue;
+            }
+            placed.push(inserted(row)?);
+        }
+        for (one, state) in stated.iter().zip(rewrite::laid(&crate_root, &stated)) {
+            println!("{at}\t{}\t{}", one.file, if state { "ok" } else { "miss" });
+            if !state {
+                missing.push(format!("{at}/{}", one.file));
+            }
+        }
+        for one in &placed {
+            let state = js::laid(&root.join(&at).join(&one.file), one);
+            println!("{at}\t{}\t{}", one.file, if state { "ok" } else { "miss" });
+            if !state {
+                missing.push(format!("{at}/{}", one.file));
+            }
+        }
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "{} seam(s) stand missing in the product tree: {}",
+            missing.len(),
+            missing.join(", ")
+        ));
+    }
+    Ok(())
 }
 
 fn texts(value: &Value) -> Result<Vec<String>, String> {

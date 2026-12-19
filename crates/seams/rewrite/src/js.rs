@@ -22,8 +22,10 @@ pub fn apply(root: &Path, inserts: &[Insert]) -> Result<(), String> {
                 opened.len() - 1
             }
         };
-        opened[at].1 = insert(&opened[at].1, one)
-            .map_err(|error| format!("{}: {error}", opened[at].0.display()))?;
+        if !laid(&opened[at].1, one) {
+            opened[at].1 = insert(&opened[at].1, one)
+                .map_err(|error| format!("{}: {error}", opened[at].0.display()))?;
+        }
     }
     for (file, text) in &opened {
         let standing =
@@ -34,6 +36,26 @@ pub fn apply(root: &Path, inserts: &[Insert]) -> Result<(), String> {
         fs::write(file, text).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
     }
     Ok(())
+}
+
+pub fn laid(text: &str, one: &Insert) -> bool {
+    let wanted = one.after.trim();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let hits: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.trim() == wanted)
+        .map(|(index, _)| index)
+        .collect();
+    let [hit] = hits.as_slice() else { return false };
+    match one.insert.as_ref() {
+        None => true,
+        Some(replacement) => replacement.iter().enumerate().all(|(at, held)| {
+            lines
+                .get(*hit + 1 + at)
+                .is_some_and(|line| line.trim() == held.trim())
+        }),
+    }
 }
 
 pub fn insert(text: &str, one: &Insert) -> Result<String, String> {

@@ -179,6 +179,11 @@ export function seamsLaid(environment) {
       environment,
       encoding: 'utf8',
     });
+    standRun(rewrite, ['seams', seamRoot(), SEAM_CARD], {
+      cwd: tool,
+      environment,
+      encoding: 'utf8',
+    });
     return true;
   } catch {
     return false;

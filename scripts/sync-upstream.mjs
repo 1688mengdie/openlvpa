@@ -64,9 +64,9 @@ function landSeams(environment) {
 function expand(environment, payload) {
   rmSync(workPath(), { recursive: true, force: true });
   landMirror(environment);
-  landSeams(environment);
   landPayload(payload, environment);
   installOpenAlgoDependencies(payload, environment);
+  landSeams(environment);
 }
 
 function productParts(cwd) {
