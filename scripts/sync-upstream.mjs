@@ -56,12 +56,13 @@ function landPayload(payload, environment) {
 
 function landSeams(environment) {
   ensureTrees(compiledProjects(), environment);
+  syncAbsorbedMembers();
   applySeams(environment);
 }
 
 function expand(environment, payload) {
   rmSync(workPath(), { recursive: true, force: true });
-  if (landMirror(environment)) syncAbsorbedMembers();
+  landMirror(environment);
   landSeams(environment);
   landPayload(payload, environment);
   installOpenAlgoDependencies(payload, environment);
