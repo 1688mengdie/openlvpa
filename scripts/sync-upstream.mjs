@@ -27,8 +27,8 @@ function take(projects, environment) {
 function expand(projects, environment, payload) {
   rmSync(workPath(), { recursive: true, force: true });
   take(projects, environment);
-  installOpenAlgoDependencies(payload, environment);
   buildOpenAlgoRuntime(payload);
+  installOpenAlgoDependencies(payload, environment);
   landTreeCards();
   syncAbsorbedMembers();
   applySeams(environment);
