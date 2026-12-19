@@ -16,3 +16,6 @@ lvpa-qoder-adapter = { path = "../qoder-adapter" }
 openbitfun-product-domains = { path = "../../../src/crates/contracts/product-domains", features = ["miniapp"] }
 reqwest = { workspace = true, features = ["json"] }
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -13,3 +13,6 @@ crate-type = ["rlib"]
 
 [dependencies]
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

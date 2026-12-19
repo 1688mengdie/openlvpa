@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use lvpa_qoder_adapter::QoderSigningInput;
-use reqwest::RequestBuilder;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap};
+use reqwest::{Client, Request, RequestBuilder, Url};
 
 const JSON_CONTENT_TYPE: &str = "application/json";
 const CODEBUDDY_API_KEY: &str = "x-api-key";
@@ -38,7 +38,8 @@ fn model_of(body: &str) -> String {
 }
 
 struct Asked {
-    base: RequestBuilder,
+    client: Client,
+    held: Request,
     url: String,
     headers: HeaderMap,
 }
@@ -49,30 +50,37 @@ fn asked(request: &RequestBuilder) -> Option<Asked> {
     let url = held.url().to_string();
     let headers = held.headers().clone();
     Some(Asked {
-        base: RequestBuilder::from_parts(client, held),
+        client,
+        held,
         url,
         headers,
     })
 }
 
 pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
-    let Some(held) = asked(&request) else {
+    let Some(parsed) = asked(&request) else {
         return request.body(body.to_owned());
     };
-    if lvpa_codebuddy_adapter::is_codebuddy_url(&held.url) {
+    let Asked {
+        client,
+        held,
+        url,
+        headers,
+    } = parsed;
+    if lvpa_codebuddy_adapter::is_codebuddy_url(&url) {
         let pairs = lvpa_codebuddy_adapter::codebuddy_request_headers_from(
-            carried(&held.headers).as_ref(),
-            &credential(&held.headers),
-            &held.url,
+            carried(&headers).as_ref(),
+            &credential(&headers),
+            &url,
             None,
             body,
         );
         return pairs
             .into_iter()
             .fold(
-                held.base.header(CONTENT_TYPE, JSON_CONTENT_TYPE),
+                RequestBuilder::from_parts(client, held).header(CONTENT_TYPE, JSON_CONTENT_TYPE),
                 |builder, (name, value)| {
-                    if held.headers.contains_key(name) {
+                    if headers.contains_key(name) {
                         builder
                     } else {
                         builder.header(name, value)
@@ -81,28 +89,29 @@ pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
             )
             .body(body.to_owned());
     }
-    if lvpa_qoder_adapter::is_qoder_url(&held.url) {
+    if lvpa_qoder_adapter::is_qoder_url(&url) {
         let input = QoderSigningInput {
             model: model_of(body),
-            api_key: credential(&held.headers),
-            custom_headers: carried(&held.headers),
+            api_key: credential(&headers),
+            custom_headers: carried(&headers),
         };
         if let Some((signed_url, encrypted)) =
-            lvpa_qoder_adapter::qoder_body_override_input(&input, &held.url, body)
+            lvpa_qoder_adapter::qoder_body_override_input(&input, &url, body)
         {
-            let mut builder = held.base.url(signed_url);
-            for (name, value) in lvpa_qoder_adapter::qoder_header_pairs(
-                &input,
-                &held.url,
-                body,
-                Some(encrypted.as_str()),
-            ) {
+            let mut held = held;
+            if let Ok(signed) = Url::parse(&signed_url) {
+                *held.url_mut() = signed;
+            }
+            let mut builder = RequestBuilder::from_parts(client, held);
+            for (name, value) in
+                lvpa_qoder_adapter::qoder_header_pairs(&input, &url, body, Some(encrypted.as_str()))
+            {
                 builder = builder.header(name, value);
             }
             return builder.body(encrypted);
         }
     }
-    held.base
+    RequestBuilder::from_parts(client, held)
         .header(CONTENT_TYPE, JSON_CONTENT_TYPE)
         .body(body.to_owned())
 }
