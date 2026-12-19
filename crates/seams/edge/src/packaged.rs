@@ -61,14 +61,23 @@ pub fn land_openalgo_runtime(app_dir: &Path) -> std::io::Result<()> {
     if openalgo_runtime_stands(app_dir) {
         return Ok(());
     }
-    let Some(bundle) = miniapp_bundle_dir(OPENALGO_ID) else {
-        return Ok(());
-    };
+    let bundle = miniapp_bundle_dir(OPENALGO_ID).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("OpenAlgo bundle stands at no resources/miniapps/{OPENALGO_ID}"),
+        )
+    })?;
+    if !openalgo_runtime_stands(&bundle) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "OpenAlgo bundle at {} holds no backend/app.py with its python runtime",
+                bundle.display()
+            ),
+        ));
+    }
     for part in ["backend", "python"] {
-        let from = bundle.join(part);
-        if from.is_dir() {
-            copy_tree(&from, &app_dir.join(part))?;
-        }
+        copy_tree(&bundle.join(part), &app_dir.join(part))?;
     }
     Ok(())
 }
