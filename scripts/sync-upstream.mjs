@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import {
+  REPOSITORY_ROOT,
+  layDeclaredPackageManager,
+  layWasm32Toolchain,
+  planLanded,
+  run,
+  speakRun,
+  stampLanded,
+  treeFingerprint,
+} from './target-dir.mjs';
+import {
+  landTreeCards,
+  payloadProject,
+  productRoot,
+  takeRoot,
+  workPath,
+} from './absorbed-sources.mjs';
+import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
+import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
+import { applySeams, seamsLaid } from './seams.mjs';
+
+const PAYLOAD_ID = 'openalgo';
+
+function take(projects, environment) {
+  for (const project of projects) {
+    const at = takeRoot(project);
+    mkdirSync(dirname(at), { recursive: true });
+    run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
+  }
+}
+
+function expand(projects, environment, payload) {
+  rmSync(workPath(), { recursive: true, force: true });
+  take(projects, environment);
+  buildOpenAlgoRuntime(payload);
+  installOpenAlgoDependencies(payload, environment);
+  landTreeCards();
+  syncAbsorbedMembers();
+  applySeams(environment);
+}
+
+function productParts(cwd) {
+  return [
+    ['version', String(JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).version ?? '0.0.0')],
+    ['lockfile', treeFingerprint(join(cwd, 'pnpm-lock.yaml'))],
+  ];
+}
+
+async function installProductDependencies(environment) {
+  const cwd = productRoot();
+  const parts = productParts(cwd);
+  const plan = planLanded({
+    at: cwd,
+    parts,
+    outputExists: () => existsSync(join(cwd, 'node_modules')),
+  });
+  if (!plan.shouldBuild) return;
+  await speakRun('pnpm', ['install', '--frozen-lockfile'], {
+    cwd,
+    environment,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  stampLanded(cwd, parts);
+}
+
+export async function compose(projects, environment) {
+  const payload = payloadProject(projects, PAYLOAD_ID);
+  try {
+    if (!seamsLaid(environment)) expand(projects, environment, payload);
+    await layDeclaredPackageManager(environment);
+    await installProductDependencies(environment);
+    await layWasm32Toolchain(environment);
+    return payload.id;
+  } finally {
+    rmSync(workPath(), { recursive: true, force: true });
+  }
+}

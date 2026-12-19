@@ -1,0 +1,104 @@
+use std::fs;
+use std::ops::Range;
+use std::path::Path;
+
+pub struct Seam {
+    pub file: String,
+    pub function: Option<String>,
+    pub head: String,
+    pub replacement: String,
+}
+
+fn apply_seams<T>(
+    root: &Path,
+    seams: &[T],
+    file_of: fn(&T) -> &str,
+    edit: fn(&str, &T) -> Result<(Range<usize>, String), String>,
+    written_of: fn(&T) -> &str,
+) -> Result<(), String> {
+    let mut opened: Vec<std::path::PathBuf> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
+    for seam in seams {
+        let file = root.join(file_of(seam));
+        let at = match opened.iter().position(|held| held == &file) {
+            Some(index) => index,
+            None => {
+                opened.push(file.clone());
+                texts.push(
+                    fs::read_to_string(&file)
+                        .map_err(|error| format!("{} stands in the card and nowhere in the crate ({error})", file.display()))?,
+                );
+                opened.len() - 1
+            }
+        };
+        let standing = &texts[at];
+        let (range, carry) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
+        let written = reindent(written_of(seam), &carry);
+        let mut out = String::with_capacity(standing.len() + written.len());
+        out.push_str(&standing[..range.start]);
+        out.push_str(&written);
+        out.push_str(&standing[range.end..]);
+        texts[at] = out;
+    }
+    for (file, text) in opened.iter().zip(texts.iter()) {
+        let standing = fs::read_to_string(file).map_err(|error| format!("{} stands unread ({error})", file.display()))?;
+        if &standing == text {
+            continue;
+        }
+        fs::write(file, text).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
+    }
+    Ok(())
+}
+
+pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
+    apply_seams(root, seams, |one| &one.file, |text, one| locate(text, one.function.as_deref(), &one.head), |one| &one.replacement)
+}
+
+pub fn indent(text: &str) -> String {
+    text[..text
+        .char_indices()
+        .find_map(|(at, one)| (one != ' ' && one != '\t').then_some(at))
+        .unwrap_or(text.len())]
+    .to_string()
+}
+
+pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
+    let found: Vec<Range<usize>> = text.match_indices(head).map(|(at, held)| at..at + held.len()).collect();
+    match found.as_slice() {
+        [one] => Ok(indented(text, one.clone())),
+        [] => Err(missed(function, head)),
+        many => Err(stated_many(function, head, many.len())),
+    }
+}
+
+fn missed(function: Option<&str>, head: &str) -> String {
+    match function {
+        Some(function) => format!("`fn {function}` holds no element stating `{head}`"),
+        None => format!("this file holds no item stating `{head}`"),
+    }
+}
+
+fn stated_many(function: Option<&str>, head: &str, many: usize) -> String {
+    match function {
+        Some(function) => format!("`fn {function}` holds {many} elements stating `{head}`"),
+        None => format!("this file declares {many} items stating `{head}`"),
+    }
+}
+
+fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
+    let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
+    (range.clone(), indent(&text[line..range.start]))
+}
+
+pub fn reindent(replacement: &str, indent: &str) -> String {
+    let mut lines = replacement.lines();
+    let mut written = lines.next().map_or_else(String::new, |first| format!("{indent}{first}"));
+    for line in lines {
+        written.push('\n');
+        if !line.trim().is_empty() {
+            written.push_str(indent);
+            written.push_str(line);
+        }
+    }
+    written
+}

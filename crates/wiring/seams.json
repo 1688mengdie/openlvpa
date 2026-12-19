@@ -1,0 +1,124 @@
+{
+  "crates": [
+    {
+      "crate": "third_party/agent-sdk/src/crates/providers",
+      "statements": [
+        {
+          "file": "src/client/sse.rs",
+          "after": "    let ordered_body = crate::providers::shared::OrderedRequestBody::new(request_body);",
+          "insert": [
+            "    let body = serde_json::to_string(&ordered_body).unwrap_or_default();",
+            "    let request = lvpa_edge::wire::envelope(&body, request);"
+          ]
+        },
+        {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "let raw = sse.data;",
+          "replacement": "let raw = match lvpa_qoder_adapter::unfold_frame(sse.data.as_str()) {\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Data(data)) => data,\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => continue,\n    None => sse.data,\n};"
+        },
+        {
+          "file": "src/client/sse.rs",
+          "function": "send_stream_request",
+          "head": "match tokio::time::timeout(timeout, request.json(&ordered_body).send()).await {",
+          "replacement": "match tokio::time::timeout(timeout, request.send()).await {"
+        },
+        {
+          "file": "src/client/sse.rs",
+          "function": "send_stream_request",
+          "head": "None => match request.json(&ordered_body).send().await {",
+          "replacement": "None => match request.send().await {"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/contracts/product-domains",
+      "statements": [
+        {
+          "file": "src/miniapp/bridge_builder.rs",
+          "function": "build_bridge_script",
+          "head": "let app_data_esc = escape_js_str(app_data_dir);",
+          "replacement": "    let app_data_esc = escape_js_str(&app_data_dir.replace(&std::path::MAIN_SEPARATOR.to_string(), \"/\"));"
+        },
+        {
+          "file": "src/miniapp/bridge_builder.rs",
+          "function": "build_csp_content",
+          "head": "    format!(\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\",\n        connect_src\n    )",
+          "replacement": "    format!(\n        \"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self';\",\n        connect_src\n    )"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/services/services-integrations",
+      "statements": [
+        {
+          "file": "src/miniapp/worker.rs",
+          "function": "spawn",
+          "head": "let _stdout = child.stdout.take();",
+          "replacement": "let _stdout = child.stdout.take();\n        let (_backend, _port) = if app_id == lvpa_edge::packaged::OPENALGO_ID {\n            match lvpa_edge::packaged::openalgo_runtime_root(app_dir) {\n                Some(bundle) =\u003e {\n                    let interpreter = lvpa_edge::packaged::openalgo_interpreter(\u0026bundle);\n                    let backend = bundle.join(\"backend\");\n                    for dir in [\n                        \"log\",\n                        \"log/strategies\",\n                        \"db\",\n                        \"tmp\",\n                        \"tmp/numba_cache\",\n                        \"tmp/matplotlib\",\n                        \"strategies\",\n                        \"strategies/scripts\",\n                        \"strategies/examples\",\n                        \"keys\",\n                    ] {\n                        std::fs::create_dir_all(backend.join(dir))\n                            .map_err(|e| format!(\"OpenAlgo backend state dir {}: {}\", dir, e))?;\n                    }\n                    let mut command = openbitfun_services_core::process_manager::create_tokio_command(\u0026interpreter);\n                    command\n                        .arg(backend.join(\"app.py\"))\n                        .current_dir(\u0026backend)\n                        .stdin(std::process::Stdio::piped())\n                        .stdout(std::process::Stdio::piped())\n                        .stderr(std::process::Stdio::piped());\n                    let port = std::net::TcpListener::bind(\"127.0.0.1:0\")\n                        .and_then(|listener| listener.local_addr())\n                        .map(|at| at.port())\n                        .map_err(|e| format!(\"OpenAlgo backend states no free port: {}\", e))?;\n                    let path = std::env::join_paths(\n                        std::iter::once(interpreter.parent().map(std::path::Path::to_path_buf).unwrap_or_default())\n                            .chain(std::env::split_paths(\u0026std::env::var_os(\"PATH\").unwrap_or_default())),\n                    )\n                    .map_err(|e| format!(\"OpenAlgo backend PATH: {}\", e))?;\n                    command.env(\"PATH\", \u0026path);\n                    command.env(\"FLASK_PORT\", port.to_string());\n                    command.env(\"PYTHONDONTWRITEBYTECODE\", \"1\");\n                    command.env(\"PYTHONUNBUFFERED\", \"1\");\n                    command.env(\"TZ\", \"Asia/Kolkata\");\n                    command.env(\"APP_MODE\", \"standalone\");\n                    command.env(\"TMPDIR\", backend.join(\"tmp\"));\n                    command.env(\"NUMBA_CACHE_DIR\", backend.join(\"tmp\").join(\"numba_cache\"));\n                    command.env(\"LLVMLITE_TMPDIR\", backend.join(\"tmp\"));\n                    command.env(\"MPLCONFIGDIR\", backend.join(\"tmp\").join(\"matplotlib\"));\n                    command.env(\"OPENBLAS_NUM_THREADS\", \"2\");\n                    command.env(\"OMP_NUM_THREADS\", \"2\");\n                    command.env(\"MKL_NUM_THREADS\", \"2\");\n                    command.env(\"NUMEXPR_NUM_THREADS\", \"2\");\n                    command.env(\"NUMBA_NUM_THREADS\", \"2\");\n                    let settled = openbitfun_services_core::process_manager::create_command(\u0026interpreter)\n                        .arg(\"-c\")\n                        .arg(lvpa_edge::packaged::openalgo_env_script(port))\n                        .current_dir(\u0026backend)\n                        .env(\"PATH\", \u0026path)\n                        .env(\"PYTHONDONTWRITEBYTECODE\", \"1\")\n                        .status()\n                        .map_err(|e| format!(\"OpenAlgo backend env: {}\", e))?;\n                    if !settled.success() {\n                        return Err(format!(\"OpenAlgo backend env exits: {}\", settled));\n                    }\n                    let process = openbitfun_services_core::process_tree::ProcessTreeChild::spawn(\u0026mut command)\n                        .await\n                        .map_err(|e| format!(\"Failed to spawn OpenAlgo backend: {}\", e))?;\n                    (Some(process), Some(port))\n                }\n                None =\u003e (None, None),\n            }\n        } else {\n            (None, None)\n        };"
+        },
+        {
+          "file": "src/miniapp/worker.rs",
+          "function": "spawn",
+          "head": "Ok(Self {\n            _child: child,\n            stdin,\n            pending,\n            last_activity,\n        })",
+          "replacement": "Ok(Self {\n            _child: child,\n            _backend,\n            _port,\n            stdin,\n            pending,\n            last_activity,\n        })"
+        },
+        {
+          "file": "src/miniapp/worker.rs",
+          "head": "pub struct JsWorker {\n    _child: Child,\n    stdin: Arc<Mutex<Option<ChildStdin>>>,\n    pending: Arc<Mutex<PendingResponseMap>>,\n    last_activity: Arc<AtomicI64>,\n}",
+          "replacement": "pub struct JsWorker {\n    _child: Child,\n    _backend: Option<openbitfun_services_core::process_tree::ProcessTreeChild>,\n    _port: Option<u16>,\n    stdin: Arc<Mutex<Option<ChildStdin>>>,\n    pending: Arc<Mutex<PendingResponseMap>>,\n    last_activity: Arc<AtomicI64>,\n}"
+        },
+        {
+          "file": "src/miniapp/worker.rs",
+          "function": "kill",
+          "head": "let _ = self._child.start_kill();",
+          "replacement": "let _ = self._child.start_kill();\n        if let Some(backend) = self._backend.as_mut() {\n            let _ = backend.terminate(Duration::from_millis(500)).await;\n        }"
+        },
+        {
+          "file": "src/miniapp/worker.rs",
+          "function": "call",
+          "head": "let id = format!(\"rpc-{}\", uuid::Uuid::new_v4());",
+          "replacement": "if method == \"openalgo.origin\" {\n    return match self._port {\n        Some(port) => Ok(serde_json::json!({ \"port\": port, \"origin\": format!(\"http://127.0.0.1:{}\", port) })),\n        None => Err(\"OpenAlgo backend port is unavailable\".to_string()),\n    };\n}\nlet id = format!(\"rpc-{}\", uuid::Uuid::new_v4());"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/assembly/core",
+      "statements": [
+        {
+          "file": "src/miniapp/builtin/mod.rs",
+          "function": "seed_builtin_miniapps",
+          "head": "for report in seed_builtin_miniapps_with_host(&host).await {\n        log_builtin_seed_report(report);\n    }",
+          "replacement": "for report in seed_builtin_miniapps_with_host(\u0026host).await {\n    log_builtin_seed_report(report);\n}\nlog_builtin_seed_report(BuiltinMiniAppSeedReport {\n    app_id: lvpa_edge::packaged::OPENALGO_BUNDLE.id,\n    outcome: openbitfun_product_domains::miniapp::builtin::seed_builtin_miniapp_with_host(\n        \u0026host,\n        \u0026lvpa_edge::packaged::OPENALGO_BUNDLE,\n    )\n    .await,\n});\nlvpa_edge::packaged::land_openalgo_runtime(\n    \u0026manager.path_manager().miniapp_dir(lvpa_edge::packaged::OPENALGO_ID),\n)\n.map_err(|e| OpenBitFunError::io(e.to_string()))?;"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/adapters/obp",
+      "statements": []
+    },
+    {
+      "crate": "resources/miniapps/openalgo/backend",
+      "statements": [
+        {
+          "file": "csp.py",
+          "function": "get_security_headers",
+          "head": "headers[\"X-Frame-Options\"] = \"DENY\"",
+          "replacement": "headers[\"X-Frame-Options\"] = os.getenv(\"X_FRAME_OPTIONS\", \"DENY\")"
+        }
+      ]
+    },
+    {
+      "crate": "",
+      "statements": [
+        {
+          "file": "scripts/desktop-nsh-package-common.mjs",
+          "after": "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
+          "insert": [
+            "[join(root, \"resources/miniapps\"), \"resources/miniapps\"],"
+          ]
+        }
+      ]
+    }
+  ]
+}
