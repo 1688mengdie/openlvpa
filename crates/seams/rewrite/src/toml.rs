@@ -84,6 +84,18 @@ fn stands(card: &DocumentMut, change: &Change) -> bool {
 fn same(held: &Held, expected: &Held) -> bool {
     match (held, expected) {
         (Held::String(one), Held::String(other)) => one.value() == other.value(),
+        (Held::InlineTable(one), Held::InlineTable(other)) => {
+            one.len() == other.len()
+                && one.iter().all(|(name, item)| {
+                    other
+                        .get(name)
+                        .is_some_and(|other| item.as_value().is_some_and(|one| same(one, other)))
+                })
+        }
+        (Held::Array(one), Held::Array(other)) => {
+            one.len() == other.len()
+                && one.iter().zip(other.iter()).all(|(one, other)| same(one, other))
+        }
         _ => held.to_string().trim() == expected.to_string().trim(),
     }
 }
