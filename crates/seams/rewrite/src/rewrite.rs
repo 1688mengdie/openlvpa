@@ -110,19 +110,37 @@ fn stated_many(function: Option<&str>, head: &str, many: usize) -> String {
 }
 
 fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
-    let line = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
-    (range.clone(), indent(&text[line..range.start]))
+    let at = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
+    (range.clone(), indent(&text[at..]))
 }
 
-pub fn reindent(replacement: &str, indent: &str) -> String {
+pub fn reindent(replacement: &str, spaces: &str) -> String {
     let mut lines = replacement.lines();
-    let mut written = lines.next().map_or_else(String::new, |first| format!("{indent}{first}"));
+    let first = lines.next().unwrap_or("");
+    let meeting = lines
+        .clone()
+        .filter(|line| !line.trim().is_empty())
+        .fold(indent(first), |at, line| {
+            let one = indent(line);
+            shared(&at, &one).to_string()
+        });
+    let mut written = String::from(&first[meeting.len()..]);
     for line in lines {
         written.push('\n');
-        if !line.trim().is_empty() {
-            written.push_str(indent);
-            written.push_str(line);
+        if line.trim().is_empty() {
+            continue;
         }
+        written.push_str(spaces);
+        written.push_str(&line[meeting.len()..]);
     }
     written
+}
+
+fn shared<'a>(one: &'a str, other: &str) -> &'a str {
+    let shared = one
+        .bytes()
+        .zip(other.bytes())
+        .take_while(|(one, other)| one == other)
+        .count();
+    &one[..shared]
 }
