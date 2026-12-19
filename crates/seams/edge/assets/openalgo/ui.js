@@ -25,12 +25,9 @@ function applyLocale() {
 
 function loadOrigin() {
   window.app
-    .call('openalgo.origin', {})
+    .call('start', {})
     .then((reply) => {
       document.querySelector('.openalgo__origin').textContent = reply.origin;
-      const view = document.querySelector('.openalgo__view');
-      view.src = reply.origin;
-      view.hidden = false;
       const open = document.querySelector('button.openalgo__open');
       open.hidden = false;
       open.addEventListener('click', () => {

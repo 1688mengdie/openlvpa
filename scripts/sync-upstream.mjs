@@ -25,6 +25,7 @@ import {
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
+import { landOpenAlgoMiniApp } from './openalgo-payload.mjs';
 
 const PAYLOAD_ID = 'openalgo';
 
@@ -67,6 +68,7 @@ function expand(environment, payload) {
   landPayload(payload, environment);
   installOpenAlgoDependencies(payload, environment);
   landSeams(environment);
+  landOpenAlgoMiniApp(payload, environment);
 }
 
 function productParts(cwd) {

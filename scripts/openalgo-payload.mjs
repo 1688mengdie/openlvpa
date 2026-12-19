@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   backend,
@@ -71,4 +71,29 @@ export function buildOpenAlgoRuntime(project) {
   const landed = landPayload(held.served, project);
   stampLanded(held.landed, parts);
   return landed;
+}
+
+export function miniappUserPlace(id, environment = process.env) {
+  const base = process.platform === 'win32'
+    ? (environment.APPDATA ?? '')
+    : (environment.XDG_CONFIG_HOME ?? join(environment.HOME ?? '', '.config'));
+  if (base === '') throw new Error(`[openalgo] no user config root in environment for ${id}`);
+  const dirs = process.platform === 'win32' ? ['miniapps'] : ['data', 'miniapps'];
+  return join(base, 'openbitfun', ...dirs, id);
+}
+
+export function landOpenAlgoMiniApp(project, environment = process.env) {
+  const bundle = miniappBundlePlace(project.id);
+  const at = miniappUserPlace(project.id, environment);
+  const parts = [['bundle', treeFingerprint(bundle)]];
+  const plan = planLanded({
+    at,
+    parts,
+    outputExists: () => existsSync(join(at, 'meta.json')),
+  });
+  if (!plan.shouldBuild) return at;
+  mkdirSync(at, { recursive: true });
+  cpSync(bundle, at, { recursive: true, force: true });
+  stampLanded(at, parts);
+  return at;
 }
