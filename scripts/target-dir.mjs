@@ -286,7 +286,12 @@ export async function layWasm32Toolchain(environment) {
 const TRUST_PEM = 'ca-trust.pem';
 
 const TRUST_STORES = process.platform === 'win32'
-  ? ['Cert:\\LocalMachine\\Root', 'Cert:\\CurrentUser\\Root']
+  ? [
+    'Cert:\\LocalMachine\\Root',
+    'Cert:\\CurrentUser\\Root',
+    'Cert:\\LocalMachine\\CA',
+    'Cert:\\CurrentUser\\CA',
+  ]
   : process.platform === 'darwin'
     ? ['/etc/ssl/cert.pem']
     : ['/etc/ssl/certs/ca-certificates.crt'];
@@ -342,8 +347,8 @@ function publicTrustText() {
       ? ['C:/Program Files/Git/usr/ssl/certs/ca-bundle.crt', 'C:/Program Files/Git/usr/ssl/cert.pem']
       : ['/etc/ssl/cert.pem', '/etc/ssl/certs/ca-certificates.crt']),
   ];
-  const found = places.find((one) => existsSync(one));
-  return found === undefined ? '' : readFileSync(found, 'utf8');
+  const found = places.filter((one) => existsSync(one));
+  return found.map((one) => readFileSync(one, 'utf8')).join('\n');
 }
 
 function certificateBlocks(text) {
@@ -390,22 +395,9 @@ function trustRootPath() {
   return join(trustRootPlace(), TRUST_PEM);
 }
 
-function trustIdentity() {
-  return `${process.platform} ${process.version} ${JSON.stringify(TRUST_STORES)} ${certifiRoots().join(' ')}`;
-}
-
-function stampTrust(at) {
-  writeFileSync(`${at}.id`, trustIdentity(), 'utf8');
-}
-
 function trustedPem(at, environment) {
-  const mark = `${at}.id`;
-  if (existsSync(at) && existsSync(mark) && statSync(at).size > 0 && readFileSync(mark, 'utf8') === trustIdentity()) {
-    return at;
-  }
-  const held = hostTrustPem(at, environment);
-  if (held !== null) stampTrust(held);
-  return held;
+  rmSync(at, { force: true });
+  return hostTrustPem(at, environment);
 }
 
 function bridgedTrust(environment) {
@@ -421,7 +413,6 @@ function carriedTrust(environment, bridged) {
 
 export function clearBridgedTrust() {
   rmSync(trustRootPath(), { force: true });
-  rmSync(`${trustRootPath()}.id`, { force: true });
 }
 
 export async function layToolchain(environment = process.env) {
