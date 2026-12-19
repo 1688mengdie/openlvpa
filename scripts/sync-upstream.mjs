@@ -16,7 +16,6 @@ import {
   compiledProjects,
   landTreeCards,
   mirrorRoot,
-  payloadLanding,
   payloadProject,
   productRoot,
   seriesHome,
@@ -28,8 +27,6 @@ import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-pa
 import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
-
-const PAYLOAD_ENTRY = 'app.py';
 
 function take(projects, environment) {
   for (const project of projects) {
@@ -49,8 +46,8 @@ function landMirror(environment) {
 }
 
 function landPayload(payload, environment) {
-  if (existsSync(join(payloadLanding(payload), PAYLOAD_ENTRY))) return;
-  if (!existsSync(join(takeRoot(payload), 'requirements.txt'))) {
+  const source = join(takeRoot(payload), 'requirements.txt');
+  if (!existsSync(source)) {
     rmSync(workPath(), { recursive: true, force: true });
     take([payload], environment);
   }
