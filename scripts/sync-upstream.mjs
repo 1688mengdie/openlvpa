@@ -14,14 +14,16 @@ import {
 } from './target-dir.mjs';
 import {
   landTreeCards,
+  mirrorRoot,
   payloadProject,
   productRoot,
+  seriesHome,
   takeRoot,
   workPath,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
-import { applySeams, seamsLaid } from './seams.mjs';
+import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
 
@@ -71,7 +73,7 @@ async function installProductDependencies(environment) {
 export async function compose(projects, environment) {
   const payload = payloadProject(projects, PAYLOAD_ID);
   try {
-    if (!seamsLaid(environment)) expand(projects, environment, payload);
+    if (!existsSync(mirrorRoot(seriesHome()))) expand(projects, environment, payload);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
     await layWasm32Toolchain(environment);
