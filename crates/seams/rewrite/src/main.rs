@@ -256,7 +256,10 @@ fn seams(given: &[String]) -> Result<(), String> {
             }
         }
         for one in &placed {
-            let state = js::laid(&root.join(&at).join(&one.file), one);
+            let file = root.join(&at).join(&one.file);
+            let text = fs::read_to_string(&file)
+                .map_err(|error| format!("{} stands unread ({error})", file.display()))?;
+            let state = js::laid(&text, one);
             println!("{at}\t{}\t{}", one.file, if state { "ok" } else { "miss" });
             if !state {
                 missing.push(format!("{at}/{}", one.file));
