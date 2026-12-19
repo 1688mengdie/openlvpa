@@ -94,21 +94,6 @@
       ]
     },
     {
-      "crate": "src/crates/adapters/obp",
-      "statements": []
-    },
-    {
-      "crate": "resources/miniapps/openalgo/backend",
-      "statements": [
-        {
-          "file": "csp.py",
-          "function": "get_security_headers",
-          "head": "headers[\"X-Frame-Options\"] = \"DENY\"",
-          "replacement": "headers[\"X-Frame-Options\"] = os.getenv(\"X_FRAME_OPTIONS\", \"DENY\")"
-        }
-      ]
-    },
-    {
       "crate": "",
       "statements": [
         {
