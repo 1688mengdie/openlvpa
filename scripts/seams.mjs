@@ -1,5 +1,4 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { cpSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -11,7 +10,7 @@ import {
   takeRoot,
   workPath,
 } from './absorbed-sources.mjs';
-import { standRun, treeFingerprint } from './target-dir.mjs';
+import { standRun } from './target-dir.mjs';
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
@@ -30,8 +29,6 @@ const AGENT_SDK = 'third_party/agent-sdk';
 const AGENT_SDK_CARD = `${AGENT_SDK}/${CARD}`;
 
 const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite';
-
-const SEAM_STAMP = '.lvpa-seams-stamp.json';
 
 const SEAMS_PLACE = join(REPOSITORY_ROOT, 'crates', 'seams');
 
@@ -151,56 +148,40 @@ function syncCargoLocks(environment) {
   }
 }
 
-function seamStamp() {
-  return join(seamRoot(), SEAM_STAMP);
-}
-
-function seamParts() {
+function seamRows(rewrite, environment) {
   return [
-    ['seams', treeFingerprint(SEAMS_PLACE)],
-    ['wiring', treeFingerprint(SEAM_CARD)],
+    ...landEdgeDependency(),
+    ...landWorkspaceDependencies(),
+    ...landMembersCard(rewrite, environment),
   ];
 }
 
-function seamFingerprint(parts) {
-  const hash = createHash('sha256');
-  hash.update('schema:1\n');
-  for (const [name, value] of parts) hash.update(`${name}:${value}\n`);
-  return hash.digest('hex');
+function seamChanges(rows) {
+  const changes = workPath('changes.json');
+  writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
+  return changes;
 }
 
 export function seamsLaid(environment) {
-  const card = join(seamRoot(), CARD);
-  if (!existsSync(card)) return false;
-  const stamp = seamStamp();
-  if (!existsSync(stamp)) return false;
-  let held;
+  if (!existsSync(join(seamRoot(), CARD))) return false;
+  const { tool, rewrite } = laidRewrite(environment);
+  const changes = seamChanges(seamRows(rewrite, environment));
   try {
-    held = JSON.parse(readFileSync(stamp, 'utf8'));
+    standRun(rewrite, ['read', seamRoot(), SEAM_CARD, changes], {
+      cwd: tool,
+      environment,
+      encoding: 'utf8',
+    });
+    return true;
   } catch {
     return false;
   }
-  if (held?.schema !== 1 || held?.fingerprint !== seamFingerprint(seamParts())) return false;
-  const { rewrite } = laidRewrite(environment);
-  const said = standRun(rewrite, ['members', card], {
-    cwd: workPath('tools', 'rewrite'),
-    environment,
-    encoding: 'utf8',
-  });
-  return said.read.split(/\r?\n/u).filter((one) => one !== '').includes(EDGE_MEMBER);
 }
 
 export function applySeams(environment = process.env) {
   if (seamsLaid(environment)) return;
   const { tool, rewrite } = laidRewrite(environment);
-  const rows = [
-    ...landEdgeDependency(),
-    ...landWorkspaceDependencies(),
-    ...landMembersCard(rewrite, environment),
-  ];
-  const changes = workPath('changes.json');
-  writeFileSync(changes, `${JSON.stringify({ changes: rows })}\n`, 'utf8');
+  const changes = seamChanges(seamRows(rewrite, environment));
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
   syncCargoLocks(environment);
-  writeFileSync(seamStamp(), `${JSON.stringify({ schema: 1, fingerprint: seamFingerprint(seamParts()) })}\n`);
 }
