@@ -29,6 +29,7 @@ import { applySeams } from './seams.mjs';
 const PAYLOAD_ID = 'openalgo';
 
 function take(projects, environment) {
+  mkdirSync(workPath(), { recursive: true });
   for (const project of projects) {
     const at = takeRoot(project);
     mkdirSync(dirname(at), { recursive: true });
