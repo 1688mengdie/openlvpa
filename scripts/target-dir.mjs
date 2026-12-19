@@ -354,10 +354,8 @@ function certificateBlocks(text) {
   return [...text.matchAll(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/gu)].map((one) => one[0]);
 }
 
-const TRUST_SCRIPT = 'host-trust.ps1';
-
 function trustScriptPlace() {
-  return join(trustRootPlace(), `${TRUST_SCRIPT}.${process.pid}`);
+  return join(trustRootPlace(), `host-trust.${process.pid}.ps1`);
 }
 
 function hostTrustText(environment) {
