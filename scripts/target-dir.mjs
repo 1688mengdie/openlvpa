@@ -270,8 +270,9 @@ function plantInto(content, home) {
 }
 
 function settleWasm32(held, environment) {
-  environment[WASM_CC] = held.cc;
-  environment[WASM_AR] = held.ar;
+  const settled = { [WASM_CC]: held.cc, [WASM_AR]: held.ar };
+  Object.assign(environment, settled);
+  Object.assign(process.env, settled);
   return environment;
 }
 
