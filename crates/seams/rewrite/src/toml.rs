@@ -41,6 +41,53 @@ fn stated<'a>(table: &'a Table, key: &str, absent: &str) -> Result<&'a Item, Str
     table.get(key).ok_or_else(|| absent.to_string())
 }
 
+pub fn read(root: &Path, changes: &[Change]) -> Result<Vec<bool>, String> {
+    let mut opened: Vec<(PathBuf, Option<DocumentMut>)> = Vec::new();
+    let mut held = Vec::new();
+    for change in changes {
+        let file = root.join(&change.file);
+        let at = match opened.iter().position(|(one, _)| one == &file) {
+            Some(index) => index,
+            None => {
+                let card = fs::read_to_string(&file)
+                    .ok()
+                    .and_then(|text| text.parse::<DocumentMut>().ok());
+                opened.push((file, card));
+                opened.len() - 1
+            }
+        };
+        held.push(opened[at].1.as_ref().is_some_and(|card| stands(card, change)));
+    }
+    Ok(held)
+}
+
+fn stands(card: &DocumentMut, change: &Change) -> bool {
+    let mut table = card.as_table();
+    for segment in &change.table {
+        let Some(entry) = table.get(segment).and_then(Item::as_table) else {
+            return false;
+        };
+        table = entry;
+    }
+    let Some(held) = table.get(&change.key).and_then(Item::as_value) else {
+        return false;
+    };
+    match &change.value {
+        Value::Set(text) => value(text).is_ok_and(|expected| same(held, &expected)),
+        Value::Append(text) => value(text).is_ok_and(|expected| match held {
+            Held::Array(array) => array.iter().any(|one| same(one, &expected)),
+            _ => false,
+        }),
+    }
+}
+
+fn same(held: &Held, expected: &Held) -> bool {
+    match (held, expected) {
+        (Held::String(one), Held::String(other)) => one.value() == other.value(),
+        _ => held.to_string().trim() == expected.to_string().trim(),
+    }
+}
+
 pub fn apply(root: &Path, changes: &[Change]) -> Result<(), String> {
     let mut opened: Vec<(PathBuf, DocumentMut)> = Vec::new();
     for change in changes {

@@ -18,8 +18,9 @@ fn main() {
     if let Err(said) = match mode {
         "members" => members(rest),
         "apply" => apply(rest),
+        "read" => read(rest),
         _ => Err(format!(
-            "one call states `members` and a card, or `apply` and the product root, the seam card and the card of the keys written into it, and this one states {} argument(s)",
+            "one call states `members` and a card, `apply` and the product root, the seam card and the card of the keys written into it, or `read` and those two roots, and this one states {} argument(s)",
             given.len()
         )),
     } {
@@ -94,6 +95,39 @@ fn apply(given: &[String]) -> Result<(), String> {
         }
         toml::apply(root, &written).map_err(|error| format!("{}: {error}", path.display()))?;
         js::apply(root, &placed).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn read(given: &[String]) -> Result<(), String> {
+    let [root, card, changes] = given else {
+        return Err(format!(
+            "`read` states the product root, the seam card and the card of the keys read off it, and this one states {} argument(s)",
+            given.len()
+        ));
+    };
+    let _ = card;
+    let said = fs::read_to_string(changes).map_err(|error| format!("{changes} stands unread ({error})"))?;
+    let held = parse(&said).map_err(|error| format!("{changes} is no card ({error})"))?;
+    let mut rows = Vec::new();
+    for row in listed(&held, "changes")? {
+        rows.push(change(row)?);
+    }
+    let read = toml::read(Path::new(root), &rows)?;
+    for (row, ok) in rows.iter().zip(read.iter()) {
+        println!(
+            "{}\t{}\t{}\t{}",
+            row.file,
+            row.table.join("."),
+            row.key,
+            if *ok { "ok" } else { "miss" }
+        );
+    }
+    if read.iter().any(|ok| !ok) {
+        return Err(format!(
+            "{} key(s) stand missing in the product tree",
+            read.iter().filter(|ok| !**ok).count()
+        ));
     }
     Ok(())
 }
