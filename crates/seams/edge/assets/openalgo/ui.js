@@ -16,6 +16,11 @@ function applyLocale() {
     const entry = WORDINGS[key];
     if (entry) node.textContent = window.app.t(entry, key);
   });
+  document.querySelectorAll('[data-i18n-title]').forEach((node) => {
+    const key = node.getAttribute('data-i18n-title');
+    const entry = WORDINGS[key];
+    if (entry) node.title = window.app.t(entry, key);
+  });
 }
 
 function loadOrigin() {
@@ -23,6 +28,9 @@ function loadOrigin() {
     .call('openalgo.origin', {})
     .then((reply) => {
       document.querySelector('.openalgo__origin').textContent = reply.origin;
+      const view = document.querySelector('.openalgo__view');
+      view.src = reply.origin;
+      view.hidden = false;
       const open = document.querySelector('button.openalgo__open');
       open.hidden = false;
       open.addEventListener('click', () => {
