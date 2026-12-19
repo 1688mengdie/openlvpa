@@ -127,7 +127,7 @@ L0 合并，PR 与链上 issue 随之关闭
 
 成品相对 `openbitfun` 原料树只有三处不同，此外全为继承原实现：CodeBuddy 与 Qoder 两项适配器的 wrapper 机制（编在接缝上，原版能力全部在内，公开接口不裁剪，WASM 运行时不省）；种子合成阶段的路径转换（只是 workspace 位置不同，依赖与编译顺序不变）；`openbitfun` 的扩展强化。主体是 `openbitfun` 的强化定制版，原有功能、原生能力、依赖与编译打包骨架不变动。
 
-**`openalgo`**：原料给源码，功能本体不动，在合成阶段构建成原生运行时成品；不在合成阶段给它打补丁，改动只落在 `openbitfun` 一侧。它的依赖构建与 `openbitfun` 解耦、各自独立构建，原生只构建一次；成品随 `openbitfun` 既有的内置 MiniApp 释放机制落同一用户配置目录，发生在此后的构建与安装时；中文显示与 MiniApp 改造走 MiniApp 机制。词表住种子里，含中文与繁体中文两档，与内置 MiniApp 多语切换同一套，展开完成即可切换。
+**`openalgo`**：原料给源码，功能本体不动，在合成阶段构建成原生运行时成品；不在合成阶段给它打补丁，改动只落在 `openbitfun` 一侧。它的依赖构建与 `openbitfun` 解耦、各自独立构建，原生只构建一次；成品随 `openbitfun` 既有的内置 MiniApp 释放机制落同一用户配置目录，发生在此后的构建与安装时；中文显示与 MiniApp 改造走 MiniApp 机制。词表住种子里，含中文与繁体中文两档，与内置 MiniApp 多语切换同一套，展开完成即可切换。**释放出来的 OpenAlgo MiniApp 是完整的内置 MiniApp**：在用户配置目录里的落点是一份完整的内置 MiniApp，任意版本的 OpenBitFun（含 LNFU 现在的客户端）都能运行它的完整功能；它的后端由 MiniApp 自己启动，不由 OpenBitFun 的 MiniApp 控制链启动，与 OpenBitFun 源码解耦。
 
 **构建链**：`pnpm run desktop:build` 与 `pnpm run desktop:dev` 把种子展开与依赖安装集成进 `openbitfun` 原有构建链，成为冷启动一条命令：`desktop:build` 从 clone 起到安装包落地，`desktop:dev` 从干净仓起到开发模式、可启动、可正常退出；各自从零跑到终点，中途不停、不换终端、不要人补一步、不预置本机状态。冷启动机器无任何预置环境，全部安装与构建由两条命令各自的链承担。
 
