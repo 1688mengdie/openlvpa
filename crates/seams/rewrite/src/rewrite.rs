@@ -69,10 +69,23 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     apply_seams(root, seams, |one| &one.file, |text, one| seated(text, one), |one| &one.replacement)
 }
 
+fn landed(text: &str, replacement: &str) -> bool {
+    let wanted: Vec<&str> = replacement.lines().filter(|line| !line.trim().is_empty()).collect();
+    let Some(first) = wanted.first() else {
+        return false;
+    };
+    let held: Vec<&str> = text.split_inclusive('\n').collect();
+    held.iter().enumerate().any(|(at, _)| {
+        held[at].trim() == first.trim()
+            && wanted
+                .iter()
+                .enumerate()
+                .all(|(step, one)| held.get(at + step).is_some_and(|held| held.trim() == one.trim()))
+    })
+}
+
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
-    let head = text.match_indices(&one.head).count();
-    let first = one.replacement.lines().next().unwrap_or(&one.replacement).trim_start();
-    if head == 0 && text.contains(first) {
+    if landed(text, &one.replacement) {
         return Ok((0..0, String::new()));
     }
     locate(text, one.function.as_deref(), &one.head)
