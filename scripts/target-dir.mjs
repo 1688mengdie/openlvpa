@@ -283,8 +283,55 @@ export async function layWasm32Toolchain(environment) {
   return settleWasm32(findWasm32Toolchain(environment, process.platform), environment);
 }
 
+const TRUST_PEM = 'ca-trust.pem';
+
+const TRUST_STORES = process.platform === 'win32'
+  ? ['Cert:\\LocalMachine\\Root', 'Cert:\\CurrentUser\\Root']
+  : process.platform === 'darwin'
+    ? ['/etc/ssl/cert.pem']
+    : ['/etc/ssl/certs/ca-certificates.crt'];
+
+const TRUST_READ = [
+  '$ErrorActionPreference = "SilentlyContinue"',
+  '$seen = [ordered]@{}',
+  `foreach ($place in @(${TRUST_STORES.map((one) => JSON.stringify(one)).join(', ')})) {`,
+  '  if (-not (Test-Path $place)) { continue }',
+  '  foreach ($card in @(Get-ChildItem $place)) {',
+  '    if ($card.RawData.Length -gt 0) { $seen[$card.Thumbprint] = $card.RawData }',
+  '  }',
+  '}',
+  'foreach ($bytes in $seen.Values) {',
+  '  "-----BEGIN CERTIFICATE-----"',
+  '  [Convert]::ToBase64String($bytes) -replace "(.{64})", "$1`n"',
+  '  "-----END CERTIFICATE-----"',
+  '}',
+].join('\n');
+
+function hostTrustText(environment) {
+  if (process.platform !== 'win32') {
+    return TRUST_STORES.filter((one) => existsSync(one)).map((one) => readFileSync(one, 'utf8')).join('\n');
+  }
+  return standRun('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', TRUST_READ], { environment }).read;
+}
+
+function hostTrustPem(at, environment) {
+  const certs = [...hostTrustText(environment)
+    .matchAll(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/gu)]
+    .map((one) => one[0]);
+  if (certs.length === 0) return null;
+  mkdirSync(workPath(), { recursive: true });
+  writeFileSync(at, `${certs.join('\n')}\n`, 'utf8');
+  return at;
+}
+
+function bridgedTrust(environment) {
+  const at = join(workPath(), TRUST_PEM);
+  if (hostTrustPem(at, environment) === null) return environment;
+  return { ...environment, SSL_CERT_FILE: at, UV_TLS_CA_STORE: 'system' };
+}
+
 export async function layToolchain(environment = process.env) {
-  const host = await layRustup(environment);
+  const host = await layRustup(bridgedTrust(environment));
   if (declaredToolchainBins(host).length === 0) {
     standRun(MADE_BY_RUSTUP, ['toolchain', 'install', TOOLCHAIN_CHANNEL], { environment: host });
   }
