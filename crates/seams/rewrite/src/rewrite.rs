@@ -59,7 +59,8 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
     let head = text.match_indices(&one.head).count();
-    if head == 0 && text.contains(&one.replacement) {
+    let first = one.replacement.lines().next().unwrap_or(&one.replacement).trim_start();
+    if head == 0 && text.contains(first) {
         return Ok((0..0, String::new()));
     }
     locate(text, one.function.as_deref(), &one.head)
