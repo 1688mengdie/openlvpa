@@ -1,8 +1,17 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { REPOSITORY_ROOT, layDeclaredPackageManager, layWasm32Toolchain, run, speakRun } from './target-dir.mjs';
+import {
+  REPOSITORY_ROOT,
+  layDeclaredPackageManager,
+  layWasm32Toolchain,
+  planLanded,
+  run,
+  speakRun,
+  stampLanded,
+  treeFingerprint,
+} from './target-dir.mjs';
 import {
   landTreeCards,
   payloadProject,
@@ -34,16 +43,29 @@ function expand(projects, environment, payload) {
   applySeams(environment);
 }
 
+function productParts(cwd) {
+  return [
+    ['version', String(JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).version ?? '0.0.0')],
+    ['lockfile', treeFingerprint(join(cwd, 'pnpm-lock.yaml'))],
+  ];
+}
+
 async function installProductDependencies(environment) {
   const cwd = productRoot();
-  if (!existsSync(join(cwd, 'node_modules'))) {
-    await speakRun('pnpm', ['install', '--frozen-lockfile'], {
-      cwd,
-      environment,
-      stdio: 'inherit',
-      windowsHide: true,
-    });
-  }
+  const parts = productParts(cwd);
+  const plan = planLanded({
+    at: cwd,
+    parts,
+    outputExists: () => existsSync(join(cwd, 'node_modules')),
+  });
+  if (!plan.shouldBuild) return;
+  await speakRun('pnpm', ['install', '--frozen-lockfile'], {
+    cwd,
+    environment,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  stampLanded(cwd, parts);
 }
 
 export async function compose(projects, environment) {

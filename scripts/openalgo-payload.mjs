@@ -11,7 +11,7 @@ import {
   takeRoot,
   workPath,
 } from './absorbed-sources.mjs';
-import { run } from './target-dir.mjs';
+import { planLanded, run, stampLanded, treeFingerprint } from './target-dir.mjs';
 
 const APP_ENTRY = 'app.py';
 
@@ -32,19 +32,45 @@ function seated(project) {
   };
 }
 
+function landingParts(held) {
+  return [['requirements', treeFingerprint(join(held.source, 'requirements.txt'))]];
+}
+
+function runtimeParts(held) {
+  return [
+    ['landed', treeFingerprint(held.landed)],
+    ['runtime', treeFingerprint(join(held.source, 'requirements.txt'))],
+  ];
+}
+
 export function installOpenAlgoDependencies(project, environment) {
   const held = seated(project);
-  if (existsSync(join(held.runtime, RUNTIME_MARK))) return;
+  const parts = runtimeParts(held);
+  const plan = planLanded({
+    at: held.runtime,
+    parts,
+    outputExists: () => existsSync(join(held.runtime, RUNTIME_MARK)),
+  });
+  if (!plan.shouldBuild) return;
   mkdirSync(dirname(held.runtime), { recursive: true });
   run('uv', SYNC_ARGS, held.landed, {
     ...environment,
     UV_PROJECT_ENVIRONMENT: held.runtime,
     UV_CACHE_DIR: workPath(),
   });
+  stampLanded(held.runtime, parts);
 }
 
 export function buildOpenAlgoRuntime(project) {
   const held = seated(project);
-  if (existsSync(join(held.landed, APP_ENTRY))) return held.landed;
-  return landPayload(held.served, project);
+  const parts = landingParts(held);
+  const plan = planLanded({
+    at: held.landed,
+    parts,
+    outputExists: () => existsSync(join(held.landed, APP_ENTRY)),
+  });
+  if (!plan.shouldBuild) return held.landed;
+  const landed = landPayload(held.served, project);
+  stampLanded(held.landed, parts);
+  return landed;
 }
