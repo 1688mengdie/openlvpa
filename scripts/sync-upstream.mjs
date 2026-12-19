@@ -13,8 +13,10 @@ import {
   treeFingerprint,
 } from './target-dir.mjs';
 import {
+  compiledProjects,
   landTreeCards,
   mirrorRoot,
+  payloadLanding,
   payloadProject,
   productRoot,
   seriesHome,
@@ -27,6 +29,8 @@ import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
 
+const PAYLOAD_ENTRY = 'app.py';
+
 function take(projects, environment) {
   for (const project of projects) {
     const at = takeRoot(project);
@@ -35,13 +39,28 @@ function take(projects, environment) {
   }
 }
 
-function expand(projects, environment, payload) {
+function landMirror(environment) {
+  const missing = compiledProjects().filter((project) => !existsSync(join(mirrorRoot(project), 'Cargo.toml')));
+  if (missing.length === 0) return false;
   rmSync(workPath(), { recursive: true, force: true });
-  take(projects, environment);
-  buildOpenAlgoRuntime(payload);
-  installOpenAlgoDependencies(payload, environment);
+  take(missing, environment);
   landTreeCards();
-  syncAbsorbedMembers();
+  return true;
+}
+
+function landPayload(payload, environment) {
+  if (existsSync(join(payloadLanding(payload), PAYLOAD_ENTRY))) return;
+  if (!existsSync(join(takeRoot(payload), 'requirements.txt'))) {
+    rmSync(workPath(), { recursive: true, force: true });
+    take([payload], environment);
+  }
+  buildOpenAlgoRuntime(payload);
+}
+
+function expand(environment, payload) {
+  if (landMirror(environment)) syncAbsorbedMembers();
+  landPayload(payload, environment);
+  installOpenAlgoDependencies(payload, environment);
   applySeams(environment);
 }
 
@@ -73,7 +92,7 @@ async function installProductDependencies(environment) {
 export async function compose(projects, environment) {
   const payload = payloadProject(projects, PAYLOAD_ID);
   try {
-    if (!existsSync(mirrorRoot(seriesHome()))) expand(projects, environment, payload);
+    expand(environment, payload);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
     await layWasm32Toolchain(environment);
