@@ -27,6 +27,7 @@ function seated(project) {
   return {
     source,
     served: join(source, ...segmentsOf(stated.served)),
+    landed: payloadLanding(project),
     runtime: join(miniappBundlePlace(project.id), ...RUNTIME_DIR),
   };
 }
@@ -35,7 +36,7 @@ export function installOpenAlgoDependencies(project, environment) {
   const held = seated(project);
   if (existsSync(join(held.runtime, RUNTIME_MARK))) return;
   mkdirSync(dirname(held.runtime), { recursive: true });
-  run('uv', SYNC_ARGS, held.source, {
+  run('uv', SYNC_ARGS, held.landed, {
     ...environment,
     UV_PROJECT_ENVIRONMENT: held.runtime,
     UV_CACHE_DIR: workPath(),
@@ -44,7 +45,6 @@ export function installOpenAlgoDependencies(project, environment) {
 
 export function buildOpenAlgoRuntime(project) {
   const held = seated(project);
-  const landed = payloadLanding(project);
-  if (existsSync(join(landed, APP_ENTRY))) return landed;
+  if (existsSync(join(held.landed, APP_ENTRY))) return held.landed;
   return landPayload(held.served, project);
 }
