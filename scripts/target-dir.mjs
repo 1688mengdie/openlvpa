@@ -63,15 +63,9 @@ const UV_BIN = join(homedir(), '.local', 'bin');
 
 const UV_RELEASE_URL = 'https://api.github.com/repos/astral-sh/uv/releases/latest';
 
-const LLVM_BIN_ROOT = join(homedir(), '.local', 'llvm');
-
-const LLVM_RELEASE_LIST_URL = 'https://api.github.com/repos/llvm/llvm-project/releases?per_page=100';
-
 const WASM_CC = 'CC_wasm32_unknown_unknown';
 
 const WASM_AR = 'AR_wasm32_unknown_unknown';
-
-const PNPM_RELEASE_URL_PREFIX = 'https://api.github.com/repos/pnpm/pnpm/releases/tags/v';
 
 const RUSTUP_INIT_URL = 'https://win.rustup.rs/x86_64';
 
@@ -82,8 +76,6 @@ const RUSTUP_SCRIPT_URL = 'https://sh.rustup.rs';
 const RUSTUP_SCRIPT_FILE = 'rustup-init.sh';
 
 let uvLay = null;
-
-let packageManagerLay = new Map();
 
 function packageManagerAt(cwd) {
   const at = join(cwd, 'package.json');
@@ -102,43 +94,12 @@ function withLaidPath(where, environment) {
   return { ...environment, PATH: lifted };
 }
 
-function pnpmHome(environment = process.env) {
-  if (process.platform === 'win32') {
-    const local = environment.LOCALAPPDATA ?? process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
-    return join(local, 'pnpm');
-  }
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'pnpm');
-  return join(homedir(), '.local', 'share', 'pnpm');
-}
-
-function packageManagerKey(held) {
-  return `${held.name}@${held.version}`;
-}
-
 function pnpmStands(held, environment) {
   try {
     return standRun(MADE_BY_PNPM, ['--version'], { environment }).read.trim() === held.version;
   } catch {
     return false;
   }
-}
-
-async function layPackageManager(held, environment) {
-  const key = packageManagerKey(held);
-  const laid = packageManagerLay.get(key);
-  if (laid !== undefined) return laid;
-  const home = pnpmHome(environment);
-  if (!pnpmStands(held, withLaidPath(home, environment))) await layPnpm(held, environment);
-  packageManagerLay.set(key, home);
-  return home;
-}
-
-function laidByPackageManager(command, environment) {
-  if (command !== MADE_BY_PNPM) return null;
-  const held = packageManagerAt(productRoot());
-  if (held === null || held.name !== MADE_BY_PNPM) return null;
-  const laid = packageManagerLay.get(packageManagerKey(held));
-  return laid === undefined ? null : raisedPath(laid, environment);
 }
 
 function rustupHome(environment) {
@@ -248,18 +209,6 @@ async function releaseAssets(url) {
   }
 }
 
-async function releaseList(url) {
-  const at = join(workPath(), 'releases.json');
-  try {
-    await fetchTo(url, at);
-    const held = JSON.parse(readFileSync(at, 'utf8'));
-    if (!Array.isArray(held)) throw new Error(`[target-dir] ${url} states no release list`);
-    return held;
-  } finally {
-    rmSync(at, { force: true });
-  }
-}
-
 function onlyAsset(assets, holds, what) {
   const kept = assets.filter((asset) => holds(String(asset.name ?? '')));
   if (kept.length !== 1) {
@@ -276,27 +225,6 @@ const UV_SYSTEM_WORDS = Object.freeze({
   linux: 'unknown-linux-gnu',
 });
 
-const LLVM_ARCH_WORDS = Object.freeze({
-  win32: Object.freeze({ x64: 'x86_64', arm64: 'aarch64' }),
-  darwin: Object.freeze({ x64: 'x64', arm64: 'arm64' }),
-  linux: Object.freeze({ x64: 'x64', arm64: 'arm64' }),
-});
-
-const LLVM_SYSTEM_WORDS = Object.freeze({ win32: 'windows', darwin: 'macos', linux: 'linux' });
-
-function llvmArchive(assets, arch, platform) {
-  const archWord = wordOf(wordOf(LLVM_ARCH_WORDS, platform, 'llvm'), arch, 'llvm');
-  const systemWord = wordOf(LLVM_SYSTEM_WORDS, platform, 'llvm');
-  return assets.find((asset) => {
-    const name = String(asset.name ?? '');
-    if (!name.endsWith('.tar.xz')) return false;
-    const words = name.slice(0, -'.tar.xz'.length).toLowerCase().split('-');
-    return (words[0] === 'clang+llvm' || words[0] === 'llvm')
-      && words.includes(archWord)
-      && words.includes(systemWord);
-  }) ?? null;
-}
-
 function uvArchive(assets, arch, platform) {
   const archWord = wordOf(UV_ARCH_WORDS, arch, MADE_BY_UV);
   const systemWord = wordOf(UV_SYSTEM_WORDS, platform, MADE_BY_UV);
@@ -307,28 +235,6 @@ function uvArchive(assets, arch, platform) {
       && name.includes(`-${archWord}-`) && name.includes(`-${systemWord}${tail}`),
     MADE_BY_UV,
   );
-}
-
-function pnpmArchive(assets, arch, platform) {
-  const tail = platform === 'win32' ? '.zip' : '.tar.gz';
-  const wanted = `pnpm-${platform}-${arch}${tail}`;
-  return onlyAsset(assets, (name) => name === wanted, MADE_BY_PNPM);
-}
-
-async function layPnpm(held, environment) {
-  const assets = await releaseAssets(PNPM_RELEASE_URL_PREFIX + held.version);
-  const archive = pnpmArchive(assets, process.arch, process.platform);
-  const at = join(workPath(), archive.name);
-  const staging = join(workPath(), 'pnpm');
-  const home = pnpmHome(environment);
-  try {
-    await fetchTo(archive.browser_download_url, at);
-    unpackArchive(at, staging, environment);
-    plantInto(envelopedContent(staging), home);
-  } finally {
-    rmSync(at, { force: true });
-    rmSync(staging, { recursive: true, force: true });
-  }
 }
 
 function unpackArchive(archive, staging, environment) {
@@ -369,40 +275,9 @@ function settleWasm32(held, environment) {
   return environment;
 }
 
-async function layLlvm(environment) {
-  const releases = await releaseList(LLVM_RELEASE_LIST_URL);
-  const archive = releases
-    .map((release) => llvmArchive(release.assets ?? [], process.arch, process.platform))
-    .find((held) => held !== null);
-  if (archive === undefined) {
-    throw new Error(`[target-dir] llvm releases serve no archive for ${process.arch} on ${process.platform}`);
-  }
-  const at = join(workPath(), archive.name);
-  const staging = join(workPath(), 'llvm');
-  try {
-    await fetchTo(archive.browser_download_url, at);
-    unpackArchive(at, staging, environment);
-    plantInto(envelopedContent(staging), LLVM_BIN_ROOT);
-  } finally {
-    rmSync(at, { force: true });
-    rmSync(staging, { recursive: true, force: true });
-  }
-}
-
 export async function layWasm32Toolchain(environment) {
   const { findWasm32Toolchain } = await absorbedNsh();
-  const read = () => findWasm32Toolchain(environment, process.platform);
-  try {
-    return settleWasm32(read(), environment);
-  } catch {
-    await layLlvm(environment);
-    const suffix = process.platform === 'win32' ? '.exe' : '';
-    settleWasm32({
-      cc: join(LLVM_BIN_ROOT, 'bin', `clang${suffix}`),
-      ar: join(LLVM_BIN_ROOT, 'bin', `llvm-ar${suffix}`),
-    }, environment);
-    return settleWasm32(read(), environment);
-  }
+  return settleWasm32(findWasm32Toolchain(environment, process.platform), environment);
 }
 
 export async function layToolchain(environment = process.env) {
@@ -488,7 +363,9 @@ export function stampLanded(at, parts) {
 
 export async function layDeclaredPackageManager(environment) {
   const held = packageManagerAt(productRoot());
-  if (held !== null && held.name === MADE_BY_PNPM) await layPackageManager(held, environment);
+  if (held !== null && held.name === MADE_BY_PNPM && !pnpmStands(held, environment)) {
+    throw new Error(`[target-dir] ${MADE_BY_PNPM} stands on no path as ${held.version}, the command entry itself taken from upstream`);
+  }
 }
 
 async function layRustup(environment) {
@@ -545,8 +422,7 @@ function uvCall(command, args, environment) {
 
 function program(command, args, environment, cwd) {
   const settings = environment ?? process.env;
-  const withPackageManager = laidByPackageManager(command, settings) ?? settings;
-  const lifted = laidByToolchain(command, withPackageManager) ?? withPackageManager;
+  const lifted = laidByToolchain(command, settings) ?? settings;
   const called = uvCall(command, args, lifted);
   const raised = called.environment;
   const file = laidOnPath(called.command, raised, LAID[called.command] ?? LAID.other);
