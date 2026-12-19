@@ -72,9 +72,9 @@ export async function compose(projects, environment) {
   const payload = payloadProject(projects, PAYLOAD_ID);
   try {
     if (!seamsLaid(environment)) expand(projects, environment, payload);
-    await layWasm32Toolchain(environment);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
+    await layWasm32Toolchain(environment);
     return payload.id;
   } finally {
     rmSync(workPath(), { recursive: true, force: true });

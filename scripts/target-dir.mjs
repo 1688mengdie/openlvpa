@@ -276,6 +276,8 @@ function settleWasm32(held, environment) {
 }
 
 export async function layWasm32Toolchain(environment) {
+  standRun(MADE_BY_RUSTUP, ['target', 'add', 'wasm32-unknown-unknown'], { environment });
+  standRun(MADE_BY_RUSTUP, ['component', 'add', 'llvm-tools'], { environment });
   const { findWasm32Toolchain } = await absorbedNsh();
   return settleWasm32(findWasm32Toolchain(environment, process.platform), environment);
 }

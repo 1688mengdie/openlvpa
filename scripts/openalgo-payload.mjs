@@ -9,7 +9,6 @@ import {
   payloadLanding,
   segmentsOf,
   takeRoot,
-  workPath,
 } from './absorbed-sources.mjs';
 import { planLanded, run, stampLanded, treeFingerprint } from './target-dir.mjs';
 
@@ -56,7 +55,6 @@ export function installOpenAlgoDependencies(project, environment) {
   run('uv', [...SYNC_ARGS, '--project', held.source], held.landed, {
     ...environment,
     UV_PROJECT_ENVIRONMENT: held.runtime,
-    UV_CACHE_DIR: workPath(),
   });
   stampLanded(held.runtime, parts);
 }
