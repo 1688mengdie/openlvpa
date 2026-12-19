@@ -99,6 +99,6 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 
 pub fn openalgo_env_script(port: u16) -> String {
     format!(
-        "import utils.env_check as openalgo_env\nopenalgo_env.load_and_check_env_variables()\nopenalgo_env.update_env_values('.env', {{'FLASK_PORT': '{port}', 'FLASK_HOST_IP': '127.0.0.1', 'HOST_SERVER': 'http://127.0.0.1:{port}'}})\n"
+        "import utils.env_check as openalgo_env\nopenalgo_env.load_and_check_env_variables()\nopenalgo_env.update_env_values('.env', {{'FLASK_PORT': '{port}', 'FLASK_HOST_IP': '127.0.0.1', 'HOST_SERVER': 'http://127.0.0.1:{port}', 'CSP_FRAME_ANCESTORS': 'about:srcdoc https://miniapp-*.invalid'}})\n"
     )
 }
