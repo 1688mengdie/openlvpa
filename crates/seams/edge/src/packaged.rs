@@ -37,3 +37,59 @@ pub fn miniapp_bundle_dir(app_id: &str) -> Option<PathBuf> {
     );
     candidates.into_iter().find(|path| path.is_dir())
 }
+
+pub fn openalgo_interpreter(root: &Path) -> PathBuf {
+    let runtime = root.join("python").join("current");
+    if cfg!(target_os = "windows") {
+        runtime.join("Scripts").join("python.exe")
+    } else {
+        runtime.join("bin").join("python3")
+    }
+}
+
+fn openalgo_runtime_stands(root: &Path) -> bool {
+    root.join("backend").join("app.py").is_file() && openalgo_interpreter(root).is_file()
+}
+
+pub fn openalgo_runtime_root(app_dir: &Path) -> Option<PathBuf> {
+    std::iter::once(app_dir.to_path_buf())
+        .chain(miniapp_bundle_dir(OPENALGO_ID))
+        .find(|root| openalgo_runtime_stands(root))
+}
+
+pub fn land_openalgo_runtime(app_dir: &Path) -> std::io::Result<()> {
+    if openalgo_runtime_stands(app_dir) {
+        return Ok(());
+    }
+    let Some(bundle) = miniapp_bundle_dir(OPENALGO_ID) else {
+        return Ok(());
+    };
+    for part in ["backend", "python"] {
+        let from = bundle.join(part);
+        if from.is_dir() {
+            copy_tree(&from, &app_dir.join(part))?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let source = entry.path();
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&source, &target)?;
+        } else {
+            std::fs::copy(&source, &target)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn openalgo_env_script(port: u16) -> String {
+    format!(
+        "import utils.env_check as openalgo_env\nopenalgo_env.create_env_from_sample('.env', '.sample.env')\nopenalgo_env.update_env_values('.env', {{'FLASK_PORT': '{port}', 'FLASK_HOST_IP': '127.0.0.1', 'HOST_SERVER': 'http://127.0.0.1:{port}'}})\n"
+    )
+}
