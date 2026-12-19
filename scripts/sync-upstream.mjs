@@ -36,29 +36,35 @@ function take(projects, environment) {
   }
 }
 
+function ensureTrees(projects, environment) {
+  const absent = projects.filter((project) => !existsSync(takeRoot(project)));
+  if (absent.length > 0) take(absent, environment);
+}
+
 function landMirror(environment) {
   const missing = compiledProjects().filter((project) => !existsSync(join(mirrorRoot(project), 'Cargo.toml')));
   if (missing.length === 0) return false;
-  rmSync(workPath(), { recursive: true, force: true });
-  take(missing, environment);
+  ensureTrees(missing, environment);
   landTreeCards();
   return true;
 }
 
 function landPayload(payload, environment) {
-  const source = join(takeRoot(payload), 'requirements.txt');
-  if (!existsSync(source)) {
-    rmSync(workPath(), { recursive: true, force: true });
-    take([payload], environment);
-  }
+  ensureTrees([payload], environment);
   buildOpenAlgoRuntime(payload);
 }
 
+function landSeams(environment) {
+  ensureTrees(compiledProjects(), environment);
+  applySeams(environment);
+}
+
 function expand(environment, payload) {
+  rmSync(workPath(), { recursive: true, force: true });
   if (landMirror(environment)) syncAbsorbedMembers();
   landPayload(payload, environment);
   installOpenAlgoDependencies(payload, environment);
-  applySeams(environment);
+  landSeams(environment);
 }
 
 function productParts(cwd) {
