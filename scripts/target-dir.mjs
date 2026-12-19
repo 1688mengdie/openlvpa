@@ -400,15 +400,29 @@ function trustedPem(at, environment) {
   return hostTrustPem(at, environment);
 }
 
+function nodeTrust(held) {
+  return held === undefined || held.trim() === '' ? '--use-system-ca' : `${held} --use-system-ca`;
+}
+
 function bridgedTrust(environment) {
   const at = trustRootPath();
   if (trustedPem(at, environment) === null) return environment;
-  return { ...environment, SSL_CERT_FILE: at, UV_TLS_CA_STORE: 'system' };
+  return {
+    ...environment,
+    SSL_CERT_FILE: at,
+    UV_TLS_CA_STORE: 'system',
+    NODE_OPTIONS: nodeTrust(environment.NODE_OPTIONS),
+  };
 }
 
 function carriedTrust(environment, bridged) {
   if (bridged === environment) return environment;
-  return { ...environment, SSL_CERT_FILE: bridged.SSL_CERT_FILE, UV_TLS_CA_STORE: bridged.UV_TLS_CA_STORE };
+  return {
+    ...environment,
+    SSL_CERT_FILE: bridged.SSL_CERT_FILE,
+    UV_TLS_CA_STORE: bridged.UV_TLS_CA_STORE,
+    NODE_OPTIONS: bridged.NODE_OPTIONS,
+  };
 }
 
 export function clearBridgedTrust() {
