@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  REPOSITORY_ROOT,
   backend,
   landPayload,
   miniappBundlePlace,
@@ -20,6 +21,18 @@ const RUNTIME_MARK = 'pyvenv.cfg';
 
 const SYNC_ARGS = ['sync'];
 
+const MINIAPP_ID = 'openalgo';
+
+const SEED_ASSET_DIR = ['crates', 'seams', 'edge', 'assets', 'openalgo'];
+
+const SEED_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
+
+const EMPTY_ESM_DEPENDENCIES_JSON = '[]';
+
+const EMPTY_STORAGE_JSON = '{}';
+
+const PLACEHOLDER_COMPILED_HTML = '<!DOCTYPE html><html><body>Loading...</body></html>';
+
 function seated(project) {
   const source = takeRoot(project);
   const stated = backend(project);
@@ -28,6 +41,8 @@ function seated(project) {
     served: join(source, ...segmentsOf(stated.served)),
     landed: payloadLanding(project),
     runtime: join(miniappBundlePlace(project.id), ...RUNTIME_DIR),
+    bundle: miniappBundlePlace(project.id),
+    seedAssets: join(REPOSITORY_ROOT, ...SEED_ASSET_DIR),
   };
 }
 
@@ -40,6 +55,63 @@ function runtimeParts(held) {
     ['landed', treeFingerprint(held.landed)],
     ['runtime', treeFingerprint(join(held.source, 'requirements.txt'))],
   ];
+}
+
+function readSeedMeta(at) {
+  try {
+    const held = JSON.parse(readFileSync(at, 'utf8'));
+    return typeof held?.created_at === 'number' ? held.created_at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function seedMeta(seedAssets, at) {
+  const meta = JSON.parse(readFileSync(join(seedAssets, 'meta.json'), 'utf8'));
+  const now = Date.now();
+  const kept = readSeedMeta(join(at, 'meta.json'));
+  return {
+    ...meta,
+    id: MINIAPP_ID,
+    created_at: kept ?? now,
+    updated_at: now,
+  };
+}
+
+function seedLanded(at) {
+  return existsSync(join(at, 'meta.json'))
+    && existsSync(join(at, 'source', 'index.html'))
+    && existsSync(join(at, 'source', 'style.css'))
+    && existsSync(join(at, 'source', 'ui.js'))
+    && existsSync(join(at, 'source', 'worker.js'))
+    && existsSync(join(at, 'compiled.html'))
+    && existsSync(join(at, 'backend'))
+    && existsSync(join(at, 'python', 'current', RUNTIME_MARK));
+}
+
+function writeSeed(seedAssets, at, bundle) {
+  const meta = seedMeta(seedAssets, at);
+  mkdirSync(join(at, 'source'), { recursive: true });
+  writeFileSync(join(at, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+  for (const name of SEED_SOURCE_FILES) {
+    writeFileSync(join(at, 'source', name), readFileSync(join(seedAssets, name), 'utf8'), 'utf8');
+  }
+  writeFileSync(
+    join(at, 'source', 'esm_dependencies.json'),
+    EMPTY_ESM_DEPENDENCIES_JSON,
+    'utf8',
+  );
+  writeFileSync(
+    join(at, 'package.json'),
+    `${JSON.stringify({ name: `miniapp-${MINIAPP_ID}`, private: true, dependencies: {} }, null, 2)}\n`,
+    'utf8',
+  );
+  if (!existsSync(join(at, 'storage.json'))) {
+    writeFileSync(join(at, 'storage.json'), EMPTY_STORAGE_JSON, 'utf8');
+  }
+  writeFileSync(join(at, 'compiled.html'), PLACEHOLDER_COMPILED_HTML, 'utf8');
+  cpSync(join(bundle, 'backend'), join(at, 'backend'), { recursive: true, force: true });
+  cpSync(join(bundle, 'python'), join(at, 'python'), { recursive: true, force: true });
 }
 
 export function installOpenAlgoDependencies(project, environment) {
@@ -78,22 +150,21 @@ export function miniappUserPlace(id, environment = process.env) {
     ? (environment.APPDATA ?? '')
     : (environment.XDG_CONFIG_HOME ?? join(environment.HOME ?? '', '.config'));
   if (base === '') throw new Error(`[openalgo] no user config root in environment for ${id}`);
-  const dirs = process.platform === 'win32' ? ['miniapps'] : ['data', 'miniapps'];
-  return join(base, 'openbitfun', ...dirs, id);
+  return join(base, 'openbitfun', 'data', 'miniapps', id);
 }
 
 export function landOpenAlgoMiniApp(project, environment = process.env) {
-  const bundle = miniappBundlePlace(project.id);
+  const held = seated(project);
   const at = miniappUserPlace(project.id, environment);
-  const parts = [['bundle', treeFingerprint(bundle)]];
+  const parts = [['seed', treeFingerprint(held.seedAssets)]];
   const plan = planLanded({
     at,
     parts,
-    outputExists: () => existsSync(join(at, 'meta.json')),
+    outputExists: () => seedLanded(at),
   });
   if (!plan.shouldBuild) return at;
   mkdirSync(at, { recursive: true });
-  cpSync(bundle, at, { recursive: true, force: true });
+  writeSeed(held.seedAssets, at, held.bundle);
   stampLanded(at, parts);
   return at;
 }
