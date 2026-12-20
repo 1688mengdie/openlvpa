@@ -17,7 +17,7 @@ pub struct Removal {
 fn removed(text: &str, head: &str) -> Result<String, String> {
     let at = text.find(head).ok_or_else(|| format!("this file states no `{head}`"))?;
     let start = text[..at].rfind('\n').map_or(0, |at| at + 1);
-    let end = text[at..].find('\n').map_or(text.len(), |at| at + at + 1).min(text.len());
+    let end = text[at..].find('\n').map_or(text.len(), |line| at + line + 1).min(text.len());
     Ok(format!("{}{}", &text[..start], &text[end..]))
 }
 
