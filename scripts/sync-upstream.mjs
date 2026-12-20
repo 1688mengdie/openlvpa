@@ -32,8 +32,14 @@ function take(projects, environment) {
   mkdirSync(workPath(), { recursive: true });
   for (const project of projects) {
     const at = takeRoot(project);
+    rmSync(at, { recursive: true, force: true });
     mkdirSync(dirname(at), { recursive: true });
-    run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
+    try {
+      run('git', ['clone', '--depth', '1', '--single-branch', '--branch', project.branch, project.url, at], REPOSITORY_ROOT, environment);
+    } catch (error) {
+      rmSync(at, { recursive: true, force: true });
+      throw error;
+    }
   }
 }
 
