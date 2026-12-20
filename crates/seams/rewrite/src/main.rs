@@ -7,7 +7,7 @@ pub mod js;
 pub mod rewrite;
 mod toml;
 
-use rewrite::Seam;
+use rewrite::{Removal, Seam};
 
 fn main() {
     let given: Vec<String> = env::args().skip(1).collect();
@@ -53,15 +53,20 @@ fn apply(given: &[String]) -> Result<(), String> {
     for entry in listed(&held, "crates")? {
         let at = text(stated(entry, "crate")?)?;
         let mut seams = Vec::new();
+        let mut removals = Vec::new();
         let mut placed = Vec::new();
         for row in listed(entry, "statements")? {
             if looked(row, "after")?.is_none() {
+                if looked(row, "remove")?.is_some() {
+                    removals.push(removal(row)?);
+                    continue;
+                }
                 seams.push(seam(row)?);
                 continue;
             }
             if let Some((named, _)) = entries(row)?
                 .iter()
-                .find(|(named, _)| named == "head" || named == "replacement")
+                .find(|(named, _)| named == "head" || named == "replacement" || named == "remove")
             {
                 return Err(format!(
                     "{at}: a statement states `after` beside `{named}`, and a statement stands stated in one form only"
@@ -70,6 +75,7 @@ fn apply(given: &[String]) -> Result<(), String> {
             placed.push(inserted(row)?);
         }
         rewrite::apply(&root.join(&at), &seams).map_err(|error| format!("{at}: {error}"))?;
+        rewrite::apply_removed(&root.join(&at), &removals).map_err(|error| format!("{at}: {error}"))?;
         js::apply(&root.join(&at), &placed).map_err(|error| format!("{at}: {error}"))?;
     }
     if let Some(path) = changes {
@@ -170,6 +176,13 @@ fn keyvalue(value: &Value) -> Result<toml::Value, String> {
     })
 }
 
+fn removal(row: &Value) -> Result<Removal, String> {
+    Ok(Removal {
+        file: text(stated(row, "file")?)?,
+        head: text(looked(row, "remove")?.ok_or_else(|| "a card entry states no `remove`".to_string())?)?,
+    })
+}
+
 fn seam(row: &Value) -> Result<Seam, String> {
     Ok(Seam {
         file: text(stated(row, "file")?)?,
@@ -241,15 +254,26 @@ fn seams(given: &[String]) -> Result<(), String> {
         let at = text(stated(entry, "crate")?)?;
         let crate_root = root.join(&at);
         let mut stated = Vec::new();
+        let mut removed = Vec::new();
         let mut placed = Vec::new();
         for row in listed(entry, "statements")? {
             if looked(row, "after")?.is_none() {
+                if looked(row, "remove")?.is_some() {
+                    removed.push(removal(row)?);
+                    continue;
+                }
                 stated.push(seam(row)?);
                 continue;
             }
             placed.push(inserted(row)?);
         }
         for (one, state) in stated.iter().zip(rewrite::laid(&crate_root, &stated)) {
+            println!("{at}\t{}\t{}", one.file, if state { "ok" } else { "miss" });
+            if !state {
+                missing.push(format!("{at}/{}", one.file));
+            }
+        }
+        for (one, state) in removed.iter().zip(rewrite::removals_laid(&crate_root, &removed)) {
             println!("{at}\t{}\t{}", one.file, if state { "ok" } else { "miss" });
             if !state {
                 missing.push(format!("{at}/{}", one.file));

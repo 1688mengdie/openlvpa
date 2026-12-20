@@ -9,6 +9,63 @@ pub struct Seam {
     pub replacement: String,
 }
 
+pub struct Removal {
+    pub file: String,
+    pub head: String,
+}
+
+fn removed(text: &str, head: &str) -> Result<String, String> {
+    let at = text.find(head).ok_or_else(|| format!("this file states no `{head}`"))?;
+    let start = text[..at].rfind('\n').map_or(0, |at| at + 1);
+    let end = text[at..].find('\n').map_or(text.len(), |at| at + at + 1).min(text.len());
+    Ok(format!("{}{}", &text[..start], &text[end..]))
+}
+
+fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
+    let mut opened: Vec<(std::path::PathBuf, String)> = Vec::new();
+    for one in removals {
+        let file = root.join(&one.file);
+        let at = match opened.iter().position(|(held, _)| held == &file) {
+            Some(index) => index,
+            None => {
+                opened.push((
+                    file.clone(),
+                    fs::read_to_string(&file)
+                        .map_err(|error| format!("{} stands unread ({error})", file.display()))?,
+                ));
+                opened.len() - 1
+            }
+        };
+        if !opened[at].1.contains(&one.head) {
+            continue;
+        }
+        opened[at].1 = removed(&opened[at].1, &one.head).map_err(|error| format!("{}: {error}", file.display()))?;
+    }
+    for (file, text) in &opened {
+        let standing =
+            fs::read_to_string(file).map_err(|error| format!("{} stands unread ({error})", file.display()))?;
+        if &standing == text {
+            continue;
+        }
+        fs::write(file, text).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
+    }
+    Ok(())
+}
+
+pub fn removals_laid(root: &Path, removals: &[Removal]) -> Vec<bool> {
+    removals
+        .iter()
+        .map(|one| match fs::read_to_string(root.join(&one.file)) {
+            Ok(text) => !text.contains(&one.head),
+            Err(_) => false,
+        })
+        .collect()
+}
+
+pub fn apply_removed(root: &Path, removals: &[Removal]) -> Result<(), String> {
+    apply_removals(root, removals)
+}
+
 fn apply_seams<T>(
     root: &Path,
     seams: &[T],
