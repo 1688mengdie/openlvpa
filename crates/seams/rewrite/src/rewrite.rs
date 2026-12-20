@@ -127,22 +127,12 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
 }
 
 fn landed(text: &str, replacement: &str) -> bool {
-    let core = reindent(replacement, "");
-    let mut at = 0usize;
-    while let Some(offset) = text[at..].find(&core) {
-        let found = at + offset;
-        let start = text[..found].rfind('\n').map_or(0, |at| at + 1);
-        let spaces = &text[start..found];
-        let written = reindent(replacement, spaces);
-        if spaces.bytes().all(|one| one == b' ' || one == b'\t')
-            && text[start..].starts_with(&written)
-            && written.starts_with(&core)
-        {
-            return true;
-        }
-        at = found + core.len().max(1);
-    }
-    false
+    let wanted: Vec<&str> = replacement.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let held: Vec<&str> = text.lines().map(str::trim).collect();
+    !wanted.is_empty()
+        && held
+            .windows(wanted.len())
+            .any(|window| window == wanted.as_slice())
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
