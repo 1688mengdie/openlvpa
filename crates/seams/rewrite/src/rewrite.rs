@@ -128,7 +128,7 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
 
 fn landed(text: &str, replacement: &str) -> bool {
     let wanted: Vec<&str> = replacement.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    let held: Vec<&str> = text.lines().map(str::trim).collect();
+    let held: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     !wanted.is_empty()
         && held
             .windows(wanted.len())
