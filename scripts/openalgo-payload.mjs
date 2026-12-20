@@ -91,6 +91,7 @@ export function landOpenAlgoMiniApp(project, environment = process.env) {
   const at = miniappUserPlace(project.id, environment);
   const bundle = held.bundle;
   const files = [
+    [join(bundle, 'meta.json'), join(at, 'meta.json')],
     [join(bundle, 'backend'), join(at, 'backend')],
     [join(bundle, 'python'), join(at, 'python')],
   ];
