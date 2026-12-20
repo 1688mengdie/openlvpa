@@ -134,7 +134,9 @@ fn landed(text: &str, replacement: &str) -> bool {
     held.iter().enumerate().any(|(at, line)| {
         let written = reindent(replacement, &indent(line));
         let wanted: Vec<&str> = written.split('\n').collect();
-        held.len() - at >= wanted.len() && held[at..at + wanted.len()] == wanted[..]
+        held.len() - at >= wanted.len()
+            && held[at..at + wanted.len() - 1] == wanted[..wanted.len() - 1]
+            && held[at + wanted.len() - 1].starts_with(wanted[wanted.len() - 1])
     })
 }
 

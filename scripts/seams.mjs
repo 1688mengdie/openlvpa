@@ -181,6 +181,9 @@ export function applySeams(environment = process.env) {
   const { tool, rewrite } = laidRewrite(environment);
   const changes = seamChanges(seamRows(rewrite, environment));
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
+  if (!seamsLaid(environment)) {
+    throw new Error('[seams] rows applied onto the product still stand unread as laid');
+  }
   try {
     syncCargoLocks(environment);
   } catch (error) {
