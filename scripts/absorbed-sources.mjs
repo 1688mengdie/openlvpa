@@ -20,7 +20,7 @@ const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.jso
 
 const SEAMS_PLACE = join(REPOSITORY_ROOT, 'crates', 'seams');
 
-const BUILTIN_ASSETS_PLACE = join(
+const BUILTIN_ASSETS_PLACE = [
   'src',
   'crates',
   'contracts',
@@ -29,7 +29,7 @@ const BUILTIN_ASSETS_PLACE = join(
   'miniapp',
   'builtin',
   'assets',
-);
+];
 
 const SEED_BUILTIN_ASSETS = ['crates', 'seams', 'edge', 'assets', 'openalgo'];
 
