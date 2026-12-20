@@ -20,6 +20,19 @@ const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.jso
 
 const SEAMS_PLACE = join(REPOSITORY_ROOT, 'crates', 'seams');
 
+const BUILTIN_ASSETS_PLACE = join(
+  'src',
+  'crates',
+  'contracts',
+  'product-domains',
+  'src',
+  'miniapp',
+  'builtin',
+  'assets',
+);
+
+const SEED_BUILTIN_ASSETS = ['crates', 'seams', 'edge', 'assets', 'openalgo'];
+
 const PRODUCT_PLACE = '成品仓';
 
 const WORK_PLACE = '中间区';
@@ -104,6 +117,14 @@ export function landAdapters() {
     });
     held.push(`${crate.at}:${crate.name}`);
   }
+  const assetsFrom = join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS);
+  const assetsTo = join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo');
+  mkdirSync(dirname(assetsTo), { recursive: true });
+  cpSync(assetsFrom, assetsTo, {
+    recursive: true,
+    filter: (at) => relative(assetsFrom, at) !== 'worker.js',
+  });
+  held.push(`${BUILTIN_ASSETS_PLACE.join('/')}/openalgo`);
   return held;
 }
 
