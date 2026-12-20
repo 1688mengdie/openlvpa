@@ -35,6 +35,27 @@
       "crate": "",
       "statements": [
         {
+          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_control_tool.rs",
+          "after": "use super::util::normalize_path;",
+          "insert": [
+            "use crate::agentic::agents::get_agent_registry;"
+          ]
+        },
+        {
+          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_message_tool.rs",
+          "after": "use super::util::normalize_path;",
+          "insert": [
+            "use crate::agentic::agents::get_agent_registry;"
+          ]
+        },
+        {
+          "file": "src/crates/assembly/core/src/agentic/tools/implementations/worktree_tool.rs",
+          "after": "use crate::agentic::coordination::get_global_coordinator;",
+          "insert": [
+            "use crate::agentic::agents::get_agent_registry;"
+          ]
+        },
+        {
           "file": "scripts/desktop-nsh-package-common.mjs",
           "after": "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
           "insert": [
@@ -97,21 +118,6 @@
           "file": "src/crates/assembly/core/src/agentic/agents/registry/mod.rs",
           "head": "    /// Get a mode by ID\n    pub fn get_mode_agent(&self, agent_type: &str) -> Option<Arc<dyn Agent>> {\n        self.read_agents().get(agent_type).and_then(|e| {\n            if e.category == AgentCategory::Mode {\n                Some(e.agent.clone())\n            } else {\n                None\n            }\n        })\n    }",
           "replacement": "    /// Get a mode by ID\n    pub fn get_mode_agent(&self, agent_type: &str) -> Option<Arc<dyn Agent>> {\n        self.read_agents().get(agent_type).and_then(|e| {\n            if e.category == AgentCategory::Mode {\n                Some(e.agent.clone())\n            } else {\n                None\n            }\n        })\n    }\n\n    /// Get a seat a session may name as its `agent_type`\n    ///\n    /// A session's type may name a mode or a subagent, so this accessor admits\n    /// both categories. It is the registry's own statement of the set, which is\n    /// why the tools that gate `agent_type` ask it rather than naming a category\n    /// or a list of their own.\n    pub fn get_session_creatable_agent(&self, agent_type: &str) -> Option<Arc<dyn Agent>> {\n        self.read_agents().get(agent_type).and_then(|e| {\n            if matches!(e.category, AgentCategory::Mode | AgentCategory::SubAgent) {\n                Some(e.agent.clone())\n            } else {\n                None\n            }\n        })\n    }"
-        },
-        {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_control_tool.rs",
-          "head": "        Self::into_validation_result(validate_session_control_input(\n            &parsed,\n            Self::validation_context(context),\n        ))\n    }",
-          "replacement": "        let validation = Self::into_validation_result(validate_session_control_input(\n            &parsed,\n            Self::validation_context(context),\n        ));\n        if !validation.result {\n            return validation;\n        }\n        if let Some(agent_type) = parsed.agent_type.as_ref() {\n            // A mode or a subagent the registry holds is the only set this\n            // argument may name. The registry is read at runtime, so the check is\n            // taken here rather than written into the schema or the deserializer,\n            // neither of which can see it.\n            let registry = get_agent_registry();\n            registry.ensure_user_custom_agents_loaded().await;\n            if registry.get_session_creatable_agent(agent_type.as_str()).is_none() {\n                return ValidationResult {\n                    result: false,\n                    message: Some(format!(\n                        \"Unknown agent_type: {}. It must name a mode or subagent the agent registry defines.\",\n                        agent_type.as_str()\n                    )),\n                    error_code: Some(400),\n                    meta: None,\n                };\n            }\n        }\n        validation\n    }"
-        },
-        {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_message_tool.rs",
-          "head": "        ValidationResult::default()\n    }\n\n    fn render_tool_use_message(&self, input: &Value, _options: &ToolRenderOptions) -> String {\n        let workspace = input\n            .get(\"workspace\")\n            .and_then(|value| value.as_str())\n            .unwrap_or(\"resolved workspace\");",
-          "replacement": "        if let Some(agent_type) = parsed.agent_type.as_ref() {\n            // A mode or a subagent the registry holds is the only set this\n            // argument may name. The registry is read at runtime, so the check\n            // is taken here rather than written into the schema or the\n            // deserializer, neither of which can see it.\n            let registry = get_agent_registry();\n            registry.ensure_user_custom_agents_loaded().await;\n            if registry.get_session_creatable_agent(agent_type.as_str()).is_none() {\n                return ValidationResult {\n                    result: false,\n                    message: Some(format!(\n                        \"Unknown agent_type: {}. It must name a mode or subagent the agent registry defines.\",\n                        agent_type.as_str()\n                    )),\n                    error_code: Some(400),\n                    meta: None,\n                };\n            }\n        }\n        ValidationResult::default()\n    }\n\n    fn render_tool_use_message(&self, input: &Value, _options: &ToolRenderOptions) -> String {\n        let workspace = input\n            .get(\"workspace\")\n            .and_then(|value| value.as_str())\n            .unwrap_or(\"resolved workspace\");"
-        },
-        {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/worktree_tool.rs",
-          "head": "        ValidationResult::default()\n    }\n\n    fn render_tool_use_message(&self, input: &Value, _options: &ToolRenderOptions) -> String {\n        let operation = input",
-          "replacement": "        if let Some(agent_type) = parsed.agent_type.as_deref() {\n            // A mode or a subagent the registry holds is the only set this\n            // argument may name. The registry is read at runtime, so the check\n            // is taken here rather than written into the schema, which cannot\n            // see it.\n            let registry = get_agent_registry();\n            registry.ensure_user_custom_agents_loaded().await;\n            if registry.get_session_creatable_agent(agent_type).is_none() {\n                return ValidationResult {\n                    result: false,\n                    message: Some(format!(\n                        \"Unknown agent_type: {}. It must name a mode or subagent the agent registry defines.\",\n                        agent_type\n                    )),\n                    error_code: Some(400),\n                    meta: None,\n                };\n            }\n        }\n        ValidationResult::default()\n    }\n\n    fn render_tool_use_message(&self, input: &Value, _options: &ToolRenderOptions) -> String {\n        let operation = input"
         }
       ]
     }
