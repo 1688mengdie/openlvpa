@@ -23,9 +23,8 @@ import {
   workPath,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
+import { buildOpenAlgoRuntime, installOpenAlgoDependencies, landOpenAlgoMiniApp } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
-import { landOpenAlgoMiniApp } from './openalgo-payload.mjs';
 
 const PAYLOAD_ID = 'openalgo';
 

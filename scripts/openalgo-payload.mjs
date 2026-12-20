@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -21,17 +21,7 @@ const RUNTIME_MARK = 'pyvenv.cfg';
 
 const SYNC_ARGS = ['sync'];
 
-const MINIAPP_ID = 'openalgo';
-
 const SEED_ASSET_DIR = ['crates', 'seams', 'edge', 'assets', 'openalgo'];
-
-const SEED_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
-
-const EMPTY_ESM_DEPENDENCIES_JSON = '[]';
-
-const EMPTY_STORAGE_JSON = '{}';
-
-const PLACEHOLDER_COMPILED_HTML = '<!DOCTYPE html><html><body>Loading...</body></html>';
 
 function seated(project) {
   const source = takeRoot(project);
@@ -55,63 +45,6 @@ function runtimeParts(held) {
     ['landed', treeFingerprint(held.landed)],
     ['runtime', treeFingerprint(join(held.source, 'requirements.txt'))],
   ];
-}
-
-function readSeedMeta(at) {
-  try {
-    const held = JSON.parse(readFileSync(at, 'utf8'));
-    return typeof held?.created_at === 'number' ? held.created_at : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function seedMeta(seedAssets, at) {
-  const meta = JSON.parse(readFileSync(join(seedAssets, 'meta.json'), 'utf8'));
-  const now = Date.now();
-  const kept = readSeedMeta(join(at, 'meta.json'));
-  return {
-    ...meta,
-    id: MINIAPP_ID,
-    created_at: kept ?? now,
-    updated_at: now,
-  };
-}
-
-function seedLanded(at) {
-  return existsSync(join(at, 'meta.json'))
-    && existsSync(join(at, 'source', 'index.html'))
-    && existsSync(join(at, 'source', 'style.css'))
-    && existsSync(join(at, 'source', 'ui.js'))
-    && existsSync(join(at, 'source', 'worker.js'))
-    && existsSync(join(at, 'compiled.html'))
-    && existsSync(join(at, 'backend'))
-    && existsSync(join(at, 'python', 'current', RUNTIME_MARK));
-}
-
-function writeSeed(seedAssets, at, bundle) {
-  const meta = seedMeta(seedAssets, at);
-  mkdirSync(join(at, 'source'), { recursive: true });
-  writeFileSync(join(at, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
-  for (const name of SEED_SOURCE_FILES) {
-    writeFileSync(join(at, 'source', name), readFileSync(join(seedAssets, name), 'utf8'), 'utf8');
-  }
-  writeFileSync(
-    join(at, 'source', 'esm_dependencies.json'),
-    EMPTY_ESM_DEPENDENCIES_JSON,
-    'utf8',
-  );
-  writeFileSync(
-    join(at, 'package.json'),
-    `${JSON.stringify({ name: `miniapp-${MINIAPP_ID}`, private: true, dependencies: {} }, null, 2)}\n`,
-    'utf8',
-  );
-  if (!existsSync(join(at, 'storage.json'))) {
-    writeFileSync(join(at, 'storage.json'), EMPTY_STORAGE_JSON, 'utf8');
-  }
-  writeFileSync(join(at, 'compiled.html'), PLACEHOLDER_COMPILED_HTML, 'utf8');
-  cpSync(join(bundle, 'backend'), join(at, 'backend'), { recursive: true, force: true });
-  cpSync(join(bundle, 'python'), join(at, 'python'), { recursive: true, force: true });
 }
 
 export function installOpenAlgoDependencies(project, environment) {
@@ -156,15 +89,24 @@ export function miniappUserPlace(id, environment = process.env) {
 export function landOpenAlgoMiniApp(project, environment = process.env) {
   const held = seated(project);
   const at = miniappUserPlace(project.id, environment);
+  const bundle = held.bundle;
+  const files = [
+    [join(bundle, 'meta.json'), join(at, 'meta.json')],
+    [join(bundle, 'compiled.html'), join(at, 'compiled.html')],
+    [join(bundle, 'backend'), join(at, 'backend')],
+    [join(bundle, 'python'), join(at, 'python')],
+  ];
   const parts = [['seed', treeFingerprint(held.seedAssets)]];
   const plan = planLanded({
     at,
     parts,
-    outputExists: () => seedLanded(at),
+    outputExists: () => files.every(([, to]) => existsSync(to)),
   });
   if (!plan.shouldBuild) return at;
   mkdirSync(at, { recursive: true });
-  writeSeed(held.seedAssets, at, held.bundle);
+  for (const [from, to] of files) {
+    cpSync(from, to, { recursive: true, force: true });
+  }
   stampLanded(at, parts);
   return at;
 }
