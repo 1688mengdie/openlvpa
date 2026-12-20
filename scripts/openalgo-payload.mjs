@@ -91,8 +91,6 @@ export function landOpenAlgoMiniApp(project, environment = process.env) {
   const at = miniappUserPlace(project.id, environment);
   const bundle = held.bundle;
   const files = [
-    [join(bundle, 'meta.json'), join(at, 'meta.json')],
-    [join(bundle, 'compiled.html'), join(at, 'compiled.html')],
     [join(bundle, 'backend'), join(at, 'backend')],
     [join(bundle, 'python'), join(at, 'python')],
   ];
@@ -100,7 +98,7 @@ export function landOpenAlgoMiniApp(project, environment = process.env) {
   const plan = planLanded({
     at,
     parts,
-    outputExists: () => files.every(([, to]) => existsSync(to)),
+    outputExists: () => files.every(([from, to]) => existsSync(to) && existsSync(from)),
   });
   if (!plan.shouldBuild) return at;
   mkdirSync(at, { recursive: true });
