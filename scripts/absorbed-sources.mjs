@@ -120,10 +120,7 @@ export function landAdapters() {
   const assetsFrom = join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS);
   const assetsTo = join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo');
   mkdirSync(dirname(assetsTo), { recursive: true });
-  cpSync(assetsFrom, assetsTo, {
-    recursive: true,
-    filter: (at) => relative(assetsFrom, at) !== 'worker.js',
-  });
+  cpSync(assetsFrom, assetsTo, { recursive: true });
   held.push(`${BUILTIN_ASSETS_PLACE.join('/')}/openalgo`);
   return held;
 }
