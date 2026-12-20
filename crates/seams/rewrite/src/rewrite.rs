@@ -127,17 +127,7 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
 }
 
 fn landed(text: &str, replacement: &str) -> bool {
-    let held: Vec<&str> = text
-        .split_inclusive('\n')
-        .map(|line| line.trim_end_matches(['\n', '\r']))
-        .collect();
-    held.iter().enumerate().any(|(at, line)| {
-        let written = reindent(replacement, &indent(line));
-        let wanted: Vec<&str> = written.split('\n').collect();
-        held.len() - at >= wanted.len()
-            && held[at..at + wanted.len() - 1] == wanted[..wanted.len() - 1]
-            && held[at + wanted.len() - 1].starts_with(wanted[wanted.len() - 1])
-    })
+    text.contains(&reindent(replacement, ""))
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
