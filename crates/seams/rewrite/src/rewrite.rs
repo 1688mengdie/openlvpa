@@ -133,8 +133,10 @@ fn landed(text: &str, replacement: &str) -> bool {
         let found = at + offset;
         let start = text[..found].rfind('\n').map_or(0, |at| at + 1);
         let spaces = &text[start..found];
+        let written = reindent(replacement, spaces);
         if spaces.bytes().all(|one| one == b' ' || one == b'\t')
-            && text[found..].starts_with(&reindent(replacement, spaces))
+            && text[start..].starts_with(&written)
+            && written.starts_with(&core)
         {
             return true;
         }
@@ -197,8 +199,11 @@ pub fn reindent(replacement: &str, spaces: &str) -> String {
             let one = indent(line);
             shared(&at, &one).to_string()
         });
+    let own = indent(first);
+    let lead = shared(&own, &meeting);
     let mut written = String::from(spaces);
-    written.push_str(&first[meeting.len()..]);
+    written.push_str(&own[lead.len()..]);
+    written.push_str(&first[own.len()..]);
     for line in lines {
         written.push('\n');
         if line.trim().is_empty() {
