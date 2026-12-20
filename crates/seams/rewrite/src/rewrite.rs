@@ -127,7 +127,20 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
 }
 
 fn landed(text: &str, replacement: &str) -> bool {
-    text.contains(&reindent(replacement, ""))
+    let core = reindent(replacement, "");
+    let mut at = 0usize;
+    while let Some(offset) = text[at..].find(&core) {
+        let found = at + offset;
+        let start = text[..found].rfind('\n').map_or(0, |at| at + 1);
+        let spaces = &text[start..found];
+        if spaces.bytes().all(|one| one == b' ' || one == b'\t')
+            && text[found..].starts_with(&reindent(replacement, spaces))
+        {
+            return true;
+        }
+        at = found + core.len().max(1);
+    }
+    false
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
