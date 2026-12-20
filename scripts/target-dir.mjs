@@ -276,9 +276,11 @@ function settleWasm32(held, environment) {
 }
 
 export async function layWasm32Toolchain(environment) {
-  standRun(MADE_BY_RUSTUP, ['target', 'add', 'wasm32-unknown-unknown'], { environment });
-  standRun(MADE_BY_RUSTUP, ['component', 'add', 'llvm-tools'], { environment });
   const { findWasm32Toolchain } = await absorbedNsh();
+  if (!findWasm32Toolchain(environment, process.platform)?.cc) {
+    standRun(MADE_BY_RUSTUP, ['target', 'add', 'wasm32-unknown-unknown'], { environment });
+    standRun(MADE_BY_RUSTUP, ['component', 'add', 'llvm-tools'], { environment });
+  }
   return settleWasm32(findWasm32Toolchain(environment, process.platform), environment);
 }
 
@@ -489,29 +491,29 @@ function landedFingerprint(parts) {
   return hash.digest('hex');
 }
 
-function landedStamp(at) {
-  return join(at, LANDED_STAMP);
+function landedStamp(at, name = LANDED_STAMP) {
+  return join(at, name);
 }
 
-export function planLanded({ at, parts, outputExists }) {
-  const stampPath = landedStamp(at);
+export function planLanded({ at, parts, outputExists, stamp = LANDED_STAMP }) {
+  if (!outputExists()) return { shouldBuild: true, reason: 'landed output incomplete' };
+  const stampPath = landedStamp(at, stamp);
   if (!existsSync(stampPath)) return { shouldBuild: true, reason: 'missing build stamp' };
-  let stamp;
+  let held;
   try {
-    stamp = JSON.parse(readFileSync(stampPath, 'utf8'));
+    held = JSON.parse(readFileSync(stampPath, 'utf8'));
   } catch {
     return { shouldBuild: true, reason: 'unreadable build stamp' };
   }
-  if (stamp?.schema !== LANDED_SCHEMA || stamp?.fingerprint !== landedFingerprint(parts)) {
+  if (held?.schema !== LANDED_SCHEMA || held?.fingerprint !== landedFingerprint(parts)) {
     return { shouldBuild: true, reason: 'landed sources changed' };
   }
-  if (!outputExists()) return { shouldBuild: true, reason: 'landed output incomplete' };
   return { shouldBuild: false, reason: 'up to date' };
 }
 
-export function stampLanded(at, parts) {
+export function stampLanded(at, parts, stamp = LANDED_STAMP) {
   mkdirSync(at, { recursive: true });
-  writeFileSync(landedStamp(at), `${JSON.stringify({ schema: LANDED_SCHEMA, fingerprint: landedFingerprint(parts) })}\n`);
+  writeFileSync(landedStamp(at, stamp), `${JSON.stringify({ schema: LANDED_SCHEMA, fingerprint: landedFingerprint(parts) })}\n`);
 }
 
 export async function layDeclaredPackageManager(environment) {

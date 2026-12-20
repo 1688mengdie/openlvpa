@@ -24,9 +24,13 @@ import {
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildOpenAlgoRuntime, installOpenAlgoDependencies, landOpenAlgoMiniApp } from './openalgo-payload.mjs';
-import { applySeams } from './seams.mjs';
+import { applySeams, seamsLaid } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
+
+const MIRROR_STAMP = '.lvpa-mirror-stamp.json';
+
+const SEAMS_STAMP = '.lvpa-seams-stamp.json';
 
 function take(projects, environment) {
   mkdirSync(workPath(), { recursive: true });
@@ -49,11 +53,18 @@ function ensureTrees(projects, environment) {
 }
 
 function landMirror(environment) {
-  const missing = compiledProjects().filter((project) => !existsSync(join(mirrorRoot(project), 'Cargo.toml')));
-  if (missing.length === 0) return false;
-  ensureTrees(missing, environment);
+  const cwd = mirrorRoot(seriesHome());
+  const parts = compiledProjects().map((project) => [project.id, treeFingerprint(takeRoot(project))]);
+  const plan = planLanded({
+    at: cwd,
+    parts,
+    stamp: MIRROR_STAMP,
+    outputExists: () => existsSync(join(cwd, 'Cargo.toml')),
+  });
+  if (!plan.shouldBuild) return;
+  ensureTrees(compiledProjects(), environment);
   landTreeCards();
-  return true;
+  stampLanded(cwd, parts, MIRROR_STAMP);
 }
 
 function landPayload(payload, environment) {
@@ -62,13 +73,22 @@ function landPayload(payload, environment) {
 }
 
 function landSeams(environment) {
+  const cwd = mirrorRoot(seriesHome());
+  const parts = [['members', treeFingerprint(join(REPOSITORY_ROOT, 'crates', 'seams'))]];
+  const plan = planLanded({
+    at: cwd,
+    parts,
+    stamp: SEAMS_STAMP,
+    outputExists: () => seamsLaid(environment),
+  });
+  if (!plan.shouldBuild) return;
   ensureTrees(compiledProjects(), environment);
   syncAbsorbedMembers();
   applySeams(environment);
+  stampLanded(cwd, parts, SEAMS_STAMP);
 }
 
 function expand(environment, payload) {
-  rmSync(workPath(), { recursive: true, force: true });
   landMirror(environment);
   landPayload(payload, environment);
   installOpenAlgoDependencies(payload, environment);

@@ -155,16 +155,8 @@ function seamChanges(rows) {
   return changes;
 }
 
-export function seamsLaid(environment) {
-  if (!existsSync(join(seamRoot(), CARD))) return false;
-  const { tool, rewrite } = laidRewrite(environment);
-  const changes = seamChanges(seamRows(rewrite, environment));
+function seamsStand(rewrite, tool, environment) {
   try {
-    standRun(rewrite, ['read', seamRoot(), SEAM_CARD, changes], {
-      cwd: tool,
-      environment,
-      encoding: 'utf8',
-    });
     standRun(rewrite, ['seams', seamRoot(), SEAM_CARD], {
       cwd: tool,
       environment,
@@ -176,12 +168,32 @@ export function seamsLaid(environment) {
   }
 }
 
+function seamsRead(rewrite, tool, environment) {
+  if (!existsSync(join(seamRoot(), CARD))) return false;
+  const changes = seamChanges(seamRows(rewrite, environment));
+  try {
+    standRun(rewrite, ['read', seamRoot(), SEAM_CARD, changes], {
+      cwd: tool,
+      environment,
+      encoding: 'utf8',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function seamsLaid(environment) {
+  const { tool, rewrite } = laidRewrite(environment);
+  return seamsRead(rewrite, tool, environment) && seamsStand(rewrite, tool, environment);
+}
+
 export function applySeams(environment = process.env) {
   if (seamsLaid(environment)) return;
   const { tool, rewrite } = laidRewrite(environment);
   const changes = seamChanges(seamRows(rewrite, environment));
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
-  if (!seamsLaid(environment)) {
+  if (!seamsStand(rewrite, tool, environment)) {
     throw new Error('[seams] rows applied onto the product still stand unread as laid');
   }
   try {
