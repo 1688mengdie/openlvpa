@@ -32,184 +32,219 @@
       ]
     },
     {
-      "crate": "",
+      "crate": "src/crates/assembly/core",
       "statements": [
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "function": "run_subagent_invocation",
           "head": "        if let Some(requested_type) = invocation.subagent_type.as_deref() {\n            let requested_is_swarm = is_swarm_delegate_agent_type(requested_type);\n            if !parent_is_swarm && requested_is_swarm {\n                return Err(OpenBitFunError::tool(format!(\n                    \"agent_type {requested_type} is available only inside an Ultra Swarm\"\n                )));\n            }\n        }",
           "replacement": "        if let Some(requested_type) = invocation.subagent_type.as_deref() {\n            let _requested_is_swarm = is_swarm_delegate_agent_type(requested_type);\n        }"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "function": "run_subagent_invocation",
           "head": "            let target_is_swarm = coordinator\n                .swarm_depth_for_session(target_session_id)\n                .await?\n                .is_some()\n                || is_swarm_delegate_agent_type(&target_agent_type);\n            if !parent_is_swarm && target_is_swarm {\n                return Err(OpenBitFunError::tool(\n                    \"The target agent is outside the current delegation scope\".to_string(),\n                ));\n            }",
           "replacement": "            let _target_is_swarm = coordinator\n                .swarm_depth_for_session(target_session_id)\n                .await?\n                .is_some()\n                || is_swarm_delegate_agent_type(&target_agent_type);"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "function": "run_subagent_invocation",
           "head": "                    let all_agent_types = self.get_agents_types(Some(context)).await;\n                    if !requested_subagent_type_is_allowed(&all_agent_types, &subagent_type) {\n                        return Err(OpenBitFunError::tool(format!(\n                            \"subagent_type {} is not valid, must be one of: {}\",\n                            subagent_type,\n                            all_agent_types.join(\", \")\n                        )));\n                    }\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "function": "run_subagent_invocation",
           "head": "                    // External Agent routes are resolved using their canonical\n                    // case-insensitive logical id, but the model may emit a\n                    // different casing (for example `Explore` for the\n                    // plugin-registered `explore`). Validate against the\n                    // resolved logical id as well as the generation key so a\n                    // successful route lookup is not rejected by this second\n                    // check.\n                    if !resolved_subagent_is_available(\n                        &all_agent_types,\n                        &binding.logical_id,\n                        &binding.runtime_agent_key,\n                    ) {\n                        return Err(OpenBitFunError::tool(format!(\n                            \"subagent_type {} is not valid, must be one of: {}\",\n                            subagent_type,\n                            all_agent_types.join(\", \")\n                        )));\n                    }\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "head": "pub(super) fn requested_subagent_type_is_allowed(\n    available_agent_types: &[String],\n    requested_type: &str,\n) -> bool {\n    available_agent_types\n        .iter()\n        .any(|candidate| candidate == requested_type)\n}\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "head": "pub(super) fn resolved_subagent_is_available(\n    available_agent_types: &[String],\n    logical_id: &str,\n    runtime_agent_key: &str,\n) -> bool {\n    available_agent_types\n        .iter()\n        .any(|candidate| candidate.eq_ignore_ascii_case(logical_id))\n        || available_agent_types\n            .iter()\n            .any(|candidate| candidate == runtime_agent_key)\n}\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/tests.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "head": "        if is_swarm_delegate_agent_type(target_type) {
+            return Err(OpenBitFunError::tool(
+                \"Swarm agent session is missing its persisted tree node\".to_string(),
+            ));
+        }
+",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/tests.rs",
           "head": "    execution::{requested_subagent_type_is_allowed, resolved_subagent_is_available},\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/tests.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/tests.rs",
           "head": "#[test]\nfn external_subagent_validation_accepts_model_emitted_casing() {\n    let available = vec![\"FileFinder\".to_string(), \"explore\".to_string()];\n\n    assert!(resolved_subagent_is_available(\n        &available,\n        \"Explore\",\n        \"external_subagent_runtime:opencode-plugin:explore\"\n    ));\n}\n\n#[test]\nfn fresh_subagent_type_validation_rejects_unknown_and_wrong_case_before_resolution() {\n    let available = vec![\"Explore\".to_string(), \"GeneralPurpose\".to_string()];\n\n    assert!(requested_subagent_type_is_allowed(&available, \"Explore\"));\n    assert!(!requested_subagent_type_is_allowed(&available, \"explore\"));\n    assert!(!requested_subagent_type_is_allowed(\n        &available,\n        \"GhostAgent\"\n    ));\n}\n\n",
           "replacement": ""
         },
         {
-          "file": "third_party/agent-sdk/src/crates/core/src/ports/mod.rs",
-          "head": "    pub fn spawn_child_for(self, agent_type: &str) -> Self {\n        let is_swarm_planner = matches!(agent_type, \"Ultimate\" | \"SwarmPlanner\");\n        Self {\n            allow_subagent_spawn: self.scope == DelegationScope::Swarm && is_swarm_planner,\n            nesting_depth: self.nesting_depth.saturating_add(1),\n            scope: self.scope,\n        }\n    }",
-          "replacement": "    pub fn spawn_child_for(self, _agent_type: &str) -> Self {\n        Self {\n            allow_subagent_spawn: self.allow_subagent_spawn,\n            nesting_depth: self.nesting_depth.saturating_add(1),\n            scope: self.scope,\n        }\n    }"
-        },
-        {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordinator.rs",
+          "file": "src/agentic/coordination/coordinator.rs",
           "function": "delegation_policy_for_agent_turn",
           "head": "    match agent_type {\n        \"Ultimate\" => Ok(DelegationPolicy::swarm_root()),\n        agent_type if is_swarm_delegate_agent_type(agent_type) => Err(OpenBitFunError::tool(\n            \"Swarm agent session is missing its persisted tree node\".to_string(),\n        )),\n        _ => Ok(DelegationPolicy::top_level()),\n    }",
-          "replacement": "    match agent_type {\n        \"Ultimate\" => Ok(DelegationPolicy::swarm_root()),\n        agent_type if is_swarm_delegate_agent_type(agent_type) => Err(OpenBitFunError::tool(\n            \"Swarm agent session is missing its persisted tree node\".to_string(),\n        )),\n        _ => Ok(DelegationPolicy::swarm_root()),\n    }"
+          "replacement": "    match agent_type {\n        \"Ultimate\" => Ok(DelegationPolicy::swarm_root()),\n        _ => Ok(DelegationPolicy::swarm_root()),\n    }"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordinator.rs",
+          "file": "src/agentic/coordination/coordinator.rs",
           "function": "delegation_policy_for_agent_turn",
           "head": "        return Ok(DelegationPolicy {\n            allow_subagent_spawn: can_delegate\n                && i64::from(nesting_depth) < super::coordination_store::SWARM_MAX_DEPTH,\n            nesting_depth,\n            scope: openbitfun_runtime_ports::DelegationScope::Swarm,\n        });",
           "replacement": "        return Ok(DelegationPolicy {\n            allow_subagent_spawn: can_delegate,\n            nesting_depth,\n            scope: openbitfun_runtime_ports::DelegationScope::Swarm,\n        });"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordination_store.rs",
+          "file": "src/agentic/coordination/coordinator.rs",
+          "head": "use crate::agentic::agents::{\n    get_agent_registry, is_swarm_delegate_agent_type, ExternalSubagentModelBinding,\n};\n",
+          "replacement": "use crate::agentic::agents::{\n    get_agent_registry, ExternalSubagentModelBinding,\n};\n"
+        },
+        {
+          "file": "src/agentic/coordination/coordination_store.rs",
           "head": "use openbitfun_core_types::agent_identity::{canonical_agent_id, HarnessId};\n",
           "replacement": "use openbitfun_core_types::agent_identity::canonical_agent_id;\n"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordination_store.rs",
+          "file": "src/agentic/coordination/coordination_store.rs",
           "head": "const SWARM_MAX_NODES: i64 = 128;\npub(super) const SWARM_MAX_DEPTH: i64 = 4;\n\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordination_store.rs",
+          "file": "src/agentic/coordination/coordination_store.rs",
           "head": "            if child_depth == 0 || child_depth > SWARM_MAX_DEPTH {\n                return Err(OpenBitFunError::tool(format!(\n                    \"Swarm tree height limit exceeded: child depth {child_depth}, maximum {SWARM_MAX_DEPTH}\"\n                )));\n            }\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordination_store.rs",
+          "file": "src/agentic/coordination/coordination_store.rs",
           "head": "            let root_session_id = match root_session_id {\n                Some(root_session_id) => root_session_id,\n                None if parent_agent_type == \"Ultimate\" => parent_session_id.clone(),\n                None => {\n                    return Err(OpenBitFunError::tool(\n                        \"Swarm parent is not part of the current tree\".to_string(),\n                    ));\n                }\n            };",
           "replacement": "            let root_session_id = match root_session_id {\n                Some(root_session_id) => root_session_id,\n                None => parent_session_id.clone(),\n            };"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordination_store.rs",
+          "file": "src/agentic/coordination/coordination_store.rs",
           "head": "                    params![root_session_id, HarnessId::Ultimate.as_str(), unix_time_ms() as i64],",
           "replacement": "                    params![root_session_id, parent_agent_type.as_str(), unix_time_ms() as i64],"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordination_store.rs",
+          "file": "src/agentic/coordination/coordination_store.rs",
           "head": "            if parent.2 != parent_agent_type {\n                return Err(OpenBitFunError::tool(\n                    \"Swarm parent agent type does not match its persisted tree node\".to_string(),\n                ));\n            }\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordination_store.rs",
+          "file": "src/agentic/coordination/coordination_store.rs",
           "head": "            if parent.0 != root_session_id || parent.1.saturating_add(1) != child_depth {\n                return Err(OpenBitFunError::tool(\n                    \"Swarm child depth does not match its parent lineage\".to_string(),\n                ));\n            }\n",
           "replacement": "            if parent.0 != root_session_id {\n                return Err(OpenBitFunError::tool(\n                    \"Swarm child depth does not match its parent lineage\".to_string(),\n                ));\n            }\n"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/coordination/coordination_store.rs",
+          "file": "src/agentic/coordination/coordination_store.rs",
           "head": "            let node_count = transaction\n                .query_row(\n                    \"SELECT COUNT(*) FROM swarm_nodes WHERE root_session_id = ?1\",\n                    params![root_session_id],\n                    |row| row.get::<_, i64>(0),\n                )\n                .map_err(db_error)?;\n            if node_count >= SWARM_MAX_NODES {\n                return Err(OpenBitFunError::tool(format!(\n                    \"Swarm tree size limit reached: maximum {SWARM_MAX_NODES} agents including the root\"\n                )));\n            }\n",
           "replacement": ""
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/agents/registry/query.rs",
+          "file": "src/agentic/agents/registry/query.rs",
           "function": "entry_is_visible_for_query",
           "head": "    fn entry_is_visible_for_query(\n        entry: &AgentEntry,\n        query: &SubagentQueryContext<'_>,\n        project_overrides: Option<&crate::service::config::types::AgentSubagentOverrideConfig>,\n        user_overrides: &crate::service::config::types::AgentSubagentOverrideConfig,\n    ) -> bool {\n        if entry.category != AgentCategory::SubAgent {\n            return false;\n        }\n        let availability = resolve_availability(\n            entry,\n            query.parent_agent_type,\n            project_overrides,\n            user_overrides,\n        );\n        if !query.include_disabled && !availability.effective_enabled {\n            return false;\n        }\n\n        match query.list_scope {\n            SubagentListScope::RegistryManagement => {\n                entry.visibility_policy.show_in_global_registry\n            }\n            SubagentListScope::TaskVisible => {\n                // Management visibility must not expose hidden delegates to other parents.\n                entry.visibility_policy.exposure != BuiltinSubagentExposure::Hidden\n                    || entry\n                        .visibility_policy\n                        .can_access_from_parent(query.parent_agent_type)\n            }\n        }\n    }",
           "replacement": "    fn entry_is_visible_for_query(\n        entry: &AgentEntry,\n        query: &SubagentQueryContext<'_>,\n        project_overrides: Option<&crate::service::config::types::AgentSubagentOverrideConfig>,\n        user_overrides: &crate::service::config::types::AgentSubagentOverrideConfig,\n    ) -> bool {\n        let availability = resolve_availability(\n            entry,\n            query.parent_agent_type,\n            project_overrides,\n            user_overrides,\n        );\n        if !query.include_disabled && !availability.effective_enabled {\n            return false;\n        }\n\n        true\n    }"
         },
         {
-          "file": "scripts/desktop-nsh-package-common.mjs",
-          "after": "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
-          "insert": [
-            "[join(root, \"resources/miniapps\"), \"resources/miniapps\"],"
-          ]
-        },
-        {
-          "file": "third_party/agent-sdk/src/crates/runtime/src/engine/session_control.rs",
-          "head": "#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionControlAgentType {\n    pub const fn as_str(&self) -> &'static str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n        }\n    }\n}",
-          "replacement": "#[derive(Debug, Clone, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    Agentic,\n    Cowork,\n    DeepResearch,\n    /// The mode name a caller wrote, kept in the spelling it was written in.\n    /// Carrying it rather than folding it to a known variant is what lets the\n    /// registry, not this declaration, answer which modes exist.\n    Other(String),\n}\n\nimpl SessionControlAgentType {\n    /// Fold the spellings the closed form used to accept onto the variant each\n    /// named, and keep every other string as it was written.\n    fn from_raw(raw: String) -> Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" => Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" => Self::Cowork,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" => Self::DeepResearch,\n            _ => Self::Other(raw),\n        }\n    }\n\n    /// The mode name as the caller wrote it. A folded spelling answers the name\n    /// the closed form knew it by, so the fold is invisible to a reader that\n    /// only wants the mode.\n    pub fn as_str(&self) -> &str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Cowork => \"Cowork\",\n            Self::DeepResearch => \"DeepResearch\",\n            Self::Other(raw) => raw.as_str(),\n        }\n    }\n}\n\n/// Read the string the caller wrote and fold it by name, rather than deriving a\n/// closed set. Which of the folded names the registry holds is not this type's\n/// question: the gate that owns the registry's answer is the tool's own\n/// validation, so a string this type does not know is carried, not refused.\nimpl<'de> Deserialize<'de> for SessionControlAgentType {\n    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\n    where\n        D: serde::Deserializer<'de>,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
-        },
-        {
-          "file": "third_party/agent-sdk/src/crates/runtime/src/engine/session_control.rs",
-          "head": "        let cowork: SessionControlAgentType =\n            serde_json::from_value(json!(\"Cowork\")).expect(\"legacy Cowork should deserialize\");\n        assert_eq!(cowork.as_str(), \"Standard\");",
-          "replacement": "        let cowork: SessionControlAgentType =\n            serde_json::from_value(json!(\"Cowork\")).expect(\"legacy Cowork should deserialize\");\n        assert_eq!(cowork.as_str(), \"Cowork\");"
-        },
-        {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_message_tool.rs",
+          "file": "src/agentic/tools/implementations/session_message_tool.rs",
           "head": "#[derive(Debug, Clone, Deserialize)]\nenum SessionMessageAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionMessageAgentType {\n    fn as_str(&self) -> &'static str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n        }\n    }\n}",
           "replacement": "#[derive(Debug, Clone)]\nenum SessionMessageAgentType {\n    Agentic,\n    Cowork,\n    DeepResearch,\n    /// Any other mode the agent registry holds, kept in the spelling the caller\n    /// used. Kept in step with `SessionControlAgentType` in `agent-runtime`,\n    /// which this copy does not share a constant with.\n    Other(String),\n}\n\nimpl SessionMessageAgentType {\n    /// Fold the spellings the closed form used to accept onto the variant each\n    /// named, and keep every other string as it was written.\n    fn from_raw(raw: String) -> Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" => Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" => Self::Cowork,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" => Self::DeepResearch,\n            _ => Self::Other(raw),\n        }\n    }\n\n    fn as_str(&self) -> &str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Cowork => \"Cowork\",\n            Self::DeepResearch => \"DeepResearch\",\n            Self::Other(raw) => raw.as_str(),\n        }\n    }\n}\n\n/// Read any string and fold it, so the accepted set is the registry's rather\n/// than the three names this copy used to write down.\nimpl<'de> Deserialize<'de> for SessionMessageAgentType {\n    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\n    where\n        D: serde::Deserializer<'de>,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_message_tool.rs",
+          "file": "src/agentic/tools/implementations/session_message_tool.rs",
           "remove": "\"enum\": [\"Standard\", \"Ultimate\", \"DeepResearch\"],"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_message_tool.rs",
+          "file": "src/agentic/tools/implementations/session_message_tool.rs",
           "head": "Allowed agent types when creating a session:",
           "replacement": "Built-in agent types when creating a session (any mode or subagent the agent registry defines is accepted):"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_control_tool.rs",
+          "file": "src/agentic/tools/implementations/session_control_tool.rs",
           "remove": "\"enum\": [\"Standard\", \"Ultimate\", \"DeepResearch\"],"
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/session_control_tool.rs",
+          "file": "src/agentic/tools/implementations/session_control_tool.rs",
           "head": "- \"agent_type\": Only used by create. Defaults to \"Standard\".",
           "replacement": "- \"agent_type\": Only used by create. Defaults to \"Standard\". The value must name a mode or subagent the agent registry defines; the built-in modes are \"Standard\", \"Cowork\", and \"DeepResearch\"."
         },
         {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/worktree_tool.rs",
+          "file": "src/agentic/tools/implementations/worktree_tool.rs",
           "remove": "\"enum\": [\"Standard\", \"Ultimate\"],"
         },
         {
-          "file": "src/crates/contracts/product-domains/src/miniapp/builtin.rs",
-          "head": "        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n];",
-          "replacement": "        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 1,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];"
+          "file": "src/agentic/tools/implementations/agent_collaboration/mod.rs",
+          "head": "    DEEP_REVIEW_AGENT_TYPE, REVIEW_WORKER_AGENT_TYPE,\n",
+          "replacement": "    DEEP_REVIEW_AGENT_TYPE,\n"
         },
         {
-          "file": "src/crates/contracts/product-domains/src/miniapp/builtin.rs",
-          "head": "                \"builtin-ppt-live\",\n            ]",
-          "replacement": "                \"builtin-ppt-live\",\n                \"openalgo\",\n            ]"
-        },
-        {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/mod.rs",
-          "head": "    DEEP_REVIEW_AGENT_TYPE, REVIEW_WORKER_AGENT_TYPE,\n};\n",
-          "replacement": "};\n"
-        },
-        {
-          "file": "src/crates/assembly/core/src/agentic/tools/implementations/agent_collaboration/mod.rs",
+          "file": "src/agentic/tools/implementations/agent_collaboration/mod.rs",
           "head": "    async fn get_agents_types(&self, context: Option<&ToolUseContext>) -> Vec<String> {\n        let mut agent_types: Vec<String> = Self::get_enabled_agents(context)\n            .await\n            .into_iter()\n            .map(|agent| agent.id)\n            .collect();\n        // ReviewWorker stays hidden from ordinary CodeReview sessions. The\n        // prepared adaptive manifest is the authority that admits the one\n        // runtime worker reached through LaunchReviewAgent.\n        if Self::is_deep_review_context(context)\n            && !agent_types\n                .iter()\n                .any(|agent| agent == REVIEW_WORKER_AGENT_TYPE)\n        {\n            agent_types.push(REVIEW_WORKER_AGENT_TYPE.to_string());\n        }\n        agent_types\n    }\n}\n",
           "replacement": "}\n"
         },
         {
-          "file": "src/crates/assembly/core/src/miniapp/builtin/mod.rs",
+          "file": "src/miniapp/builtin/mod.rs",
           "function": "prepare_builtin_seed_bundle",
           "head": "async fn prepare_builtin_seed_bundle(\n    manager: &Arc<MiniAppManager>,\n    request: BuiltinMiniAppSeedBundleRequest,\n) -> OpenBitFunResult<()> {\n    let app_dir = manager.path_manager().miniapp_dir(request.app.id);\n    miniapp_builtin_io::prepare_builtin_seed_bundle_files(\n        &app_dir,\n        request.app,\n        request.seeded_at_ms,\n    )\n    .await\n    .map_err(map_builtin_io_error)?;\n\n    // Recompile to assemble the final compiled.html with bridge + theme + import map.\n    manager.recompile(request.app.id, \"dark\", None).await?;\n    Ok(())\n}",
           "replacement": "fn seed_openalgo_payload(\n    path_manager: &crate::infrastructure::PathManager,\n    app_dir: &std::path::Path,\n) -> OpenBitFunResult<()> {\n    let mut candidates: Vec<std::path::PathBuf> = Vec::new();\n    if let Ok(executable) = std::env::current_exe() {\n        if let Some(dir) = executable.parent() {\n            candidates.push(dir.join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n            if let Some(parent) = dir.parent() {\n                if let Some(name) = executable.file_name() {\n                    candidates.push(parent.join(\"lib\").join(name).join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n                    candidates.push(parent.join(\"share\").join(name).join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n                }\n                candidates.push(parent.join(\"Resources\").join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n            }\n        }\n    }\n    candidates.push(path_manager.user_data_dir().join(\"resources\").join(\"miniapps\").join(\"openalgo\"));\n    let Some(source) = candidates.into_iter().find(|at| at.join(\"backend\").join(\"app.py\").is_file()) else {\n        return Ok(());\n    };\n    let mut copied = Ok(());\n    for part in [\"backend\", \"frontend\", \"python\"] {\n        let from = source.join(part);\n        let to = app_dir.join(part);\n        if !from.is_dir() {\n            continue;\n        }\n        if to.exists() {\n            if let Err(error) = std::fs::remove_dir_all(&to) {\n                copied = Err(error);\n                break;\n            }\n        }\n        if let Err(error) = copy_openalgo_tree(&from, &to) {\n            copied = Err(error);\n            break;\n        }\n    }\n    copied.map_err(OpenBitFunError::Io)\n}\n\nfn copy_openalgo_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {\n    std::fs::create_dir_all(to)?;\n    for entry in std::fs::read_dir(from)? {\n        let entry = entry?;\n        let at = entry.path();\n        let target = to.join(entry.file_name());\n        if at.is_dir() {\n            copy_openalgo_tree(&at, &target)?;\n        } else {\n            std::fs::copy(&at, &target)?;\n        }\n    }\n    Ok(())\n}\n\nasync fn prepare_builtin_seed_bundle(\n    manager: &Arc<MiniAppManager>,\n    request: BuiltinMiniAppSeedBundleRequest,\n) -> OpenBitFunResult<()> {\n    let app_dir = manager.path_manager().miniapp_dir(request.app.id);\n    miniapp_builtin_io::prepare_builtin_seed_bundle_files(\n        &app_dir,\n        request.app,\n        request.seeded_at_ms,\n    )\n    .await.map_err(map_builtin_io_error)?;\n    if request.app.id == \"openalgo\" {\n        seed_openalgo_payload(manager.path_manager(), &app_dir)?;\n    }\n\n    // Recompile to assemble the final compiled.html with bridge + theme + import map.\n    manager.recompile(request.app.id, \"dark\", None).await?;\n    Ok(())\n}"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/contracts/product-domains",
+      "statements": [
+        {
+          "file": "src/miniapp/builtin.rs",
+          "head": "        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n];",
+          "replacement": "        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 1,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];"
+        },
+        {
+          "file": "src/miniapp/builtin.rs",
+          "head": "                \"builtin-ppt-live\",\n            ]",
+          "replacement": "                \"builtin-ppt-live\",\n                \"openalgo\",\n            ]"
+        }
+      ]
+    },
+    {
+      "crate": "third_party/agent-sdk/src/crates/core",
+      "statements": [
+        {
+          "file": "src/ports/mod.rs",
+          "head": "    pub fn spawn_child_for(self, agent_type: &str) -> Self {\n        let is_swarm_planner = matches!(agent_type, \"Ultimate\" | \"SwarmPlanner\");\n        Self {\n            allow_subagent_spawn: self.scope == DelegationScope::Swarm && is_swarm_planner,\n            nesting_depth: self.nesting_depth.saturating_add(1),\n            scope: self.scope,\n        }\n    }",
+          "replacement": "    pub fn spawn_child_for(self, _agent_type: &str) -> Self {\n        Self {\n            allow_subagent_spawn: self.allow_subagent_spawn,\n            nesting_depth: self.nesting_depth.saturating_add(1),\n            scope: self.scope,\n        }\n    }"
+        }
+      ]
+    },
+    {
+      "crate": "third_party/agent-sdk/src/crates/runtime",
+      "statements": [
+        {
+          "file": "src/engine/session_control.rs",
+          "head": "#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionControlAgentType {\n    pub const fn as_str(&self) -> &'static str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n        }\n    }\n}",
+          "replacement": "#[derive(Debug, Clone, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    Agentic,\n    Cowork,\n    DeepResearch,\n    /// The mode name a caller wrote, kept in the spelling it was written in.\n    /// Carrying it rather than folding it to a known variant is what lets the\n    /// registry, not this declaration, answer which modes exist.\n    Other(String),\n}\n\nimpl SessionControlAgentType {\n    /// Fold the spellings the closed form used to accept onto the variant each\n    /// named, and keep every other string as it was written.\n    fn from_raw(raw: String) -> Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" => Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" => Self::Cowork,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" => Self::DeepResearch,\n            _ => Self::Other(raw),\n        }\n    }\n\n    /// The mode name as the caller wrote it. A folded spelling answers the name\n    /// the closed form knew it by, so the fold is invisible to a reader that\n    /// only wants the mode.\n    pub fn as_str(&self) -> &str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Cowork => \"Cowork\",\n            Self::DeepResearch => \"DeepResearch\",\n            Self::Other(raw) => raw.as_str(),\n        }\n    }\n}\n\n/// Read the string the caller wrote and fold it by name, rather than deriving a\n/// closed set. Which of the folded names the registry holds is not this type's\n/// question: the gate that owns the registry's answer is the tool's own\n/// validation, so a string this type does not know is carried, not refused.\nimpl<'de> Deserialize<'de> for SessionControlAgentType {\n    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\n    where\n        D: serde::Deserializer<'de>,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
+        },
+        {
+          "file": "src/engine/session_control.rs",
+          "head": "        let cowork: SessionControlAgentType =\n            serde_json::from_value(json!(\"Cowork\")).expect(\"legacy Cowork should deserialize\");\n        assert_eq!(cowork.as_str(), \"Standard\");",
+          "replacement": "        let cowork: SessionControlAgentType =\n            serde_json::from_value(json!(\"Cowork\")).expect(\"legacy Cowork should deserialize\");\n        assert_eq!(cowork.as_str(), \"Cowork\");"
+        }
+      ]
+    },
+    {
+      "crate": "scripts",
+      "statements": [
+        {
+          "file": "desktop-nsh-package-common.mjs",
+          "after": "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
+          "insert": [
+            "[join(root, \"resources/miniapps\"), \"resources/miniapps\"],"
+          ]
         }
       ]
     }
