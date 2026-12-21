@@ -340,7 +340,8 @@ function docStart(text, lineStart) {
   let held = lineStart;
   for (let cursor = lineStart; cursor > 0;) {
     const prev = text.lastIndexOf('\n', cursor - 2) + 1;
-    if (!/^[ \t]*\/\/\//u.test(text.slice(prev, cursor))) break;
+    const line = text.slice(prev, cursor);
+    if (!/^[ \t]*(#\[|\/\/\/)/u.test(line)) break;
     held = prev;
     cursor = prev;
   }
@@ -349,8 +350,18 @@ function docStart(text, lineStart) {
 
 function cfgAttrEnd(text, from) {
   let depth = 0;
+  let quote = '';
   for (let i = from + 1; i < text.length; i += 1) {
     const c = text[i];
+    if (quote !== '') {
+      if (c === '\\') i += 1;
+      else if (c === quote) quote = '';
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
     if (c === '(') depth += 1;
     if (c === ')') depth -= 1;
     if (c === ']' && depth === 0) return i + 1;
@@ -407,12 +418,12 @@ function dropCfgTest(text) {
     }
     const inside = text.slice(found + CFG_TEST_MARK.length, text.lastIndexOf(')', attrEnd));
     const after = itemAfter(text, attrEnd);
+    const lineStart = docStart(text, text.lastIndexOf('\n', found) + 1);
     if (!cfgOnlyTest(inside) || /^[ \t]*(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]/u.test(text.slice(after))) {
       out += text.slice(at, attrEnd);
       at = attrEnd;
       continue;
     }
-    const lineStart = docStart(text, text.lastIndexOf('\n', found) + 1);
     if (after >= text.length) {
       out += text.slice(at, lineStart);
       break;
