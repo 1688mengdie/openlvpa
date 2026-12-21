@@ -416,7 +416,7 @@ function dropCfgTest(text) {
       at = found + CFG_TEST_MARK.length;
       continue;
     }
-    const inside = text.slice(found + CFG_TEST_MARK.length, text.lastIndexOf(')', attrEnd));
+    const inside = text.slice(found + CFG_TEST_MARK.length, attrEnd - 1);
     const after = itemAfter(text, attrEnd);
     const lineStart = docStart(text, text.lastIndexOf('\n', found) + 1);
     if (!cfgOnlyTest(inside) || /^[ \t]*(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]/u.test(text.slice(after))) {
