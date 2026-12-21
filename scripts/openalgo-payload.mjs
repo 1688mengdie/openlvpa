@@ -108,10 +108,9 @@ function stripPytestSection(...places) {
 export function buildOpenAlgoRuntime(project, environment) {
   const held = seated(project);
   stripJudgment(held.served, held.landed);
-  stripPytestSection(held.served, held.landed);
+  stripPytestSection(held.served);
   landPayload(held.served, project);
   stripJudgment(held.landed);
-  stripPytestSection(held.landed);
   return buildOpenAlgoFrontend(held, environment);
 }
 
