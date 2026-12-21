@@ -397,6 +397,30 @@ function cfgClauseHolds(clause, test) {
   return parts.some((part) => cfgClauseHolds(part, test));
 }
 
+function cfgClauseOf(text, found, attrEnd) {
+  let depth = 1;
+  let quote = '';
+  let at = found + CFG_TEST_MARK.length;
+  for (; at < attrEnd; at += 1) {
+    const c = text[at];
+    if (quote !== '') {
+      if (c === '\\') at += 1;
+      else if (c === quote) quote = '';
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
+    if (c === '(') depth += 1;
+    if (c === ')') {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+  }
+  return text.slice(found + CFG_TEST_MARK.length, at);
+}
+
 function cfgOnlyTest(clause) {
   return !cfgClauseHolds(clause, false) && cfgClauseHolds(clause, true);
 }
@@ -416,7 +440,7 @@ function dropCfgTest(text) {
       at = found + CFG_TEST_MARK.length;
       continue;
     }
-    const inside = text.slice(found + CFG_TEST_MARK.length, attrEnd - 1);
+    const inside = cfgClauseOf(text, found, attrEnd);
     const after = itemAfter(text, attrEnd);
     const lineStart = docStart(text, text.lastIndexOf('\n', found) + 1);
     if (!cfgOnlyTest(inside) || /^[ \t]*(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]/u.test(text.slice(after))) {
@@ -475,7 +499,7 @@ function testModuleGated(attrs) {
   return attrs.some((one) => {
     const found = one.indexOf(CFG_TEST_MARK);
     const attrEnd = found < 0 ? -1 : cfgAttrEnd(one, found);
-    return attrEnd > 0 && cfgOnlyTest(one.slice(found + CFG_TEST_MARK.length, attrEnd - 1));
+    return attrEnd > 0 && cfgOnlyTest(cfgClauseOf(one, found, attrEnd));
   });
 }
 
