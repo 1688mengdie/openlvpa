@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   backend,
@@ -38,8 +38,8 @@ const JUDGMENT_PATHS = [
 
 const JUDGMENT_CASES = ['conftest.py', 'agent_connector_fakes.py', 'agent_engines_harness.py', 'backtest_fixtures.py', 'chatgpt_siwc_fakes.py'];
 
-function judgmentCase(name) {
-  return name.startsWith('test_') || name.endsWith('_test.py') || JUDGMENT_CASES.includes(name);
+function judgmentCase(to) {
+  return to.isFile() && to.name.endsWith('.py') && (to.name.startsWith('test_') || to.name.endsWith('_test.py') || JUDGMENT_CASES.includes(to.name));
 }
 
 function seated(project) {
@@ -62,27 +62,56 @@ export function installOpenAlgoDependencies(project, environment) {
   });
 }
 
+function walkJudgment(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const at = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'fixtures') walkJudgment(at);
+    } else if (judgmentCase(entry)) {
+      rmSync(at, { force: true });
+    }
+  }
+}
+
 function stripJudgment(...places) {
   for (const place of places) {
     for (const one of JUDGMENT_PATHS) {
       rmSync(join(place, ...segmentsOf(one)), { recursive: true, force: true });
     }
-    for (const test of [['test'], ['test', 'sandbox'], ['test', 'risk']]) {
-      const dir = join(place, ...test);
-      if (!existsSync(dir)) continue;
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (!entry.isFile() || !judgmentCase(entry.name)) continue;
-        rmSync(join(dir, entry.name), { force: true });
-      }
-    }
+    walkJudgment(join(place, 'test'));
+  }
+}
+
+const PYTEST_SECTION = '[tool.pytest.ini_options]';
+
+function cutPytestSection(text) {
+  const lines = text.split('\n');
+  const head = lines.findIndex((line) => line.trim() === PYTEST_SECTION);
+  if (head < 0) return text;
+  let end = head + 1;
+  while (end < lines.length && !lines[end].startsWith('[')) end += 1;
+  let start = head;
+  while (start > 0 && lines[start - 1].startsWith('#')) start -= 1;
+  lines.splice(start, end - start);
+  return lines.join('\n');
+}
+
+function stripPytestSection(...places) {
+  for (const place of places) {
+    const at = join(place, 'pyproject.toml');
+    const text = readFileSync(at, 'utf8');
+    const cut = cutPytestSection(text);
+    if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
 }
 
 export function buildOpenAlgoRuntime(project, environment) {
   const held = seated(project);
   stripJudgment(held.served, held.landed);
+  stripPytestSection(held.served, held.landed);
   landPayload(held.served, project);
   stripJudgment(held.landed);
+  stripPytestSection(held.landed);
   return buildOpenAlgoFrontend(held, environment);
 }
 
