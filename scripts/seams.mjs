@@ -167,10 +167,14 @@ function seamsStand(rewrite, tool, environment) {
   }
 }
 
+export function seamParts() {
+  return [['members', treeFingerprint(SEAMS_PLACE)], ['card', treeFingerprint(SEAM_CARD)]];
+}
+
 export function seamsLaid(seamStamp, environment) {
   const plan = planLanded({
     at: seamRoot(),
-    parts: [['members', treeFingerprint(SEAMS_PLACE)], ['card', treeFingerprint(SEAM_CARD)]],
+    parts: seamParts(),
     stamp: seamStamp,
     outputExists: () => existsSync(join(seamRoot(), CARD)),
   });

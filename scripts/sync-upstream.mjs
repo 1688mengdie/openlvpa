@@ -23,7 +23,7 @@ import {
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
-import { applySeams, seamsLaid } from './seams.mjs';
+import { applySeams, seamParts, seamsLaid } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
 
@@ -74,7 +74,7 @@ function landPayload(payload, environment) {
 
 function landSeams(environment) {
   const cwd = mirrorRoot(seriesHome());
-  const parts = [['members', treeFingerprint(join(REPOSITORY_ROOT, 'crates', 'seams'))]];
+  const parts = seamParts();
   const plan = planLanded({
     at: cwd,
     parts,
