@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   backend,
+  dropJudgedPackages,
   layFresh,
   landPayload,
   miniappBundlePlace,
@@ -93,9 +94,11 @@ function stripPytestSection(...places) {
 export function buildOpenAlgoRuntime(project, environment) {
   const held = seated(project);
   stripJudgment(held.served, held.landed);
+  dropJudgedPackages(held.served);
   stripPytestSection(held.served);
   landPayload(held.served, project);
   stripJudgment(held.landed);
+  dropJudgedPackages(held.landed);
   return buildOpenAlgoFrontend(held, environment);
 }
 

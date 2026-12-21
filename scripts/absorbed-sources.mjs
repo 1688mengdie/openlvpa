@@ -50,7 +50,7 @@ const JUDGED_DIRECTORIES = Object.freeze([
   'playwright',
 ]);
 
-const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(\.test\.py$)|(^tests?\.rs$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
+const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(\.test\.py$)|(^tests?\.rs$)|(_tests?\.rs$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
 
 const JUDGED_SCRIPTS = /(^|:)test($|:)|(^|:)e2e($|:)/i;
 
@@ -454,6 +454,10 @@ function dropJudgedScripts(where) {
     }
     if (entry.name === 'package.json') dropJudgedScript(at);
   }
+}
+
+export function dropJudgedPackages(where) {
+  dropJudgedScripts(where);
 }
 
 function dropJudgedScript(at) {
