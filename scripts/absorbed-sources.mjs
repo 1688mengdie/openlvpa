@@ -52,7 +52,7 @@ const JUDGED_DIRECTORIES = Object.freeze([
   'playwright',
 ]);
 
-const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
+const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(\.test\.py$)|(^tests?\.rs$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
 
 function judgedName(name) {
   return JUDGED_DIRECTORIES.includes(name) || JUDGED_NAMES.test(name);
@@ -288,7 +288,9 @@ function itemEnd(text, at) {
       continue;
     }
     if (c === "'") {
-      inChar = true;
+      if (text[i + 1] === '\\' || text[i + 2] === "'") {
+        inChar = true;
+      }
       continue;
     }
     if (c === '{') depth += 1;
@@ -296,23 +298,9 @@ function itemEnd(text, at) {
       depth -= 1;
       if (depth <= 0) return i + 1;
     }
-    if (c === ';' && depth === 0) return i + 1;
+    if ((c === ';' || c === ',') && depth === 0) return i + 1;
   }
   return text.length;
-}
-
-const ITEM_HEAD = /^(pub\b[^\n]*?\s)?(async\s+)?(unsafe\s+)?(const\s+)?(mod|fn|struct|enum|impl|trait|use|const|static|type|macro_rules!|extern)\b/;
-
-function isItemStart(text, at) {
-  let head = text.slice(at).split('\n', 1)[0].trim();
-  let cursor = at;
-  while (head.startsWith('#[')) {
-    cursor = text.indexOf('\n', cursor);
-    if (cursor < 0) return false;
-    cursor += 1;
-    head = text.slice(cursor).split('\n', 1)[0].trim();
-  }
-  return ITEM_HEAD.test(head);
 }
 
 export function dropCfgTest(text) {
@@ -325,32 +313,21 @@ export function dropCfgTest(text) {
       break;
     }
     const lineStart = text.lastIndexOf('\n', found) + 1;
-    const before = text.slice(lineStart, found).trim();
-    if (before !== '') {
-      out += text.slice(at, found + 1);
-      at = found + 1;
-      continue;
-    }
     let after = found + '#[cfg(test)]'.length;
     while (after < text.length && (text[after] === ' ' || text[after] === '\t')) after += 1;
     if (text[after] === '\r') after += 1;
-    if (text[after] === '\n') after += 1;
-    if (!isItemStart(text, after)) {
-      out += text.slice(at, found + 1);
-      at = found + 1;
-      continue;
+    if (text[after] === '\n') {
+      after += 1;
+    }
+    if (after >= text.length) {
+      out += text.slice(at, lineStart);
+      break;
     }
     const end = itemEnd(text, after);
-    const tail = text[end] ?? '';
     out += text.slice(at, lineStart);
-    if (tail === '\n' || tail === '\r') {
-      let next = end;
-      if (text[next] === '\r') next += 1;
-      if (text[next] === '\n') next += 1;
-      at = next;
-    } else {
-      at = end;
-    }
+    at = end;
+    if (text[at] === '\r') at += 1;
+    if (text[at] === '\n') at += 1;
   }
   return out;
 }
@@ -368,6 +345,19 @@ function dropCfgTestUnder(where) {
     const cut = dropCfgTest(text);
     if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
+}
+
+function dropJudgedScripts(where) {
+  const at = join(where, 'package.json');
+  if (!existsSync(at)) return;
+  const card = JSON.parse(readFileSync(at, 'utf8'));
+  if (card.scripts === undefined) return;
+  const kept = Object.entries(card.scripts).filter(
+    ([name]) => !(name.startsWith('test:') || name.startsWith('e2e:')),
+  );
+  if (kept.length === Object.keys(card.scripts).length) return;
+  card.scripts = Object.fromEntries(kept);
+  writeFileSync(at, `${JSON.stringify(card, null, 2)}\n`, 'utf8');
 }
 
 export function miniappBundlePlace(id) {
@@ -398,6 +388,7 @@ export function landTreeCards() {
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
     dropCfgTestUnder(to);
+    dropJudgedScripts(to);
   }
 }
 
