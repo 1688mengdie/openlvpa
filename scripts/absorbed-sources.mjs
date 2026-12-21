@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,12 +39,50 @@ const WORK_PLACE = '中间区';
 
 export const CARRIED_DIRECTORIES = ['.git', '.github', 'node_modules', '__pycache__', '.venv'];
 
-const CARRIED_ARCHIVES = ['tests', 'test', 'scripts/ci'];
+const CARRIED_ARCHIVES = ['scripts/ci'];
 
-const CARRIED_SCRIPT_NAMES = /^(test|spec)|\.(test|spec)\.|-test\.|playwright|(^|[-_])e2e([-_.]|$)/i;
+const JUDGED_DIRECTORIES = Object.freeze([
+  'tests',
+  'test',
+  '__tests__',
+  'spec',
+  'specs',
+  'evals',
+  'e2e',
+  'playwright',
+]);
+
+const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
 
 function judgedName(name) {
-  return /\.(spec|test)\./.test(name) || name === 'vitest.config.ts' || /^playwright.*\.ts$/.test(name);
+  return JUDGED_DIRECTORIES.includes(name) || JUDGED_NAMES.test(name);
+}
+
+function judgedAt(parts) {
+  const where = parts.join('/');
+  return CARRIED_ARCHIVES.includes(where);
+}
+
+export function judgedPath(place) {
+  const parts = segmentsOf(place);
+  return parts.some((part) => CARRIED_DIRECTORIES.includes(part) || judgedName(part)) || judgedAt(parts);
+}
+
+export function pruneJudged(root, prefix = []) {
+  if (!existsSync(root)) return;
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const parts = [...prefix, entry.name];
+    const at = join(root, entry.name);
+    if (entry.isDirectory()) {
+      if (judgedPath(parts.join('/'))) {
+        rmSync(at, { recursive: true, force: true });
+        continue;
+      }
+      pruneJudged(at, parts);
+      continue;
+    }
+    if (judgedName(entry.name)) rmSync(at, { force: true });
+  }
 }
 
 export function readJsonIn(at) {
@@ -167,19 +205,19 @@ export function seamRoot() {
 }
 
 function hiddenFromWalk(where) {
-  const parts = segmentsOf(where);
-  return parts.some((part) => CARRIED_DIRECTORIES.includes(part) || judgedName(part));
+  return judgedPath(where);
 }
 
-function carryScripts(from, to) {
+function carryScripts(from, to, prefix) {
   rmSync(to, { recursive: true, force: true });
   mkdirSync(to, { recursive: true });
   for (const entry of readdirSync(from, { withFileTypes: true })) {
-    if (CARRIED_DIRECTORIES.includes(entry.name) || judgedName(entry.name) || CARRIED_SCRIPT_NAMES.test(entry.name)) continue;
+    const parts = [...prefix, entry.name];
+    if (judgedPath(parts.join('/'))) continue;
     const source = join(from, entry.name);
     const target = join(to, entry.name);
     if (entry.isDirectory()) {
-      carryScripts(source, target);
+      carryScripts(source, target, parts);
       continue;
     }
     cpSync(source, target, { verbatimSymlinks: true });
@@ -194,6 +232,142 @@ export function layFresh(from, to, options) {
     filter: (at) => at === from || !hiddenFromWalk(relative(from, at)),
     ...options,
   });
+}
+
+function itemEnd(text, at) {
+  let depth = 0;
+  let inString = false;
+  let inChar = false;
+  let escape = false;
+  let lineComment = false;
+  let blockComment = 0;
+  for (let i = at; i < text.length; i += 1) {
+    const c = text[i];
+    if (lineComment) {
+      if (c === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment > 0) {
+      if (c === '/' && text[i + 1] === '*') {
+        blockComment += 1;
+        i += 1;
+        continue;
+      }
+      if (c === '*' && text[i + 1] === '/') {
+        blockComment -= 1;
+        i += 1;
+      }
+      continue;
+    }
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (inString) {
+      if (c === '\\') escape = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (inChar) {
+      if (c === '\\') escape = true;
+      else if (c === "'") inChar = false;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '/') {
+      lineComment = true;
+      i += 1;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      blockComment = 1;
+      i += 1;
+      continue;
+    }
+    if (c === '"') {
+      inString = true;
+      continue;
+    }
+    if (c === "'") {
+      inChar = true;
+      continue;
+    }
+    if (c === '{') depth += 1;
+    if (c === '}') {
+      depth -= 1;
+      if (depth <= 0) return i + 1;
+    }
+    if (c === ';' && depth === 0) return i + 1;
+  }
+  return text.length;
+}
+
+const ITEM_HEAD = /^(pub\b[^\n]*?\s)?(async\s+)?(unsafe\s+)?(const\s+)?(mod|fn|struct|enum|impl|trait|use|const|static|type|macro_rules!|extern)\b/;
+
+function isItemStart(text, at) {
+  let head = text.slice(at).split('\n', 1)[0].trim();
+  let cursor = at;
+  while (head.startsWith('#[')) {
+    cursor = text.indexOf('\n', cursor);
+    if (cursor < 0) return false;
+    cursor += 1;
+    head = text.slice(cursor).split('\n', 1)[0].trim();
+  }
+  return ITEM_HEAD.test(head);
+}
+
+export function dropCfgTest(text) {
+  let out = '';
+  let at = 0;
+  while (at < text.length) {
+    const found = text.indexOf('#[cfg(test)]', at);
+    if (found < 0) {
+      out += text.slice(at);
+      break;
+    }
+    const lineStart = text.lastIndexOf('\n', found) + 1;
+    const before = text.slice(lineStart, found).trim();
+    if (before !== '') {
+      out += text.slice(at, found + 1);
+      at = found + 1;
+      continue;
+    }
+    let after = found + '#[cfg(test)]'.length;
+    while (after < text.length && (text[after] === ' ' || text[after] === '\t')) after += 1;
+    if (text[after] === '\r') after += 1;
+    if (text[after] === '\n') after += 1;
+    if (!isItemStart(text, after)) {
+      out += text.slice(at, found + 1);
+      at = found + 1;
+      continue;
+    }
+    const end = itemEnd(text, after);
+    const tail = text[end] ?? '';
+    out += text.slice(at, lineStart);
+    if (tail === '\n' || tail === '\r') {
+      let next = end;
+      if (text[next] === '\r') next += 1;
+      if (text[next] === '\n') next += 1;
+      at = next;
+    } else {
+      at = end;
+    }
+  }
+  return out;
+}
+
+function dropCfgTestUnder(where) {
+  for (const entry of readdirSync(where, { withFileTypes: true })) {
+    const at = join(where, entry.name);
+    if (entry.isDirectory()) {
+      dropCfgTestUnder(at);
+      continue;
+    }
+    if (!entry.name.endsWith('.rs')) continue;
+    const text = readFileSync(at, 'utf8');
+    if (!text.includes('#[cfg(test)]')) continue;
+    const cut = dropCfgTest(text);
+    if (cut !== text) writeFileSync(at, cut, 'utf8');
+  }
 }
 
 export function miniappBundlePlace(id) {
@@ -216,13 +390,14 @@ export function landTreeCards() {
     const to = mirrorRoot(project);
     mkdirSync(to, { recursive: true });
     for (const entry of readdirSync(from, { withFileTypes: true })) {
-      if (hiddenFromWalk(entry.name) || CARRIED_ARCHIVES.includes(entry.name)) continue;
+      if (hiddenFromWalk(entry.name)) continue;
       if (entry.name === 'scripts') {
-        carryScripts(join(from, 'scripts'), join(to, 'scripts'));
+        carryScripts(join(from, 'scripts'), join(to, 'scripts'), ['scripts']);
         continue;
       }
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
+    dropCfgTestUnder(to);
   }
 }
 

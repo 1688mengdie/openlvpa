@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   backend,
@@ -8,6 +8,7 @@ import {
   landPayload,
   miniappBundlePlace,
   payloadLanding,
+  pruneJudged,
   segmentsOf,
   takeRoot,
 } from './absorbed-sources.mjs';
@@ -24,19 +25,6 @@ const FRONTEND_DIST = 'dist';
 const FRONTEND_INSTALL = ['ci'];
 
 const FRONTEND_BUILD = ['run', 'build'];
-
-const JUDGMENT_PATHS = [
-  'test',
-  'backend/test',
-  'frontend/e2e',
-  'frontend/src/test',
-  'frontend/src/evals',
-  'frontend/playwright.config.ts',
-  'frontend/playwright.parity.config.ts',
-  'frontend/vitest.config.ts',
-  'frontend/vitest.evals.config.ts',
-  'frontend/tsconfig.test.json',
-];
 
 function seated(project) {
   const source = takeRoot(project);
@@ -60,9 +48,7 @@ export function installOpenAlgoDependencies(project, environment) {
 
 function stripJudgment(...places) {
   for (const place of places) {
-    for (const one of JUDGMENT_PATHS) {
-      rmSync(join(place, ...segmentsOf(one)), { recursive: true, force: true });
-    }
+    pruneJudged(place);
   }
 }
 
