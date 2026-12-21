@@ -14,11 +14,18 @@ pub struct Removal {
     pub head: String,
 }
 
-fn removed(text: &str, head: &str) -> Result<String, String> {
-    let at = text.find(head).ok_or_else(|| format!("this file states no `{head}`"))?;
-    let start = text[..at].rfind('\n').map_or(0, |at| at + 1);
-    let end = text[at..].find('\n').map_or(text.len(), |line| at + line + 1).min(text.len());
-    Ok(format!("{}{}", &text[..start], &text[end..]))
+fn gone(text: &str, head: &str) -> bool {
+    let wanted = trimmed_lines(head);
+    let held = trimmed_lines(text);
+    !wanted.is_empty()
+        && (held.len() < wanted.len()
+            || !held.windows(wanted.len()).any(|found| found == wanted.as_slice()))
+}
+
+fn removed(text: &str, at: Range<usize>) -> String {
+    let start = text[..at.start].rfind('\n').map_or(0, |line| line + 1);
+    let end = text[at.end..].find('\n').map_or(text.len(), |line| at.end + line + 1);
+    format!("{}{}", &text[..start], &text[end..])
 }
 
 fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
@@ -36,10 +43,16 @@ fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
                 opened.len() - 1
             }
         };
-        if !opened[at].1.contains(&one.head) {
+        if gone(&opened[at].1, &one.head) {
             continue;
         }
-        opened[at].1 = removed(&opened[at].1, &one.head).map_err(|error| format!("{}: {error}", file.display()))?;
+        let cut = match opened[at].1.find(&one.head) {
+            Some(from) => from..from + one.head.len(),
+            None => locate(&opened[at].1, None, &one.head)
+                .map_err(|error| format!("{}: {error}", file.display()))?
+                .0,
+        };
+        opened[at].1 = removed(&opened[at].1, cut);
     }
     for (file, text) in &opened {
         let standing =
@@ -56,7 +69,7 @@ pub fn removals_laid(root: &Path, removals: &[Removal]) -> Vec<bool> {
     removals
         .iter()
         .map(|one| match fs::read_to_string(root.join(&one.file)) {
-            Ok(text) => !text.contains(&one.head),
+            Ok(text) => gone(&text, &one.head),
             Err(_) => false,
         })
         .collect()
@@ -133,11 +146,13 @@ fn trimmed_lines(text: &str) -> Vec<&str> {
     text.lines().map(|line| line.trim()).filter(|line| !line.is_empty()).collect()
 }
 
-fn found(text: &str, wanted: &str) -> bool {
-    !wanted.is_empty() && text.contains(wanted)
+struct Line<'a> {
+    body: &'a str,
+    start: usize,
+    close: usize,
 }
 
-fn seated_lines(text: &str) -> Vec<(&str, Range<usize>)> {
+fn seated_lines(text: &str) -> Vec<Line<'_>> {
     let mut held = Vec::new();
     let mut at = 0;
     for line in text.split('\n') {
@@ -145,29 +160,56 @@ fn seated_lines(text: &str) -> Vec<(&str, Range<usize>)> {
         if !body.is_empty() {
             let start = at + line.len() - line.trim_start().len();
             let close = (start + body.len() + 1).min(text.len());
-            held.push((body, start..close));
+            held.push(Line { body, start, close });
         }
         at += line.len() + 1;
     }
     held
 }
 
-fn span(held: &[(&str, Range<usize>)], index: usize, many: usize) -> Range<usize> {
-    held[index].1.start..held[index + many - 1].1.end
+fn span(held: &[Line<'_>], index: usize, many: usize) -> Range<usize> {
+    held[index].start..held[index + many - 1].close
+}
+
+fn only(held: &[Line<'_>], head: &str) -> Result<usize, String> {
+    let wanted = trimmed_lines(head);
+    let hits: Vec<usize> = if wanted.is_empty() || wanted.len() > held.len() {
+        Vec::new()
+    } else {
+        (0..=held.len() - wanted.len())
+            .filter(|&index| {
+                held[index..index + wanted.len()]
+                    .iter()
+                    .zip(&wanted)
+                    .all(|(line, want)| line.body == *want)
+            })
+            .collect()
+    };
+    match hits.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(format!("holds no item stating `{head}`")),
+        many => Err(format!("declares {} items stating `{head}`", many.len())),
+    }
 }
 
 fn landed(text: &str, one: &Seam) -> bool {
-    if found(text, &one.head) {
-        return false;
-    }
-    one.replacement.is_empty() || found(text, &one.replacement)
+    locate(text, one.function.as_deref(), &one.head).is_err()
+        && (one.replacement.is_empty()
+            || locate(text, one.function.as_deref(), &one.replacement).is_ok())
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
-    if landed(text, one) {
-        return Ok((0..0, String::new()));
-    }
-    locate(text, one.function.as_deref(), &one.head)
+    let standing = locate(text, one.function.as_deref(), &one.head);
+    standing.map_or_else(
+        |_| {
+            if landed(text, one) {
+                Ok((0..0, String::new()))
+            } else {
+                standing
+            }
+        },
+        Ok,
+    )
 }
 
 pub fn indent(text: &str) -> String {
@@ -181,37 +223,11 @@ pub fn indent(text: &str) -> String {
 pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
     let held = seated_lines(text);
     let wanted = trimmed_lines(head);
-    let hits: Vec<usize> = if wanted.is_empty() || wanted.len() > held.len() {
-        Vec::new()
-    } else {
-        (0..=held.len() - wanted.len())
-            .filter(|&index| {
-                held[index..index + wanted.len()]
-                    .iter()
-                    .zip(&wanted)
-                    .all(|((line, _), want)| line == want)
-            })
-            .collect()
-    };
-    match hits.as_slice() {
-        [one] => Ok(indented(text, span(&held, *one, wanted.len()))),
-        [] => Err(missed(function, head)),
-        many => Err(stated_many(function, head, many.len())),
-    }
-}
-
-fn missed(function: Option<&str>, head: &str) -> String {
-    match function {
-        Some(function) => format!("`fn {function}` holds no element stating `{head}`"),
-        None => format!("this file holds no item stating `{head}`"),
-    }
-}
-
-fn stated_many(function: Option<&str>, head: &str, many: usize) -> String {
-    match function {
-        Some(function) => format!("`fn {function}` holds {many} elements stating `{head}`"),
-        None => format!("this file declares {many} items stating `{head}`"),
-    }
+    let index = only(&held, head).map_err(|said| match function {
+        Some(function) => format!("`fn {function}` {said}"),
+        None => format!("this file {said}"),
+    })?;
+    Ok(indented(text, span(&held, index, wanted.len())))
 }
 
 fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
