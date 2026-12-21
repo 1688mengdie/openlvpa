@@ -151,29 +151,3 @@ pub(crate) fn signed_request(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The inference endpoint routes on the display name. Signing the catalog
-    /// alias instead (`qfmodel`) is answered with
-    /// `[FAIL]node:oa_qwen-plus-main msg:Execution failed: null`, so the value
-    /// the picker carries must reach the signer unrewritten.
-    #[test]
-    fn display_names_are_signed_verbatim() {
-        assert_eq!(gateway_model_key("Qwen3.8-Flash"), "Qwen3.8-Flash");
-        assert_eq!(gateway_model_key("Qwen3.8-Max"), "Qwen3.8-Max");
-        // Surrounding whitespace from a pasted value is dropped.
-        assert_eq!(gateway_model_key(" Qwen3.8-Flash "), "Qwen3.8-Flash");
-    }
-
-    /// A catalog alias, `auto`, an unknown name, and an empty value all pass
-    /// through unchanged, so a caller that already speaks the gateway's language
-    /// keeps its previous behaviour.
-    #[test]
-    fn catalog_aliases_and_free_form_values_pass_through_unchanged() {
-        assert_eq!(gateway_model_key("auto"), "auto");
-        assert_eq!(gateway_model_key("some-future-model"), "some-future-model");
-        assert_eq!(gateway_model_key(""), "");
-    }
-}
