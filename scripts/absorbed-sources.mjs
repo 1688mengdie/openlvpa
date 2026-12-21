@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -188,11 +188,17 @@ export function landTreeCards() {
   for (const project of compiledProjects()) {
     const from = takeRoot(project);
     const to = mirrorRoot(project);
-    cpSync(from, to, {
-      recursive: true,
-      verbatimSymlinks: true,
-      filter: (at) => at === from || !hiddenFromWalk(relative(from, at).replace(/\\/gu, '/')),
-    });
+    mkdirSync(to, { recursive: true });
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+      if (CARRIED_DIRECTORIES.includes(entry.name) || entry.name.startsWith('.lvpa-')) continue;
+      const at = join(to, entry.name);
+      rmSync(at, { recursive: true, force: true });
+      cpSync(join(from, entry.name), at, {
+        recursive: true,
+        verbatimSymlinks: true,
+        filter: (held) => !CARRIED_DIRECTORIES.includes(relative(from, held).split(sep)[0]),
+      });
+    }
   }
 }
 
