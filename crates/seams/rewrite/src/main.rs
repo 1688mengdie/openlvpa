@@ -107,13 +107,12 @@ fn apply(given: &[String]) -> Result<(), String> {
 }
 
 fn read(given: &[String]) -> Result<(), String> {
-    let [root, card, changes] = given else {
+    let [root, _card, changes] = given else {
         return Err(format!(
             "`read` states the product root, the seam card and the card of the keys read off it, and this one states {} argument(s)",
             given.len()
         ));
     };
-    let _ = card;
     let said = fs::read_to_string(changes).map_err(|error| format!("{changes} stands unread ({error})"))?;
     let held = parse(&said).map_err(|error| format!("{changes} is no card ({error})"))?;
     let mut rows = Vec::new();
