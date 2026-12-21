@@ -46,14 +46,26 @@ function take(projects, environment) {
   }
 }
 
+function upstreamHead(project, environment) {
+  const said = run('git', ['ls-remote', project.url, `refs/heads/${project.branch}`], REPOSITORY_ROOT, environment);
+  return said.read.trim().split(/\s+/u)[0] ?? '';
+}
+
 function ensureTrees(projects, environment) {
   const absent = projects.filter((project) => !existsSync(takeRoot(project)));
   if (absent.length > 0) take(absent, environment);
 }
 
+function mirrorParts(environment) {
+  return compiledProjects().map((project) => [
+    project.id,
+    `${project.url}\n${project.branch}\n${upstreamHead(project, environment)}`,
+  ]);
+}
+
 function landMirror(environment) {
   const cwd = mirrorRoot(seriesHome());
-  const parts = compiledProjects().map((project) => [project.id, `${project.url}\n${project.branch}`]);
+  const parts = mirrorParts(environment);
   const plan = planLanded({
     at: cwd,
     parts,
@@ -74,12 +86,12 @@ function landPayload(payload, environment) {
 
 function landSeams(environment) {
   const cwd = mirrorRoot(seriesHome());
-  const parts = seamParts();
+  const parts = seamParts(mirrorParts(environment));
   const plan = planLanded({
     at: cwd,
     parts,
     stamp: SEAMS_STAMP,
-    outputExists: () => seamsLaid(SEAMS_STAMP, environment),
+    outputExists: () => seamsLaid(parts, SEAMS_STAMP, environment),
   });
   if (!plan.shouldBuild) return;
   ensureTrees(compiledProjects(), environment);

@@ -158,17 +158,18 @@ function seamsStand(rewrite, tool, environment) {
   }
 }
 
-export function seamParts() {
+export function seamParts(mirror = []) {
   return [
     ['members', treeFingerprint(join(REPOSITORY_ROOT, ...segmentsOf(SEAMS_SOURCE)))],
     ['card', treeFingerprint(SEAM_CARD)],
+    ...mirror.map(([name, value]) => [`mirror:${name}`, value]),
   ];
 }
 
-export function seamsLaid(seamStamp, environment) {
+export function seamsLaid(parts, seamStamp, environment) {
   const plan = planLanded({
     at: seamRoot(),
-    parts: seamParts(),
+    parts,
     stamp: seamStamp,
     outputExists: () => existsSync(join(seamRoot(), CARD)),
   });
