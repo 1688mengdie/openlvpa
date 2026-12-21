@@ -97,7 +97,11 @@ fn apply_seams<T>(
         let mut out = String::with_capacity(standing.len() + written.len());
         out.push_str(&standing[..range.start]);
         out.push_str(&written);
-        out.push_str(&standing[range.end..]);
+        let rest = &standing[range.end..];
+        if !written.is_empty() && !written.ends_with('\n') && !rest.is_empty() && !rest.starts_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(rest);
         texts[at] = out;
     }
     for (file, text) in opened.iter().zip(texts.iter()) {
