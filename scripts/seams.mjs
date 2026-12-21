@@ -1,12 +1,15 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   REPOSITORY_ROOT,
   adapterCrates,
   layFresh,
   productRoot,
+  readJsonIn,
   seamRoot,
   segmentsOf,
+  seriesHome,
+  takeRoot,
   workPath,
 } from './absorbed-sources.mjs';
 import { planLanded, standRun, treeFingerprint } from './target-dir.mjs';
@@ -158,6 +161,22 @@ function seamsStand(rewrite, tool, environment) {
   }
 }
 
+function relaidSeamFiles() {
+  const from = takeRoot(seriesHome());
+  const to = seamRoot();
+  const seen = new Set();
+  for (const entry of readJsonIn(SEAM_CARD).crates) {
+    for (const row of entry.statements) {
+      const at = join(...segmentsOf(entry.crate), ...segmentsOf(row.file));
+      if (seen.has(at)) continue;
+      seen.add(at);
+      const source = join(from, ...segmentsOf(at));
+      if (!existsSync(source)) continue;
+      writeFileSync(join(to, ...segmentsOf(at)), readFileSync(source));
+    }
+  }
+}
+
 export function seamParts(mirror = []) {
   return [
     ['members', treeFingerprint(join(REPOSITORY_ROOT, ...segmentsOf(SEAMS_SOURCE)))],
@@ -179,6 +198,7 @@ export function seamsLaid(parts, seamStamp, environment) {
 export function applySeams(environment = process.env) {
   const { tool, rewrite } = laidRewrite(environment);
   const changes = seamChanges(seamRows(rewrite, environment));
+  relaidSeamFiles();
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
   if (!seamsStand(rewrite, tool, environment)) {
     throw new Error('[seams] rows applied onto the product still stand unread as laid');
