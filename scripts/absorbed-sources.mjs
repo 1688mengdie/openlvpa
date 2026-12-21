@@ -111,16 +111,10 @@ export function landAdapters() {
   for (const crate of adapterCrates()) {
     const from = join(REPOSITORY_ROOT, ...segmentsOf(crate.at));
     const to = join(productRoot(), ...segmentsOf(crate.at));
-    cpSync(from, to, {
-      recursive: true,
-      filter: (at) => !relative(from, at).split(sep).includes('target'),
-    });
+    layFresh(from, to, { verbatimSymlinks: true });
     held.push(`${crate.at}:${crate.name}`);
   }
-  const assetsFrom = join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS);
-  const assetsTo = join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo');
-  mkdirSync(dirname(assetsTo), { recursive: true });
-  cpSync(assetsFrom, assetsTo, { recursive: true });
+  layFresh(join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS), join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo'));
   held.push(`${BUILTIN_ASSETS_PLACE.join('/')}/openalgo`);
   return held;
 }
@@ -160,9 +154,23 @@ export function segmentsOf(place) {
   return String(place ?? '').replace(/\\/gu, '/').split('/').filter((part) => part !== '' && part !== '.');
 }
 
+export function seamRoot() {
+  return mirrorRoot(seriesHome());
+}
+
 function hiddenFromWalk(where) {
   const parts = segmentsOf(where);
-  return parts.some((part) => CARRIED_DIRECTORIES.includes(part));
+  return parts.some((part) => CARRIED_DIRECTORIES.includes(part) || part.startsWith('.lvpa-'));
+}
+
+function layFresh(from, to, options) {
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(dirname(to), { recursive: true });
+  cpSync(from, to, {
+    recursive: true,
+    filter: (at) => at === from || !hiddenFromWalk(relative(from, at)),
+    ...options,
+  });
 }
 
 export function miniappBundlePlace(id) {
@@ -175,12 +183,7 @@ export function payloadLanding(project) {
 
 export function landPayload(served, project) {
   const bundle = payloadLanding(project);
-  mkdirSync(bundle, { recursive: true });
-  cpSync(served, bundle, {
-    recursive: true,
-    dereference: true,
-    filter: (at) => at === served || !hiddenFromWalk(relative(served, at).split(sep).join('/')),
-  });
+  layFresh(served, bundle, { dereference: true });
   return bundle;
 }
 
@@ -190,14 +193,8 @@ export function landTreeCards() {
     const to = mirrorRoot(project);
     mkdirSync(to, { recursive: true });
     for (const entry of readdirSync(from, { withFileTypes: true })) {
-      if (CARRIED_DIRECTORIES.includes(entry.name) || entry.name.startsWith('.lvpa-')) continue;
-      const at = join(to, entry.name);
-      rmSync(at, { recursive: true, force: true });
-      cpSync(join(from, entry.name), at, {
-        recursive: true,
-        verbatimSymlinks: true,
-        filter: (held) => !CARRIED_DIRECTORIES.includes(relative(from, held).split(sep)[0]),
-      });
+      if (hiddenFromWalk(entry.name)) continue;
+      layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
   }
 }

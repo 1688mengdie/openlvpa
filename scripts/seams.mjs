@@ -5,6 +5,7 @@ import {
   adapterCrates,
   mirrorRoot,
   productRoot,
+  seamRoot,
   segmentsOf,
   seriesHome,
   workPath,
@@ -28,8 +29,6 @@ const AGENT_SDK = 'third_party/agent-sdk';
 const AGENT_SDK_CARD = `${AGENT_SDK}/${CARD}`;
 
 const BINARY = process.platform === 'win32' ? 'lvpa-rewrite.exe' : 'lvpa-rewrite';
-
-const SEAMS_PLACE = join(REPOSITORY_ROOT, 'crates', 'seams');
 
 function pathDependency(card, member) {
   return `{ path = ${JSON.stringify(relative(dirname(card), member).split(sep).join('/'))} }`;
@@ -59,10 +58,6 @@ function landEdgeDependency() {
       value: { set: '{ workspace = true }' },
     },
   ];
-}
-
-function seamRoot() {
-  return mirrorRoot(seriesHome());
 }
 
 function carryRewrite() {
@@ -168,7 +163,7 @@ function seamsStand(rewrite, tool, environment) {
 }
 
 export function seamParts() {
-  return [['members', treeFingerprint(SEAMS_PLACE)], ['card', treeFingerprint(SEAM_CARD)]];
+  return [['members', treeFingerprint(seamRoot())], ['card', treeFingerprint(SEAM_CARD)]];
 }
 
 export function seamsLaid(seamStamp, environment) {
