@@ -318,6 +318,20 @@ function itemEnd(text, at) {
   return { close: -1, semi: text.length };
 }
 
+function itemAfter(text, from) {
+  let at = from;
+  for (;;) {
+    while (at < text.length && (text[at] === ' ' || text[at] === '\t')) at += 1;
+    if (text[at] === '\r') at += 1;
+    if (text[at] === '\n') at += 1;
+    if (!/^[ \t]*(#\[|#!\[)/u.test(text.slice(at))) break;
+    const closed = text.indexOf(']', at);
+    if (closed < 0) break;
+    at = closed + 1;
+  }
+  return at;
+}
+
 const CFG_TEST_MARK = '#[cfg(';
 
 const CFG_TEST_CLAUSE = /^(not|all|any)[ \t]*\(([^]*)\)$/u;
@@ -392,18 +406,13 @@ function dropCfgTest(text) {
       continue;
     }
     const inside = text.slice(found + CFG_TEST_MARK.length, text.lastIndexOf(')', attrEnd));
-    if (!cfgOnlyTest(inside)) {
+    const after = itemAfter(text, attrEnd);
+    if (!cfgOnlyTest(inside) || /^[ \t]*(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]/u.test(text.slice(after))) {
       out += text.slice(at, attrEnd);
       at = attrEnd;
       continue;
     }
     const lineStart = docStart(text, text.lastIndexOf('\n', found) + 1);
-    let after = attrEnd;
-    while (after < text.length && (text[after] === ' ' || text[after] === '\t')) after += 1;
-    if (text[after] === '\r') after += 1;
-    if (text[after] === '\n') {
-      after += 1;
-    }
     if (after >= text.length) {
       out += text.slice(at, lineStart);
       break;
@@ -451,6 +460,13 @@ function testModuleJudged(attrs, head, target) {
     : judgedName(head[3]);
 }
 
+function testModuleGated(attrs) {
+  return attrs.some((one) => {
+    const found = one.indexOf(CFG_TEST_MARK);
+    return found >= 0 && cfgOnlyTest(one.slice(found + CFG_TEST_MARK.length, one.lastIndexOf(')')));
+  });
+}
+
 function dropTestModules(text, at) {
   const lines = text.split(/\r?\n/u);
   const kept = [];
@@ -463,10 +479,10 @@ function dropTestModules(text, at) {
       continue;
     }
     let doc = kept.length;
-    while (doc > 0 && /^[ \t]*#\[/u.test(kept[doc - 1])) doc -= 1;
+    while (doc > 0 && /^[ \t]*(#\[|\/\/\/)/u.test(kept[doc - 1])) doc -= 1;
     const attrs = kept.slice(doc);
     const target = testModuleTarget(attrs, head[3], at);
-    if (!testModuleJudged(attrs, head, target)) {
+    if (!testModuleJudged(attrs, head, target) && !testModuleGated(attrs)) {
       kept.push(lines[from]);
       from += 1;
       continue;
