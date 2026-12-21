@@ -421,11 +421,14 @@ function splitClause(body) {
   return parts;
 }
 
+function testMark(clause) {
+  return /(^|[^A-Za-z0-9_])test($|[^A-Za-z0-9_])/u.test(clause);
+}
+
 function cfgClauseHolds(clause, test) {
   const one = clause.trim();
-  if (one === 'test') return test;
   const head = CFG_TEST_CLAUSE.exec(one);
-  if (head === null) return true;
+  if (head === null) return testMark(one) === test;
   const parts = splitClause(head[2]);
   if (head[1] === 'not') return !cfgClauseHolds(head[2], test);
   if (head[1] === 'all') return parts.every((part) => cfgClauseHolds(part, test));
