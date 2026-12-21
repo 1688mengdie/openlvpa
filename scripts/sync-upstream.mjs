@@ -49,7 +49,7 @@ function landMirror(environment) {
 function landPayload(payload, environment) {
   ensureTrees([payload], environment);
   installOpenAlgoDependencies(payload, environment);
-  buildOpenAlgoRuntime(payload);
+  buildOpenAlgoRuntime(payload, environment);
 }
 
 function landSeams(environment) {
