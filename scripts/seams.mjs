@@ -7,10 +7,9 @@ import {
   productRoot,
   segmentsOf,
   seriesHome,
-  takeRoot,
   workPath,
 } from './absorbed-sources.mjs';
-import { standRun } from './target-dir.mjs';
+import { planLanded, standRun, treeFingerprint } from './target-dir.mjs';
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
@@ -97,7 +96,7 @@ function laidRewrite(environment) {
 }
 
 function membersOf(rewrite, environment) {
-  const said = standRun(rewrite, ['members', join(takeRoot(seriesHome()), CARD)], {
+  const said = standRun(rewrite, ['members', join(seamRoot(), CARD)], {
     cwd: workPath('tools', 'rewrite'),
     environment,
     encoding: 'utf8',
@@ -168,28 +167,17 @@ function seamsStand(rewrite, tool, environment) {
   }
 }
 
-function seamsRead(rewrite, tool, environment) {
-  if (!existsSync(join(seamRoot(), CARD))) return false;
-  const changes = seamChanges(seamRows(rewrite, environment));
-  try {
-    standRun(rewrite, ['read', seamRoot(), SEAM_CARD, changes], {
-      cwd: tool,
-      environment,
-      encoding: 'utf8',
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function seamsLaid(environment) {
-  const { tool, rewrite } = laidRewrite(environment);
-  return seamsRead(rewrite, tool, environment) && seamsStand(rewrite, tool, environment);
+export function seamsLaid(seamStamp, environment) {
+  const plan = planLanded({
+    at: seamRoot(),
+    parts: [['members', treeFingerprint(SEAMS_PLACE)], ['card', treeFingerprint(SEAM_CARD)]],
+    stamp: seamStamp,
+    outputExists: () => existsSync(join(seamRoot(), CARD)),
+  });
+  return !plan.shouldBuild;
 }
 
 export function applySeams(environment = process.env) {
-  if (seamsLaid(environment)) return;
   const { tool, rewrite } = laidRewrite(environment);
   const changes = seamChanges(seamRows(rewrite, environment));
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });

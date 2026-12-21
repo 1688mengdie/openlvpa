@@ -23,7 +23,7 @@ import {
   workPath,
 } from './absorbed-sources.mjs';
 import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
-import { buildOpenAlgoRuntime, installOpenAlgoDependencies, landOpenAlgoMiniApp } from './openalgo-payload.mjs';
+import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
 import { applySeams, seamsLaid } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
@@ -54,7 +54,7 @@ function ensureTrees(projects, environment) {
 
 function landMirror(environment) {
   const cwd = mirrorRoot(seriesHome());
-  const parts = compiledProjects().map((project) => [project.id, treeFingerprint(takeRoot(project))]);
+  const parts = compiledProjects().map((project) => [project.id, `${project.url}\n${project.branch}`]);
   const plan = planLanded({
     at: cwd,
     parts,
@@ -79,7 +79,7 @@ function landSeams(environment) {
     at: cwd,
     parts,
     stamp: SEAMS_STAMP,
-    outputExists: () => seamsLaid(environment),
+    outputExists: () => seamsLaid(SEAMS_STAMP, environment),
   });
   if (!plan.shouldBuild) return;
   ensureTrees(compiledProjects(), environment);
@@ -91,9 +91,8 @@ function landSeams(environment) {
 function expand(environment, payload) {
   landMirror(environment);
   landPayload(payload, environment);
-  installOpenAlgoDependencies(payload, environment);
   landSeams(environment);
-  landOpenAlgoMiniApp(payload, environment);
+  installOpenAlgoDependencies(payload, environment);
 }
 
 function productParts(cwd) {
