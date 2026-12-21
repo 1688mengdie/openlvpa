@@ -420,6 +420,13 @@ function testModuleTarget(attrs, name, at) {
     : join(dirname(at), stem, `${name}.rs`);
 }
 
+function testModuleJudged(attrs, head, target) {
+  if (attrs.some((one) => /^[ \t]*#\[[ \t]*path[ \t]*=/u.test(one))) return judgedName(basename(target));
+  return /^[ \t]*#\[[ \t]*cfg[ \t]*\(/u.test(attrs[0] ?? '')
+    ? judgedName(head[3]) && judgedName(basename(target))
+    : judgedName(head[3]);
+}
+
 function dropTestModules(text, at) {
   const lines = text.split(/\r?\n/u);
   const kept = [];
@@ -433,7 +440,13 @@ function dropTestModules(text, at) {
     }
     let doc = kept.length;
     while (doc > 0 && /^[ \t]*#\[/u.test(kept[doc - 1])) doc -= 1;
-    const target = testModuleTarget(kept.slice(doc), head[3], at);
+    const attrs = kept.slice(doc);
+    const target = testModuleTarget(attrs, head[3], at);
+    if (!testModuleJudged(attrs, head, target)) {
+      kept.push(lines[from]);
+      from += 1;
+      continue;
+    }
     kept.length = doc;
     rmSync(target, { force: true });
     from += 1;
