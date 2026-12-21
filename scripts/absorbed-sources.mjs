@@ -558,7 +558,7 @@ function moduleAttrs(kept) {
   return { doc, attrs };
 }
 
-function dropTestModules(text, at) {
+function dropTestModules(text, at, gone) {
   const lines = text.split(/\r?\n/u);
   const kept = [];
   let from = 0;
@@ -577,13 +577,14 @@ function dropTestModules(text, at) {
       continue;
     }
     kept.length = doc;
-    rmSync(target, { force: true });
+    gone.push(target);
     from += 1;
   }
   return kept.join('\n');
 }
 
 function dropTestModulesUnder(where) {
+  const gone = [];
   for (const entry of readdirSync(where, { withFileTypes: true })) {
     const at = join(where, entry.name);
     if (entry.isDirectory()) {
@@ -593,9 +594,10 @@ function dropTestModulesUnder(where) {
     if (!entry.name.endsWith('.rs')) continue;
     const text = readFileSync(at, 'utf8');
     if (!text.includes('mod ')) continue;
-    const cut = dropTestModules(text, at);
+    const cut = dropTestModules(text, at, gone);
     if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
+  for (const target of gone) rmSync(target, { force: true });
 }
 
 function judgedScript(name, value) {
