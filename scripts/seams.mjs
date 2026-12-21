@@ -3,11 +3,9 @@ import { dirname, join, relative, sep } from 'node:path';
 import {
   REPOSITORY_ROOT,
   adapterCrates,
-  mirrorRoot,
   productRoot,
   seamRoot,
   segmentsOf,
-  seriesHome,
   workPath,
 } from './absorbed-sources.mjs';
 import { planLanded, standRun, treeFingerprint } from './target-dir.mjs';
@@ -96,7 +94,7 @@ function membersOf(rewrite, environment) {
     environment,
     encoding: 'utf8',
   });
-  const prefix = relative(mirrorRoot(seriesHome()), productRoot()).split(sep).join('/');
+  const prefix = relative(seamRoot(), productRoot()).split(sep).join('/');
   return said.read
     .split(/\r?\n/u)
     .filter((line) => line !== '')
