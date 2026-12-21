@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -156,6 +156,15 @@ function seamsStand(rewrite, tool, environment) {
   }
 }
 
+function landOpenBitFunScripts() {
+  const at = join(seamRoot(), 'package.json');
+  const card = JSON.parse(readFileSync(at, 'utf8'));
+  card.scripts = Object.fromEntries(
+    Object.entries(card.scripts ?? {}).filter(([name]) => !(name.startsWith('test:') || name.startsWith('e2e:'))),
+  );
+  writeFileSync(at, `${JSON.stringify(card, null, 2)}\n`, 'utf8');
+}
+
 export function applySeams(environment = process.env) {
   const { tool, rewrite } = laidRewrite(environment);
   const changes = seamChanges(seamRows(rewrite, environment));
@@ -163,6 +172,7 @@ export function applySeams(environment = process.env) {
   if (!seamsStand(rewrite, tool, environment)) {
     throw new Error('[seams] rows applied onto the product still stand unread as laid');
   }
+  landOpenBitFunScripts();
   try {
     syncCargoLocks(environment);
   } catch (error) {

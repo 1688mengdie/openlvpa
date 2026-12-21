@@ -39,6 +39,14 @@ const WORK_PLACE = '中间区';
 
 export const CARRIED_DIRECTORIES = ['.git', '.github', 'node_modules', '__pycache__', '.venv'];
 
+const CARRIED_ARCHIVES = ['tests', 'test', 'scripts/ci'];
+
+const CARRIED_SCRIPT_NAMES = /^(test|spec)|\.(test|spec)\.|-test\.|playwright|(^|[-_])e2e([-_.]|$)/i;
+
+function judgedName(name) {
+  return /\.(spec|test)\./.test(name) || name === 'vitest.config.ts' || /^playwright.*\.ts$/.test(name);
+}
+
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');
   try {
@@ -160,7 +168,22 @@ export function seamRoot() {
 
 function hiddenFromWalk(where) {
   const parts = segmentsOf(where);
-  return parts.some((part) => CARRIED_DIRECTORIES.includes(part));
+  return parts.some((part) => CARRIED_DIRECTORIES.includes(part) || judgedName(part));
+}
+
+function carryScripts(from, to) {
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (CARRIED_DIRECTORIES.includes(entry.name) || judgedName(entry.name) || CARRIED_SCRIPT_NAMES.test(entry.name)) continue;
+    const source = join(from, entry.name);
+    const target = join(to, entry.name);
+    if (entry.isDirectory()) {
+      carryScripts(source, target);
+      continue;
+    }
+    cpSync(source, target, { verbatimSymlinks: true });
+  }
 }
 
 export function layFresh(from, to, options) {
@@ -193,7 +216,11 @@ export function landTreeCards() {
     const to = mirrorRoot(project);
     mkdirSync(to, { recursive: true });
     for (const entry of readdirSync(from, { withFileTypes: true })) {
-      if (hiddenFromWalk(entry.name)) continue;
+      if (hiddenFromWalk(entry.name) || CARRIED_ARCHIVES.includes(entry.name)) continue;
+      if (entry.name === 'scripts') {
+        carryScripts(join(from, 'scripts'), join(to, 'scripts'));
+        continue;
+      }
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   backend,
@@ -26,6 +26,8 @@ const FRONTEND_INSTALL = ['ci'];
 const FRONTEND_BUILD = ['run', 'build'];
 
 const JUDGMENT_PATHS = [
+  'test',
+  'backend/test',
   'frontend/e2e',
   'frontend/src/test',
   'frontend/src/evals',
@@ -35,12 +37,6 @@ const JUDGMENT_PATHS = [
   'frontend/vitest.evals.config.ts',
   'frontend/tsconfig.test.json',
 ];
-
-const JUDGMENT_CASES = ['conftest.py', 'agent_connector_fakes.py', 'agent_engines_harness.py', 'backtest_fixtures.py', 'chatgpt_siwc_fakes.py'];
-
-function judgmentCase(to) {
-  return to.isFile() && to.name.endsWith('.py') && (to.name.startsWith('test_') || to.name.endsWith('_test.py') || JUDGMENT_CASES.includes(to.name));
-}
 
 function seated(project) {
   const source = takeRoot(project);
@@ -62,23 +58,11 @@ export function installOpenAlgoDependencies(project, environment) {
   });
 }
 
-function walkJudgment(dir) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const at = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== 'fixtures') walkJudgment(at);
-    } else if (judgmentCase(entry)) {
-      rmSync(at, { force: true });
-    }
-  }
-}
-
 function stripJudgment(...places) {
   for (const place of places) {
     for (const one of JUDGMENT_PATHS) {
       rmSync(join(place, ...segmentsOf(one)), { recursive: true, force: true });
     }
-    walkJudgment(join(place, 'test'));
   }
 }
 
@@ -96,11 +80,26 @@ function cutPytestSection(text) {
   return lines.join('\n');
 }
 
+function cutPytestDependencies(text) {
+  const lines = text.split('\n');
+  const dependencies = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (/^\s*"(pytest|pytest-timeout|pytest-asyncio)(\[[^\]]*\])?(==|>=|~=|<=|>|<|!=)/.test(lines[index])) {
+      dependencies.push(index);
+    }
+  }
+  for (let index = dependencies.length - 1; index >= 0; index -= 1) {
+    lines.splice(dependencies[index], 1);
+  }
+  return lines.join('\n');
+}
+
 function stripPytestSection(...places) {
   for (const place of places) {
     const at = join(place, 'pyproject.toml');
+    if (!existsSync(at)) continue;
     const text = readFileSync(at, 'utf8');
-    const cut = cutPytestSection(text);
+    const cut = cutPytestDependencies(cutPytestSection(text));
     if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
 }
