@@ -141,7 +141,7 @@ L0 合并，PR 与链上 issue 随之关闭
 
 **落点**：环境、依赖安装、前端构建都在合成阶段一次做完，产物落 `.lvpa/` 内，本身即成品的一部分；`openbitfun` 的 workspace 是 `.lvpa/`，不是原料树源码根。
 
-**基线分支**：`openbitfun` 取 `2.0.0-beta-prerelease`，暂取，上游 2.0.0 合并进 `main` 后由 L0 提醒切回；基线始终取 commit 最新的一支。
+**基线分支**：`openbitfun` 取 `main`；基线始终取 commit 最新的一支。
 
 ## 三 纪律
 
