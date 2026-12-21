@@ -52,7 +52,7 @@ const JUDGED_DIRECTORIES = Object.freeze([
   'playwright',
 ]);
 
-const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(\.test\.py$)|(^tests?\.rs$)|(_tests?\.rs$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
+const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(\.test\.py$)|(^tests?\.rs$)|(_tests?\.rs$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)|(^tests?$)/i;
 
 const JUDGED_SCRIPTS = /(^|:)test($|:)|(^|:)e2e($|:)/i;
 
@@ -400,7 +400,7 @@ function dropCfgTestUnder(where) {
   }
 }
 
-const TEST_MODULE_DECLARATION = /^([ \t]*)(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+(tests?)[ \t]*;[ \t]*$/u;
+const TEST_MODULE_DECLARATION = /^([ \t]*)(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+([A-Za-z0-9_]+)[ \t]*;/u;
 
 function testModuleTarget(attrs, name, at) {
   const path = attrs.find((one) => /^[ \t]*#\[[ \t]*path[ \t]*=/u.test(one));
@@ -412,7 +412,7 @@ function testModuleTarget(attrs, name, at) {
 }
 
 function dropTestModules(text, at) {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/u);
   const kept = [];
   let from = 0;
   while (from < lines.length) {
@@ -463,7 +463,7 @@ function cardTarget(card, section) {
 }
 
 function dropTestCards(text, at) {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/u);
   const kept = [];
   let from = 0;
   while (from < lines.length) {
