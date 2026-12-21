@@ -606,13 +606,16 @@ function judgedScript(name, value) {
 
 const TEST_CARD_SECTION = /^[ \t]*\[\[test\]\][ \t]*$/u;
 
-function cardTarget(card, section) {
-  const named = /^name[ \t]*=[ \t]*"([^"]*)"[ \t]*$/u.exec(section);
-  const at = /^path[ \t]*=[ \t]*"([^"]*)"[ \t]*$/u.exec(section);
-  return at === null ? named?.[1] : basename(at[1], '.rs');
+const CARD_ASSIGNMENT = /^[ \t]*(name|path)[ \t]*=[ \t]*"([^"]*)"[ \t]*$/u;
+
+function cardTarget(card) {
+  const path = card.find((line) => CARD_ASSIGNMENT.exec(line)?.[1] === 'path');
+  if (path !== undefined) return basename(CARD_ASSIGNMENT.exec(path)[2], '.rs');
+  const named = card.find((line) => CARD_ASSIGNMENT.exec(line)?.[1] === 'name');
+  return named === undefined ? undefined : CARD_ASSIGNMENT.exec(named)[2];
 }
 
-function dropTestCards(text, at) {
+function dropTestCards(text) {
   const lines = text.split(/\r?\n/u);
   const kept = [];
   let from = 0;
@@ -625,7 +628,7 @@ function dropTestCards(text, at) {
     let end = from + 1;
     while (end < lines.length && !/^[ \t]*\[/u.test(lines[end])) end += 1;
     const section = lines.slice(from, end);
-    if (!judgedName(cardTarget(at, section.join('\n')) ?? '')) {
+    if (!judgedName(cardTarget(section) ?? '')) {
       kept.push(...section);
     }
     from = end;
@@ -643,7 +646,7 @@ function dropTestCardsUnder(where) {
     if (entry.name !== 'Cargo.toml') continue;
     const text = readFileSync(at, 'utf8');
     if (!/^[ \t]*\[\[test\]\]/mu.test(text)) continue;
-    const cut = dropTestCards(text, at);
+    const cut = dropTestCards(text);
     if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
 }
