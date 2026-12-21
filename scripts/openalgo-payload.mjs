@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  REPOSITORY_ROOT,
   backend,
   landPayload,
   miniappBundlePlace,
@@ -21,8 +20,6 @@ const RUNTIME_MARK = 'pyvenv.cfg';
 
 const SYNC_ARGS = ['sync'];
 
-const SEED_ASSET_DIR = ['crates', 'seams', 'edge', 'assets', 'openalgo'];
-
 function seated(project) {
   const source = takeRoot(project);
   const stated = backend(project);
@@ -32,7 +29,6 @@ function seated(project) {
     landed: payloadLanding(project),
     runtime: join(miniappBundlePlace(project.id), ...RUNTIME_DIR),
     bundle: miniappBundlePlace(project.id),
-    seedAssets: join(REPOSITORY_ROOT, ...SEED_ASSET_DIR),
   };
 }
 
@@ -76,81 +72,4 @@ export function buildOpenAlgoRuntime(project) {
   const landed = landPayload(held.served, project);
   stampLanded(held.landed, parts);
   return landed;
-}
-
-export function miniappUserPlace(id, environment = process.env) {
-  const base = process.platform === 'win32'
-    ? (environment.APPDATA ?? '')
-    : (environment.XDG_CONFIG_HOME ?? join(environment.HOME ?? '', '.config'));
-  if (base === '') throw new Error(`[openalgo] no user config root in environment for ${id}`);
-  return join(base, 'openbitfun', 'data', 'miniapps', id);
-}
-
-const SEED_SOURCE_FILES = ['index.html', 'style.css', 'ui.js', 'worker.js'];
-
-const EMPTY_ESM_DEPENDENCIES_JSON = '[]';
-
-const EMPTY_STORAGE_JSON = '{}';
-
-const PLACEHOLDER_COMPILED_HTML = '<!DOCTYPE html><html><body>Loading...</body></html>';
-
-function seedMeta(seedAssets, at) {
-  const meta = JSON.parse(readFileSync(join(seedAssets, 'meta.json'), 'utf8'));
-  const kept = (() => {
-    try {
-      const held = JSON.parse(readFileSync(join(at, 'meta.json'), 'utf8'));
-      return typeof held?.created_at === 'number' ? held.created_at : undefined;
-    } catch {
-      return undefined;
-    }
-  })();
-  const now = Date.now();
-  return { ...meta, id: 'openalgo', created_at: kept ?? now, updated_at: now };
-}
-
-function seedLanded(at) {
-  return existsSync(join(at, 'meta.json'))
-    && existsSync(join(at, 'package.json'))
-    && existsSync(join(at, 'storage.json'))
-    && existsSync(join(at, 'compiled.html'))
-    && SEED_SOURCE_FILES.every((name) => existsSync(join(at, 'source', name)))
-    && existsSync(join(at, 'source', 'esm_dependencies.json'))
-    && existsSync(join(at, 'backend'))
-    && existsSync(join(at, 'python', 'current', RUNTIME_MARK));
-}
-
-function writeSeed(seedAssets, at, bundle) {
-  mkdirSync(join(at, 'source'), { recursive: true });
-  writeFileSync(join(at, 'meta.json'), `${JSON.stringify(seedMeta(seedAssets, at), null, 2)}\n`, 'utf8');
-  for (const name of SEED_SOURCE_FILES) {
-    writeFileSync(join(at, 'source', name), readFileSync(join(seedAssets, name), 'utf8'), 'utf8');
-  }
-  writeFileSync(join(at, 'source', 'esm_dependencies.json'), EMPTY_ESM_DEPENDENCIES_JSON, 'utf8');
-  writeFileSync(
-    join(at, 'package.json'),
-    `${JSON.stringify({ name: 'miniapp-openalgo', private: true, dependencies: {} }, null, 2)}\n`,
-    'utf8',
-  );
-  if (!existsSync(join(at, 'storage.json'))) {
-    writeFileSync(join(at, 'storage.json'), EMPTY_STORAGE_JSON, 'utf8');
-  }
-  writeFileSync(join(at, 'compiled.html'), PLACEHOLDER_COMPILED_HTML, 'utf8');
-  cpSync(join(bundle, 'backend'), join(at, 'backend'), { recursive: true, force: true });
-  cpSync(join(bundle, 'python'), join(at, 'python'), { recursive: true, force: true });
-}
-
-export function landOpenAlgoMiniApp(project, environment = process.env) {
-  const held = seated(project);
-  const at = miniappUserPlace(project.id, environment);
-  const parts = [['seed', treeFingerprint(held.seedAssets)]];
-  const plan = planLanded({
-    at,
-    parts,
-    outputExists: () => seedLanded(at),
-  });
-  if (!plan.shouldBuild) return at;
-  mkdirSync(at, { recursive: true });
-  writeSeed(held.seedAssets, at, held.bundle);
-  stampLanded(at, parts);
-  return at;
 }
