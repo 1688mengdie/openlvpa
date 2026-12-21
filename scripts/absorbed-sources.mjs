@@ -434,11 +434,6 @@ function dropTestModules(text, at) {
     let doc = kept.length;
     while (doc > 0 && /^[ \t]*#\[/u.test(kept[doc - 1])) doc -= 1;
     const target = testModuleTarget(kept.slice(doc), head[3], at);
-    if (!judgedName(basename(target))) {
-      kept.push(lines[from]);
-      from += 1;
-      continue;
-    }
     kept.length = doc;
     rmSync(target, { force: true });
     from += 1;
