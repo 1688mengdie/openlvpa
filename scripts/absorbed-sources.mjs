@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
@@ -349,16 +349,83 @@ function dropCfgTestUnder(where) {
   }
 }
 
+const TEST_MODULE_DECLARATION = /^([ \t]*)(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+(tests?)[ \t]*;[ \t]*$/u;
+
+function testModuleTarget(attrs, name, at) {
+  const path = attrs.find((one) => /^[ \t]*#\[[ \t]*path[ \t]*=/u.test(one));
+  if (path !== undefined) return join(dirname(at), (/"([^"]+)"/u.exec(path) ?? [, ''])[1]);
+  const stem = basename(at, '.rs');
+  return stem === 'mod' || stem === 'lib' || stem === 'main'
+    ? join(dirname(at), `${name}.rs`)
+    : join(dirname(at), stem, `${name}.rs`);
+}
+
+function dropTestModules(text, at) {
+  const lines = text.split('\n');
+  const kept = [];
+  let from = 0;
+  while (from < lines.length) {
+    const head = TEST_MODULE_DECLARATION.exec(lines[from]);
+    if (head === null) {
+      kept.push(lines[from]);
+      from += 1;
+      continue;
+    }
+    let doc = kept.length;
+    while (doc > 0 && /^[ \t]*#\[/u.test(kept[doc - 1])) doc -= 1;
+    if (!judgedName(basename(testModuleTarget(kept.slice(doc), head[3], at)))) {
+      kept.push(lines[from]);
+      from += 1;
+      continue;
+    }
+    kept.length = doc;
+    from += 1;
+  }
+  return kept.join('\n');
+}
+
+function dropTestModulesUnder(where) {
+  for (const entry of readdirSync(where, { withFileTypes: true })) {
+    const at = join(where, entry.name);
+    if (entry.isDirectory()) {
+      dropTestModulesUnder(at);
+      continue;
+    }
+    if (!entry.name.endsWith('.rs')) continue;
+    const text = readFileSync(at, 'utf8');
+    if (!text.includes('mod ')) continue;
+    const cut = dropTestModules(text, at);
+    if (cut !== text) writeFileSync(at, cut, 'utf8');
+  }
+}
+
+function judgedScript(name, value) {
+  return JUDGED_SCRIPTS.test(name) || /node\s+--test\b/u.test(value);
+}
+
 function dropJudgedScripts(where) {
   const at = join(where, 'package.json');
   if (!existsSync(at)) return;
   const card = JSON.parse(readFileSync(at, 'utf8'));
   if (card.scripts === undefined) return;
-  const kept = Object.entries(card.scripts).filter(
-    ([name]) => !JUDGED_SCRIPTS.test(name),
-  );
-  if (kept.length === Object.keys(card.scripts).length) return;
-  card.scripts = Object.fromEntries(kept);
+  const held = new Map(Object.entries(card.scripts));
+  const called = new Map([...held].map(([name, value]) => [
+    name,
+    [...value.matchAll(/pnpm\s+run\s+([^\s&|;]+)/gu)].map(([, one]) => one),
+  ]));
+  const gone = new Set([...held].filter(([name, value]) => judgedScript(name, value)).map(([name]) => name));
+  for (let grew = true; grew === true;) {
+    grew = false;
+    for (const name of held.keys()) {
+      if (gone.has(name)) continue;
+      if (called.get(name).some((one) => gone.has(one))) {
+        gone.add(name);
+        grew = true;
+      }
+    }
+  }
+  if (gone.size === 0) return;
+  card.scripts = Object.fromEntries([...held].filter(([name]) => !gone.has(name)));
   writeFileSync(at, `${JSON.stringify(card, null, 2)}\n`, 'utf8');
 }
 
@@ -390,6 +457,7 @@ export function landTreeCards() {
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
     dropCfgTestUnder(to);
+    dropTestModulesUnder(to);
     dropJudgedScripts(to);
   }
 }
