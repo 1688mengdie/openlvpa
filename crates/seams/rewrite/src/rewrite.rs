@@ -194,8 +194,7 @@ fn only(held: &[Line<'_>], head: &str) -> Result<usize, String> {
 
 fn landed(text: &str, one: &Seam) -> bool {
     locate(text, one.function.as_deref(), &one.head).is_err()
-        && (one.replacement.is_empty()
-            || locate(text, one.function.as_deref(), &one.replacement).is_ok())
+        && (one.replacement.is_empty() || !gone(text, &one.replacement))
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
