@@ -68,7 +68,13 @@ function cutPytestSection(text) {
   return lines.join('\n');
 }
 
-const PYTEST_DEPENDENCY = /^\s*"(pytest|pytest-timeout|pytest-asyncio)(\[[^\]]*\])?(==|>=|~=|<=|>|<|!=)/;
+const PYTEST_NAMES = '(pytest|pytest-timeout|pytest-asyncio)';
+
+const PYTEST_DEPENDENCY = new RegExp(`^\\s*"${PYTEST_NAMES}(\\[[^\\]]*\\])?(==|>=|~=|<=|>|<|!=)`);
+
+const PYTEST_LOCK_ENTRY = new RegExp(`^\\s*\\{ name = "${PYTEST_NAMES}"[^}]*\\},$`);
+
+const PYTEST_LOCK_BLOCK = new RegExp(`^name = "${PYTEST_NAMES}"$`);
 
 function cutPytestDependencies(text) {
   const lines = text.split('\n');
@@ -108,7 +114,7 @@ function cutLockEntries(text) {
       held.push(line);
       continue;
     }
-    if (/^\s*\{ name = "(pytest|pytest-timeout|pytest-asyncio)"[^}]*\},$/u.test(line)) continue;
+    if (PYTEST_LOCK_ENTRY.test(line)) continue;
     held.push(line);
   }
   return held.join('\n');
@@ -144,7 +150,7 @@ function cutLockBlocks(text) {
       continue;
     }
     block.push(line);
-    if (/^name = "(pytest|pytest-timeout|pytest-asyncio)"$/u.test(line)) dropping = true;
+    if (PYTEST_LOCK_BLOCK.test(line)) dropping = true;
   }
   flush();
   return kept.join('\n');
