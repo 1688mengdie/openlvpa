@@ -479,11 +479,8 @@ function attrEndOf(text, found) {
 }
 
 function testOnlyAttr(text, found, attrEnd) {
-  const attr = text.slice(found, attrEnd);
-  if (attr === TEST_ATTR) return true;
-  const clause = cfgClauseOf(text, found, attrEnd);
-  if (cfgOnlyTest(clause)) return true;
-  return /^[ \t]*not[ \t]*\([^]*\)$/u.test(clause.trim()) && cfgClauseHolds(clause, false);
+  if (text.slice(found, attrEnd) === TEST_ATTR) return true;
+  return cfgOnlyTest(cfgClauseOf(text, found, attrEnd));
 }
 
 function gatedCfgEnd(held) {
