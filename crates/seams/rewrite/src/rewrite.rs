@@ -200,16 +200,13 @@ fn landed(text: &str, one: &Seam) -> bool {
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
     let standing = locate(text, one.function.as_deref(), &one.head);
-    standing.map_or_else(
-        |_| {
-            if landed(text, one) {
-                Ok((0..0, String::new()))
-            } else {
-                standing
-            }
-        },
-        Ok,
-    )
+    standing.or_else(|error| {
+        if landed(text, one) {
+            Ok((0..0, String::new()))
+        } else {
+            Err(error)
+        }
+    })
 }
 
 pub fn indent(text: &str) -> String {
