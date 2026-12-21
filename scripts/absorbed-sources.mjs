@@ -506,8 +506,9 @@ function testItemEnd(text, at, attrEnd, start) {
   const head = itemHead(text, at);
   if (text.slice(head, head + TEST_ATTR.length) === TEST_ATTR) return head + TEST_ATTR.length;
   const named = TEST_MODULE_DECLARATION.exec(text.slice(head));
-  if (named === null || !testOnlyAttr(text, start, attrEnd)) return -1;
-  return head + named[0].length;
+  if (named !== null && testOnlyAttr(text, start, attrEnd)) return head + named[0].length;
+  if (text[head] === '}') return head + 1;
+  return testOnlyAttr(text, start, attrEnd) ? head : -1;
 }
 
 function itemHead(text, from) {
