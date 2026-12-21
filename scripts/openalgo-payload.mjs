@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   backend,
@@ -26,8 +26,6 @@ const FRONTEND_INSTALL = ['ci'];
 const FRONTEND_BUILD = ['run', 'build'];
 
 const JUDGMENT_PATHS = [
-  '.github',
-  'test',
   'frontend/e2e',
   'frontend/src/test',
   'frontend/src/evals',
@@ -37,6 +35,12 @@ const JUDGMENT_PATHS = [
   'frontend/vitest.evals.config.ts',
   'frontend/tsconfig.test.json',
 ];
+
+const JUDGMENT_CASES = ['conftest.py', 'agent_connector_fakes.py', 'agent_engines_harness.py', 'backtest_fixtures.py', 'chatgpt_siwc_fakes.py'];
+
+function judgmentCase(name) {
+  return name.startsWith('test_') || name.endsWith('_test.py') || JUDGMENT_CASES.includes(name);
+}
 
 function seated(project) {
   const source = takeRoot(project);
@@ -62,6 +66,14 @@ function stripJudgment(...places) {
   for (const place of places) {
     for (const one of JUDGMENT_PATHS) {
       rmSync(join(place, ...segmentsOf(one)), { recursive: true, force: true });
+    }
+    for (const test of [['test'], ['test', 'sandbox'], ['test', 'risk']]) {
+      const dir = join(place, ...test);
+      if (!existsSync(dir)) continue;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isFile() || !judgmentCase(entry.name)) continue;
+        rmSync(join(dir, entry.name), { force: true });
+      }
     }
   }
 }
