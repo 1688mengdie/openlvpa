@@ -56,8 +56,10 @@ const JUDGED_SCRIPTS = /(^|:)test($|:)|(^|:)e2e($|:)/i;
 
 const JUDGED_ARCHIVE = /\.(test\.[^.]+|md)$/iu;
 
+const JUDGED_INSTALLS = /(^__editable__\.)|(^__editable___.*_finder\.py$)|(^openalgoui-.*\.dist-info$)|(^openalgoUI\.egg-info$)/i;
+
 function judgedName(name) {
-  return JUDGED_DIRECTORIES.includes(name) || JUDGED_NAMES.test(name);
+  return JUDGED_DIRECTORIES.includes(name) || JUDGED_NAMES.test(name) || JUDGED_INSTALLS.test(name);
 }
 
 export function judgedPath(place) {
