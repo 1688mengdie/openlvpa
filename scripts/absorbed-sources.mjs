@@ -299,17 +299,65 @@ function itemEnd(text, at) {
   return text.length;
 }
 
+const CFG_TEST_MARK = '#[cfg(';
+
+const CFG_TEST_ATTR_END = /^#\[[ \t]*cfg[ \t]*\((?:[^()]|\([^()]*\))*\)[ \t]*\]/u;
+
+const CFG_TEST_CLAUSE = /^(not|all|any)[ \t]*\(([^]*)\)$/u;
+
+function cfgCarriesTest(clause) {
+  const one = clause.trim();
+  if (one === 'test') return true;
+  const head = CFG_TEST_CLAUSE.exec(one);
+  if (head === null) return false;
+  const parts = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < head[2].length; i += 1) {
+    const c = head[2][i];
+    if (c === '(') depth += 1;
+    if (c === ')') depth -= 1;
+    if (c === ',' && depth === 0) {
+      parts.push(head[2].slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(head[2].slice(from));
+  if (head[1] === 'not') return parts.length === 1 && parts[0].trim() === 'test';
+  return parts.some((one) => cfgCarriesTest(one));
+}
+
+function cfgTests(text, at) {
+  while (at < text.length) {
+    const found = text.indexOf(CFG_TEST_MARK, at);
+    if (found < 0) return -1;
+    const attrEnd = CFG_TEST_ATTR_END.exec(text.slice(found, found + 240));
+    if (attrEnd !== null) {
+      const inside = text.slice(found + CFG_TEST_MARK.length, found + attrEnd[0].lastIndexOf(')'));
+      if (cfgCarriesTest(inside)) return found;
+    }
+    at = found + CFG_TEST_MARK.length;
+  }
+  return -1;
+}
+
 export function dropCfgTest(text) {
   let out = '';
   let at = 0;
   while (at < text.length) {
-    const found = text.indexOf('#[cfg(test)]', at);
+    const found = cfgTests(text, at);
     if (found < 0) {
       out += text.slice(at);
       break;
     }
+    const attrEnd = CFG_TEST_ATTR_END.exec(text.slice(found, found + 240));
+    if (attrEnd === null) {
+      out += text.slice(at, found + CFG_TEST_MARK.length);
+      at = found + CFG_TEST_MARK.length;
+      continue;
+    }
     const lineStart = text.lastIndexOf('\n', found) + 1;
-    let after = found + '#[cfg(test)]'.length;
+    let after = found + attrEnd[0].length;
     while (after < text.length && (text[after] === ' ' || text[after] === '\t')) after += 1;
     if (text[after] === '\r') after += 1;
     if (text[after] === '\n') {
@@ -337,7 +385,7 @@ function dropCfgTestUnder(where) {
     }
     if (!entry.name.endsWith('.rs')) continue;
     const text = readFileSync(at, 'utf8');
-    if (!text.includes('#[cfg(test)]')) continue;
+    if (!text.includes(CFG_TEST_MARK)) continue;
     const cut = dropCfgTest(text);
     if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
