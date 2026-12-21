@@ -163,13 +163,12 @@ fn occurrences(text: &str, wanted: &[&str]) -> Vec<Range<usize>> {
     found
 }
 
-fn seated_in(text: &str, one: &Seam) -> bool {
-    let wanted = trimmed_lines(&one.replacement);
-    wanted.is_empty() || !occurrences(text, &wanted).is_empty()
-}
-
 fn landed(text: &str, one: &Seam) -> bool {
-    occurrences(text, &trimmed_lines(&one.head)).is_empty() && seated_in(text, one)
+    if !occurrences(text, &trimmed_lines(&one.head)).is_empty() {
+        return false;
+    }
+    let replacement = trimmed_lines(&one.replacement);
+    replacement.is_empty() || !occurrences(text, &replacement).is_empty()
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {

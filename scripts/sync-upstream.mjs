@@ -87,13 +87,7 @@ function landPayload(payload, environment) {
 function landSeams(environment) {
   const cwd = mirrorRoot(seriesHome());
   const parts = seamParts(mirrorParts(environment));
-  const plan = planLanded({
-    at: cwd,
-    parts,
-    stamp: SEAMS_STAMP,
-    outputExists: () => seamsLaid(parts, SEAMS_STAMP, environment),
-  });
-  if (!plan.shouldBuild) return;
+  if (seamsLaid(parts, SEAMS_STAMP)) return;
   ensureTrees(compiledProjects(), environment);
   syncAbsorbedMembers();
   applySeams(environment);
