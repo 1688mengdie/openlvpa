@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import {
   REPOSITORY_ROOT,
   layDeclaredPackageManager,
-  layWasm32Toolchain,
   planLanded,
   run,
   speakRun,
@@ -69,6 +68,7 @@ function landMirror(environment) {
 
 function landPayload(payload, environment) {
   ensureTrees([payload], environment);
+  installOpenAlgoDependencies(payload, environment);
   buildOpenAlgoRuntime(payload);
 }
 
@@ -92,7 +92,6 @@ function expand(environment, payload) {
   landMirror(environment);
   landPayload(payload, environment);
   landSeams(environment);
-  installOpenAlgoDependencies(payload, environment);
 }
 
 function productParts(cwd) {
@@ -126,7 +125,6 @@ export async function compose(projects, environment) {
     expand(environment, payload);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
-    await layWasm32Toolchain(environment);
     return payload.id;
   } finally {
     rmSync(workPath(), { recursive: true, force: true });
