@@ -615,6 +615,11 @@ function cardTarget(card) {
   return named === undefined ? undefined : CARD_ASSIGNMENT.exec(named)[2];
 }
 
+function testCardTarget(card) {
+  const target = cardTarget(card);
+  return target === undefined || target === '' ? undefined : target;
+}
+
 function dropTestCards(text) {
   const lines = text.split(/\r?\n/u);
   const kept = [];
@@ -628,7 +633,7 @@ function dropTestCards(text) {
     let end = from + 1;
     while (end < lines.length && !/^[ \t]*\[/u.test(lines[end])) end += 1;
     const section = lines.slice(from, end);
-    if (!judgedName(cardTarget(section) ?? '')) {
+    if (testCardTarget(section) === undefined) {
       kept.push(...section);
     }
     from = end;
