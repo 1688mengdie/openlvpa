@@ -386,19 +386,19 @@ function splitClause(body) {
   return parts;
 }
 
-function cfgClauseHolds(clause) {
+function cfgClauseHolds(clause, test) {
   const one = clause.trim();
-  if (one === 'test') return false;
+  if (one === 'test') return test;
   const head = CFG_TEST_CLAUSE.exec(one);
   if (head === null) return true;
   const parts = splitClause(head[2]);
-  if (head[1] === 'not') return !cfgClauseHolds(head[2]);
-  if (head[1] === 'all') return parts.every((part) => cfgClauseHolds(part));
-  return parts.some((part) => cfgClauseHolds(part));
+  if (head[1] === 'not') return !cfgClauseHolds(head[2], test);
+  if (head[1] === 'all') return parts.every((part) => cfgClauseHolds(part, test));
+  return parts.some((part) => cfgClauseHolds(part, test));
 }
 
 function cfgOnlyTest(clause) {
-  return !cfgClauseHolds(clause);
+  return !cfgClauseHolds(clause, false) && cfgClauseHolds(clause, true);
 }
 
 function dropCfgTest(text) {
