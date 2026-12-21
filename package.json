@@ -2,6 +2,7 @@
   "name": "openlvpa",
   "private": true,
   "scripts": {
+    "expand": "node scripts/run-chain.mjs expand",
     "desktop:build": "node scripts/run-chain.mjs desktop:build",
     "desktop:dev": "node scripts/run-chain.mjs desktop:dev"
   }
