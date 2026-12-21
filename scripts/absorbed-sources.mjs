@@ -433,9 +433,10 @@ function cfgClauseHolds(clause, test) {
 }
 
 function cfgClauseOf(text, found, attrEnd) {
+  const opened = text.indexOf('(', found);
   let depth = 1;
   let quote = '';
-  let at = found + CFG_TEST_MARK.length;
+  let at = opened + 1;
   for (; at < attrEnd; at += 1) {
     const c = text[at];
     if (quote !== '') {
@@ -458,7 +459,7 @@ function cfgClauseOf(text, found, attrEnd) {
       if (depth === 0) break;
     }
   }
-  return text.slice(found + CFG_TEST_MARK.length, at);
+  return text.slice(opened + 1, at);
 }
 
 function cfgOnlyTest(clause) {
@@ -488,8 +489,7 @@ function testOnlyAttr(text, found, attrEnd) {
   if (head.startsWith(CFG_TEST_MARK)) return cfgOnlyTest(cfgClauseOf(text, found, attrEnd));
   const inner = head.slice(CFG_ATTR_TEST_MARK.length, -1).trimStart();
   if (!inner.startsWith('cfg(')) return false;
-  const opened = found + head.length - 1 - inner.length + 3;
-  return cfgOnlyTest(text.slice(opened + 1, cfgAttrEnd(text, opened) - 1));
+  return cfgOnlyTest(cfgClauseOf(text, found + head.length - 1 - inner.length, attrEnd));
 }
 
 function gatedCfgEnd(held) {
