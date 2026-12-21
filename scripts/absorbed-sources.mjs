@@ -425,6 +425,13 @@ function cfgOnlyTest(clause) {
   return !cfgClauseHolds(clause, false) && cfgClauseHolds(clause, true);
 }
 
+function gatedCfgEnd(held) {
+  const found = held.indexOf(CFG_TEST_MARK);
+  if (found < 0) return -1;
+  const attrEnd = cfgAttrEnd(held, found);
+  return attrEnd > 0 && cfgOnlyTest(cfgClauseOf(held, found, attrEnd)) ? attrEnd : -1;
+}
+
 function dropCfgTest(text) {
   let out = '';
   let at = 0;
@@ -440,10 +447,9 @@ function dropCfgTest(text) {
       at = found + CFG_TEST_MARK.length;
       continue;
     }
-    const inside = cfgClauseOf(text, found, attrEnd);
     const after = itemAfter(text, attrEnd);
     const lineStart = docStart(text, text.lastIndexOf('\n', found) + 1);
-    if (!cfgOnlyTest(inside) || /^[ \t]*(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]/u.test(text.slice(after))) {
+    if (gatedCfgEnd(text.slice(found, attrEnd)) < 0 || TEST_MODULE_DECLARATION.test(text.slice(after))) {
       out += text.slice(at, attrEnd);
       at = attrEnd;
       continue;
@@ -496,11 +502,27 @@ function testModuleJudged(attrs, head, target) {
 }
 
 function testModuleGated(attrs) {
-  return attrs.some((one) => {
-    const found = one.indexOf(CFG_TEST_MARK);
-    const attrEnd = found < 0 ? -1 : cfgAttrEnd(one, found);
-    return attrEnd > 0 && cfgOnlyTest(cfgClauseOf(one, found, attrEnd));
-  });
+  return gatedCfgEnd(attrs.join('\n')) > 0;
+}
+
+function moduleAttrs(kept) {
+  const held = kept.join('\n');
+  let doc = kept.length;
+  for (;;) {
+    if (doc === 0) break;
+    const line = kept[doc - 1];
+    if (!/^[ \t]*(#\[|\/\/\/)/u.test(line)) {
+      const at = held.lastIndexOf(CFG_TEST_MARK, held.length);
+      if (at < 0) break;
+      const end = cfgAttrEnd(held, at);
+      if (end !== held.length) break;
+      if (held.slice(at, end).indexOf('\n') < 0) break;
+      doc = held.slice(0, at).split('\n').length - 1;
+      break;
+    }
+    doc -= 1;
+  }
+  return doc;
 }
 
 function dropTestModules(text, at) {
@@ -514,8 +536,7 @@ function dropTestModules(text, at) {
       from += 1;
       continue;
     }
-    let doc = kept.length;
-    while (doc > 0 && /^[ \t]*(#\[|\/\/\/)/u.test(kept[doc - 1])) doc -= 1;
+    const doc = moduleAttrs(kept);
     const attrs = kept.slice(doc);
     const target = testModuleTarget(attrs, head[3], at);
     if (!testModuleJudged(attrs, head, target) && !testModuleGated(attrs)) {
