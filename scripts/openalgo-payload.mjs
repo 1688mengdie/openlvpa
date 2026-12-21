@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   backend,
@@ -25,6 +25,19 @@ const FRONTEND_INSTALL = ['ci'];
 
 const FRONTEND_BUILD = ['run', 'build'];
 
+const JUDGMENT_PATHS = [
+  '.github',
+  'test',
+  'frontend/e2e',
+  'frontend/src/test',
+  'frontend/src/evals',
+  'frontend/playwright.config.ts',
+  'frontend/playwright.parity.config.ts',
+  'frontend/vitest.config.ts',
+  'frontend/vitest.evals.config.ts',
+  'frontend/tsconfig.test.json',
+];
+
 function seated(project) {
   const source = takeRoot(project);
   const stated = backend(project);
@@ -45,9 +58,19 @@ export function installOpenAlgoDependencies(project, environment) {
   });
 }
 
+function stripJudgment(...places) {
+  for (const place of places) {
+    for (const one of JUDGMENT_PATHS) {
+      rmSync(join(place, ...segmentsOf(one)), { recursive: true, force: true });
+    }
+  }
+}
+
 export function buildOpenAlgoRuntime(project, environment) {
   const held = seated(project);
+  stripJudgment(held.served, held.landed);
   landPayload(held.served, project);
+  stripJudgment(held.landed);
   return buildOpenAlgoFrontend(held, environment);
 }
 
