@@ -74,16 +74,6 @@
           "replacement": ""
         },
         {
-          "file": "src/agentic/tools/implementations/agent_collaboration/tests.rs",
-          "head": "    execution::{requested_subagent_type_is_allowed, resolved_subagent_is_available},\n",
-          "replacement": ""
-        },
-        {
-          "file": "src/agentic/tools/implementations/agent_collaboration/tests.rs",
-          "head": "#[test]\nfn external_subagent_validation_accepts_model_emitted_casing() {\n    let available = vec![\"FileFinder\".to_string(), \"explore\".to_string()];\n\n    assert!(resolved_subagent_is_available(\n        &available,\n        \"Explore\",\n        \"external_subagent_runtime:opencode-plugin:explore\"\n    ));\n}\n\n#[test]\nfn fresh_subagent_type_validation_rejects_unknown_and_wrong_case_before_resolution() {\n    let available = vec![\"Explore\".to_string(), \"GeneralPurpose\".to_string()];\n\n    assert!(requested_subagent_type_is_allowed(&available, \"Explore\"));\n    assert!(!requested_subagent_type_is_allowed(&available, \"explore\"));\n    assert!(!requested_subagent_type_is_allowed(\n        &available,\n        \"GhostAgent\"\n    ));\n}\n\n",
-          "replacement": ""
-        },
-        {
           "file": "src/agentic/coordination/coordinator.rs",
           "function": "delegation_policy_for_agent_turn",
           "head": "    match agent_type {\n        \"Ultimate\" => Ok(DelegationPolicy::swarm_root()),\n        agent_type if is_swarm_delegate_agent_type(agent_type) => Err(OpenBitFunError::tool(\n            \"Swarm agent session is missing its persisted tree node\".to_string(),\n        )),\n        _ => Ok(DelegationPolicy::top_level()),\n    }",
