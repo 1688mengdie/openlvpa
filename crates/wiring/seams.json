@@ -198,11 +198,6 @@
           "file": "src/miniapp/builtin.rs",
           "head": "        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n];",
           "replacement": "        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 1,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];"
-        },
-        {
-          "file": "src/miniapp/builtin.rs",
-          "head": "                \"builtin-ppt-live\",\n            ]",
-          "replacement": "                \"builtin-ppt-live\",\n                \"openalgo\",\n            ]"
         }
       ]
     },
@@ -223,11 +218,6 @@
           "file": "src/engine/session_control.rs",
           "head": "#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionControlAgentType {\n    pub const fn as_str(&self) -> &'static str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n        }\n    }\n}",
           "replacement": "#[derive(Debug, Clone, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    Agentic,\n    Cowork,\n    DeepResearch,\n    /// The mode name a caller wrote, kept in the spelling it was written in.\n    /// Carrying it rather than folding it to a known variant is what lets the\n    /// registry, not this declaration, answer which modes exist.\n    Other(String),\n}\n\nimpl SessionControlAgentType {\n    /// Fold the spellings the closed form used to accept onto the variant each\n    /// named, and keep every other string as it was written.\n    fn from_raw(raw: String) -> Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" => Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" => Self::Cowork,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" => Self::DeepResearch,\n            _ => Self::Other(raw),\n        }\n    }\n\n    /// The mode name as the caller wrote it. A folded spelling answers the name\n    /// the closed form knew it by, so the fold is invisible to a reader that\n    /// only wants the mode.\n    pub fn as_str(&self) -> &str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Cowork => \"Cowork\",\n            Self::DeepResearch => \"DeepResearch\",\n            Self::Other(raw) => raw.as_str(),\n        }\n    }\n}\n\n/// Read the string the caller wrote and fold it by name, rather than deriving a\n/// closed set. Which of the folded names the registry holds is not this type's\n/// question: the gate that owns the registry's answer is the tool's own\n/// validation, so a string this type does not know is carried, not refused.\nimpl<'de> Deserialize<'de> for SessionControlAgentType {\n    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\n    where\n        D: serde::Deserializer<'de>,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
-        },
-        {
-          "file": "src/engine/session_control.rs",
-          "head": "        let cowork: SessionControlAgentType =\n            serde_json::from_value(json!(\"Cowork\")).expect(\"legacy Cowork should deserialize\");\n        assert_eq!(cowork.as_str(), \"Standard\");",
-          "replacement": "        let cowork: SessionControlAgentType =\n            serde_json::from_value(json!(\"Cowork\")).expect(\"legacy Cowork should deserialize\");\n        assert_eq!(cowork.as_str(), \"Cowork\");"
         }
       ]
     },
