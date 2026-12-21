@@ -54,6 +54,8 @@ const JUDGED_DIRECTORIES = Object.freeze([
 
 const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(\.test\.py$)|(^tests?\.rs$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
 
+const JUDGED_SCRIPTS = /(^|:)test($|:)|(^|:)e2e($|:)/i;
+
 function judgedName(name) {
   return JUDGED_DIRECTORIES.includes(name) || JUDGED_NAMES.test(name);
 }
@@ -353,7 +355,7 @@ function dropJudgedScripts(where) {
   const card = JSON.parse(readFileSync(at, 'utf8'));
   if (card.scripts === undefined) return;
   const kept = Object.entries(card.scripts).filter(
-    ([name]) => !(name.startsWith('test:') || name.startsWith('e2e:')),
+    ([name]) => !JUDGED_SCRIPTS.test(name),
   );
   if (kept.length === Object.keys(card.scripts).length) return;
   card.scripts = Object.fromEntries(kept);
