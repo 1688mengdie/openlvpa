@@ -474,7 +474,8 @@ function testModuleJudged(attrs, head, target) {
 function testModuleGated(attrs) {
   return attrs.some((one) => {
     const found = one.indexOf(CFG_TEST_MARK);
-    return found >= 0 && cfgOnlyTest(one.slice(found + CFG_TEST_MARK.length, one.lastIndexOf(')')));
+    const attrEnd = found < 0 ? -1 : cfgAttrEnd(one, found);
+    return attrEnd > 0 && cfgOnlyTest(one.slice(found + CFG_TEST_MARK.length, attrEnd - 1));
   });
 }
 
