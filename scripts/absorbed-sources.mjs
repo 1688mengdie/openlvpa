@@ -348,7 +348,7 @@ function cfgOnlyTest(clause) {
   if (head === null) return false;
   if (head[1] === 'not') return false;
   const parts = splitClause(head[2]);
-  if (head[1] === 'all') return parts.every((part) => cfgOnlyTest(part));
+  if (head[1] === 'all') return parts.some((part) => cfgOnlyTest(part));
   return parts.every((part) => cfgOnlyTest(part));
 }
 
