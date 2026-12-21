@@ -39,8 +39,6 @@ const WORK_PLACE = '中间区';
 
 export const CARRIED_DIRECTORIES = ['.git', '.github', 'node_modules', '__pycache__', '.venv'];
 
-const CARRIED_ARCHIVES = ['scripts/ci'];
-
 const JUDGED_DIRECTORIES = Object.freeze([
   'tests',
   'test',
@@ -56,18 +54,14 @@ const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js
 
 const JUDGED_SCRIPTS = /(^|:)test($|:)|(^|:)e2e($|:)/i;
 
+const JUDGED_ARCHIVE = /\.(test\.[^.]+|md)$/iu;
+
 function judgedName(name) {
   return JUDGED_DIRECTORIES.includes(name) || JUDGED_NAMES.test(name);
 }
 
-function judgedAt(parts) {
-  const where = parts.join('/');
-  return CARRIED_ARCHIVES.includes(where);
-}
-
 export function judgedPath(place) {
-  const parts = segmentsOf(place);
-  return parts.some((part) => CARRIED_DIRECTORIES.includes(part) || judgedName(part)) || judgedAt(parts);
+  return segmentsOf(place).some((part) => CARRIED_DIRECTORIES.includes(part) || judgedName(part));
 }
 
 export function pruneJudged(root, prefix = []) {
@@ -215,7 +209,7 @@ function carryScripts(from, to, prefix) {
   mkdirSync(to, { recursive: true });
   for (const entry of readdirSync(from, { withFileTypes: true })) {
     const parts = [...prefix, entry.name];
-    if (judgedPath(parts.join('/'))) continue;
+    if (judgedPath(parts.join('/')) || JUDGED_ARCHIVE.test(entry.name)) continue;
     const source = join(from, entry.name);
     const target = join(to, entry.name);
     if (entry.isDirectory()) {
@@ -404,8 +398,17 @@ function judgedScript(name, value) {
 }
 
 function dropJudgedScripts(where) {
-  const at = join(where, 'package.json');
-  if (!existsSync(at)) return;
+  for (const entry of readdirSync(where, { withFileTypes: true })) {
+    const at = join(where, entry.name);
+    if (entry.isDirectory()) {
+      dropJudgedScripts(at);
+      continue;
+    }
+    if (entry.name === 'package.json') dropJudgedScript(at);
+  }
+}
+
+function dropJudgedScript(at) {
   const card = JSON.parse(readFileSync(at, 'utf8'));
   if (card.scripts === undefined) return;
   const held = new Map(Object.entries(card.scripts));
