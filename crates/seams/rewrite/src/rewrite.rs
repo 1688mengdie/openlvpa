@@ -97,11 +97,10 @@ fn apply_seams<T>(
         let mut out = String::with_capacity(standing.len() + written.len());
         out.push_str(&standing[..range.start]);
         out.push_str(&written);
-        let rest = &standing[range.end..];
-        if !written.is_empty() && !written.ends_with('\n') && !rest.is_empty() && !rest.starts_with('\n') {
+        if !written.is_empty() && !written.ends_with('\n') && range.end > range.start {
             out.push('\n');
         }
-        out.push_str(rest);
+        out.push_str(&standing[range.end..]);
         texts[at] = out;
     }
     for (file, text) in opened.iter().zip(texts.iter()) {
@@ -153,7 +152,12 @@ fn occurrences(text: &str, wanted: &[&str]) -> Vec<Range<usize>> {
             .all(|(line, want)| line.trim() == *want)
         {
             let last = index + wanted.len() - 1;
-            found.push(starts[index]..starts[last] + held[last].len());
+            let tail = starts[last] + held[last].len();
+            let close = match text.as_bytes().get(tail) {
+                Some(b'\n') => tail + 1,
+                _ => tail,
+            };
+            found.push(starts[index]..close);
         }
     }
     found
