@@ -239,6 +239,21 @@ export function layFresh(from, to, options) {
   });
 }
 
+function rawStringAt(text, at) {
+  if (text[at] !== 'r' || /[A-Za-z0-9_]/.test(text[at - 1] ?? '')) return -1;
+  let i = at + 1;
+  while (text[i] === '#') i += 1;
+  return text[i] === '"' ? i - at - 1 : -1;
+}
+
+function rawStringEnd(text, open, hashes) {
+  for (let i = open + hashes + 1; i < text.length; i += 1) {
+    if (text[i] !== '"') continue;
+    if (text.slice(i + 1, i + 1 + hashes) === '#'.repeat(hashes)) return i + hashes + 1;
+  }
+  return text.length;
+}
+
 function itemEnd(text, at) {
   let depth = 0;
   let inString = false;
@@ -290,6 +305,18 @@ function itemEnd(text, at) {
       i += 1;
       continue;
     }
+    if (c === 'b' && text[i + 1] === 'r') {
+      const hashes = rawStringAt(text, i + 1);
+      if (hashes >= 0) {
+        i = rawStringEnd(text, i + 1, hashes) - 1;
+        continue;
+      }
+    }
+    const rawHashes = rawStringAt(text, i);
+    if (rawHashes >= 0) {
+      i = rawStringEnd(text, i, rawHashes) - 1;
+      continue;
+    }
     if (c === '"') {
       inString = true;
       continue;
@@ -324,10 +351,11 @@ function itemAfter(text, from) {
     while (at < text.length && (text[at] === ' ' || text[at] === '\t')) at += 1;
     if (text[at] === '\r') at += 1;
     if (text[at] === '\n') at += 1;
-    if (!/^[ \t]*(#\[|#!\[)/u.test(text.slice(at))) break;
-    const closed = text.indexOf(']', at);
+    if (!/^[ \t]*(#!?\[)/u.test(text.slice(at))) break;
+    while (at < text.length && (text[at] === ' ' || text[at] === '\t')) at += 1;
+    const closed = cfgAttrEnd(text, at);
     if (closed < 0) break;
-    at = closed + 1;
+    at = closed;
   }
   return at;
 }
@@ -356,6 +384,11 @@ function cfgAttrEnd(text, from) {
     if (quote !== '') {
       if (c === '\\') i += 1;
       else if (c === quote) quote = '';
+      continue;
+    }
+    const rawHashes = rawStringAt(text, i);
+    if (rawHashes >= 0) {
+      i = rawStringEnd(text, i, rawHashes) - 1;
       continue;
     }
     if (c === '"' || c === "'") {
@@ -408,6 +441,11 @@ function cfgClauseOf(text, found, attrEnd) {
       else if (c === quote) quote = '';
       continue;
     }
+    const rawHashes = rawStringAt(text, at);
+    if (rawHashes >= 0) {
+      at = rawStringEnd(text, at, rawHashes) - 1;
+      continue;
+    }
     if (c === '"' || c === "'") {
       quote = c;
       continue;
@@ -425,42 +463,65 @@ function cfgOnlyTest(clause) {
   return !cfgClauseHolds(clause, false) && cfgClauseHolds(clause, true);
 }
 
-function gatedCfgEnd(held) {
+const TEST_ATTR = '#[test]';
+
+function testAttrOf(held) {
   const found = held.indexOf(CFG_TEST_MARK);
+  const plain = held.indexOf(TEST_ATTR);
+  if (found < 0) return plain < 0 ? -1 : plain;
+  return plain < 0 || found < plain ? found : plain;
+}
+
+function attrEndOf(text, found) {
+  return text[found] === '#' && text.slice(found, found + TEST_ATTR.length) === TEST_ATTR
+    ? found + TEST_ATTR.length
+    : cfgAttrEnd(text, found);
+}
+
+function testOnlyAttr(text, found, attrEnd) {
+  const attr = text.slice(found, attrEnd);
+  if (attr === TEST_ATTR) return true;
+  const clause = cfgClauseOf(text, found, attrEnd);
+  if (cfgOnlyTest(clause)) return true;
+  return /^[ \t]*not[ \t]*\([^]*\)$/u.test(clause.trim()) && cfgClauseHolds(clause, false);
+}
+
+function gatedCfgEnd(held) {
+  const found = testAttrOf(held);
   if (found < 0) return -1;
-  const attrEnd = cfgAttrEnd(held, found);
-  return attrEnd > 0 && cfgOnlyTest(cfgClauseOf(held, found, attrEnd)) ? attrEnd : -1;
+  const attrEnd = attrEndOf(held, found);
+  return attrEnd > 0 && testOnlyAttr(held, found, attrEnd) ? attrEnd : -1;
 }
 
 function dropCfgTest(text) {
   let out = '';
   let at = 0;
   while (at < text.length) {
-    const found = text.indexOf(CFG_TEST_MARK, at);
+    const found = testAttrOf(text.slice(at));
     if (found < 0) {
       out += text.slice(at);
       break;
     }
-    const attrEnd = cfgAttrEnd(text, found);
+    const start = at + found;
+    const attrEnd = attrEndOf(text, start);
     if (attrEnd < 0) {
-      out += text.slice(at, found + CFG_TEST_MARK.length);
-      at = found + CFG_TEST_MARK.length;
+      out += text.slice(at, start + 1);
+      at = start + 1;
       continue;
     }
     const after = itemAfter(text, attrEnd);
-    const lineStart = docStart(text, text.lastIndexOf('\n', found) + 1);
-    if (gatedCfgEnd(text.slice(found, attrEnd)) < 0 || TEST_MODULE_DECLARATION.test(text.slice(after))) {
+    if (!testOnlyAttr(text, start, attrEnd) || TEST_MODULE_DECLARATION.test(text.slice(after))) {
       out += text.slice(at, attrEnd);
       at = attrEnd;
       continue;
     }
     if (after >= text.length) {
-      out += text.slice(at, lineStart);
+      out += text.slice(at, docStart(text, text.lastIndexOf('\n', start) + 1));
       break;
     }
     const end = itemEnd(text, after);
     const stop = end.close >= 0 ? end.close : end.semi;
-    out += text.slice(at, lineStart);
+    out += text.slice(at, docStart(text, text.lastIndexOf('\n', start) + 1));
     at = stop;
     if (text[at] === '\r') at += 1;
     if (text[at] === '\n') at += 1;
@@ -477,7 +538,7 @@ function dropCfgTestUnder(where) {
     }
     if (!entry.name.endsWith('.rs')) continue;
     const text = readFileSync(at, 'utf8');
-    if (!text.includes(CFG_TEST_MARK)) continue;
+    if (!text.includes(CFG_TEST_MARK) && !text.includes(TEST_ATTR)) continue;
     const cut = dropCfgTest(text);
     if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
@@ -502,7 +563,7 @@ function testModuleJudged(attrs, head, target) {
 }
 
 function testModuleGated(attrs) {
-  return attrs.some((one) => gatedCfgEnd(one) > 0);
+  return attrs.some((one) => gatedCfgEnd(one) > 0 || /^[ \t]*#\[test\]/u.test(one));
 }
 
 function attributeStart(held, end) {
@@ -513,6 +574,11 @@ function attributeStart(held, end) {
     const c = held[at];
     if (quote !== '') {
       if (c === quote && held[at - 1] !== '\\') quote = '';
+      continue;
+    }
+    const rawHashes = rawStringAt(held, at);
+    if (rawHashes >= 0) {
+      at -= rawStringEnd(held, at, rawHashes) - at - 1;
       continue;
     }
     if (c === '"' || c === "'") {
