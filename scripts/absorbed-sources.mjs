@@ -493,6 +493,35 @@ function gatedCfgEnd(held) {
   return attrEnd > 0 && testOnlyAttr(held, found, attrEnd) ? attrEnd : -1;
 }
 
+function itemHead(text, from) {
+  let at = from;
+  while (at < text.length) {
+    const c = text[at];
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === ',') at += 1;
+    else if (c === '/' && text[at + 1] === '/') {
+      const next = text.indexOf('\n', at);
+      if (next < 0) return text.length;
+      at = next + 1;
+    } else if (c === '/' && text[at + 1] === '*') {
+      const next = text.indexOf('*/', at + 2);
+      if (next < 0) return text.length;
+      at = next + 2;
+    } else if (c === '#' && (text[at + 1] === '[' || (text[at + 1] === '!' && text[at + 2] === '['))) {
+      const closed = cfgAttrEnd(text, at);
+      if (closed < 0) return text.length;
+      at = closed;
+    } else break;
+  }
+  return at;
+}
+
+function gatedAfter(text, at) {
+  const head = itemHead(text, at);
+  if (text.slice(head, head + TEST_ATTR.length) === TEST_ATTR) return true;
+  if (!/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]/u.test(text.slice(head))) return false;
+  return TEST_MODULE_DECLARATION.test(text.slice(head)) || /^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+[A-Za-z0-9_]+[ \t]*\{/u.test(text.slice(head));
+}
+
 function dropCfgTest(text) {
   let out = '';
   let at = 0;
@@ -509,20 +538,26 @@ function dropCfgTest(text) {
       at = start + 1;
       continue;
     }
-    const after = itemAfter(text, attrEnd);
+    const after = itemHead(text, attrEnd);
+    if (gatedAfter(text, after)) {
+      out += text.slice(at, attrEnd);
+      at = attrEnd;
+      continue;
+    }
     if (!testOnlyAttr(text, start, attrEnd) || TEST_MODULE_DECLARATION.test(text.slice(after))) {
       out += text.slice(at, attrEnd);
       at = attrEnd;
       continue;
     }
+    const lineStart = docStart(text, text.lastIndexOf('\n', start) + 1);
     if (after >= text.length) {
-      out += text.slice(at, docStart(text, text.lastIndexOf('\n', start) + 1));
+      out += text.slice(at, lineStart);
       break;
     }
     const end = itemEnd(text, after);
-    const stop = end.close >= 0 ? end.close : end.semi;
-    out += text.slice(at, docStart(text, text.lastIndexOf('\n', start) + 1));
-    at = stop;
+    const tail = end.close >= 0 ? end.close : end.semi;
+    out += text.slice(at, lineStart);
+    at = tail;
     if (text[at] === '\r') at += 1;
     if (text[at] === '\n') at += 1;
   }
