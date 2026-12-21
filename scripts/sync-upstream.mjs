@@ -59,6 +59,7 @@ function landSeams(environment) {
 }
 
 function expand(environment, payload) {
+  rmSync(productRoot(), { recursive: true, force: true });
   landMirror(environment);
   landPayload(payload, environment);
   landSeams(environment);
