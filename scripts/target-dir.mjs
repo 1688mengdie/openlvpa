@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { REPOSITORY_ROOT, miniappBundlePlace, productRoot, workPath } from './absorbed-sources.mjs';
 
 export { REPOSITORY_ROOT };
@@ -62,10 +61,6 @@ const MADE_BY_UV = 'uv';
 const UV_BIN = join(homedir(), '.local', 'bin');
 
 const UV_RELEASE_URL = 'https://api.github.com/repos/astral-sh/uv/releases/latest';
-
-const WASM_CC = 'CC_wasm32_unknown_unknown';
-
-const WASM_AR = 'AR_wasm32_unknown_unknown';
 
 const RUSTUP_INIT_URL = 'https://win.rustup.rs/x86_64';
 
@@ -189,10 +184,6 @@ async function fetchTo(url, at) {
   return at;
 }
 
-async function absorbedNsh() {
-  return import(pathToFileURL(join(productRoot(), 'scripts', 'ci', 'install-nsh.mjs')).href);
-}
-
 function wordOf(words, key, what) {
   const held = words[key];
   if (held === undefined) throw new Error(`[target-dir] ${what} states no word for ${key}`);
@@ -267,10 +258,6 @@ function plantInto(content, home) {
   for (const name of readdirSync(content)) {
     cpSync(join(content, name), join(home, name), { recursive: true });
   }
-}
-
-export async function layWasm32Toolchain(environment) {
-  return environment;
 }
 
 const TRUST_PEM = 'ca-trust.pem';
