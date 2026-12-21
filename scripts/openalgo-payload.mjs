@@ -53,7 +53,7 @@ export function installOpenAlgoDependencies(project, environment) {
   });
   if (!plan.shouldBuild) return;
   mkdirSync(dirname(held.runtime), { recursive: true });
-  run('uv', [...SYNC_ARGS, '--project', held.source], held.landed, {
+  run('uv', [...SYNC_ARGS, '--project', held.source], held.source, {
     ...environment,
     UV_PROJECT_ENVIRONMENT: held.runtime,
   });
