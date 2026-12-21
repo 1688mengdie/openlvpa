@@ -160,7 +160,7 @@ export function seamRoot() {
 
 function hiddenFromWalk(where) {
   const parts = segmentsOf(where);
-  return parts.some((part) => CARRIED_DIRECTORIES.includes(part) || part.startsWith('.lvpa-'));
+  return parts.some((part) => CARRIED_DIRECTORIES.includes(part));
 }
 
 export function layFresh(from, to, options) {

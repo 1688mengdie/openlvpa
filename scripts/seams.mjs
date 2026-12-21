@@ -9,17 +9,11 @@ import {
   segmentsOf,
   workPath,
 } from './absorbed-sources.mjs';
-import { planLanded, standRun, treeFingerprint } from './target-dir.mjs';
+import { standRun } from './target-dir.mjs';
 
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
-const WIRING_SOURCE = 'crates/wiring';
-
 const REWRITE_CRATE = 'crates/seams/rewrite';
-
-const SEAMS_SOURCE = 'crates/seams';
-
-const SCRIPTS_SOURCE = 'scripts';
 
 const EDGE_CRATE = 'lvpa_edge';
 
@@ -160,25 +154,6 @@ function seamsStand(rewrite, tool, environment) {
   } catch {
     return false;
   }
-}
-
-export function seamParts(mirror = []) {
-  return [
-    ['members', treeFingerprint(join(REPOSITORY_ROOT, ...segmentsOf(SEAMS_SOURCE)))],
-    ['wiring', treeFingerprint(join(REPOSITORY_ROOT, ...segmentsOf(WIRING_SOURCE)))],
-    ['scripts', treeFingerprint(join(REPOSITORY_ROOT, ...segmentsOf(SCRIPTS_SOURCE)))],
-    ...mirror.map(([name, value]) => [`mirror:${name}`, value]),
-  ];
-}
-
-export function seamsLaid(parts, seamStamp) {
-  const plan = planLanded({
-    at: seamRoot(),
-    parts,
-    stamp: seamStamp,
-    outputExists: () => existsSync(join(seamRoot(), CARD)),
-  });
-  return !plan.shouldBuild;
 }
 
 export function applySeams(environment = process.env) {

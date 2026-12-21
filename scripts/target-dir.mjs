@@ -1,5 +1,4 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
@@ -422,74 +421,6 @@ export async function layToolchain(environment = process.env) {
   }
   await layUv(lifted);
   return carriedTrust(lifted, bridged);
-}
-
-const SKIPPED_DIRECTORIES = ['.git', 'node_modules', '__pycache__', '.venv', 'target'];
-
-const LANDED_STAMP = '.lvpa-stamp.json';
-
-function digestedTree(at, prefix = '') {
-  if (!existsSync(at)) return [];
-  const held = statSync(at);
-  if (held.isFile()) {
-    return [{ relative: prefix, content: readFileSync(at) }];
-  }
-  if (!held.isDirectory()) return [];
-  const entries = readdirSync(at, { withFileTypes: true })
-    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-  return entries.flatMap((entry) => {
-    if (SKIPPED_DIRECTORIES.includes(entry.name)) return [];
-    return digestedTree(join(at, entry.name), prefix === '' ? entry.name : `${prefix}/${entry.name}`);
-  });
-}
-
-function fingerprintOf(files) {
-  const hash = createHash('sha512');
-  hash.update(`files:${files.length}\n`);
-  for (const file of files) {
-    hash.update(`${file.relative}\0${file.content.length}\0`);
-    hash.update(file.content);
-    hash.update('\0');
-  }
-  return hash.digest('hex');
-}
-
-export function treeFingerprint(at) {
-  return fingerprintOf(digestedTree(at));
-}
-
-const LANDED_SCHEMA = 1;
-
-function landedFingerprint(parts) {
-  const hash = createHash('sha256');
-  hash.update(`schema:${LANDED_SCHEMA}\n`);
-  for (const [name, value] of parts) hash.update(`${name}:${value}\n`);
-  return hash.digest('hex');
-}
-
-function landedStamp(at, name = LANDED_STAMP) {
-  return join(at, name);
-}
-
-export function planLanded({ at, parts, outputExists, stamp = LANDED_STAMP }) {
-  if (!outputExists()) return { shouldBuild: true, reason: 'landed output incomplete' };
-  const stampPath = landedStamp(at, stamp);
-  if (!existsSync(stampPath)) return { shouldBuild: true, reason: 'missing build stamp' };
-  let held;
-  try {
-    held = JSON.parse(readFileSync(stampPath, 'utf8'));
-  } catch {
-    return { shouldBuild: true, reason: 'unreadable build stamp' };
-  }
-  if (held?.schema !== LANDED_SCHEMA || held?.fingerprint !== landedFingerprint(parts)) {
-    return { shouldBuild: true, reason: 'landed sources changed' };
-  }
-  return { shouldBuild: false, reason: 'up to date' };
-}
-
-export function stampLanded(at, parts, stamp = LANDED_STAMP) {
-  mkdirSync(at, { recursive: true });
-  writeFileSync(landedStamp(at, stamp), `${JSON.stringify({ schema: LANDED_SCHEMA, fingerprint: landedFingerprint(parts) })}\n`);
 }
 
 export async function layDeclaredPackageManager(environment) {
