@@ -362,6 +362,8 @@ function itemAfter(text, from) {
 
 const CFG_TEST_MARK = '#[cfg(';
 
+const CFG_ATTR_TEST_MARK = '#[cfg_attr(';
+
 const CFG_TEST_CLAUSE = /^(not|all|any)[ \t]*\(([^]*)\)$/u;
 
 function docStart(text, lineStart) {
@@ -466,10 +468,12 @@ function cfgOnlyTest(clause) {
 const TEST_ATTR = '#[test]';
 
 function testAttrOf(held) {
-  const found = held.indexOf(CFG_TEST_MARK);
-  const plain = held.indexOf(TEST_ATTR);
-  if (found < 0) return plain < 0 ? -1 : plain;
-  return plain < 0 || found < plain ? found : plain;
+  let at = -1;
+  for (const mark of [CFG_TEST_MARK, CFG_ATTR_TEST_MARK, TEST_ATTR]) {
+    const found = held.indexOf(mark);
+    if (found >= 0 && (at < 0 || found < at)) at = found;
+  }
+  return at;
 }
 
 function attrEndOf(text, found) {
@@ -479,8 +483,13 @@ function attrEndOf(text, found) {
 }
 
 function testOnlyAttr(text, found, attrEnd) {
-  if (text.slice(found, attrEnd) === TEST_ATTR) return true;
-  return cfgOnlyTest(cfgClauseOf(text, found, attrEnd));
+  const head = text.slice(found, attrEnd);
+  if (head === TEST_ATTR) return true;
+  if (head.startsWith(CFG_TEST_MARK)) return cfgOnlyTest(cfgClauseOf(text, found, attrEnd));
+  const inner = head.slice(CFG_ATTR_TEST_MARK.length, -1).trimStart();
+  if (!inner.startsWith('cfg(')) return false;
+  const opened = found + head.length - 1 - inner.length + 3;
+  return cfgOnlyTest(text.slice(opened + 1, cfgAttrEnd(text, opened) - 1));
 }
 
 function gatedCfgEnd(held) {
@@ -570,7 +579,7 @@ function dropCfgTestUnder(where) {
     }
     if (!entry.name.endsWith('.rs')) continue;
     const text = readFileSync(at, 'utf8');
-    if (!text.includes(CFG_TEST_MARK) && !text.includes(TEST_ATTR)) continue;
+    if (testAttrOf(text) < 0) continue;
     const cut = dropCfgTest(text);
     if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
