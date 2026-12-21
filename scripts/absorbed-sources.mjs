@@ -52,7 +52,7 @@ const JUDGED_DIRECTORIES = Object.freeze([
   'playwright',
 ]);
 
-const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
+const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)|(^tests?\.rs$)/i;
 
 function judgedName(name) {
   return JUDGED_DIRECTORIES.includes(name) || JUDGED_NAMES.test(name);
