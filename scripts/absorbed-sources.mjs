@@ -349,7 +349,7 @@ function cfgOnlyTest(clause) {
   if (head[1] === 'not') return false;
   const parts = splitClause(head[2]);
   if (head[1] === 'all') return parts.every((part) => cfgOnlyTest(part));
-  return parts.some((part) => cfgOnlyTest(part));
+  return parts.every((part) => cfgOnlyTest(part));
 }
 
 function dropCfgTest(text) {
