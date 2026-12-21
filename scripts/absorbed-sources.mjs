@@ -428,7 +428,7 @@ function testMark(clause) {
 function cfgClauseHolds(clause, test) {
   const one = clause.trim();
   const head = CFG_TEST_CLAUSE.exec(one);
-  if (head === null) return testMark(one) === test;
+  if (head === null) return testMark(one) ? test : true;
   const parts = splitClause(head[2]);
   if (head[1] === 'not') return !cfgClauseHolds(head[2], test);
   if (head[1] === 'all') return parts.every((part) => cfgClauseHolds(part, test));
@@ -502,6 +502,14 @@ function gatedCfgEnd(held) {
   return attrEnd > 0 && testOnlyAttr(held, found, attrEnd) ? attrEnd : -1;
 }
 
+function testItemEnd(text, at, attrEnd, start) {
+  const head = itemHead(text, at);
+  if (text.slice(head, head + TEST_ATTR.length) === TEST_ATTR) return head + TEST_ATTR.length;
+  const named = TEST_MODULE_DECLARATION.exec(text.slice(head));
+  if (named === null || !testOnlyAttr(text, start, attrEnd)) return -1;
+  return head + named[0].length;
+}
+
 function itemHead(text, from) {
   let at = from;
   while (at < text.length) {
@@ -524,13 +532,6 @@ function itemHead(text, from) {
   return at;
 }
 
-function gatedAfter(text, at) {
-  const head = itemHead(text, at);
-  if (text.slice(head, head + TEST_ATTR.length) === TEST_ATTR) return true;
-  if (!/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]/u.test(text.slice(head))) return false;
-  return TEST_MODULE_DECLARATION.test(text.slice(head)) || /^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+[A-Za-z0-9_]+[ \t]*\{/u.test(text.slice(head));
-}
-
 function dropCfgTest(text) {
   let out = '';
   let at = 0;
@@ -548,12 +549,13 @@ function dropCfgTest(text) {
       continue;
     }
     const after = itemHead(text, attrEnd);
-    if (gatedAfter(text, after)) {
+    const gated = testItemEnd(text, after, attrEnd, start);
+    if (gated >= 0) {
       out += text.slice(at, attrEnd);
-      at = attrEnd;
+      at = gated;
       continue;
     }
-    if (!testOnlyAttr(text, start, attrEnd) || TEST_MODULE_DECLARATION.test(text.slice(after))) {
+    if (!testOnlyAttr(text, start, attrEnd)) {
       out += text.slice(at, attrEnd);
       at = attrEnd;
       continue;
@@ -588,7 +590,7 @@ function dropCfgTestUnder(where) {
   }
 }
 
-const TEST_MODULE_DECLARATION = /^([ \t]*)(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+([A-Za-z0-9_]+)[ \t]*;/u;
+const TEST_MODULE_DECLARATION = /^([ \t]*)(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+([A-Za-z0-9_]+)[ \t]*[;{]/u;
 
 function testModuleTarget(attrs, name, at) {
   const path = attrs.find((one) => /^[ \t]*#\[[ \t]*path[ \t]*=/u.test(one));
