@@ -136,6 +136,12 @@ fn landed(text: &str, replacement: &str) -> bool {
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
+    if one.replacement.is_empty() {
+        return Ok(match text.find(&one.head) {
+            Some(at) => (at..at + one.head.len(), String::new()),
+            None => (0..0, String::new()),
+        });
+    }
     if landed(text, &one.replacement) {
         return Ok((0..0, String::new()));
     }
