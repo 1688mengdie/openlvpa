@@ -277,11 +277,15 @@ function settleWasm32(held, environment) {
 
 export async function layWasm32Toolchain(environment) {
   const { findWasm32Toolchain } = await absorbedNsh();
-  if (!findWasm32Toolchain(environment, process.platform)?.cc) {
-    standRun(MADE_BY_RUSTUP, ['target', 'add', 'wasm32-unknown-unknown'], { environment });
-    standRun(MADE_BY_RUSTUP, ['component', 'add', 'llvm-tools'], { environment });
+  standRun(MADE_BY_RUSTUP, ['target', 'add', 'wasm32-unknown-unknown'], { environment });
+  standRun(MADE_BY_RUSTUP, ['component', 'add', 'llvm-tools'], { environment });
+  let held;
+  try {
+    held = findWasm32Toolchain(environment, process.platform);
+  } catch {
+    return environment;
   }
-  return settleWasm32(findWasm32Toolchain(environment, process.platform), environment);
+  return settleWasm32(held, environment);
 }
 
 const TRUST_PEM = 'ca-trust.pem';
