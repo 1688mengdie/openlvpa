@@ -454,6 +454,50 @@ function judgedScript(name, value) {
   return JUDGED_SCRIPTS.test(name) || /node\s+--test\b/u.test(value);
 }
 
+const TEST_CARD_SECTION = /^[ \t]*\[\[test\]\][ \t]*$/u;
+
+function cardTarget(card, section) {
+  const named = /^name[ \t]*=[ \t]*"([^"]*)"[ \t]*$/u.exec(section);
+  const at = /^path[ \t]*=[ \t]*"([^"]*)"[ \t]*$/u.exec(section);
+  return at === null ? named?.[1] : basename(at[1], '.rs');
+}
+
+function dropTestCards(text, at) {
+  const lines = text.split('\n');
+  const kept = [];
+  let from = 0;
+  while (from < lines.length) {
+    if (!TEST_CARD_SECTION.test(lines[from])) {
+      kept.push(lines[from]);
+      from += 1;
+      continue;
+    }
+    let end = from + 1;
+    while (end < lines.length && !/^[ \t]*\[/u.test(lines[end])) end += 1;
+    const section = lines.slice(from, end);
+    if (!judgedName(cardTarget(at, section.join('\n')) ?? '')) {
+      kept.push(...section);
+    }
+    from = end;
+  }
+  return kept.join('\n');
+}
+
+function dropTestCardsUnder(where) {
+  for (const entry of readdirSync(where, { withFileTypes: true })) {
+    const at = join(where, entry.name);
+    if (entry.isDirectory()) {
+      dropTestCardsUnder(at);
+      continue;
+    }
+    if (entry.name !== 'Cargo.toml') continue;
+    const text = readFileSync(at, 'utf8');
+    if (!/^[ \t]*\[\[test\]\]/mu.test(text)) continue;
+    const cut = dropTestCards(text, at);
+    if (cut !== text) writeFileSync(at, cut, 'utf8');
+  }
+}
+
 function dropJudgedScripts(where) {
   for (const entry of readdirSync(where, { withFileTypes: true })) {
     const at = join(where, entry.name);
@@ -522,6 +566,7 @@ export function landTreeCards() {
     }
     dropCfgTestUnder(to);
     dropTestModulesUnder(to);
+    dropTestCardsUnder(to);
     dropJudgedScripts(to);
   }
 }
