@@ -361,15 +361,19 @@ function splitClause(body) {
   return parts;
 }
 
-function cfgOnlyTest(clause) {
+function cfgClauseHolds(clause) {
   const one = clause.trim();
-  if (one === 'test') return true;
+  if (one === 'test') return false;
   const head = CFG_TEST_CLAUSE.exec(one);
-  if (head === null) return false;
-  if (head[1] === 'not') return false;
+  if (head === null) return true;
   const parts = splitClause(head[2]);
-  if (head[1] === 'all') return parts.some((part) => cfgOnlyTest(part));
-  return parts.every((part) => cfgOnlyTest(part));
+  if (head[1] === 'not') return !cfgClauseHolds(head[2]);
+  if (head[1] === 'all') return parts.every((part) => cfgClauseHolds(part));
+  return parts.some((part) => cfgClauseHolds(part));
+}
+
+function cfgOnlyTest(clause) {
+  return !cfgClauseHolds(clause);
 }
 
 function dropCfgTest(text) {
