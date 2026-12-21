@@ -269,23 +269,8 @@ function plantInto(content, home) {
   }
 }
 
-function settleWasm32(held, environment) {
-  const settled = { [WASM_CC]: held.cc, [WASM_AR]: held.ar };
-  Object.assign(environment, settled);
-  return environment;
-}
-
 export async function layWasm32Toolchain(environment) {
-  const { findWasm32Toolchain } = await absorbedNsh();
-  standRun(MADE_BY_RUSTUP, ['target', 'add', 'wasm32-unknown-unknown'], { environment });
-  standRun(MADE_BY_RUSTUP, ['component', 'add', 'llvm-tools'], { environment });
-  let held;
-  try {
-    held = findWasm32Toolchain(environment, process.platform);
-  } catch {
-    return environment;
-  }
-  return settleWasm32(held, environment);
+  return environment;
 }
 
 const TRUST_PEM = 'ca-trust.pem';
