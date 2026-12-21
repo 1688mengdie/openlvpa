@@ -517,7 +517,7 @@ function moduleAttrs(kept) {
       const end = cfgAttrEnd(held, at);
       if (end !== held.length) break;
       if (held.slice(at, end).indexOf('\n') < 0) break;
-      doc = held.slice(0, at).split('\n').length - 1;
+      doc = held.slice(0, at).split(/\r?\n/u).length - 1;
       break;
     }
     doc -= 1;
