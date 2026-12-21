@@ -81,7 +81,9 @@ function sweepWork() {
   for (const entry of readdirSync(workPath(), { withFileTypes: true })) {
     const at = join(workPath(), entry.name);
     if (at === downloads) continue;
-    rmSync(at, { recursive: true, force: true, maxRetries: 5 });
+    try {
+      rmSync(at, { recursive: true, force: true, maxRetries: 5 });
+    } catch {}
   }
 }
 
