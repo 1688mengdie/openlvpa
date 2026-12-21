@@ -52,7 +52,7 @@ const JUDGED_DIRECTORIES = Object.freeze([
   'playwright',
 ]);
 
-const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(\.test\.py$)|(^tests?\.rs$)|(_tests?\.rs$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)|(^tests?$)/i;
+const JUDGED_NAMES = /(^|[-_.])([a-z0-9]+[-_.])*(test|spec)s?[-_.][a-z0-9]+\.(js|mjs|cjs|ts|tsx|jsx)$|(\.(test|spec)\.[cm]?[jt]sx?$)|(^test_.*\.py$)|(_test\.py$)|(\.test\.py$)|(^tests?\.rs$)|(_tests?\.rs$)|(^(vitest|playwright|jest|karma)[^/]*\.[cm]?[jt]s$)/i;
 
 const JUDGED_SCRIPTS = /(^|:)test($|:)|(^|:)e2e($|:)/i;
 
@@ -246,6 +246,8 @@ function itemEnd(text, at) {
   let escape = false;
   let lineComment = false;
   let blockComment = 0;
+  let semi = -1;
+  let close = -1;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (lineComment) {
@@ -301,11 +303,19 @@ function itemEnd(text, at) {
     if (c === '{') depth += 1;
     if (c === '}') {
       depth -= 1;
-      if (depth <= 0) return i + 1;
+      if (depth <= 0) {
+        close = i + 1;
+        break;
+      }
     }
-    if ((c === ';' || c === ',') && depth === 0) return i + 1;
+    if (c === ';' && depth === 0) {
+      semi = i + 1;
+      break;
+    }
   }
-  return text.length;
+  if (close >= 0 && semi < 0) return { close, semi: -1 };
+  if (semi >= 0) return { close: -1, semi };
+  return { close: -1, semi: text.length };
 }
 
 const CFG_TEST_MARK = '#[cfg(';
@@ -314,47 +324,39 @@ const CFG_TEST_ATTR_END = /^#\[[ \t]*cfg[ \t]*\((?:[^()]|\([^()]*\))*\)[ \t]*\]/
 
 const CFG_TEST_CLAUSE = /^(not|all|any)[ \t]*\(([^]*)\)$/u;
 
-function cfgCarriesTest(clause) {
+function splitClause(body) {
+  const parts = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < body.length; i += 1) {
+    const c = body[i];
+    if (c === '(') depth += 1;
+    if (c === ')') depth -= 1;
+    if (c === ',' && depth === 0) {
+      parts.push(body.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(body.slice(from));
+  return parts;
+}
+
+function cfgOnlyTest(clause) {
   const one = clause.trim();
   if (one === 'test') return true;
   const head = CFG_TEST_CLAUSE.exec(one);
   if (head === null) return false;
-  const parts = [];
-  let depth = 0;
-  let from = 0;
-  for (let i = 0; i < head[2].length; i += 1) {
-    const c = head[2][i];
-    if (c === '(') depth += 1;
-    if (c === ')') depth -= 1;
-    if (c === ',' && depth === 0) {
-      parts.push(head[2].slice(from, i));
-      from = i + 1;
-    }
-  }
-  parts.push(head[2].slice(from));
-  if (head[1] === 'not') return parts.length === 1 && parts[0].trim() === 'test';
-  return parts.some((one) => cfgCarriesTest(one));
+  if (head[1] === 'not') return false;
+  const parts = splitClause(head[2]);
+  if (head[1] === 'all') return parts.every((part) => cfgOnlyTest(part));
+  return parts.some((part) => cfgOnlyTest(part));
 }
 
-function cfgTests(text, at) {
-  while (at < text.length) {
-    const found = text.indexOf(CFG_TEST_MARK, at);
-    if (found < 0) return -1;
-    const attrEnd = CFG_TEST_ATTR_END.exec(text.slice(found, found + 240));
-    if (attrEnd !== null) {
-      const inside = text.slice(found + CFG_TEST_MARK.length, found + attrEnd[0].lastIndexOf(')'));
-      if (cfgCarriesTest(inside)) return found;
-    }
-    at = found + CFG_TEST_MARK.length;
-  }
-  return -1;
-}
-
-export function dropCfgTest(text) {
+function dropCfgTest(text) {
   let out = '';
   let at = 0;
   while (at < text.length) {
-    const found = cfgTests(text, at);
+    const found = text.indexOf(CFG_TEST_MARK, at);
     if (found < 0) {
       out += text.slice(at);
       break;
@@ -363,6 +365,12 @@ export function dropCfgTest(text) {
     if (attrEnd === null) {
       out += text.slice(at, found + CFG_TEST_MARK.length);
       at = found + CFG_TEST_MARK.length;
+      continue;
+    }
+    const inside = text.slice(found + CFG_TEST_MARK.length, found + attrEnd[0].lastIndexOf(')'));
+    if (!cfgOnlyTest(inside)) {
+      out += text.slice(at, found + attrEnd[0].length);
+      at = found + attrEnd[0].length;
       continue;
     }
     const lineStart = text.lastIndexOf('\n', found) + 1;
@@ -377,8 +385,9 @@ export function dropCfgTest(text) {
       break;
     }
     const end = itemEnd(text, after);
+    const stop = end.close >= 0 ? end.close : end.semi;
     out += text.slice(at, lineStart);
-    at = end;
+    at = stop;
     if (text[at] === '\r') at += 1;
     if (text[at] === '\n') at += 1;
   }
@@ -424,12 +433,14 @@ function dropTestModules(text, at) {
     }
     let doc = kept.length;
     while (doc > 0 && /^[ \t]*#\[/u.test(kept[doc - 1])) doc -= 1;
-    if (!judgedName(basename(testModuleTarget(kept.slice(doc), head[3], at)))) {
+    const target = testModuleTarget(kept.slice(doc), head[3], at);
+    if (!judgedName(basename(target))) {
       kept.push(lines[from]);
       from += 1;
       continue;
     }
     kept.length = doc;
+    rmSync(target, { force: true });
     from += 1;
   }
   return kept.join('\n');
