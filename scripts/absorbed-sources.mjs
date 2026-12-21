@@ -606,7 +606,7 @@ function judgedScript(name, value) {
 
 const TEST_CARD_SECTION = /^[ \t]*\[\[test\]\][ \t]*$/u;
 
-const CARD_ASSIGNMENT = /^[ \t]*(name|path)[ \t]*=[ \t]*"([^"]*)"[ \t]*$/u;
+const CARD_ASSIGNMENT = /^[ \t]*(name|path)[ \t]*=[ \t]*"([^"]*)"/u;
 
 function cardTarget(card) {
   const path = card.find((line) => CARD_ASSIGNMENT.exec(line)?.[1] === 'path');
