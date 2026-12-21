@@ -390,6 +390,7 @@ function bridgedTrust(environment) {
   return {
     ...environment,
     SSL_CERT_FILE: at,
+    CURL_CA_BUNDLE: at,
     UV_TLS_CA_STORE: 'system',
     NODE_OPTIONS: nodeTrust(environment.NODE_OPTIONS),
   };
@@ -400,6 +401,7 @@ function carriedTrust(environment, bridged) {
   return {
     ...environment,
     SSL_CERT_FILE: bridged.SSL_CERT_FILE,
+    CURL_CA_BUNDLE: bridged.CURL_CA_BUNDLE,
     UV_TLS_CA_STORE: bridged.UV_TLS_CA_STORE,
     NODE_OPTIONS: bridged.NODE_OPTIONS,
   };
