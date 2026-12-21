@@ -70,12 +70,7 @@
         },
         {
           "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
-          "head": "        if is_swarm_delegate_agent_type(target_type) {
-            return Err(OpenBitFunError::tool(
-                \"Swarm agent session is missing its persisted tree node\".to_string(),
-            ));
-        }
-",
+          "head": "        if is_swarm_delegate_agent_type(target_type) {\n            return Err(OpenBitFunError::tool(\n                \"Swarm agent session is missing its persisted tree node\".to_string(),\n            ));\n        }\n",
           "replacement": ""
         },
         {
