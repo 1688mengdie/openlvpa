@@ -40,6 +40,7 @@ function seated(project) {
 
 export function installOpenAlgoDependencies(project, environment) {
   const held = seated(project);
+  stripPytestSection(held.source);
   mkdirSync(dirname(held.runtime), { recursive: true });
   run('uv', [...SYNC_ARGS, '--project', held.source], held.source, {
     ...environment,
@@ -67,27 +68,103 @@ function cutPytestSection(text) {
   return lines.join('\n');
 }
 
+const PYTEST_DEPENDENCY = /^\s*"(pytest|pytest-timeout|pytest-asyncio)(\[[^\]]*\])?(==|>=|~=|<=|>|<|!=)/;
+
 function cutPytestDependencies(text) {
   const lines = text.split('\n');
-  const dependencies = [];
-  for (let index = 0; index < lines.length; index += 1) {
-    if (/^\s*"(pytest|pytest-timeout|pytest-asyncio)(\[[^\]]*\])?(==|>=|~=|<=|>|<|!=)/.test(lines[index])) {
-      dependencies.push(index);
+  return lines.filter((line) => !PYTEST_DEPENDENCY.test(line)).join('\n');
+}
+
+function cutPytestGroups(text) {
+  const lines = text.split('\n');
+  const held = [];
+  let dropping = false;
+  for (const line of lines) {
+    if (dropping) {
+      if (line === ']') {
+        dropping = false;
+        continue;
+      }
+      if (!PYTEST_DEPENDENCY.test(line)) held.push(line);
+      continue;
     }
+    held.push(line);
+    if (/^[A-Za-z0-9_-]+ = \[$/u.test(line)) dropping = true;
   }
-  for (let index = dependencies.length - 1; index >= 0; index -= 1) {
-    lines.splice(dependencies[index], 1);
+  return held.join('\n');
+}
+
+function cutLockEntries(text) {
+  const lines = text.split('\n');
+  const held = [];
+  let dropping = false;
+  for (const line of lines) {
+    if (dropping) {
+      if (line === ']') dropping = false;
+      continue;
+    }
+    if (/^[A-Za-z0-9_-]+ = \[$/u.test(line)) {
+      dropping = true;
+      held.push(line);
+      continue;
+    }
+    if (/^\s*\{ name = "(pytest|pytest-timeout|pytest-asyncio)"[^}]*\},$/u.test(line)) continue;
+    held.push(line);
   }
-  return lines.join('\n');
+  return held.join('\n');
+}
+
+function cutLockBlocks(text) {
+  const lines = text.split('\n');
+  const kept = [];
+  let block = [];
+  let dropping = false;
+  const flush = () => {
+    if (block.length === 0) return;
+    kept.push(...block);
+    block = [];
+  };
+  for (const line of lines) {
+    if (dropping) {
+      if (line === '') dropping = false;
+      continue;
+    }
+    if (line === '[[package]]') {
+      flush();
+      block.push(line);
+      continue;
+    }
+    if (block.length === 0) {
+      kept.push(line);
+      continue;
+    }
+    if (line === '') {
+      flush();
+      kept.push(line);
+      continue;
+    }
+    block.push(line);
+    if (/^name = "(pytest|pytest-timeout|pytest-asyncio)"$/u.test(line)) dropping = true;
+  }
+  flush();
+  return kept.join('\n');
+}
+
+function cutLock(text) {
+  return cutLockBlocks(cutLockEntries(text));
 }
 
 function stripPytestSection(...places) {
   for (const place of places) {
-    const at = join(place, 'pyproject.toml');
-    if (!existsSync(at)) continue;
-    const text = readFileSync(at, 'utf8');
-    const cut = cutPytestDependencies(cutPytestSection(text));
-    if (cut !== text) writeFileSync(at, cut, 'utf8');
+    for (const file of ['pyproject.toml', 'uv.lock']) {
+      const at = join(place, file);
+      if (!existsSync(at)) continue;
+      const text = readFileSync(at, 'utf8');
+      const cut = file === 'pyproject.toml'
+        ? cutPytestGroups(cutPytestDependencies(cutPytestSection(text)))
+        : cutLock(text);
+      if (cut !== text) writeFileSync(at, cut, 'utf8');
+    }
   }
 }
 
