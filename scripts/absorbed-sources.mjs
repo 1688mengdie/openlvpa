@@ -322,6 +322,17 @@ const CFG_TEST_MARK = '#[cfg(';
 
 const CFG_TEST_CLAUSE = /^(not|all|any)[ \t]*\(([^]*)\)$/u;
 
+function docStart(text, lineStart) {
+  let held = lineStart;
+  for (let cursor = lineStart; cursor > 0;) {
+    const prev = text.lastIndexOf('\n', cursor - 2) + 1;
+    if (!/^[ \t]*\/\/\//u.test(text.slice(prev, cursor))) break;
+    held = prev;
+    cursor = prev;
+  }
+  return held;
+}
+
 function cfgAttrEnd(text, from) {
   let depth = 0;
   for (let i = from + 1; i < text.length; i += 1) {
@@ -382,7 +393,7 @@ function dropCfgTest(text) {
       at = attrEnd;
       continue;
     }
-    const lineStart = text.lastIndexOf('\n', found) + 1;
+    const lineStart = docStart(text, text.lastIndexOf('\n', found) + 1);
     let after = attrEnd;
     while (after < text.length && (text[after] === ' ' || text[after] === '\t')) after += 1;
     if (text[after] === '\r') after += 1;
