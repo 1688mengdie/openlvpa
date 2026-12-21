@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="frame-src http://127.0.0.1:* http://localhost:*;" />
   <title data-i18n="title"></title>
 </head>
 <body>
@@ -13,6 +14,7 @@
       <button type="button" class="openalgo__open" data-i18n="open" hidden></button>
       <span class="openalgo__status" data-i18n="unavailable" hidden></span>
     </div>
+    <iframe class="openalgo__view" title="OpenAlgo" hidden></iframe>
   </div>
 </body>
 </html>

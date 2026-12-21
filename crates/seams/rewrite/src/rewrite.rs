@@ -130,23 +130,41 @@ pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
     apply_seams(root, seams, |one| &one.file, |text, one| seated(text, one), |one| &one.replacement)
 }
 
-fn landed(text: &str, replacement: &str) -> bool {
-    let wanted: Vec<&str> = replacement.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    let held: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    !wanted.is_empty()
-        && held
-            .windows(wanted.len())
-            .any(|window| window == wanted.as_slice())
+fn trimmed_lines(text: &str) -> Vec<&str> {
+    text.lines().map(|line| line.trim()).filter(|line| !line.is_empty()).collect()
+}
+
+fn occurrences(text: &str, wanted: &[&str]) -> Vec<Range<usize>> {
+    let held: Vec<&str> = text.lines().collect();
+    let mut starts = Vec::with_capacity(held.len());
+    let mut at = 0usize;
+    for line in &held {
+        starts.push(at);
+        at += line.len() + 1;
+    }
+    let mut found = Vec::new();
+    if wanted.is_empty() {
+        return found;
+    }
+    for index in 0..=held.len().saturating_sub(wanted.len()) {
+        if held[index..index + wanted.len()]
+            .iter()
+            .zip(wanted)
+            .all(|(line, want)| line.trim() == *want)
+        {
+            let last = index + wanted.len() - 1;
+            found.push(starts[index]..starts[last] + held[last].len());
+        }
+    }
+    found
+}
+
+fn landed(text: &str, one: &Seam) -> bool {
+    occurrences(text, &trimmed_lines(&one.head)).is_empty()
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
-    if one.replacement.is_empty() {
-        return Ok(match text.find(&one.head) {
-            Some(at) => (at..at + one.head.len(), String::new()),
-            None => (0..0, String::new()),
-        });
-    }
-    if landed(text, &one.replacement) {
+    if landed(text, one) {
         return Ok((0..0, String::new()));
     }
     locate(text, one.function.as_deref(), &one.head)
@@ -161,7 +179,7 @@ pub fn indent(text: &str) -> String {
 }
 
 pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
-    let found: Vec<Range<usize>> = text.match_indices(head).map(|(at, held)| at..at + held.len()).collect();
+    let found = occurrences(text, &trimmed_lines(head));
     match found.as_slice() {
         [one] => Ok(indented(text, one.clone())),
         [] => Err(missed(function, head)),
