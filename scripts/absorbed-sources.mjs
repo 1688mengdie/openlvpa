@@ -320,9 +320,18 @@ function itemEnd(text, at) {
 
 const CFG_TEST_MARK = '#[cfg(';
 
-const CFG_TEST_ATTR_END = /^#\[[ \t]*cfg[ \t]*\((?:[^()]|\([^()]*\))*\)[ \t]*\]/u;
-
 const CFG_TEST_CLAUSE = /^(not|all|any)[ \t]*\(([^]*)\)$/u;
+
+function cfgAttrEnd(text, from) {
+  let depth = 0;
+  for (let i = from + 1; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '(') depth += 1;
+    if (c === ')') depth -= 1;
+    if (c === ']' && depth === 0) return i + 1;
+  }
+  return -1;
+}
 
 function splitClause(body) {
   const parts = [];
@@ -361,20 +370,20 @@ function dropCfgTest(text) {
       out += text.slice(at);
       break;
     }
-    const attrEnd = CFG_TEST_ATTR_END.exec(text.slice(found, found + 240));
-    if (attrEnd === null) {
+    const attrEnd = cfgAttrEnd(text, found);
+    if (attrEnd < 0) {
       out += text.slice(at, found + CFG_TEST_MARK.length);
       at = found + CFG_TEST_MARK.length;
       continue;
     }
-    const inside = text.slice(found + CFG_TEST_MARK.length, found + attrEnd[0].lastIndexOf(')'));
+    const inside = text.slice(found + CFG_TEST_MARK.length, text.lastIndexOf(')', attrEnd));
     if (!cfgOnlyTest(inside)) {
-      out += text.slice(at, found + attrEnd[0].length);
-      at = found + attrEnd[0].length;
+      out += text.slice(at, attrEnd);
+      at = attrEnd;
       continue;
     }
     const lineStart = text.lastIndexOf('\n', found) + 1;
-    let after = found + attrEnd[0].length;
+    let after = attrEnd;
     while (after < text.length && (text[after] === ' ' || text[after] === '\t')) after += 1;
     if (text[after] === '\r') after += 1;
     if (text[after] === '\n') {
