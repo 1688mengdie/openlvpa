@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
-import { REPOSITORY_ROOT, miniappBundlePlace, productRoot, workPath } from './absorbed-sources.mjs';
+import { REPOSITORY_ROOT, productRoot, workPath } from './absorbed-sources.mjs';
 
 export { REPOSITORY_ROOT };
 
@@ -259,161 +259,8 @@ function plantInto(content, home) {
   }
 }
 
-const TRUST_PEM = 'ca-trust.pem';
-
-const TRUST_STORES = process.platform === 'win32'
-  ? [
-    'Cert:\\LocalMachine\\Root',
-    'Cert:\\CurrentUser\\Root',
-    'Cert:\\LocalMachine\\CA',
-    'Cert:\\CurrentUser\\CA',
-  ]
-  : process.platform === 'darwin'
-    ? ['/etc/ssl/cert.pem']
-    : ['/etc/ssl/certs/ca-certificates.crt'];
-
-const TRUST_READ = [
-  '$ErrorActionPreference = "SilentlyContinue"',
-  '$seen = [ordered]@{}',
-  `foreach ($place in @(${TRUST_STORES.map((one) => JSON.stringify(one)).join(', ')})) {`,
-  '  if (-not (Test-Path $place)) { continue }',
-  '  foreach ($card in @(Get-ChildItem $place)) {',
-  '    if ($card -is [System.Security.Cryptography.X509Certificates.X509Certificate2] -and $null -ne $card.RawData -and $card.RawData.Length -gt 0) {',
-  '      $seen[$card.Thumbprint] = $card.RawData',
-  '    }',
-  '  }',
-  '}',
-  'foreach ($bytes in $seen.Values) {',
-  '  "-----BEGIN CERTIFICATE-----"',
-  '  [Convert]::ToBase64String($bytes) -replace "(.{64})", "$1`n"',
-  '  "-----END CERTIFICATE-----"',
-  '}',
-].join('\n');
-
-function absorbedRoot() {
-  return dirname(productRoot());
-}
-
-function certifiRoots() {
-  const bundle = miniappBundlePlace('openalgo');
-  return [
-    join(bundle, 'python', 'current', 'Lib', 'site-packages', 'certifi', 'cacert.pem'),
-    join(bundle, 'python', 'current', 'lib', 'site-packages', 'certifi', 'cacert.pem'),
-  ];
-}
-
-function vendoredRoots() {
-  const held = [
-    join(absorbedRoot(), 'openalgo', '.venv'),
-    join(absorbedRoot(), 'openalgo', 'venv'),
-    join(absorbedRoot(), 'openbitfun'),
-  ];
-  return held.flatMap((at) => [
-    join(at, 'Lib', 'site-packages', 'certifi', 'cacert.pem'),
-    join(at, 'lib', 'python3', 'site-packages', 'certifi', 'cacert.pem'),
-    join(at, 'certifi', 'cacert.pem'),
-  ]);
-}
-
-function publicTrustText() {
-  const places = [
-    ...certifiRoots(),
-    ...vendoredRoots(),
-    ...(process.platform === 'win32'
-      ? ['C:/Program Files/Git/usr/ssl/certs/ca-bundle.crt', 'C:/Program Files/Git/usr/ssl/cert.pem']
-      : ['/etc/ssl/cert.pem', '/etc/ssl/certs/ca-certificates.crt']),
-  ];
-  const found = places.filter((one) => existsSync(one));
-  return found.map((one) => readFileSync(one, 'utf8')).join('\n');
-}
-
-function certificateBlocks(text) {
-  return [...text.matchAll(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/gu)].map((one) => one[0]);
-}
-
-function trustScriptPlace() {
-  return join(trustRootPlace(), `host-trust.${process.pid}.ps1`);
-}
-
-function hostTrustText(environment) {
-  if (process.platform !== 'win32') {
-    return TRUST_STORES.filter((one) => existsSync(one)).map((one) => readFileSync(one, 'utf8')).join('\n');
-  }
-  const script = trustScriptPlace();
-  mkdirSync(trustRootPlace(), { recursive: true });
-  writeFileSync(script, TRUST_READ, 'utf8');
-  try {
-    return standRun('powershell.exe', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-File',
-      script,
-    ], { environment }).read;
-  } finally {
-    rmSync(script, { force: true });
-  }
-}
-
-function hostTrustPem(at, environment) {
-  const certs = [
-    ...certificateBlocks(hostTrustText(environment)),
-    ...certificateBlocks(publicTrustText()),
-  ];
-  if (certs.length === 0) return null;
-  mkdirSync(dirname(at), { recursive: true });
-  writeFileSync(at, `${certs.join('\n')}\n`, 'utf8');
-  return at;
-}
-
-function trustRootPlace() {
-  return join(tmpdir(), 'openlvpa');
-}
-
-function trustRootPath() {
-  return join(trustRootPlace(), TRUST_PEM);
-}
-
-function trustedPem(at, environment) {
-  rmSync(at, { force: true });
-  return hostTrustPem(at, environment);
-}
-
-function nodeTrust(held) {
-  return held === undefined || held.trim() === '' ? '--use-system-ca' : `${held} --use-system-ca`;
-}
-
-function bridgedTrust(environment) {
-  const at = trustRootPath();
-  if (trustedPem(at, environment) === null) return environment;
-  return {
-    ...environment,
-    SSL_CERT_FILE: at,
-    CURL_CA_BUNDLE: at,
-    UV_TLS_CA_STORE: 'system',
-    NODE_OPTIONS: nodeTrust(environment.NODE_OPTIONS),
-  };
-}
-
-function carriedTrust(environment, bridged) {
-  if (bridged === environment) return environment;
-  return {
-    ...environment,
-    SSL_CERT_FILE: bridged.SSL_CERT_FILE,
-    CURL_CA_BUNDLE: bridged.CURL_CA_BUNDLE,
-    UV_TLS_CA_STORE: bridged.UV_TLS_CA_STORE,
-    NODE_OPTIONS: bridged.NODE_OPTIONS,
-  };
-}
-
-export function clearBridgedTrust() {
-  rmSync(trustRootPath(), { force: true });
-}
-
 export async function layToolchain(environment = process.env) {
-  const bridged = bridgedTrust(environment);
-  const host = await layRustup(bridged);
+  const host = await layRustup(environment);
   if (declaredToolchainBins(host).length === 0) {
     standRun(MADE_BY_RUSTUP, ['toolchain', 'install', TOOLCHAIN_CHANNEL], { environment: host });
   }
@@ -422,7 +269,7 @@ export async function layToolchain(environment = process.env) {
     throw new Error(`[target-dir] ${MADE_BY_CARGO} stands laid and comes up as no program`);
   }
   await layUv(lifted);
-  return carriedTrust(lifted, bridged);
+  return lifted;
 }
 
 export async function layDeclaredPackageManager(environment) {
