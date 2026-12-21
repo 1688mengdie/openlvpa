@@ -133,42 +133,34 @@ fn trimmed_lines(text: &str) -> Vec<&str> {
     text.lines().map(|line| line.trim()).filter(|line| !line.is_empty()).collect()
 }
 
-fn occurrences(text: &str, wanted: &[&str]) -> Vec<Range<usize>> {
-    let held: Vec<&str> = text.lines().collect();
-    let mut starts = Vec::with_capacity(held.len());
-    let mut at = 0usize;
-    for line in &held {
-        starts.push(at);
+fn found(text: &str, wanted: &str) -> bool {
+    !wanted.is_empty() && text.contains(wanted)
+}
+
+fn seated_lines(text: &str) -> Vec<(&str, Range<usize>)> {
+    let mut held = Vec::new();
+    let mut at = 0;
+    for line in text.split('\n') {
+        let body = line.trim();
+        if !body.is_empty() {
+            let start = at + line.len() - line.trim_start().len();
+            let close = (start + body.len() + 1).min(text.len());
+            held.push((body, start..close));
+        }
         at += line.len() + 1;
     }
-    let mut found = Vec::new();
-    if wanted.is_empty() {
-        return found;
-    }
-    for index in 0..=held.len().saturating_sub(wanted.len()) {
-        if held[index..index + wanted.len()]
-            .iter()
-            .zip(wanted)
-            .all(|(line, want)| line.trim() == *want)
-        {
-            let last = index + wanted.len() - 1;
-            let tail = starts[last] + held[last].len();
-            let close = match text.as_bytes().get(tail) {
-                Some(b'\n') => tail + 1,
-                _ => tail,
-            };
-            found.push(starts[index]..close);
-        }
-    }
-    found
+    held
+}
+
+fn span(held: &[(&str, Range<usize>)], index: usize, many: usize) -> Range<usize> {
+    held[index].1.start..held[index + many - 1].1.end
 }
 
 fn landed(text: &str, one: &Seam) -> bool {
-    if !occurrences(text, &trimmed_lines(&one.head)).is_empty() {
+    if found(text, &one.head) {
         return false;
     }
-    let replacement = trimmed_lines(&one.replacement);
-    replacement.is_empty() || !occurrences(text, &replacement).is_empty()
+    one.replacement.is_empty() || found(text, &one.replacement)
 }
 
 fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
@@ -187,9 +179,22 @@ pub fn indent(text: &str) -> String {
 }
 
 pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<usize>, String), String> {
-    let found = occurrences(text, &trimmed_lines(head));
-    match found.as_slice() {
-        [one] => Ok(indented(text, one.clone())),
+    let held = seated_lines(text);
+    let wanted = trimmed_lines(head);
+    let hits: Vec<usize> = if wanted.is_empty() || wanted.len() > held.len() {
+        Vec::new()
+    } else {
+        (0..=held.len() - wanted.len())
+            .filter(|&index| {
+                held[index..index + wanted.len()]
+                    .iter()
+                    .zip(&wanted)
+                    .all(|((line, _), want)| line == want)
+            })
+            .collect()
+    };
+    match hits.as_slice() {
+        [one] => Ok(indented(text, span(&held, *one, wanted.len()))),
         [] => Err(missed(function, head)),
         many => Err(stated_many(function, head, many.len())),
     }
