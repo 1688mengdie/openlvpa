@@ -163,7 +163,7 @@ function hiddenFromWalk(where) {
   return parts.some((part) => CARRIED_DIRECTORIES.includes(part) || part.startsWith('.lvpa-'));
 }
 
-function layFresh(from, to, options) {
+export function layFresh(from, to, options) {
   rmSync(to, { recursive: true, force: true });
   mkdirSync(dirname(to), { recursive: true });
   cpSync(from, to, {

@@ -1,8 +1,9 @@
-import { cpSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   REPOSITORY_ROOT,
   adapterCrates,
+  layFresh,
   productRoot,
   seamRoot,
   segmentsOf,
@@ -13,6 +14,8 @@ import { planLanded, standRun, treeFingerprint } from './target-dir.mjs';
 const SEAM_CARD = join(REPOSITORY_ROOT, 'crates', 'wiring', 'seams.json');
 
 const REWRITE_CRATE = 'crates/seams/rewrite';
+
+const SEAMS_SOURCE = 'crates/seams';
 
 const EDGE_CRATE = 'lvpa_edge';
 
@@ -59,13 +62,8 @@ function landEdgeDependency() {
 }
 
 function carryRewrite() {
-  const from = join(REPOSITORY_ROOT, ...segmentsOf(REWRITE_CRATE));
   const to = workPath('tools', 'rewrite');
-  rmSync(to, { recursive: true, force: true });
-  cpSync(from, to, {
-    recursive: true,
-    filter: (at) => !relative(from, at).split(sep).includes('target'),
-  });
+  layFresh(join(REPOSITORY_ROOT, ...segmentsOf(REWRITE_CRATE)), to);
   return to;
 }
 
@@ -161,7 +159,10 @@ function seamsStand(rewrite, tool, environment) {
 }
 
 export function seamParts() {
-  return [['members', treeFingerprint(seamRoot())], ['card', treeFingerprint(SEAM_CARD)]];
+  return [
+    ['members', treeFingerprint(join(REPOSITORY_ROOT, ...segmentsOf(SEAMS_SOURCE)))],
+    ['card', treeFingerprint(SEAM_CARD)],
+  ];
 }
 
 export function seamsLaid(seamStamp, environment) {
