@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -9,6 +9,7 @@ import {
   speakRun,
 } from './target-dir.mjs';
 import {
+  DOWNLOADS_ID,
   compiledProjects,
   landTreeCards,
   productRoot,
@@ -75,14 +76,24 @@ async function installProductDependencies(environment) {
   });
 }
 
+function sweepWork() {
+  const downloads = workPath(DOWNLOADS_ID);
+  for (const entry of readdirSync(workPath(), { withFileTypes: true })) {
+    const at = join(workPath(), entry.name);
+    if (at === downloads) continue;
+    rmSync(at, { recursive: true, force: true });
+  }
+}
+
 export async function compose(projects, environment) {
   const payload = projects.find((project) => project.id === PAYLOAD_ID);
+  mkdirSync(workPath(DOWNLOADS_ID), { recursive: true });
   try {
     expand(environment, payload);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
     return payload.id;
   } finally {
-    rmSync(workPath(), { recursive: true, force: true });
+    sweepWork();
   }
 }

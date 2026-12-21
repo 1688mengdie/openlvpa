@@ -37,6 +37,8 @@ const PRODUCT_PLACE = '成品仓';
 
 const WORK_PLACE = '中间区';
 
+export const DOWNLOADS_ID = 'downloads';
+
 export const CARRIED_DIRECTORIES = ['.git', '.github', 'node_modules', '__pycache__', '.venv'];
 
 const JUDGED_DIRECTORIES = Object.freeze([
@@ -156,9 +158,14 @@ export function landAdapters() {
     const from = join(REPOSITORY_ROOT, ...segmentsOf(crate.at));
     const to = join(productRoot(), ...segmentsOf(crate.at));
     layFresh(from, to, { verbatimSymlinks: true });
+    dropTestModulesUnder(to);
+    dropJudgedScripts(to);
     held.push(`${crate.at}:${crate.name}`);
   }
-  layFresh(join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS), join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo'));
+  const assets = join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo');
+  layFresh(join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS), assets);
+  dropTestModulesUnder(assets);
+  dropJudgedScripts(assets);
   held.push(`${BUILTIN_ASSETS_PLACE.join('/')}/openalgo`);
   return held;
 }
