@@ -502,27 +502,60 @@ function testModuleJudged(attrs, head, target) {
 }
 
 function testModuleGated(attrs) {
-  return gatedCfgEnd(attrs.join('\n')) > 0;
+  return attrs.some((one) => gatedCfgEnd(one) > 0);
+}
+
+function attributeStart(held, end) {
+  let depth = 0;
+  let quote = '';
+  let open = -1;
+  for (let at = end - 1; at >= 0; at -= 1) {
+    const c = held[at];
+    if (quote !== '') {
+      if (c === quote && held[at - 1] !== '\\') quote = '';
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
+    if (c === ']') depth += 1;
+    if (c === '[') {
+      depth -= 1;
+      if (depth === 0) {
+        open = at;
+        break;
+      }
+    }
+  }
+  return open;
+}
+
+function attrLineStart(held, end) {
+  const stop = held.lastIndexOf('\n', end - 1) + 1;
+  const line = held.slice(stop, end).replace(/\r$/u, '');
+  if (!line.trimStart().startsWith('#[')) return stop;
+  const open = attributeStart(held, end);
+  return open < 0 ? stop : held.lastIndexOf('\n', open - 1) + 1;
 }
 
 function moduleAttrs(kept) {
   const held = kept.join('\n');
-  let doc = kept.length;
+  const attrs = [];
+  let head = null;
+  let end = held.length;
   for (;;) {
-    if (doc === 0) break;
-    const line = kept[doc - 1];
-    if (!/^[ \t]*(#\[|\/\/\/)/u.test(line)) {
-      const at = held.lastIndexOf(CFG_TEST_MARK, held.length);
-      if (at < 0) break;
-      const end = cfgAttrEnd(held, at);
-      if (end !== held.length) break;
-      if (held.slice(at, end).indexOf('\n') < 0) break;
-      doc = held.slice(0, at).split(/\r?\n/u).length - 1;
-      break;
-    }
-    doc -= 1;
+    const start = attrLineStart(held, end);
+    const line = held.slice(start, end).replace(/\r$/u, '');
+    if (!/^[ \t]*(#\[|\/\/\/)/u.test(line)) break;
+    attrs.unshift(held.slice(start, end));
+    head = start;
+    if (start === 0) break;
+    end = start - 1;
+    if (end > 0 && held[end - 1] === '\r') end -= 1;
   }
-  return doc;
+  const doc = head === null ? kept.length : held.slice(0, head).split(/\r?\n/u).length - 1;
+  return { doc, attrs };
 }
 
 function dropTestModules(text, at) {
@@ -536,8 +569,7 @@ function dropTestModules(text, at) {
       from += 1;
       continue;
     }
-    const doc = moduleAttrs(kept);
-    const attrs = kept.slice(doc);
+    const { doc, attrs } = moduleAttrs(kept);
     const target = testModuleTarget(attrs, head[3], at);
     if (!testModuleJudged(attrs, head, target) && !testModuleGated(attrs)) {
       kept.push(lines[from]);
