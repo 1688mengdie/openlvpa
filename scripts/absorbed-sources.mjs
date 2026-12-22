@@ -502,14 +502,6 @@ function gatedCfgEnd(held) {
   return attrEnd > 0 && testOnlyAttr(held, found, attrEnd) ? attrEnd : -1;
 }
 
-function testItemEnd(text, at, attrEnd, start) {
-  const head = itemHead(text, at);
-  if (text.slice(head, head + TEST_ATTR.length) === TEST_ATTR) return head + TEST_ATTR.length;
-  const named = TEST_MODULE_DECLARATION.exec(text.slice(head));
-  if (named === null || !testOnlyAttr(text, start, attrEnd)) return -1;
-  return head + named[0].length;
-}
-
 function itemHead(text, from) {
   let at = from;
   while (at < text.length) {
