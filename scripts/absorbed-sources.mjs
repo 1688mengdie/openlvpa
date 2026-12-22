@@ -480,16 +480,24 @@ function testAttrOf(held) {
   return at;
 }
 
+function attrsOpen(text, found) {
+  return text[found + 1] === '!' ? found + 1 : found;
+}
+
 function attrEndOf(text, found) {
-  return text[found] === '#' && text.slice(found, found + TEST_ATTR.length) === TEST_ATTR
-    ? found + TEST_ATTR.length
-    : cfgAttrEnd(text, found);
+  if (text[found] === '#' && text.slice(found, found + TEST_ATTR.length) === TEST_ATTR) {
+    return found + TEST_ATTR.length;
+  }
+  return cfgAttrEnd(text, attrsOpen(text, found));
 }
 
 function testOnlyAttr(text, found, attrEnd) {
   const head = text.slice(found, attrEnd);
   if (head === TEST_ATTR) return true;
-  if (head.startsWith(CFG_TEST_MARK)) return cfgOnlyTest(cfgClauseOf(text, found, attrEnd));
+  const open = attrsOpen(text, found);
+  if (head.slice(open - found).startsWith(CFG_TEST_MARK)) {
+    return cfgOnlyTest(cfgClauseOf(text, open, attrEnd));
+  }
   const inner = head.slice(CFG_ATTR_TEST_MARK.length, -1).trimStart();
   if (!inner.startsWith('cfg(')) return false;
   return cfgOnlyTest(cfgClauseOf(text, found + head.length - 1 - inner.length, attrEnd));
