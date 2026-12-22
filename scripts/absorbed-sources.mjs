@@ -247,7 +247,7 @@ function rawStringAt(text, at) {
 }
 
 function rawStringEnd(text, open, hashes) {
-  for (let i = open + hashes + 1; i < text.length; i += 1) {
+  for (let i = open + hashes + 2; i < text.length; i += 1) {
     if (text[i] !== '"') continue;
     if (text.slice(i + 1, i + 1 + hashes) === '#'.repeat(hashes)) return i + hashes + 1;
   }
@@ -266,10 +266,6 @@ function itemEnd(text, at) {
   let held = 0;
   let angle = 0;
   let paren = 0;
-  let field = 0;
-  let lead = at;
-  while (lead < text.length && (text[lead] === ' ' || text[lead] === '\t' || text[lead] === '\r' || text[lead] === '\n')) lead += 1;
-  if (/^(?:(?:pub(?:\([^)]*\))?|default|async)[ \t]+)*[A-Za-z_][A-Za-z0-9_]*[ \t]*:/u.test(text.slice(lead))) field = 1;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (lineComment) {
@@ -342,7 +338,7 @@ function itemEnd(text, at) {
         break;
       }
     }
-    if (c === ',' && depth === 0 && field === 1 && paren === 0 && held === 0 && angle === 0) {
+    if (c === ',' && depth === 0 && paren === 0 && held === 0 && angle === 0) {
       close = i + 1;
       break;
     }
@@ -384,12 +380,18 @@ const CFG_ATTR_TEST_MARK = '#[cfg_attr(';
 
 const CFG_TEST_CLAUSE = /^(not|all|any)[ \t]*\(([^]*)\)$/u;
 
-function docStart(text, lineStart) {
+function itemStart(text, at) {
+  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
   let held = lineStart;
+  const opened = /^[ \t]*(#!?\[)/u.exec(text.slice(lineStart, at));
+  if (opened === null) return held;
   for (let cursor = lineStart; cursor > 0;) {
     const prev = text.lastIndexOf('\n', cursor - 2) + 1;
     const line = text.slice(prev, cursor);
-    if (!/^[ \t]*(#\[|\/\/\/)/u.test(line)) break;
+    if (!/^[ \t]*(#!?\[|\/\/\/)/u.test(line)) break;
+    const head = /^[ \t]*/u.exec(line)[0].length + prev;
+    const closed = cfgAttrEnd(text, head);
+    if (closed < 0 || closed > cursor) break;
     held = prev;
     cursor = prev;
   }
@@ -454,7 +456,7 @@ function cfgClauseHolds(clause, test, assign) {
 
 function holdsTerm(clause, test, assign) {
   const one = clause.trim();
-  if (testMark(one)) return test;
+  if (testMark(one)) return assign.get(one) ?? test;
   return assign.get(one) ?? true;
 }
 
@@ -529,6 +531,12 @@ function testAttrOf(held) {
   return -1;
 }
 
+function attrSpanAt(text, at) {
+  if (text[at] !== '#') return -1;
+  if (text[at + 1] !== '[' && !(text[at + 1] === '!' && text[at + 2] === '[')) return -1;
+  return attrEndOf(text, at);
+}
+
 function attrEndOf(text, found) {
   if (text.slice(found, found + TEST_ATTR.length) === TEST_ATTR) return found + TEST_ATTR.length;
   return cfgAttrEnd(text, attrsOpen(text, found));
@@ -551,6 +559,20 @@ function gatedCfgEnd(held) {
   if (found < 0) return -1;
   const attrEnd = attrEndOf(held, found);
   return attrEnd > 0 && testOnlyAttr(held, found, attrEnd) ? attrEnd : -1;
+}
+
+function blockGated(text, from) {
+  let at = from;
+  let end = -1;
+  let judge = false;
+  for (;;) {
+    const span = attrSpanAt(text, at);
+    if (span < 0) break;
+    if (testAttrOf(text.slice(at, span)) >= 0 && testOnlyAttr(text, at, span)) judge = true;
+    end = span;
+    at = itemHead(text, span);
+  }
+  return { end, judge };
 }
 
 function itemHead(text, from) {
@@ -596,8 +618,10 @@ function dropCfgTest(text) {
       at = attrEnd;
       continue;
     }
-    const lineStart = docStart(text, text.lastIndexOf('\n', start) + 1);
-    const after = itemHead(text, attrEnd);
+    const lineStart = itemStart(text, start);
+    const group = blockGated(text, lineStart);
+    const lastAttr = group.end > 0 ? group.end : attrEnd;
+    const after = itemHead(text, lastAttr);
     if (after >= text.length) {
       out += text.slice(at, lineStart);
       break;
@@ -781,9 +805,30 @@ function dropTestModules(text, at, gone) {
     }
     kept.length = doc;
     gone.push(target);
-    from += 1;
+    from = moduleBlockEnd(lines, head, from);
   }
   return kept.join('\n');
+}
+
+function moduleBlockEnd(lines, head, from) {
+  const held = head[0];
+  if (held.trimEnd().endsWith(';')) return from + 1;
+  let depth = 0;
+  let opened = false;
+  for (let at = from; at < lines.length; at += 1) {
+    const one = at === from ? lines[at].slice(held.indexOf('{') >= 0 ? held.indexOf('{') : 0) : lines[at];
+    for (let i = 0; i < one.length; i += 1) {
+      const c = one[i];
+      if (c === '{') {
+        depth += 1;
+        opened = true;
+      } else if (c === '}') {
+        depth -= 1;
+        if (opened && depth === 0) return at + 1;
+      }
+    }
+  }
+  return lines.length;
 }
 
 function dropTestModulesUnder(where) {
