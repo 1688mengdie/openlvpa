@@ -256,6 +256,7 @@ function rawStringEnd(text, open, hashes) {
 
 function itemEnd(text, at) {
   let depth = 0;
+  let held = 0;
   let inString = false;
   let inChar = false;
   let escape = false;
@@ -335,7 +336,9 @@ function itemEnd(text, at) {
         break;
       }
     }
-    if (c === ';' && depth === 0) {
+    if (c === '(' || c === '[') held += 1;
+    if (c === ')' || c === ']') held -= 1;
+    if (c === ';' && depth === 0 && held === 0) {
       semi = i + 1;
       break;
     }
@@ -594,11 +597,33 @@ function dropCfgTest(text) {
   return out;
 }
 
+function crateAttrEnd(text) {
+  if (!text.startsWith('#![')) return -1;
+  return cfgAttrEnd(text, 0);
+}
+
 function crateTestAttr(text) {
-  const at = itemHead(text, 0);
-  if (at >= text.length) return false;
-  const end = attrEndOf(text, at);
-  return end > 0 && testOnlyAttr(text, at, end);
+  const end = crateAttrEnd(text);
+  if (end < 0 || !testOnlyAttr(text, 0, end)) return -1;
+  return end;
+}
+
+function crateDocAfter(text, at) {
+  while (text[at] === ' ' || text[at] === '\t' || text[at] === '\r' || text[at] === '\n' || text[at] === ',') at += 1;
+  return at;
+}
+
+function dropCrateGated(text, at) {
+  let cut = '';
+  while (at < text.length) {
+    const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+    cut = text.slice(0, lineStart);
+    at = itemHead(text, at);
+    if (at >= text.length) return cut;
+    const end = itemEnd(text, at);
+    at = crateDocAfter(text, end.close >= 0 ? end.close : end.semi);
+  }
+  return cut;
 }
 
 function dropCfgTestUnder(where) {
@@ -610,8 +635,11 @@ function dropCfgTestUnder(where) {
     }
     if (!entry.name.endsWith('.rs')) continue;
     const text = readFileSync(at, 'utf8');
-    if (crateTestAttr(text)) {
-      rmSync(at, { force: true });
+    const crateEnd = crateTestAttr(text);
+    if (crateEnd > 0) {
+      const rest = dropCrateGated(text, crateEnd);
+      if (rest === '') rmSync(at, { force: true });
+      else writeFileSync(at, rest, 'utf8');
       continue;
     }
     if (testAttrOf(text) < 0) continue;
