@@ -257,6 +257,8 @@ function rawStringEnd(text, open, hashes) {
 function itemEnd(text, at) {
   let depth = 0;
   let held = 0;
+  let fronts = '';
+  let item = -1;
   let inString = false;
   let inChar = false;
   let escape = false;
@@ -329,8 +331,15 @@ function itemEnd(text, at) {
       continue;
     }
     if (c === '{') depth += 1;
-    if (c === '(' || c === '[') held += 1;
-    if (c === ')' || c === ']') held -= 1;
+    if (c === '(' || c === '[') {
+      held += 1;
+      fronts += c;
+    }
+    if (c === ')' || c === ']') {
+      held -= 1;
+      fronts = fronts.slice(0, -1);
+    }
+    if (c === '(' || c === '[' || c === '{' || c === ')' || c === ']' || c === '}') item = i + 1;
     if (c === '}') {
       depth -= 1;
       if (depth <= 0 && held <= 0) {
@@ -340,6 +349,10 @@ function itemEnd(text, at) {
     }
     if (c === ';' && depth === 0 && held === 0) {
       semi = i + 1;
+      break;
+    }
+    if (c === ',' && depth === 1 && held === 0 && fronts === '{' && item >= at && /^[ \t\r\n]*(?:#!?\[|\/\/|[A-Za-z_])/u.test(text.slice(item, i))) {
+      close = i + 1;
       break;
     }
   }
