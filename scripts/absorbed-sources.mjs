@@ -597,14 +597,34 @@ function dropCfgTest(text) {
   return out;
 }
 
+function crateAttrHead(text) {
+  let at = 0;
+  while (at < text.length) {
+    const c = text[at];
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\n') at += 1;
+    else if (c === '/' && text[at + 1] === '/') {
+      const next = text.indexOf('\n', at);
+      if (next < 0) return text.length;
+      at = next + 1;
+    } else if (c === '/' && text[at + 1] === '*') {
+      const next = text.indexOf('*/', at + 2);
+      if (next < 0) return text.length;
+      at = next + 2;
+    } else break;
+  }
+  return at;
+}
+
 function crateAttrEnd(text) {
-  if (!text.startsWith('#![')) return -1;
-  return cfgAttrEnd(text, 0);
+  const head = crateAttrHead(text);
+  if (text.slice(head, head + 3) !== '#![') return -1;
+  return cfgAttrEnd(text, head);
 }
 
 function crateTestAttr(text) {
+  const head = crateAttrHead(text);
   const end = crateAttrEnd(text);
-  if (end < 0 || !testOnlyAttr(text, 0, end)) return -1;
+  if (end < 0 || !testOnlyAttr(text, head, end)) return -1;
   return end;
 }
 
