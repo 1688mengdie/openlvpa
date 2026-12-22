@@ -737,13 +737,6 @@ function testModuleTarget(attrs, name, at) {
     : join(dirname(at), stem, `${name}.rs`);
 }
 
-function testModuleJudged(attrs, head, target) {
-  if (attrs.some((one) => /^[ \t]*#\[[ \t]*path[ \t]*=/u.test(one))) return judgedName(basename(target));
-  return /^[ \t]*#\[[ \t]*cfg[ \t]*\(/u.test(attrs[0] ?? '')
-    ? judgedName(head[3]) && judgedName(basename(target))
-    : judgedName(head[3]);
-}
-
 function testModuleGated(attrs) {
   return attrs.some((one) => gatedCfgEnd(one) > 0 || /^[ \t]*#\[test\]/u.test(one));
 }
@@ -819,7 +812,7 @@ function dropTestModules(text, at, gone) {
     }
     const { doc, attrs } = moduleAttrs(kept);
     const target = testModuleTarget(attrs, head[3], at);
-    if (!testModuleJudged(attrs, head, target) && !testModuleGated(attrs)) {
+    if (!testModuleGated(attrs)) {
       kept.push(lines[from]);
       from += 1;
       continue;
