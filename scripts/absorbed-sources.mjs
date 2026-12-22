@@ -333,7 +333,7 @@ function itemEnd(text, at) {
     if (c === '{') depth += 1;
     if (c === '}') {
       depth -= 1;
-      if (depth <= 0) {
+      if (depth <= 0 && paren === 0 && held === 0 && angle === 0) {
         close = i + 1;
         break;
       }
@@ -383,12 +383,17 @@ const CFG_TEST_CLAUSE = /^(not|all|any)[ \t]*\(([^]*)\)$/u;
 function itemStart(text, at) {
   const lineStart = text.lastIndexOf('\n', at - 1) + 1;
   let held = lineStart;
-  const opened = /^[ \t]*(#!?\[)/u.exec(text.slice(lineStart, at));
+  const opened = /^[ \t]*(#!?\[)/u.exec(text.slice(lineStart, at + 2));
   if (opened === null) return held;
   for (let cursor = lineStart; cursor > 0;) {
     const prev = text.lastIndexOf('\n', cursor - 2) + 1;
     const line = text.slice(prev, cursor);
     if (!/^[ \t]*(#!?\[|\/\/\/)/u.test(line)) break;
+    if (!/^[ \t]*(#!?\[)/u.test(line)) {
+      held = prev;
+      cursor = prev;
+      continue;
+    }
     const head = /^[ \t]*/u.exec(line)[0].length + prev;
     const closed = cfgAttrEnd(text, head);
     if (closed < 0 || closed > cursor) break;
