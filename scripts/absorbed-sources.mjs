@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -33,9 +33,9 @@ const BUILTIN_ASSETS_PLACE = [
 
 const SEED_BUILTIN_ASSETS = ['crates', 'seams', 'edge', 'assets', 'openalgo'];
 
-const PRODUCT_PLACE = '成品仓';
+const PRODUCT_PLACE = '鎴愬搧浠?;
 
-const WORK_PLACE = '中间区';
+const WORK_PLACE = '涓棿鍖?;
 
 export const DOWNLOADS_ID = 'downloads';
 
@@ -256,9 +256,6 @@ function rawStringEnd(text, open, hashes) {
 
 function itemEnd(text, at) {
   let depth = 0;
-  let held = 0;
-  let fronts = '';
-  let item = -1;
   let inString = false;
   let inChar = false;
   let escape = false;
@@ -330,33 +327,16 @@ function itemEnd(text, at) {
       }
       continue;
     }
-    if (c === '{') {
-      depth += 1;
-      fronts += c;
-    }
-    if (c === '(' || c === '[') {
-      held += 1;
-      fronts += c;
-    }
-    if (c === ')' || c === ']') {
-      held -= 1;
-      fronts = fronts.slice(0, -1);
-    }
-    if (c === '(' || c === '[' || c === '{' || c === ')' || c === ']' || c === '}') item = i + 1;
+    if (c === '{') depth += 1;
     if (c === '}') {
       depth -= 1;
-      fronts = fronts.slice(0, -1);
-      if (depth <= 0 && held <= 0) {
-        close = text[i + 1] === ';' ? i + 2 : i + 1;
+      if (depth <= 0) {
+        close = i + 1;
         break;
       }
     }
-    if (c === ';' && depth === 0 && held === 0) {
+    if (c === ';' && depth === 0) {
       semi = i + 1;
-      break;
-    }
-    if (c === ',' && depth === 1 && held === 0 && fronts === '{' && item >= at && /^[ \t\r\n]*(?:#!?\[|\/\/|[A-Za-z_])/u.test(text.slice(item, i))) {
-      close = i + 1;
       break;
     }
   }
