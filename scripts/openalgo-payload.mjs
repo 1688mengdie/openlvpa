@@ -106,7 +106,10 @@ function cutLockEntries(text) {
   let dropping = false;
   for (const line of lines) {
     if (dropping) {
-      if (line === ']') dropping = false;
+      if (line === ']') {
+        dropping = false;
+        held.push(line);
+      }
       continue;
     }
     if (/^[A-Za-z0-9_-]+ = \[$/u.test(line)) {
