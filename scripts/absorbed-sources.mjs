@@ -595,10 +595,10 @@ function dropCfgTest(text) {
 }
 
 function crateTestAttr(text) {
-  const at = text.length - text.trimStart().length;
-  if (text[at] !== '#' || text[at + 1] !== '!' || text[at + 2] !== '[') return false;
-  const end = attrEndOf(text, at + 1);
-  return end > 0 && testOnlyAttr(text, at + 1, end);
+  const at = itemHead(text, 0);
+  if (at >= text.length) return false;
+  const end = attrEndOf(text, at);
+  return end > 0 && testOnlyAttr(text, at, end);
 }
 
 function dropCfgTestUnder(where) {
