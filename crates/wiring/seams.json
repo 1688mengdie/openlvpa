@@ -230,6 +230,12 @@
           "insert": [
             "[join(root, \"resources/miniapps\"), \"resources/miniapps\"],"
           ]
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "function": "transferAsset",
+          "head": "      '--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',\n      '--connect-timeout', '15', '--speed-limit', '1024', '--speed-time', '30', '--max-time', '300',\n      ...(caFile ? ['--cacert', caFile] : []),\n      '--write-out', '%{http_code}', '--output', dest, url,",
+          "replacement": "      '--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',\n      '--connect-timeout', '15', '--speed-limit', '1024', '--speed-time', '30', '--max-time', '300',\n      ...(process.platform === 'win32' ? ['--ssl-no-revoke'] : []),\n      ...(caFile ? ['--cacert', caFile] : []),\n      '--write-out', '%{http_code}', '--output', dest, url,"
         }
       ]
     }
