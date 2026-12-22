@@ -603,7 +603,8 @@ function dropCfgTest(text) {
       break;
     }
     const end = itemEnd(text, after);
-    const tail = end.close >= 0 ? end.close : end.semi;
+    let tail = end.close >= 0 ? end.close : end.semi;
+    if (text[tail] === ',' || text[tail] === ';') tail += 1;
     out += text.slice(at, lineStart);
     at = tail;
     if (text[at] === '\r') at += 1;
