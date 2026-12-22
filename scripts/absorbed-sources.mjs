@@ -263,6 +263,11 @@ function itemEnd(text, at) {
   let blockComment = 0;
   let semi = -1;
   let close = -1;
+  let field = 0;
+  let angle = 0;
+  let paren = 0;
+  let lineStart = true;
+  let pendingAttr = false;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (lineComment) {
@@ -330,15 +335,34 @@ function itemEnd(text, at) {
     if (c === '{') depth += 1;
     if (c === '}') {
       depth -= 1;
+      pendingAttr = false;
       if (depth <= 0) {
         close = i + 1;
         break;
       }
     }
+    if (c === '\n') {
+      lineStart = true;
+      continue;
+    }
+    if (lineStart && depth === 1 && c !== ' ' && c !== '\t' && c !== '\r') {
+      lineStart = false;
+      pendingAttr = c === '#' || c === '/';
+    }
+    if (pendingAttr) continue;
+    if (c === ',' && depth === 1 && field === 1 && paren === 0 && angle === 0) {
+      close = i + 1;
+      break;
+    }
     if (c === ';' && depth === 0) {
       semi = i + 1;
       break;
     }
+    if (c === ':' && depth === 1 && field === 0) field = 1;
+    if (c === '<') angle += 1;
+    if (c === '>') angle -= 1;
+    if (c === '(') paren += 1;
+    if (c === ')') paren -= 1;
   }
   if (close >= 0 && semi < 0) return { close, semi: -1 };
   if (semi >= 0) return { close: -1, semi };
