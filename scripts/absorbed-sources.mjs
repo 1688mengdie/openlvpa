@@ -597,7 +597,7 @@ function itemHead(text, from) {
   return at;
 }
 
-function dropCfgTest(text) {
+function dropCfgTest(text, file, gone) {
   let out = '';
   let at = 0;
   while (at < text.length) {
@@ -629,6 +629,13 @@ function dropCfgTest(text) {
     const end = itemEnd(text, after);
     let tail = end.close >= 0 ? end.close : end.semi;
     if (text[tail] === ',' || text[tail] === ';') tail += 1;
+    if (gone !== undefined && file !== undefined) {
+      const declared = /^(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+([A-Za-z0-9_]+)[ \t]*;(?:[ \t]*\/\/[^\n]*)?[ \t]*$/u.exec(text.slice(after, tail).trim());
+      if (declared !== null) {
+        const target = testModuleTarget(text.slice(lineStart, after).split(/\r?\n/u), declared[1], file);
+        gone.push(target, target.slice(0, -'.rs'.length));
+      }
+    }
     out += text.slice(at, lineStart);
     at = tail;
     if (text[at] === '\r') at += 1;
@@ -684,6 +691,7 @@ function dropCrateGated(text, at) {
 }
 
 function dropCfgTestUnder(where) {
+  const gone = [];
   for (const entry of readdirSync(where, { withFileTypes: true })) {
     const at = join(where, entry.name);
     if (entry.isDirectory()) {
@@ -700,9 +708,10 @@ function dropCfgTestUnder(where) {
       continue;
     }
     if (testAttrOf(text) < 0) continue;
-    const cut = dropCfgTest(text);
+    const cut = dropCfgTest(text, at, gone);
     if (cut !== text) writeFileSync(at, cut, 'utf8');
   }
+  for (const target of gone) rmSync(target, { recursive: true, force: true });
 }
 
 const TEST_MODULE_DECLARATION = /^([ \t]*)(pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+([A-Za-z0-9_]+)[ \t]*[;{]/u;
