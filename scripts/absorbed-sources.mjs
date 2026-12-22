@@ -263,11 +263,13 @@ function itemEnd(text, at) {
   let blockComment = 0;
   let semi = -1;
   let close = -1;
-  let field = 0;
+  let held = 0;
   let angle = 0;
   let paren = 0;
-  let lineStart = true;
-  let pendingAttr = false;
+  let field = 0;
+  let lead = at;
+  while (lead < text.length && (text[lead] === ' ' || text[lead] === '\t' || text[lead] === '\r' || text[lead] === '\n')) lead += 1;
+  if (/^[A-Za-z_][A-Za-z0-9_]*[ \t]*:/u.test(text.slice(lead))) field = 1;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (lineComment) {
@@ -335,34 +337,26 @@ function itemEnd(text, at) {
     if (c === '{') depth += 1;
     if (c === '}') {
       depth -= 1;
-      pendingAttr = false;
       if (depth <= 0) {
         close = i + 1;
         break;
       }
     }
-    if (c === '\n') {
-      lineStart = true;
-      continue;
-    }
-    if (lineStart && depth === 1 && c !== ' ' && c !== '\t' && c !== '\r') {
-      lineStart = false;
-      pendingAttr = c === '#' || c === '/';
-    }
-    if (pendingAttr) continue;
-    if (c === ',' && depth === 1 && field === 1 && paren === 0 && angle === 0) {
+    if (c === ',' && depth === 0 && field === 1 && paren === 0 && held === 0 && angle === 0) {
       close = i + 1;
       break;
     }
-    if (c === ';' && depth === 0) {
+    if (c === ';' && depth === 0 && paren === 0 && held === 0 && angle === 0) {
       semi = i + 1;
       break;
     }
-    if (c === ':' && depth === 1 && field === 0) field = 1;
-    if (c === '<') angle += 1;
-    if (c === '>') angle -= 1;
+    if (c === '[') held += 1;
+    if (c === ']') held = held > 0 ? held - 1 : 0;
     if (c === '(') paren += 1;
-    if (c === ')') paren -= 1;
+    if (c === ')') paren = paren > 0 ? paren - 1 : 0;
+    const prev = text[i - 1] ?? '';
+    if (c === '<' && /[A-Za-z0-9_>)]/u.test(prev)) angle += 1;
+    if (c === '>' && angle > 0 && prev !== '-' && prev !== '=') angle -= 1;
   }
   if (close >= 0 && semi < 0) return { close, semi: -1 };
   if (semi >= 0) return { close: -1, semi };
