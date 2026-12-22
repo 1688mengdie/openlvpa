@@ -472,8 +472,7 @@ function cfgClauseOf(text, found, attrEnd) {
 
 function cfgOnlyTest(clause) {
   const names = namesOf(clause);
-  const held = [...holdsAcross(names, clause, true, 0, new Map()),
-    ...holdsAcross(names, clause, false, 0, new Map())];
+  const held = [true, false].flatMap((test) => holdsAcross(names, clause, test, 0, new Map()));
   return held.includes(true) && !held.includes(false);
 }
 
@@ -508,9 +507,7 @@ function attrsOpen(text, found) {
 }
 
 function attrEndOf(text, found) {
-  if (text[found] === '#' && text.slice(found, found + TEST_ATTR.length) === TEST_ATTR) {
-    return found + TEST_ATTR.length;
-  }
+  if (text.slice(found, found + TEST_ATTR.length) === TEST_ATTR) return found + TEST_ATTR.length;
   return cfgAttrEnd(text, attrsOpen(text, found));
 }
 
