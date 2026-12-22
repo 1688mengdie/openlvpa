@@ -94,6 +94,12 @@ export async function compose(projects, environment) {
     expand(environment, payload);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
+    await speakRun('pnpm', ['run', 'desktop-nsh:web'], {
+      cwd: productRoot(),
+      environment,
+      stdio: 'inherit',
+      windowsHide: true,
+    });
     return payload.id;
   } finally {
     sweepWork();
