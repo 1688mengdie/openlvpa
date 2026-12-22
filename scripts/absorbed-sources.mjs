@@ -269,7 +269,7 @@ function itemEnd(text, at) {
   let field = 0;
   let lead = at;
   while (lead < text.length && (text[lead] === ' ' || text[lead] === '\t' || text[lead] === '\r' || text[lead] === '\n')) lead += 1;
-  if (/^[A-Za-z_][A-Za-z0-9_]*[ \t]*:/u.test(text.slice(lead))) field = 1;
+  if (/^(?:(?:pub(?:\([^)]*\))?|default|async)[ \t]+)*[A-Za-z_][A-Za-z0-9_]*[ \t]*:/u.test(text.slice(lead))) field = 1;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (lineComment) {
