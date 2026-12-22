@@ -266,6 +266,7 @@ function itemEnd(text, at) {
   let held = 0;
   let angle = 0;
   let paren = 0;
+  let arm = false;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (lineComment) {
@@ -330,10 +331,16 @@ function itemEnd(text, at) {
       }
       continue;
     }
+    if (c === '=' && text[i + 1] === '>') {
+      arm = true;
+      i += 1;
+      continue;
+    }
     if (c === '{') depth += 1;
     if (c === '}') {
       depth -= 1;
       if (depth <= 0 && paren === 0 && held === 0 && angle === 0) {
+        if (!arm && /^[ \t\r\n]*(?:=>|if\b)/u.test(text.slice(i + 1))) continue;
         close = i + 1;
         break;
       }
