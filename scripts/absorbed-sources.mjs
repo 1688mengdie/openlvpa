@@ -472,8 +472,9 @@ function cfgClauseOf(text, found, attrEnd) {
 
 function cfgOnlyTest(clause) {
   const names = namesOf(clause);
-  const held = [true, false].flatMap((test) => holdsAcross(names, clause, test, 0, new Map()));
-  return held.includes(true) && !held.includes(false);
+  const holds = (test) => holdsAcross(names, clause, test, 0, new Map())
+    .some((held) => held === true);
+  return holds(true) && !holds(false);
 }
 
 function holdsAcross(names, clause, test, index, assign) {
