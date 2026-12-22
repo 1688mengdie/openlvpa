@@ -425,14 +425,19 @@ function testMark(clause) {
   return /(^|[^A-Za-z0-9_])test($|[^A-Za-z0-9_])/u.test(clause);
 }
 
-function cfgClauseHolds(clause, test) {
-  const one = clause.trim();
-  const head = CFG_TEST_CLAUSE.exec(one);
-  if (head === null) return testMark(one) ? test : true;
+function cfgClauseHolds(clause, test, assign) {
+  const head = CFG_TEST_CLAUSE.exec(clause.trim());
+  if (head === null) return holdsTerm(clause, test, assign);
   const parts = splitClause(head[2]);
-  if (head[1] === 'not') return !cfgClauseHolds(head[2], test);
-  if (head[1] === 'all') return parts.every((part) => cfgClauseHolds(part, test));
-  return parts.some((part) => cfgClauseHolds(part, test));
+  if (head[1] === 'not') return !cfgClauseHolds(head[2], test, assign);
+  if (head[1] === 'all') return parts.every((part) => cfgClauseHolds(part, test, assign));
+  return parts.some((part) => cfgClauseHolds(part, test, assign));
+}
+
+function holdsTerm(clause, test, assign) {
+  const one = clause.trim();
+  if (testMark(one)) return test;
+  return assign.get(one) ?? true;
 }
 
 function cfgClauseOf(text, found, attrEnd) {
@@ -466,7 +471,25 @@ function cfgClauseOf(text, found, attrEnd) {
 }
 
 function cfgOnlyTest(clause) {
-  return !cfgClauseHolds(clause, false) && cfgClauseHolds(clause, true);
+  const names = namesOf(clause);
+  const held = [...holdsAcross(names, clause, true, 0, new Map()),
+    ...holdsAcross(names, clause, false, 0, new Map())];
+  return held.includes(true) && !held.includes(false);
+}
+
+function holdsAcross(names, clause, test, index, assign) {
+  if (index >= names.length) return [cfgClauseHolds(clause, test, assign)];
+  return [true, false].flatMap((value) => {
+    const next = new Map(assign);
+    next.set(names[index], value);
+    return holdsAcross(names, clause, test, index + 1, next);
+  });
+}
+
+function namesOf(clause) {
+  const head = CFG_TEST_CLAUSE.exec(clause.trim());
+  if (head === null) return testMark(clause) ? [] : [clause.trim()];
+  return splitClause(head[2]).flatMap(namesOf);
 }
 
 const TEST_ATTR = '#[test]';
