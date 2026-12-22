@@ -329,15 +329,15 @@ function itemEnd(text, at) {
       continue;
     }
     if (c === '{') depth += 1;
+    if (c === '(' || c === '[') held += 1;
+    if (c === ')' || c === ']') held -= 1;
     if (c === '}') {
       depth -= 1;
-      if (depth <= 0) {
-        close = i + 1;
+      if (depth <= 0 && held <= 0) {
+        close = text[i + 1] === ';' ? i + 2 : i + 1;
         break;
       }
     }
-    if (c === '(' || c === '[') held += 1;
-    if (c === ')' || c === ']') held -= 1;
     if (c === ';' && depth === 0 && held === 0) {
       semi = i + 1;
       break;
@@ -520,10 +520,10 @@ function attrEndOf(text, found) {
 }
 
 function testOnlyAttr(text, found, attrEnd) {
-  const head = text.slice(found, attrEnd);
-  if (head === TEST_ATTR) return true;
   const open = attrsOpen(text, found);
-  if (head.slice(open - found).startsWith(CFG_TEST_MARK)) {
+  const head = text.slice(found, attrEnd).replace(/^#!?\[/u, '#[');
+  if (head === TEST_ATTR) return true;
+  if (head.startsWith(CFG_TEST_MARK)) {
     return cfgOnlyTest(cfgClauseOf(text, open, attrEnd));
   }
   const inner = head.slice(CFG_ATTR_TEST_MARK.length, -1).trimStart();
@@ -634,16 +634,13 @@ function crateDocAfter(text, at) {
 }
 
 function dropCrateGated(text, at) {
-  let cut = '';
   while (at < text.length) {
-    const lineStart = text.lastIndexOf('\n', at - 1) + 1;
-    cut = text.slice(0, lineStart);
     at = itemHead(text, at);
-    if (at >= text.length) return cut;
+    if (at >= text.length) break;
     const end = itemEnd(text, at);
     at = crateDocAfter(text, end.close >= 0 ? end.close : end.semi);
   }
-  return cut;
+  return '';
 }
 
 function dropCfgTestUnder(where) {
