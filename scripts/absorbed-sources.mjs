@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -33,9 +33,9 @@ const BUILTIN_ASSETS_PLACE = [
 
 const SEED_BUILTIN_ASSETS = ['crates', 'seams', 'edge', 'assets', 'openalgo'];
 
-const PRODUCT_PLACE = '鎴愬搧浠?;
+const PRODUCT_PLACE = '成品仓';
 
-const WORK_PLACE = '涓棿鍖?;
+const WORK_PLACE = '中间区';
 
 export const DOWNLOADS_ID = 'downloads';
 
