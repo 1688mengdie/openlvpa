@@ -218,7 +218,7 @@
           "file": "desktop-nsh-package-common.mjs",
           "after": "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
           "insert": [
-            "[join(root, \".lvpa/resources/miniapps/openalgo\"), \"resources/miniapps/openalgo\"],"
+            "[join(root, \"resources/miniapps/openalgo\"), \"resources/miniapps/openalgo\"],"
           ]
         }
       ]
