@@ -548,19 +548,13 @@ function dropCfgTest(text) {
       at = start + 1;
       continue;
     }
-    const after = itemHead(text, attrEnd);
-    const gated = testItemEnd(text, after, attrEnd, start);
-    if (gated >= 0) {
-      out += text.slice(at, attrEnd);
-      at = gated;
-      continue;
-    }
     if (!testOnlyAttr(text, start, attrEnd)) {
       out += text.slice(at, attrEnd);
       at = attrEnd;
       continue;
     }
     const lineStart = docStart(text, text.lastIndexOf('\n', start) + 1);
+    const after = itemHead(text, attrEnd);
     if (after >= text.length) {
       out += text.slice(at, lineStart);
       break;
