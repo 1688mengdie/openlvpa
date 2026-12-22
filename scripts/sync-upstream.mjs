@@ -11,12 +11,12 @@ import {
 import {
   DOWNLOADS_ID,
   compiledProjects,
+  landAdapters,
   landTreeCards,
   productRoot,
   takeRoot,
   workPath,
 } from './absorbed-sources.mjs';
-import { syncAbsorbedMembers } from './sync-absorbed-members.mjs';
 import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
 
@@ -55,7 +55,7 @@ function landPayload(payload, environment) {
 
 function landSeams(environment) {
   ensureTrees(compiledProjects(), environment);
-  syncAbsorbedMembers();
+  landAdapters();
   applySeams(environment);
 }
 
