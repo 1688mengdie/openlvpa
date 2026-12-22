@@ -330,7 +330,10 @@ function itemEnd(text, at) {
       }
       continue;
     }
-    if (c === '{') depth += 1;
+    if (c === '{') {
+      depth += 1;
+      fronts += c;
+    }
     if (c === '(' || c === '[') {
       held += 1;
       fronts += c;
@@ -342,6 +345,7 @@ function itemEnd(text, at) {
     if (c === '(' || c === '[' || c === '{' || c === ')' || c === ']' || c === '}') item = i + 1;
     if (c === '}') {
       depth -= 1;
+      fronts = fronts.slice(0, -1);
       if (depth <= 0 && held <= 0) {
         close = text[i + 1] === ';' ? i + 2 : i + 1;
         break;
