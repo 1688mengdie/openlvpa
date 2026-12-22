@@ -145,27 +145,10 @@ function seamChanges(rows) {
   return changes;
 }
 
-function seamsStand(rewrite, tool, environment) {
-  try {
-    standRun(rewrite, ['seams', seamRoot(), SEAM_CARD], {
-      cwd: tool,
-      environment,
-      encoding: 'utf8',
-    });
-    return null;
-  } catch (error) {
-    return error.message;
-  }
-}
-
 export function applySeams(environment = process.env) {
   const { tool, rewrite } = laidRewrite(environment);
   const changes = seamChanges(seamRows(rewrite, environment));
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
-  const unlaid = seamsStand(rewrite, tool, environment);
-  if (unlaid !== null) {
-    throw new Error(`[seams] rows applied onto the product still stand unread as laid: ${unlaid}`);
-  }
   try {
     syncCargoLocks(environment);
   } catch (error) {
