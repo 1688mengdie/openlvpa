@@ -493,17 +493,21 @@ function namesOf(clause) {
 
 const TEST_ATTR = '#[test]';
 
-function testAttrOf(held) {
-  let at = -1;
-  for (const mark of [CFG_TEST_MARK, CFG_ATTR_TEST_MARK, TEST_ATTR]) {
-    const found = held.indexOf(mark);
-    if (found >= 0 && (at < 0 || found < at)) at = found;
-  }
-  return at;
-}
-
 function attrsOpen(text, found) {
   return text[found + 1] === '!' ? found + 1 : found;
+}
+
+function attrMarkAt(held, at) {
+  const open = attrsOpen(held, at);
+  const tail = held.slice(open);
+  return tail.startsWith(CFG_TEST_MARK) || tail.startsWith(CFG_ATTR_TEST_MARK) || tail.startsWith(TEST_ATTR);
+}
+
+function testAttrOf(held) {
+  for (let at = held.indexOf('#'); at >= 0; at = held.indexOf('#', at + 1)) {
+    if (attrMarkAt(held, at)) return at;
+  }
+  return -1;
 }
 
 function attrEndOf(text, found) {
