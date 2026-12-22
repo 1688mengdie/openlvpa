@@ -74,6 +74,12 @@ async function installProductDependencies(environment) {
     stdio: 'inherit',
     windowsHide: true,
   });
+  await speakRun('pnpm', ['run', 'desktop-nsh:web'], {
+    cwd,
+    environment,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
 }
 
 function sweepWork() {
