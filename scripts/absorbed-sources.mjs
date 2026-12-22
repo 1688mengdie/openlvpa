@@ -594,6 +594,13 @@ function dropCfgTest(text) {
   return out;
 }
 
+function crateTestAttr(text) {
+  const at = text.length - text.trimStart().length;
+  if (text[at] !== '#' || text[at + 1] !== '!' || text[at + 2] !== '[') return false;
+  const end = attrEndOf(text, at + 1);
+  return end > 0 && testOnlyAttr(text, at + 1, end);
+}
+
 function dropCfgTestUnder(where) {
   for (const entry of readdirSync(where, { withFileTypes: true })) {
     const at = join(where, entry.name);
@@ -603,6 +610,10 @@ function dropCfgTestUnder(where) {
     }
     if (!entry.name.endsWith('.rs')) continue;
     const text = readFileSync(at, 'utf8');
+    if (crateTestAttr(text)) {
+      rmSync(at, { force: true });
+      continue;
+    }
     if (testAttrOf(text) < 0) continue;
     const cut = dropCfgTest(text);
     if (cut !== text) writeFileSync(at, cut, 'utf8');
