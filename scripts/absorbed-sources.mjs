@@ -65,6 +65,7 @@ function judgedName(name) {
 }
 
 export function judgedPath(place) {
+  if (place.endsWith('.rs')) return segmentsOf(place).slice(0, -1).some(judgedName);
   return segmentsOf(place).some((part) => CARRIED_DIRECTORIES.includes(part) || judgedName(part));
 }
 
