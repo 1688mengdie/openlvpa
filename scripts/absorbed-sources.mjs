@@ -113,7 +113,10 @@ export function landAdapters() {
   for (const crate of adapterCrates()) {
     const from = join(REPOSITORY_ROOT, ...segmentsOf(crate.at));
     const to = join(productRoot(), ...segmentsOf(crate.at));
-    layFresh(from, to, { verbatimSymlinks: true });
+    layFresh(from, to, {
+      verbatimSymlinks: true,
+      filter: (at) => !hiddenFromWalk(relative(from, at)) && !relative(from, at).replace(/\\/gu, '/').startsWith('assets/openalgo'),
+    });
     held.push(`${crate.at}:${crate.name}`);
   }
   layFresh(join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS), join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo'));
