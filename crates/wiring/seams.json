@@ -54,7 +54,7 @@
         {
           "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "function": "run_subagent_invocation",
-          "head": "            let target_is_swarm = coordinator\n                .swarm_depth_for_session(target_session_id)\n                .await?\n                .is_some()\n                || is_swarm_delegate_agent_type(&target_agent_type);\n            if !parent_is_swarm && target_is_swarm {\n                return Err(OpenBitFunError::tool(\n                    \"The target agent is outside the current delegation scope\".to_string(),\n                ));\n            }",
+          "head": "            let target_agent_type = match coordinator\n                .get_session_manager()\n                .get_session(target_session_id)\n            {\n                Some(session) => session.agent_type,\n                None => {\n                    coordinator\n                        .ensure_subagent_session_loaded_for_reuse(target_session_id, &session_id)\n                        .await?\n                        .agent_type\n                }\n            };\n            let target_is_swarm = coordinator\n                .swarm_depth_for_session(target_session_id)\n                .await?\n                .is_some()\n                || is_swarm_delegate_agent_type(&target_agent_type);\n            if !parent_is_swarm && target_is_swarm {\n                return Err(OpenBitFunError::tool(\n                    \"The target agent is outside the current delegation scope\".to_string(),\n                ));\n            }",
           "replacement": ""
         },
         {
