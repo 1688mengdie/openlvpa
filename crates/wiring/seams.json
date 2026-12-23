@@ -24,6 +24,12 @@
           "replacement": "match tokio::time::timeout(timeout, request.send()).await {"
         },
         {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "            for normalized_response in normalized_responses {\n                timeout_controller.observe_unified_response(&normalized_response);",
+          "replacement": "            for normalized_response in normalized_responses {\n                if lvpa_codebuddy_adapter::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\n                    continue;\n                }\n                timeout_controller.observe_unified_response(&normalized_response);"
+        },
+        {
           "file": "src/client/sse.rs",
           "function": "send_stream_request",
           "head": "None => match request.json(&ordered_body).send().await {",
