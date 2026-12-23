@@ -44,13 +44,18 @@
           "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "function": "run_subagent_invocation",
           "head": "        if let Some(requested_type) = invocation.subagent_type.as_deref() {\n            let requested_is_swarm = is_swarm_delegate_agent_type(requested_type);\n            if !parent_is_swarm && requested_is_swarm {\n                return Err(OpenBitFunError::tool(format!(\n                    \"agent_type {requested_type} is available only inside an Ultra Swarm\"\n                )));\n            }\n        }",
-          "replacement": "        if let Some(requested_type) = invocation.subagent_type.as_deref() {\n            let _requested_is_swarm = is_swarm_delegate_agent_type(requested_type);\n        }"
+          "replacement": "        if let Some(_requested_type) = invocation.subagent_type.as_deref() {}\n"
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "head": "use crate::agentic::agents::is_swarm_delegate_agent_type;\n",
+          "replacement": ""
         },
         {
           "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
           "function": "run_subagent_invocation",
           "head": "            let target_is_swarm = coordinator\n                .swarm_depth_for_session(target_session_id)\n                .await?\n                .is_some()\n                || is_swarm_delegate_agent_type(&target_agent_type);\n            if !parent_is_swarm && target_is_swarm {\n                return Err(OpenBitFunError::tool(\n                    \"The target agent is outside the current delegation scope\".to_string(),\n                ));\n            }",
-          "replacement": "            let _target_is_swarm = coordinator\n                .swarm_depth_for_session(target_session_id)\n                .await?\n                .is_some()\n                || is_swarm_delegate_agent_type(&target_agent_type);"
+          "replacement": ""
         },
         {
           "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
