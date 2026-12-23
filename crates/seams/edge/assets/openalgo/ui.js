@@ -33,15 +33,12 @@ const VIEW_LABELS = {
   },
 };
 
-function normalizeLocale(raw) {
+function currentLocale() {
+  const raw = window.app && window.app.locale;
   if (!raw) return 'en-US';
   if (raw.startsWith('zh-TW') || raw.startsWith('zh-Hant') || raw === 'zh-HK') return 'zh-TW';
   if (raw.startsWith('zh')) return 'zh-CN';
   return 'en-US';
-}
-
-function currentLocale() {
-  return normalizeLocale(window.app && window.app.locale);
 }
 
 function applyLocale() {

@@ -12,15 +12,32 @@ const RUNTIME_BIN = process.platform === 'win32'
   : path.join('bin', 'python3');
 
 
-const SOURCE_UI = path.join(__dirname, 'ui.js');
-
-const WORDINGS_SOURCE = (() => {
-  const text = fs.readFileSync(SOURCE_UI, 'utf8');
-  const start = text.indexOf('const VIEW_LABELS = {');
-  const end = text.indexOf('function applyLocale');
-  if (start < 0 || end < 0) throw new Error('OpenAlgo ui.js holds no wording source');
-  return text.slice(start, end);
-})();
+const I18N = {
+  'zh-CN': {
+    'Dashboard': '仪表盘', 'Positions': '持仓', 'Orderbook': '订单簿', 'Tradebook': '成交簿',
+    'Trading': '交易', 'Agent': '智能体', 'Platforms': '平台', 'Strategies': '策略',
+    'Logs': '日志', 'Tools': '工具', 'Holdings': '库存', 'Alerts': '告警',
+    'Settings': '设置', 'Search': '搜索', 'Admin': '管理', 'Profile': '个人资料',
+    'Orders': '订单', 'Positions & Holdings': '持仓与库存', 'Sandbox': '沙盒', 'Analytics': '分析',
+    'Analyzer': '分析器', 'Python Strategies': 'Python 策略', 'Flow Editor': '流程编辑器',
+    'PnL Tracker': '盈亏追踪', 'Master Contract': '合约主表', 'Connected devices': '已连接设备',
+    'Leverage': '杠杆', 'Historify': '历史数据', 'Scalping': '短线交易', 'Action Center': '操作中心',
+    'Home': '首页', 'Books': '账簿', 'Terminals': '终端', 'Automate': '自动化', 'Data': '数据',
+    'System': '系统', 'Docs': '文档', 'Welcome': '欢迎', 'Loading…': '正在加载…',
+  },
+  'zh-TW': {
+    'Dashboard': '儀表板', 'Positions': '持倉', 'Orderbook': '委託簿', 'Tradebook': '成交簿',
+    'Trading': '交易', 'Agent': '智慧代理人', 'Platforms': '平台', 'Strategies': '策略',
+    'Logs': '日誌', 'Tools': '工具', 'Holdings': '庫存', 'Alerts': '警示',
+    'Settings': '設定', 'Search': '搜尋', 'Admin': '管理', 'Profile': '個人資料',
+    'Orders': '委託單', 'Positions & Holdings': '持倉與庫存', 'Sandbox': '沙箱', 'Analytics': '分析',
+    'Analyzer': '分析器', 'Python Strategies': 'Python 策略', 'Flow Editor': '流程編輯器',
+    'PnL Tracker': '損益追蹤', 'Master Contract': '合約主表', 'Connected devices': '已連線裝置',
+    'Leverage': '槓桿', 'Historify': '歷史資料', 'Scalping': '短線交易', 'Action Center': '操作中心',
+    'Home': '首頁', 'Books': '帳簿', 'Terminals': '終端', 'Automate': '自動化', 'Data': '資料',
+    'System': '系統', 'Docs': '文件', 'Welcome': '歡迎', 'Loading…': '正在載入…',
+  },
+};
 
 function normalizeLocale(raw) {
   if (!raw) return 'en-US';
@@ -30,10 +47,7 @@ function normalizeLocale(raw) {
 }
 
 function injection(lang) {
-  const table = require('node:vm').runInNewContext(
-    `${WORDINGS_SOURCE}\nVIEW_LABELS[normalizeLocale(${JSON.stringify(lang)})] ?? null`,
-    {},
-  );
+  const table = I18N[lang];
   if (!table) return '';
   return `<script>(()=>{const T=${JSON.stringify(table)};const tr=(t)=>{const s=t.trim();return T[s]?t.replace(s,T[s]):t};const walk=(n)=>{if(n.nodeType===3){const t=tr(n.nodeValue);if(t!==n.nodeValue)n.nodeValue=t;}else if(n.nodeType===1){if(n.tagName==='SCRIPT'||n.tagName==='STYLE'||n.tagName==='CODE')return;for(const c of [...n.childNodes])walk(c);}};const run=()=>{try{walk(document.body);}catch(e){}};new MutationObserver(run).observe(document.documentElement,{subtree:true,childList:true,characterData:true});document.addEventListener('DOMContentLoaded',run);run();})();</script>`;
 }
