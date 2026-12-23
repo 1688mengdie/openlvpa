@@ -41,11 +41,11 @@ export const DOWNLOADS_ID = 'downloads';
 
 export const CARRIED_DIRECTORIES = ['.git', '.github', 'node_modules', '__pycache__', '.venv'];
 
-const TEST_ONLY_DIRECTORIES = ['__tests__', 'fixtures'];
+const TEST_ONLY_DIRECTORIES = ['__tests__'];
 
 const PAYLOAD_DROPPED_DIRECTORIES = ['.claude', 'audit', 'docs', 'download', 'tmp'];
 
-const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|_tests\.rs$|\.test\.(py|ps1)$|^Dockerfile$/u;
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|_tests\.rs$|^Dockerfile$/u;
 
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');
