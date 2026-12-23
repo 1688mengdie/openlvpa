@@ -21,6 +21,10 @@ const EDGE_MEMBER = 'crates/seams/edge';
 
 const QODER_CRATE = 'lvpa-qoder-adapter';
 
+const CODEBUDDY_CRATE = 'lvpa-codebuddy-adapter';
+
+const CODEBUDDY_MEMBER = 'crates/seams/codebuddy-adapter';
+
 const CARD = 'Cargo.toml';
 
 const AGENT_SDK = 'third_party/agent-sdk';
@@ -40,6 +44,7 @@ const WORKSPACE_DEPENDENCIES = Object.freeze([
   [AGENT_SDK_CARD, 'getrandom', '"0.2"'],
   [AGENT_SDK_CARD, EDGE_CRATE, pathDependency(AGENT_SDK_CARD, EDGE_MEMBER)],
   [AGENT_SDK_CARD, QODER_CRATE, pathDependency(AGENT_SDK_CARD, 'crates/seams/qoder-adapter')],
+  [AGENT_SDK_CARD, CODEBUDDY_CRATE, pathDependency(AGENT_SDK_CARD, CODEBUDDY_MEMBER)],
 ]);
 
 const PROVIDERS_MEMBER = 'third_party/agent-sdk/src/crates/providers';
@@ -56,6 +61,12 @@ function landEdgeDependency() {
       file: `${PROVIDERS_MEMBER}/${CARD}`,
       table: ['dependencies'],
       key: QODER_CRATE,
+      value: { set: '{ workspace = true }' },
+    },
+    {
+      file: `${PROVIDERS_MEMBER}/${CARD}`,
+      table: ['dependencies'],
+      key: CODEBUDDY_CRATE,
       value: { set: '{ workspace = true }' },
     },
   ];
