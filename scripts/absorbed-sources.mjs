@@ -45,7 +45,7 @@ const TEST_ONLY_DIRECTORIES = ['__tests__'];
 
 const PAYLOAD_DROPPED_DIRECTORIES = ['.claude', 'audit', 'docs', 'download', 'tmp'];
 
-const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|_tests\.rs$|^Dockerfile$/u;
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|_tests\.rs$/u;
 
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');
