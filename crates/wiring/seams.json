@@ -227,8 +227,8 @@
         },
         {
           "file": "src/engine/session_control.rs",
-          "head": "    fn session_control_agent_type_supports_ultimate_and_legacy_cowork_fallback() {",
-          "replacement": "    fn session_control_agent_type_supports_ultimate_and_legacy_cowork_fallback() {\n        let cowork: SessionControlAgentType =\n            serde_json::from_value(json!(\"Cowork\")).expect(\"legacy Cowork should deserialize\");\n        assert_eq!(cowork.as_str(), \"Cowork\");\n        let ultimate: SessionControlAgentType =\n            serde_json::from_value(json!(\"Ultimate\")).expect(\"Ultimate should deserialize\");\n        assert_eq!(ultimate.as_str(), \"Ultimate\");\n    }"
+          "head": "        assert_eq!(cowork.as_str(), \"Standard\");",
+          "replacement": "        assert_eq!(cowork.as_str(), \"Cowork\");"
         }
       ]
     },
