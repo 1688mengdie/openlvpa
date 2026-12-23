@@ -68,11 +68,12 @@ pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
         headers,
     } = parsed;
     if lvpa_codebuddy_adapter::is_codebuddy_url(&url) {
+        let turn_request_id = lvpa_codebuddy_adapter::codebuddy_turn_request_id(body);
         let pairs = lvpa_codebuddy_adapter::codebuddy_request_headers_from(
             carried(&headers).as_ref(),
             &credential(&headers),
             &url,
-            None,
+            Some(&turn_request_id),
             body,
         );
         return pairs
