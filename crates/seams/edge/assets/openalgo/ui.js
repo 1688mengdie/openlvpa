@@ -3,7 +3,7 @@ const WORDINGS = {
   name: { 'en-US': 'OpenAlgo', 'zh-CN': 'OpenAlgo 算法交易', 'zh-TW': 'OpenAlgo 演算法交易' },
   open: { 'en-US': 'Open in browser', 'zh-CN': '在浏览器中打开', 'zh-TW': '在瀏覽器中開啟' },
   unavailable: { 'en-US': 'Backend unavailable', 'zh-CN': '后端不可用', 'zh-TW': '後端無法使用' },
-  loading: { 'en-US': 'Starting?', 'zh-CN': '正在启动…', 'zh-TW': '正在啟動…' },
+  loading: { 'en-US': 'Loading…', 'zh-CN': '正在启动…', 'zh-TW': '正在啟動…' },
   workspace: { 'en-US': 'OpenAlgo workspace', 'zh-CN': 'OpenAlgo 工作区', 'zh-TW': 'OpenAlgo 工作區' },
 };
 const VIEW_LABELS = {
@@ -16,6 +16,8 @@ const VIEW_LABELS = {
     'Analyzer': '分析器', 'Python Strategies': 'Python 策略', 'Flow Editor': '流程编辑器',
     'PnL Tracker': '盈亏追踪', 'Master Contract': '合约主表', 'Connected devices': '已连接设备',
     'Leverage': '杠杆', 'Historify': '历史数据', 'Scalping': '短线交易', 'Action Center': '操作中心',
+    'Home': '首页', 'Books': '账簿', 'Terminals': '终端', 'Automate': '自动化', 'Data': '数据',
+    'System': '系统', 'Docs': '文档', 'Welcome': '欢迎', 'Loading…': '正在加载…',
   },
   'zh-TW': {
     'Dashboard': '儀表板', 'Positions': '持倉', 'Orderbook': '委託簿', 'Tradebook': '成交簿',
@@ -26,11 +28,20 @@ const VIEW_LABELS = {
     'Analyzer': '分析器', 'Python Strategies': 'Python 策略', 'Flow Editor': '流程編輯器',
     'PnL Tracker': '損益追蹤', 'Master Contract': '合約主表', 'Connected devices': '已連線裝置',
     'Leverage': '槓桿', 'Historify': '歷史資料', 'Scalping': '短線交易', 'Action Center': '操作中心',
+    'Home': '首頁', 'Books': '帳簿', 'Terminals': '終端', 'Automate': '自動化', 'Data': '資料',
+    'System': '系統', 'Docs': '文件', 'Welcome': '歡迎', 'Loading…': '正在載入…',
   },
 };
 
+function normalizeLocale(raw) {
+  if (!raw) return 'en-US';
+  if (raw.startsWith('zh-TW') || raw.startsWith('zh-Hant') || raw === 'zh-HK') return 'zh-TW';
+  if (raw.startsWith('zh')) return 'zh-CN';
+  return 'en-US';
+}
+
 function currentLocale() {
-  return (window.app && window.app.locale) || 'en-US';
+  return normalizeLocale(window.app && window.app.locale);
 }
 
 function applyLocale() {
