@@ -41,12 +41,6 @@ export const DOWNLOADS_ID = 'downloads';
 
 export const CARRIED_DIRECTORIES = ['.git', '.github', 'node_modules', '__pycache__', '.venv'];
 
-const TEST_ONLY_DIRECTORIES = ['__tests__'];
-
-const PAYLOAD_DROPPED_DIRECTORIES = ['.claude', 'audit', 'docs', 'download', 'tmp'];
-
-const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|_tests\.rs$/u;
-
 export function readJsonIn(at) {
   const text = readFileSync(at, 'utf8');
   try {
@@ -169,12 +163,9 @@ export function seamRoot() {
   return mirrorRoot(seriesHome());
 }
 
-function hiddenFromWalk(where, dropped = []) {
+function hiddenFromWalk(where) {
   const parts = segmentsOf(where);
-  if (parts.some((part) => part === 'tests' || CARRIED_DIRECTORIES.includes(part))) return true;
-  if (parts.some((part) => TEST_ONLY_DIRECTORIES.includes(part))) return true;
-  if (parts.some((part) => dropped.includes(part))) return true;
-  return TEST_FILE.test(parts[parts.length - 1] ?? '');
+  return parts.some((part) => CARRIED_DIRECTORIES.includes(part));
 }
 
 export function layFresh(from, to, options) {
@@ -197,10 +188,7 @@ export function payloadLanding(project) {
 
 export function landPayload(served, project) {
   const bundle = payloadLanding(project);
-  layFresh(served, bundle, {
-    dereference: true,
-    filter: (at) => at === served || !hiddenFromWalk(relative(served, at), PAYLOAD_DROPPED_DIRECTORIES),
-  });
+  layFresh(served, bundle, { dereference: true });
   return bundle;
 }
 
