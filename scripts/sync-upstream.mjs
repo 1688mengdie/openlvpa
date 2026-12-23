@@ -83,10 +83,8 @@ async function installProductDependencies(environment) {
 }
 
 function sweepWork() {
-  const downloads = workPath(DOWNLOADS_ID);
   for (const entry of readdirSync(workPath(), { withFileTypes: true })) {
     const at = join(workPath(), entry.name);
-    if (at === downloads) continue;
     try {
       rmSync(at, { recursive: true, force: true, maxRetries: 5 });
     } catch {}
