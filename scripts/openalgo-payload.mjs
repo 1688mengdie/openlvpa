@@ -33,11 +33,18 @@ function carriedBackend(from, target) {
 export function installOpenAlgoDependencies(project, environment) {
   const source = takeRoot(project);
   const staging = workPath('python-runtime');
-  run('uv', ['python', 'install', '3.12', '--install-dir', staging], source, environment);
+  run('uv', ['python', 'install', '3.12', '--install-dir', staging, '--no-bin'], source, environment);
   const interpreter = pythonBinary(staging);
-  run('uv', ['pip', 'install', '--python', interpreter, '-r', join(source, 'requirements.txt')], source, environment);
   const binDir = dirname(interpreter);
   const interpreterRoot = basename(binDir) === 'bin' ? dirname(binDir) : binDir;
+  const venvDir = workPath('openalgo-venv');
+  run('uv', ['venv', venvDir, '--python', interpreter], source, environment);
+  const venvPython = join(venvDir, process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
+  run('uv', ['pip', 'install', '--python', venvPython, '-r', join(source, 'requirements.txt')], source, environment);
+  const venvSite = process.platform === 'win32'
+    ? join(venvDir, 'Lib', 'site-packages')
+    : join(venvDir, 'lib', 'python3.12', 'site-packages');
+  cpSync(venvSite, join(interpreterRoot, process.platform === 'win32' ? 'Lib' : join('lib', 'python3.12'), 'site-packages'), { recursive: true, force: true });
   layFresh(interpreterRoot, join(miniappBundlePlace(project.id), 'runtime'));
 }
 
