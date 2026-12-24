@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use lvpa_qoder_adapter::QoderSigningInput;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest::{Client, Request, RequestBuilder, Url};
 
 const JSON_CONTENT_TYPE: &str = "application/json";
@@ -99,20 +99,29 @@ pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
         if let Some((signed_url, encrypted)) =
             lvpa_qoder_adapter::qoder_body_override_input(&input, &url, body)
         {
+            let pairs =
+                lvpa_qoder_adapter::qoder_header_pairs(&input, &url, body, Some(encrypted.as_str()));
             let mut held = held;
+            for (name, _) in &pairs {
+                held.headers_mut().remove(name.as_str());
+            }
             if let Ok(signed) = Url::parse(&signed_url) {
                 *held.url_mut() = signed;
             }
+            let has_content_type = pairs.iter().any(|(name, _)| name.eq_ignore_ascii_case(CONTENT_TYPE.as_str()));
             let mut builder = RequestBuilder::from_parts(client, held);
-            for (name, value) in
-                lvpa_qoder_adapter::qoder_header_pairs(&input, &url, body, Some(encrypted.as_str()))
-            {
-                builder = builder.header(name, value);
+            if !has_content_type {
+                builder = builder.header(CONTENT_TYPE, HeaderValue::from_static(JSON_CONTENT_TYPE));
             }
-            return builder.body(encrypted);
+            return pairs
+                .into_iter()
+                .fold(builder, |builder, (name, value)| builder.header(name, value))
+                .body(encrypted);
         }
     }
-    RequestBuilder::from_parts(client, held)
-        .header(CONTENT_TYPE, JSON_CONTENT_TYPE)
-        .body(body.to_owned())
+    let mut held = held;
+    if !headers.contains_key(CONTENT_TYPE) {
+        held.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(JSON_CONTENT_TYPE));
+    }
+    RequestBuilder::from_parts(client, held).body(body.to_owned())
 }

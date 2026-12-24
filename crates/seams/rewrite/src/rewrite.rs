@@ -65,16 +65,6 @@ fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn removals_laid(root: &Path, removals: &[Removal]) -> Vec<bool> {
-    removals
-        .iter()
-        .map(|one| match fs::read_to_string(root.join(&one.file)) {
-            Ok(text) => gone(&text, &one.head),
-            Err(_) => false,
-        })
-        .collect()
-}
-
 pub fn apply_removed(root: &Path, removals: &[Removal]) -> Result<(), String> {
     apply_removals(root, removals)
 }
@@ -124,18 +114,6 @@ fn apply_seams<T>(
         fs::write(file, text).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
     }
     Ok(())
-}
-
-pub fn laid(root: &Path, seams: &[Seam]) -> Vec<bool> {
-    seams
-        .iter()
-        .map(|one| {
-            let Ok(text) = fs::read_to_string(root.join(&one.file)) else {
-                return false;
-            };
-            matches!(seated(&text, one), Ok((range, carry)) if range.start == range.end && carry.is_empty())
-        })
-        .collect()
 }
 
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {

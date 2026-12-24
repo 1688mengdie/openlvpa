@@ -3,18 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="frame-src http://127.0.0.1:* http://localhost:*;" />
-  <title data-i18n="title"></title>
+  <title>OpenAlgo</title>
 </head>
 <body>
-  <div id="openalgo" class="openalgo">
-    <div class="openalgo__bar">
-      <span class="openalgo__name" data-i18n="name"></span>
-      <span class="openalgo__origin"></span>
-      <button type="button" class="openalgo__open" data-i18n="open" hidden></button>
-      <span class="openalgo__status" data-i18n="unavailable" hidden></span>
-    </div>
-    <iframe class="openalgo__view" title="OpenAlgo" hidden></iframe>
-  </div>
+  <iframe class="openalgo__view" title="OpenAlgo" allow="clipboard-read; clipboard-write" style="display:none"></iframe>
+  <div class="openalgo__status">Loading…</div>
 </body>
 </html>

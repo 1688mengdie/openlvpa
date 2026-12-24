@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::exit;
 
 pub mod js;
@@ -16,30 +16,15 @@ fn main() {
         None => ("", &[][..]),
     };
     if let Err(said) = match mode {
-        "members" => members(rest),
         "apply" => apply(rest),
-        "read" => read(rest),
-        "seams" => seams(rest),
         _ => Err(format!(
-            "one call states `members` and a card, `apply` and the product root, the seam card and the card of the keys written into it, `seams` and those two roots, or `read` and those two roots, and this one states {} argument(s)",
+            "one call states `apply` and the product root, the seam card and the card of the keys written into it, and this one states {} argument(s)",
             given.len()
         )),
     } {
         eprintln!("[rewrite] {said}");
         exit(1);
     }
-}
-
-fn members(given: &[String]) -> Result<(), String> {
-    let [card] = given else {
-        return Err("`members` states the one card it reads the workspace members off".to_string());
-    };
-    let said = fs::read_to_string(card).map_err(|error| format!("{card} stands unread ({error})"))?;
-    let held = toml::members(&said).map_err(|error| format!("{card}: {error}"))?;
-    for member in held {
-        println!("{member}");
-    }
-    Ok(())
 }
 
 fn apply(given: &[String]) -> Result<(), String> {
@@ -102,38 +87,6 @@ fn apply(given: &[String]) -> Result<(), String> {
         }
         toml::apply(root, &written).map_err(|error| format!("{}: {error}", path.display()))?;
         js::apply(root, &placed).map_err(|error| format!("{}: {error}", path.display()))?;
-    }
-    Ok(())
-}
-
-fn read(given: &[String]) -> Result<(), String> {
-    let [root, _card, changes] = given else {
-        return Err(format!(
-            "`read` states the product root, the seam card and the card of the keys read off it, and this one states {} argument(s)",
-            given.len()
-        ));
-    };
-    let said = fs::read_to_string(changes).map_err(|error| format!("{changes} stands unread ({error})"))?;
-    let held = parse(&said).map_err(|error| format!("{changes} is no card ({error})"))?;
-    let mut rows = Vec::new();
-    for row in listed(&held, "changes")? {
-        rows.push(change(row)?);
-    }
-    let read = toml::read(Path::new(root), &rows)?;
-    for (row, ok) in rows.iter().zip(read.iter()) {
-        println!(
-            "{}\t{}\t{}\t{}",
-            row.file,
-            row.table.join("."),
-            row.key,
-            if *ok { "ok" } else { "miss" }
-        );
-    }
-    if read.iter().any(|ok| !ok) {
-        return Err(format!(
-            "{} key(s) stand missing in the product tree",
-            read.iter().filter(|ok| !**ok).count()
-        ));
     }
     Ok(())
 }
@@ -234,69 +187,6 @@ fn list(value: &Value) -> Result<&Vec<Value>, String> {
 
 fn listed<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
     list(stated(value, key)?)
-}
-
-fn seams(given: &[String]) -> Result<(), String> {
-    let (root, card) = match given {
-        [root, card] => (PathBuf::from(root), PathBuf::from(card)),
-        _ => {
-            return Err(format!(
-                "`seams` states the product root and the seam card, and this one states {} argument(s)",
-                given.len()
-            ))
-        }
-    };
-    let said = fs::read_to_string(&card).map_err(|error| format!("{} stands unread ({error})", card.display()))?;
-    let held = parse(&said).map_err(|error| format!("{} is no seam card ({error})", card.display()))?;
-    let mut missing = Vec::new();
-    for entry in listed(&held, "crates")? {
-        let at = text(stated(entry, "crate")?)?;
-        let crate_root = root.join(&at);
-        let mut stated = Vec::new();
-        let mut removed = Vec::new();
-        let mut placed = Vec::new();
-        for row in listed(entry, "statements")? {
-            if looked(row, "after")?.is_none() {
-                if looked(row, "remove")?.is_some() {
-                    removed.push(removal(row)?);
-                    continue;
-                }
-                stated.push(seam(row)?);
-                continue;
-            }
-            placed.push(inserted(row)?);
-        }
-        for (one, state) in stated.iter().zip(rewrite::laid(&crate_root, &stated)) {
-            println!("{at}\t{}\t{}", one.file, if state { "ok" } else { "miss" });
-            if !state {
-                missing.push(format!("{at}/{}", one.file));
-            }
-        }
-        for (one, state) in removed.iter().zip(rewrite::removals_laid(&crate_root, &removed)) {
-            println!("{at}\t{}\t{}", one.file, if state { "ok" } else { "miss" });
-            if !state {
-                missing.push(format!("{at}/{}", one.file));
-            }
-        }
-        for one in &placed {
-            let file = root.join(&at).join(&one.file);
-            let text = fs::read_to_string(&file)
-                .map_err(|error| format!("{} stands unread ({error})", file.display()))?;
-            let state = js::laid(&text, one);
-            println!("{at}\t{}\t{}", one.file, if state { "ok" } else { "miss" });
-            if !state {
-                missing.push(format!("{at}/{}", one.file));
-            }
-        }
-    }
-    if !missing.is_empty() {
-        return Err(format!(
-            "{} seam(s) stand missing in the product tree: {}",
-            missing.len(),
-            missing.join(", ")
-        ));
-    }
-    Ok(())
 }
 
 fn texts(value: &Value) -> Result<Vec<String>, String> {
