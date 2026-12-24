@@ -469,7 +469,7 @@ function startProxy(backendPort, proxyPort, getLocale) {
   });
 }
 
-function waitHealthy(origin, child, getLog) {
+function waitHealthy(backendPort, child, getLog) {
   return new Promise((resolve, reject) => {
     const startedAt = Date.now();
     let settled = false;
@@ -486,15 +486,18 @@ function waitHealthy(origin, child, getLog) {
         finish(new Error(`OpenAlgo backend readiness timed out: ${getLog()}`));
         return;
       }
-      const req = http.get(`${origin}/`, { timeout: 2000 }, (res) => {
-        res.resume();
-        if (!settled) {
-          settled = true;
-          resolve();
-        }
+      const req = http.get({ hostname: '127.0.0.1', port: backendPort, path: '/health/status', timeout: 2000 }, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          let ok = false;
+          try { ok = res.statusCode === 200 && JSON.parse(Buffer.concat(chunks).toString('utf8')).serviceId === 'openalgo'; } catch (e) {}
+          if (ok && !settled) { settled = true; resolve(); return; }
+          setTimeout(tick, 250);
+        });
       });
       req.on('error', () => setTimeout(tick, 250));
-      req.on('timeout', () => req.destroy());
+      req.on('timeout', () => req.destroy(new Error('health check timeout')));
     };
     setTimeout(tick, 250);
   });
@@ -502,9 +505,12 @@ function waitHealthy(origin, child, getLog) {
 
 const LAUNCHER_SOURCE = [
   'import os, runpy, sys, threading',
-  'def _watch_stdin():',
+  'from flask_socketio import SocketIO',
+  'sys.path.insert(0, os.getcwd())',
+  'def _watch_life():',
   '    try:',
-  '        while sys.stdin.buffer.read(1):',
+  '        fd = os.fdopen(3, "rb", buffering=0)',
+  '        while fd.read(1):',
   '            pass',
   '    except Exception:',
   '        pass',
@@ -516,8 +522,12 @@ const LAUNCHER_SOURCE = [
   '        shutdown_runtime()',
   '    finally:',
   '        os._exit(0)',
-  'threading.Thread(target=_watch_stdin, daemon=True).start()',
-  "sys.path.insert(0, os.getcwd())",
+  'threading.Thread(target=_watch_life, daemon=True).start()',
+  '_orig_run = SocketIO.run',
+  'def _run_with_werkzeug(self, app, *args, **kwargs):',
+  '    kwargs["allow_unsafe_werkzeug"] = True',
+  '    return _orig_run(self, app, *args, **kwargs)',
+  'SocketIO.run = _run_with_werkzeug',
   "runpy.run_path('app.py', run_name='__main__')",
   '',
 ].join('\n');
@@ -535,19 +545,13 @@ function cleanup(entry) {
   if (entry.exitTimer) clearTimeout(entry.exitTimer);
   try { if (entry.server) entry.server.close(); } catch (e) {}
   if (entry.child && entry.child.exitCode === null) {
-    try { entry.child.stdin.end(); entry.child.stdin.destroy(); } catch (e) {}
+    try { entry.child.stdio[3].end(); entry.child.stdio[3].destroy(); } catch (e) {}
     entry.exitTimer = setTimeout(() => killTree(entry.child), 4000);
   }
   if (active === entry) active = null;
 }
 
 async function launch() {
-  if (!fs.existsSync(path.join(BACKEND_DIR, 'app.py'))) {
-    throw new Error(`OpenAlgo backend missing: ${BACKEND_DIR}`);
-  }
-  if (!fs.existsSync(PYTHON_EXE)) {
-    throw new Error(`OpenAlgo interpreter missing: ${PYTHON_EXE}`);
-  }
   if (active) {
     const prev = active;
     cleanup(prev);
@@ -576,10 +580,10 @@ async function launch() {
   const child = spawn(PYTHON_EXE, [launcherPath], {
     cwd: BACKEND_DIR,
     env,
-    stdio: ['pipe', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });
-  child.stdin.on('error', () => {});
+  child.stdio[3].on('error', () => {});
   let logTail = '';
   child.stdout.on('data', (chunk) => { logTail = tail(logTail, chunk, 8192); });
   child.stderr.on('data', (chunk) => { logTail = tail(logTail, chunk, 8192); });
@@ -592,7 +596,7 @@ async function launch() {
   try {
     entry.server = await startProxy(backendPort, proxyPort, () => activeLocale);
     entry.origin = `http://127.0.0.1:${proxyPort}`;
-    await waitHealthy(entry.origin, child, () => logTail);
+    await waitHealthy(backendPort, child, () => logTail);
   } catch (error) {
     cleanup(entry);
     throw error;
