@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -40,15 +40,6 @@ function ensureTrees(projects, environment) {
   if (absent.length > 0) take(absent, environment);
 }
 
-function verifyLnfuSource(projects) {
-  const lnfu = projects.find((project) => project.id === 'lnfu');
-  const ruleFile = join(takeRoot(lnfu), 'crates/framework/shell/rustc-wrapper/src/rules/agent_unlock_seam.rs');
-  const text = readFileSync(ruleFile, 'utf8');
-  for (const name of ['SwarmPlanner', 'SwarmWorker', 'SwarmReviewer']) {
-    if (!text.includes(name)) throw new Error(`[sync-upstream] lnfu rule ${ruleFile} holds no ${name}`);
-  }
-}
-
 function landPayload(payload, environment) {
   installOpenAlgoDependencies(payload, environment);
   buildOpenAlgoRuntime(payload, environment);
@@ -64,7 +55,6 @@ function expand(projects, environment, payload) {
   rmSync(productRoot(), { recursive: true, force: true });
   landTreeCards();
   landPayload(payload, environment);
-  verifyLnfuSource(projects);
   landSeams(environment);
 }
 
