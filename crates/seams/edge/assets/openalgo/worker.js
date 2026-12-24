@@ -158,7 +158,7 @@ if (window.__openalgoI18n) return;
 window.__openalgoI18n = true;
 var originals = new WeakMap();
 var attrOriginals = new WeakMap();
-var currentTable = null;
+var currentTable = pick(window.__openalgoLocale, window.__openalgoI18nTables);
 function pick(locale, tables) {
   if (!tables || !locale) return null;
   var l = String(locale);
@@ -216,10 +216,22 @@ window.addEventListener('message', function(e) {
   document.documentElement.lang = d.locale || 'en-US';
   run();
 });
+document.documentElement.lang = window.__openalgoLocale || 'zh-CN';
+if (document.body && !window.__openalgoLocaleBar) {
+  window.__openalgoLocaleBar = true;
+  var bar = document.createElement('select');
+  bar.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:2147483647;font-size:12px;opacity:0.85';
+  [['zh-CN','简体中文'],['zh-TW','繁體中文'],['en-US','English']].forEach(function(p){ var o=document.createElement('option'); o.value=p[0]; o.textContent=p[1]; bar.appendChild(o); });
+  bar.value = window.__openalgoLocale || 'zh-CN';
+  bar.addEventListener('change', function() { currentTable = pick(bar.value, window.__openalgoI18nTables || {}); document.documentElement.lang = bar.value; run(); });
+  document.body.appendChild(bar);
+}
 run();
 })();`;
 
-const INJECT_TAG = `<script>${TRANSLATOR_SOURCE}</script>`;
+const injectTag = (locale) => `<script>window.__openalgoLocale=${JSON.stringify(locale)};window.__openalgoI18nTables=${JSON.stringify(I18N).replace(/</g, '\\u003c')};${TRANSLATOR_SOURCE}</script>`;
+
+let activeLocale = 'zh-CN';
 
 let active = null;
 let starting = null;
@@ -294,7 +306,7 @@ function writeEnv(port) {
   fs.writeFileSync(envPath, `${next.join('\n')}\n`, 'utf8');
 }
 
-function startProxy(backendPort, proxyPort) {
+function startProxy(backendPort, proxyPort, getLocale) {
   const backendOrigin = `http://127.0.0.1:${backendPort}`;
   const proxyOrigin = `http://127.0.0.1:${proxyPort}`;
   const server = http.createServer((req, res) => {
@@ -312,17 +324,20 @@ function startProxy(backendPort, proxyPort) {
       const upHeaders = { ...upRes.headers };
       delete upHeaders['x-frame-options'];
       if (typeof upHeaders['content-security-policy'] === 'string') {
-        upHeaders['content-security-policy'] = upHeaders['content-security-policy'].replace(/frame-ancestors[^;]*/gi, 'frame-ancestors *');
+        upHeaders['content-security-policy'] = upHeaders['content-security-policy']
+          .replace(/frame-ancestors[^;]*/gi, 'frame-ancestors *')
+          .replace(/script-src\s+([^;]*)/gi, "script-src $1 'unsafe-inline'");
       }
       const contentType = String(upHeaders['content-type'] || '');
       const encoding = upHeaders['content-encoding'];
       if (contentType.toLowerCase().includes('text/html') && !encoding) {
+        const pageLocale = new URL(req.url, proxyOrigin).searchParams.get('openalgo_locale') || getLocale();
         const chunks = [];
         upRes.on('data', (chunk) => chunks.push(chunk));
         upRes.on('end', () => {
           let html = Buffer.concat(chunks).toString('utf8').split(backendOrigin).join(proxyOrigin);
-          if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, `${INJECT_TAG}</body>`);
-          else html += INJECT_TAG;
+          if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, `${injectTag(pageLocale)}</body>`);
+          else html += injectTag(pageLocale);
           delete upHeaders['etag'];
           delete upHeaders['last-modified'];
           const body = Buffer.from(html, 'utf8');
@@ -403,6 +418,7 @@ function waitHealthy(origin, child, getLog) {
 
 function cleanup(entry) {
   if (!entry) return;
+  if (entry.keepAlive) clearInterval(entry.keepAlive);
   try { if (entry.server) entry.server.close(); } catch (e) {}
   if (entry.child && entry.child.exitCode === null && !entry.child.killed) {
     try { entry.child.kill('SIGKILL'); } catch (e) {}
@@ -443,7 +459,8 @@ async function launch() {
   const entry = { child, server: null, origin: null };
   child.once('exit', () => cleanup(entry));
   try {
-    entry.server = await startProxy(backendPort, proxyPort);
+    entry.server = await startProxy(backendPort, proxyPort, () => activeLocale);
+    entry.keepAlive = setInterval(() => { try { process.stderr.write('{}\n'); } catch (e) {} }, 30000);
     entry.origin = `http://127.0.0.1:${proxyPort}`;
     await waitHealthy(entry.origin, child, () => logTail);
   } catch (error) {
@@ -454,7 +471,8 @@ async function launch() {
   return entry;
 }
 
-async function start() {
+async function start(params) {
+  if (params && typeof params.locale === 'string') activeLocale = params.locale;
   if (active && active.child.exitCode === null && !active.child.killed) {
     return { origin: active.origin, i18n: I18N };
   }
