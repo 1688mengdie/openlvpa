@@ -188,7 +188,7 @@
           "file": "src/miniapp/builtin/mod.rs",
           "function": "record_available_update",
           "head": "            self.manager\n                .mark_builtin_update_available(app_id, version, &content_hash, now_ms)\n                .await\n                .map_err(map_openbitfun_error_to_miniapp_port_error)",
-          "replacement": "            if app_id == \"openalgo\" {\n                seed_openalgo_payload(&self.manager.path_manager().miniapp_dir(app_id))\n                    .map_err(map_openbitfun_error_to_miniapp_port_error)?;\n            }\n            self.manager\n                .mark_builtin_update_available(app_id, version, &content_hash, now_ms)\n                .await\n                .map_err(map_openbitfun_error_to_miniapp_port_error)"
+          "replacement": "            if app_id == \"openalgo\" {\n                if let Some(app) = BUILTIN_APPS.iter().find(|app| app.id == app_id) {\n                    prepare_builtin_seed_bundle(&self.manager, BuiltinMiniAppSeedBundleRequest {\n                        app,\n                        seeded_at_ms: now_ms,\n                    }).await.map_err(map_openbitfun_error_to_miniapp_port_error)?;\n                }\n            }\n            self.manager\n                .mark_builtin_update_available(app_id, version, &content_hash, now_ms)\n                .await\n                .map_err(map_openbitfun_error_to_miniapp_port_error)"
         }
       ]
     },

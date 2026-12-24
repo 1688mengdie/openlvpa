@@ -79,6 +79,9 @@ const I18N = {
     'Balance': '余额', 'Return': '收益率', 'Returns': '收益', 'Invested Value': '投入金额', 'Current Value': '当前市值',
     'Day P&L': '当日盈亏', 'Total P&L': '总盈亏', 'Realized': '已实现盈亏', 'Average': '平均值', 'Change': '涨跌',
     'Change %': '涨跌幅', 'Previous Close': '昨收', 'Open Price': '开盘价', 'High Price': '最高价', 'Low Price': '最低价',
+    'Trading Dashboard': '交易仪表盘', 'Investor Summary': '投资者摘要', 'Search Results': '搜索结果',
+    'Chartink Strategies': 'Chartink 策略', 'Telegram Bot': 'Telegram 机器人', 'Portfolio Backtester': '组合回测器',
+    'Collapse': '收起', 'Menu': '菜单', 'Backtester': '回测器',
   },
   'zh-TW': {
     'Dashboard': '儀表板', 'Positions': '持倉', 'Orderbook': '委託簿', 'Order Book': '委託簿', 'Tradebook': '成交簿', 'Trade Book': '成交簿',
@@ -150,6 +153,9 @@ const I18N = {
     'Balance': '餘額', 'Return': '收益率', 'Returns': '收益', 'Invested Value': '投入金額', 'Current Value': '目前市值',
     'Day P&L': '當日損益', 'Total P&L': '總損益', 'Realized': '已實現損益', 'Average': '平均值', 'Change': '漲跌',
     'Change %': '漲跌幅', 'Previous Close': '昨收', 'Open Price': '開盤價', 'High Price': '最高價', 'Low Price': '最低價',
+    'Trading Dashboard': '交易儀表板', 'Investor Summary': '投資者摘要', 'Search Results': '搜尋結果',
+    'Chartink Strategies': 'Chartink 策略', 'Telegram Bot': 'Telegram 機器人', 'Portfolio Backtester': '組合回測器',
+    'Collapse': '收起', 'Menu': '選單', 'Backtester': '回測器',
   },
 };
 
@@ -158,13 +164,21 @@ if (window.__openalgoI18n) return;
 window.__openalgoI18n = true;
 var originals = new WeakMap();
 var attrOriginals = new WeakMap();
-var currentTable = pick(window.__openalgoLocale, window.__openalgoI18nTables);
-function pick(locale, tables) {
-  if (!tables || !locale) return null;
-  var l = String(locale);
-  if (l === 'zh-TW' || l.indexOf('zh-Hant') === 0 || l === 'zh-HK') return tables['zh-TW'] || null;
-  if (l.indexOf('zh') === 0) return tables['zh-CN'] || null;
-  return null;
+var currentLocale = canonical(window.__openalgoLocale || 'zh-CN');
+var currentTable = pick(currentLocale);
+var bar = null;
+var lastHostLocale = null;
+var pendingIds = {};
+var reqSeq = 0;
+function canonical(locale) {
+  var l = String(locale || '');
+  if (l === 'zh-TW' || l.indexOf('zh-Hant') === 0 || l === 'zh-HK') return 'zh-TW';
+  if (l.indexOf('zh') === 0) return 'zh-CN';
+  return 'en-US';
+}
+function pick(locale) {
+  var tables = window.__openalgoI18nTables;
+  return tables ? (tables[locale] || null) : null;
 }
 function tr(s) {
   if (!currentTable || !s) return s;
@@ -176,57 +190,96 @@ function isSkipped(el) {
   var tag = el.tagName;
   return tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CODE' || tag === 'PRE' || tag === 'TEXTAREA' || tag === 'NOSCRIPT' || !!el.isContentEditable;
 }
+function visitAttr(node, attr) {
+  if (!node.hasAttribute(attr)) return;
+  var cur = node.getAttribute(attr);
+  var bag = attrOriginals.get(node) || {};
+  var rec = bag[attr];
+  var base = rec && rec.w === cur ? rec.b : cur;
+  var next = tr(base);
+  bag[attr] = { b: base, w: next };
+  attrOriginals.set(node, bag);
+  if (cur !== next) node.setAttribute(attr, next);
+}
 function visit(node) {
   if (node.nodeType === 3) {
     var parent = node.parentElement;
     if (!parent || isSkipped(parent)) return;
-    if (!originals.has(node)) originals.set(node, node.nodeValue);
-    var base = originals.get(node);
+    var cur = node.nodeValue;
+    var rec = originals.get(node);
+    var base = rec && rec.w === cur ? rec.b : cur;
     var next = tr(base);
-    if (node.nodeValue !== next) node.nodeValue = next;
+    originals.set(node, { b: base, w: next });
+    if (cur !== next) node.nodeValue = next;
     return;
   }
   if (node.nodeType !== 1 || isSkipped(node)) return;
-  for (var a = 0; a < 2; a++) {
-    var attr = a === 0 ? 'placeholder' : 'title';
-    if (node.hasAttribute(attr)) {
-      var bag = attrOriginals.get(node) || {};
-      if (!(attr in bag)) bag[attr] = node.getAttribute(attr);
-      attrOriginals.set(node, bag);
-      node.setAttribute(attr, tr(bag[attr]));
-    }
-  }
+  visitAttr(node, 'placeholder');
+  visitAttr(node, 'title');
   var children = node.childNodes;
   for (var i = 0; i < children.length; i++) visit(children[i]);
 }
 function run() {
   if (document.body) visit(document.body);
 }
+function applyLocale(locale, syncHost) {
+  currentLocale = canonical(locale);
+  currentTable = pick(currentLocale);
+  document.documentElement.lang = currentLocale;
+  if (bar) bar.value = currentLocale;
+  try {
+    var u = new URL(window.location.href);
+    u.searchParams.set('openalgo_locale', currentLocale);
+    history.replaceState(null, '', u.href);
+  } catch (err) {}
+  run();
+  if (syncHost !== false) {
+    fetch('/__openalgo_locale', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ locale: currentLocale }) }).catch(function(){});
+  }
+}
 new MutationObserver(function(muts){
   for (var i = 0; i < muts.length; i++) {
     var m = muts[i];
     if (m.type === 'characterData') visit(m.target);
+    else if (m.type === 'attributes') visitAttr(m.target, m.attributeName);
     else for (var j = 0; j < m.addedNodes.length; j++) visit(m.addedNodes[j]);
   }
-}).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+}).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title'] });
 window.addEventListener('message', function(e) {
   var d = e && e.data;
-  if (!d || d.type !== 'openalgo-locale') return;
-  currentTable = pick(d.locale, d.table || {});
-  document.documentElement.lang = d.locale || 'en-US';
-  run();
+  if (!d) return;
+  if (d.type === 'openbitfun:event' && d.event === 'localeChange' && d.payload && d.payload.locale) applyLocale(d.payload.locale);
+  else if (d.jsonrpc === '2.0' && pendingIds[d.id] && d.result && d.result.locale) { delete pendingIds[d.id]; applyLocale(d.result.locale); }
+  else if (d.type === 'openalgo-locale' && d.locale) applyLocale(d.locale);
 });
-document.documentElement.lang = window.__openalgoLocale || 'zh-CN';
 if (document.body && !window.__openalgoLocaleBar) {
   window.__openalgoLocaleBar = true;
-  var bar = document.createElement('select');
+  bar = document.createElement('select');
   bar.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:2147483647;font-size:12px;opacity:0.85';
   [['zh-CN','简体中文'],['zh-TW','繁體中文'],['en-US','English']].forEach(function(p){ var o=document.createElement('option'); o.value=p[0]; o.textContent=p[1]; bar.appendChild(o); });
-  bar.value = window.__openalgoLocale || 'zh-CN';
-  bar.addEventListener('change', function() { currentTable = pick(bar.value, window.__openalgoI18nTables || {}); document.documentElement.lang = bar.value; run(); });
+  bar.addEventListener('change', function() { applyLocale(bar.value); });
   document.body.appendChild(bar);
 }
-run();
+applyLocale(currentLocale, false);
+function syncAlive() { fetch('/__openalgo_alive', { cache: 'no-store' }).catch(function(){}); }
+syncAlive();
+setInterval(syncAlive, 20000);
+setInterval(function(){
+  fetch('/__openalgo_host_locale', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    var cfgLocale = d && d.locale;
+    if (cfgLocale && cfgLocale !== lastHostLocale) {
+      var first = lastHostLocale === null;
+      lastHostLocale = cfgLocale;
+      if (!first || canonical(cfgLocale) !== currentLocale) applyLocale(cfgLocale, false);
+    }
+  }).catch(function(){});
+}, 3000);
+if (window.parent && window.parent !== window) {
+  reqSeq += 1;
+  var id = 'openalgo-req-locale-' + Date.now() + '-' + reqSeq;
+  pendingIds[id] = true;
+  window.parent.postMessage({ jsonrpc: '2.0', id: id, method: 'openbitfun/request-locale', params: {} }, '*');
+}
 })();`;
 
 const injectTag = (locale) => `<script>window.__openalgoLocale=${JSON.stringify(locale)};window.__openalgoI18nTables=${JSON.stringify(I18N).replace(/</g, '\\u003c')};${TRANSLATOR_SOURCE}</script>`;
@@ -262,7 +315,7 @@ function runMigration(env) {
     let out = '';
     let err = '';
     const timer = setTimeout(() => {
-      try { child.kill('SIGKILL'); } catch (e) {}
+      killTree(child);
       reject(new Error(`OpenAlgo migration timed out: ${err || out}`));
     }, 120000);
     child.stdout.on('data', (chunk) => { out = tail(out, chunk, 8192); });
@@ -310,6 +363,37 @@ function startProxy(backendPort, proxyPort, getLocale) {
   const backendOrigin = `http://127.0.0.1:${backendPort}`;
   const proxyOrigin = `http://127.0.0.1:${proxyPort}`;
   const server = http.createServer((req, res) => {
+    const route = (req.url || '').split('?')[0];
+    if (route === '/__openalgo_alive') {
+      try { process.stderr.write('{}\n'); } catch (e) {}
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (route === '/__openalgo_host_locale') {
+      let hostLocale = null;
+      try {
+        const cfg = JSON.parse(fs.readFileSync(path.resolve(APP_DIR, '..', '..', '..', 'config', 'app.json'), 'utf8'));
+        const lang = (cfg.app && cfg.app.language) || cfg['app.language'];
+        if (lang === 'zh-CN' || lang === 'zh-TW' || lang === 'en-US') hostLocale = lang;
+      } catch (e) {}
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ locale: hostLocale }));
+      return;
+    }
+    if (route === '/__openalgo_locale' && req.method === 'POST') {
+      const chunks = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => {
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (body && typeof body.locale === 'string') activeLocale = body.locale;
+        } catch (e) {}
+        res.writeHead(204);
+        res.end();
+      });
+      return;
+    }
     const headers = { ...req.headers };
     headers.host = `127.0.0.1:${backendPort}`;
     if (typeof headers.origin === 'string') headers.origin = backendOrigin;
@@ -416,12 +500,43 @@ function waitHealthy(origin, child, getLog) {
   });
 }
 
+const LAUNCHER_SOURCE = [
+  'import os, runpy, sys, threading',
+  'def _watch_stdin():',
+  '    try:',
+  '        while sys.stdin.buffer.read(1):',
+  '            pass',
+  '    except Exception:',
+  '        pass',
+  '    timer = threading.Timer(35, lambda: os._exit(0))',
+  '    timer.daemon = True',
+  '    timer.start()',
+  '    try:',
+  '        from utils.shutdown import shutdown_runtime',
+  '        shutdown_runtime()',
+  '    finally:',
+  '        os._exit(0)',
+  'threading.Thread(target=_watch_stdin, daemon=True).start()',
+  "sys.path.insert(0, os.getcwd())",
+  "runpy.run_path('app.py', run_name='__main__')",
+  '',
+].join('\n');
+
+function killTree(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    else child.kill('SIGKILL');
+  } catch (e) {}
+}
+
 function cleanup(entry) {
   if (!entry) return;
-  if (entry.keepAlive) clearInterval(entry.keepAlive);
+  if (entry.exitTimer) clearTimeout(entry.exitTimer);
   try { if (entry.server) entry.server.close(); } catch (e) {}
-  if (entry.child && entry.child.exitCode === null && !entry.child.killed) {
-    try { entry.child.kill('SIGKILL'); } catch (e) {}
+  if (entry.child && entry.child.exitCode === null) {
+    try { entry.child.stdin.end(); entry.child.stdin.destroy(); } catch (e) {}
+    entry.exitTimer = setTimeout(() => killTree(entry.child), 4000);
   }
   if (active === entry) active = null;
 }
@@ -432,6 +547,15 @@ async function launch() {
   }
   if (!fs.existsSync(PYTHON_EXE)) {
     throw new Error(`OpenAlgo interpreter missing: ${PYTHON_EXE}`);
+  }
+  if (active) {
+    const prev = active;
+    cleanup(prev);
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 4000);
+      if (prev.child.exitCode !== null) { clearTimeout(timer); resolve(); }
+      else prev.child.once('exit', () => { clearTimeout(timer); resolve(); });
+    });
   }
   const backendPort = await freePort();
   const proxyPort = await freePort();
@@ -447,20 +571,26 @@ async function launch() {
     PYTHONUNBUFFERED: '1',
   };
   await runMigration(env);
-  const child = spawn(PYTHON_EXE, ['app.py'], {
+  const launcherPath = path.join(APP_DIR, 'openalgo_launcher.py');
+  fs.writeFileSync(launcherPath, LAUNCHER_SOURCE, 'utf8');
+  const child = spawn(PYTHON_EXE, [launcherPath], {
     cwd: BACKEND_DIR,
     env,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });
+  child.stdin.on('error', () => {});
   let logTail = '';
   child.stdout.on('data', (chunk) => { logTail = tail(logTail, chunk, 8192); });
   child.stderr.on('data', (chunk) => { logTail = tail(logTail, chunk, 8192); });
-  const entry = { child, server: null, origin: null };
-  child.once('exit', () => cleanup(entry));
+  const entry = { child, server: null, origin: null, exitTimer: null };
+  child.once('exit', () => {
+    if (entry.exitTimer) clearTimeout(entry.exitTimer);
+    try { if (entry.server) entry.server.close(); } catch (e) {}
+    if (active === entry) active = null;
+  });
   try {
     entry.server = await startProxy(backendPort, proxyPort, () => activeLocale);
-    entry.keepAlive = setInterval(() => { try { process.stderr.write('{}\n'); } catch (e) {} }, 30000);
     entry.origin = `http://127.0.0.1:${proxyPort}`;
     await waitHealthy(entry.origin, child, () => logTail);
   } catch (error) {
