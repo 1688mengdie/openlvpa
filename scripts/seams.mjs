@@ -1,4 +1,5 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -97,26 +98,12 @@ function laidRewrite(environment) {
   return laidTool;
 }
 
-function membersOf(rewrite, environment) {
-  const said = standRun(rewrite, ['members', join(seamRoot(), CARD)], {
-    cwd: workPath('tools', 'rewrite'),
-    environment,
-    encoding: 'utf8',
-  });
-  const prefix = relative(seamRoot(), productRoot()).split(sep).join('/');
-  return said.read
-    .split(/\r?\n/u)
-    .filter((line) => line !== '')
-    .map((member) => (prefix === '' ? member : `${prefix}/${member}`));
-}
-
-function landMembersCard(rewrite, environment) {
-  const rows = new Set([...membersOf(rewrite, environment), ...adapterCrates().map((crate) => crate.at)]);
-  return [...rows].map((member) => ({
+function landMembersCard() {
+  return adapterCrates().map((crate) => ({
     file: CARD,
     table: ['workspace'],
     key: 'members',
-    value: { append: JSON.stringify(member) },
+    value: { append: JSON.stringify(crate.at) },
   }));
 }
 
@@ -129,24 +116,11 @@ function landWorkspaceDependencies() {
   }));
 }
 
-function syncCargoLocks(environment) {
-  const unsettled = [];
-  for (const root of [seamRoot(), join(seamRoot(), ...segmentsOf(AGENT_SDK))]) {
-    if (!existsSync(join(root, 'Cargo.lock'))) continue;
-    try {
-      standRun('cargo', ['update', '--workspace'], { cwd: root, environment });
-    } catch (error) {
-      unsettled.push(error.message);
-    }
-  }
-  if (unsettled.length > 0) throw new Error(unsettled.join('\n'));
-}
-
-function seamRows(rewrite, environment) {
+function seamRows() {
   return [
     ...landEdgeDependency(),
     ...landWorkspaceDependencies(),
-    ...landMembersCard(rewrite, environment),
+    ...landMembersCard(),
   ];
 }
 
@@ -156,13 +130,31 @@ function seamChanges(rows) {
   return changes;
 }
 
+function stampOpenAlgoRevision() {
+  const root = join(productRoot(), 'resources', 'miniapps', 'openalgo');
+  const files = [];
+  const stack = [['', root]];
+  while (stack.length > 0) {
+    const [prefix, dir] = stack.pop();
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) stack.push([rel, join(dir, entry.name)]);
+      else files.push([rel, join(dir, entry.name)]);
+    }
+  }
+  files.sort((one, other) => (one[0] < other[0] ? -1 : one[0] > other[0] ? 1 : 0));
+  const hash = createHash('sha256');
+  for (const [rel, at] of files) {
+    hash.update(`${rel}\0`);
+    hash.update(readFileSync(at));
+  }
+  const asset = join(seamRoot(), 'src/crates/contracts/product-domains/src/miniapp/builtin/assets/openalgo/ui.js');
+  writeFileSync(asset, `const OPENALGO_PAYLOAD_REV = "${hash.digest('hex')}";\n${readFileSync(asset, 'utf8')}`, 'utf8');
+}
+
 export function applySeams(environment = process.env) {
   const { tool, rewrite } = laidRewrite(environment);
-  const changes = seamChanges(seamRows(rewrite, environment));
+  stampOpenAlgoRevision();
+  const changes = seamChanges(seamRows());
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
-  try {
-    syncCargoLocks(environment);
-  } catch (error) {
-    throw new Error(`[seams] rows laid, locks not updated: ${error.message}`);
-  }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -9,8 +9,6 @@ import {
   speakRun,
 } from './target-dir.mjs';
 import {
-  DOWNLOADS_ID,
-  compiledProjects,
   landAdapters,
   landTreeCards,
   productRoot,
@@ -42,27 +40,31 @@ function ensureTrees(projects, environment) {
   if (absent.length > 0) take(absent, environment);
 }
 
-function landMirror(environment) {
-  ensureTrees(compiledProjects(), environment);
-  landTreeCards();
+function verifyLnfuSource(projects) {
+  const lnfu = projects.find((project) => project.id === 'lnfu');
+  const ruleFile = join(takeRoot(lnfu), 'crates/framework/shell/rustc-wrapper/src/rules/agent_unlock_seam.rs');
+  const text = readFileSync(ruleFile, 'utf8');
+  for (const name of ['SwarmPlanner', 'SwarmWorker', 'SwarmReviewer']) {
+    if (!text.includes(name)) throw new Error(`[sync-upstream] lnfu rule ${ruleFile} holds no ${name}`);
+  }
 }
 
 function landPayload(payload, environment) {
-  ensureTrees([payload], environment);
   installOpenAlgoDependencies(payload, environment);
   buildOpenAlgoRuntime(payload, environment);
 }
 
 function landSeams(environment) {
-  ensureTrees(compiledProjects(), environment);
   landAdapters();
   applySeams(environment);
 }
 
-function expand(environment, payload) {
+function expand(projects, environment, payload) {
+  ensureTrees(projects, environment);
   rmSync(productRoot(), { recursive: true, force: true });
-  landMirror(environment);
+  landTreeCards();
   landPayload(payload, environment);
+  verifyLnfuSource(projects);
   landSeams(environment);
 }
 
@@ -83,19 +85,13 @@ async function installProductDependencies(environment) {
 }
 
 function sweepWork() {
-  for (const entry of readdirSync(workPath(), { withFileTypes: true })) {
-    const at = join(workPath(), entry.name);
-    try {
-      rmSync(at, { recursive: true, force: true, maxRetries: 5 });
-    } catch {}
-  }
+  rmSync(workPath(), { recursive: true, force: true, maxRetries: 5 });
 }
 
 export async function compose(projects, environment) {
   const payload = projects.find((project) => project.id === PAYLOAD_ID);
-  mkdirSync(workPath(DOWNLOADS_ID), { recursive: true });
   try {
-    expand(environment, payload);
+    expand(projects, environment, payload);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
     return payload.id;

@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { REPOSITORY_ROOT, productRoot, workPath } from './absorbed-sources.mjs';
 
@@ -259,6 +259,43 @@ function plantInto(content, home) {
   }
 }
 
+const NODE_VERSION = '22.24.0';
+
+export const NODE_HOME = join(homedir(), '.openlvpa', 'node');
+
+function nodeStands(environment) {
+  try {
+    const file = join(NODE_HOME, process.platform === 'win32' ? 'node.exe' : 'bin/node');
+    if (!existsSync(file)) return false;
+    return standRun(file, ['--version'], { environment }).read.trim() === `v${NODE_VERSION}`;
+  } catch {
+    return false;
+  }
+}
+
+async function layNode(environment) {
+  const lifted = withLaidPath(NODE_HOME, environment);
+  if (nodeStands(lifted)) return lifted;
+  const name = process.platform === 'win32'
+    ? `node-v${NODE_VERSION}-win-${process.arch === 'arm64' ? 'arm64' : 'x64'}.zip`
+    : `node-v${NODE_VERSION}-${process.platform === 'darwin' ? 'darwin' : 'linux'}-${process.arch === 'arm64' ? 'arm64' : 'x64'}.tar.gz`;
+  const stage = mkdtempSync(join(tmpdir(), 'openlvpa-node-'));
+  try {
+    const archive = join(stage, name);
+    await fetchTo(`https://nodejs.org/dist/v${NODE_VERSION}/${name}`, archive);
+    const unpacked = join(stage, 'unpacked');
+    unpackArchive(archive, unpacked, lifted);
+    rmSync(NODE_HOME, { recursive: true, force: true });
+    plantInto(envelopedContent(unpacked), NODE_HOME);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+  if (!nodeStands(lifted)) {
+    throw new Error(`[target-dir] node v${NODE_VERSION} stands laid at ${NODE_HOME} and comes up as no program`);
+  }
+  return lifted;
+}
+
 export async function layToolchain(environment = process.env) {
   const host = await layRustup(environment);
   if (declaredToolchainBins(host).length === 0) {
@@ -269,14 +306,17 @@ export async function layToolchain(environment = process.env) {
     throw new Error(`[target-dir] ${MADE_BY_CARGO} stands laid and comes up as no program`);
   }
   await layUv(lifted);
-  return lifted;
+  return layNode(lifted);
 }
 
 export async function layDeclaredPackageManager(environment) {
   const held = packageManagerAt(productRoot());
-  if (held !== null && held.name === MADE_BY_PNPM && !pnpmStands(held, environment)) {
-    throw new Error(`[target-dir] ${MADE_BY_PNPM} stands on no path as ${held.version}, the command entry itself taken from upstream`);
-  }
+  if (held === null || held.name !== MADE_BY_PNPM || pnpmStands(held, environment)) return;
+  await speakRun('npm', ['install', '-g', '--prefix', NODE_HOME, `${held.name}@${held.version}`], {
+    environment,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
 }
 
 async function layRustup(environment) {

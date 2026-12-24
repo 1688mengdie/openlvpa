@@ -1,38 +1,37 @@
 #!/usr/bin/env node
-import { layToolchain, speakRun } from './target-dir.mjs';
-import { absorbedProjects, productRoot, workPath } from './absorbed-sources.mjs';
+import { existsSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { layDeclaredPackageManager, layToolchain, speakRun } from './target-dir.mjs';
+import { absorbedProjects, productRoot } from './absorbed-sources.mjs';
 import { compose } from './sync-upstream.mjs';
 
 const EXPAND = 'expand';
 
-export async function runChain(entranceName, extra = [], host = process.env) {
-  for (const key of [
-    'SSL_CERT_FILE',
-    'SSL_CERT_DIR',
-    'NODE_EXTRA_CA_CERTS',
-    'CURL_CA_BUNDLE',
-    'REQUESTS_CA_BUNDLE',
-    'UV_TLS_CA_STORE',
-    'npm_config_cafile',
-    'PIP_CERT',
-    'PIP_REQUESTS_CA_BUNDLE',
-    'NODE_OPTIONS',
-    'GIT_SSL_CAINFO',
-    'GIT_SSL_NO_VERIFY',
-    'CARGO_HTTP_CAINFO',
-    'CARGO_HTTP_PROXY',
-    'CARGO_HTTP_CHECK_REVOKE',
-    'npm_config_strict_ssl',
-  ])
-    delete host[key];
-  for (const key of Object.keys(host)) {
-    if (/^(?:https?|all|no)_proxy$/iu.test(key)) delete host[key];
+function hasIscc(environment) {
+  const candidates = [
+    environment.ISCC_PATH,
+    environment['ProgramFiles(x86)'] && join(environment['ProgramFiles(x86)'], 'Inno Setup 6', 'ISCC.exe'),
+    environment.ProgramFiles && join(environment.ProgramFiles, 'Inno Setup 6', 'ISCC.exe'),
+    environment.LOCALAPPDATA && join(environment.LOCALAPPDATA, 'Programs', 'Inno Setup 6', 'ISCC.exe'),
+  ].filter(Boolean);
+  for (const directory of (environment.PATH ?? environment.Path ?? '').split(delimiter)) {
+    if (directory !== '') candidates.push(join(directory, 'ISCC.exe'));
   }
+  return candidates.some((at) => existsSync(at));
+}
+
+export async function runChain(entranceName, extra = [], host = process.env) {
   const environment = await layToolchain({ ...host });
-  environment.OPENBITFUN_DOWNLOAD_DIR ??= workPath('downloads');
   if (entranceName === EXPAND) {
     await compose(absorbedProjects(), environment);
     return;
+  }
+  await layDeclaredPackageManager(environment);
+  if (entranceName === 'desktop:build' && !hasIscc(environment)) {
+    await speakRun('winget', [
+      'install', '--id', 'JRSoftware.InnoSetup', '-e', '--silent',
+      '--accept-package-agreements', '--accept-source-agreements',
+    ], { environment, stdio: 'inherit', windowsHide: true });
   }
   await speakRun('pnpm', ['run', entranceName, ...extra], {
     cwd: productRoot(),

@@ -14,8 +14,6 @@ const SERIES_MECHANISM = 'cargo-workspace';
 
 const PAYLOAD_MECHANISM = 'python-payload';
 
-const PAYLOAD_SERVED = '.';
-
 const SHAPE_PATH = join(REPOSITORY_ROOT, 'crates', 'wiring', 'shape', 'chain.json');
 
 const SEAMS_PLACE = join(REPOSITORY_ROOT, 'crates', 'seams');
@@ -37,8 +35,6 @@ const PRODUCT_PLACE = '成品仓';
 
 const WORK_PLACE = '中间区';
 
-export const DOWNLOADS_ID = 'downloads';
-
 export const CARRIED_DIRECTORIES = ['.git', '.github', 'node_modules', '__pycache__', '.venv'];
 
 export function readJsonIn(at) {
@@ -59,18 +55,13 @@ export function absorbedProjects() {
 }
 
 export function mechanism(project) {
-  return project?.product === '.' ? SERIES_MECHANISM : PAYLOAD_MECHANISM;
+  return project?.id === 'lnfu'
+    ? 'reference-only'
+    : project?.product === '.' ? SERIES_MECHANISM : PAYLOAD_MECHANISM;
 }
 
 export function compiledProjects() {
   return absorbedProjects().filter((project) => mechanism(project) === SERIES_MECHANISM);
-}
-
-export function backend(project) {
-  if (mechanism(project) !== PAYLOAD_MECHANISM) {
-    throw new Error(`\`${project?.id}\` stands as no payload tree`);
-  }
-  return { served: PAYLOAD_SERVED };
 }
 
 export function payloadProject(projects, id) {
@@ -180,16 +171,6 @@ export function layFresh(from, to, options) {
 
 export function miniappBundlePlace(id) {
   return join(productRoot(), 'resources', 'miniapps', id);
-}
-
-export function payloadLanding(project) {
-  return join(miniappBundlePlace(project.id), 'backend');
-}
-
-export function landPayload(served, project) {
-  const bundle = payloadLanding(project);
-  layFresh(served, bundle, { dereference: true });
-  return bundle;
 }
 
 export function landTreeCards() {
