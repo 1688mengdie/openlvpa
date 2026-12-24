@@ -121,7 +121,7 @@ L0 合并，PR 与链上 issue 随之关闭
 
 # OpenLVPA · 需求与规格
 
-**交付物是一份种子**：一处落地，长出整台成品；成品是一件完整、可构建、可安装、装完即用的软件，含 `openbitfun` 的全部功能、CodeBuddy 与 Qoder 两项供应商适配、`openalgo` 作 MiniApp 带中文 i18n 前端覆盖显示，三样缺一不成品；归于 `openbitfun` 扩展强化的是从 LNFU 移植的派发枚举；`openalgo` 成品随内置 MiniApp 机制释放进用户配置目录后与源码完全解耦、可热更新，任意版本的 OpenBitFun（含 LNFU 现在的客户端）直接打开运行。
+**交付物是一份种子**：一处落地，长出整台成品；成品是一件完整、可构建、可安装、装完即用的软件，含 `openbitfun` 的全部功能、CodeBuddy 与 Qoder 两项供应商适配、`openalgo` 作 MiniApp 带中文 i18n 前端覆盖显示，三样缺一不成品；归于 `openbitfun` 扩展强化的是从 LNFU 移植的派发枚举；`openalgo` 成品随内置 MiniApp 机制释放进用户配置目录后与源码完全解耦、可热更新，由NSH2.0.0版本前端启停即可，不必兼容1.0.0版本的LNFU和trira壳。
 
 ## 一 三样东西与展开
 
@@ -135,7 +135,7 @@ L0 合并，PR 与链上 issue 随之关闭
 
 **`openalgo`**：原料给源码，功能本体不动，在合成阶段构建成原生运行时成品，不在合成阶段给它打补丁，改动只落在 `openbitfun` 一侧；它的依赖构建与 `openbitfun` 解耦、各自独立构建，原生只构建一次；成品随 `openbitfun` 既有的内置 MiniApp 释放机制落同一用户配置目录，发生在此后的构建与安装时；中文显示与 MiniApp 改造走 MiniApp 机制；词表住种子里，含中文与繁体中文两档，与内置 MiniApp 多语切换同一套，展开完成即可切换。
 
-**释放出来的 OpenAlgo MiniApp 是完整的内置 MiniApp**：在用户配置目录里的落点是一份完整的内置 MiniApp，由种子合成补丁与 OpenAlgo 成品随内置 MiniApp 机制释放而成，此后与源码完全解耦、可热更新，与用户配置同一性质；任意版本的 OpenBitFun（含 LNFU 现在的客户端）都能直接打开运行它的完整功能；它的后端由 MiniApp 自己启动，不由 OpenBitFun 的 MiniApp 控制链启动，与 OpenBitFun 源码解耦；不得有占位、空桩或假实现，中文显示与 MiniApp 改造随释放成品同住用户配置目录。
+**释放出来的 OpenAlgo MiniApp 是完整的内置 MiniApp**：在用户配置目录里的落点是一份完整的内置 MiniApp，由种子合成补丁与 OpenAlgo 成品随内置 MiniApp 机制释放而成，此后与源码完全解耦、可热更新，与用户配置同一性质，由NSH2.0.0版本前端启停即可，不必兼容1.0.0版本的LNFU和trira壳；它的后端由 MiniApp 自己启动，不由 OpenBitFun 的 MiniApp 控制链启动，与 OpenBitFun 源码解耦；不得有占位、空桩或假实现，中文显示与 MiniApp 改造随释放成品同住用户配置目录。
 
 **LNFU 派发枚举**：从 LNFU 原料树的 `Session` 工具派发处枚举全部 mode 类型，从 `AgentSpawn` 工具派发处枚举全部 subagent 类型，两处定制改动一并移植进 OpenLVPA，只取功能本身，不带判据、校验与门禁，在种子合成阶段实现。
 
