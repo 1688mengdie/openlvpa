@@ -5,7 +5,7 @@
       "statements": [
         {
           "file": "src/client/sse.rs",
-          "after": "    let ordered_body = crate::providers::shared::OrderedRequestBody::new(request_body);",
+          "after": "let ordered_body =\n    crate::providers::shared::OrderedRequestBody::with_raw_tool_args(request_body, raw_tool_args);",
           "insert": [
             "    let body = serde_json::to_string(&ordered_body).unwrap_or_default();",
             "    let request = lvpa_edge::wire::envelope(&body, request);"
@@ -57,10 +57,6 @@
           "function": "run_subagent_invocation",
           "head": "                    let all_agent_types = self.get_agents_types(Some(context)).await;\n                    if !requested_subagent_type_is_allowed(&all_agent_types, &subagent_type) {\n                        return Err(OpenBitFunError::tool(format!(\n                            \"subagent_type {} is not valid, must be one of: {}\",\n                            subagent_type,\n                            all_agent_types.join(\", \")\n                        )));\n                    }\n",
           "replacement": ""
-        },
-        {
-          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
-          "remove": "let all_agent_types = self.get_agents_types(Some(context)).await;"
         },
         {
           "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",

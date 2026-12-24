@@ -48,39 +48,58 @@ fn ending(line: &str) -> &'static str {
     }
 }
 
-fn placed(text: &str, after: &str) -> Result<Range<usize>, String> {
-    let wanted = after.trim();
-    let mut found = None;
-    let mut many = 0usize;
-    let mut at = 0usize;
+struct Row<'a> {
+    body: &'a str,
+    start: usize,
+    end: usize,
+}
+
+fn rows(text: &str) -> Vec<Row<'_>> {
+    let mut held = Vec::new();
+    let mut at = 0;
     for line in text.split_inclusive('\n') {
-        if line.trim() == wanted {
-            many += 1;
-            found = Some(at..at + line.len());
+        if !line.trim().is_empty() {
+            held.push(Row { body: line.trim(), start: at, end: at + line.len() });
         }
         at += line.len();
     }
-    match (found, many) {
-        (Some(range), 1) => Ok(range),
-        (None, _) => Err(format!("states no line standing `{wanted}`")),
-        (_, many) => Err(format!("holds {many} lines standing `{wanted}`")),
+    held
+}
+
+fn trimmed(text: &str) -> Vec<&str> {
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).collect()
+}
+
+fn hits(held: &[Row<'_>], wanted: &[&str]) -> Vec<usize> {
+    if wanted.is_empty() || wanted.len() > held.len() {
+        return Vec::new();
+    }
+    (0..=held.len() - wanted.len())
+        .filter(|&at| held[at..at + wanted.len()].iter().zip(wanted).all(|(row, want)| row.body == *want))
+        .collect()
+}
+
+fn placed(text: &str, after: &str) -> Result<Range<usize>, String> {
+    let held = rows(text);
+    let wanted = trimmed(after);
+    let found = hits(&held, &wanted);
+    match found.as_slice() {
+        [one] => Ok(held[*one].start..held[*one + wanted.len() - 1].end),
+        [] => Err(format!("states no line standing `{}`", after.trim())),
+        many => Err(format!("holds {} lines standing `{}`", many.len(), after.trim())),
     }
 }
 
 pub fn laid(text: &str, one: &Insert) -> bool {
-    let Some(wanted) = one.insert.as_ref() else {
+    let Some(insert) = one.insert.as_ref() else {
         return placed(text, &one.after).is_ok();
     };
-    let wanted: Vec<&str> = wanted.iter().map(|held| held.trim()).collect();
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let at = one.after.trim();
-    lines.iter().enumerate().any(|(index, line)| {
-        line.trim() == at
-            && wanted.iter().enumerate().all(|(step, held)| {
-                lines
-                    .get(index + 1 + step)
-                    .is_some_and(|line| line.trim() == *held)
-            })
+    let held = rows(text);
+    let anchor = trimmed(&one.after);
+    let wanted: Vec<&str> = insert.iter().map(|line| line.trim()).filter(|line| !line.is_empty()).collect();
+    hits(&held, &anchor).into_iter().any(|at| {
+        held.get(at + anchor.len()..at + anchor.len() + wanted.len())
+            .is_some_and(|tail| tail.iter().zip(&wanted).all(|(row, want)| row.body == *want))
     })
 }
 

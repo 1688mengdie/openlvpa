@@ -573,6 +573,7 @@ async function launch() {
     CSP_FRAME_ANCESTORS: '*',
     PYTHONDONTWRITEBYTECODE: '1',
     PYTHONUNBUFFERED: '1',
+    PYTHONUTF8: '1',
   };
   await runMigration(env);
   const launcherPath = path.join(APP_DIR, 'openalgo_launcher.py');
