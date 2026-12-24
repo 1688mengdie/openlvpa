@@ -1,13 +1,15 @@
 const status = document.querySelector('.openalgo__status');
-let done = false;
+let inflight = null;
 
 function begin(locale) {
-  if (done) return;
-  done = true;
-  window.app.call('start', { locale }).then((reply) => {
-    window.location.replace(`${reply.origin}/?openalgo_locale=${encodeURIComponent(locale)}`);
+  if (inflight) return;
+  const target = locale || window.app.locale || 'zh-CN';
+  inflight = window.app.call('start', { locale: target }).then((reply) => {
+    if (reply && reply.origin) window.location.replace(`${reply.origin}/?openalgo_locale=${encodeURIComponent(target)}`);
   }).catch((error) => {
     status.textContent = `OpenAlgo: ${(error && error.message) || error}`;
+  }).finally(() => {
+    inflight = null;
   });
 }
 

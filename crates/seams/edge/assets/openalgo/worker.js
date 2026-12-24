@@ -42,7 +42,7 @@ const I18N = {
     'Operator': '运算符', 'Broker order id': '券商订单号', 'Turnover': '成交额', 'Lot Qty': '每手数量',
     'Trade Value': '成交金额', 'Latency': '延迟', 'Leg': '腿', 'Reorder columns': '调整列顺序',
     'Password': '密码', 'Median': '中位数', 'From': '从', 'Unrealized': '未实现盈亏', 'Positional Greeks': '持仓希腊值',
-    'API key': 'API 密钥', 'Host': '主机', 'Main navigation and quick access links': '主导航与快捷链接',
+    'API key': 'API 密钥', 'API Key': 'API 密钥', 'Host': '主机', 'Main navigation and quick access links': '主导航与快捷链接',
     'Count': '计数', 'Scope': '范围', 'New Price': '新价格', 'Model': '模型', 'Duration': '持续时长',
     'Bar Style': 'K线样式', 'Column settings': '列设置', 'Client IP': '客户端 IP', 'Timeframe': '时间框架',
     'Option Chain': '期权链', 'Updated': '已更新', 'Bar Data': 'K线数据', 'CAGR': '年化增长率',
@@ -81,7 +81,7 @@ const I18N = {
     'Change %': '涨跌幅', 'Previous Close': '昨收', 'Open Price': '开盘价', 'High Price': '最高价', 'Low Price': '最低价',
     'Trading Dashboard': '交易仪表盘', 'Investor Summary': '投资者摘要', 'Search Results': '搜索结果',
     'Chartink Strategies': 'Chartink 策略', 'Telegram Bot': 'Telegram 机器人', 'Portfolio Backtester': '组合回测器',
-    'Collapse': '收起', 'Menu': '菜单', 'Backtester': '回测器',
+    'Collapse': '收起', 'Menu': '菜单', 'More': '更多', 'Backtester': '回测器',
   },
   'zh-TW': {
     'Dashboard': '儀表板', 'Positions': '持倉', 'Orderbook': '委託簿', 'Order Book': '委託簿', 'Tradebook': '成交簿', 'Trade Book': '成交簿',
@@ -116,7 +116,7 @@ const I18N = {
     'Operator': '運算子', 'Broker order id': '券商訂單號', 'Turnover': '成交額', 'Lot Qty': '每手數量',
     'Trade Value': '成交金額', 'Latency': '延遲', 'Leg': '腳', 'Reorder columns': '調整欄順序',
     'Password': '密碼', 'Median': '中位數', 'From': '從', 'Unrealized': '未實現損益', 'Positional Greeks': '持倉希臘值',
-    'API key': 'API 金鑰', 'Host': '主機', 'Main navigation and quick access links': '主導覽與快捷連結',
+    'API key': 'API 金鑰', 'API Key': 'API 金鑰', 'Host': '主機', 'Main navigation and quick access links': '主導覽與快捷連結',
     'Count': '計數', 'Scope': '範圍', 'New Price': '新價格', 'Model': '模型', 'Duration': '持續時間',
     'Bar Style': 'K線樣式', 'Column settings': '欄設定', 'Client IP': '用戶端 IP', 'Timeframe': '時間框架',
     'Option Chain': '選擇權鏈', 'Updated': '已更新', 'Bar Data': 'K線資料', 'CAGR': '年化增長率',
@@ -155,7 +155,7 @@ const I18N = {
     'Change %': '漲跌幅', 'Previous Close': '昨收', 'Open Price': '開盤價', 'High Price': '最高價', 'Low Price': '最低價',
     'Trading Dashboard': '交易儀表板', 'Investor Summary': '投資者摘要', 'Search Results': '搜尋結果',
     'Chartink Strategies': 'Chartink 策略', 'Telegram Bot': 'Telegram 機器人', 'Portfolio Backtester': '組合回測器',
-    'Collapse': '收起', 'Menu': '選單', 'Backtester': '回測器',
+    'Collapse': '收起', 'Menu': '選單', 'More': '更多', 'Backtester': '回測器',
   },
 };
 
@@ -166,10 +166,6 @@ var originals = new WeakMap();
 var attrOriginals = new WeakMap();
 var currentLocale = canonical(window.__openalgoLocale || 'zh-CN');
 var currentTable = pick(currentLocale);
-var bar = null;
-var lastHostLocale = null;
-var pendingIds = {};
-var reqSeq = 0;
 function canonical(locale) {
   var l = String(locale || '');
   if (l === 'zh-TW' || l.indexOf('zh-Hant') === 0 || l === 'zh-HK') return 'zh-TW';
@@ -222,20 +218,11 @@ function visit(node) {
 function run() {
   if (document.body) visit(document.body);
 }
-function applyLocale(locale, syncHost) {
+function applyLocale(locale) {
   currentLocale = canonical(locale);
   currentTable = pick(currentLocale);
   document.documentElement.lang = currentLocale;
-  if (bar) bar.value = currentLocale;
-  try {
-    var u = new URL(window.location.href);
-    u.searchParams.set('openalgo_locale', currentLocale);
-    history.replaceState(null, '', u.href);
-  } catch (err) {}
   run();
-  if (syncHost !== false) {
-    fetch('/__openalgo_locale', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ locale: currentLocale }) }).catch(function(){});
-  }
 }
 new MutationObserver(function(muts){
   for (var i = 0; i < muts.length; i++) {
@@ -249,37 +236,13 @@ window.addEventListener('message', function(e) {
   var d = e && e.data;
   if (!d) return;
   if (d.type === 'openbitfun:event' && d.event === 'localeChange' && d.payload && d.payload.locale) applyLocale(d.payload.locale);
-  else if (d.jsonrpc === '2.0' && pendingIds[d.id] && d.result && d.result.locale) { delete pendingIds[d.id]; applyLocale(d.result.locale); }
-  else if (d.type === 'openalgo-locale' && d.locale) applyLocale(d.locale);
+  else if (d.jsonrpc === '2.0' && d.id === 'openalgo-init-locale' && d.result && d.result.locale) applyLocale(d.result.locale);
 });
-if (document.body && !window.__openalgoLocaleBar) {
-  window.__openalgoLocaleBar = true;
-  bar = document.createElement('select');
-  bar.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:2147483647;font-size:12px;opacity:0.85';
-  [['zh-CN','简体中文'],['zh-TW','繁體中文'],['en-US','English']].forEach(function(p){ var o=document.createElement('option'); o.value=p[0]; o.textContent=p[1]; bar.appendChild(o); });
-  bar.addEventListener('change', function() { applyLocale(bar.value); });
-  document.body.appendChild(bar);
-}
-applyLocale(currentLocale, false);
+applyLocale(currentLocale);
 function syncAlive() { fetch('/__openalgo_alive', { cache: 'no-store' }).catch(function(){}); }
 syncAlive();
 setInterval(syncAlive, 20000);
-setInterval(function(){
-  fetch('/__openalgo_host_locale', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
-    var cfgLocale = d && d.locale;
-    if (cfgLocale && cfgLocale !== lastHostLocale) {
-      var first = lastHostLocale === null;
-      lastHostLocale = cfgLocale;
-      if (!first || canonical(cfgLocale) !== currentLocale) applyLocale(cfgLocale, false);
-    }
-  }).catch(function(){});
-}, 3000);
-if (window.parent && window.parent !== window) {
-  reqSeq += 1;
-  var id = 'openalgo-req-locale-' + Date.now() + '-' + reqSeq;
-  pendingIds[id] = true;
-  window.parent.postMessage({ jsonrpc: '2.0', id: id, method: 'openbitfun/request-locale', params: {} }, '*');
-}
+window.parent.postMessage({ jsonrpc: '2.0', id: 'openalgo-init-locale', method: 'openbitfun/request-locale', params: {} }, '*');
 })();`;
 
 const injectTag = (locale) => `<script>window.__openalgoLocale=${JSON.stringify(locale)};window.__openalgoI18nTables=${JSON.stringify(I18N).replace(/</g, '\\u003c')};${TRANSLATOR_SOURCE}</script>`;
@@ -298,6 +261,28 @@ function freePort() {
       server.close(() => resolve(port));
     });
   });
+}
+
+function portFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.listen(port, '127.0.0.1', () => {
+      server.close(() => resolve(true));
+    });
+  });
+}
+
+async function pickProxyPort() {
+  const file = path.join(APP_DIR, 'openalgo_ports.json');
+  let port = null;
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')).proxyPort;
+    if (Number.isInteger(saved) && saved > 1024 && saved < 65536) port = saved;
+  } catch (e) {}
+  if (port === null || !(await portFree(port))) port = await freePort();
+  try { fs.writeFileSync(file, JSON.stringify({ proxyPort: port }), 'utf8'); } catch (e) {}
+  return port;
 }
 
 function tail(buf, chunk, limit) {
@@ -332,19 +317,12 @@ function runMigration(env) {
   });
 }
 
-function writeEnv(port) {
+function writeEnv(values) {
   const envPath = path.join(BACKEND_DIR, '.env');
   const samplePath = path.join(BACKEND_DIR, '.sample.env');
   const base = fs.existsSync(envPath)
     ? fs.readFileSync(envPath, 'utf8')
     : (fs.existsSync(samplePath) ? fs.readFileSync(samplePath, 'utf8') : '');
-  const values = {
-    FLASK_HOST_IP: '127.0.0.1',
-    FLASK_PORT: String(port),
-    HOST_SERVER: `http://127.0.0.1:${port}`,
-    FLASK_DEBUG: 'False',
-    CSP_FRAME_ANCESTORS: '*',
-  };
   const lines = base.split(/\r?\n/u);
   const seen = new Set();
   const next = lines.map((line) => {
@@ -370,30 +348,6 @@ function startProxy(backendPort, proxyPort, getLocale) {
       res.end();
       return;
     }
-    if (route === '/__openalgo_host_locale') {
-      let hostLocale = null;
-      try {
-        const cfg = JSON.parse(fs.readFileSync(path.resolve(APP_DIR, '..', '..', '..', 'config', 'app.json'), 'utf8'));
-        const lang = (cfg.app && cfg.app.language) || cfg['app.language'];
-        if (lang === 'zh-CN' || lang === 'zh-TW' || lang === 'en-US') hostLocale = lang;
-      } catch (e) {}
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ locale: hostLocale }));
-      return;
-    }
-    if (route === '/__openalgo_locale' && req.method === 'POST') {
-      const chunks = [];
-      req.on('data', (chunk) => chunks.push(chunk));
-      req.on('end', () => {
-        try {
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (body && typeof body.locale === 'string') activeLocale = body.locale;
-        } catch (e) {}
-        res.writeHead(204);
-        res.end();
-      });
-      return;
-    }
     const headers = { ...req.headers };
     headers.host = `127.0.0.1:${backendPort}`;
     if (typeof headers.origin === 'string') headers.origin = backendOrigin;
@@ -407,6 +361,7 @@ function startProxy(backendPort, proxyPort, getLocale) {
     }, (upRes) => {
       const upHeaders = { ...upRes.headers };
       delete upHeaders['x-frame-options'];
+      if (typeof upHeaders['location'] === 'string') upHeaders['location'] = upHeaders['location'].split(backendOrigin).join(proxyOrigin);
       if (typeof upHeaders['content-security-policy'] === 'string') {
         upHeaders['content-security-policy'] = upHeaders['content-security-policy']
           .replace(/frame-ancestors[^;]*/gi, 'frame-ancestors *')
@@ -562,15 +517,18 @@ async function launch() {
     });
   }
   const backendPort = await freePort();
-  const proxyPort = await freePort();
-  writeEnv(backendPort);
-  const env = {
-    ...process.env,
+  const proxyPort = await pickProxyPort();
+  const values = {
     FLASK_HOST_IP: '127.0.0.1',
     FLASK_PORT: String(backendPort),
-    HOST_SERVER: `http://127.0.0.1:${backendPort}`,
+    HOST_SERVER: `http://127.0.0.1:${proxyPort}`,
     FLASK_DEBUG: 'False',
     CSP_FRAME_ANCESTORS: '*',
+  };
+  writeEnv(values);
+  const env = {
+    ...process.env,
+    ...values,
     PYTHONDONTWRITEBYTECODE: '1',
     PYTHONUNBUFFERED: '1',
     PYTHONUTF8: '1',
@@ -609,11 +567,11 @@ async function launch() {
 async function start(params) {
   if (params && typeof params.locale === 'string') activeLocale = params.locale;
   if (active && active.child.exitCode === null && !active.child.killed) {
-    return { origin: active.origin, i18n: I18N };
+    return { origin: active.origin };
   }
   if (!starting) starting = launch().finally(() => { starting = null; });
   const entry = await starting;
-  return { origin: entry.origin, i18n: I18N };
+  return { origin: entry.origin };
 }
 
 async function stop() {
