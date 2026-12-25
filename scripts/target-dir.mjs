@@ -366,20 +366,34 @@ export async function layUv(environment = process.env) {
   uvLay = true;
 }
 
+export const DOWNLOAD_CACHE = join(homedir(), '.openlvpa', 'downloads');
+
 export async function layDownloadedReleases(environment) {
-  const cache = join(homedir(), '.openlvpa', 'downloads');
-  mkdirSync(cache, { recursive: true });
-  const nsh = await import(pathToFileURL(join(productRoot(), 'scripts', 'ci', 'install-nsh.mjs')).href);
-  const desktop = await import(pathToFileURL(join(productRoot(), 'scripts', 'ci', 'install-remote-desktop.mjs')).href);
+  mkdirSync(DOWNLOAD_CACHE, { recursive: true });
+  const root = productRoot();
+  const nsh = await import(pathToFileURL(join(root, 'scripts', 'ci', 'install-nsh.mjs')).href);
+  const desktop = await import(pathToFileURL(join(root, 'scripts', 'ci', 'install-remote-desktop.mjs')).href);
+  const lock = readFileSync(join(root, 'src', 'apps', 'desktop-nsh', 'native', 'Cargo.lock'), 'utf8');
+  const items = [nsh.NSH_WEB_ASSET, nsh.nshAsset(), desktop.rustdeskAsset()]
+    .map(item => ({ ...item, url: `https://gh-proxy.com/${item.url}` }));
+  for (const platform of ['macos', 'windows', 'linux']) {
+    const crate = `nsh-platform-${platform}`;
+    const held = new RegExp(`\\[\\[package\\]\\]\\r?\\nname = "${crate}"\\r?\\nversion = "([^"]+)"\\r?\\nsource = "[^"]+"\\r?\\nchecksum = "([0-9a-f]{64})"`).exec(lock);
+    items.push({
+      asset: `${crate}-${held[1]}.crate`,
+      sha256: held[2],
+      url: `https://rsproxy.cn/api/v1/crates/${crate}/${held[1]}/download`,
+    });
+  }
   const curl = laidOnPath('curl', environment, ['.exe']);
-  for (const item of [nsh.NSH_WEB_ASSET, nsh.nshAsset(), desktop.rustdeskAsset()]) {
-    const target = join(cache, item.asset);
+  for (const item of items) {
+    const target = join(DOWNLOAD_CACHE, item.asset);
     if (!existsSync(target) || createHash('sha256').update(readFileSync(target)).digest('hex') !== item.sha256) {
       const partial = `${target}.partial`;
       rmSync(partial, { force: true });
       standRun(curl, [
         '--fail', '--silent', '--show-error', '--location', '--connect-timeout', '15', '--max-time', '300',
-        '--output', partial, `https://gh-proxy.com/${item.url}`,
+        '--output', partial, item.url,
       ], { environment });
       if (createHash('sha256').update(readFileSync(partial)).digest('hex') !== item.sha256) {
         rmSync(partial, { force: true });
@@ -389,7 +403,7 @@ export async function layDownloadedReleases(environment) {
       renameSync(partial, target);
     }
   }
-  environment.OPENBITFUN_DOWNLOAD_DIR = cache;
+  environment.OPENBITFUN_DOWNLOAD_DIR = DOWNLOAD_CACHE;
   return environment;
 }
 

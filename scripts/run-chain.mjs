@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { layDeclaredPackageManager, layToolchain, speakRun } from './target-dir.mjs';
+import { DOWNLOAD_CACHE, layDeclaredPackageManager, layToolchain, speakRun } from './target-dir.mjs';
 import { absorbedProjects, productRoot } from './absorbed-sources.mjs';
 import { compose } from './sync-upstream.mjs';
 
@@ -30,7 +29,7 @@ export async function runChain(entranceName, extra = [], host = process.env) {
     return;
   }
   await layDeclaredPackageManager(environment);
-  environment.OPENBITFUN_DOWNLOAD_DIR ??= join(homedir(), '.openlvpa', 'downloads');
+  environment.OPENBITFUN_DOWNLOAD_DIR ??= DOWNLOAD_CACHE;
   if (entranceName === 'desktop:build' && !hasIscc(environment)) {
     await speakRun('winget', [
       'install', '--id', 'JRSoftware.InnoSetup', '-e', '--silent',
