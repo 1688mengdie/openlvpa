@@ -1,51 +1,47 @@
-const APP_DIR = "__OPENALGO_APP_DIR__";
-const PYTHON_EXE = "__OPENALGO_PYTHON__";
-
-const I18N = {
-  starting: {
-    'zh-CN': '正在启动 OpenAlgo 后端，首次初始化数据库可能需要数十秒…',
-    'zh-TW': '正在啟動 OpenAlgo 後端，首次初始化資料庫可能需要數十秒…',
-    'en-US': 'Starting OpenAlgo backend. First-time database setup may take a moment…',
-  },
-  enter: { 'zh-CN': '进入 OpenAlgo', 'zh-TW': '進入 OpenAlgo', 'en-US': 'Open OpenAlgo' },
-  stop: { 'zh-CN': '停止后端', 'zh-TW': '停止後端', 'en-US': 'Stop backend' },
-  retry: { 'zh-CN': '重试启动', 'zh-TW': '重試啟動', 'en-US': 'Retry' },
-  stopping: { 'zh-CN': '正在停止 OpenAlgo 后端…', 'zh-TW': '正在停止 OpenAlgo 後端…', 'en-US': 'Stopping OpenAlgo backend…' },
-  failed: { 'zh-CN': '启动失败', 'zh-TW': '啟動失敗', 'en-US': 'Startup failed' },
-};
+const RUNTIME_DIR = __OPENALGO_RUNTIME_DIR__;
+const LOCALES = __OPENALGO_LOCALES__;
 
 const statusEl = document.getElementById('status');
 const startBtn = document.getElementById('start');
 const stopBtn = document.getElementById('stop');
 let busy = false;
-let origin = null;
+let running = false;
+let failedDetail = '';
 
 function text(key) {
-  return window.app.t(I18N[key], I18N[key]['en-US']);
+  return window.app.t(LOCALES.shell[key] || {}, key);
 }
 
 function render() {
-  if (!busy) statusEl.textContent = statusEl.dataset.state === 'failed' ? `${text('failed')}: ${statusEl.dataset.detail || ''}` : statusEl.textContent;
-  startBtn.textContent = statusEl.dataset.state === 'failed' ? text('retry') : text('enter');
+  statusEl.dataset.state = failedDetail ? 'failed' : '';
+  if (!busy) {
+    statusEl.textContent = failedDetail
+      ? `${text('failed')}: ${failedDetail}`
+      : (running ? text('running') : '');
+  }
+  startBtn.textContent = failedDetail ? text('retry') : text('start');
   stopBtn.textContent = text('stop');
-  startBtn.disabled = busy;
+  startBtn.disabled = busy || (running && !failedDetail);
+  stopBtn.disabled = busy || !running;
 }
 
 async function start() {
   if (busy) return;
   busy = true;
-  statusEl.dataset.state = 'starting';
+  failedDetail = '';
   statusEl.textContent = text('starting');
-  startBtn.disabled = true;
+  render();
   try {
-    const res = await window.app.shell.exec([PYTHON_EXE, `${APP_DIR}/openalgo_start.py`], { cwd: `${APP_DIR}/app`, timeout: 60000 });
-    const reply = JSON.parse(res.stdout.trim());
-    origin = reply.origin;
-    window.location.replace(`${origin}/`);
+    const py = `${RUNTIME_DIR}/python/python.exe`;
+    const res = await window.app.shell.exec([py, `${RUNTIME_DIR}/openalgo_start.py`], { cwd: RUNTIME_DIR, timeout: 120000 });
+    const lines = String(res.stdout || '').trim().split(/\r?\n/);
+    const reply = JSON.parse(lines[lines.length - 1] || '{}');
+    if (!reply.origin) throw new Error('missing origin');
+    running = true;
+    window.postMessage({ type: 'openbitfun:openalgo-ready', origin: reply.origin, locales: LOCALES.ui, shell: LOCALES.shell }, '*');
   } catch (error) {
-    statusEl.dataset.state = 'failed';
-    statusEl.dataset.detail = (error && error.message) || String(error);
-    statusEl.textContent = `${text('failed')}: ${statusEl.dataset.detail}`;
+    failedDetail = (error && error.message) || String(error);
+  } finally {
     busy = false;
     render();
   }
@@ -54,16 +50,16 @@ async function start() {
 async function stop() {
   if (busy) return;
   busy = true;
-  statusEl.dataset.state = '';
   statusEl.textContent = text('stopping');
   startBtn.disabled = true;
+  stopBtn.disabled = true;
   try {
-    await window.app.shell.exec([PYTHON_EXE, `${APP_DIR}/openalgo_stop.py`], { cwd: APP_DIR, timeout: 30000 });
-    origin = null;
-    statusEl.textContent = '';
+    const py = `${RUNTIME_DIR}/python/python.exe`;
+    await window.app.shell.exec([py, `${RUNTIME_DIR}/openalgo_stop.py`], { cwd: RUNTIME_DIR, timeout: 30000 });
+    running = false;
+    failedDetail = '';
   } catch (error) {
-    statusEl.dataset.state = 'failed';
-    statusEl.dataset.detail = (error && error.message) || String(error);
+    failedDetail = (error && error.message) || String(error);
   } finally {
     busy = false;
     render();
@@ -73,4 +69,5 @@ async function stop() {
 startBtn.addEventListener('click', start);
 stopBtn.addEventListener('click', stop);
 window.app.onLocaleChange(() => render());
+render();
 start();

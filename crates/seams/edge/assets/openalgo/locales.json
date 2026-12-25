@@ -1,0 +1,361 @@
+{
+    "shell":  {
+                  "starting":  {
+                                   "zh-CN":  "正在启动 OpenAlgo 后端，首次初始化数据库可能需要数十秒…",
+                                   "zh-TW":  "正在啟動 OpenAlgo 後端，首次初始化資料庫可能需要數十秒…",
+                                   "en-US":  "Starting OpenAlgo backend. First-time database setup may take a moment..."
+                               },
+                  "stopping":  {
+                                   "zh-CN":  "正在停止 OpenAlgo 后端…",
+                                   "zh-TW":  "正在停止 OpenAlgo 後端…",
+                                   "en-US":  "Stopping OpenAlgo backend..."
+                               },
+                  "failed":  {
+                                 "zh-CN":  "启动失败",
+                                 "zh-TW":  "啟動失敗",
+                                 "en-US":  "Startup failed"
+                             },
+                  "start":  {
+                                "zh-CN":  "启动 OpenAlgo",
+                                "zh-TW":  "啟動 OpenAlgo",
+                                "en-US":  "Start OpenAlgo"
+                            },
+                  "stop":  {
+                               "zh-CN":  "停止后端",
+                               "zh-TW":  "停止後端",
+                               "en-US":  "Stop backend"
+                           },
+                  "retry":  {
+                                "zh-CN":  "重试启动",
+                                "zh-TW":  "重試啟動",
+                                "en-US":  "Retry"
+                            },
+                  "running":  {
+                                  "zh-CN":  "OpenAlgo 后端运行中",
+                                  "zh-TW":  "OpenAlgo 後端運行中",
+                                  "en-US":  "OpenAlgo backend is running"
+                              }
+              },
+    "ui":  {
+               "Dashboard":  {
+                                 "zh-CN":  "仪表盘",
+                                 "zh-TW":  "儀表板",
+                                 "en-US":  "Dashboard"
+                             },
+               "Orderbook":  {
+                                 "zh-CN":  "订单簿",
+                                 "zh-TW":  "訂單簿",
+                                 "en-US":  "Orderbook"
+                             },
+               "Tradebook":  {
+                                 "zh-CN":  "成交簿",
+                                 "zh-TW":  "成交簿",
+                                 "en-US":  "Tradebook"
+                             },
+               "Positions":  {
+                                 "zh-CN":  "持仓",
+                                 "zh-TW":  "持倉",
+                                 "en-US":  "Positions"
+                             },
+               "Trading":  {
+                               "zh-CN":  "交易",
+                               "zh-TW":  "交易",
+                               "en-US":  "Trading"
+                           },
+               "Agent":  {
+                             "zh-CN":  "智能代理",
+                             "zh-TW":  "智慧代理",
+                             "en-US":  "Agent"
+                         },
+               "Platforms":  {
+                                 "zh-CN":  "交易平台",
+                                 "zh-TW":  "交易平台",
+                                 "en-US":  "Platforms"
+                             },
+               "Strategies":  {
+                                  "zh-CN":  "策略",
+                                  "zh-TW":  "策略",
+                                  "en-US":  "Strategies"
+                              },
+               "Logs":  {
+                            "zh-CN":  "日志",
+                            "zh-TW":  "日誌",
+                            "en-US":  "Logs"
+                        },
+               "Tools":  {
+                             "zh-CN":  "工具",
+                             "zh-TW":  "工具",
+                             "en-US":  "Tools"
+                         },
+               "Profile":  {
+                               "zh-CN":  "个人资料",
+                               "zh-TW":  "個人資料",
+                               "en-US":  "Profile"
+                           },
+               "API Key":  {
+                               "zh-CN":  "API 密钥",
+                               "zh-TW":  "API 金鑰",
+                               "en-US":  "API Key"
+                           },
+               "Action Center":  {
+                                     "zh-CN":  "动作中心",
+                                     "zh-TW":  "動作中心",
+                                     "en-US":  "Action Center"
+                                 },
+               "Connected devices":  {
+                                         "zh-CN":  "已连接设备",
+                                         "zh-TW":  "已連接裝置",
+                                         "en-US":  "Connected devices"
+                                     },
+               "Master Contract":  {
+                                       "zh-CN":  "主合约",
+                                       "zh-TW":  "主合約",
+                                       "en-US":  "Master Contract"
+                                   },
+               "Alerts":  {
+                              "zh-CN":  "预警",
+                              "zh-TW":  "預警",
+                              "en-US":  "Alerts"
+                          },
+               "Holdings":  {
+                                "zh-CN":  "持仓资产",
+                                "zh-TW":  "持倉資產",
+                                "en-US":  "Holdings"
+                            },
+               "Flow Editor":  {
+                                   "zh-CN":  "流程编辑器",
+                                   "zh-TW":  "流程編輯器",
+                                   "en-US":  "Flow Editor"
+                               },
+               "Scalping":  {
+                                "zh-CN":  "剥头皮",
+                                "zh-TW":  "剝頭皮",
+                                "en-US":  "Scalping"
+                            },
+               "Python Strategies":  {
+                                         "zh-CN":  "Python 策略",
+                                         "zh-TW":  "Python 策略",
+                                         "en-US":  "Python Strategies"
+                                     },
+               "PnL Tracker":  {
+                                   "zh-CN":  "盈亏追踪",
+                                   "zh-TW":  "盈虧追蹤",
+                                   "en-US":  "PnL Tracker"
+                               },
+               "Historify":  {
+                                 "zh-CN":  "历史数据",
+                                 "zh-TW":  "歷史資料",
+                                 "en-US":  "Historify"
+                             },
+               "Search":  {
+                              "zh-CN":  "搜索",
+                              "zh-TW":  "搜尋",
+                              "en-US":  "Search"
+                          },
+               "Sandbox":  {
+                               "zh-CN":  "沙盒",
+                               "zh-TW":  "沙盒",
+                               "en-US":  "Sandbox"
+                           },
+               "Leverage":  {
+                                "zh-CN":  "杠杆",
+                                "zh-TW":  "槓桿",
+                                "en-US":  "Leverage"
+                            },
+               "Admin":  {
+                             "zh-CN":  "管理",
+                             "zh-TW":  "管理",
+                             "en-US":  "Admin"
+                         },
+               "Docs":  {
+                            "zh-CN":  "文档",
+                            "zh-TW":  "文件",
+                            "en-US":  "Docs"
+                        },
+               "Home":  {
+                            "zh-CN":  "首页",
+                            "zh-TW":  "首頁",
+                            "en-US":  "Home"
+                        },
+               "Books":  {
+                             "zh-CN":  "账簿",
+                             "zh-TW":  "帳簿",
+                             "en-US":  "Books"
+                         },
+               "Terminals":  {
+                                 "zh-CN":  "交易终端",
+                                 "zh-TW":  "交易終端",
+                                 "en-US":  "Terminals"
+                             },
+               "Automate":  {
+                                "zh-CN":  "自动化",
+                                "zh-TW":  "自動化",
+                                "en-US":  "Automate"
+                            },
+               "Data":  {
+                            "zh-CN":  "数据",
+                            "zh-TW":  "資料",
+                            "en-US":  "Data"
+                        },
+               "System":  {
+                              "zh-CN":  "系统",
+                              "zh-TW":  "系統",
+                              "en-US":  "System"
+                          },
+               "Backtest":  {
+                                "zh-CN":  "回测",
+                                "zh-TW":  "回測",
+                                "en-US":  "Backtest"
+                            },
+               "Option Chain":  {
+                                    "zh-CN":  "期权链",
+                                    "zh-TW":  "選擇權鏈",
+                                    "en-US":  "Option Chain"
+                                },
+               "Strategy":  {
+                                "zh-CN":  "策略",
+                                "zh-TW":  "策略",
+                                "en-US":  "Strategy"
+                            },
+               "Orders":  {
+                              "zh-CN":  "订单",
+                              "zh-TW":  "訂單",
+                              "en-US":  "Orders"
+                          },
+               "Order":  {
+                             "zh-CN":  "下单",
+                             "zh-TW":  "下單",
+                             "en-US":  "Order"
+                         },
+               "Trades":  {
+                              "zh-CN":  "成交",
+                              "zh-TW":  "成交",
+                              "en-US":  "Trades"
+                          },
+               "Broker":  {
+                              "zh-CN":  "券商",
+                              "zh-TW":  "券商",
+                              "en-US":  "Broker"
+                          },
+               "Broker Login":  {
+                                    "zh-CN":  "券商登录",
+                                    "zh-TW":  "券商登入",
+                                    "en-US":  "Broker Login"
+                                },
+               "Login":  {
+                             "zh-CN":  "登录",
+                             "zh-TW":  "登入",
+                             "en-US":  "Login"
+                         },
+               "Logout":  {
+                              "zh-CN":  "退出登录",
+                              "zh-TW":  "登出",
+                              "en-US":  "Logout"
+                          },
+               "Settings":  {
+                                "zh-CN":  "设置",
+                                "zh-TW":  "設定",
+                                "en-US":  "Settings"
+                            },
+               "Save":  {
+                            "zh-CN":  "保存",
+                            "zh-TW":  "儲存",
+                            "en-US":  "Save"
+                        },
+               "Cancel":  {
+                              "zh-CN":  "取消",
+                              "zh-TW":  "取消",
+                              "en-US":  "Cancel"
+                          },
+               "Close":  {
+                             "zh-CN":  "关闭",
+                             "zh-TW":  "關閉",
+                             "en-US":  "Close"
+                         },
+               "Delete":  {
+                              "zh-CN":  "删除",
+                              "zh-TW":  "刪除",
+                              "en-US":  "Delete"
+                          },
+               "Edit":  {
+                            "zh-CN":  "编辑",
+                            "zh-TW":  "編輯",
+                            "en-US":  "Edit"
+                        },
+               "Create":  {
+                              "zh-CN":  "创建",
+                              "zh-TW":  "建立",
+                              "en-US":  "Create"
+                          },
+               "Add":  {
+                           "zh-CN":  "添加",
+                           "zh-TW":  "新增",
+                           "en-US":  "Add"
+                       },
+               "Refresh":  {
+                               "zh-CN":  "刷新",
+                               "zh-TW":  "重新整理",
+                               "en-US":  "Refresh"
+                           },
+               "Submit":  {
+                              "zh-CN":  "提交",
+                              "zh-TW":  "提交",
+                              "en-US":  "Submit"
+                          },
+               "Buy":  {
+                           "zh-CN":  "买入",
+                           "zh-TW":  "買入",
+                           "en-US":  "Buy"
+                       },
+               "Sell":  {
+                            "zh-CN":  "卖出",
+                            "zh-TW":  "賣出",
+                            "en-US":  "Sell"
+                        },
+               "Quantity":  {
+                                "zh-CN":  "数量",
+                                "zh-TW":  "數量",
+                                "en-US":  "Quantity"
+                            },
+               "Price":  {
+                             "zh-CN":  "价格",
+                             "zh-TW":  "價格",
+                             "en-US":  "Price"
+                         },
+               "Symbol":  {
+                              "zh-CN":  "标的代码",
+                              "zh-TW":  "標的代碼",
+                              "en-US":  "Symbol"
+                          },
+               "Exchange":  {
+                                "zh-CN":  "交易所",
+                                "zh-TW":  "交易所",
+                                "en-US":  "Exchange"
+                            },
+               "Language":  {
+                                "zh-CN":  "语言",
+                                "zh-TW":  "語言",
+                                "en-US":  "Language"
+                            },
+               "Options":  {
+                               "zh-CN":  "期权",
+                               "zh-TW":  "期權",
+                               "en-US":  "Options"
+                           },
+               "Analyzer":  {
+                                "zh-CN":  "分析器",
+                                "zh-TW":  "分析器",
+                                "en-US":  "Analyzer"
+                            },
+               "More":  {
+                            "zh-CN":  "更多",
+                            "zh-TW":  "更多",
+                            "en-US":  "More"
+                        },
+               "Open":  {
+                            "zh-CN":  "打开",
+                            "zh-TW":  "開啟",
+                            "en-US":  "Open"
+                        }
+           }
+}
