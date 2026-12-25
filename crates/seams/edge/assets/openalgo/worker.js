@@ -365,7 +365,6 @@ function startProxy(backendPort, proxyPort, getLocale) {
   const server = http.createServer((req, res) => {
     const route = (req.url || '').split('?')[0];
     if (route === '/__openalgo_alive') {
-      try { process.stderr.write('{}\n'); } catch (e) {}
       res.writeHead(204);
       res.end();
       return;

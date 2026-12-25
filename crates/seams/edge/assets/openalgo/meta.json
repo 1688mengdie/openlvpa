@@ -28,8 +28,7 @@
                                 },
                         "node":  {
                                      "enabled":  true,
-                                     "max_memory_mb":  256,
-                                     "timeout_ms":  240000
+                                     "timeout_ms":  130000
                                  },
                         "shell":  {
                                       "allow":  [
