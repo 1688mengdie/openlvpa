@@ -1,7 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { REPOSITORY_ROOT, productRoot, workPath } from './absorbed-sources.mjs';
 
 export { REPOSITORY_ROOT };
@@ -364,11 +366,48 @@ export async function layUv(environment = process.env) {
   uvLay = true;
 }
 
+export async function layDownloadedReleases(environment) {
+  const cache = join(homedir(), '.openlvpa', 'downloads');
+  mkdirSync(cache, { recursive: true });
+  const nsh = await import(pathToFileURL(join(productRoot(), 'scripts', 'ci', 'install-nsh.mjs')).href);
+  const desktop = await import(pathToFileURL(join(productRoot(), 'scripts', 'ci', 'install-remote-desktop.mjs')).href);
+  const curl = laidOnPath('curl', environment, ['.exe']);
+  for (const item of [nsh.NSH_WEB_ASSET, nsh.nshAsset(), desktop.rustdeskAsset()]) {
+    const target = join(cache, item.asset);
+    if (!existsSync(target) || createHash('sha256').update(readFileSync(target)).digest('hex') !== item.sha256) {
+      const partial = `${target}.partial`;
+      rmSync(partial, { force: true });
+      standRun(curl, [
+        '--fail', '--silent', '--show-error', '--location', '--connect-timeout', '15', '--max-time', '300',
+        '--output', partial, `https://gh-proxy.com/${item.url}`,
+      ], { environment });
+      if (createHash('sha256').update(readFileSync(partial)).digest('hex') !== item.sha256) {
+        rmSync(partial, { force: true });
+        throw new Error(`[target-dir] ${item.asset} checksum mismatch`);
+      }
+      rmSync(target, { force: true });
+      renameSync(partial, target);
+    }
+  }
+  environment.OPENBITFUN_DOWNLOAD_DIR = cache;
+  return environment;
+}
+
 function uvCall(command, args, environment) {
   if (command !== MADE_BY_UV) return { command, args, environment };
   const host = withLaidPath(UV_BIN, environment);
-  if (uvStands(host)) return { command, args, environment: host };
-  throw new Error(`[target-dir] ${MADE_BY_UV} stands laid and comes up as no program`);
+  if (!uvStands(host)) {
+    throw new Error(`[target-dir] ${MADE_BY_UV} stands laid and comes up as no program`);
+  }
+  const raised = {
+    ...host,
+    UV_NATIVE_TLS: '1',
+    UV_PYTHON_INSTALL_MIRROR: environment.UV_PYTHON_INSTALL_MIRROR ?? 'https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone',
+    UV_INDEX_URL: environment.UV_INDEX_URL ?? 'https://mirrors.aliyun.com/pypi/simple',
+    UV_LINK_MODE: 'copy',
+  };
+  delete raised.SSL_CERT_FILE;
+  return { command, args, environment: raised };
 }
 
 function program(command, args, environment, cwd) {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { layDeclaredPackageManager, layToolchain, speakRun } from './target-dir.mjs';
 import { absorbedProjects, productRoot } from './absorbed-sources.mjs';
@@ -21,12 +22,15 @@ function hasIscc(environment) {
 }
 
 export async function runChain(entranceName, extra = [], host = process.env) {
-  const environment = await layToolchain({ ...host });
+  const cleanHost = { ...host };
+  delete cleanHost.SSL_CERT_FILE;
+  const environment = await layToolchain(cleanHost);
   if (entranceName === EXPAND) {
     await compose(absorbedProjects(), environment);
     return;
   }
   await layDeclaredPackageManager(environment);
+  environment.OPENBITFUN_DOWNLOAD_DIR ??= join(homedir(), '.openlvpa', 'downloads');
   if (entranceName === 'desktop:build' && !hasIscc(environment)) {
     await speakRun('winget', [
       'install', '--id', 'JRSoftware.InnoSetup', '-e', '--silent',

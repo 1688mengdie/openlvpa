@@ -11,12 +11,6 @@
       "product": "openalgo",
       "url": "https://github.com/marketcalls/openalgo.git",
       "branch": "main"
-    },
-    {
-      "id": "lnfu",
-      "product": null,
-      "url": "https://github.com/1688mengdie/taiji-custom.git",
-      "branch": "main"
     }
   ]
 }

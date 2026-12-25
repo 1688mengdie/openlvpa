@@ -55,9 +55,7 @@ export function absorbedProjects() {
 }
 
 export function mechanism(project) {
-  return project?.id === 'lnfu'
-    ? 'reference-only'
-    : project?.product === '.' ? SERIES_MECHANISM : PAYLOAD_MECHANISM;
+  return project?.product === '.' ? SERIES_MECHANISM : PAYLOAD_MECHANISM;
 }
 
 export function compiledProjects() {
