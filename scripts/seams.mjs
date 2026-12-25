@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   REPOSITORY_ROOT,
   adapterCrates,
   layFresh,
-  productRoot,
   seamRoot,
   segmentsOf,
   workPath,
@@ -130,31 +128,8 @@ function seamChanges(rows) {
   return changes;
 }
 
-function stampOpenAlgoRevision() {
-  const root = join(productRoot(), 'resources', 'miniapps', 'openalgo');
-  const files = [];
-  const stack = [['', root]];
-  while (stack.length > 0) {
-    const [prefix, dir] = stack.pop();
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-      if (entry.isDirectory()) stack.push([rel, join(dir, entry.name)]);
-      else files.push([rel, join(dir, entry.name)]);
-    }
-  }
-  files.sort((one, other) => (one[0] < other[0] ? -1 : one[0] > other[0] ? 1 : 0));
-  const hash = createHash('sha256');
-  for (const [rel, at] of files) {
-    hash.update(`${rel}\0`);
-    hash.update(readFileSync(at));
-  }
-  const asset = join(seamRoot(), 'src/crates/contracts/product-domains/src/miniapp/builtin/assets/openalgo/ui.js');
-  writeFileSync(asset, `const OPENALGO_PAYLOAD_REV = "${hash.digest('hex')}";\n${readFileSync(asset, 'utf8')}`, 'utf8');
-}
-
 export function applySeams(environment = process.env) {
   const { tool, rewrite } = laidRewrite(environment);
-  stampOpenAlgoRevision();
   const changes = seamChanges(seamRows());
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
 }

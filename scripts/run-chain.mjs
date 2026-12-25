@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { layDeclaredPackageManager, layToolchain, speakRun } from './target-dir.mjs';
@@ -25,6 +25,7 @@ export async function runChain(entranceName, extra = [], host = process.env) {
   const cleanHost = { ...host };
   delete cleanHost.SSL_CERT_FILE;
   const environment = await layToolchain(cleanHost);
+  rmSync(join(cleanHost.APPDATA, 'openbitfun', 'data', 'miniapps', 'openalgo'), { recursive: true, force: true, maxRetries: 3 });
   if (entranceName === EXPAND) {
     await compose(absorbedProjects(), environment);
     return;
