@@ -252,6 +252,16 @@
                        "crate":  "scripts",
                        "statements":  [
                                           {
+                                              "file":  "ci/download-asset.mjs",
+                                              "head":  "import path from 'node:path';",
+                                              "replacement":  "import { homedir } from 'node:os';\nimport path from 'node:path';"
+                                          },
+                                          {
+                                              "file":  "ci/download-asset.mjs",
+                                              "head":  "  const local = env.OPENBITFUN_DOWNLOAD_DIR && path.join(env.OPENBITFUN_DOWNLOAD_DIR, asset);",
+                                              "replacement":  "  const local = path.join(env.OPENBITFUN_DOWNLOAD_DIR || path.join(homedir(), '.openbitfun', 'downloads'), asset);"
+                                          },
+                                          {
                                               "file":  "desktop-nsh-package-common.mjs",
                                               "after":  "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
                                               "insert":  [

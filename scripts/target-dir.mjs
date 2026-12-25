@@ -366,7 +366,7 @@ export async function layUv(environment = process.env) {
   uvLay = true;
 }
 
-export const DOWNLOAD_CACHE = join(homedir(), '.openlvpa', 'downloads');
+export const DOWNLOAD_CACHE = join(homedir(), '.openbitfun', 'downloads');
 
 export async function layDownloadedReleases(environment) {
   mkdirSync(DOWNLOAD_CACHE, { recursive: true });
@@ -374,8 +374,15 @@ export async function layDownloadedReleases(environment) {
   const nsh = await import(pathToFileURL(join(root, 'scripts', 'ci', 'install-nsh.mjs')).href);
   const desktop = await import(pathToFileURL(join(root, 'scripts', 'ci', 'install-remote-desktop.mjs')).href);
   const lock = readFileSync(join(root, 'src', 'apps', 'desktop-nsh', 'native', 'Cargo.lock'), 'utf8');
-  const items = [nsh.NSH_WEB_ASSET, nsh.nshAsset(), desktop.rustdeskAsset()]
-    .map(item => ({ ...item, url: `https://gh-proxy.com/${item.url}` }));
+  const targets = table => Object.keys(table).map(key => {
+    const at = key.lastIndexOf('-');
+    return [key.slice(0, at), key.slice(at + 1)];
+  });
+  const items = [
+    nsh.NSH_WEB_ASSET,
+    ...targets(nsh.NSH_ASSETS).map(([platform, arch]) => nsh.nshAsset(platform, arch)),
+    ...targets(desktop.RUSTDESK_ASSETS).map(([platform, arch]) => desktop.rustdeskAsset(platform, arch)),
+  ].map(item => ({ ...item, url: `https://gh-proxy.com/${item.url}` }));
   for (const platform of ['macos', 'windows', 'linux']) {
     const crate = `nsh-platform-${platform}`;
     const held = new RegExp(`\\[\\[package\\]\\]\\r?\\nname = "${crate}"\\r?\\nversion = "([^"]+)"\\r?\\nsource = "[^"]+"\\r?\\nchecksum = "([0-9a-f]{64})"`).exec(lock);
