@@ -189,7 +189,8 @@
           "file": "src/miniapp/builtin.rs",
           "head": "        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n];",
           "replacement": "        esm_dependencies_json: include_str!(\"builtin/assets/ppt-live/esm_dependencies.json\"),\n    },\n    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 2,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];"
-        }
+        },
+        {"file":"src/miniapp/builtin.rs","head":"                \"builtin-coding-selfie\",\n                \"builtin-ppt-live\",\n            ]","replacement":"                \"builtin-coding-selfie\",\n                \"builtin-ppt-live\",\n                \"openalgo\",\n            ]"}
       ]
     },
     {
