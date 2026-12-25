@@ -12,6 +12,7 @@ import urllib.request
 from ctypes import wintypes
 from pathlib import Path
 
+os.environ["PYTHONUTF8"] = "1"
 runtime_dir = Path(__file__).resolve().parent
 app_dir = runtime_dir / "app"
 py_exe = runtime_dir / "python" / "python.exe"
@@ -84,10 +85,26 @@ def write_env(port):
     if not env_file.exists():
         shutil.copyfile(app_dir / ".sample.env", env_file)
     text = env_file.read_text(encoding="utf-8", errors="replace")
-    line = f"FLASK_PORT='{port}'"
-    text, count = re.subn(r"(?m)^[ \t]*(?:export[ \t]+)?FLASK_PORT[ \t]*=.*$", line, text)
+    origin = f"http://127.0.0.1:{port}"
+    for key, value in (
+        ("FLASK_PORT", str(port)),
+        ("HOST_SERVER", origin),
+        ("OPENALGO_HOST", origin),
+        ("CORS_ALLOWED_ORIGINS", origin),
+    ):
+        line = f"{key}='{value}'"
+        text, count = re.subn(rf"(?m)^[ \t]*(?:export[ \t]+)?{key}[ \t]*=.*$", line, text)
+        if count == 0:
+            text = text.rstrip("\r\n") + "\n" + line + "\n"
+    m = re.search(r"(?m)^[ \t]*(?:export[ \t]+)?REDIRECT_URL[ \t]*=[ \t]*['\"]?([^'\"\n]*)", text)
+    raw = m.group(1).strip() if m else ""
+    suffix = re.match(r"^[a-z]+://[^/]+(.*)$", raw, re.I)
+    path = suffix.group(1) if suffix else (raw if raw.startswith("/") else "/<broker>/callback")
+    line = f"REDIRECT_URL='{origin}{path}'"
+    text, count = re.subn(r"(?m)^[ \t]*(?:export[ \t]+)?REDIRECT_URL[ \t]*=.*$", line, text)
     if count == 0:
         text = text.rstrip("\r\n") + "\n" + line + "\n"
+    text = re.sub(r"(?m)^[ \t]*(?:export[ \t]+)?MCP_LOOPBACK_URL[ \t]*=[^\r\n]*(?:\r?\n|$)", "", text)
     env_file.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -131,7 +148,7 @@ def supervise(port, host_pid):
     child = None
     try:
         child = subprocess.Popen(
-            [str(py_exe), "app.py"],
+            [str(py_exe), "-X", "utf8", "app.py"],
             cwd=str(app_dir),
             stdin=subprocess.DEVNULL,
             stdout=log_fh,
@@ -193,7 +210,7 @@ def launch():
     port = free_port()
     write_env(port)
     proc = subprocess.Popen(
-        [str(py_exe), str(Path(__file__).resolve()), "--supervise", str(port), str(os.getppid())],
+        [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), str(os.getppid())],
         cwd=str(runtime_dir),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
