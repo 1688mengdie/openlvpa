@@ -172,4 +172,5 @@ L0 合并，PR 与链上 issue 随之关闭
 1. 种子源码与成品源码的关系：种子代码经过前五步一键展开出成品后，成品代码就是完全独立的源码，与种子代码解耦，是常规可独立构建的软件源码；跑命令、构建与开发用的都是 `.lvpa/` 成品代码。
 2. 成品源码与 MiniApp 的关系：相当于传统软件源码与用户配置目录的关系。软件源码构建安装后，把内置 MiniApp 释放到用户配置目录，落进用户配置目录后即与源码解耦，运行时可改、即时生效（刷新界面或重启前端即生效）。
 3. `openbitfun` 的内置 MiniApp 机制：用户配置目录里的 MiniApp 与 Agent 提示词、工具配置、MCP 配置同一性质；`openbitfun`（NSH）有专门的工具支持对其外观与 MiniApp 进行自定义修改（内置创造模式），可直接在当前运行的 NSH 桌面端启动 MiniApp 做可视化验证、调整与验收，不必先启动 `desktop:dev`（相应工具面权限可给下属 L3 配置）。
-4. 释放防跳过注意：每次构建或验收前，须确认用户配置目录里的 OpenAlgo MiniApp 为空或可被新版覆盖（先清掉该 MiniApp 旧落点，只清这一项、不动其他配置），否则旧目录残留会导致新版释放被跳过或版本冲突，验收看到的是旧 MiniApp。
+4. 释放防跳过注意：每次构建或验收前，须确认用户配置目录里的 OpenAlgo MiniApp 为空或可被新版覆盖（先清掉该 MiniApp 旧落点，只清这一项、不动其他配置），否则旧目录残留会导致新版释放被跳过或版本冲突，验收看到的是旧 MiniApp。本机用户配置目录即 `C:\Users\Administrator\AppData\Roaming\openbitfun`（为指向 `G:\C_Link\Users\Administrator\AppData\Roaming\openbitfun` 的同一落点），手动清理 OpenAlgo MiniApp 时可直接删 `G:/C_Link` 对应落点目录。
+5. MiniApp 释放落点与独立性：OpenAlgo MiniApp 的释放点是所有 `openbitfun` 版本共享的用户配置目录（Windows 下为 `openbitfun/data/miniapps/openalgo`，即上述 `G:/C_Link` 落点），不是某个前端实例私有的目录；我们构建并释放出的 MiniApp 必定是该次构建的新版。它是独立的 `openbitfun` 内置 MiniApp，承载 OpenAlgo 相关内容；验收的是这个释放后的 MiniApp 本身能否在任何打开它的 `openbitfun` 里独立自启后端、加载原生界面并完整运行，与宿主 NSH 新旧或来源版本无关，不得拿宿主版本当打不开的理由。
