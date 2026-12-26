@@ -93,7 +93,7 @@
                                           },
                                           {
                                               "file":  "src/agentic/coordination/coordination_store.rs",
-                                              "head":  "const SWARM_MAX_NODES: i64 = 128;\npub(super) const SWARM_MAX_DEPTH: i64 = 4;\n\n",
+                                              "head":  "const SWARM_MAX_NODES: i64 = 128;\n",
                                               "replacement":  ""
                                           },
                                           {
