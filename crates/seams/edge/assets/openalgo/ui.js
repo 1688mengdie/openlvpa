@@ -32,7 +32,7 @@ async function start() {
     const reply = JSON.parse(lines[lines.length - 1] || '{}');
     if (!reply.origin) throw new Error('missing origin');
     running = true;
-    window.postMessage({ type: 'openbitfun:openalgo-ready', origin: reply.origin, locales: LOCALES.ui, shell: LOCALES.shell }, '*');
+    window.postMessage({ type: 'openbitfun:openalgo-ready', origin: reply.origin, locales: LOCALES.ui, shell: LOCALES.shell, exempt: LOCALES.exempt || [] }, '*');
   } catch (error) {
     failedDetail = (error && error.message) || String(error);
   } finally {
