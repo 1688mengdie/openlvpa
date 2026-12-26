@@ -181,33 +181,3 @@ L0 合并，PR 与链上 issue 随之关闭
 6. OpenAlgo 改造先后次序与多语机制：OpenAlgo 的改造先做成品变成内置 MiniApp 的改造，后做 i18n 词表扩展；中文显示用的是 `openbitfun` 内置 MiniApp 自带的多语切换 i18n，第二个词表扩展根本不动该机制本身、不自建替代机制（如不另写前端注入脚本翻译替换界面文字），只扩词表。
 7. 无冗余悬浮控制窗与窗口按钮不重复：指的是 OpenAlgo 后端由 MiniApp 自己启动、由 NSH2.0.0 版本前端启停，OpenAlgo 界面上不再另浮「启动 OpenAlgo」「停止后端」悬浮控制窗；窗口右上角最小化、最大化按钮用 `openbitfun` 原生窗口控制按钮、不重复注入。
 8. 以上第 6、7 条及 L0 对 OpenAlgo 改造的口头说明，均是对 0.2 既有条文（中文显示与 MiniApp 改造走 MiniApp 机制、词表住种子与内置 MiniApp 多语切换同一套、主体为 `openbitfun` 强化定制版且原有功能与原生能力不变、继承不自建）的补充说明，不是 0.2 骨架之外的新增定标。
-## 附录 · L1 终态（issue #23）
-
-**态**：未交出（L0 叫停自建 DOM 翻译方向并令拨乱反正交接；需求在成品上尚未按 0.2 成立，本附录是 issue #23 与 PR #24 唯一交接终态，下位评论与 PR 正文旧终态已并入本文并删净）。
-
-**唯一判据与盘面落点**
-- 判据：issue #23 正文 0.2 全文（与仓根 `AGENTS.md`〈附录 · 0.2 需求与规格（全文）〉一致）加〈附录 · 事实陈述（非定标）〉第 1–8 条（L0 补充说明）。顺序固定：先做成品变成内置 MiniApp 的改造（走原生壳与 MiniApp 自带多语机制、机制代码不动、不自建替代机制），后扩简繁词表；去悬浮控制窗与窗口按钮不重复按事实陈述第 7 条理解。
-- 分支 `feat/23-openalgo-i18n`，PR #24 OPEN 未合并（首行 `Closes #23`），本终态提交推送后的远端 HEAD 即最新；此前源码 HEAD 为 `96fa13a`，其后仅 `AGENTS.md` 规矩与附录提交。本地 `E:/openlvpa` 与远端一致、工作树干净、无临时残留、`.lvpa/` 不存在；L1 下属 `LH-010` 会话已全部删除、无在飞席；三棵吸收树 `E:/lvpa-baselines/{openbitfun,openalgo,lnfu}` 只读零改动。
-- 禁碰项：用户既有安装版进程 PID 3856（`F:\OpenBitFun\openbitfun-desktop.exe`）不得杀；用户共享配置目录只准在验收前清 `G:/C_Link/Users/Administrator/AppData/Roaming/openbitfun/data/miniapps/openalgo`（即 `data/miniapps/openalgo`）这一项，其他配置不动；禁 `git clean -xfd`、禁强推 `main`。
-
-**已成立事实（正读与实跑证据，指得到落点）**
-1. 展开与构建链在 `96fa13a` 零预置下通过：第二路实测 `pnpm run expand` 一次退出码 0（418.8s）、`.lvpa` 内 `pnpm run desktop:build` 一次退出码 0（1070.4s），安装包 `OpenBitFun-Desktop-2.0.0-windows-x64.exe`（308,924,253 字节）及 OpenAlgo `python/`、`app/`（5,780 文件）、NSH `0.11.1`、RustDesk `v1.5.5-obf.16` 全部就位；此后源码零改动。
-2. 内置 MiniApp 登记与释放接缝已在：`crates/wiring/seams.json` `crates[2].statements[0..2]`（`src/miniapp/builtin.rs` 登记 `openalgo` bundle 并纳入 hash 的 `locales.json`/启停脚本）与 `crates[1].statements[27]`（`seed_openalgo_runtime` 释放 `python/`、`app/` 到用户配置目录）；OpenAlgo 后端自启 `/health/status` 200 与壳页 `ui.js` `start()` 自启在 `dcae76f` 实窗验证通过。
-3. 已实窗成立且属保留项：去冗余启停悬浮控制窗（分支已删 `index.html`/`style.css`/`ui.js` 壳页 start/stop 按钮块，且分支 `crate[7]` replacement 已不含 `origin/main` 原有的 `openalgoControlScript` 与 `#__obf_oa_bar` 悬浮条）、窗口右上角按钮不重复（`seams.json` `crates[7].statements[8,9,10]` 三条 `handleSig` 补丁）。
-
-**核心错误与根因（0.2〈二〉、〈三〉「继承，不自建」）**
-- 当前分支把中文显示做成了宿主侧自建 DOM 注入翻译机：`seams.json` `crates[7].statements[0,1,4,5,6,7]` 在 `src/ui/miniAppFrame.tsx` 与 `src/miniAppWindows.tsx` 用 `openalgoTarget` 分叉替换原料原生单 WebView `boot().html` 壳承载、另挂内层 WebView，并注入 12,823 字符的 `openalgoLocaleScript`（`MutationObserver` + 正则模板 `buildTmpls`/`halfSwallow`/`uiWord` 回填）；配套把 `crates/seams/edge/assets/openalgo/locales.json` 膨胀到 `ui` 14,671 键加 `exempt` 422 项，`crates/seams/edge/assets/openalgo/ui.js:35` 多发 `locales`/`shell`/`exempt`。
-- 历轮在第二、三路报的 `TEXTAREA` placeholder 不翻、独立窗口壳页漏推 `localeChange`、`Analyse Holdings`/`Alerts stopped` 半中半英、254 条半中半英、分片注入防重导航等，全部出自这套自建注入翻译机本身，不是在 `openbitfun` 内置 MiniApp 机制里的缺口；继续给它补词表或加守卫就是叠补丁。
-- `origin/main`（`b23fd41`）的同名 `seams.json` 接缝本身也已带旧 `openalgoTarget` 分叉与旧 `openalgoLocaleScript`/`openalgoControlScript`（`crate[7].statements[1,4,5,6,7]`）。因此回退不能只做 `git checkout origin/main` 或只回退分支 diff，必须把宿主侧内层 WebView 分叉与一切注入式翻译/悬浮控制脚本一并退干净，回到原料 `openbitfun` 原生承载与原生多语链。
-- 原生 MiniApp 多语机制事实落点（原料 `openbitfun` 源码正读）：原生壳与窗口只挂一个 `<WebView html={boot().html} baseUrl={boot().baseUrl}>`（`src/nsh-ui/src/ui/miniAppFrame.tsx:233-240`、`src/nsh-ui/src/miniAppWindows.tsx:624-633`）；桥接 `src/crates/contracts/product-domains/src/miniapp/bridge_builder.rs:418,423,425-436,460-466` 提供 `window.app.t(table, key)` 与 `window.app.onLocaleChange(fn)` 并在收到 `localeChange` 时更新 `_locale` 触发回调；宿主 `src/nsh-ui/src/spaceFrame.ts:521-524` 应答 `request-locale`；内置 MiniApp 惯例是壳页/界面本地持词表并监听 `window.app.onLocaleChange(() => render())`（参 `builtin/assets/gomoku/ui.js` 等）。OpenAlgo 原料 `frontend/src` 无 i18n 框架（`git grep -i -E "i18next|useTranslation|zh-CN|zh-TW"` 0 命中），所以「中文显示与 MiniApp 改造走 MiniApp 机制」的具体承接结构由第一路先读通原料 MiniApp 壳页与内层加载链后定，禁止再写宿主 WebView 注入 DOM 替换脚本。
-
-**逐项处置面（第一路只改种子，吸收树零改动）**
-- 回退自建机制：`seams.json` `crates[7].statements[0,1,4,5,6,7]` 中 `openalgoTarget`、内层第二 WebView、`openalgoLocaleScript` 与一切向 WebView 注入翻译/悬浮控制脚本的接缝全部清掉（含 `origin/main` 上残留的同名旧脚本），使 `miniAppFrame.tsx`/`miniAppWindows.tsx` 回到原料单 WebView `boot().html` 承载与原生 `localeChange` 桥。
-- 保留有用项（非自建翻译机部分，不叠改动）：`crates[7].statements[8,9,10]`（`handleSig` 按钮去重）；`crates[6].statements[1]`（`ci/download-asset.mjs` 把 `:59` 改为 `if (false) {`，使 curl 35 Schannel 失败落入上游 `download-asset.mjs:76` Node `fetch` 回退，保留 HTTP 22 直抛与 SHA-256 校验）；`crates[1].statements[27]`、`crates[2].statements[0..2]`、`crates[7].statements[2,3]`（内置登记、释放与 Spaces 启停入口，但删改其内引用自建词表/注入脚本的部分）。
-- 后端启停链须按 0.2 核清后最小保留：0.2 要求「后端由 MiniApp 自己启动，不由 OpenBitFun 的 MiniApp 控制链启动」「由 NSH2.0.0 版本前端启停即可」；现有 `ui.js` 自启 `start()`（经 `shell.exec` 调 `openalgo_start.py`）与 `crates[3].statements[0]`（`src/api/miniapp_api.rs` 的 `stop_openalgo_backend` 挂 `miniapp_worker_stop`）、`crates[3].statements[1]`（`src/miniapp_desktop/inline.rs` 的 `openalgo_backend`）要对照原料启停链核清是否冗余或违背解耦，只留最小必要接缝。
-- 壳页资产：`index.html`、`style.css` 删按钮块保留；`ui.js` 保留 `start()` 自启与 `window.app.onLocaleChange(() => render())`（`:44`），去掉 `:35` 为内层注入翻译机转发的 `locales`/`shell`/`exempt`；`locales.json` 删 `exempt` 与为 DOM 翻译机收集的膨胀键，改按 MiniApp 原生词表机制重收简繁两档词表数据（词表住种子、不动机制）。
-- 构建链有用改动原样保留：`scripts/sync-upstream.mjs` 与 `scripts/target-dir.mjs` 删自建 `layDownloadedReleases` 全平台 `gh-proxy.com` 预下载与失败删 `.lvpa` 逻辑（交回上游 `postinstall` 只装当前平台、自带重试）；`scripts/target-dir.mjs:386,392` `program()` 给子进程环境 `NODE_OPTIONS` 并入 `--use-system-ca`（解决宿主 SteamTools MITM 重签导致 Node `fetch` 报 `UNABLE_TO_VERIFY_LEAF_SIGNATURE`）。
-
-**下一格执行与验收纪律**
-- L1 只经 `SessionMessage` 派 `LH-010`（三路各用各的会话复用），L2 派 L3 时 L3 动手改码；令首只写 L1→L2 禁手约束，L2 给 L3 的令文以任务开篇并写明工具调用上限与「消融评论面为唯一终态交接」一条；每路令文带「一次查清全部」「本人负责」「验收方不解决网络与证书/不私设环境变量」，第一路另带「本路先自己把全链读通、一次定根因」，删改前按〈指挥〉与席档读通被删件引用面，误删即回退该件只留有效改动。
-- 三路串行：第一路交种子基线 → 第二路在主仓跑一次 `pnpm run expand` 产出 `.lvpa/` 并验 `desktop:build`、`desktop:dev`（含可正常退出）→ 第三路对主仓 `.lvpa` 成品按 0.2 全文正向推演验收；验收前清 `data/miniapps/openalgo` 旧落点，验收功能在释放后的内置 OpenAlgo MiniApp 本身成立（MiniApp 自启后端、原生界面、内置 MiniApp 自带多语链切简繁、无悬浮控制窗、窗口按钮不重复、前端启停与正常退出），指得成品那一处才算成立。
