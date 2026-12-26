@@ -12,3 +12,5 @@ dist/
 .openlvpa/
 *.log
 *.tmp
+.lvpa/
+.work/

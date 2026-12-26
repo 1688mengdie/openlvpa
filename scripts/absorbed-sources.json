@@ -1,0 +1,16 @@
+{
+  "projects": [
+    {
+      "id": "openbitfun",
+      "product": ".",
+      "url": "https://github.com/GCWing/BitFun.git",
+      "branch": "main"
+    },
+    {
+      "id": "openalgo",
+      "product": "openalgo",
+      "url": "https://github.com/marketcalls/openalgo.git",
+      "branch": "main"
+    }
+  ]
+}
