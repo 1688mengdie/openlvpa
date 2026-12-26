@@ -15,7 +15,7 @@ import {
   takeRoot,
   workPath,
 } from './absorbed-sources.mjs';
-import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
+import { buildOpenAlgoRuntime, installOpenAlgoDependencies, stampOpenAlgoBundleHash } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
@@ -48,6 +48,7 @@ function landPayload(payload, environment) {
 function landSeams(environment) {
   landAdapters();
   applySeams(environment);
+  stampOpenAlgoBundleHash();
 }
 
 function expand(projects, environment, payload) {

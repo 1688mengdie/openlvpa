@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { productRoot, takeRoot } from './absorbed-sources.mjs';
 import { run } from './target-dir.mjs';
+import { buildOpenAlgoMiniAppBundle } from './openalgo-miniapp.mjs';
 
 function stripPythonCaches(dir) {
   for (const name of readdirSync(dir)) {
@@ -64,5 +66,24 @@ export function buildOpenAlgoRuntime(project, environment) {
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
   run('npm', ['ci'], frontend, env);
   run('npm', ['run', 'build'], frontend, env);
+  buildOpenAlgoMiniAppBundle(frontend, env);
   rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
+}
+
+export function stampOpenAlgoBundleHash() {
+  const dist = join(productRoot(), 'resources', 'miniapps', 'openalgo', 'app', 'frontend', 'miniapp-dist');
+  const hasher = createHash('sha256');
+  for (const name of ['entry.js', 'app.css']) {
+    const at = join(dist, name);
+    if (existsSync(at)) hasher.update(readFileSync(at));
+  }
+  const chunks = join(dist, 'chunks');
+  if (existsSync(chunks)) {
+    for (const name of readdirSync(chunks).filter((n) => n.endsWith('.js')).sort()) {
+      hasher.update(readFileSync(join(chunks, name)));
+    }
+  }
+  const uiPath = join(productRoot(), 'src', 'crates', 'contracts', 'product-domains', 'src', 'miniapp', 'builtin', 'assets', 'openalgo', 'ui.js');
+  const ui = readFileSync(uiPath, 'utf8').replace(/__OPENALGO_PAYLOAD_HASH__/g, hasher.digest('hex'));
+  writeFileSync(uiPath, ui, 'utf8');
 }

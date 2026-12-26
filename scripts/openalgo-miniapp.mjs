@@ -1,0 +1,165 @@
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { run } from './target-dir.mjs';
+
+const norm = (s) => s.replace(/\s+/g, ' ').trim();
+
+function isDisplayText(raw) {
+  const key = norm(raw);
+  if (key.length < 2 || key.length > 120) return false;
+  if (!/[A-Za-z]/.test(key)) return false;
+  if (/https?:\/\/|www\./i.test(key) || key.startsWith('/') || key.startsWith('./')) return false;
+  if (/[{}]/.test(key)) return false;
+  if (/^[a-z0-9]+(?:[-_.:][a-z0-9]+)+$/.test(key)) return false;
+  return !/^[a-z]+[A-Z][A-Za-z0-9]*$/.test(key);
+}
+
+const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'alt'];
+const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message'];
+const TOAST_CALLEES = ['toast', 'message', 'notification'];
+const DIRECT_CALLEES = ['alert', 'confirm'];
+const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
+
+function walk(value, visit) {
+  if (Array.isArray(value)) {
+    for (const item of value) walk(item, visit);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  if (typeof value.type === 'string') visit(value);
+  for (const [key, child] of Object.entries(value)) {
+    if (!SKIP_KEYS.has(key)) walk(child, visit);
+  }
+}
+
+function collectEdits(code, ast) {
+  const edits = [];
+  const wrap = (s) => `globalThis.__openalgoT(${JSON.stringify(norm(s))})`;
+  walk(ast, (node) => {
+    if (node.type === 'JSXText' && isDisplayText(node.value)) {
+      edits.push({ start: node.start, end: node.end, text: `{${wrap(node.value)}}` });
+      return;
+    }
+    if (node.type === 'JSXAttribute' && node.name?.type === 'Identifier' && JSX_KEYS.includes(node.name.name)) {
+      const name = node.name.name;
+      const v = node.value;
+      if (v?.type === 'StringLiteral' && isDisplayText(v.value)) {
+        edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(v.value)}}` });
+      } else if (v?.type === 'JSXExpressionContainer' && v.expression.type === 'StringLiteral' && isDisplayText(v.expression.value)) {
+        edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(v.expression.value)}}` });
+      }
+      return;
+    }
+    if (node.type === 'ObjectProperty' && !node.computed && node.key?.type === 'Identifier' && OBJ_KEYS.includes(node.key.name)) {
+      const v = node.value;
+      if (v?.type === 'StringLiteral' && isDisplayText(v.value)) {
+        edits.push({ start: v.start, end: v.end, text: wrap(v.value) });
+      }
+      return;
+    }
+    if (node.type === 'CallExpression') {
+      const callee = node.callee;
+      const matched = (callee?.type === 'MemberExpression' && !callee.computed
+        && callee.object?.type === 'Identifier' && TOAST_CALLEES.includes(callee.object.name))
+        || (callee?.type === 'Identifier' && DIRECT_CALLEES.includes(callee.name));
+      const arg = node.arguments?.[0];
+      if (matched && arg?.type === 'StringLiteral' && isDisplayText(arg.value)) {
+        edits.push({ start: arg.start, end: arg.end, text: wrap(arg.value) });
+      }
+      return;
+    }
+    if (node.type === 'AssignmentExpression' && node.operator === '=' && node.left) {
+      const left = code.slice(node.left.start, node.left.end);
+      if (left === 'window.location.href' || left === 'location.href') {
+        edits.push({ start: node.start, end: node.end, text: `globalThis.__openalgoNavigate(${code.slice(node.right.start, node.right.end)})` });
+      }
+    }
+  });
+  edits.sort((a, b) => (a.start - b.start) || (b.end - a.end));
+  const kept = [];
+  let maxEnd = -1;
+  for (const item of edits) {
+    if (item.start < maxEnd) continue;
+    kept.push(item);
+    maxEnd = item.end;
+  }
+  return kept;
+}
+
+export function miniappI18nPlugin(frontendDir) {
+  const rootDir = resolve(frontendDir);
+  const parser = createRequire(join(rootDir, 'package.json'))('@babel/parser');
+  return {
+    name: 'openalgo-miniapp-i18n',
+    enforce: 'pre',
+    transform(code, id) {
+      const file = resolve(id.split('?')[0]);
+      const rel = relative(rootDir, file);
+      if (file.includes('node_modules') || rel.startsWith('..') || isAbsolute(rel)) return null;
+      if (!/\.tsx?$/i.test(file) || /\.(test|spec)\.(ts|tsx)$/i.test(file) || /\.d\.ts$/i.test(file)) return null;
+      const isTsx = /\.tsx$/i.test(file);
+      const ast = parser.parse(code, {
+        sourceType: 'module',
+        plugins: [...(isTsx ? ['jsx'] : []), 'typescript'],
+        errorRecovery: true,
+      });
+      const kept = collectEdits(code, ast);
+      let out = code;
+      for (const item of kept.sort((a, b) => b.start - a.start)) {
+        out = out.slice(0, item.start) + item.text + out.slice(item.end);
+      }
+      return kept.length > 0 ? { code: out, map: null } : null;
+    },
+  };
+}
+
+export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
+  const frontend = resolve(frontendDir);
+  const req = createRequire(join(frontend, 'package.json'));
+  const entryPath = join(frontend, '.miniapp-entry.tsx');
+  const cfgPath = join(frontend, '.miniapp.vite.config.mjs');
+  const selfPath = fileURLToPath(import.meta.url);
+  const cfgSource = [
+    "import path from 'node:path';",
+    "import { loadConfigFromFile, mergeConfig } from 'vite';",
+    `import { miniappI18nPlugin } from ${JSON.stringify(pathToFileURL(selfPath).href)};`,
+    'export default async () => {',
+    "  const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, path.resolve('vite.config.ts'));",
+    '  const base = loaded.config;',
+    `  const plugin = miniappI18nPlugin(${JSON.stringify(frontend)});`,
+    '  const cfg = mergeConfig(base, {',
+    "    base: '/__miniapp__/',",
+    "    define: { global: 'globalThis' },",
+    "    worker: { format: 'es' },",
+    '    build: {',
+    "      outDir: 'miniapp-dist',",
+    '      emptyOutDir: true,',
+    '      sourcemap: false,',
+    '      cssCodeSplit: false,',
+    '      assetsInlineLimit: 100000000,',
+    '      chunkSizeWarningLimit: 20000,',
+    "      lib: { entry: path.resolve('.miniapp-entry.tsx'), formats: ['es'], fileName: () => 'entry.js', cssFileName: 'app' },",
+    "      rollupOptions: { output: { inlineDynamicImports: true, entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', assetFileNames: 'assets/[name]-[hash][extname]' } }",
+    '    }',
+    '  });',
+    '  if (cfg.build && cfg.build.rollupOptions && cfg.build.rollupOptions.output) {',
+    '    delete cfg.build.rollupOptions.output.codeSplitting;',
+    '    delete cfg.build.rollupOptions.output.manualChunks;',
+    '  }',
+    "  cfg.root = path.resolve('.');",
+    '  cfg.plugins = [...(base.plugins || []), plugin];',
+    '  return cfg;',
+    '};',
+  ].join('\n');
+  writeFileSync(entryPath, readFileSync(new URL('./openalgo-miniapp-entry.tsx', import.meta.url), 'utf8'), 'utf8');
+  writeFileSync(cfgPath, cfgSource, 'utf8');
+  try {
+    const viteBin = req.resolve('vite/bin/vite.js');
+    run(process.execPath, [viteBin, 'build', '--config', cfgPath], frontend, environment);
+  } finally {
+    rmSync(entryPath, { force: true });
+    rmSync(cfgPath, { force: true });
+  }
+}
