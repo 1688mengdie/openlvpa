@@ -1,9 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { REPOSITORY_ROOT, productRoot, workPath } from './absorbed-sources.mjs';
 
 export { REPOSITORY_ROOT };
@@ -367,52 +365,6 @@ export async function layUv(environment = process.env) {
 }
 
 export const DOWNLOAD_CACHE = join(homedir(), '.openbitfun', 'downloads');
-
-export async function layDownloadedReleases(environment) {
-  mkdirSync(DOWNLOAD_CACHE, { recursive: true });
-  const root = productRoot();
-  const nsh = await import(pathToFileURL(join(root, 'scripts', 'ci', 'install-nsh.mjs')).href);
-  const desktop = await import(pathToFileURL(join(root, 'scripts', 'ci', 'install-remote-desktop.mjs')).href);
-  const lock = readFileSync(join(root, 'src', 'apps', 'desktop-nsh', 'native', 'Cargo.lock'), 'utf8');
-  const targets = table => Object.keys(table).map(key => {
-    const at = key.lastIndexOf('-');
-    return [key.slice(0, at), key.slice(at + 1)];
-  });
-  const items = [
-    nsh.NSH_WEB_ASSET,
-    ...targets(nsh.NSH_ASSETS).map(([platform, arch]) => nsh.nshAsset(platform, arch)),
-    ...targets(desktop.RUSTDESK_ASSETS).map(([platform, arch]) => desktop.rustdeskAsset(platform, arch)),
-  ].map(item => ({ ...item, url: `https://gh-proxy.com/${item.url}` }));
-  for (const platform of ['macos', 'windows', 'linux']) {
-    const crate = `nsh-platform-${platform}`;
-    const held = new RegExp(`\\[\\[package\\]\\]\\r?\\nname = "${crate}"\\r?\\nversion = "([^"]+)"\\r?\\nsource = "[^"]+"\\r?\\nchecksum = "([0-9a-f]{64})"`).exec(lock);
-    items.push({
-      asset: `${crate}-${held[1]}.crate`,
-      sha256: held[2],
-      url: `https://rsproxy.cn/api/v1/crates/${crate}/${held[1]}/download`,
-    });
-  }
-  const curl = laidOnPath('curl', environment, ['.exe']);
-  for (const item of items) {
-    const target = join(DOWNLOAD_CACHE, item.asset);
-    if (!existsSync(target) || createHash('sha256').update(readFileSync(target)).digest('hex') !== item.sha256) {
-      const partial = `${target}.partial`;
-      rmSync(partial, { force: true });
-      standRun(curl, [
-        '--fail', '--silent', '--show-error', '--location', '--connect-timeout', '15', '--max-time', '300',
-        '--output', partial, item.url,
-      ], { environment });
-      if (createHash('sha256').update(readFileSync(partial)).digest('hex') !== item.sha256) {
-        rmSync(partial, { force: true });
-        throw new Error(`[target-dir] ${item.asset} checksum mismatch`);
-      }
-      rmSync(target, { force: true });
-      renameSync(partial, target);
-    }
-  }
-  environment.OPENBITFUN_DOWNLOAD_DIR = DOWNLOAD_CACHE;
-  return environment;
-}
 
 function uvCall(command, args, environment) {
   if (command !== MADE_BY_UV) return { command, args, environment };

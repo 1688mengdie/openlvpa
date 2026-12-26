@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import {
   REPOSITORY_ROOT,
   layDeclaredPackageManager,
-  layDownloadedReleases,
   run,
   speakRun,
 } from './target-dir.mjs';
@@ -84,12 +83,8 @@ export async function compose(projects, environment) {
   try {
     expand(projects, environment, payload);
     await layDeclaredPackageManager(environment);
-    await layDownloadedReleases(environment);
     await installProductDependencies(environment);
     return payload.id;
-  } catch (error) {
-    rmSync(productRoot(), { recursive: true, force: true });
-    throw error;
   } finally {
     sweepWork();
   }
