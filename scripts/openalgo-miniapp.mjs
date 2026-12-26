@@ -87,7 +87,7 @@ function collectEdits(code, ast) {
       const matched = (callee?.type === 'MemberExpression' && !callee.computed
         && ((callee.object?.type === 'Identifier' && TOAST_CALLEES.includes(callee.object.name))
           || (callee.object?.type === 'ThisExpression' && callee.property?.name === 'toast')))
-        || (callee?.type === 'Identifier' && DIRECT_CALLEES.includes(callee.name));
+        || (callee?.type === 'Identifier' && (TOAST_CALLEES.includes(callee.name) || DIRECT_CALLEES.includes(callee.name)));
       const arg = node.arguments?.[0];
       if (matched && hasDisplay(arg)) {
         edits.push({ start: arg.start, end: arg.end, text: exprCode(arg) });
