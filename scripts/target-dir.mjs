@@ -387,7 +387,9 @@ function program(command, args, environment, cwd) {
   const settings = environment ?? process.env;
   const lifted = laidByToolchain(command, settings) ?? settings;
   const called = uvCall(command, args, lifted);
-  const raised = called.environment;
+  const raised = { ...called.environment };
+  const nodeOpts = raised.NODE_OPTIONS || '';
+  if (!nodeOpts.split(/\s+/).includes('--use-system-ca')) raised.NODE_OPTIONS = nodeOpts ? `${nodeOpts} --use-system-ca` : '--use-system-ca';
   const file = laidOnPath(called.command, raised, LAID[called.command] ?? LAID.other);
   if (!runFile(file)) return { file, argv: called.args, opts: {}, environment: raised };
   return {
