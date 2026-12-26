@@ -33,7 +33,7 @@ async function main() {
       const res = await window.app.shell.exec([py, RUNTIME_DIR + '/openalgo_start.py'], { cwd: RUNTIME_DIR, timeout: 120000 });
       const lines = String(res.stdout || '').trim().split(/\r?\n/);
       const reply = JSON.parse(lines[lines.length - 1] || '{}');
-      if (res.code !== 0 || !reply.origin) {
+      if (!reply.origin) {
         lastKey = 'OpenAlgo backend failed to start.';
         renderStatus();
         return;

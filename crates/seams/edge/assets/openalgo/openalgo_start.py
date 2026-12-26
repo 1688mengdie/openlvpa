@@ -223,7 +223,7 @@ def make_proxy_handler(backend_port):
                 self.close_connection = True
                 if self.command != "HEAD":
                     while True:
-                        chunk = resp.read(65536)
+                        chunk = resp.read1(65536)
                         if not chunk:
                             break
                         self.wfile.write(chunk)
@@ -244,7 +244,8 @@ def make_proxy_handler(backend_port):
                 return
             if (
                 self.command == "GET"
-                and not raw_path.startswith("/api")
+                and raw_path != "/api"
+                and not raw_path.startswith("/api/")
                 and not raw_path.startswith("/auth")
                 and (self.headers.get("Sec-Fetch-Dest") == "document" or "text/html" in self.headers.get("Accept", ""))
             ):

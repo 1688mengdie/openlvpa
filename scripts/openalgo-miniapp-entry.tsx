@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './src/index.css';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -30,6 +30,17 @@ document.addEventListener('click', (e: MouseEvent) => {
 
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
-const renderApp = () => root.render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);
-w.app.onLocaleChange(() => renderApp());
-renderApp();
+const Host = () => {
+  const [locale, setLocale] = useState('');
+  useEffect(() => {
+    w.app.onLocaleChange((next: string) => setLocale(next));
+  }, []);
+  return (
+    <StrictMode>
+      <ErrorBoundary>
+        <App key={locale} />
+      </ErrorBoundary>
+    </StrictMode>
+  );
+};
+root.render(<Host />);

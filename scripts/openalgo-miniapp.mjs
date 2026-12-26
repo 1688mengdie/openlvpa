@@ -22,22 +22,24 @@ const TOAST_CALLEES = ['toast', 'message', 'notification'];
 const DIRECT_CALLEES = ['alert', 'confirm'];
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
 
-function walk(value, visit) {
+function walk(value, visit, inFn = false) {
   if (Array.isArray(value)) {
-    for (const item of value) walk(item, visit);
+    for (const item of value) walk(item, visit, inFn);
     return;
   }
   if (!value || typeof value !== 'object') return;
-  if (typeof value.type === 'string') visit(value);
+  const nextInFn = inFn || value.type === 'FunctionDeclaration' || value.type === 'FunctionExpression'
+    || value.type === 'ArrowFunctionExpression' || value.type === 'ObjectMethod' || value.type === 'ClassMethod';
+  if (typeof value.type === 'string') visit(value, inFn);
   for (const [key, child] of Object.entries(value)) {
-    if (!SKIP_KEYS.has(key)) walk(child, visit);
+    if (!SKIP_KEYS.has(key)) walk(child, visit, nextInFn);
   }
 }
 
 function collectEdits(code, ast) {
   const edits = [];
   const wrap = (s) => `globalThis.__openalgoT(${JSON.stringify(norm(s))})`;
-  walk(ast, (node) => {
+  walk(ast, (node, inFn) => {
     if (node.type === 'JSXText' && isDisplayText(node.value)) {
       edits.push({ start: node.start, end: node.end, text: `{${wrap(node.value)}}` });
       return;
@@ -55,7 +57,11 @@ function collectEdits(code, ast) {
     if (node.type === 'ObjectProperty' && !node.computed && node.key?.type === 'Identifier' && OBJ_KEYS.includes(node.key.name)) {
       const v = node.value;
       if (v?.type === 'StringLiteral' && isDisplayText(v.value)) {
-        edits.push({ start: v.start, end: v.end, text: wrap(v.value) });
+        if (inFn) {
+          edits.push({ start: v.start, end: v.end, text: wrap(v.value) });
+        } else {
+          edits.push({ start: node.start, end: node.end, text: `get ${node.key.name}() { return ${wrap(v.value)}; }` });
+        }
       }
       return;
     }
