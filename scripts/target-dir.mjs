@@ -364,8 +364,6 @@ export async function layUv(environment = process.env) {
   uvLay = true;
 }
 
-export const DOWNLOAD_CACHE = join(homedir(), '.openbitfun', 'downloads');
-
 function uvCall(command, args, environment) {
   if (command !== MADE_BY_UV) return { command, args, environment };
   const host = withLaidPath(UV_BIN, environment);
@@ -375,8 +373,6 @@ function uvCall(command, args, environment) {
   const raised = {
     ...host,
     UV_NATIVE_TLS: '1',
-    UV_PYTHON_INSTALL_MIRROR: environment.UV_PYTHON_INSTALL_MIRROR ?? 'https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone',
-    UV_INDEX_URL: environment.UV_INDEX_URL ?? 'https://mirrors.aliyun.com/pypi/simple',
     UV_LINK_MODE: 'copy',
   };
   delete raised.SSL_CERT_FILE;
