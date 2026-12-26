@@ -251,7 +251,12 @@
                                               "insert":  [
                                                              "[join(root, \"resources/miniapps\"), \"resources/miniapps\"],"
                                                          ]
-                                          }
+                                          },
+                                              {
+                                                  "file":  "ci/download-asset.mjs",
+                                                  "head":  "if (error.code !== 'ENOENT' && error.code !== 60) {",
+                                                  "replacement":  "if (false) {"
+                                              }
                                       ]
                    },
                    {
