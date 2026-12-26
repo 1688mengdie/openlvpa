@@ -64,10 +64,13 @@ export function buildOpenAlgoRuntime(project, environment) {
   });
   const frontend = join(app, 'frontend');
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
-  run('npm', ['ci'], frontend, env);
-  run('npm', ['run', 'build'], frontend, env);
-  buildOpenAlgoMiniAppBundle(frontend, env);
-  rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
+  try {
+    run('npm', ['ci'], frontend, env);
+    run('npm', ['run', 'build'], frontend, env);
+    buildOpenAlgoMiniAppBundle(frontend, env);
+  } finally {
+    rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
+  }
 }
 
 export function stampOpenAlgoBundleHash() {
@@ -75,15 +78,12 @@ export function stampOpenAlgoBundleHash() {
   const hasher = createHash('sha256');
   for (const name of ['entry.js', 'app.css']) {
     const at = join(dist, name);
-    if (existsSync(at)) hasher.update(readFileSync(at));
-  }
-  const chunks = join(dist, 'chunks');
-  if (existsSync(chunks)) {
-    for (const name of readdirSync(chunks).filter((n) => n.endsWith('.js')).sort()) {
-      hasher.update(readFileSync(join(chunks, name)));
-    }
+    if (!existsSync(at)) throw new Error(`openalgo bundle missing ${name}`);
+    hasher.update(readFileSync(at));
   }
   const uiPath = join(productRoot(), 'src', 'crates', 'contracts', 'product-domains', 'src', 'miniapp', 'builtin', 'assets', 'openalgo', 'ui.js');
-  const ui = readFileSync(uiPath, 'utf8').replace(/__OPENALGO_PAYLOAD_HASH__/g, hasher.digest('hex'));
+  const uiSource = readFileSync(uiPath, 'utf8');
+  if (!uiSource.includes('__OPENALGO_PAYLOAD_HASH__')) throw new Error('ui.js missing __OPENALGO_PAYLOAD_HASH__');
+  const ui = uiSource.replace(/__OPENALGO_PAYLOAD_HASH__/g, hasher.digest('hex'));
   writeFileSync(uiPath, ui, 'utf8');
 }

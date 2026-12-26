@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { run } from './target-dir.mjs';
 
@@ -16,9 +16,9 @@ function isDisplayText(raw) {
   return !/^[a-z]+[A-Z][A-Za-z0-9]*$/.test(key);
 }
 
-const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'alt'];
-const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message'];
-const TOAST_CALLEES = ['toast', 'message', 'notification'];
+const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText'];
+const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption'];
+const TOAST_CALLEES = ['toast', 'message', 'notification', 'showToast'];
 const DIRECT_CALLEES = ['alert', 'confirm'];
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
 
@@ -39,9 +39,26 @@ function walk(value, visit, inFn = false) {
 function collectEdits(code, ast) {
   const edits = [];
   const wrap = (s) => `globalThis.__openalgoT(${JSON.stringify(norm(s))})`;
+  const src = (n) => code.slice(n.start, n.end);
+  const hasDisplay = (n) => n?.type === 'StringLiteral'
+    ? isDisplayText(n.value)
+    : n?.type === 'ConditionalExpression' && (hasDisplay(n.consequent) || hasDisplay(n.alternate));
+  const exprCode = (n) => n.type === 'StringLiteral'
+    ? wrap(n.value)
+    : n.type === 'ConditionalExpression'
+      ? `(${src(n.test)}) ? ${exprCode(n.consequent)} : ${exprCode(n.alternate)}`
+      : src(n);
   walk(ast, (node, inFn) => {
     if (node.type === 'JSXText' && isDisplayText(node.value)) {
       edits.push({ start: node.start, end: node.end, text: `{${wrap(node.value)}}` });
+      return;
+    }
+    if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
+      for (const child of node.children || []) {
+        if (child.type === 'JSXExpressionContainer' && hasDisplay(child.expression)) {
+          edits.push({ start: child.expression.start, end: child.expression.end, text: exprCode(child.expression) });
+        }
+      }
       return;
     }
     if (node.type === 'JSXAttribute' && node.name?.type === 'Identifier' && JSX_KEYS.includes(node.name.name)) {
@@ -49,18 +66,18 @@ function collectEdits(code, ast) {
       const v = node.value;
       if (v?.type === 'StringLiteral' && isDisplayText(v.value)) {
         edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(v.value)}}` });
-      } else if (v?.type === 'JSXExpressionContainer' && v.expression.type === 'StringLiteral' && isDisplayText(v.expression.value)) {
-        edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(v.expression.value)}}` });
+      } else if (v?.type === 'JSXExpressionContainer' && hasDisplay(v.expression)) {
+        edits.push({ start: node.start, end: node.end, text: `${name}={${exprCode(v.expression)}}` });
       }
       return;
     }
     if (node.type === 'ObjectProperty' && !node.computed && node.key?.type === 'Identifier' && OBJ_KEYS.includes(node.key.name)) {
       const v = node.value;
-      if (v?.type === 'StringLiteral' && isDisplayText(v.value)) {
+      if (hasDisplay(v)) {
         if (inFn) {
-          edits.push({ start: v.start, end: v.end, text: wrap(v.value) });
+          edits.push({ start: v.start, end: v.end, text: exprCode(v) });
         } else {
-          edits.push({ start: node.start, end: node.end, text: `get ${node.key.name}() { return ${wrap(v.value)}; }` });
+          edits.push({ start: node.start, end: node.end, text: `get ${node.key.name}() { return ${exprCode(v)}; }` });
         }
       }
       return;
@@ -68,11 +85,12 @@ function collectEdits(code, ast) {
     if (node.type === 'CallExpression') {
       const callee = node.callee;
       const matched = (callee?.type === 'MemberExpression' && !callee.computed
-        && callee.object?.type === 'Identifier' && TOAST_CALLEES.includes(callee.object.name))
+        && ((callee.object?.type === 'Identifier' && TOAST_CALLEES.includes(callee.object.name))
+          || (callee.object?.type === 'ThisExpression' && callee.property?.name === 'toast')))
         || (callee?.type === 'Identifier' && DIRECT_CALLEES.includes(callee.name));
       const arg = node.arguments?.[0];
-      if (matched && arg?.type === 'StringLiteral' && isDisplayText(arg.value)) {
-        edits.push({ start: arg.start, end: arg.end, text: wrap(arg.value) });
+      if (matched && hasDisplay(arg)) {
+        edits.push({ start: arg.start, end: arg.end, text: exprCode(arg) });
       }
       return;
     }
@@ -147,7 +165,7 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     '      assetsInlineLimit: 100000000,',
     '      chunkSizeWarningLimit: 20000,',
     "      lib: { entry: path.resolve('.miniapp-entry.tsx'), formats: ['es'], fileName: () => 'entry.js', cssFileName: 'app' },",
-    "      rollupOptions: { output: { inlineDynamicImports: true, entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', assetFileNames: 'assets/[name]-[hash][extname]' } }",
+    '      rollupOptions: { output: { inlineDynamicImports: true } }',
     '    }',
     '  });',
     '  if (cfg.build && cfg.build.rollupOptions && cfg.build.rollupOptions.output) {',
@@ -162,7 +180,7 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   writeFileSync(entryPath, readFileSync(new URL('./openalgo-miniapp-entry.tsx', import.meta.url), 'utf8'), 'utf8');
   writeFileSync(cfgPath, cfgSource, 'utf8');
   try {
-    const viteBin = req.resolve('vite/bin/vite.js');
+    const viteBin = join(dirname(req.resolve('vite/package.json')), 'bin', 'vite.js');
     run(process.execPath, [viteBin, 'build', '--config', cfgPath], frontend, environment);
   } finally {
     rmSync(entryPath, { force: true });

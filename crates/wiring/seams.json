@@ -203,6 +203,11 @@
                                               "function":  "builtin_content_hash",
                                               "head":  "    hash_builtin_asset(\n        \u0026mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    format!(\"sha256:{}\", hex_encode(\u0026hasher.finalize()))",
                                               "replacement":  "    hash_builtin_asset(\n        \u0026mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    if app.id == \"openalgo\" {\n        hash_builtin_asset(\u0026mut hasher, \"openalgo_start.py\", include_str!(\"builtin/assets/openalgo/openalgo_start.py\"));\n        hash_builtin_asset(\u0026mut hasher, \"openalgo_stop.py\", include_str!(\"builtin/assets/openalgo/openalgo_stop.py\"));\n        hash_builtin_asset(\u0026mut hasher, \"locales.json\", include_str!(\"builtin/assets/openalgo/locales.json\"));\n    }\n    format!(\"sha256:{}\", hex_encode(\u0026hasher.finalize()))"
+                                          },
+                                          {
+                                              "file":  "src/miniapp/bridge_builder.rs",
+                                              "head":  "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';",
+                                              "replacement":  "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; worker-src 'self' blob:; media-src 'self'; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';"
                                           }
                                       ]
                    },
