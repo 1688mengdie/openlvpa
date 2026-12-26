@@ -206,8 +206,8 @@
                                           },
                                           {
                                               "file":  "src/miniapp/bridge_builder.rs",
-                                              "head":  "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';",
-                                              "replacement":  "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; worker-src 'self' blob:; media-src 'self'; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';"
+                                              "head":  "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\",",
+                                              "replacement":  "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; worker-src 'self' blob:; media-src 'self'; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\","
                                           }
                                       ]
                    },
