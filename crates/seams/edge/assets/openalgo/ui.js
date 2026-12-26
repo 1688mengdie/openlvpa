@@ -2,8 +2,6 @@ const RUNTIME_DIR = __OPENALGO_RUNTIME_DIR__;
 const LOCALES = __OPENALGO_LOCALES__;
 
 const statusEl = document.getElementById('status');
-const startBtn = document.getElementById('start');
-const stopBtn = document.getElementById('stop');
 let busy = false;
 let running = false;
 let failedDetail = '';
@@ -19,10 +17,6 @@ function render() {
       ? `${text('failed')}: ${failedDetail}`
       : (running ? text('running') : '');
   }
-  startBtn.textContent = failedDetail ? text('retry') : text('start');
-  stopBtn.textContent = text('stop');
-  startBtn.disabled = busy || (running && !failedDetail);
-  stopBtn.disabled = busy || !running;
 }
 
 async function start() {
@@ -38,7 +32,7 @@ async function start() {
     const reply = JSON.parse(lines[lines.length - 1] || '{}');
     if (!reply.origin) throw new Error('missing origin');
     running = true;
-    window.postMessage({ type: 'openbitfun:openalgo-ready', origin: reply.origin, locales: LOCALES.ui, shell: LOCALES.shell }, '*');
+    window.postMessage({ type: 'openbitfun:openalgo-ready', origin: reply.origin, locales: LOCALES.ui, shell: LOCALES.shell, exempt: LOCALES.exempt || [] }, '*');
   } catch (error) {
     failedDetail = (error && error.message) || String(error);
   } finally {
@@ -47,27 +41,6 @@ async function start() {
   }
 }
 
-async function stop() {
-  if (busy) return;
-  busy = true;
-  statusEl.textContent = text('stopping');
-  startBtn.disabled = true;
-  stopBtn.disabled = true;
-  try {
-    const py = `${RUNTIME_DIR}/python/python.exe`;
-    await window.app.shell.exec([py, `${RUNTIME_DIR}/openalgo_stop.py`], { cwd: RUNTIME_DIR, timeout: 30000 });
-    running = false;
-    failedDetail = '';
-  } catch (error) {
-    failedDetail = (error && error.message) || String(error);
-  } finally {
-    busy = false;
-    render();
-  }
-}
-
-startBtn.addEventListener('click', start);
-stopBtn.addEventListener('click', stop);
 window.app.onLocaleChange(() => render());
 render();
 start();

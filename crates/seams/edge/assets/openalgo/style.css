@@ -2,7 +2,3 @@ html, body { margin: 0; height: 100%; background: #ffffff; color: #1f2328; font:
 .openalgo { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; box-sizing: border-box; }
 .openalgo h1 { margin: 0; font-size: 22px; }
 .openalgo__status { margin: 0; max-width: 720px; white-space: pre-wrap; text-align: center; color: #57606a; }
-.openalgo__actions { display: flex; gap: 12px; }
-.openalgo button { padding: 8px 18px; border: 1px solid #0969da; border-radius: 6px; background: #0969da; color: #fff; cursor: pointer; font-size: 14px; }
-.openalgo button:disabled { opacity: 0.6; cursor: default; }
-.openalgo button.openalgo__secondary { background: transparent; color: #0969da; }
