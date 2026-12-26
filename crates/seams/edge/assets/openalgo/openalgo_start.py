@@ -1,13 +1,18 @@
 import ctypes
 import hashlib
+import http.client
+import http.server
 import json
+import mimetypes
 import os
 import re
 import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
 from ctypes import wintypes
 from pathlib import Path
@@ -20,6 +25,7 @@ runtime_file = runtime_dir / "openalgo-runtime.json"
 job_name = "Local\\OpenLVPA.OpenAlgo." + hashlib.sha256(
     str(runtime_dir.resolve()).lower().encode("utf-8")
 ).hexdigest()[:16]
+PROXY_PORT = 19731
 
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JobObjectExtendedLimitInformation = 9
@@ -122,6 +128,153 @@ def write_runtime(payload):
     os.replace(tmp, runtime_file)
 
 
+HOP_BY_HOP = frozenset(
+    (
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailers",
+        "transfer-encoding",
+        "upgrade",
+        "proxy-connection",
+    )
+)
+
+
+def make_proxy_handler(backend_port):
+    class ProxyHandler(http.server.BaseHTTPRequestHandler):
+        server_version = "OpenAlgoProxy"
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format, *args):
+            pass
+
+        def send_body_response(self, status, content_type, body, extra=()):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            for key, value in extra:
+                self.send_header(key, value)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def serve_static(self, raw_path):
+            candidates = []
+            if raw_path.startswith("/__miniapp__/"):
+                candidates.append(raw_path[len("/__miniapp__/"):])
+            if raw_path.startswith("/chunks/") or raw_path.startswith("/assets/"):
+                candidates.append(raw_path.lstrip("/"))
+            if not candidates:
+                return False
+            root = (app_dir / "frontend" / "miniapp-dist").resolve()
+            for rel in candidates:
+                if not rel:
+                    continue
+                target = (root / rel.lstrip("/")).resolve()
+                if not str(target).startswith(str(root) + os.sep) or not target.is_file():
+                    continue
+                suffix = target.suffix.lower()
+                if suffix in (".js", ".mjs"):
+                    content_type = "application/javascript; charset=utf-8"
+                elif suffix == ".css":
+                    content_type = "text/css; charset=utf-8"
+                elif suffix == ".json":
+                    content_type = "application/json; charset=utf-8"
+                elif suffix == ".wasm":
+                    content_type = "application/wasm"
+                else:
+                    content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+                self.send_body_response(200, content_type, target.read_bytes(), (("Cache-Control", "no-cache"),))
+                return True
+            return False
+
+        def proxy_to_backend(self):
+            hop = set(HOP_BY_HOP)
+            conn_tokens = self.headers.get("Connection", "")
+            for token in conn_tokens.split(","):
+                if token.strip():
+                    hop.add(token.strip().lower())
+            length = self.headers.get("Content-Length")
+            body = self.rfile.read(int(length)) if length else None
+            fwd_headers = {}
+            for key, value in self.headers.items():
+                lower = key.lower()
+                if lower in hop or lower in ("host", "origin", "accept-encoding"):
+                    continue
+                fwd_headers[key] = value
+            fwd_headers["Host"] = f"127.0.0.1:{backend_port}"
+            fwd_headers["Accept-Encoding"] = "identity"
+            fwd_headers["Connection"] = "close"
+            conn = http.client.HTTPConnection("127.0.0.1", backend_port, timeout=300)
+            try:
+                conn.request(self.command, self.path, body=body, headers=fwd_headers)
+                resp = conn.getresponse()
+                self.send_response(resp.status)
+                for key, value in resp.getheaders():
+                    lower = key.lower()
+                    if lower in hop or lower in ("content-length", "transfer-encoding"):
+                        continue
+                    self.send_header(key, value)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                if self.command != "HEAD":
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            finally:
+                conn.close()
+
+        def handle_request(self):
+            path = urllib.parse.urlsplit(self.path).path
+            raw_path = urllib.parse.unquote(path)
+            if path == "/__openalgo_proxy_health":
+                body = b'{"ok":true,"service":"openalgo-proxy"}'
+                self.send_body_response(200, "application/json; charset=utf-8", body)
+                return
+            if self.serve_static(raw_path):
+                return
+            if (
+                self.command == "GET"
+                and not raw_path.startswith("/api")
+                and not raw_path.startswith("/auth")
+                and (self.headers.get("Sec-Fetch-Dest") == "document" or "text/html" in self.headers.get("Accept", ""))
+            ):
+                html_path = runtime_dir / "compiled.html"
+                if html_path.is_file():
+                    self.send_body_response(
+                        200,
+                        "text/html; charset=utf-8",
+                        html_path.read_bytes(),
+                        (("Cache-Control", "no-store"),),
+                    )
+                    return
+            self.proxy_to_backend()
+
+        do_GET = handle_request
+        do_HEAD = handle_request
+        do_POST = handle_request
+        do_PUT = handle_request
+        do_PATCH = handle_request
+        do_DELETE = handle_request
+        do_OPTIONS = handle_request
+
+    return ProxyHandler
+
+
+class ProxyServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 def supervise(port, host_pid):
     hjob = k32.CreateJobObjectW(None, job_name)
     if not hjob:
@@ -146,6 +299,7 @@ def supervise(port, host_pid):
     log_dir.mkdir(parents=True, exist_ok=True)
     log_fh = open(log_dir / "server.log", "ab", buffering=0)
     child = None
+    server = None
     try:
         child = subprocess.Popen(
             [str(py_exe), "-X", "utf8", "app.py"],
@@ -156,19 +310,20 @@ def supervise(port, host_pid):
             close_fds=True,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
-        origin = f"http://127.0.0.1:{port}"
         deadline = time.monotonic() + 90
         ready = False
         while time.monotonic() < deadline:
             if child.poll() is not None:
                 return 1
             if healthy(port):
+                server = serve_proxy_in_thread(port)
                 write_runtime(
                     {
                         "instance_id": f"{os.getpid()}-{child.pid}-{int(time.time())}",
                         "child_pid": child.pid,
                         "supervisor_pid": os.getpid(),
                         "port": port,
+                        "proxy_port": PROXY_PORT,
                         "job_name": job_name,
                     }
                 )
@@ -182,10 +337,12 @@ def supervise(port, host_pid):
         k32.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
         return 0
     finally:
-        if child is not None and child.poll() is None:
-            k32.TerminateJobObject(hjob, 1)
-        else:
-            k32.TerminateJobObject(hjob, 1)
+        if server is not None:
+            try:
+                server.shutdown()
+            except Exception:
+                pass
+        k32.TerminateJobObject(hjob, 1)
         try:
             cur = json.loads(runtime_file.read_text(encoding="utf-8"))
             if cur.get("supervisor_pid") == os.getpid():
@@ -198,7 +355,24 @@ def supervise(port, host_pid):
         k32.CloseHandle(hjob)
 
 
+def serve_proxy_in_thread(backend_port):
+    server = ProxyServer(("127.0.0.1", PROXY_PORT), make_proxy_handler(backend_port))
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
+    return server
+
+
+def proxy_healthy():
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PROXY_PORT}/__openalgo_proxy_health", timeout=1) as resp:
+            return resp.status == 200 and b"openalgo-proxy" in resp.read()
+    except Exception:
+        return False
+
+
 def launch():
+    if proxy_healthy():
+        print(json.dumps({"origin": f"http://127.0.0.1:{PROXY_PORT}", "proxy": True}), flush=True)
+        return 0
     subprocess.run(
         [str(py_exe), str(runtime_dir / "openalgo_stop.py")],
         stdin=subprocess.DEVNULL,
@@ -229,10 +403,10 @@ def launch():
         if (
             data.get("port") == port
             and data.get("supervisor_pid") == proc.pid
-            and isinstance(data.get("child_pid"), int)
             and healthy(port)
+            and proxy_healthy()
         ):
-            print(json.dumps({"origin": f"http://127.0.0.1:{port}", "port": port}), flush=True)
+            print(json.dumps({"origin": f"http://127.0.0.1:{PROXY_PORT}", "port": port}), flush=True)
             return 0
         time.sleep(0.25)
 
@@ -249,6 +423,13 @@ def launch():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--proxy":
+        server = ProxyServer(
+            ("127.0.0.1", int(sys.argv[2])),
+            make_proxy_handler(int(sys.argv[3]) if len(sys.argv) >= 4 else PROXY_PORT),
+        )
+        server.serve_forever()
+        sys.exit(0)
     if len(sys.argv) >= 4 and sys.argv[1] == "--supervise":
         sys.exit(supervise(int(sys.argv[2]), int(sys.argv[3])))
     sys.exit(launch())
