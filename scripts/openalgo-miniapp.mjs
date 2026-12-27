@@ -6,18 +6,32 @@ import { run } from './target-dir.mjs';
 
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
+const TAILWIND_TOKEN = /(?:^|\s)(?:flex|grid|block|inline-flex|hidden|relative|absolute|fixed|sticky|inset-\d|top-\d|left-\d|right-\d|bottom-\d|z-\d|order-\d|col-span-\d|row-span-\d|items-(?:center|start|end|stretch|baseline)|justify-(?:center|between|start|end|around|evenly)|self-(?:center|start|end)|text-(?:left|center|right|xs|sm|base|lg|\d|\[)|font-(?:bold|medium|semibold|normal|mono|sans|extrabold)|leading-\S+|tracking-\S+|bg-(?:white|black|transparent|gray|surface|canvas|\[)|from-\S+|via-\S+|to-\S+|rounded(?:-|$)|border(?:-|$)|ring(?:-|$)|shadow(?:-|$)|outline-(?:none|\d)|p[trblxy]?-\d|m[trblxy]?-(?:\d|auto)|space-[xy]-\d|gap-\d|w-(?:\d|full|screen|auto|\[)|h-(?:\d|full|screen|auto|\[)|min-[wh]-\S+|max-[wh]-\S+|size-\d|overflow-(?:hidden|auto|scroll|x|y)|cursor-\S+|hover:\S+|focus\S*:\S+|sm:\S+|md:\S+|lg:\S+|xl:\S+|2xl:\S+|dark:\S+)(?=\s|$)/g;
+
 function isDisplayText(raw) {
   const key = norm(raw);
-  if (key.length < 2 || key.length > 120) return false;
+  if (key.length < 2 || key.length > 2000) return false;
   if (!/[A-Za-z]/.test(key)) return false;
-  if (/https?:\/\/|www\./i.test(key) || key.startsWith('/') || key.startsWith('./')) return false;
-  if (/[{}]/.test(key)) return false;
-  if (/^[a-z0-9]+(?:[-_.:][a-z0-9]+)+$/.test(key)) return false;
-  return !/^[a-z]+[A-Z][A-Za-z0-9]*$/.test(key);
+  if (/https?:\/\/|www\.|\/\/[a-z0-9-]+\.[a-z]{2,}/i.test(key)) return false;
+  if (/^(?:\/|\.\/|\.\.\/|~\/|@\/)/.test(key) || /^[a-zA-Z]:[\\/]/.test(key)) return false;
+  if (/[{}]/.test(key) || /var\(--|calc\(/.test(key)) return false;
+  const tokens = key.split(' ');
+  const twHits = (key.match(TAILWIND_TOKEN) || []).length;
+  if (twHits >= 2) return false;
+  if (twHits >= 1 && tokens.every((t) => /^[\w:[\]/%.-]+$/.test(t))) return false;
+  if (tokens.length >= 2 && tokens.filter((t) => t.includes('-')).length / tokens.length >= 0.6
+    && tokens.some((t) => /-\d/.test(t))) return false;
+  if (!key.includes(' ')) {
+    if (/^[a-z0-9]+(?:[-_.:/][a-z0-9]+)+$/.test(key)) return false;
+    if (/^[a-z]+[A-Z][A-Za-z0-9]*$/.test(key) || /^[a-z][a-z0-9_]*$/.test(key)) return false;
+    if (/^[A-Z][A-Z0-9_]*$/.test(key)) return false;
+    if (/^#[0-9a-fA-F]{3,8}$/.test(key) || /^=/.test(key) || /^\d{1,2}[A-Z]{3}\d{2}$/.test(key)) return false;
+  }
+  return true;
 }
 
-const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText'];
-const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption'];
+const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage'];
+const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading'];
 const TOAST_CALLEES = ['toast', 'message', 'notification', 'showToast'];
 const DIRECT_CALLEES = ['alert', 'confirm'];
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
@@ -40,11 +54,15 @@ function collectEdits(code, ast) {
   const edits = [];
   const wrap = (s) => `globalThis.__openalgoT(${JSON.stringify(norm(s))})`;
   const src = (n) => code.slice(n.start, n.end);
-  const hasDisplay = (n) => n?.type === 'StringLiteral'
-    ? isDisplayText(n.value)
+  const staticTpl = (n) => n?.type === 'TemplateLiteral' && n.expressions.length === 0 && n.quasis.length === 1
+    ? (n.quasis[0].value.cooked ?? n.quasis[0].value.raw)
+    : null;
+  const literalText = (n) => n?.type === 'StringLiteral' ? n.value : staticTpl(n);
+  const hasDisplay = (n) => literalText(n) !== null
+    ? isDisplayText(literalText(n))
     : n?.type === 'ConditionalExpression' && (hasDisplay(n.consequent) || hasDisplay(n.alternate));
-  const exprCode = (n) => n.type === 'StringLiteral'
-    ? wrap(n.value)
+  const exprCode = (n) => literalText(n) !== null
+    ? wrap(literalText(n))
     : n.type === 'ConditionalExpression'
       ? `(${src(n.test)}) ? ${exprCode(n.consequent)} : ${exprCode(n.alternate)}`
       : src(n);
@@ -61,11 +79,11 @@ function collectEdits(code, ast) {
       }
       return;
     }
-    if (node.type === 'JSXAttribute' && node.name?.type === 'Identifier' && JSX_KEYS.includes(node.name.name)) {
+    if (node.type === 'JSXAttribute' && (node.name?.type === 'Identifier' || node.name?.type === 'JSXIdentifier') && JSX_KEYS.includes(node.name.name)) {
       const name = node.name.name;
       const v = node.value;
-      if (v?.type === 'StringLiteral' && isDisplayText(v.value)) {
-        edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(v.value)}}` });
+      if (literalText(v) !== null && isDisplayText(literalText(v))) {
+        edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(literalText(v))}}` });
       } else if (v?.type === 'JSXExpressionContainer' && hasDisplay(v.expression)) {
         edits.push({ start: node.start, end: node.end, text: `${name}={${exprCode(v.expression)}}` });
       }
@@ -87,7 +105,8 @@ function collectEdits(code, ast) {
       const matched = (callee?.type === 'MemberExpression' && !callee.computed
         && ((callee.object?.type === 'Identifier' && TOAST_CALLEES.includes(callee.object.name))
           || (callee.object?.type === 'ThisExpression' && callee.property?.name === 'toast')))
-        || (callee?.type === 'Identifier' && (TOAST_CALLEES.includes(callee.name) || DIRECT_CALLEES.includes(callee.name)));
+        || (callee?.type === 'Identifier' && (TOAST_CALLEES.includes(callee.name) || DIRECT_CALLEES.includes(callee.name)
+          || ['setError', 'setMessage', 'setSuccess', 'setInfo'].includes(callee.name)));
       const arg = node.arguments?.[0];
       if (matched && hasDisplay(arg)) {
         edits.push({ start: arg.start, end: arg.end, text: exprCode(arg) });
