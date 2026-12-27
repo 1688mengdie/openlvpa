@@ -16,6 +16,8 @@ function isDisplayText(raw) {
   if (/^(?:\/|\.\/|\.\.\/|~\/|@\/)/.test(key) || /^[a-zA-Z]:[\\/]/.test(key)) return false;
   if (/[{}]/.test(key) || /var\(--|calc\(/.test(key)) return false;
   const tokens = key.split(' ');
+  if (tokens.length >= 2 && tokens.filter((t) => t.includes('-') || t.includes(':')).length / tokens.length >= 0.7) return false;
+  if (/monospace|sans-serif/.test(key) || /^\(.*:\s*\d/.test(key) || /^\d+px/.test(key)) return false;
   const twHits = (key.match(TAILWIND_TOKEN) || []).length;
   if (twHits >= 2) return false;
   if (twHits >= 1 && tokens.every((t) => /^[\w:[\]/%.-]+$/.test(t))) return false;
@@ -31,7 +33,9 @@ function isDisplayText(raw) {
 }
 
 const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage'];
-const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading'];
+const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group'];
+const STR_ARRAY_KEYS = ['items', 'notes', 'requirements', 'installSteps', 'tags'];
+const CONST_MAP_SKIP = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers']);
 const TOAST_CALLEES = ['toast', 'message', 'notification', 'showToast'];
 const DIRECT_CALLEES = ['alert', 'confirm'];
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
@@ -60,12 +64,16 @@ function collectEdits(code, ast) {
   const literalText = (n) => n?.type === 'StringLiteral' ? n.value : staticTpl(n);
   const hasDisplay = (n) => literalText(n) !== null
     ? isDisplayText(literalText(n))
-    : n?.type === 'ConditionalExpression' && (hasDisplay(n.consequent) || hasDisplay(n.alternate));
+    : n?.type === 'ConditionalExpression'
+      ? (hasDisplay(n.consequent) || hasDisplay(n.alternate))
+      : n?.type === 'LogicalExpression' && hasDisplay(n.right);
   const exprCode = (n) => literalText(n) !== null
     ? wrap(literalText(n))
     : n.type === 'ConditionalExpression'
       ? `(${src(n.test)}) ? ${exprCode(n.consequent)} : ${exprCode(n.alternate)}`
-      : src(n);
+      : n.type === 'LogicalExpression'
+        ? `(${src(n.left)}) ${n.operator} ${exprCode(n.right)}`
+        : src(n);
   walk(ast, (node, inFn) => {
     if (node.type === 'JSXText' && isDisplayText(node.value)) {
       edits.push({ start: node.start, end: node.end, text: `{${wrap(node.value)}}` });
@@ -86,6 +94,27 @@ function collectEdits(code, ast) {
         edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(literalText(v))}}` });
       } else if (v?.type === 'JSXExpressionContainer' && hasDisplay(v.expression)) {
         edits.push({ start: node.start, end: node.end, text: `${name}={${exprCode(v.expression)}}` });
+      }
+      return;
+    }
+    if (node.type === 'ObjectProperty' && !node.computed && node.key?.type === 'Identifier' && STR_ARRAY_KEYS.includes(node.key.name) && node.value?.type === 'ArrayExpression') {
+      for (const el of node.value.elements || []) {
+        if (literalText(el) !== null && isDisplayText(literalText(el))) {
+          edits.push({ start: el.start, end: el.end, text: wrap(literalText(el)) });
+        }
+      }
+      return;
+    }
+    if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && /^[A-Z][A-Z0-9_]*$/.test(node.id.name)) {
+      if (literalText(node.init) !== null && literalText(node.init).includes(' ') && isDisplayText(literalText(node.init))) {
+        edits.push({ start: node.init.start, end: node.init.end, text: wrap(literalText(node.init)) });
+      } else if (node.init?.type === 'ObjectExpression') {
+        for (const p of node.init.properties || []) {
+          if (p.type === 'ObjectProperty' && p.key?.type === 'Identifier' && !CONST_MAP_SKIP.has(p.key.name)
+            && literalText(p.value) !== null && literalText(p.value).includes(' ') && isDisplayText(literalText(p.value))) {
+            edits.push({ start: p.value.start, end: p.value.end, text: wrap(literalText(p.value)) });
+          }
+        }
       }
       return;
     }
