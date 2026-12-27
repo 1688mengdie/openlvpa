@@ -57,9 +57,27 @@ function isDisplayText(raw) {
 }
 
 const JSX_KEYS = [...new Set(['placeholder', 'title', 'label', 'aria-label', 'ariaLabel', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'sub', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage', 'accessibleLabel', 'action', 'allLabel', 'amountLabel', 'clearLabel', 'data-label', 'empty', 'expired', 'footnote', 'idleText', 'lede', 'message', 'note', 'percentLabel', 'sublabel'])];
-const OBJ_KEYS = [...new Set(['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group', 'sub', 'rating', 'badge', 'says', 'stops'])];
+const OBJ_KEYS = [...new Set(['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group', 'sub', 'rating', 'badge', 'says', 'stops', 'action', 'thinking', 'undo', 'trader', 'denied', 'settings', 'instructions', 'tools', 'connectors', 'commands', 'skills', 'history'])];
 const TRADE_ENUMS = new Set(['BUY', 'SELL', 'HOLD', 'CALL', 'PUT', 'CE', 'PE']);
 const INLINE_TEXT_TAGS = new Set(['strong', 'em', 'b', 'i', 'code', 'small', 'sub', 'sup', 'kbd', 'samp']);
+const LABEL_WORD_EXCLUDE = new Set(['Index', 'Cash', 'Equity', 'Commodity', 'Currency', 'Crypto', 'Quote', 'Depth', 'LTP', 'OpenAlgo']);
+const labelWord = (raw) => {
+  const key = norm(raw);
+  if (key.length < 3 || key.length > 60) return false;
+  if (TRADE_ENUMS.has(key) || /^(?:Buy|Sell|Hold|Call|Put)$/i.test(key) || LABEL_WORD_EXCLUDE.has(key)) return false;
+  if (!/^[A-Z][a-z]+(?:[.!?…]+|[ -][A-Za-z0-9'’.!?…]+){0,5}[.!?…]*$/.test(key)) return false;
+  return isDisplayText(key);
+};
+const INLINE_EXCLUDE = new Set(['CRYPTO', 'EQUITY', 'FNO', 'MCX', 'NSE', 'BSE', 'NFO', 'BFO', 'CDS', 'NIFTY', 'BANKNIFTY', 'SENSEX', 'LTP']);
+const isInlineDisplayText = (raw) => {
+  const key = norm(raw);
+  if (!isDisplayText(key) || INLINE_EXCLUDE.has(key) || TRADE_ENUMS.has(key)) return false;
+  if (/^\S+\(\)$/.test(key) || /\b(?:Ctrl|Cmd|Alt|Shift|Meta)\+/i.test(key) || /^(?:var|let|const|type|async|await|true|false|null)$/i.test(key)) return false;
+  return true;
+};
+const LABEL_ARG_CALLEES = new Set(['withAccount', 'railRow', 'statusChip', 'modeButton', 'sortableHeader', 'settle', 'line', 'fail', 'refused', 'numberProblem', 'heading']);
+const DEFAULT_LABEL_PARAMS = new Set(['label', 'placeholder', 'title', 'description', 'subtitle', 'caption', 'confirmLabel', 'cancelLabel', 'benchmarkLabel', 'ownerLabel', 'terminalLabel', 'hint', 'helpText']);
+const G4_LABEL_CONST_NAMES = new Set(['CONTEXT_TITLE', 'COMPACTING', 'COMPACT_CONTEXT', 'START_FRESH', 'STARTING_FRESH', 'UNDO_FRESH_START', 'FRESH_START_TITLE', 'COMPACTION_TITLE', 'ENGINE_COMPACTION_TITLE', 'ALL_BOTS', 'UNNAMED_BOT', 'UNLISTED_BOT', 'APPROVED', 'REJECTED', 'EXPIRED', 'SEARCH_LABEL', 'DIRECT_FETCH_LABEL', 'BACKUP_MODEL_TITLE', 'FOLLOW_UP_DEFAULT_TITLE', 'MEMORY_NOTICE_TITLE', 'QUICK_MODEL_TITLE', 'SHOW_TOOL_CALLS_TITLE', 'SHOW_USAGE_TITLE', 'SPEND_LIMIT_TITLE', 'MESSAGE']);
 const JSX_GROUP_BREAK_TAGS = new Set(['pre', 'script', 'style', 'textarea']);
 const STR_ARRAY_KEYS = ['items', 'notes', 'requirements', 'installSteps', 'tags'];
 const NON_DISPLAY_KEYS = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers', 'className', 'bodyClassName', 'inputClassName', 'd', 'viewBox', 'fill', 'stroke', 'points', 'role', 'htmlFor', 'target', 'rel', 'accept', 'autoComplete', 'inputMode', 'aria-keyshortcuts', 'width', 'height', 'style', 'color', 'background', 'border', 'margin', 'padding', 'display', 'position', 'top', 'left', 'right', 'bottom', 'transform', 'transition', 'opacity', 'flex', 'gridTemplateColumns', 'gridTemplateRows', 'icon', 'cols', 'columns', 'rows', 'span', 'colSpan', 'rowSpan', 'borderTop', 'borderBottom', 'borderLeft', 'borderRight', 'borderRadius', 'borderColor', 'borderWidth', 'borderStyle', 'outline', 'outlineColor', 'boxShadow', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'justifyContent', 'alignItems', 'alignSelf', 'flexDirection', 'flexWrap', 'gap', 'rowGap', 'columnGap', 'zIndex', 'overflow', 'overflowX', 'overflowY', 'visibility', 'cursor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'backgroundColor', 'backgroundImage', 'objectFit', 'aspectRatio', 'whiteSpace', 'textOverflow', 'pointerEvents', 'userSelect', 'filter', 'backdropFilter', 'gridColumn', 'gridRow', 'gridArea', 'inset', 'command', 'cmd', 'symbol', 'exchange', 'segment', 'broker', 'pricetype']);
@@ -160,7 +178,7 @@ const isReadRef = (node, parent, key) => {
   return true;
 };
 
-function collectEdits(code, ast, importedG4 = new Map()) {
+function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new Map()) {
   const edits = [];
   const wrap = (s) => `globalThis.__openalgoT(${JSON.stringify(norm(s))})`;
   const src = (n) => code.slice(n.start, n.end);
@@ -236,7 +254,9 @@ function collectEdits(code, ast, importedG4 = new Map()) {
           : n?.type === 'LogicalExpression' && hasDisplay(n.right);
   const exprCode = (n) => literalText(n) !== null
     ? wrap(literalText(n))
-    : dynInfo(n) !== null
+    : n?.type === 'Identifier' && g4Locals.has(n.name)
+      ? wrap(g4Locals.get(n.name).key)
+      : dynInfo(n) !== null
       ? dynInfo(n).text
       : n.type === 'ConditionalExpression'
         ? '(' + src(n.test) + ') ? ' + exprCode(n.consequent) + ' : ' + exprCode(n.alternate)
@@ -248,9 +268,12 @@ function collectEdits(code, ast, importedG4 = new Map()) {
     if (!/^[A-Z][A-Za-z]+(?:[ -][A-Za-z0-9'’]+){1,7}[.!?]?$/.test(key) || !isDisplayText(key)) return false;
     return !/^(?:Strong|Weak|Good|Fair|Excellent|Neutral|Normal|Typical|Modest|Calm|Bumpy|Wild|Aggressive|Defensive|Comfortable|Painful|Severe|Negative|Positive|Buy|Sell|Hold|Bullish|Bearish)$/.test(key);
   };
+  const labelSingle = (raw) => labelWord(raw) && norm(raw).length >= 3;
   const proseExpr = (n) => literalText(n) !== null
-    ? (isProse(literalText(n)) || shortStatus(literalText(n)) ? wrap(literalText(n)) : null)
-    : (n = unwrapTs(n), n?.type === 'ConditionalExpression')
+    ? (isProse(literalText(n)) || shortStatus(literalText(n)) || labelSingle(literalText(n)) ? wrap(literalText(n)) : null)
+    : (n = unwrapTs(n), n?.type === 'Identifier' && g4Locals.has(n.name))
+      ? wrap(g4Locals.get(n.name).key)
+      : n?.type === 'ConditionalExpression'
       ? (proseExpr(n.consequent) || proseExpr(n.alternate) ? '(' + src(n.test) + ') ? ' + (proseExpr(n.consequent) || src(n.consequent)) + ' : ' + (proseExpr(n.alternate) || src(n.alternate)) : null)
       : n?.type === 'LogicalExpression'
         ? (proseExpr(n.right) ? '(' + src(n.left) + ') ' + n.operator + ' ' + proseExpr(n.right) : null)
@@ -267,8 +290,12 @@ function collectEdits(code, ast, importedG4 = new Map()) {
     const n = el?.openingElement?.name;
     return n?.type === 'JSXIdentifier' ? n.name : null;
   };
+  const isNavInlineTag = (el) => {
+    const tag = tagName(el);
+    return (tag === 'Link' || tag === 'a') && (el?.openingElement?.attributes || []).some((a) => a.type === 'JSXAttribute' && (a.name?.name === 'to' || a.name?.name === 'href'));
+  };
   const simpleInlineText = (el) => {
-    if (!INLINE_TEXT_TAGS.has(tagName(el))) return null;
+    if (!INLINE_TEXT_TAGS.has(tagName(el)) && !isNavInlineTag(el)) return null;
     let ok = true;
     let text = '';
     const rec = (n) => {
@@ -281,6 +308,11 @@ function collectEdits(code, ast, importedG4 = new Map()) {
     };
     for (const c of el.children || []) rec(c);
     return ok && norm(text).length > 0 ? text : null;
+  };
+  const simpleInlineOk = (el) => {
+    const simple = simpleInlineText(el);
+    if (simple === null || !isInlineDisplayText(simple)) return false;
+    return !(['code', 'kbd', 'samp'].includes(tagName(el)) && !norm(simple).includes(' ') && /[(){}[\]=<>/\\]/.test(norm(simple)));
   };
   const skipJsxRanges = [];
   walkParent(ast, (node) => {
@@ -304,23 +336,25 @@ function collectEdits(code, ast, importedG4 = new Map()) {
           }
         }
         const combined = norm(parts.join(''));
-        if (hasText && combined.includes(' ') && isDisplayText(combined)) {
+        const rawTextAll = run.map((c) => c.type === 'JSXText' ? c.value : '').join('');
+        if (hasText && combined.includes(' ') && isDisplayText(combined) && !/\{\d+\}/.test(rawTextAll)) {
           const first = run[0];
           const last = run[run.length - 1];
           const elemSrc = elems.map((el, idx) => {
             const withKey = (openSrc) => el.type === 'JSXElement' && !el.openingElement.attributes.some((a) => a.type === 'JSXAttribute' && a.name?.name === 'key')
               ? (openSrc.endsWith('/>') ? openSrc.slice(0, -2).replace(/\s+$/, '') + ` key="g5-${idx}" />` : openSrc.replace(/>$/, ` key="g5-${idx}">`))
               : openSrc;
-            const simple = simpleInlineText(el);
-            if (simple !== null && /^[a-z]{3,}$/.test(norm(simple)) && !/^(?:var|let|const|type|async|await|true|false|null)$/.test(norm(simple))) {
-              const innerCode = el.children.map((c) => c.type === 'JSXText' && norm(c.value) ? `{${wrap(c.value)}}` : src(c)).join('');
-              return withKey(src(el.openingElement)) + innerCode + src(el.closingElement);
+            if (simpleInlineOk(el)) {
+              const innerCode = el.children.map((c) => c.type === 'JSXText' && norm(c.value) && isInlineDisplayText(c.value) ? `{${wrap(c.value)}}` : src(c)).join('');
+              return withKey(src(el.openingElement)) + innerCode + src(el.closingElement || el.openingElement);
             }
             return el.type === 'JSXElement'
               ? withKey(src(el.openingElement)) + code.slice(el.openingElement.end, el.closingElement ? el.closingElement.start : el.end) + src(el.closingElement || el.openingElement)
               : src(el);
           });
-          const text = `{globalThis.__openalgoT(${JSON.stringify(combined)}).split(/(\\{\\d+\\})/).map((p) => /^\\{\\d+\\}$/.test(p) ? ([${elemSrc.join(',')}][Number(p.slice(1, -1))]) : p)}`;
+          const text = elems.length === 0
+            ? `{${wrap(combined)}}`
+            : `{globalThis.__openalgoT(${JSON.stringify(combined)}).split(/(\\{\\d+\\})/).map((p) => /^\\{\\d+\\}$/.test(p) && Number(p.slice(1, -1)) < ${elems.length} ? [${elemSrc.join(',')}][Number(p.slice(1, -1))] : p)}`;
           edits.push({ start: first.start, end: last.end, text });
           skipJsxRanges.push([first.start, last.end]);
         }
@@ -346,8 +380,9 @@ function collectEdits(code, ast, importedG4 = new Map()) {
     for (const d of declNode.declarations) {
       if (d.id?.type !== 'Identifier' || !d.init || d.init.type !== 'StringLiteral') continue;
       const key = norm(d.init.value);
-      if (!key.includes(' ') || !isDisplayText(key)) continue;
-      const entry = { name: d.id.name, key, exported: isExported, fnRefs: [], topCount: 0 };
+      const isLabelConst = G4_LABEL_CONST_NAMES.has(d.id.name);
+      if (isLabelConst ? (!isDisplayText(key) || !labelWord(key)) : (!key.includes(' ') || !isDisplayText(key))) continue;
+      const entry = { name: d.id.name, key, exported: isExported, fnRefs: [], topCount: 0, lazyRef: isLabelConst };
       g4Locals.set(d.id.name, entry);
       g4DeclStarts.add(d.start);
     }
@@ -398,6 +433,7 @@ function collectEdits(code, ast, importedG4 = new Map()) {
     };
     visitG4(ast, false, new Set());
     for (const entry of g4Locals.values()) {
+      if (entry.lazyRef) { for (const [s, e] of entry.fnRefs) edits.push({ start: s, end: e, text: wrap(entry.key) }); continue; }
       if (entry.topCount > 0 || entry.fnRefs.length === 0) continue;
       for (const [s, e] of entry.fnRefs) edits.push({ start: s, end: e, text: wrap(entry.key) });
     }
@@ -407,6 +443,154 @@ function collectEdits(code, ast, importedG4 = new Map()) {
     if (u?.type === 'Identifier' && g4Locals.has(u.name)) return wrap(g4Locals.get(u.name).key);
     return src(e);
   };
+
+  const lazyArrays = new Map();
+  for (const stmt of ast.program.body) {
+    const declNode = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
+    if (declNode?.type !== 'VariableDeclaration') continue;
+    for (const d of declNode.declarations) {
+      if (d.id?.type !== 'Identifier' || !/PHRASES?$/.test(d.id.name)) continue;
+      const init = unwrapTs(d.init);
+      if (init?.type !== 'ArrayExpression' || init.elements.length < 2 || init.elements.length > 20) continue;
+      const vals = init.elements.map((el) => literalText(el));
+      if (vals.some((v) => v === null || !isDisplayText(v) || !(labelWord(v) || isPropCopy(v)))) continue;
+      lazyArrays.set(d.id.name, vals.map((v) => wrap(v)).join(', '));
+    }
+  }
+  if (lazyArrays.size > 0) {
+    const lazyRefs = [];
+    const visitLazy = (v, inFn, shadowed, parent = null, key = null) => {
+      if (!v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (const x of v) visitLazy(x, inFn, shadowed, parent, key); return; }
+      if (typeof v.type !== 'string') return;
+      if (v.type === 'Identifier' && lazyArrays.has(v.name) && !shadowed.has(v.name) && isReadRef(v, parent, key)) {
+        const badLookup = (parent?.type === 'MemberExpression' || parent?.type === 'OptionalMemberExpression') && parent.object === v && ['find', 'findIndex', 'includes', 'indexOf', 'some'].includes(parent.property?.name);
+        if (inFn && !badLookup) lazyRefs.push([v.start, v.end, lazyArrays.get(v.name)]);
+      }
+      let nextShadow = shadowed;
+      if (FN_TYPES.has(v.type)) {
+        nextShadow = new Set(shadowed);
+        bindPattern(v.id, nextShadow);
+        for (const p of v.params || []) bindPattern(p, nextShadow);
+      }
+      for (const [k, child] of Object.entries(v)) if (!SKIP_WALK.has(k)) visitLazy(child, inFn || FN_TYPES.has(v.type), nextShadow, v, k);
+    };
+    visitLazy(ast, false, new Set());
+    for (const [s, e, arrSrc] of lazyRefs) edits.push({ start: s, end: e, text: '[' + arrSrc + ']' });
+  }
+
+  const setterKeysBySetter = new Map();
+  const stateKeysByVar = new Map();
+  const objTranslatedKeys = new Set();
+  walk(ast, (node) => {
+    if (node.type === 'CallExpression') {
+      const cn = node.callee?.type === 'MemberExpression' ? node.callee.property?.name : node.callee?.name;
+      const arg = node.arguments?.[0];
+      const lv = literalText(arg);
+      if (cn && /^set[A-Z]/.test(cn || '') && lv !== null && isDisplayText(lv)) {
+        if (!setterKeysBySetter.has(cn)) setterKeysBySetter.set(cn, new Set());
+        setterKeysBySetter.get(cn).add(norm(lv));
+      }
+    }
+    if (node.type === 'ObjectProperty' && !node.computed) {
+      const pk = node.key?.type === 'Identifier' || node.key?.type === 'StringLiteral' ? node.key.name ?? node.key.value : null;
+      const pv = literalText(node.value);
+      if (pk && OBJ_KEYS.includes(pk) && pv !== null && isDisplayText(pv)) objTranslatedKeys.add(norm(pv));
+    }
+  });
+  const fnReturnInfo = (fnNode) => {
+    const keys = new Set();
+    let translated = false;
+    const visitRet = (v, nested) => {
+      if (!v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (const x of v) visitRet(x, nested); return; }
+      if (typeof v.type !== 'string') return;
+      if (FN_TYPES.has(v.type) && v !== fnNode) return;
+      if (v.type === 'ReturnStatement' && v.argument) {
+        const collectLit = (x) => {
+          x = unwrapTs(x);
+          const l = literalText(x);
+          if (l !== null && (isProse(l) || shortStatus(l) || labelSingle(l))) { keys.add(norm(l)); translated = true; return; }
+          if (x?.type === 'ConditionalExpression') { collectLit(x.consequent); collectLit(x.alternate); }
+        };
+        collectLit(v.argument);
+        return;
+      }
+      for (const [k, c] of Object.entries(v)) if (!SKIP_WALK.has(k)) visitRet(c, false);
+    };
+    visitRet(fnNode.body, false);
+    return translated ? keys : null;
+  };
+  const allFnsInFile = new Map(importedLabelFns);
+  walk(ast, (n) => {
+    if (!FN_TYPES.has(n.type)) return;
+    const name = n.id?.name;
+    if (name && !allFnsInFile.has(name)) { const r = fnReturnInfo(n); if (r) allFnsInFile.set(name, r); }
+  });
+  walk(ast, (n) => {
+    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && FN_TYPES.has(unwrapTs(n.init)?.type || '')) {
+      const r = fnReturnInfo(unwrapTs(n.init));
+      if (r && !allFnsInFile.has(n.id.name)) allFnsInFile.set(n.id.name, r);
+    }
+  });
+  walk(ast, (n) => {
+    if (n.type === 'VariableDeclarator' && n.id?.type === 'ArrayPattern' && n.init?.type === 'CallExpression' && n.init.callee?.name === 'useState') {
+      const [valPat, setPat] = n.id.elements;
+      const iv = literalText(n.init.arguments?.[0]);
+      if (valPat?.type === 'Identifier' && setPat?.type === 'Identifier' && iv !== null && labelWord(iv)) {
+        if (!setterKeysBySetter.has(setPat.name)) setterKeysBySetter.set(setPat.name, new Set([norm(iv)]));
+        else setterKeysBySetter.get(setPat.name).add(norm(iv));
+      }
+    }
+  });
+  walk(ast, (v) => {
+    if (v.type === 'VariableDeclarator' && v.id?.type === 'ArrayPattern' && v.init?.type === 'CallExpression' && v.init.callee?.name === 'useState') {
+      const [valPat, setPat] = v.id.elements;
+      if (valPat?.type === 'Identifier' && setPat?.type === 'Identifier' && setterKeysBySetter.has(setPat.name)) {
+        stateKeysByVar.set(valPat.name, setterKeysBySetter.get(setPat.name));
+      }
+    }
+  });
+
+  walkParent(ast, (node) => {
+    if (node.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(node.operator)) {
+      const wrapSide = (translatedNode, litNode) => {
+        if (!litNode || literalText(litNode) === null) return;
+        const key = norm(literalText(litNode));
+        if (!isDisplayText(key) || TRADE_ENUMS.has(key) || key === 'OpenAlgo' || /^[A-Z][A-Z0-9_]*$/.test(key)) return;
+        let keySet = null;
+        const tn = unwrapTs(translatedNode);
+        if (tn?.type === 'Identifier') keySet = stateKeysByVar.get(tn.name) || null;
+        // Scope-aware lookup: search enclosing variable declarators for tn
+        if (!keySet) {
+          let found = null;
+          walk(ast, (vd) => {
+            if (found || vd.type !== 'VariableDeclarator' || vd.id?.type !== 'Identifier' || vd.id.name !== tn?.name) return;
+            const init = unwrapTs(vd.init);
+            if (init?.type === 'CallExpression' && init.callee?.type === 'Identifier' && allFnsInFile.has(init.callee.name)) found = allFnsInFile.get(init.callee.name);
+          });
+          keySet = found;
+        }
+        if (keySet && keySet.has(key)) {
+          edits.push({ start: litNode.start, end: litNode.end, text: wrap(key) });
+        }
+      };
+      wrapSide(node.left, node.right);
+      wrapSide(node.right, node.left);
+    }
+    if (node.type === 'SwitchStatement') {
+      const disc = unwrapTs(node.discriminant);
+      if (disc?.type === 'MemberExpression' && !disc.computed && disc.property?.name && OBJ_KEYS.includes(disc.property.name)) {
+        for (const cs of node.cases || []) {
+          if (!cs.test) continue;
+          const lv = literalText(cs.test);
+          if (lv !== null && objTranslatedKeys.has(norm(lv)) && isDisplayText(lv) && !/^[A-Z][A-Z0-9_]*$/.test(norm(lv))) {
+            edits.push({ start: cs.test.start, end: cs.test.end, text: wrap(lv) });
+          }
+        }
+      }
+    }
+  });
 
   const lazyJsxVars = new Set();
   const lazyJsxInits = [];
@@ -429,11 +613,26 @@ function collectEdits(code, ast, importedG4 = new Map()) {
   walk(ast, (node, inFn) => {
     if (node.type === 'JSXText') {
       if (inSkippedJsx(node)) return;
-      if (isDisplayText(node.value)) edits.push({ start: node.start, end: node.end, text: `{${wrap(node.value)}}` });
+      if (isDisplayText(node.value)) edits.push({ start: node.start, end: node.end, text: `${/^\s/.test(node.value) ? ' ' : ''}{${wrap(node.value)}}` });
       else if (norm(node.value) === 'to') edits.push({ start: node.start, end: node.end, text: `{${wrap('to')}}` });
       return;
     }
     if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
+      const kids = node.children || [];
+      for (let i = 0; i + 3 < kids.length; i++) {
+        const [a, sep, b, tail] = kids.slice(i, i + 4);
+        if (a.type === 'JSXExpressionContainer' && b.type === 'JSXExpressionContainer'
+          && sep.type === 'JSXText' && tail.type === 'JSXText'
+          && /^\s+of\s+$/.test(sep.value) && /^\s*tokens\b/.test(tail.value)) {
+          const sk = '{0} of {1} tokens';
+          const exprText = `${wrap(sk)}.split("{0}").join(String(${src(a.expression)})).split("{1}").join(String(${src(b.expression)}))`;
+          const rangeStart = a.start;
+          const rangeEnd = tail.end;
+          edits.push({ start: rangeStart, end: rangeEnd, text: '{' + exprText + '}' });
+          skipJsxRanges.push([rangeStart, rangeEnd]);
+          i += 3;
+        }
+      }
       for (const child of node.children || []) {
         if (child.type === 'JSXExpressionContainer' && child.expression?.type === 'Identifier' && lazyJsxVars.has(child.expression.name)) {
           edits.push({ start: child.expression.start, end: child.expression.end, text: `${child.expression.name}()` });
@@ -461,9 +660,27 @@ function collectEdits(code, ast, importedG4 = new Map()) {
       }
       return;
     }
+    if (node.type === 'CallExpression' && node.callee?.name === 'useState') {
+      const iv = literalText(node.arguments?.[0]);
+      if (iv !== null && labelWord(iv) && node.arguments[0].type === 'StringLiteral') {
+        edits.push({ start: node.arguments[0].start, end: node.arguments[0].end, text: wrap(iv) });
+      }
+      return;
+    }
+    if (node.type === 'AssignmentPattern') {
+      const pk = node.left?.type === 'Identifier' ? node.left.name : null;
+      const rv = literalText(node.right);
+      if (pk && rv !== null && !NON_DISPLAY_KEYS.has(pk) && isDisplayText(rv)) {
+        if (DEFAULT_LABEL_PARAMS.has(pk) || labelWord(rv) || isProse(rv)) {
+          edits.push({ start: node.right.start, end: node.right.end, text: wrap(rv) });
+        }
+      }
+      return;
+    }
     if (node.type === 'VariableDeclarator' && g4DeclStarts.has(node.start)) return;
 
     if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && /^[A-Z][A-Z0-9_]*$/.test(node.id.name)) {
+      if (g4DeclStarts.has(node.start)) return;
       if (literalText(node.init) !== null && literalText(node.init).includes(' ') && isDisplayText(literalText(node.init))) {
         edits.push({ start: node.init.start, end: node.init.end, text: wrap(literalText(node.init)) });
       } else if (node.init?.type === 'ObjectExpression') {
@@ -609,6 +826,11 @@ function collectEdits(code, ast, importedG4 = new Map()) {
         if (!CALL_ARG_SKIP.test(baseName) && !CALL_ARG_SKIP.test(calleeSrc) && !TRADE_ENUMS.has(calleeSrc)) {
           for (const a of node.arguments || []) {
             if (!a || a.type === 'SpreadElement' || a.type === 'JSXNamespacedName') continue;
+            const al = literalText(a);
+            if (al !== null && !isProse(al) && !shortStatus(al)) {
+              if (LABEL_ARG_CALLEES.has(baseName) && labelWord(al)) edits.push({ start: a.start, end: a.end, text: wrap(al) });
+              continue;
+            }
             const t = proseExpr(a);
             if (t) {
               const branches = a.type === 'ConditionalExpression' ? [a.consequent, a.alternate] : a.type === 'LogicalExpression' ? [a.right] : [a];
@@ -740,6 +962,8 @@ function scanG4Exports(rootDir, parser) {
   };
   try { listDir(baseDir); } catch { return new Map(); }
   const exportedByFile = new Map();
+  const labelFnsByFile = new Map();
+  const allFilesSet = new Set(files);
   for (const file of files) {
     let ast;
     try {
@@ -755,7 +979,7 @@ function scanG4Exports(rootDir, parser) {
       for (const d of decl.declarations) {
         if (d.id?.type !== 'Identifier' || d.init?.type !== 'StringLiteral') continue;
         const key = norm(d.init.value);
-        if (key.includes(' ') && isDisplayText(key)) map.set(d.id.name, key);
+        if (key.includes(' ') && isDisplayText(key) && !G4_LABEL_CONST_NAMES.has(d.id.name)) map.set(d.id.name, key);
       }
     };
     for (const stmt of ast.program.body) {
@@ -776,14 +1000,81 @@ function scanG4Exports(rootDir, parser) {
       }
     }
     if (map.size) exportedByFile.set(file, map);
+
+    // Collect functions returning translated display strings (top-level and exported functions)
+    const localFnRet = new Map();
+    const exportedNames = new Set();
+    for (const st of ast.program.body) {
+      if (st.type === 'FunctionDeclaration' && st.id) {
+        exportedNames.add(st.id.name);
+        const ks = fnLabelKeys(st);
+        if (ks) localFnRet.set(st.id.name, ks);
+      } else if (st.type === 'ExportNamedDeclaration') {
+        if (st.declaration?.type === 'FunctionDeclaration' && st.declaration.id) {
+          const ks = fnLabelKeys(st.declaration);
+          if (ks) localFnRet.set(st.declaration.id.name, ks);
+        } else if (st.declaration?.type === 'VariableDeclaration') {
+          for (const d of st.declaration.declarations) {
+            if (d.id?.type === 'Identifier' && FN_TYPES.has(d.init?.type)) {
+              const ks = fnLabelKeys(d.init);
+              if (ks) localFnRet.set(d.id.name, ks);
+            }
+          }
+        }
+      } else if (st.type === 'VariableDeclaration') {
+        for (const d of st.declarations) {
+          if (d.id?.type === 'Identifier' && FN_TYPES.has(d.init?.type)) {
+            const ks = fnLabelKeys(d.init);
+            if (ks) localFnRet.set(d.id.name, ks);
+          }
+        }
+      }
+    }
+    if (localFnRet.size) labelFnsByFile.set(file, localFnRet);
   }
-  return exportedByFile;
+  return { exportedByFile, labelFnsByFile, allFilesSet };
+}
+
+function fnLabelKeys(fnNode) {
+  const keys = new Set();
+  let translated = false;
+  const visitRet = (v) => {
+    if (!v || typeof v !== 'object') return;
+    if (Array.isArray(v)) { for (const x of v) visitRet(x); return; }
+    if (typeof v.type !== 'string') return;
+    if (FN_TYPES.has(v.type) && v !== fnNode) return;
+    if (v.type === 'ReturnStatement' && v.argument) {
+      const collectLit = (x) => {
+        while (x && ['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TypeCastExpression'].includes(x.type)) x = x.expression;
+        const l = x?.type === 'StringLiteral' ? x.value : (x?.type === 'TemplateLiteral' && x.expressions.length === 0 ? x.quasis[0].value.cooked : null);
+        if (l !== null && (isProse(l) || labelWord(l) || (norm(l).includes(' ') && isDisplayText(l) && /^[A-Z][A-Za-z]+(?:[ -][A-Za-z0-9'’]+){1,7}[.!?]?$/.test(norm(l))))) {
+          keys.add(norm(l)); translated = true; return;
+        }
+        if (x?.type === 'ConditionalExpression') { collectLit(x.consequent); collectLit(x.alternate); }
+      };
+      collectLit(v.argument);
+      return;
+    }
+    for (const [k, c] of Object.entries(v)) if (!SKIP_KEYS.has(k)) visitRet(c);
+  };
+  visitRet(fnNode.body);
+  return translated ? keys : null;
 }
 
 export function miniappI18nPlugin(frontendDir) {
   const rootDir = resolve(frontendDir);
   const parser = createRequire(join(rootDir, 'package.json'))('@babel/parser');
-  const exportedByFile = scanG4Exports(rootDir, parser);
+  const { exportedByFile, labelFnsByFile, allFilesSet } = scanG4Exports(rootDir, parser);
+  const resolveAnyImport = (fromFile, source) => {
+    let base;
+    if (source.startsWith('.')) base = resolve(dirname(fromFile), source);
+    else if (source.startsWith('@/')) base = resolve(rootDir, 'src', source.slice(2));
+    else return null;
+    for (const cand of [base, base + '.ts', base + '.tsx', base + '.js', join(base, 'index.ts'), join(base, 'index.tsx')]) {
+      if (allFilesSet.has(cand)) return cand;
+    }
+    return null;
+  };
   const resolveImport = (fromFile, source) => {
     let base;
     if (source.startsWith('.')) base = resolve(dirname(fromFile), source);
@@ -828,7 +1119,20 @@ export function miniappI18nPlugin(frontendDir) {
           }
         }
       }
-      const kept = collectEdits(code, ast, importedG4);
+      const importedLabelFns = new Map();
+      for (const stmt of ast.program.body) {
+        if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type') continue;
+        const target = resolveAnyImport(file, stmt.source.value);
+        const fmap = target ? labelFnsByFile.get(target) : null;
+        if (!fmap) continue;
+        for (const sp of stmt.specifiers) {
+          if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type') {
+            const expName = sp.imported.name || sp.imported.value;
+            if (fmap.has(expName)) importedLabelFns.set(sp.local.name, fmap.get(expName));
+          }
+        }
+      }
+      const kept = collectEdits(code, ast, importedG4, importedLabelFns);
       let out = code;
       for (const item of kept.sort((a, b) => b.start - a.start)) {
         out = out.slice(0, item.start) + item.text + out.slice(item.end);
