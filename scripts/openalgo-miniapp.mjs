@@ -14,7 +14,15 @@ function isDisplayText(raw) {
   if (!/[A-Za-z]/.test(key)) return false;
   if (/^(?:https?:\/\/|www\.)\S+$/i.test(key) || /\/\/[a-z0-9-]+\.[a-z]{2,}/i.test(key) && !key.includes(' ')) return false;
   if (/^(?:\/|\.\/|\.\.\/|~\/|@\/)/.test(key) || /^[a-zA-Z]:[\\/]/.test(key)) return false;
-  if (/[{}]/.test(key) || /var\(--|calc\(/i.test(key)) return false;
+  const bare = key.replace(/\{\d+\}/g, '');
+  if (/[{}]/.test(bare) || /var\(--|calc\(/i.test(key)) return false;
+  if (/^(?:Ctrl|Cmd|Alt|Shift|Meta|Control)\s*\+/i.test(key)) return false;
+  if (key.split(' ').every((t) => /^(?:Ctrl|Cmd|Alt|Shift|Meta|Control)(?:\+\w+)*$/i.test(t))) return false;
+  if (/<\/?[a-zA-Z][^>]*>/.test(key) || /<\/?(?:div|span|p|strong|br|ul|ol|li|table|svg|path)\b/i.test(key)) return false;
+  if (/^[\[{][\s\S]*[\]}]$/.test(bare) && /["']/.test(key)) return false;
+  if (/(?:^|\s|[?&])[A-Za-z_]\w*=[^\s]+/.test(key) && !/[A-Za-z]\s+[A-Za-z]/.test(key.replace(/(?:^|\s|[?&])[A-Za-z_]\w*=[^\s]+/g, ''))) return false;
+  if (key.split(' ').length >= 1 && key.split(' ').every((t) => /^[\w.]+=[^\s]+$/.test(t))) return false;
+  if (/\/[gimsuy]+$/.test(key) || /(?:\\[dwsWSD]|\[\^?[A-Za-z0-9-]+\])/.test(key)) return false;
   if (/^[Mm][MLHVCSQTAZmlhvcsqtaz0-9.,\s-]*\d[MLHVCSQTAZmlhvcsqtaz0-9.,\s-]*$/.test(key)) return false;
   if (/solid\b|rgb\(|rgba\(|hsl\(|oklab/i.test(key) || /\d\s*(?:px|rem|em|fr)\b/i.test(key)) return false;
   if (/^#[0-9a-fA-F]{3,8}\b/.test(key) || key.split(' ').every((t) => /^-?\d+(?:\.\d+)?%$/.test(t))) return false;
@@ -26,6 +34,7 @@ function isDisplayText(raw) {
   if (/monospace|sans-serif/.test(key) || /^\(.*:\s*\d/.test(key) || /^\d+px/.test(key)) return false;
   const twHits = (key.match(TAILWIND_TOKEN) || []).length;
   if (twHits >= 2) return false;
+  if (/\s@[a-z0-9]+:/.test(key)) return false;
   if (twHits >= 1 && tokens.every((t) => /^[\w:[\]/%.-]+$/.test(t))) return false;
   if (tokens.length >= 2 && tokens.filter((t) => t.includes('-')).length / tokens.length >= 0.6
     && tokens.some((t) => /-\d/.test(t))) return false;
@@ -43,6 +52,15 @@ const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'descri
 const STR_ARRAY_KEYS = ['items', 'notes', 'requirements', 'installSteps', 'tags'];
 const NON_DISPLAY_KEYS = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers', 'className', 'bodyClassName', 'inputClassName', 'd', 'viewBox', 'fill', 'stroke', 'points', 'role', 'htmlFor', 'target', 'rel', 'accept', 'autoComplete', 'inputMode', 'aria-keyshortcuts', 'width', 'height', 'style', 'color', 'background', 'border', 'margin', 'padding', 'display', 'position', 'top', 'left', 'right', 'bottom', 'transform', 'transition', 'opacity', 'flex', 'gridTemplateColumns', 'gridTemplateRows', 'icon', 'cols', 'columns', 'rows', 'span', 'colSpan', 'rowSpan', 'borderTop', 'borderBottom', 'borderLeft', 'borderRight', 'borderRadius', 'borderColor', 'borderWidth', 'borderStyle', 'outline', 'outlineColor', 'boxShadow', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'justifyContent', 'alignItems', 'alignSelf', 'flexDirection', 'flexWrap', 'gap', 'rowGap', 'columnGap', 'zIndex', 'overflow', 'overflowX', 'overflowY', 'visibility', 'cursor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'backgroundColor', 'backgroundImage', 'objectFit', 'aspectRatio', 'whiteSpace', 'textOverflow', 'pointerEvents', 'userSelect', 'filter', 'backdropFilter', 'gridColumn', 'gridRow', 'gridArea', 'inset', 'command', 'cmd', 'symbol', 'exchange', 'segment', 'broker', 'pricetype']);
 const CONST_MAP_SKIP = NON_DISPLAY_KEYS;
+const NON_VAR_NAME = /(?:Class|Style|Icon|Url|URL|Path|Href|Src|Key|Id|Color|Mode|Type|Status|Variant|Code|Query|Route|Token|Size)$|^(?:class|style|icon|url|path|href|src|key|id|color|bg|border|type|mode|status|variant|code|query|route|endpoint|cmd|command|symbol|exchange|segment|broker|pricetype)(?:_|$)/i;
+const isProse = (raw) => norm(raw).includes(' ') && isDisplayText(raw);
+const badDynamicSkeleton = (key, first) => {
+  if (/^(?:\.\/|\.\.\/|\/|~\/|https?:\/\/|www\.)/i.test(first.trim())) return true;
+  if (/\[?&?\{0\}[?&]|[?&][A-Za-z_]\w*=|\?\{0\}/.test(key) || /\.\s*\{0\}\s*\.(?:js|ts|py|json|css|svg|png|csv)\b/.test(key)) return true;
+  if (/import\s*\(?\s*['"`]?\{0\}/.test(key)) return true;
+  if (/^translate\(/i.test(key.trim())) return true;
+  return false;
+};
 const ARRAY_KEY_SKIP = new Set(['class', 'classes', 'classname', 'classnames', 'style', 'styles', 'icon', 'icons', 'path', 'paths', 'url', 'urls', 'href', 'hrefs', 'options', 'values', 'keys', 'ids', 'fields', 'columns', 'cols', 'types', 'modes', 'statuses', 'names', 'commands', 'routes', 'endpoints', 'params', 'extensions', 'mimes', 'headers', 'tokens', 'symbols', 'brokers', 'exchanges']);
 
 function isPropCopy(raw) {
@@ -76,18 +94,77 @@ function collectEdits(code, ast) {
     ? (n.quasis[0].value.cooked ?? n.quasis[0].value.raw)
     : null;
   const literalText = (n) => n?.type === 'StringLiteral' ? n.value : staticTpl(n);
+  const dynInfo = (n) => {
+    if (n?.type === 'TemplateLiteral' && n.expressions.length > 0) {
+      const first = n.quasis[0].value.cooked ?? n.quasis[0].value.raw;
+      let skeleton = '';
+      for (let i = 0; i < n.quasis.length; i++) {
+        if (i > 0) skeleton += '{' + (i - 1) + '}';
+        skeleton += n.quasis[i].value.cooked ?? n.quasis[i].value.raw;
+      }
+      const key = norm(skeleton);
+      if (!key.includes(' ') || !isDisplayText(skeleton) || badDynamicSkeleton(key, first)) return null;
+      const exprs = n.expressions;
+      const text = wrap(skeleton) + exprs.map((e, i) => '.split(' + JSON.stringify('{' + i + '}') + ').join(String((' + src(e) + ')))').join('');
+      return { key, text };
+    }
+    if (n?.type === 'BinaryExpression' && n.operator === '+') {
+      const terms = [];
+      const rec = (x) => {
+        if (x?.type === 'BinaryExpression' && x.operator === '+') { rec(x.left); rec(x.right); }
+        else terms.push(x);
+      };
+      rec(n);
+      const chunks = [];
+      const exprs = [];
+      let buf = '';
+      let hasLit = false;
+      for (const t of terms) {
+        const lt = literalText(t);
+        if (lt !== null) { buf += lt; hasLit = true; }
+        else if (t?.type === 'TemplateLiteral' && t.expressions.length) {
+          hasLit = true;
+          for (let i = 0; i < t.quasis.length; i++) {
+            if (i > 0) { chunks.push(buf); buf = ''; exprs.push(t.expressions[i - 1]); }
+            buf += t.quasis[i].value.cooked ?? t.quasis[i].value.raw;
+          }
+        } else { chunks.push(buf); buf = ''; exprs.push(t); }
+      }
+      chunks.push(buf);
+      if (!hasLit) return null;
+      const skeleton = chunks.map((c, i) => i < exprs.length ? c + '{' + i + '}' : c).join('');
+      const key = norm(skeleton);
+      if (!key.includes(' ') || !isDisplayText(skeleton) || badDynamicSkeleton(key, chunks[0] || skeleton)) return null;
+      const text = exprs.length === 0
+        ? wrap(skeleton)
+        : wrap(skeleton) + exprs.map((e, i) => '.split(' + JSON.stringify('{' + i + '}') + ').join(String((' + src(e) + ')))').join('');
+      return { key, text };
+    }
+    return null;
+  };
   const hasDisplay = (n) => literalText(n) !== null
     ? isDisplayText(literalText(n))
-    : n?.type === 'ConditionalExpression'
-      ? (hasDisplay(n.consequent) || hasDisplay(n.alternate))
-      : n?.type === 'LogicalExpression' && hasDisplay(n.right);
+    : dynInfo(n) !== null
+      ? true
+      : n?.type === 'ConditionalExpression'
+        ? (hasDisplay(n.consequent) || hasDisplay(n.alternate))
+        : n?.type === 'LogicalExpression' && hasDisplay(n.right);
   const exprCode = (n) => literalText(n) !== null
     ? wrap(literalText(n))
-    : n.type === 'ConditionalExpression'
-      ? `(${src(n.test)}) ? ${exprCode(n.consequent)} : ${exprCode(n.alternate)}`
-      : n.type === 'LogicalExpression'
-        ? `(${src(n.left)}) ${n.operator} ${exprCode(n.right)}`
-        : src(n);
+    : dynInfo(n) !== null
+      ? dynInfo(n).text
+      : n.type === 'ConditionalExpression'
+        ? '(' + src(n.test) + ') ? ' + exprCode(n.consequent) + ' : ' + exprCode(n.alternate)
+        : n.type === 'LogicalExpression'
+          ? '(' + src(n.left) + ') ' + n.operator + ' ' + exprCode(n.right)
+          : src(n);
+  const proseExpr = (n) => literalText(n) !== null
+    ? (isProse(literalText(n)) ? wrap(literalText(n)) : null)
+    : n?.type === 'ConditionalExpression'
+      ? (proseExpr(n.consequent) || proseExpr(n.alternate) ? '(' + src(n.test) + ') ? ' + (proseExpr(n.consequent) || src(n.consequent)) + ' : ' + (proseExpr(n.alternate) || src(n.alternate)) : null)
+      : n?.type === 'LogicalExpression'
+        ? (proseExpr(n.right) ? '(' + src(n.left) + ') ' + n.operator + ' ' + proseExpr(n.right) : null)
+        : dynInfo(n)?.text || null;
   walk(ast, (node, inFn) => {
     if (node.type === 'JSXText' && isDisplayText(node.value)) {
       edits.push({ start: node.start, end: node.end, text: `{${wrap(node.value)}}` });
@@ -143,6 +220,31 @@ function collectEdits(code, ast) {
       }
       return;
     }
+    if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
+      const vn = node.id.name;
+      if (!NON_DISPLAY_KEYS.has(vn) && !NON_DISPLAY_KEYS.has(vn.toLowerCase()) && !NON_VAR_NAME.test(vn) && !/^[A-Z][A-Z0-9_]*$/.test(vn)) {
+        const text = proseExpr(node.init);
+        if (text) edits.push({ start: node.init.start, end: node.init.end, text });
+      }
+      return;
+    }
+    if (node.type === 'ReturnStatement' && node.argument) {
+      const text = proseExpr(node.argument);
+      if (text) edits.push({ start: node.argument.start, end: node.argument.end, text });
+      if (node.argument.type === 'CallExpression' && node.argument.callee?.type === 'Identifier'
+        && ['line', 'fail', 'agentErrorMessage', 'refused'].includes(node.argument.callee.name)) {
+        for (const a of node.argument.arguments) {
+          const t = proseExpr(a);
+          if (t) edits.push({ start: a.start, end: a.end, text: t });
+        }
+      }
+      return;
+    }
+    if (node.type === 'ArrowFunctionExpression' && node.body && node.body.type !== 'BlockStatement') {
+      const text = proseExpr(node.body);
+      if (text) edits.push({ start: node.body.start, end: node.body.end, text });
+      return;
+    }
     if (node.type === 'ObjectProperty' && !node.computed) {
       if (node.value?.type === 'ArrayExpression') {
         for (const el of node.value.elements || []) {
@@ -185,8 +287,23 @@ function collectEdits(code, ast) {
         || (callee?.type === 'Identifier' && (TOAST_CALLEES.includes(callee.name) || DIRECT_CALLEES.includes(callee.name)
           || ['setError', 'setMessage', 'setSuccess', 'setInfo'].includes(callee.name) || /^set[A-Z]\w*(?:Error|Message|Notice|Toast|Alert)$/.test(callee.name)));
       const arg = node.arguments?.[0];
+      const isError = callee?.type === 'Identifier' && callee.name === 'Error';
       if (matched && hasDisplay(arg)) {
         edits.push({ start: arg.start, end: arg.end, text: exprCode(arg) });
+      } else if (isError && literalText(arg) !== null && isDisplayText(literalText(arg))) {
+        edits.push({ start: arg.start, end: arg.end, text: wrap(literalText(arg)) });
+      } else if (isError && arg && dynInfo(arg)) {
+        edits.push({ start: arg.start, end: arg.end, text: dynInfo(arg).text });
+      }
+      return;
+    }
+    if (node.type === 'NewExpression') {
+      const arg = node.arguments?.[0];
+      if (node.callee?.type === 'Identifier' && node.callee.name === 'Error' && arg) {
+        const text = literalText(arg) !== null
+          ? (isDisplayText(literalText(arg)) ? wrap(literalText(arg)) : null)
+          : dynInfo(arg)?.text || null;
+        if (text) edits.push({ start: arg.start, end: arg.end, text });
       }
       return;
     }
