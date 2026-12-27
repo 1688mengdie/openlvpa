@@ -112,12 +112,28 @@ function collectEdits(code, ast) {
   return kept;
 }
 
+const T_INIT_ID = 'openalgo-t-init';
+const T_INIT_RESOLVED = '\0openalgo-t-init';
+const T_INIT_CODE = [
+  'const g = globalThis;',
+  'g.__OPENALGO_DICT = g.__OPENALGO_DICT || {};',
+  "if (!g.__openalgoT) g.__openalgoT = (en) => g.app.t(g.__OPENALGO_DICT[en] || { 'en-US': en }, en);",
+].join('\n');
+
 export function miniappI18nPlugin(frontendDir) {
   const rootDir = resolve(frontendDir);
   const parser = createRequire(join(rootDir, 'package.json'))('@babel/parser');
   return {
     name: 'openalgo-miniapp-i18n',
     enforce: 'pre',
+    resolveId(source) {
+      if (source === T_INIT_ID) return T_INIT_RESOLVED;
+      return null;
+    },
+    load(id) {
+      if (id === T_INIT_RESOLVED) return T_INIT_CODE;
+      return null;
+    },
     transform(code, id) {
       const file = resolve(id.split('?')[0]);
       const rel = relative(rootDir, file);
@@ -155,7 +171,7 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     `  const plugin = miniappI18nPlugin(${JSON.stringify(frontend)});`,
     '  const cfg = mergeConfig(base, {',
     "    base: '/__miniapp__/',",
-    "    define: { global: 'globalThis' },",
+    "    define: { global: 'globalThis', 'process.env': '{}', 'process.env.NODE_ENV': '\"production\"' },",
     "    worker: { format: 'es' },",
     '    build: {',
     "      outDir: 'miniapp-dist',",

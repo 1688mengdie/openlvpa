@@ -1,3 +1,4 @@
+import 'openalgo-t-init';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './src/index.css';
@@ -6,11 +7,6 @@ import { installGlobalErrorReporter } from '@/utils/errorReporter';
 import App from './src/App.tsx';
 
 const w = globalThis as any;
-w.__OPENALGO_DICT = w.__OPENALGO_DICT || {};
-w.__openalgoT = (en: string) => {
-  const row = w.__OPENALGO_DICT[en];
-  return w.app.t(row || { 'en-US': en }, en);
-};
 w.__openalgoNavigate = (url: string) => {
   const u = new URL(String(url), w.location.origin);
   if (u.origin === w.location.origin) {
