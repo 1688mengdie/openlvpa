@@ -12,9 +12,15 @@ function isDisplayText(raw) {
   const key = norm(raw);
   if (key.length < 2 || key.length > 2000) return false;
   if (!/[A-Za-z]/.test(key)) return false;
-  if (/https?:\/\/|www\.|\/\/[a-z0-9-]+\.[a-z]{2,}/i.test(key)) return false;
+  if (/^(?:https?:\/\/|www\.)\S+$/i.test(key) || /\/\/[a-z0-9-]+\.[a-z]{2,}/i.test(key) && !key.includes(' ')) return false;
   if (/^(?:\/|\.\/|\.\.\/|~\/|@\/)/.test(key) || /^[a-zA-Z]:[\\/]/.test(key)) return false;
-  if (/[{}]/.test(key) || /var\(--|calc\(/.test(key)) return false;
+  if (/[{}]/.test(key) || /var\(--|calc\(/i.test(key)) return false;
+  if (/^[Mm][MLHVCSQTAZmlhvcsqtaz0-9.,\s-]*\d[MLHVCSQTAZmlhvcsqtaz0-9.,\s-]*$/.test(key)) return false;
+  if (/solid\b|rgb\(|rgba\(|hsl\(|oklab/i.test(key) || /\d\s*(?:px|rem|em|fr)\b/i.test(key)) return false;
+  if (/^#[0-9a-fA-F]{3,8}\b/.test(key) || key.split(' ').every((t) => /^-?\d+(?:\.\d+)?%$/.test(t))) return false;
+  if (/^(?:import|from|export|const|let|var|return)\b/.test(key) || /=>|===|!==|;\s*\S/.test(key)) return false;
+  if (/^=|^<|gradient\(/i.test(key) || /\b[a-z_]{2,}\.[a-z_]{2,}\s*\(|\bapi_key\s*=|\w+="\S|^get_[a-z_]+\(/i.test(key)) return false;
+  if (/:\s*(?:true|false)\b/.test(key) || /\bSymbol,Exchange\b/.test(key) || /^[A-Z0-9-]+,NSE\b/.test(key) || /\bxattr\s+-/.test(key)) return false;
   const tokens = key.split(' ');
   if (tokens.length >= 2 && tokens.filter((t) => t.includes('-') || t.includes(':')).length / tokens.length >= 0.7) return false;
   if (/monospace|sans-serif/.test(key) || /^\(.*:\s*\d/.test(key) || /^\d+px/.test(key)) return false;
@@ -32,10 +38,18 @@ function isDisplayText(raw) {
   return true;
 }
 
-const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage'];
+const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'ariaLabel', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage', 'accessibleLabel', 'action', 'allLabel', 'amountLabel', 'clearLabel', 'data-label', 'empty', 'expired', 'footnote', 'idleText', 'lede', 'message', 'note', 'percentLabel', 'sublabel'];
 const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group'];
 const STR_ARRAY_KEYS = ['items', 'notes', 'requirements', 'installSteps', 'tags'];
-const CONST_MAP_SKIP = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers']);
+const NON_DISPLAY_KEYS = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers', 'className', 'bodyClassName', 'inputClassName', 'd', 'viewBox', 'fill', 'stroke', 'points', 'role', 'htmlFor', 'target', 'rel', 'accept', 'autoComplete', 'inputMode', 'aria-keyshortcuts', 'width', 'height', 'style', 'color', 'background', 'border', 'margin', 'padding', 'display', 'position', 'top', 'left', 'right', 'bottom', 'transform', 'transition', 'opacity', 'flex', 'gridTemplateColumns', 'gridTemplateRows', 'icon', 'cols', 'columns', 'rows', 'span', 'colSpan', 'rowSpan', 'borderTop', 'borderBottom', 'borderLeft', 'borderRight', 'borderRadius', 'borderColor', 'borderWidth', 'borderStyle', 'outline', 'outlineColor', 'boxShadow', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'justifyContent', 'alignItems', 'alignSelf', 'flexDirection', 'flexWrap', 'gap', 'rowGap', 'columnGap', 'zIndex', 'overflow', 'overflowX', 'overflowY', 'visibility', 'cursor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'backgroundColor', 'backgroundImage', 'objectFit', 'aspectRatio', 'whiteSpace', 'textOverflow', 'pointerEvents', 'userSelect', 'filter', 'backdropFilter', 'gridColumn', 'gridRow', 'gridArea', 'inset', 'command', 'cmd', 'symbol', 'exchange', 'segment', 'broker', 'pricetype']);
+const CONST_MAP_SKIP = NON_DISPLAY_KEYS;
+const ARRAY_KEY_SKIP = new Set(['class', 'classes', 'classname', 'classnames', 'style', 'styles', 'icon', 'icons', 'path', 'paths', 'url', 'urls', 'href', 'hrefs', 'options', 'values', 'keys', 'ids', 'fields', 'columns', 'cols', 'types', 'modes', 'statuses', 'names', 'commands', 'routes', 'endpoints', 'params', 'extensions', 'mimes', 'headers', 'tokens', 'symbols', 'brokers', 'exchanges']);
+
+function isPropCopy(raw) {
+  const key = norm(raw);
+  if (!key.includes(' ') || !isDisplayText(key)) return false;
+  return /^[A-Z]/.test(key) || /\b(?:the|to|and|for|your|you|with|this|that)\b/i.test(key);
+}
 const TOAST_CALLEES = ['toast', 'message', 'notification', 'showToast'];
 const DIRECT_CALLEES = ['alert', 'confirm'];
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
@@ -118,24 +132,58 @@ function collectEdits(code, ast) {
       }
       return;
     }
-    if (node.type === 'ObjectProperty' && !node.computed && node.key?.type === 'Identifier' && OBJ_KEYS.includes(node.key.name)) {
+    if (node.type === 'VariableDeclarator' && node.init?.type === 'ArrayExpression' && node.id?.type === 'Identifier') {
+      const arrKey = node.id.name.toLowerCase();
+      if (!ARRAY_KEY_SKIP.has(arrKey)) {
+        for (const el of node.init.elements || []) {
+          if (literalText(el) !== null && isDisplayText(literalText(el))) {
+            edits.push({ start: el.start, end: el.end, text: wrap(literalText(el)) });
+          }
+        }
+      }
+      return;
+    }
+    if (node.type === 'ObjectProperty' && !node.computed) {
+      if (node.value?.type === 'ArrayExpression') {
+        for (const el of node.value.elements || []) {
+          if (el?.type !== 'ObjectExpression') continue;
+          for (const p of el.properties || []) {
+            if (p.type !== 'ObjectProperty' || p.computed) continue;
+            const pk = p.key?.type === 'Identifier' || p.key?.type === 'StringLiteral' ? p.key.name || p.key.value : null;
+            const pv = literalText(p.value);
+            if (pk && pv !== null && isDisplayText(pv) && (OBJ_KEYS.includes(pk) || (!NON_DISPLAY_KEYS.has(pk) && isPropCopy(pv)))) {
+              edits.push({ start: p.value.start, end: p.value.end, text: wrap(pv) });
+            }
+          }
+        }
+        return;
+      }
+      const keyName = node.key?.type === 'Identifier' ? node.key.name : node.key?.type === 'StringLiteral' ? node.key.value : null;
+      if (!keyName || NON_DISPLAY_KEYS.has(keyName)) return;
       const v = node.value;
-      if (hasDisplay(v)) {
+      const inObjKeys = OBJ_KEYS.includes(keyName);
+      const pv = literalText(v);
+      if (!inObjKeys && !(pv !== null && isPropCopy(pv))) return;
+      if (inObjKeys ? hasDisplay(v) : pv !== null && isDisplayText(pv)) {
         if (inFn) {
           edits.push({ start: v.start, end: v.end, text: exprCode(v) });
         } else {
-          edits.push({ start: node.start, end: node.end, text: `get ${node.key.name}() { return ${exprCode(v)}; }` });
+          edits.push({ start: node.start, end: node.end, text: `get ${src(node.key)}() { return ${exprCode(v)}; }` });
         }
       }
       return;
     }
     if (node.type === 'CallExpression') {
       const callee = node.callee;
-      const matched = (callee?.type === 'MemberExpression' && !callee.computed
+      const isPushNotes = callee?.type === 'MemberExpression' && !callee.computed && callee.property?.name === 'push'
+        && ((callee.object?.type === 'Identifier' && ['problems', 'notes'].includes(callee.object.name))
+          || (callee.object?.type === 'MemberExpression' && !callee.object.computed && ['problems', 'notes'].includes(callee.object.property?.name)));
+      const matched = isPushNotes || (callee?.type === 'MemberExpression' && !callee.computed
         && ((callee.object?.type === 'Identifier' && TOAST_CALLEES.includes(callee.object.name))
-          || (callee.object?.type === 'ThisExpression' && callee.property?.name === 'toast')))
+          || (callee.object?.type === 'ThisExpression' && callee.property?.name === 'toast')
+          || (callee.property?.name === 'notify' && (callee.object?.name === 'options' || callee.object?.type === 'Identifier' || callee.object?.type === 'ThisExpression'))))
         || (callee?.type === 'Identifier' && (TOAST_CALLEES.includes(callee.name) || DIRECT_CALLEES.includes(callee.name)
-          || ['setError', 'setMessage', 'setSuccess', 'setInfo'].includes(callee.name)));
+          || ['setError', 'setMessage', 'setSuccess', 'setInfo'].includes(callee.name) || /^set[A-Z]\w*(?:Error|Message|Notice|Toast|Alert)$/.test(callee.name)));
       const arg = node.arguments?.[0];
       if (matched && hasDisplay(arg)) {
         edits.push({ start: arg.start, end: arg.end, text: exprCode(arg) });
