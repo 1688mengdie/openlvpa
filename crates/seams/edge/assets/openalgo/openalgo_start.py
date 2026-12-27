@@ -422,6 +422,9 @@ def launch():
     acquired = False
     try:
         acquired = k32.WaitForSingleObject(hmutex, 30000) in (0, 0x80)
+        if not acquired:
+            sys.stderr.write("OpenAlgo startup lock wait timed out\n")
+            return 1
         existing = find_healthy_proxy()
         if existing is not None:
             print(json.dumps({"origin": f"http://127.0.0.1:{existing}", "port": existing, "proxy": True}), flush=True)
