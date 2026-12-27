@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,16 +12,17 @@ function isDisplayText(raw) {
   const key = norm(raw);
   if (key.length < 2 || key.length > 2000) return false;
   if (!/[A-Za-z]/.test(key)) return false;
-  if (/^(?:https?:\/\/|www\.)\S+$/i.test(key) || /\/\/[a-z0-9-]+\.[a-z]{2,}/i.test(key) && !key.includes(' ')) return false;
+  if (/^(?:https?|wss?):\/\/\S+$/i.test(key) || /^(?:https?|wss?):\/\/|www\./i.test(key) || /\/\/[a-z0-9-]+\.[a-z]{2,}/i.test(key) && !key.includes(' ')) return false;
   if (/^(?:\/|\.\/|\.\.\/|~\/|@\/)/.test(key) || /^[a-zA-Z]:[\\/]/.test(key)) return false;
   const bare = key.replace(/\{\d+\}/g, '');
   if (/[{}]/.test(bare) || /var\(--|calc\(/i.test(key)) return false;
-  if (/^(?:Ctrl|Cmd|Alt|Shift|Meta|Control)\s*\+/i.test(key)) return false;
+  if (/^(?:Ctrl|Cmd|Alt|Shift|Meta|Control|\{0\})\s*\+/i.test(key)) return false;
   if (key.split(' ').every((t) => /^(?:Ctrl|Cmd|Alt|Shift|Meta|Control)(?:\+\w+)*$/i.test(t))) return false;
   if (/<\/?[a-zA-Z][^>]*>/.test(key) || /<\/?(?:div|span|p|strong|br|ul|ol|li|table|svg|path)\b/i.test(key)) return false;
   if (/^[\[{][\s\S]*[\]}]$/.test(bare) && /["']/.test(key)) return false;
   if (/(?:^|\s|[?&])[A-Za-z_]\w*=[^\s]+/.test(key) && !/[A-Za-z]\s+[A-Za-z]/.test(key.replace(/(?:^|\s|[?&])[A-Za-z_]\w*=[^\s]+/g, ''))) return false;
   if (key.split(' ').length >= 1 && key.split(' ').every((t) => /^[\w.]+=[^\s]+$/.test(t))) return false;
+  if (/\b(?:describe|bench)\b/.test(key) && /target: well inside/.test(key)) return false;
   if (/\/[gimsuy]+$/.test(key) || /(?:\\[dwsWSD]|\[\^?[A-Za-z0-9-]+\])/.test(key)) return false;
   if (/^[Mm][MLHVCSQTAZmlhvcsqtaz0-9.,\s-]*\d[MLHVCSQTAZmlhvcsqtaz0-9.,\s-]*$/.test(key)) return false;
   if (/solid\b|rgb\(|rgba\(|hsl\(|oklab/i.test(key) || /\d\s*(?:px|rem|em|fr)\b/i.test(key)) return false;
@@ -33,22 +34,33 @@ function isDisplayText(raw) {
   if (tokens.length >= 2 && tokens.filter((t) => t.includes('-') || t.includes(':')).length / tokens.length >= 0.7) return false;
   if (/monospace|sans-serif/.test(key) || /^\(.*:\s*\d/.test(key) || /^\d+px/.test(key)) return false;
   const twHits = (key.match(TAILWIND_TOKEN) || []).length;
-  if (twHits >= 2) return false;
+  const twUtility = /^(?:-?[a-z0-9]+:)*(?:-?m[trblxy]?-\S+|p[trblxy]?-\S+|flex|grid|block|contents|inline-flex|hidden|relative|absolute|fixed|sticky|items-\S+|justify-\S+|self-\S+|text-(?:xs|sm|base|lg|xl|\dxl|left|center|right)|font-\S+|leading-\S+|tracking-\S+|bg-\S+|from-\S+|via-\S+|to-\S+|rounded(?:-\S+)?|border(?:-\S+)?|ring(?:-\S+)?|shadow(?:-\S+)?|space-[xy]-\S+|gap-\S+|w-\S+|h-\S+|min-[wh]-\S+|max-[wh]-\S+|overflow-\S+|z-\d+|top-\S+|inset-\S+|order-\d+|col-span-\S+|cursor-pointer|truncate)$/i;
+    const proseSentence = /[.!?]$/.test(key) || /(?:^|\s)(?:the|a|an|is|are|was|were|has|have|must|can|will|to|of|and|for|with|before|after|when|while|not)(?:\s|[.,!?]|$)/i.test(key);
+  const twCount = tokens.filter((t) => twUtility.test(t)).length;
+  if (twCount >= 2 && !proseSentence) return false;
+  if (twHits >= 2 && twCount >= 1 && !proseSentence) return false;
   if (/\s@[a-z0-9]+:/.test(key)) return false;
-  if (twHits >= 1 && tokens.every((t) => /^[\w:[\]/%.-]+$/.test(t))) return false;
+  if (twCount >= 1 && tokens.every((t) => /^-?[a-z0-9:[\]/%.-]+$/.test(t)) && !proseSentence) return false;
   if (tokens.length >= 2 && tokens.filter((t) => t.includes('-')).length / tokens.length >= 0.6
     && tokens.some((t) => /-\d/.test(t))) return false;
+  if (/^@?[a-z]+(?:\s+(?:[a-z0-9:[\]-]+:)?[a-z0-9[\]-]+)+$/i.test(key) && /[:[\]@]/.test(key) && tokens.every((t) => !/[A-Z]/.test(t) || /^[A-Z0-9]+$/.test(t)) && !/\b(?:the|a|an|is|to|of|and|for|with|grid|block|fixed|relative)\b/.test(key) && twCount >= 1 && !proseSentence) return false;
+  if (/^\([^)]*:\s*[^)]*\)$/.test(key) || /^@container\b/.test(key)) return false;
   if (!key.includes(' ')) {
+    if (/^[A-Z][a-z]+-[a-z]+$/.test(key)) return true;
+    if (/^\d+(?:\.\d+)?(?:m|h|d|w|mo|s|ms|x|px|rem|em)$/i.test(key) || /^(?:ITM|OTM|ATM)$/i.test(key)) return false;
     if (/^[a-z0-9]+(?:[-_.:/][a-z0-9]+)+$/.test(key)) return false;
-    if (/^[a-z]+[A-Z][A-Za-z0-9]*$/.test(key) || /^[a-z][a-z0-9_]*$/.test(key)) return false;
+    if (/^[a-z]+[A-Z][A-Za-z0-9]*$/.test(key) || /^[a-z][a-z0-9_]*$/.test(bare)) return false;
     if (/^[A-Z][A-Z0-9_]*$/.test(key)) return false;
     if (/^#[0-9a-fA-F]{3,8}$/.test(key) || /^=/.test(key) || /^\d{1,2}[A-Z]{3}\d{2}$/.test(key)) return false;
   }
   return true;
 }
 
-const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'ariaLabel', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage', 'accessibleLabel', 'action', 'allLabel', 'amountLabel', 'clearLabel', 'data-label', 'empty', 'expired', 'footnote', 'idleText', 'lede', 'message', 'note', 'percentLabel', 'sublabel'];
-const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group'];
+const JSX_KEYS = [...new Set(['placeholder', 'title', 'label', 'aria-label', 'ariaLabel', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'sub', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage', 'accessibleLabel', 'action', 'allLabel', 'amountLabel', 'clearLabel', 'data-label', 'empty', 'expired', 'footnote', 'idleText', 'lede', 'message', 'note', 'percentLabel', 'sublabel'])];
+const OBJ_KEYS = [...new Set(['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group', 'sub', 'rating', 'badge', 'says', 'stops'])];
+const TRADE_ENUMS = new Set(['BUY', 'SELL', 'HOLD', 'CALL', 'PUT', 'CE', 'PE']);
+const INLINE_TEXT_TAGS = new Set(['strong', 'em', 'b', 'i', 'code', 'small', 'sub', 'sup', 'kbd', 'samp']);
+const JSX_GROUP_BREAK_TAGS = new Set(['pre', 'script', 'style', 'textarea']);
 const STR_ARRAY_KEYS = ['items', 'notes', 'requirements', 'installSteps', 'tags'];
 const NON_DISPLAY_KEYS = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers', 'className', 'bodyClassName', 'inputClassName', 'd', 'viewBox', 'fill', 'stroke', 'points', 'role', 'htmlFor', 'target', 'rel', 'accept', 'autoComplete', 'inputMode', 'aria-keyshortcuts', 'width', 'height', 'style', 'color', 'background', 'border', 'margin', 'padding', 'display', 'position', 'top', 'left', 'right', 'bottom', 'transform', 'transition', 'opacity', 'flex', 'gridTemplateColumns', 'gridTemplateRows', 'icon', 'cols', 'columns', 'rows', 'span', 'colSpan', 'rowSpan', 'borderTop', 'borderBottom', 'borderLeft', 'borderRight', 'borderRadius', 'borderColor', 'borderWidth', 'borderStyle', 'outline', 'outlineColor', 'boxShadow', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'justifyContent', 'alignItems', 'alignSelf', 'flexDirection', 'flexWrap', 'gap', 'rowGap', 'columnGap', 'zIndex', 'overflow', 'overflowX', 'overflowY', 'visibility', 'cursor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'backgroundColor', 'backgroundImage', 'objectFit', 'aspectRatio', 'whiteSpace', 'textOverflow', 'pointerEvents', 'userSelect', 'filter', 'backdropFilter', 'gridColumn', 'gridRow', 'gridArea', 'inset', 'command', 'cmd', 'symbol', 'exchange', 'segment', 'broker', 'pricetype']);
 const CONST_MAP_SKIP = NON_DISPLAY_KEYS;
@@ -56,6 +68,8 @@ const NON_VAR_NAME = /(?:Class|Style|Icon|Url|URL|Path|Href|Src|Key|Id|Color|Mod
 const isProse = (raw) => norm(raw).includes(' ') && isDisplayText(raw);
 const badDynamicSkeleton = (key, first) => {
   if (/^(?:\.\/|\.\.\/|\/|~\/|https?:\/\/|www\.)/i.test(first.trim())) return true;
+  if (/^\{0\}(?:rem|px|em|%)$|^(?:cell|polled|tick)\{0\}$/.test(key)) return true;
+  if (/^\{0\}[A-Z][a-z]+/.test(key) || /^color-mix\(/i.test(key) || /^root\s*=\s*\{0\}$/.test(key)) return true;
   if (/\[?&?\{0\}[?&]|[?&][A-Za-z_]\w*=|\?\{0\}/.test(key) || /\.\s*\{0\}\s*\.(?:js|ts|py|json|css|svg|png|csv)\b/.test(key)) return true;
   if (/import\s*\(?\s*['"`]?\{0\}/.test(key)) return true;
   if (/^translate\(/i.test(key.trim())) return true;
@@ -68,6 +82,31 @@ function isPropCopy(raw) {
   if (!key.includes(' ') || !isDisplayText(key)) return false;
   return /^[A-Z]/.test(key) || /\b(?:the|to|and|for|your|you|with|this|that)\b/i.test(key);
 }
+const isRatingText = (raw) => {
+  const key = norm(raw);
+  return /^[A-Z][A-Za-z]+(?:-[a-z]+)?$/.test(key) || (key.includes(' ') && isDisplayText(key));
+};
+const isBadgeText = (raw) => {
+  const key = norm(raw);
+  if (TRADE_ENUMS.has(key)) return false;
+  return /^[A-Z][A-Z0-9]{1,24}$/.test(key) || isPropCopy(key) || (key.includes(' ') && isDisplayText(key));
+};
+const isStopText = (raw) => {
+  const key = norm(raw);
+  if (!/[A-Za-z]{2,}/.test(key)) return false;
+  return isDisplayText(key) || /^[a-z]+(?:[- ][a-z]+)*$/.test(key);
+};
+const isTableCellText = (raw) => {
+  const key = norm(raw);
+  if (!isDisplayText(key)) return false;
+  if (/^\d+(?:\.\d+)?[a-zA-Z%]*$/.test(key) || /^[a-z]+[A-Z]/.test(key)) return false;
+  return key.includes(' ') || /^[A-Z][A-Za-z]{1,24}$/.test(key) || /[A-Z]/.test(key);
+};
+const isSkeletonDisplay = (key, first) => {
+  if (badDynamicSkeleton(key, first) || !isDisplayText(key)) return false;
+  return key.includes(' ') || /\{0\}\s*[A-Za-z]{3,}|[A-Za-z]{3,}\s*\{0\}/.test(key);
+};
+const CALL_ARG_SKIP = /^(?:fetch|axios|request|url|href|import|require|open|push|t|__openalgoT|json|post|put|patch|delete|get|set|emit|on|off|addEventListener|removeEventListener|log|warn|info|debug|error|write|read|exec|spawn|execFile|parse|stringify|match|matches|closest|test|replace|replaceAll|split|join|includes|startsWith|endsWith|indexOf|querySelector|querySelectorAll|getElementById|setAttribute|add|remove|toggle|contains|navigate|redirect|assign|openWindow|toast|alert|confirm|setError|setMessage|setSuccess|setInfo|Error)$/;
 const TOAST_CALLEES = ['toast', 'message', 'notification', 'showToast'];
 const DIRECT_CALLEES = ['alert', 'confirm'];
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
@@ -86,15 +125,59 @@ function walk(value, visit, inFn = false) {
   }
 }
 
-function collectEdits(code, ast) {
+const FN_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'ObjectMethod', 'ClassMethod']);
+const bindPattern = (pat, into) => {
+  if (!pat) return;
+  if (pat.type === 'Identifier') into.add(pat.name);
+  else if (pat.type === 'ObjectPattern') for (const p of pat.properties) bindPattern(p.type === 'RestElement' ? p.argument : p.value, into);
+  else if (pat.type === 'ArrayPattern') for (const e of pat.elements) bindPattern(e, into);
+  else if (pat.type === 'AssignmentPattern') bindPattern(pat.left, into);
+  else if (pat.type === 'RestElement') bindPattern(pat.argument, into);
+  else if (pat.type === 'TSParameterProperty') bindPattern(pat.parameter, into);
+};
+const collectScopeBinds = (v, into) => {
+  if (!v || typeof v !== 'object') return;
+  if (Array.isArray(v)) { for (const x of v) collectScopeBinds(x, into); return; }
+  if (FN_TYPES.has(v.type)) { bindPattern(v.id, into); return; }
+  if (v.type === 'VariableDeclarator') bindPattern(v.id, into);
+  if (v.type === 'ImportSpecifier' || v.type === 'ImportDefaultSpecifier' || v.type === 'ImportNamespaceSpecifier') into.add(v.local.name);
+  for (const [k, c] of Object.entries(v)) if (!SKIP_KEYS.has(k)) collectScopeBinds(c, into);
+};
+const isReadRef = (node, parent, key) => {
+  if (!parent) return false;
+  if ((parent.type === 'MemberExpression' || parent.type === 'OptionalMemberExpression') && key === 'property' && !parent.computed) return false;
+  if (parent.type === 'ObjectProperty' && key === 'key' && !parent.computed) return false;
+  if (parent.type === 'JSXAttribute' && key === 'name') return false;
+  if (parent.type === 'VariableDeclarator' && key === 'id') return false;
+  if (parent.type === 'FunctionDeclaration' && key === 'id') return false;
+  if (parent.type === 'ClassDeclaration' && key === 'id') return false;
+  if (parent.type === 'AssignmentExpression' && key === 'left') return false;
+  if (parent.type === 'UpdateExpression' || parent.type === 'MetaProperty' || parent.type === 'LabeledStatement') return false;
+  if (parent.type === 'BreakStatement' || parent.type === 'ContinueStatement') return false;
+  if (/^(?:Import|Export)(?:Specifier|DefaultSpecifier|NamespaceSpecifier)$/.test(parent.type)) return false;
+  if (parent.type.startsWith('TS') && (key === 'typeName' || key === 'id')) return false;
+  if (parent.type === 'TSLiteralType' || (parent.type === 'TSEnumMember' && key === 'id')) return false;
+  return true;
+};
+
+function collectEdits(code, ast, importedG4 = new Map()) {
   const edits = [];
   const wrap = (s) => `globalThis.__openalgoT(${JSON.stringify(norm(s))})`;
   const src = (n) => code.slice(n.start, n.end);
   const staticTpl = (n) => n?.type === 'TemplateLiteral' && n.expressions.length === 0 && n.quasis.length === 1
     ? (n.quasis[0].value.cooked ?? n.quasis[0].value.raw)
     : null;
-  const literalText = (n) => n?.type === 'StringLiteral' ? n.value : staticTpl(n);
-  const dynInfo = (n) => {
+  const unwrapTs = (n) => n && ['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TypeCastExpression'].includes(n.type)
+    ? unwrapTs(n.expression)
+    : n;
+  const literalText = (raw) => {
+    const n = unwrapTs(raw);
+    return n?.type === 'StringLiteral' ? n.value : staticTpl(n);
+  };
+  const skeletonOk = (skeleton, first) => isSkeletonDisplay(norm(skeleton), first);
+  let argSrc = (e) => src(e);
+  const dynInfo = (raw) => {
+    const n = unwrapTs(raw);
     if (n?.type === 'TemplateLiteral' && n.expressions.length > 0) {
       const first = n.quasis[0].value.cooked ?? n.quasis[0].value.raw;
       let skeleton = '';
@@ -103,9 +186,9 @@ function collectEdits(code, ast) {
         skeleton += n.quasis[i].value.cooked ?? n.quasis[i].value.raw;
       }
       const key = norm(skeleton);
-      if (!key.includes(' ') || !isDisplayText(skeleton) || badDynamicSkeleton(key, first)) return null;
+      if (!skeletonOk(skeleton, first)) return null;
       const exprs = n.expressions;
-      const text = wrap(skeleton) + exprs.map((e, i) => '.split(' + JSON.stringify('{' + i + '}') + ').join(String((' + src(e) + ')))').join('');
+      const text = wrap(skeleton) + exprs.map((e, i) => '.split(' + JSON.stringify('{' + i + '}') + ').join(String((' + argSrc(e) + ')))').join('');
       return { key, text };
     }
     if (n?.type === 'BinaryExpression' && n.operator === '+') {
@@ -134,10 +217,10 @@ function collectEdits(code, ast) {
       if (!hasLit) return null;
       const skeleton = chunks.map((c, i) => i < exprs.length ? c + '{' + i + '}' : c).join('');
       const key = norm(skeleton);
-      if (!key.includes(' ') || !isDisplayText(skeleton) || badDynamicSkeleton(key, chunks[0] || skeleton)) return null;
+      if (!skeletonOk(skeleton, chunks[0] || skeleton)) return null;
       const text = exprs.length === 0
         ? wrap(skeleton)
-        : wrap(skeleton) + exprs.map((e, i) => '.split(' + JSON.stringify('{' + i + '}') + ').join(String((' + src(e) + ')))').join('');
+        : wrap(skeleton) + exprs.map((e, i) => '.split(' + JSON.stringify('{' + i + '}') + ').join(String((' + argSrc(e) + ')))').join('');
       return { key, text };
     }
     return null;
@@ -146,9 +229,11 @@ function collectEdits(code, ast) {
     ? isDisplayText(literalText(n))
     : dynInfo(n) !== null
       ? true
-      : n?.type === 'ConditionalExpression'
-        ? (hasDisplay(n.consequent) || hasDisplay(n.alternate))
-        : n?.type === 'LogicalExpression' && hasDisplay(n.right);
+      : n?.type === 'Identifier' && g4Locals.has(n.name)
+        ? true
+        : n?.type === 'ConditionalExpression'
+          ? (hasDisplay(n.consequent) || hasDisplay(n.alternate))
+          : n?.type === 'LogicalExpression' && hasDisplay(n.right);
   const exprCode = (n) => literalText(n) !== null
     ? wrap(literalText(n))
     : dynInfo(n) !== null
@@ -157,22 +242,202 @@ function collectEdits(code, ast) {
         ? '(' + src(n.test) + ') ? ' + exprCode(n.consequent) + ' : ' + exprCode(n.alternate)
         : n.type === 'LogicalExpression'
           ? '(' + src(n.left) + ') ' + n.operator + ' ' + exprCode(n.right)
-          : src(n);
+          : argSrc(n);
+  const shortStatus = (raw) => {
+    const key = norm(raw);
+    if (!/^[A-Z][A-Za-z]+(?:[ -][A-Za-z0-9'’]+){1,7}[.!?]?$/.test(key) || !isDisplayText(key)) return false;
+    return !/^(?:Strong|Weak|Good|Fair|Excellent|Neutral|Normal|Typical|Modest|Calm|Bumpy|Wild|Aggressive|Defensive|Comfortable|Painful|Severe|Negative|Positive|Buy|Sell|Hold|Bullish|Bearish)$/.test(key);
+  };
   const proseExpr = (n) => literalText(n) !== null
-    ? (isProse(literalText(n)) ? wrap(literalText(n)) : null)
-    : n?.type === 'ConditionalExpression'
+    ? (isProse(literalText(n)) || shortStatus(literalText(n)) ? wrap(literalText(n)) : null)
+    : (n = unwrapTs(n), n?.type === 'ConditionalExpression')
       ? (proseExpr(n.consequent) || proseExpr(n.alternate) ? '(' + src(n.test) + ') ? ' + (proseExpr(n.consequent) || src(n.consequent)) + ' : ' + (proseExpr(n.alternate) || src(n.alternate)) : null)
       : n?.type === 'LogicalExpression'
         ? (proseExpr(n.right) ? '(' + src(n.left) + ') ' + n.operator + ' ' + proseExpr(n.right) : null)
         : dynInfo(n)?.text || null;
+
+  const SKIP_WALK = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
+  const walkParent = (value, visit, parent = null) => {
+    if (Array.isArray(value)) { for (const item of value) walkParent(item, visit, parent); return; }
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.type === 'string') visit(value, parent);
+    for (const [k, child] of Object.entries(value)) if (!SKIP_WALK.has(k)) walkParent(child, visit, value);
+  };
+  const tagName = (el) => {
+    const n = el?.openingElement?.name;
+    return n?.type === 'JSXIdentifier' ? n.name : null;
+  };
+  const simpleInlineText = (el) => {
+    if (!INLINE_TEXT_TAGS.has(tagName(el))) return null;
+    let ok = true;
+    let text = '';
+    const rec = (n) => {
+      if (!ok) return;
+      if (n.type === 'JSXText') { text += n.value; return; }
+      if (n.type === 'JSXElement') {
+        if (tagName(n) && INLINE_TEXT_TAGS.has(tagName(n))) { for (const c of n.children || []) rec(c); return; }
+        ok = false;
+      }
+    };
+    for (const c of el.children || []) rec(c);
+    return ok && norm(text).length > 0 ? text : null;
+  };
+  const skipJsxRanges = [];
+  walkParent(ast, (node) => {
+    if (node.type !== 'JSXElement' && node.type !== 'JSXFragment') return;
+    const kids = node.children || [];
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const parts = [];
+        const elems = [];
+        let hasText = false;
+        for (const child of run) {
+          if (child.type === 'JSXText') {
+            parts.push(child.value);
+            if (norm(child.value)) hasText = true;
+          } else if (child.type === 'JSXExpressionContainer') {
+            parts.push(' ');
+          } else {
+            parts.push('{' + elems.length + '}');
+            elems.push(child);
+          }
+        }
+        const combined = norm(parts.join(''));
+        if (hasText && combined.includes(' ') && isDisplayText(combined)) {
+          const first = run[0];
+          const last = run[run.length - 1];
+          const elemSrc = elems.map((el, idx) => {
+            const withKey = (openSrc) => el.type === 'JSXElement' && !el.openingElement.attributes.some((a) => a.type === 'JSXAttribute' && a.name?.name === 'key')
+              ? (openSrc.endsWith('/>') ? openSrc.slice(0, -2).replace(/\s+$/, '') + ` key="g5-${idx}" />` : openSrc.replace(/>$/, ` key="g5-${idx}">`))
+              : openSrc;
+            const simple = simpleInlineText(el);
+            if (simple !== null && /^[a-z]{3,}$/.test(norm(simple)) && !/^(?:var|let|const|type|async|await|true|false|null)$/.test(norm(simple))) {
+              const innerCode = el.children.map((c) => c.type === 'JSXText' && norm(c.value) ? `{${wrap(c.value)}}` : src(c)).join('');
+              return withKey(src(el.openingElement)) + innerCode + src(el.closingElement);
+            }
+            return el.type === 'JSXElement'
+              ? withKey(src(el.openingElement)) + code.slice(el.openingElement.end, el.closingElement ? el.closingElement.start : el.end) + src(el.closingElement || el.openingElement)
+              : src(el);
+          });
+          const text = `{globalThis.__openalgoT(${JSON.stringify(combined)}).split(/(\\{\\d+\\})/).map((p) => /^\\{\\d+\\}$/.test(p) ? ([${elemSrc.join(',')}][Number(p.slice(1, -1))]) : p)}`;
+          edits.push({ start: first.start, end: last.end, text });
+          skipJsxRanges.push([first.start, last.end]);
+        }
+      }
+      run = [];
+    };
+    for (const child of kids) {
+      if (child.type === 'JSXText') { run.push(child); continue; }
+      if (child.type === 'JSXExpressionContainer' && literalText(child.expression) !== null && !norm(literalText(child.expression))) { run.push(child); continue; }
+      if (child.type === 'JSXElement' && simpleInlineText(child) !== null) { run.push(child); continue; }
+      flush();
+    }
+    flush();
+  });
+  const inSkippedJsx = (node) => skipJsxRanges.some(([s, e]) => node.start >= s && node.end <= e);
+
+  const g4DeclStarts = new Set();
+  const g4Locals = new Map();
+  for (const stmt of ast.program.body) {
+    const declNode = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
+    if (!declNode || declNode.type !== 'VariableDeclaration') continue;
+    const isExported = stmt.type === 'ExportNamedDeclaration';
+    for (const d of declNode.declarations) {
+      if (d.id?.type !== 'Identifier' || !d.init || d.init.type !== 'StringLiteral') continue;
+      const key = norm(d.init.value);
+      if (!key.includes(' ') || !isDisplayText(key)) continue;
+      const entry = { name: d.id.name, key, exported: isExported, fnRefs: [], topCount: 0 };
+      g4Locals.set(d.id.name, entry);
+      g4DeclStarts.add(d.start);
+    }
+  }
+  for (const [local, item] of importedG4) {
+    g4Locals.set(local, { ...item, imported: true });
+  }
+  if (g4Locals.size > 0) {
+    const scopes = [];
+    const visitG4 = (v, inFn, shadowed, parent = null, key = null) => {
+      if (!v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { for (const x of v) visitG4(x, inFn, shadowed, parent, key); return; }
+      if (typeof v.type !== 'string') return;
+      if (v.type === 'Identifier' && g4Locals.has(v.name) && !shadowed.has(v.name) && isReadRef(v, parent, key)) {
+        const entry = g4Locals.get(v.name);
+        if (entry.imported || inFn) entry.fnRefs.push([v.start, v.end]);
+        else entry.topCount++;
+      }
+      let nextShadow = shadowed;
+      if (FN_TYPES.has(v.type)) {
+        nextShadow = new Set(shadowed);
+        bindPattern(v.id, nextShadow);
+        for (const p of v.params || []) bindPattern(p, nextShadow);
+        for (const st of (Array.isArray(v.body?.body) ? v.body.body : [])) {
+          const dn = st.type === 'ExportNamedDeclaration' ? st.declaration : st;
+          if (dn?.type === 'VariableDeclaration') for (const d of dn.declarations) bindPattern(d.id, nextShadow);
+          if (dn?.type === 'FunctionDeclaration' && dn.id) nextShadow.add(dn.id.name);
+        }
+        for (const [k, child] of Object.entries(v)) if (!SKIP_WALK.has(k)) visitG4(child, true, nextShadow, v, k);
+        return;
+      }
+      if (v.type === 'BlockStatement' || v.type === 'ForStatement' || v.type === 'ForOfStatement' || v.type === 'ForInStatement' || v.type === 'CatchClause') {
+        nextShadow = new Set(shadowed);
+        bindPattern(v.param, nextShadow);
+        const stmts = Array.isArray(v.body) ? v.body : v.body?.type === 'BlockStatement' ? v.body.body : v.body ? [v.body] : [];
+        for (const st of stmts) {
+          if (st?.type === 'VariableDeclaration') for (const d of st.declarations) bindPattern(d.id, nextShadow);
+          if (st?.type === 'FunctionDeclaration' && st.id) nextShadow.add(st.id.name);
+        }
+        for (const [k, child] of Object.entries(v)) if (!SKIP_WALK.has(k)) visitG4(child, inFn, nextShadow, v, k);
+        return;
+      }
+      if (v.type === 'ClassDeclaration' || v.type === 'ClassExpression') {
+        for (const method of v.body?.body || []) if (method.type === 'ClassMethod' || method.type === 'ClassPrivateMethod') visitG4(method, true, nextShadow, v, null);
+        return;
+      }
+      for (const [k, child] of Object.entries(v)) if (!SKIP_WALK.has(k)) visitG4(child, inFn, nextShadow, v, k);
+    };
+    visitG4(ast, false, new Set());
+    for (const entry of g4Locals.values()) {
+      if (entry.topCount > 0 || entry.fnRefs.length === 0) continue;
+      for (const [s, e] of entry.fnRefs) edits.push({ start: s, end: e, text: wrap(entry.key) });
+    }
+  }
+  argSrc = (e) => {
+    const u = unwrapTs(e);
+    if (u?.type === 'Identifier' && g4Locals.has(u.name)) return wrap(g4Locals.get(u.name).key);
+    return src(e);
+  };
+
+  const lazyJsxVars = new Set();
+  const lazyJsxInits = [];
+  for (const stmt of ast.program.body) {
+    const declNode = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
+    if (declNode?.type !== 'VariableDeclaration') continue;
+    for (const d of declNode.declarations) {
+      const init = unwrapTs(d.init);
+      if (d.id?.type !== 'Identifier' || init?.type !== 'JSXElement') continue;
+      let hasText = false;
+      walk(init, (n) => {
+        if (n.type === 'JSXText' && isDisplayText(n.value)) hasText = true;
+      });
+      if (hasText) {
+        lazyJsxVars.add(d.id.name);
+        lazyJsxInits.push({ id: d.id.name, node: init });
+      }
+    }
+  }
   walk(ast, (node, inFn) => {
-    if (node.type === 'JSXText' && isDisplayText(node.value)) {
-      edits.push({ start: node.start, end: node.end, text: `{${wrap(node.value)}}` });
+    if (node.type === 'JSXText') {
+      if (inSkippedJsx(node)) return;
+      if (isDisplayText(node.value)) edits.push({ start: node.start, end: node.end, text: `{${wrap(node.value)}}` });
+      else if (norm(node.value) === 'to') edits.push({ start: node.start, end: node.end, text: `{${wrap('to')}}` });
       return;
     }
     if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
       for (const child of node.children || []) {
-        if (child.type === 'JSXExpressionContainer' && hasDisplay(child.expression)) {
+        if (child.type === 'JSXExpressionContainer' && child.expression?.type === 'Identifier' && lazyJsxVars.has(child.expression.name)) {
+          edits.push({ start: child.expression.start, end: child.expression.end, text: `${child.expression.name}()` });
+        } else if (child.type === 'JSXExpressionContainer' && hasDisplay(child.expression)) {
           edits.push({ start: child.expression.start, end: child.expression.end, text: exprCode(child.expression) });
         }
       }
@@ -181,9 +446,9 @@ function collectEdits(code, ast) {
     if (node.type === 'JSXAttribute' && (node.name?.type === 'Identifier' || node.name?.type === 'JSXIdentifier') && JSX_KEYS.includes(node.name.name)) {
       const name = node.name.name;
       const v = node.value;
-      if (literalText(v) !== null && isDisplayText(literalText(v))) {
+      if (literalText(v) !== null && (isDisplayText(literalText(v)) || (name === 'sub' && isDisplayText(literalText(v))))) {
         edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(literalText(v))}}` });
-      } else if (v?.type === 'JSXExpressionContainer' && hasDisplay(v.expression)) {
+      } else if (v?.type === 'JSXExpressionContainer' && (hasDisplay(v.expression) || dynInfo(v.expression))) {
         edits.push({ start: node.start, end: node.end, text: `${name}={${exprCode(v.expression)}}` });
       }
       return;
@@ -196,6 +461,8 @@ function collectEdits(code, ast) {
       }
       return;
     }
+    if (node.type === 'VariableDeclarator' && g4DeclStarts.has(node.start)) return;
+
     if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && /^[A-Z][A-Z0-9_]*$/.test(node.id.name)) {
       if (literalText(node.init) !== null && literalText(node.init).includes(' ') && isDisplayText(literalText(node.init))) {
         edits.push({ start: node.init.start, end: node.init.end, text: wrap(literalText(node.init)) });
@@ -203,23 +470,39 @@ function collectEdits(code, ast) {
         for (const p of node.init.properties || []) {
           if (p.type === 'ObjectProperty' && p.key?.type === 'Identifier' && !CONST_MAP_SKIP.has(p.key.name)
             && literalText(p.value) !== null && literalText(p.value).includes(' ') && isDisplayText(literalText(p.value))) {
-            edits.push({ start: p.value.start, end: p.value.end, text: wrap(literalText(p.value)) });
+            const pv = literalText(p.value);
+            edits.push({ start: p.value.start, end: p.value.end, text: wrap(pv) });
           }
         }
       }
       return;
     }
-    if (node.type === 'VariableDeclarator' && node.init?.type === 'ArrayExpression' && node.id?.type === 'Identifier') {
-      const arrKey = node.id.name.toLowerCase();
-      if (!ARRAY_KEY_SKIP.has(arrKey)) {
-        for (const el of node.init.elements || []) {
-          if (literalText(el) !== null && isDisplayText(literalText(el))) {
-            edits.push({ start: el.start, end: el.end, text: wrap(literalText(el)) });
-          }
+    if (node.type === 'ArrayExpression') {
+      const isRowTable = node.elements.some((el) => unwrapTs(el)?.type === 'ArrayExpression');
+      if (!isRowTable) return;
+      for (const row of node.elements || []) {
+        const inner = unwrapTs(row);
+        if (inner?.type !== 'ArrayExpression') continue;
+        if (inner.elements.some((el) => unwrapTs(el)?.type === 'RegExpLiteral')) continue;
+        for (const el of inner.elements || []) {
+          if (unwrapTs(el)?.type === 'ArrayExpression') continue;
+          const lv = literalText(el);
+          if (lv !== null && isTableCellText(lv)) edits.push({ start: el.start, end: el.end, text: wrap(lv) });
         }
       }
       return;
     }
+    if (node.type === 'AssignmentExpression' && node.operator === '=' && node.left) {
+      const left = src(node.left);
+      if (left === 'window.location.href' || left === 'location.href') {
+        edits.push({ start: node.start, end: node.end, text: `globalThis.__openalgoNavigate(${src(node.right)})` });
+        return;
+      }
+      const lv = literalText(node.right);
+      if (lv !== null && isProse(lv) && isDisplayText(lv)) edits.push({ start: node.right.start, end: node.right.end, text: wrap(lv) });
+      return;
+    }
+    if (node.type === 'VariableDeclarator' && g4DeclStarts.has(node.start)) return;
     if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
       const vn = node.id.name;
       if (!NON_DISPLAY_KEYS.has(vn) && !NON_DISPLAY_KEYS.has(vn.toLowerCase()) && !NON_VAR_NAME.test(vn) && !/^[A-Z][A-Z0-9_]*$/.test(vn)) {
@@ -246,27 +529,53 @@ function collectEdits(code, ast) {
       return;
     }
     if (node.type === 'ObjectProperty' && !node.computed) {
-      if (node.value?.type === 'ArrayExpression') {
+      const propKey = node.key?.type === 'Identifier' || node.key?.type === 'StringLiteral' ? node.key.name ?? node.key.value : null;
+      if (propKey === 'stops' && unwrapTs(node.value)?.type === 'ArrayExpression') {
+        for (const el of node.value.elements || []) {
+          const sv = literalText(el);
+          if (sv !== null && isStopText(sv)) edits.push({ start: el.start, end: el.end, text: wrap(sv) });
+        }
+        return;
+      }
+      if (unwrapTs(node.value)?.type === 'ArrayExpression') {
         for (const el of node.value.elements || []) {
           if (el?.type !== 'ObjectExpression') continue;
           for (const p of el.properties || []) {
             if (p.type !== 'ObjectProperty' || p.computed) continue;
             const pk = p.key?.type === 'Identifier' || p.key?.type === 'StringLiteral' ? p.key.name || p.key.value : null;
             const pv = literalText(p.value);
-            if (pk && pv !== null && isDisplayText(pv) && (OBJ_KEYS.includes(pk) || (!NON_DISPLAY_KEYS.has(pk) && isPropCopy(pv)))) {
+            if (!pk || pv === null) continue;
+            if (pk === 'badge' ? isBadgeText(pv) : pk === 'rating' ? isRatingText(pv) : pk === 'stops' ? isStopText(pv) : isDisplayText(pv) && (OBJ_KEYS.includes(pk) || (!NON_DISPLAY_KEYS.has(pk) && isPropCopy(pv)))) {
               edits.push({ start: p.value.start, end: p.value.end, text: wrap(pv) });
             }
           }
         }
         return;
       }
-      const keyName = node.key?.type === 'Identifier' ? node.key.name : node.key?.type === 'StringLiteral' ? node.key.value : null;
+      const keyName = propKey;
       if (!keyName || NON_DISPLAY_KEYS.has(keyName)) return;
       const v = node.value;
-      const inObjKeys = OBJ_KEYS.includes(keyName);
       const pv = literalText(v);
+      if (keyName === 'badge') {
+        if (pv !== null && isBadgeText(pv)) edits.push({ start: v.start, end: v.end, text: wrap(pv) });
+        return;
+      }
+      if (keyName === 'rating') {
+        if (pv !== null && isRatingText(pv)) {
+          if (inFn) edits.push({ start: v.start, end: v.end, text: wrap(pv) });
+          else edits.push({ start: node.start, end: node.end, text: `get ${src(node.key)}() { return ${wrap(pv)}; }` });
+        }
+        return;
+      }
+      const inObjKeys = OBJ_KEYS.includes(keyName);
+      const dyn = dynInfo(v);
+      if (dyn && (inObjKeys || isSkeletonDisplay(dyn.key, '')) && (keyName !== 'stops' || pv !== null)) {
+        if (inFn) edits.push({ start: v.start, end: v.end, text: dyn.text });
+        else edits.push({ start: node.start, end: node.end, text: `get ${src(node.key)}() { return ${dyn.text}; }` });
+        return;
+      }
       if (!inObjKeys && !(pv !== null && isPropCopy(pv))) return;
-      if (inObjKeys ? hasDisplay(v) : pv !== null && isDisplayText(pv)) {
+      if (keyName === 'stops' ? (pv !== null && isStopText(pv)) : inObjKeys ? hasDisplay(v) : pv !== null && isDisplayText(pv)) {
         if (inFn) {
           edits.push({ start: v.start, end: v.end, text: exprCode(v) });
         } else {
@@ -294,6 +603,28 @@ function collectEdits(code, ast) {
         edits.push({ start: arg.start, end: arg.end, text: wrap(literalText(arg)) });
       } else if (isError && arg && dynInfo(arg)) {
         edits.push({ start: arg.start, end: arg.end, text: dynInfo(arg).text });
+      } else {
+        const calleeSrc = src(callee || node);
+        const baseName = callee?.type === 'MemberExpression' ? callee.property?.name || '' : callee?.name || '';
+        if (!CALL_ARG_SKIP.test(baseName) && !CALL_ARG_SKIP.test(calleeSrc) && !TRADE_ENUMS.has(calleeSrc)) {
+          for (const a of node.arguments || []) {
+            if (!a || a.type === 'SpreadElement' || a.type === 'JSXNamespacedName') continue;
+            const t = proseExpr(a);
+            if (t) {
+              const branches = a.type === 'ConditionalExpression' ? [a.consequent, a.alternate] : a.type === 'LogicalExpression' ? [a.right] : [a];
+              if (branches.some((b) => {
+                const lt = literalText(b);
+                if (lt === null) return false;
+                const nk = norm(lt);
+                if (!isProse(lt) && !shortStatus(lt)) return true;
+                if (/^(?:[A-Z]{1,4}|[a-z0-9]+)$/.test(lt)) return true;
+                if (/^[a-z]+(?:-[a-z0-9]+)+$/.test(nk) || /^[a-z0-9]+(?:,[a-z0-9]+)+$/.test(nk) || /\)\s*["']?\s*[,)\]]/.test(nk) || /^\{/.test(nk) || /^\d+(?:rem|px|em)$/.test(nk) || /^[a-z]+\+\s*[A-Z]$/.test(nk) || nk.endsWith(':')) return true;
+                return false;
+              })) continue;
+              edits.push({ start: a.start, end: a.end, text: t });
+            }
+          }
+        }
       }
       return;
     }
@@ -307,13 +638,73 @@ function collectEdits(code, ast) {
       }
       return;
     }
-    if (node.type === 'AssignmentExpression' && node.operator === '=' && node.left) {
-      const left = code.slice(node.left.start, node.left.end);
-      if (left === 'window.location.href' || left === 'location.href') {
-        edits.push({ start: node.start, end: node.end, text: `globalThis.__openalgoNavigate(${code.slice(node.right.start, node.right.end)})` });
-      }
-    }
+
   });
+  // Render text of a range using given edits without mutating them
+  const renderWith = (list, start, end) => {
+    const sub = list.filter((it) => it.start >= start && it.end <= end).sort((a, b) => (a.start - b.start) || (b.end - a.end));
+    const keptSub = [];
+    let me = start;
+    for (const it of sub) { if (it.start < me) continue; keptSub.push(it); me = it.end; }
+    let out = code.slice(start, end);
+    for (const it of keptSub.sort((a, b) => b.start - a.start)) {
+      out = out.slice(0, it.start - start) + it.text + out.slice(it.end - start);
+    }
+    return out;
+  };
+
+  // Promote module-top-level properties whose values were wrapped inline into lazy getters
+  const promoted = [];
+  const covered = (node) => promoted.some((p) => node.start >= p.start && node.end <= p.end);
+  const isTopModuleNode = (node) => {
+    let cur = node;
+    // module top-level means no enclosing function; we tracked via walk below
+    return true;
+  };
+  const topProps = [];
+  walk(ast, (node, inFn) => {
+    if (!inFn && node.type === 'ObjectProperty' && !node.computed && !node.method && node.key) topProps.push(node);
+  });
+  // process inner-most properties first so nested objects get their own getters before outer ones render
+  topProps.sort((a, b) => a.start - b.start || b.end - a.end);
+  for (const p of topProps) {
+    if (covered(p)) continue;
+    const keySrc = src(p.key);
+    const uVal = unwrapTs(p.value);
+    const pv = literalText(p.value);
+    const pk = p.key?.type === 'Identifier' || p.key?.type === 'StringLiteral' ? p.key.name ?? p.key.value : null;
+    const alreadyGetter = edits.some((it) => it.start === p.start && it.end === p.end);
+    if (alreadyGetter) continue;
+    let innerEdits = edits.filter((it) => it.start >= p.value.start && it.end <= p.value.end);
+    // identifier ref to G4 string constant in a display-key property
+    if (innerEdits.length === 0 && uVal?.type === 'Identifier' && g4Locals.has(uVal.name) && pk && OBJ_KEYS.includes(pk) && !NON_DISPLAY_KEYS.has(pk)) {
+      innerEdits = [{ start: uVal.start, end: uVal.end, text: wrap(g4Locals.get(uVal.name).key) }];
+    }
+    if (innerEdits.length === 0 && pk && pk === 'label' && uVal?.type === 'ObjectExpression') {
+      // handled by nested properties
+    }
+    if (innerEdits.length === 0) continue;
+    // only promote properties that have inline translated display strings (or G4 identifier)
+    const bodyText = renderWith(innerEdits, p.value.start, p.value.end);
+    // build getter edit and remove inner edits inside p.value (they are replaced by this edit)
+    promoted.push({ start: p.start, end: p.end, text: 'get ' + keySrc + '() { return ' + bodyText + '; }' });
+    for (let i = edits.length - 1; i >= 0; i--) {
+      const it = edits[i];
+      if (it.start >= p.start && it.end <= p.end && !(it.start === p.start && it.end === p.end)) edits.splice(i, 1);
+    }
+    edits.push(promoted[promoted.length - 1]);
+  }
+
+  // Top-level JSX constants -> arrow functions called at JSX sites
+  for (const item of lazyJsxInits) {
+    const innerCode = renderWith(edits, item.node.start, item.node.end);
+    edits.push({ start: item.node.start, end: item.node.end, text: '() => (' + innerCode + ')' });
+    for (let i = edits.length - 1; i >= 0; i--) {
+      const it = edits[i];
+      if (it.start >= item.node.start && it.end < item.node.end) edits.splice(i, 1);
+    }
+  }
+
   edits.sort((a, b) => (a.start - b.start) || (b.end - a.end));
   const kept = [];
   let maxEnd = -1;
@@ -333,9 +724,76 @@ const T_INIT_CODE = [
   "if (!g.__openalgoT) g.__openalgoT = (en) => g.app.t(g.__OPENALGO_DICT[en] || { 'en-US': en }, en);",
 ].join('\n');
 
+function scanG4Exports(rootDir, parser) {
+  const srcRoot = join(rootDir, 'src');
+  const isSrcDir = existsSync(srcRoot);
+  const baseDir = isSrcDir ? srcRoot : rootDir;
+  if (!existsSync(baseDir)) return new Map();
+  const files = [];
+  const listDir = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (['node_modules', 'test', 'tests', 'evals', '__fixtures__', 'dist', 'build', '.git'].includes(ent.name)) continue;
+      const p = join(dir, ent.name);
+      if (ent.isDirectory()) listDir(p);
+      else if (/\.tsx?$/.test(ent.name) && !/\.(test|spec)\.tsx?$/.test(ent.name) && !/\.d\.ts$/.test(ent.name)) files.push(p);
+    }
+  };
+  try { listDir(baseDir); } catch { return new Map(); }
+  const exportedByFile = new Map();
+  for (const file of files) {
+    let ast;
+    try {
+      ast = parser.parse(readFileSync(file, 'utf8'), {
+        sourceType: 'module',
+        plugins: [...(/\.tsx$/i.test(file) ? ['jsx'] : []), 'typescript'],
+        errorRecovery: true,
+      });
+    } catch { continue; }
+    const map = new Map();
+    const recordDecl = (decl) => {
+      if (decl?.type !== 'VariableDeclaration') return;
+      for (const d of decl.declarations) {
+        if (d.id?.type !== 'Identifier' || d.init?.type !== 'StringLiteral') continue;
+        const key = norm(d.init.value);
+        if (key.includes(' ') && isDisplayText(key)) map.set(d.id.name, key);
+      }
+    };
+    for (const stmt of ast.program.body) {
+      if (stmt.type === 'VariableDeclaration') recordDecl(stmt);
+      else if (stmt.type === 'ExportNamedDeclaration') {
+        if (stmt.declaration) recordDecl(stmt.declaration);
+        for (const sp of stmt.specifiers || []) {
+          if (sp.type === 'ExportSpecifier') {
+            const localName = sp.local.name || sp.local.value;
+            for (const inner of ast.program.body) {
+              const dn = inner.type === 'VariableDeclaration' ? inner : inner.declaration;
+              if (dn?.type === 'VariableDeclaration') {
+                for (const d of dn.declarations) if (d.id?.name === localName && d.init?.type === 'StringLiteral' && map.has(localName)) map.set(sp.exported.name || sp.exported.value, map.get(localName));
+              }
+            }
+          }
+        }
+      }
+    }
+    if (map.size) exportedByFile.set(file, map);
+  }
+  return exportedByFile;
+}
+
 export function miniappI18nPlugin(frontendDir) {
   const rootDir = resolve(frontendDir);
   const parser = createRequire(join(rootDir, 'package.json'))('@babel/parser');
+  const exportedByFile = scanG4Exports(rootDir, parser);
+  const resolveImport = (fromFile, source) => {
+    let base;
+    if (source.startsWith('.')) base = resolve(dirname(fromFile), source);
+    else if (source.startsWith('@/')) base = resolve(rootDir, 'src', source.slice(2));
+    else return null;
+    for (const cand of [base, base + '.ts', base + '.tsx', base + '.js', join(base, 'index.ts'), join(base, 'index.tsx')]) {
+      if (exportedByFile.has(cand)) return cand;
+    }
+    return null;
+  };
   return {
     name: 'openalgo-miniapp-i18n',
     enforce: 'pre',
@@ -351,14 +809,26 @@ export function miniappI18nPlugin(frontendDir) {
       const file = resolve(id.split('?')[0]);
       const rel = relative(rootDir, file);
       if (file.includes('node_modules') || rel.startsWith('..') || isAbsolute(rel)) return null;
-      if (!/\.tsx?$/i.test(file) || /\.(test|spec)\.(ts|tsx)$/i.test(file) || /\.d\.ts$/i.test(file)) return null;
+      if (!/\.tsx?$/i.test(file) || /\.(test|spec|bench)\.(ts|tsx)$/i.test(file) || /\.d\.ts$/i.test(file)) return null;
       const isTsx = /\.tsx$/i.test(file);
       const ast = parser.parse(code, {
         sourceType: 'module',
         plugins: [...(isTsx ? ['jsx'] : []), 'typescript'],
         errorRecovery: true,
       });
-      const kept = collectEdits(code, ast);
+      const importedG4 = new Map();
+      for (const stmt of ast.program.body) {
+        if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type') continue;
+        const target = resolveImport(file, stmt.source.value);
+        if (!target) continue;
+        for (const sp of stmt.specifiers) {
+          if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type') {
+            const expName = sp.imported.name || sp.imported.value;
+            if (exportedByFile.get(target).has(expName)) importedG4.set(sp.local.name, { key: exportedByFile.get(target).get(expName), fnRefs: [], topCount: 0 });
+          }
+        }
+      }
+      const kept = collectEdits(code, ast, importedG4);
       let out = code;
       for (const item of kept.sort((a, b) => b.start - a.start)) {
         out = out.slice(0, item.start) + item.text + out.slice(item.end);
