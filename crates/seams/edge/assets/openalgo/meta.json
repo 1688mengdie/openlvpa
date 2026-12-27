@@ -5,7 +5,7 @@
   "icon": "Box",
   "category": "productivity",
   "tags": ["交易", "期权", "策略"],
-  "version": 3,
+  "version": 4,
   "created_at": 0,
   "updated_at": 0,
   "permissions": {
@@ -14,7 +14,7 @@
       "write": ["{appdata}"]
     },
     "net": {
-      "allow": []
+      "allow": ["http://127.0.0.1:*"]
     },
     "node": {
       "enabled": false

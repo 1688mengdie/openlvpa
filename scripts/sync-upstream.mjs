@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import {
   REPOSITORY_ROOT,
   layDeclaredPackageManager,
-  layDownloadedReleases,
   run,
   speakRun,
 } from './target-dir.mjs';
@@ -16,7 +15,7 @@ import {
   takeRoot,
   workPath,
 } from './absorbed-sources.mjs';
-import { buildOpenAlgoRuntime, installOpenAlgoDependencies } from './openalgo-payload.mjs';
+import { buildOpenAlgoRuntime, installOpenAlgoDependencies, stampOpenAlgoBundleHash } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
 
 const PAYLOAD_ID = 'openalgo';
@@ -49,6 +48,7 @@ function landPayload(payload, environment) {
 function landSeams(environment) {
   landAdapters();
   applySeams(environment);
+  stampOpenAlgoBundleHash();
 }
 
 function expand(projects, environment, payload) {
@@ -84,12 +84,8 @@ export async function compose(projects, environment) {
   try {
     expand(projects, environment, payload);
     await layDeclaredPackageManager(environment);
-    await layDownloadedReleases(environment);
     await installProductDependencies(environment);
     return payload.id;
-  } catch (error) {
-    rmSync(productRoot(), { recursive: true, force: true });
-    throw error;
   } finally {
     sweepWork();
   }

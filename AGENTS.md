@@ -41,6 +41,10 @@ UTC+8，期货，容错率零，确定性优先；全员陈述句，禁问式与
 
 **越层即打回**；甲方给需求与拍板，乙方出交付。
 
+L2 L3均有权根据需求规格正文质疑驳回其上级错误令文，指令方向，需求规格大于L1令文自身，除非L0亲至，不得修改覆盖。
+
+令文本身不得加码，只能从需求规格中来，除非是L0亲自追加需求 定标，不然任务就是根据需求规格权威源拨乱反正，清除一切错误实现，删光一切冗余代码，回退一切错误改动，只留最精简，最有用的改动，去完成需求和规格的彻底实现。
+
 **两层一切动作只有建席派令与收终态回传两样**：L1 通道 `SessionMessage`／`SessionControl`，L2 通道 `AgentSpawn`／`AgentSendInput`／`AgentWait`／`AgentList`／`AgentControl`；读写文件、执行命令、改代码、提交推送、写 issue 评论与 PR 正文一律不得亲手做、一次即越权作废；L2 收到的活必须落成 L3 的令文，L3 动手，L2 一下场即作废；代码读写、命令执行与提交均归 L3。
 
 **令首只约束 L1 派 L2 的令文，不往下传**：L1 派 `LH-010` 的令以令首开篇，写明该席不得亲手做的动作与下场作废口径；L2 派 L3 的令以任务开篇，只写办什么、写面、验收三样，L2 自身的约束不得抄进 L3 令文里。
@@ -174,3 +178,5 @@ L0 合并，PR 与链上 issue 随之关闭
 3. `openbitfun` 的内置 MiniApp 机制：用户配置目录里的 MiniApp 与 Agent 提示词、工具配置、MCP 配置同一性质；`openbitfun`（NSH）有专门的工具支持对其外观与 MiniApp 进行自定义修改（内置创造模式），可直接在当前运行的 NSH 桌面端启动 MiniApp 做可视化验证、调整与验收，不必先启动 `desktop:dev`（相应工具面权限可给下属 L3 配置）。
 4. 释放防跳过注意：每次构建或验收前，须确认用户配置目录里的 OpenAlgo MiniApp 为空或可被新版覆盖（先清掉该 MiniApp 旧落点，只清这一项、不动其他配置），否则旧目录残留会导致新版释放被跳过或版本冲突，验收看到的是旧 MiniApp。本机用户配置目录即 `C:\Users\Administrator\AppData\Roaming\openbitfun`（为指向 `G:\C_Link\Users\Administrator\AppData\Roaming\openbitfun` 的同一落点），手动清理 OpenAlgo MiniApp 时可直接删 `G:/C_Link` 对应落点目录。
 5. MiniApp 释放落点与独立性：OpenAlgo MiniApp 的释放点是所有 `openbitfun` 版本共享的用户配置目录（Windows 下为 `openbitfun/data/miniapps/openalgo`，即上述 `G:/C_Link` 落点），不是某个前端实例私有的目录；我们构建并释放出的 MiniApp 必定是该次构建的新版。它是独立的 `openbitfun` 内置 MiniApp，承载 OpenAlgo 相关内容；验收的是这个释放后的 MiniApp 本身能否在任何打开它的 `openbitfun` 里独立自启后端、加载原生界面并完整运行，与宿主 NSH 新旧或来源版本无关，不得拿宿主版本当打不开的理由。
+6. OpenAlgo 改造先后次序与多语机制：OpenAlgo 的改造先做成品变成内置 MiniApp 的改造，后做 i18n 词表扩展；中文显示用的是 `openbitfun` 内置 MiniApp 自带的多语切换 i18n，词表扩展根本不动该机制本身、不自建替代机制（如不另写前端注入脚本翻译替换界面文字），只扩词表。
+7. 无冗余悬浮控制窗与窗口按钮不重复：指的是 OpenAlgo 后端由 MiniApp 自己启动、由 NSH2.0.0 版本前端启停，OpenAlgo 界面上不再另浮「启动 OpenAlgo」「停止后端」悬浮控制窗；窗口右上角最小化、最大化按钮用 `openbitfun` 原生窗口控制按钮、不重复注入。

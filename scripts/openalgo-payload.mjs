@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { productRoot, takeRoot } from './absorbed-sources.mjs';
 import { run } from './target-dir.mjs';
+import { buildOpenAlgoMiniAppBundle } from './openalgo-miniapp.mjs';
 
 function stripPythonCaches(dir) {
   for (const name of readdirSync(dir)) {
@@ -62,7 +64,25 @@ export function buildOpenAlgoRuntime(project, environment) {
   });
   const frontend = join(app, 'frontend');
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
-  run('npm', ['ci'], frontend, env);
-  run('npm', ['run', 'build'], frontend, env);
-  rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
+  try {
+    run('npm', ['ci'], frontend, env);
+    run('npm', ['run', 'build'], frontend, env);
+    buildOpenAlgoMiniAppBundle(frontend, env);
+  } finally {
+    rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
+  }
+}
+
+export function stampOpenAlgoBundleHash() {
+  const dist = join(productRoot(), 'resources', 'miniapps', 'openalgo', 'app', 'frontend', 'miniapp-dist');
+  const hasher = createHash('sha256');
+  for (const rel of readdirSync(dist, { recursive: true }).map(String).sort()) {
+    const at = join(dist, rel);
+    if (lstatSync(at).isFile()) hasher.update(rel).update('\0').update(readFileSync(at));
+  }
+  const uiPath = join(productRoot(), 'src', 'crates', 'contracts', 'product-domains', 'src', 'miniapp', 'builtin', 'assets', 'openalgo', 'ui.js');
+  const uiSource = readFileSync(uiPath, 'utf8');
+  if (!uiSource.includes('__OPENALGO_PAYLOAD_HASH__')) throw new Error('ui.js missing __OPENALGO_PAYLOAD_HASH__');
+  const ui = uiSource.replace(/__OPENALGO_PAYLOAD_HASH__/g, hasher.digest('hex'));
+  writeFileSync(uiPath, ui, 'utf8');
 }
