@@ -17,6 +17,7 @@ import {
 } from './absorbed-sources.mjs';
 import { buildOpenAlgoRuntime, installOpenAlgoDependencies, stampOpenAlgoBundleHash } from './openalgo-payload.mjs';
 import { applySeams } from './seams.mjs';
+import { configureOpenAlgoMcp } from './openalgo-mcp-config.mjs';
 
 const PAYLOAD_ID = 'openalgo';
 
@@ -85,6 +86,7 @@ export async function compose(projects, environment) {
     expand(projects, environment, payload);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
+    configureOpenAlgoMcp(environment);
     return payload.id;
   } finally {
     sweepWork();
