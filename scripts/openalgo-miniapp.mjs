@@ -18,7 +18,7 @@ function isDisplayText(raw) {
   if (/^[Mm][MLHVCSQTAZmlhvcsqtaz0-9.,\s-]*\d[MLHVCSQTAZmlhvcsqtaz0-9.,\s-]*$/.test(key)) return false;
   if (/solid\b|rgb\(|rgba\(|hsl\(|oklab/i.test(key) || /\d\s*(?:px|rem|em|fr)\b/i.test(key)) return false;
   if (/^#[0-9a-fA-F]{3,8}\b/.test(key) || key.split(' ').every((t) => /^-?\d+(?:\.\d+)?%$/.test(t))) return false;
-  if (/^(?:import|from|export|const|let|var|return)\b/.test(key) || /=>|===|!==|;\s*\S/.test(key)) return false;
+  if (/^(?:import|from|export|const|let|var|return)\b/.test(key) || /=>|===|!==|;(?=\S)/.test(key)) return false;
   if (/^=|^<|gradient\(/i.test(key) || /\b[a-z_]{2,}\.[a-z_]{2,}\s*\(|\bapi_key\s*=|\w+="\S|^get_[a-z_]+\(/i.test(key)) return false;
   if (/:\s*(?:true|false)\b/.test(key) || /\bSymbol,Exchange\b/.test(key) || /^[A-Z0-9-]+,NSE\b/.test(key) || /\bxattr\s+-/.test(key)) return false;
   const tokens = key.split(' ');
