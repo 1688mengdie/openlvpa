@@ -1,6 +1,5 @@
 const RUNTIME_DIR = __OPENALGO_RUNTIME_DIR__;
 const PAYLOAD_HASH = '__OPENALGO_PAYLOAD_HASH__';
-const PROXY_ORIGIN = 'http://127.0.0.1:19731';
 
 const rawDict = await window.app.fs.readFile(RUNTIME_DIR + '/locales.json');
 globalThis.__OPENALGO_DICT = typeof rawDict === 'string' ? JSON.parse(rawDict) : JSON.parse(new TextDecoder().decode(rawDict));
@@ -10,6 +9,9 @@ let lastKey = 'Starting OpenAlgo backend...';
 const renderStatus = () => {
   if (statusEl) statusEl.textContent = window.app.t(globalThis.__OPENALGO_DICT[lastKey] || {}, lastKey);
 };
+const showFailure = (detail) => {
+  if (statusEl) statusEl.textContent = 'OpenAlgo start failed: ' + String(detail || lastKey).slice(0, 180);
+};
 window.app.onLocaleChange(() => {
   if (statusEl && statusEl.style.display !== 'none') renderStatus();
 });
@@ -17,7 +19,7 @@ renderStatus();
 
 async function isUp() {
   try {
-    const r = await fetch(PROXY_ORIGIN + '/__openalgo_proxy_health', { signal: AbortSignal.timeout(1500) });
+    const r = await fetch('/__openalgo_proxy_health', { signal: AbortSignal.timeout(1500) });
     return r.ok;
   } catch {
     return false;
@@ -29,26 +31,28 @@ async function main() {
     lastKey = 'Starting OpenAlgo backend...';
     renderStatus();
     const py = RUNTIME_DIR + '/python/python.exe';
+    let reply = {};
     try {
       const res = await window.app.shell.exec([py, RUNTIME_DIR + '/openalgo_start.py'], { cwd: RUNTIME_DIR, timeout: 120000 });
       const lines = String(res.stdout || '').trim().split(/\r?\n/);
-      const reply = JSON.parse(lines[lines.length - 1] || '{}');
+      reply = JSON.parse(lines[lines.length - 1] || '{}');
       if (!reply.origin) {
-        lastKey = 'OpenAlgo backend failed to start.';
-        renderStatus();
+        showFailure(reply.error || res.stderr || 'no proxy origin returned');
         return;
       }
-    } catch {
-      lastKey = 'OpenAlgo backend failed to start.';
-      renderStatus();
+    } catch (e) {
+      showFailure(e && (e.message || e));
+      return;
+    }
+    if (reply.origin !== window.location.origin) {
+      window.location.replace(reply.origin + '/');
       return;
     }
     for (let i = 0; i < 10 && !(await isUp()); i++) {
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     if (!(await isUp())) {
-      lastKey = 'OpenAlgo backend failed to start.';
-      renderStatus();
+      showFailure('proxy health check failed after launch');
       return;
     }
   }
@@ -65,9 +69,7 @@ async function main() {
     await import('/__miniapp__/entry.js');
     if (statusEl) statusEl.style.display = 'none';
   } catch (error) {
-    lastKey = 'OpenAlgo backend failed to start.';
-    renderStatus();
-    if (statusEl && error && error.message) statusEl.textContent += ': ' + error.message;
+    showFailure(error && (error.message || error));
   }
 }
 

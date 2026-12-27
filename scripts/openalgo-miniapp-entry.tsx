@@ -31,7 +31,7 @@ document.addEventListener('click', (e: MouseEvent) => {
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
 const Host = () => {
-  const [locale, setLocale] = useState('');
+  const [locale, setLocale] = useState<string>(() => w.app?.locale || 'en-US');
   useEffect(() => {
     w.app.onLocaleChange((next: string) => setLocale(next));
   }, []);

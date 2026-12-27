@@ -76,10 +76,9 @@ export function buildOpenAlgoRuntime(project, environment) {
 export function stampOpenAlgoBundleHash() {
   const dist = join(productRoot(), 'resources', 'miniapps', 'openalgo', 'app', 'frontend', 'miniapp-dist');
   const hasher = createHash('sha256');
-  for (const name of ['entry.js', 'app.css']) {
-    const at = join(dist, name);
-    if (!existsSync(at)) throw new Error(`openalgo bundle missing ${name}`);
-    hasher.update(readFileSync(at));
+  for (const rel of readdirSync(dist, { recursive: true }).map(String).sort()) {
+    const at = join(dist, rel);
+    if (lstatSync(at).isFile()) hasher.update(rel).update('\0').update(readFileSync(at));
   }
   const uiPath = join(productRoot(), 'src', 'crates', 'contracts', 'product-domains', 'src', 'miniapp', 'builtin', 'assets', 'openalgo', 'ui.js');
   const uiSource = readFileSync(uiPath, 'utf8');

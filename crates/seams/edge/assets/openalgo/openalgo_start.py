@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import urllib.request
 from ctypes import wintypes
@@ -25,7 +26,7 @@ runtime_file = runtime_dir / "openalgo-runtime.json"
 job_name = "Local\\OpenLVPA.OpenAlgo." + hashlib.sha256(
     str(runtime_dir.resolve()).lower().encode("utf-8")
 ).hexdigest()[:16]
-PROXY_PORT = 19731
+PROXY_PORT = 18741
 
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JobObjectExtendedLimitInformation = 9
@@ -78,6 +79,11 @@ k32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_
 k32.TerminateJobObject.argtypes = [ctypes.c_void_p, wintypes.UINT]
 k32.CloseHandle.argtypes = [ctypes.c_void_p]
 k32.WaitForMultipleObjects.argtypes = [wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), wintypes.BOOL, wintypes.DWORD]
+k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+k32.CreateMutexW.restype = ctypes.c_void_p
+k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+k32.WaitForSingleObject.restype = wintypes.DWORD
+k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
 
 
 def free_port():
@@ -296,9 +302,9 @@ def supervise(port, host_pid):
         k32.CloseHandle(hjob)
         return 1
 
-    log_dir = app_dir / "log"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_fh = open(log_dir / "server.log", "ab", buffering=0)
+    logs_dir = runtime_dir / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    log_fh = open(logs_dir / "server.log", "ab", buffering=0)
     child = None
     server = None
     try:
@@ -311,10 +317,10 @@ def supervise(port, host_pid):
             close_fds=True,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
-        deadline = time.monotonic() + 90
-        ready = False
+        deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if child.poll() is not None:
+                sys.stderr.write(f"OpenAlgo backend exited early with code {child.returncode}\n")
                 return 1
             if healthy(port):
                 server = serve_proxy_in_thread(port)
@@ -324,7 +330,7 @@ def supervise(port, host_pid):
                         "child_pid": child.pid,
                         "supervisor_pid": os.getpid(),
                         "port": port,
-                        "proxy_port": PROXY_PORT,
+                        "proxy_port": server.server_address[1],
                         "job_name": job_name,
                     }
                 )
@@ -332,11 +338,15 @@ def supervise(port, host_pid):
                 break
             time.sleep(0.5)
         if not ready:
+            sys.stderr.write("OpenAlgo backend health check timed out\n")
             return 1
 
         handles = (ctypes.c_void_p * 2)(ctypes.c_void_p(hhost), ctypes.c_void_p(int(child._handle)))
         k32.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
         return 0
+    except Exception:
+        traceback.print_exc()
+        return 1
     finally:
         if server is not None:
             try:
@@ -357,70 +367,110 @@ def supervise(port, host_pid):
 
 
 def serve_proxy_in_thread(backend_port):
-    server = ProxyServer(("127.0.0.1", PROXY_PORT), make_proxy_handler(backend_port))
-    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
-    return server
+    last_err = None
+    for i in range(20):
+        try:
+            server = ProxyServer(("127.0.0.1", PROXY_PORT + i), make_proxy_handler(backend_port))
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
+            return server
+        except OSError as err:
+            last_err = err
+    raise last_err or OSError("no proxy port available")
 
 
-def proxy_healthy():
+def proxy_healthy(port=PROXY_PORT):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PROXY_PORT}/__openalgo_proxy_health", timeout=1) as resp:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/__openalgo_proxy_health", timeout=1) as resp:
             return resp.status == 200 and b"openalgo-proxy" in resp.read()
     except Exception:
         return False
 
 
-def launch():
-    if proxy_healthy():
-        print(json.dumps({"origin": f"http://127.0.0.1:{PROXY_PORT}", "proxy": True}), flush=True)
-        return 0
-    subprocess.run(
-        [str(py_exe), str(runtime_dir / "openalgo_stop.py")],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=20,
-        check=False,
-    )
-    port = free_port()
-    write_env(port)
-    proc = subprocess.Popen(
-        [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), str(os.getppid())],
-        cwd=str(runtime_dir),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        close_fds=True,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    deadline = time.monotonic() + 95
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            break
-        try:
-            data = json.loads(runtime_file.read_text(encoding="utf-8"))
-        except Exception:
-            data = {}
-        if (
-            data.get("port") == port
-            and data.get("supervisor_pid") == proc.pid
-            and healthy(port)
-            and proxy_healthy()
-        ):
-            print(json.dumps({"origin": f"http://127.0.0.1:{PROXY_PORT}", "port": port}), flush=True)
-            return 0
-        time.sleep(0.25)
+def run_stop(timeout_s):
+    try:
+        subprocess.run(
+            [str(py_exe), str(runtime_dir / "openalgo_stop.py")],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout_s,
+            check=False,
+        )
+    except Exception:
+        pass
 
-    subprocess.run(
-        [str(py_exe), str(runtime_dir / "openalgo_stop.py")],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=20,
-        check=False,
-    )
-    sys.stderr.write("OpenAlgo backend failed to become ready; see app/log/server.log\n")
-    return 1
+
+def find_healthy_proxy():
+    candidates = [PROXY_PORT]
+    try:
+        data = json.loads(runtime_file.read_text(encoding="utf-8"))
+        if isinstance(data.get("proxy_port"), int):
+            candidates.append(data["proxy_port"])
+    except Exception:
+        pass
+    for port in candidates:
+        if proxy_healthy(port):
+            return port
+    return None
+
+
+def launch():
+    hmutex = k32.CreateMutexW(None, False, "Local\\OpenLVPA.OpenAlgo.Backend")
+    if not hmutex:
+        sys.stderr.write("Failed to create OpenAlgo startup mutex\n")
+        return 1
+    acquired = False
+    try:
+        acquired = k32.WaitForSingleObject(hmutex, 30000) in (0, 0x80)
+        existing = find_healthy_proxy()
+        if existing is not None:
+            print(json.dumps({"origin": f"http://127.0.0.1:{existing}", "port": existing, "proxy": True}), flush=True)
+            return 0
+        run_stop(8)
+        runtime_file.unlink(missing_ok=True)
+        port = free_port()
+        write_env(port)
+        logs_dir = runtime_dir / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        with open(logs_dir / "supervisor.log", "ab") as sup_log:
+            proc = subprocess.Popen(
+                [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), str(os.getppid())],
+                cwd=str(runtime_dir),
+                stdin=subprocess.DEVNULL,
+                stdout=sup_log,
+                stderr=sup_log,
+                close_fds=True,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        deadline = time.monotonic() + 50
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                break
+            try:
+                data = json.loads(runtime_file.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+            proxy_port = data.get("proxy_port")
+            if (
+                data.get("port") == port
+                and data.get("supervisor_pid") == proc.pid
+                and isinstance(proxy_port, int)
+                and healthy(port)
+                and proxy_healthy(proxy_port)
+            ):
+                print(json.dumps({"origin": f"http://127.0.0.1:{proxy_port}", "port": proxy_port, "backend_origin": f"http://127.0.0.1:{port}"}), flush=True)
+                return 0
+            time.sleep(0.25)
+
+        run_stop(5)
+        msg = "OpenAlgo backend failed to become ready; see logs/server.log and logs/supervisor.log"
+        sys.stderr.write(msg + "\n")
+        print(json.dumps({"error": msg}), flush=True)
+        return 1
+    finally:
+        if acquired:
+            k32.ReleaseMutex(hmutex)
+        k32.CloseHandle(hmutex)
 
 
 if __name__ == "__main__":
