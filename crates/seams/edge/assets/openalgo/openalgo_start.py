@@ -441,6 +441,7 @@ def supervise(port, host_pid):
             "_pub = ('cnhistory', 'cnquotes', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'moex'); _ne = bk._never_expires; _sd = us.is_session_expiry_disabled; "
             "bk._never_expires = lambda b: b in _pub or _ne(b); "
             "us.is_session_expiry_disabled = lambda: bk.logged_in_broker() in _pub or _sd(); "
+            "from broker.cnhistory.hist1m import api as _hapi; import extensions as _ext; _hapi.register(_ext.socketio); "
             "runpy.run_path('app.py', run_name='__main__')"
         )
         child = subprocess.Popen(

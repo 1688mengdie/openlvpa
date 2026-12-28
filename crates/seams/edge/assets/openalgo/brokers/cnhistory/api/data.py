@@ -14,6 +14,12 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
+        from broker.cnhistory.api.cn_common import _parse_window
+        from broker.cnhistory.hist1m.read import BUCKET_MS, get_local_1m_bars
+        if interval in BUCKET_MS:
+            local = get_local_1m_bars(symbol, exchange, _parse_window(start_date) * 1000, _parse_window(end_date, end=True) * 1000 + 999, interval)
+            if not local.empty:
+                return local
         return get_cached_history(symbol, exchange, interval, start_date, end_date)
 
     def get_quotes(self, symbol, exchange):

@@ -238,6 +238,30 @@ Python 策略路线（适合复杂逻辑与定时调度）：
 - 覆盖范围：A 股（`SH`/`SZ`）与国内期货（`SHFE`/`DCE`/`CZCE`/`CFFEX`/`INE`/`GFEX`）行情、历史 K 线（`1m`/`5m`/`15m`/`30m`/`1h`/`D`）、资金、持仓、下单/撤单与 WebSocket 推送；不支持原地改单，`modify_order` 如实返回不支持。
 - 边界事实：掘金终端未启动、连接断开或 Token 无效时，登录如实返回 GM 真实错误（如无终端时 `GmError` 1001「无法连接到终端服务」），绝不伪造登录成功或假行情。
 
+## 本地 1m 历史库与订单流 Delta 接口
+
+- 落点：MiniApp 用户目录 `data/miniapps/openalgo/data/history_1m/` 下 `crypto_1m.db`（Binance UM 永续 1m，含真实 `taker_buy_volume`）与 `cn_futures_1m.db`（国内期货主力连续 1m）。该目录位于 `data/` 根下，跨 MiniApp 重释放保留。两库均为 SQLite WAL，表 `bars(symbol, exchange, ts, open, high, low, close, volume, taker_buy_volume, open_interest)`，主键 `(symbol, exchange, ts)`，`ts` 为 **UTC 毫秒**。
+- 读取与聚合：`cnhistory` 的 `get_history` 对分钟周期（`1m`～`4h`）优先读本地 `history_1m`（1m 直读，其余按 UTC+8 桶边界聚合 OHLCV/OI），本地为空再回退原在线缓存链。聚合规则：`open` 首、`high` 最大、`low` 最小、`close` 尾、`volume`/`taker_buy_volume` 求和、`oi` 尾。
+- Delta 口径：Binance 原始 1m 自带主动买成交量 `taker_buy_volume`，`buy_volume = taker_buy_volume`、`sell_volume = volume - buy_volume`、`delta = buy_volume - sell_volume = 2*buy - volume`，`cvd` 从返回窗口首根累加 `delta`。国内期货新浪免费 1m（`getFewMinLine?type=1`）只有最近约 1023 根滚动窗口且无主动买量，`taker_buy_volume` 存 NULL，`buy_volume/sell_volume/delta/cvd` 一律显式为 `null`（绝不估算伪造）；期货深历史与主动买量需在掘金终端登录并配置 GM Token 后由 `cngm` 补充。
+- 接口：`GET /api/v1/orderflow`（代理默认 `http://127.0.0.1:18741` 转发后端）。参数 `symbol`（必填）、`exchange`（可选，默认自动匹配）、`interval`（`1m,5m,15m,30m,1h,4h,1d`）、`start`/`end`（支持 `YYYY-MM-DD`、ISO 时间、秒或毫秒时间戳，缺省最近 24 小时）。
+  ```
+  curl "http://127.0.0.1:18741/api/v1/orderflow?symbol=BTCUSDT&exchange=CRYPTO&interval=15m&start=2025-11-25&end=2025-11-26"
+  ```
+  Python 调用：
+  ```python
+  import requests
+  r = requests.get("http://127.0.0.1:18741/api/v1/orderflow",
+                   params={"symbol": "BTCUSDT", "exchange": "CRYPTO", "interval": "15m", "start": "2025-11-25"}, timeout=15).json()
+  bars = r["bars"]
+  ```
+- 独立下载器 CLI（支持后台独立运行与断点续跑，已完成历史月份在 `meta` 表记 `done:<sym>:<YYYY-MM>` 直接跳过，当月与日 zip 增量补齐）：
+  ```
+  python -m broker.cnhistory.hist1m.download --root "<miniapp>/data/history_1m" --mode futures
+  python -m broker.cnhistory.hist1m.download --root "<miniapp>/data/history_1m" --mode crypto --phase1 --log "<miniapp>/data/history_1m/download.log"
+  python -m broker.cnhistory.hist1m.download --root "<miniapp>/data/history_1m" --mode all --all-history --max-symbols 50
+  ```
+  后端启动时自动包装 `socketio.run` 注册路由并拉起轻量后台 daemon：延迟 120 秒启动，每分钟（文件锁防重入）拉一轮国内主力期货 1m 新浪增量，每 30 分钟为库内已有加密标的补最近 3 天日 zip，不在后端内跑重型月 zip 全量。
+
 ## 许可证
 
 本成品按 GNU Affero General Public License version 3 分发，全文见 `LICENSE`。
