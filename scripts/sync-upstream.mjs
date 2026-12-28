@@ -86,11 +86,7 @@ export async function compose(projects, environment) {
     expand(projects, environment, payload);
     await layDeclaredPackageManager(environment);
     await installProductDependencies(environment);
-    try {
-      configureOpenAlgoMcp(environment);
-    } catch (error) {
-      console.warn(`Skipping OpenAlgo MCP preset: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    configureOpenAlgoMcp(environment);
     return payload.id;
   } finally {
     sweepWork();
