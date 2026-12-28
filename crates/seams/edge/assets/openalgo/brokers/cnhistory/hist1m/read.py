@@ -35,30 +35,44 @@ def aggregate(rows, interval):
     return [tuple(buckets[k]) for k in sorted(buckets)]
 
 
-def query_bars(db_file, symbol, exchange, start_ms, end_ms, interval="1m"):
+COLS = "ts, open, high, low, close, volume, taker_buy_volume, open_interest, exchange"
+
+
+def _select_sql(where, limit=None):
+    return f"SELECT {COLS} FROM bars WHERE {where} ORDER BY ts {'DESC' if limit is not None else 'ASC'}" + (" LIMIT ?" if limit is not None else "")
+
+
+def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="1m", limit=None):
     p = Path(db_file)
     if not p.is_file():
         return [], exchange or ""
     conn = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True, timeout=10)
     conn.execute("PRAGMA busy_timeout=30000")
+    sym = str(symbol).strip().upper()
+    ex = str(exchange).strip().upper() if exchange else None
+    if ex in ("CRYPTO", "FUTURES"):
+        ex = None
+    lim = max(1, int(limit)) if limit is not None else None
     try:
-        sym = str(symbol).strip().upper()
-        clauses = ["UPPER(symbol)=?", "ts>=?", "ts<=?"]
-        params = [sym, int(start_ms), int(end_ms)]
-        if exchange and exchange.upper() not in ("CRYPTO", "FUTURES"):
-            clauses.append("UPPER(exchange)=?")
-            params.append(exchange.upper())
-        sql = (
-            "SELECT ts, open, high, low, close, volume, taker_buy_volume, open_interest, exchange "
-            f"FROM bars WHERE {' AND '.join(clauses)} ORDER BY ts ASC"
-        )
-        rows = conn.execute(sql, params).fetchall()
-        if not rows and exchange and exchange.upper() not in ("CRYPTO", "FUTURES"):
-            sql2 = (
-                "SELECT ts, open, high, low, close, volume, taker_buy_volume, open_interest, exchange "
-                "FROM bars WHERE UPPER(symbol)=? AND ts>=? AND ts<=? ORDER BY ts ASC"
-            )
-            rows = conn.execute(sql2, [sym, int(start_ms), int(end_ms)]).fetchall()
+        def run(ex_val):
+            clauses, params = ["symbol=?", "exchange=?"], [sym, ex_val]
+            if start_ms is not None:
+                clauses.append("ts>=?")
+                params.append(int(start_ms))
+            if end_ms is not None:
+                clauses.append("ts<=?")
+                params.append(int(end_ms))
+            if lim is not None:
+                params.append(lim)
+            return conn.execute(_select_sql(" AND ".join(clauses), lim), params).fetchall()
+
+        rows = run(ex) if ex else []
+        if not rows:
+            row = conn.execute("SELECT exchange FROM bars WHERE symbol=? LIMIT 1", (sym,)).fetchone()
+            ex = row[0] if row else None
+            rows = run(ex) if ex else []
+        if lim is not None:
+            rows.reverse()
     except sqlite3.Error:
         return [], exchange or ""
     finally:
@@ -68,12 +82,14 @@ def query_bars(db_file, symbol, exchange, start_ms, end_ms, interval="1m"):
     return bars, ex_used
 
 
-def get_local_1m_bars(symbol, exchange, start_ms, end_ms, interval):
+def get_local_1m_bars(symbol, exchange, start_ms=None, end_ms=None, interval="1m", limit=None):
     if interval not in BUCKET_MS:
         return pd.DataFrame(columns=COLUMNS)
     root = store.default_dir()
+    if limit is None and start_ms is None:
+        limit = 500
     for kind in ("crypto", "cn_futures"):
-        res = query_bars(root / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval)
+        res = query_bars(root / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, limit)
         if res and res[0]:
             bars, _ = res
             return pd.DataFrame(

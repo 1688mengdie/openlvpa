@@ -27,15 +27,16 @@ def _parse_dt(value, is_end=False):
     return int(dt.replace(tzinfo=_SH).timestamp() * 1000)
 
 
-def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=None):
+def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=None, limit=5000):
     end_ms = _parse_dt(end, is_end=True) or int(time.time() * 1000)
-    start_ms = _parse_dt(start) or (end_ms - 86_400_000)
+    start_ms = _parse_dt(start)
+    lim = min(max(int(limit or 5000), 1), 50_000)
     interval = (interval or "1m").strip().lower()
     if interval not in read.BUCKET_MS:
         return None, f"unsupported interval: {interval}"
     base = Path(root) if root is not None else default_dir()
     for kind in ("crypto", "cn_futures"):
-        rows, ex_used = read.query_bars(base / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval)
+        rows, ex_used = read.query_bars(base / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, lim)
         if not rows:
             continue
         has_tb = any(r[6] is not None for r in rows)
@@ -69,9 +70,10 @@ def orderflow_view():
     if not symbol:
         return jsonify({"status": "error", "message": "symbol is required"}), 400
     try:
+        limit = int(a.get("limit", 5000))
         payload, err = query_orderflow(
             None, symbol, a.get("exchange") or a.get("market"),
-            a.get("interval", "1m"), a.get("start"), a.get("end"),
+            a.get("interval", "1m"), a.get("start"), a.get("end"), limit,
         )
     except Exception as exc:
         return jsonify({"status": "error", "message": str(exc)}), 400
