@@ -279,6 +279,7 @@ def download_crypto(root, months=24, all_history=False, max_symbols=None, log=pr
 
 
 def run_phase1(root, log=print):
+    log("phase1 listing symbols from S3")
     syms = list_symbols()
     top100 = syms[:100]
     core8 = CORE[:8]
