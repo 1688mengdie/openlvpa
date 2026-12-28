@@ -37,15 +37,94 @@ const CONTROL = 'h-11 md:h-9 xl:h-8'
 const t = (en: string): string =>
   (globalThis as unknown as { __openalgoT?: (s: string) => string }).__openalgoT?.(en) ?? en
 
-const CUSTOM_BROKER_NAMES: Record<string, string> = {
-  cnhistory: 'China History Data',
-  cnquotes: 'China Quotes Data',
-  cntqsdk: 'TqSdk Futures',
-  cngm: 'CN GM (Goldminer)',
+type CustomField = {
+  key: 'api_key' | 'api_secret'
+  label: string
+  secret?: boolean
+  placeholder: string
+  required?: boolean
 }
-const isCustomBroker = (id: string) => Object.hasOwn(CUSTOM_BROKER_NAMES, id)
+
+const CUSTOM_BROKER_SPECS: Record<string, { name: string; note: string; fields: CustomField[] }> = {
+  cnhistory: {
+    name: 'China History Data',
+    note: 'Free China A-share and futures historical bars with local cache (no token)',
+    fields: [],
+  },
+  cnquotes: {
+    name: 'China Quotes Data',
+    note: 'Free China real-time quotes, depth and minute bars (no token)',
+    fields: [],
+  },
+  cntqsdk: {
+    name: 'TqSdk Futures',
+    note: 'Log in with TqSdk account and password for China futures trading.',
+    fields: [
+      { key: 'api_key', label: 'TqSdk account', placeholder: 'TqSdk account' },
+      { key: 'api_secret', label: 'TqSdk password', secret: true, placeholder: 'TqSdk password' },
+    ],
+  },
+  cngm: {
+    name: 'CN GM (Goldminer)',
+    note: 'Log in with your GM Token; Account ID is optional for market data only.',
+    fields: [
+      { key: 'api_key', label: 'GM Token', secret: true, placeholder: 'GM Token' },
+      {
+        key: 'api_secret',
+        label: 'Account ID (optional for market data only)',
+        placeholder: 'Account ID (optional for market data only)',
+      },
+    ],
+  },
+  yfinance: {
+    name: 'Yahoo Finance',
+    note: 'Free US & HK stocks daily/intraday bars and quotes (no token)',
+    fields: [],
+  },
+  okx: {
+    name: 'OKX Crypto',
+    note: 'Free crypto spot bars and quotes from OKX public API (no token)',
+    fields: [],
+  },
+  binance: {
+    name: 'Binance Crypto',
+    note: 'Free Binance crypto bars and quotes; optional API keys enable trading',
+    fields: [
+      {
+        key: 'api_key',
+        label: 'Binance API Key (optional for trading)',
+        secret: true,
+        required: false,
+        placeholder: 'Leave blank for quotes only',
+      },
+      {
+        key: 'api_secret',
+        label: 'Binance Secret (optional for trading)',
+        secret: true,
+        required: false,
+        placeholder: 'Leave blank for quotes only',
+      },
+    ],
+  },
+  bybit: {
+    name: 'Bybit Crypto',
+    note: 'Free Bybit crypto bars and quotes (no token)',
+    fields: [],
+  },
+  stooq: {
+    name: 'Stooq Daily',
+    note: 'Free US daily bars from Stooq CSV (no token)',
+    fields: [],
+  },
+  baostock: {
+    name: 'BaoStock A-Shares',
+    note: 'Free A-share and index daily/intraday bars via BaoStock (no token)',
+    fields: [],
+  },
+}
+const isCustomBroker = (id: string) => Object.prototype.hasOwnProperty.call(CUSTOM_BROKER_SPECS, id)
 const customBrokerName = (broker: BrokerEntry) =>
-  CUSTOM_BROKER_NAMES[broker.id] ? t(CUSTOM_BROKER_NAMES[broker.id]) : broker.name
+  CUSTOM_BROKER_SPECS[broker.id] ? t(CUSTOM_BROKER_SPECS[broker.id].name) : broker.name
 
 /** Every card action, full width in its card. */
 const CARD_ACTION = cn(CONTROL, 'w-full')
@@ -121,8 +200,7 @@ export default function BrokerSelect() {
   // could not be checked, so its card offers a new sign-in even while the
   // list still marks it active.
   const [reloginBroker, setReloginBroker] = useState<string | null>(null)
-  const [tqCredentials, setTqCredentials] = useState<{ api_key: string; api_secret: string }>({ api_key: '', api_secret: '' })
-  const [gmCredentials, setGmCredentials] = useState<{ api_key: string; api_secret: string }>({ api_key: '', api_secret: '' })
+  const [customCreds, setCustomCreds] = useState<Record<string, { api_key: string; api_secret: string }>>({})
 
   const list = useQuery({
     queryKey: ['broker-list'],
@@ -189,22 +267,41 @@ export default function BrokerSelect() {
     setPageError(null)
     useBrokerStore.getState().clearCapabilities()
     try {
-      if (broker.id === 'cngm') {
-        if (!gmCredentials.api_key.trim() && !broker.configured) {
+      const spec = CUSTOM_BROKER_SPECS[broker.id]
+      const creds = customCreds[broker.id] ?? { api_key: '', api_secret: '' }
+      const apiKey = creds.api_key.trim()
+      const apiSecret = creds.api_secret.trim()
+      if (spec && broker.id === 'cntqsdk') {
+        if (apiKey || creds.api_secret) {
+          await brokerConfigApi.save(broker.id, { api_key: apiKey, api_secret: creds.api_secret }, Boolean(broker.active))
+        }
+      } else if (spec && broker.id === 'cngm') {
+        if (!apiKey && !broker.configured) {
           throw new Error(t('Enter the GM Token to log in to CN GM.'))
         }
-        if (gmCredentials.api_key.trim()) {
-          await brokerConfigApi.save('cngm', {
-            api_key: gmCredentials.api_key.trim(),
-            api_secret: gmCredentials.api_secret.trim() || 'market-only',
+        if (apiKey) {
+          await brokerConfigApi.save(broker.id, {
+            api_key: apiKey,
+            api_secret: apiSecret || 'market-only',
           }, Boolean(broker.active))
         }
-      }
-      if (broker.id === 'cntqsdk' && (tqCredentials.api_key.trim() || tqCredentials.api_secret.trim())) {
-        await brokerConfigApi.save('cntqsdk', {
-          api_key: tqCredentials.api_key.trim(),
-          api_secret: tqCredentials.api_secret,
-        }, Boolean(broker.active))
+      } else if (spec && spec.fields.length > 0) {
+        if (broker.id === 'binance' && Boolean(apiKey) !== Boolean(apiSecret)) {
+          throw new Error(t('Fill in both Binance API Key and Secret, or leave both blank for quotes only.'))
+        }
+        const missingRequired = spec.fields.some((f) => f.required !== false && !(f.key === 'api_key' ? apiKey : apiSecret))
+        const shouldSave = Boolean(apiKey || apiSecret || spec.fields.some((f) => f.required !== false))
+        if (shouldSave && !missingRequired) {
+          await brokerConfigApi.save(broker.id, {
+            api_key: apiKey || creds.api_key,
+            api_secret: apiSecret || '-',
+          }, Boolean(broker.active))
+        } else if (broker.configured && !apiKey && !apiSecret) {
+          // Already saved credentials: log in directly.
+        } else {
+          const label = spec.fields.find((f) => f.required !== false)?.label
+          throw new Error(label ? `${t(label)} ${t('is required.')}` : t('The broker login could not be started. Try again.'))
+        }
       }
       const csrf = await fetchCSRFToken()
       const startedRes = await fetch('/auth/broker/login', {
@@ -436,51 +533,32 @@ export default function BrokerSelect() {
                       <AlertDescription>{error}</AlertDescription>
                     </Alert>
                   )}
-                  {custom && broker.id === 'cntqsdk' && (
-                    <div className="flex flex-col gap-2">
-                      <Input
-                        aria-label={t('TqSdk account')}
-                        placeholder={t('TqSdk account')}
-                        autoComplete="username"
-                        value={tqCredentials.api_key}
-                        onChange={(e) => setTqCredentials((prev) => ({ ...prev, api_key: e.target.value }))}
-                        disabled={starting !== null}
-                      />
-                      <Input
-                        type="password"
-                        aria-label={t('TqSdk password')}
-                        placeholder={t('TqSdk password')}
-                        autoComplete="current-password"
-                        value={tqCredentials.api_secret}
-                        onChange={(e) => setTqCredentials((prev) => ({ ...prev, api_secret: e.target.value }))}
-                        disabled={starting !== null}
-                      />
-                      {broker.fields.find((f) => f.key === 'api_key')?.saved && (
-                        <p className="text-xs leading-4 text-text-2">
-                          {t('Saved')}: {broker.fields.find((f) => f.key === 'api_key')?.saved}
-                        </p>
-                      )}
-                    </div>
+                  {custom && CUSTOM_BROKER_SPECS[broker.id].note && (
+                    <p className="text-xs leading-4 text-text-2">{t(CUSTOM_BROKER_SPECS[broker.id].note)}</p>
                   )}
-                  {custom && broker.id === 'cngm' && (
+                  {custom && CUSTOM_BROKER_SPECS[broker.id].fields.length > 0 && (
                     <div className="flex flex-col gap-2">
-                      <Input
-                        type="password"
-                        aria-label={t('GM Token')}
-                        placeholder={t('GM Token')}
-                        autoComplete="off"
-                        value={gmCredentials.api_key}
-                        onChange={(e) => setGmCredentials((prev) => ({ ...prev, api_key: e.target.value }))}
-                        disabled={starting !== null}
-                      />
-                      <Input
-                        aria-label={t('Account ID (optional for market data only)')}
-                        placeholder={t('Account ID (optional for market data only)')}
-                        autoComplete="off"
-                        value={gmCredentials.api_secret}
-                        onChange={(e) => setGmCredentials((prev) => ({ ...prev, api_secret: e.target.value }))}
-                        disabled={starting !== null}
-                      />
+                      {CUSTOM_BROKER_SPECS[broker.id].fields.map((f) => (
+                        <Input
+                          key={f.key}
+                          type={f.secret ? 'password' : 'text'}
+                          aria-label={t(f.label)}
+                          placeholder={t(f.placeholder)}
+                          autoComplete="off"
+                          value={customCreds[broker.id]?.[f.key] ?? ''}
+                          onChange={(e) =>
+                            setCustomCreds((prev) => ({
+                              ...prev,
+                              [broker.id]: {
+                                api_key: prev[broker.id]?.api_key ?? '',
+                                api_secret: prev[broker.id]?.api_secret ?? '',
+                                [f.key]: e.target.value,
+                              },
+                            }))
+                          }
+                          disabled={starting !== null}
+                        />
+                      ))}
                       {broker.fields.find((f) => f.key === 'api_key')?.saved && (
                         <p className="text-xs leading-4 text-text-2">
                           {t('Saved')}: {broker.fields.find((f) => f.key === 'api_key')?.saved}

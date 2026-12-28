@@ -158,7 +158,7 @@ def write_env(port):
         text = text.rstrip("\r\n") + "\n" + db_line + "\n"
     vm = re.search(r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['\"]?([^'\"\n]*)", text)
     brokers = [b.strip().lower() for b in (vm.group(1) if vm else "").split(",") if b.strip()]
-    for name in ("cnhistory", "cnquotes", "cntqsdk", "cngm"):
+    for name in ("cnhistory", "cnquotes", "cntqsdk", "cngm", "yfinance", "okx", "binance", "bybit", "stooq", "baostock", "pytdx", "tushare", "finnhub", "twelvedata", "moex"):
         if name not in brokers:
             brokers.append(name)
     vb_line = f"VALID_BROKERS = '{','.join(brokers)}'"
@@ -419,12 +419,12 @@ def supervise(port, host_pid):
         bootstrap = (
             "import os, sys, runpy; sys.path.insert(0, os.getcwd()); "
             "import utils.constants as uc; "
-            "[uc.VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') "
+            "[uc.VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE', 'HK', 'US', 'CRYPTO') "
             "if x not in uc.VALID_EXCHANGES]; "
             "uc.FNO_EXCHANGES.update(x for x in ('SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') if x not in uc.FNO_EXCHANGES); "
             "import threading as _th, sys as _s; _s.path.insert(0, os.path.dirname(os.getcwd())); import openalgo_start as _oa; _th.Thread(target=_oa._warm_cn_data, daemon=True).start(); "
             "import utils.broker_keys as bk, utils.session as us; "
-            "_pub = ('cnhistory', 'cnquotes'); _ne = bk._never_expires; _sd = us.is_session_expiry_disabled; "
+            "_pub = ('cnhistory', 'cnquotes', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock'); _ne = bk._never_expires; _sd = us.is_session_expiry_disabled; "
             "bk._never_expires = lambda b: b in _pub or _ne(b); "
             "us.is_session_expiry_disabled = lambda: bk.logged_in_broker() in _pub or _sd(); "
             "runpy.run_path('app.py', run_name='__main__')"
@@ -450,7 +450,7 @@ def supervise(port, host_pid):
                         str(py_exe), "-X", "utf8", "-c",
                         "import sys; sys.path.insert(0, '.'); "
                         "from broker.cnhistory.api.cn_common import register_public_keys; "
-                        "register_public_keys(('cnhistory', 'cnquotes'))",
+                        "register_public_keys(('cnhistory', 'cnquotes', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock'))",
                     ],
                     cwd=str(app_dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, timeout=30, check=False,
