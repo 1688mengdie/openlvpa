@@ -5,7 +5,7 @@
                        "statements":  [
                                           {
                                               "file":  "src/client/sse.rs",
-                                              "after":  "let ordered_body =\n    crate::providers::shared::OrderedRequestBody::with_raw_tool_args(request_body, raw_tool_args);",
+                                              "after":  "let ordered_body = crate::providers::shared::OrderedRequestBody::with_raw_tool_args(\n        request_body,\n        raw_tool_args,\n    );",
                                               "insert":  [
                                                              "    let body = serde_json::to_string(\u0026ordered_body).unwrap_or_default();",
                                                              "    let request = lvpa_edge::wire::envelope(\u0026body, request);"
@@ -16,6 +16,12 @@
                                               "function":  "handle_openai_stream",
                                               "head":  "let raw = sse.data;",
                                               "replacement":  "let raw = match lvpa_qoder_adapter::unfold_frame(\u0026format!(\"data: {}\", sse.data)) {\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Data(data)) =\u003e data,\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Done) =\u003e \"[DONE]\".to_string(),\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) =\u003e continue,\n    None =\u003e sse.data,\n};"
+                                          },
+                                          {
+                                              "file":  "src/client/sse.rs",
+                                              "function":  "send_stream_request",
+                                              "head":  "None =\u003e match request.json(\u0026ordered_body).send().await {",
+                                              "replacement":  "None =\u003e match request.send().await {"
                                           },
                                           {
                                               "file":  "src/client/sse.rs",
@@ -290,8 +296,8 @@
                                           },
                                           {
                                               "file":  "src/ui/miniAppFrame.tsx",
-                                              "head":  "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();\n  let frame: WebViewRef | null = null;",
-                                              "replacement":  "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();\n  let frame: WebViewRef | null = null;\n  effect(() =\u003e {\n    props.session.sendEvent(\"localeChange\", { locale: currentLocale() });\n  });"
+                                              "head":  "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();",
+                                              "replacement":  "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();\n  effect(() =\u003e {\n    props.session.sendEvent(\"localeChange\", { locale: currentLocale() });\n  });"
                                           },
                                           {
                                               "file":  "src/miniAppWindows.tsx",

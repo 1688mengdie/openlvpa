@@ -1,37 +1,9 @@
-import os
 import time
 
 import requests
-from sqlalchemy import Column, Float, Index, Integer, Sequence, String, create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
 
 from broker.cnhistory.api.cn_common import EXTRA_ETFS, FUT_PRODUCT_EXCHANGE, INDICES
-
-Base = declarative_base()
-
-
-class SymToken(Base):
-    __tablename__ = "symtoken"
-    id = Column(Integer, Sequence("symtoken_id_seq"), primary_key=True)
-    symbol = Column(String, nullable=False, index=True)
-    brsymbol = Column(String, nullable=False, index=True)
-    name = Column(String)
-    exchange = Column(String, index=True)
-    brexchange = Column(String, index=True)
-    token = Column(String, index=True)
-    expiry = Column(String)
-    strike = Column(Float)
-    lotsize = Column(Integer)
-    instrumenttype = Column(String)
-    tick_size = Column(Float)
-    __table_args__ = (Index("idx_symbol_exchange", "symbol", "exchange"),)
-
-
-def _session():
-    db_url = os.environ["DATABASE_URL"]
-    engine = create_engine(db_url, connect_args={"check_same_thread": False} if db_url.startswith("sqlite") else {})
-    Base.metadata.create_all(bind=engine)
-    return sessionmaker(autocommit=False, autoflush=False, bind=engine)()
+from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
 
 
 def _fetch_all_a_shares():
@@ -67,34 +39,14 @@ def _fetch_all_a_shares():
     return rows.values()
 
 
-def master_contract_download():
+def master_contract_download(*args, **kwargs):
     rows = {}
-
-    def add(symbol, exchange, name, brsymbol, lotsize, itype):
-        rows[(symbol, exchange)] = {
-            "symbol": symbol, "brsymbol": brsymbol, "name": name,
-            "exchange": exchange, "brexchange": exchange, "token": f"{exchange}:{symbol}",
-            "expiry": None, "strike": 0.0, "lotsize": lotsize,
-            "instrumenttype": itype, "tick_size": 0.01,
-        }
-
     for code, ex, name, brsym in INDICES:
-        add(code, ex, name, brsym, 100, "INDEX")
+        rows[(code, ex)] = contract_row(code, ex, name, brsym, 100, "INDEX")
     for code, ex in EXTRA_ETFS:
-        add(code, ex, code, f"{'sh' if ex == 'SH' else 'sz'}{code}", 100, "EQUITY")
+        rows[(code, ex)] = contract_row(code, ex, code, f"{'sh' if ex == 'SH' else 'sz'}{code}", 100, "EQUITY")
     for code, ex, name in _fetch_all_a_shares():
-        add(code, ex, name, f"{'sh' if ex == 'SH' else 'bj' if ex == 'BJ' else 'sz'}{code}", 100, "EQUITY")
+        rows[(code, ex)] = contract_row(code, ex, name, f"{'sh' if ex == 'SH' else 'bj' if ex == 'BJ' else 'sz'}{code}", 100, "EQUITY")
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
-        add(f"{prod}0", ex, prod, f"{prod}0", 1, "FUT")
-
-    sess = _session()
-    try:
-        sess.query(SymToken).delete()
-        sess.bulk_insert_mappings(SymToken, list(rows.values()))
-        sess.commit()
-    except Exception:
-        sess.rollback()
-        raise
-    finally:
-        sess.close()
-    return len(rows)
+        rows[(f"{prod}0", ex)] = contract_row(f"{prod}0", ex, prod, f"{prod}0", 1, "FUT")
+    return upsert_contracts(rows.values())

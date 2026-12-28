@@ -1,10 +1,9 @@
-import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import requests
 
-from database.symbol import Base, SymToken, db_session, engine
+from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
 
 PRODUCT_EXCHANGE = {
     "RB": "SHFE", "HC": "SHFE", "CU": "SHFE", "AL": "SHFE", "ZN": "SHFE",
@@ -24,7 +23,6 @@ PRODUCT_EXCHANGE = {
     "LC": "GFEX", "SI": "GFEX", "PS": "GFEX", "PT": "GFEX", "PD": "GFEX",
     "SC": "INE", "LU": "INE", "NR": "INE", "BC": "INE", "EC": "INE",
 }
-EXCHANGES = ("SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE")
 
 
 def _candidate_codes():
@@ -80,12 +78,9 @@ def master_contract_download(*args, **kwargs):
     rows = {}
 
     def add(ex, local, display_symbol, name):
-        rows[(display_symbol, ex)] = {
-            "symbol": display_symbol, "brsymbol": f"{ex}.{local}", "name": name or display_symbol,
-            "exchange": ex, "brexchange": ex, "token": f"{ex}:{local}",
-            "expiry": None, "strike": 0.0, "lotsize": 1,
-            "instrumenttype": "FUT", "tick_size": 0.01, "contract_value": 1.0,
-        }
+        rows[(display_symbol, ex)] = contract_row(
+            display_symbol, ex, name or display_symbol, f"{ex}.{local}", 1, "FUT", token=f"{ex}:{local}"
+        )
 
     candidates = _candidate_codes()
     batches = [candidates[i:i + 60] for i in range(0, len(candidates), 60)]
@@ -101,20 +96,4 @@ def master_contract_download(*args, **kwargs):
         for sym in aliases:
             add(ex, local, sym, f"{hit[0]} ({sym})")
 
-    Base.metadata.create_all(bind=engine)
-    sess = db_session()
-    try:
-        sess.query(SymToken).filter(SymToken.exchange.in_(EXCHANGES)).delete(synchronize_session=False)
-        sess.bulk_insert_mappings(SymToken, list(rows.values()))
-        sess.commit()
-    except Exception:
-        sess.rollback()
-        raise
-    finally:
-        sess.close()
-    try:
-        from database.token_db import clear_cache
-        clear_cache()
-    except Exception:
-        pass
-    return len(rows)
+    return upsert_contracts(rows.values())

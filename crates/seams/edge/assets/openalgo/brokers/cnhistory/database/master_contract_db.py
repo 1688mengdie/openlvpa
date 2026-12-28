@@ -6,6 +6,38 @@ from broker.cnhistory.api.cn_common import EXTRA_ETFS, FUT_PRODUCT_EXCHANGE, IND
 from database.symbol import Base, SymToken, db_session, engine
 
 
+def contract_row(symbol, exchange, name, brsymbol, lotsize, itype, token=None):
+    return {
+        "symbol": symbol, "brsymbol": brsymbol, "name": name,
+        "exchange": exchange, "brexchange": exchange, "token": token or f"{exchange}:{symbol}",
+        "expiry": None, "strike": 0.0, "lotsize": lotsize,
+        "instrumenttype": itype, "tick_size": 0.01, "contract_value": 1.0,
+    }
+
+
+def upsert_contracts(rows):
+    Base.metadata.create_all(bind=engine)
+    sess = db_session()
+    try:
+        existing = {(s, e) for s, e in sess.query(SymToken.symbol, SymToken.exchange).all()}
+        for row in rows:
+            key = (row["symbol"], row["exchange"])
+            if key in existing:
+                sess.query(SymToken).filter_by(symbol=key[0], exchange=key[1]).update(row)
+            else:
+                sess.add(SymToken(**row))
+                existing.add(key)
+        sess.commit()
+    except Exception:
+        sess.rollback()
+        raise
+    finally:
+        sess.close()
+    from database.token_db import clear_cache
+    clear_cache()
+    return len(rows)
+
+
 def _fetch_sina_node(node, max_pages):
     rows = {}
     headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
@@ -41,34 +73,13 @@ def _fetch_all_a_shares():
 
 def master_contract_download(*args, **kwargs):
     rows = {}
-
-    def add(symbol, exchange, name, brsymbol, lotsize, itype):
-        rows[(symbol, exchange)] = {
-            "symbol": symbol, "brsymbol": brsymbol, "name": name,
-            "exchange": exchange, "brexchange": exchange, "token": f"{exchange}:{symbol}",
-            "expiry": None, "strike": 0.0, "lotsize": lotsize,
-            "instrumenttype": itype, "tick_size": 0.01, "contract_value": 1.0,
-        }
-
     for code, ex, name, brsym in INDICES:
-        add(code, ex, name, brsym, 100, "INDEX")
+        rows[(code, ex)] = contract_row(code, ex, name, brsym, 100, "INDEX")
     for code, ex in EXTRA_ETFS:
-        add(code, ex, code, f"{'sh' if ex == 'SH' else 'sz'}{code}", 100, "EQUITY")
+        rows[(code, ex)] = contract_row(code, ex, code, f"{'sh' if ex == 'SH' else 'sz'}{code}", 100, "EQUITY")
     for code, ex, name in _fetch_all_a_shares():
-        add(code, ex, name, f"{'sh' if ex == 'SH' else 'bj' if ex == 'BJ' else 'sz'}{code}", 100, "EQUITY")
+        rows[(code, ex)] = contract_row(code, ex, name, f"{'sh' if ex == 'SH' else 'bj' if ex == 'BJ' else 'sz'}{code}", 100, "EQUITY")
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
         sym = f"{str(prod).upper()}0"
-        add(sym, ex, prod, sym, 1, "FUT")
-
-    Base.metadata.create_all(bind=engine)
-    sess = db_session()
-    try:
-        sess.query(SymToken).delete()
-        sess.bulk_insert_mappings(SymToken, list(rows.values()))
-        sess.commit()
-    except Exception:
-        sess.rollback()
-        raise
-    finally:
-        sess.close()
-    return len(rows)
+        rows[(sym, ex)] = contract_row(sym, ex, prod, sym, 1, "FUT")
+    return upsert_contracts(rows.values())
