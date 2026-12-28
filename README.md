@@ -255,6 +255,9 @@ OpenBitFun 部分另按 MIT 授权，全文见 `LICENSE-MIT`，其版权声明�
 - 覆盖范围：A 股（`SH`/`SZ`/`BJ`）、指数、ETF 历史 K 线（日线/周线/月线取腾讯前复权，分钟线取东财，东财分钟不可用时回退腾讯分钟）；期货（`SHFE`/`DCE`/`CZCE`/`CFFEX`/`GFEX`）分钟与日线取新浪期货（主力连续代码如 `RB0`、`IF0`，具体合约代码自动转大写请求）。
 - 支持周期：`1m`、`2m`、`3m`、`5m`、`10m`、`15m`、`20m`、`30m`、`1h`、`2h`、`D`、`W`、`M`（其中 `2m`/`3m`/`10m`/`20m`/`2h` 由本地基础 K 线聚合）。
 - 本地缓存：SQLite 文件位于 MiniApp 运行目录下 `data/miniapps/openalgo/app/db/cnhistory_klines.db`（WAL 模式，`ranges` 表记录已拉区间；请求区间被本地覆盖时直接读库，不重复请求上游）。`app/db` 属持久保留目录，MiniApp 重释放后缓存不丢失。
+- 覆盖判法：仅上游真实返回非空 K 线时按实际返回起点写入 `ranges` 覆盖区间；上游拉空或异常不记覆盖，请求区间内有本地缓存时直接返回本地行，断网可看已存历史。
+- 自动预下载：后端启动后后台线程自动补齐主合约（若本地 `SH`/`SZ` 主合约缺失），并每天一次预下载约 250 只主流指数/股票/期货的日 K（近 12 个月）与常用分钟 K（5m/15m/30m/1h，股票免费分钟源单窗口约 320 根，实际回溯范围以落库为准），完成标记写 `app/db/.cnhistory_preload_YYYY-MM-DD`；落库仍在 `app/db/cnhistory_klines.db`。
+- K 线页默认：前端默认交易所回退为 `SH`（下拉候选 `SH/SZ/SHFE/DCE/CZCE/CFFEX/INE/GFEX`），默认标的 `600519`（贵州茅台，`SH`，预下载池必含）。
 - 代码格式：股票/指数/ETF 直接用 6 位数字（如 `600000`、`000001`、`510300`，上证指数 `000001` 用 `SH`、平安银行 `000001` 用 `SZ`）；期货用品种代码（如 `RB0`、`M0`）。
 - 合约注册：执行 master contract 下载后，A 股全量（新浪公开列表 `hs_a`）、ETF（`etf_hq_fund`）、常用指数与各品种主力连续合约写入原生 `symtoken` 表，`validate_symbol_exchange` 与历史接口直接可用。
 - 行情推送：自带 WebSocket 适配器（LTP / QUOTE / DEPTH），默认 2 秒轮询快照（环境变量 `CN_QUOTES_POLL_INTERVAL` 可调），不伪造逐笔成交。

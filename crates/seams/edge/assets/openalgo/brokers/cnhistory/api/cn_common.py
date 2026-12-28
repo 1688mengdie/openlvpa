@@ -1,8 +1,10 @@
 import json
 import re
 import sqlite3
+import threading
 import time
-from datetime import date, datetime, time as dtime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -11,7 +13,7 @@ import requests
 
 from utils.constants import VALID_EXCHANGES
 
-FUT_EXCHANGES = {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX"}
+FUT_EXCHANGES = {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"}
 STOCK_EXCHANGES = {"SH", "SZ", "BJ"}
 
 FUT_PRODUCT_EXCHANGE = {
@@ -67,10 +69,11 @@ SINA_FUT_TYPE = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60}
 TZ_SH = ZoneInfo("Asia/Shanghai")
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
 DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnhistory_klines.db"
+_WRITE_LOCK = threading.Lock()
 
 
 def _ensure_exchanges():
-    for ex in ("SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "GFEX"):
+    for ex in ("SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"):
         if ex not in VALID_EXCHANGES:
             VALID_EXCHANGES.append(ex)
 
@@ -95,9 +98,9 @@ register_public_keys()
 
 def _db_conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=10)
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA busy_timeout=15000")
     conn.execute(
         "CREATE TABLE IF NOT EXISTS klines ("
         "symbol TEXT NOT NULL, exchange TEXT NOT NULL, interval TEXT NOT NULL, "
@@ -232,7 +235,7 @@ def _fetch_em_klines(symbol, exchange, interval, start_ts, end_date_str):
         params.update({"beg": 0, "end": 20500101, "lmt": 10000})
     r = requests.get(
         "https://push2his.eastmoney.com/api/qt/stock/kline/get",
-        params=params, headers={"User-Agent": "Mozilla/5.0"}, timeout=15,
+        params=params, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}, timeout=15,
     )
     r.raise_for_status()
     payload = r.json().get("data") or {}
@@ -398,23 +401,24 @@ def get_cached_history(symbol, exchange, interval, start_date, end_date):
         return pd.DataFrame(agg, columns=COLUMNS)
     if interval not in ("1m", "5m", "15m", "30m", "1h", "D", "W", "M"):
         return pd.DataFrame(columns=COLUMNS)
-    with _db_conn() as conn:
-        covered = _is_covered(conn, symbol, exchange, interval, start_ts, end_ts)
-        if not covered:
-            fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
-            if fetched:
-                conn.executemany(
-                    "INSERT OR REPLACE INTO klines (symbol, exchange, interval, ts, open, high, low, close, volume, oi) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    [(symbol, exchange, interval, *r) for r in fetched],
-                )
-            src_min = min(r[0] for r in fetched) if fetched else start_ts
-            cov_start = start_ts if interval in ("D", "W", "M") else max(start_ts, src_min)
-            _merge_ranges(conn, symbol, exchange, interval, cov_start, end_ts)
-        cur = conn.execute(
-            "SELECT ts, open, high, low, close, volume, oi FROM klines WHERE symbol=? AND exchange=? AND interval=? AND ts>=? AND ts<=? ORDER BY ts ASC",
-            (symbol, exchange, interval, start_ts, end_ts),
-        )
-        rows = cur.fetchall()
+    with _WRITE_LOCK:
+        with _db_conn() as conn:
+            if not _is_covered(conn, symbol, exchange, interval, start_ts, end_ts):
+                try:
+                    fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
+                except Exception:
+                    fetched = None
+                if fetched:
+                    rows_in = sorted({r[0]: r for r in fetched}.values(), key=lambda r: r[0])
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO klines (symbol, exchange, interval, ts, open, high, low, close, volume, oi) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        [(symbol, exchange, interval, *r) for r in rows_in],
+                    )
+                    _merge_ranges(conn, symbol, exchange, interval, max(start_ts, rows_in[0][0]), end_ts)
+            rows = conn.execute(
+                "SELECT ts, open, high, low, close, volume, oi FROM klines WHERE symbol=? AND exchange=? AND interval=? AND ts>=? AND ts<=? ORDER BY ts ASC",
+                (symbol, exchange, interval, start_ts, end_ts),
+            ).fetchall()
     df = pd.DataFrame(rows, columns=COLUMNS)
     if df.empty:
         return pd.DataFrame(columns=COLUMNS)
@@ -513,3 +517,74 @@ def fetch_snapshots(pairs):
             if item:
                 result[(s, e.upper())] = item
     return result
+
+
+def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), days_daily=365, days_min=90, workers=8):
+    t0 = time.monotonic()
+    if symbols is None:
+        pool = [(c, e) for c, e, _, _ in INDICES] + list(EXTRA_ETFS)
+        try:
+            from database.symbol import SymToken, db_session
+            sess = db_session()
+            try:
+                stocks = sess.query(SymToken.symbol, SymToken.exchange, SymToken.name).filter(
+                    SymToken.exchange.in_(('SH', 'SZ')), SymToken.instrumenttype == 'EQUITY'
+                ).all()
+            finally:
+                sess.close()
+            seen = {('600519', 'SH'), ('600000', 'SH')}
+            picks = [('600519', 'SH'), ('600000', 'SH')]
+            for target_ex, quota in (('SH', 68), ('SZ', 70)):
+                cnt = 0
+                for c, e, n in sorted(stocks, key=lambda r: (r[0], r[1])):
+                    name = str(n or '').upper()
+                    if e != target_ex or 'ST' in name or '\u9000' in name or (c, e) in seen:
+                        continue
+                    seen.add((c, e))
+                    picks.append((c, e))
+                    cnt += 1
+                    if cnt >= quota:
+                        break
+            pool += picks
+        except Exception:
+            pool += [('600519', 'SH'), ('600000', 'SH')]
+        pool += [(f"{str(prod).upper()}0", ex) for prod, ex in FUT_PRODUCT_EXCHANGE.items()]
+        pool = list(dict.fromkeys(pool))[:260]
+    else:
+        pool = list(dict.fromkeys(symbols))
+    end_dt = datetime.now(TZ_SH)
+    windows = {
+        iv: ((end_dt - timedelta(days=days_daily if iv == 'D' else days_min)).strftime('%Y-%m-%d'), end_dt.strftime('%Y-%m-%d'))
+        for iv in intervals
+    }
+    stats = {iv: 0 for iv in intervals}
+    first_ts, last_ts = None, None
+
+    def run_one(item):
+        nonlocal first_ts, last_ts
+        sym, ex, iv = item
+        start_s, end_s = windows[iv]
+        df = pd.DataFrame()
+        for attempt in range(3):
+            try:
+                df = get_cached_history(sym, ex, iv, start_s, end_s)
+            except Exception:
+                df = pd.DataFrame()
+            if not df.empty:
+                break
+            if attempt < 2:
+                time.sleep(0.5)
+        if df.empty:
+            return iv, 0, None, None
+        return iv, len(df), int(df["timestamp"].min()), int(df["timestamp"].max())
+
+    ordered_iv = [iv for iv in (['D'] if 'D' in intervals else [])] + [iv for iv in intervals if iv != 'D']
+    for iv in ordered_iv:
+        with ThreadPoolExecutor(max_workers=workers) as ex_pool:
+            for piv, cnt, lo, hi in ex_pool.map(run_one, [(s, e, iv) for s, e in pool]):
+                stats[piv] += cnt
+                if lo is not None:
+                    first_ts = lo if first_ts is None else min(first_ts, lo)
+                    last_ts = hi if last_ts is None else max(last_ts, hi)
+        time.sleep(0.3)
+    return {"symbols": len(pool), "bars": stats, "first_ts": first_ts, "last_ts": last_ts, "elapsed": round(time.monotonic() - t0, 2)}

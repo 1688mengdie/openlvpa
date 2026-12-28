@@ -41,12 +41,12 @@ def _fetch_all_a_shares():
 
 def master_contract_download(*args, **kwargs):
     rows = {}
-    for code, ex, name, brsym in INDICES:
-        rows[(code, ex)] = contract_row(code, ex, name, brsym, 100, "INDEX")
+    for code, ex, name, _ in INDICES:
+        rows[(code, ex)] = contract_row(code, ex, name, code, 100, "INDEX")
     for code, ex in EXTRA_ETFS:
-        rows[(code, ex)] = contract_row(code, ex, code, f"{'sh' if ex == 'SH' else 'sz'}{code}", 100, "EQUITY")
+        rows[(code, ex)] = contract_row(code, ex, code, code, 100, "EQUITY")
     for code, ex, name in _fetch_all_a_shares():
-        rows[(code, ex)] = contract_row(code, ex, name, f"{'sh' if ex == 'SH' else 'bj' if ex == 'BJ' else 'sz'}{code}", 100, "EQUITY")
+        rows[(code, ex)] = contract_row(code, ex, name, code, 100, "EQUITY")
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
         rows[(f"{prod}0", ex)] = contract_row(f"{prod}0", ex, prod, f"{prod}0", 1, "FUT")
     return upsert_contracts(rows.values())

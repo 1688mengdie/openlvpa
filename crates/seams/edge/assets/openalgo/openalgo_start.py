@@ -344,6 +344,52 @@ class ProxyServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
 
 
+def _warm_cn_data():
+    time.sleep(3)
+    db_dir = app_dir / "db"
+    lock_path = db_dir / ".cnhistory_warm.lock"
+    try:
+        db_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+        except FileExistsError:
+            if time.time() - lock_path.stat().st_mtime < 1800:
+                return
+            lock_path.unlink(missing_ok=True)
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+        sys.path.insert(0, str(app_dir))
+        os.chdir(str(app_dir))
+        from database.symbol import SymToken, db_session
+        from database.token_db import clear_cache
+        sess = db_session()
+        try:
+            ready = (
+                sess.query(SymToken).filter_by(symbol="600519", exchange="SH").first() is not None
+                and sess.query(SymToken).filter_by(symbol="000001", exchange="SZ").first() is not None
+            )
+        finally:
+            sess.close()
+        if not ready:
+            from broker.cnhistory.database.master_contract_db import master_contract_download
+            master_contract_download()
+        clear_cache()
+        marker = db_dir / f".cnhistory_preload_{time.strftime('%Y-%m-%d')}"
+        if not marker.exists():
+            from broker.cnhistory.api.cn_common import preload_history
+            preload_history()
+            marker.write_text(str(time.time()), encoding="utf-8")
+        clear_cache()
+    except Exception as err:
+        print(f"[cnhistory] background warm failed: {err}", flush=True)
+    finally:
+        try:
+            lock_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
 def supervise(port, host_pid):
     hjob = k32.CreateJobObjectW(None, job_name)
     if not hjob:
@@ -372,9 +418,11 @@ def supervise(port, host_pid):
     try:
         bootstrap = (
             "import os, sys, runpy; sys.path.insert(0, os.getcwd()); "
-            "from utils.constants import VALID_EXCHANGES; "
-            "[VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') "
-            "if x not in VALID_EXCHANGES]; "
+            "import utils.constants as uc; "
+            "[uc.VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') "
+            "if x not in uc.VALID_EXCHANGES]; "
+            "uc.FNO_EXCHANGES.update(x for x in ('SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') if x not in uc.FNO_EXCHANGES); "
+            "import threading as _th, sys as _s; _s.path.insert(0, os.path.dirname(os.getcwd())); import openalgo_start as _oa; _th.Thread(target=_oa._warm_cn_data, daemon=True).start(); "
             "import utils.broker_keys as bk, utils.session as us; "
             "_pub = ('cnhistory', 'cnquotes'); _ne = bk._never_expires; _sd = us.is_session_expiry_disabled; "
             "bk._never_expires = lambda b: b in _pub or _ne(b); "
