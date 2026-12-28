@@ -14,7 +14,7 @@ function isDisplayText(raw) {
   if (!/[A-Za-z]/.test(key)) return false;
   if (/^(?:https?|wss?):\/\/\S+$/i.test(key) || /^(?:https?|wss?):\/\/|www\./i.test(key) || /\/\/[a-z0-9-]+\.[a-z]{2,}/i.test(key) && !key.includes(' ')) return false;
   if (/^(?:\/|\.\/|\.\.\/|~\/|@\/)/.test(key) || /^[a-zA-Z]:[\\/]/.test(key)) return false;
-  const bare = key.replace(/\{\d+\}/g, '');
+  const bare = key.replace(/\{\d+\}|\{[A-Za-z_]\w*\}/g, '');
   if (/[{}]/.test(bare) || /var\(--|calc\(/i.test(key)) return false;
   if (/^(?:Ctrl|Cmd|Alt|Shift|Meta|Control|\{0\})\s*\+/i.test(key)) return false;
   if (key.split(' ').every((t) => /^(?:Ctrl|Cmd|Alt|Shift|Meta|Control)(?:\+\w+)*$/i.test(t))) return false;
@@ -56,9 +56,10 @@ function isDisplayText(raw) {
   return true;
 }
 
-const JSX_KEYS = [...new Set(['placeholder', 'title', 'label', 'aria-label', 'ariaLabel', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'sub', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage', 'accessibleLabel', 'action', 'allLabel', 'amountLabel', 'clearLabel', 'data-label', 'empty', 'expired', 'footnote', 'idleText', 'lede', 'message', 'note', 'percentLabel', 'sublabel'])];
-const OBJ_KEYS = [...new Set(['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group', 'sub', 'rating', 'badge', 'says', 'stops', 'action', 'thinking', 'undo', 'trader', 'denied', 'settings', 'instructions', 'tools', 'connectors', 'commands', 'skills', 'history'])];
+const JSX_KEYS = [...new Set(['placeholder', 'title', 'label', 'aria-label', 'ariaLabel', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'sub', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage', 'accessibleLabel', 'action', 'allLabel', 'amountLabel', 'clearLabel', 'data-label', 'empty', 'expired', 'footnote', 'idleText', 'lede', 'message', 'note', 'percentLabel', 'sublabel', 'headerName', 'fullLabel', 'cancelWord', 'okWord', 'noun', 'loadingText', 'emptyLabel'])];
+const OBJ_KEYS = [...new Set(['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group', 'sub', 'rating', 'badge', 'says', 'stops', 'action', 'thinking', 'undo', 'trader', 'denied', 'settings', 'instructions', 'tools', 'connectors', 'commands', 'skills', 'history', 'offer', 'fullLabel', 'noun', 'problem'])];
 const TRADE_ENUMS = new Set(['BUY', 'SELL', 'HOLD', 'CALL', 'PUT', 'CE', 'PE']);
+const isPromptGuideFile = (p) => /lib\/agent\/(openuiViews|dashboardViews)\.tsx?$/.test(String(p).replace(/\\/g, '/'));
 const INLINE_TEXT_TAGS = new Set(['strong', 'em', 'b', 'i', 'code', 'small', 'sub', 'sup', 'kbd', 'samp']);
 const LABEL_WORD_EXCLUDE = new Set(['Index', 'Cash', 'Equity', 'Commodity', 'Currency', 'Crypto', 'Quote', 'Depth', 'LTP', 'OpenAlgo']);
 const labelWord = (raw) => {
@@ -82,6 +83,8 @@ const JSX_GROUP_BREAK_TAGS = new Set(['pre', 'script', 'style', 'textarea']);
 const STR_ARRAY_KEYS = ['items', 'notes', 'requirements', 'installSteps', 'tags'];
 const NON_DISPLAY_KEYS = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers', 'className', 'bodyClassName', 'inputClassName', 'd', 'viewBox', 'fill', 'stroke', 'points', 'role', 'htmlFor', 'target', 'rel', 'accept', 'autoComplete', 'inputMode', 'aria-keyshortcuts', 'width', 'height', 'style', 'color', 'background', 'border', 'margin', 'padding', 'display', 'position', 'top', 'left', 'right', 'bottom', 'transform', 'transition', 'opacity', 'flex', 'gridTemplateColumns', 'gridTemplateRows', 'icon', 'cols', 'columns', 'rows', 'span', 'colSpan', 'rowSpan', 'borderTop', 'borderBottom', 'borderLeft', 'borderRight', 'borderRadius', 'borderColor', 'borderWidth', 'borderStyle', 'outline', 'outlineColor', 'boxShadow', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'justifyContent', 'alignItems', 'alignSelf', 'flexDirection', 'flexWrap', 'gap', 'rowGap', 'columnGap', 'zIndex', 'overflow', 'overflowX', 'overflowY', 'visibility', 'cursor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'backgroundColor', 'backgroundImage', 'objectFit', 'aspectRatio', 'whiteSpace', 'textOverflow', 'pointerEvents', 'userSelect', 'filter', 'backdropFilter', 'gridColumn', 'gridRow', 'gridArea', 'inset', 'command', 'cmd', 'symbol', 'exchange', 'segment', 'broker', 'pricetype']);
 const CONST_MAP_SKIP = NON_DISPLAY_KEYS;
+const ARRAY_EXTRA_SKIP = new Set(['launchers', 'intervals', 'timeframes', 'products', 'sides', 'directions', 'time_frames']);
+const BACKEND_DISPLAY_PROPS = new Set(['title', 'description', 'label', 'applies_to', 'message']);
 const NON_VAR_NAME = /(?:Class|Style|Icon|Url|URL|Path|Href|Src|Key|Id|Color|Mode|Type|Status|Variant|Code|Query|Route|Token|Size)$|^(?:class|style|icon|url|path|href|src|key|id|color|bg|border|type|mode|status|variant|code|query|route|endpoint|cmd|command|symbol|exchange|segment|broker|pricetype)(?:_|$)/i;
 const isProse = (raw) => norm(raw).includes(' ') && isDisplayText(raw);
 const badDynamicSkeleton = (key, first) => {
@@ -93,7 +96,7 @@ const badDynamicSkeleton = (key, first) => {
   if (/^translate\(/i.test(key.trim())) return true;
   return false;
 };
-const ARRAY_KEY_SKIP = new Set(['class', 'classes', 'classname', 'classnames', 'style', 'styles', 'icon', 'icons', 'path', 'paths', 'url', 'urls', 'href', 'hrefs', 'options', 'values', 'keys', 'ids', 'fields', 'columns', 'cols', 'types', 'modes', 'statuses', 'names', 'commands', 'routes', 'endpoints', 'params', 'extensions', 'mimes', 'headers', 'tokens', 'symbols', 'brokers', 'exchanges']);
+const ARRAY_KEY_SKIP = new Set(['launchers', 'intervals', 'timeframes', 'products', 'sides', 'directions', 'class', 'classes', 'classname', 'classnames', 'style', 'styles', 'icon', 'icons', 'path', 'paths', 'url', 'urls', 'href', 'hrefs', 'options', 'values', 'keys', 'ids', 'fields', 'columns', 'cols', 'types', 'modes', 'statuses', 'names', 'commands', 'routes', 'endpoints', 'params', 'extensions', 'mimes', 'headers', 'tokens', 'symbols', 'brokers', 'exchanges']);
 
 function isPropCopy(raw) {
   const key = norm(raw);
@@ -124,7 +127,7 @@ const isSkeletonDisplay = (key, first) => {
   if (badDynamicSkeleton(key, first) || !isDisplayText(key)) return false;
   return key.includes(' ') || /\{0\}\s*[A-Za-z]{3,}|[A-Za-z]{3,}\s*\{0\}/.test(key);
 };
-const CALL_ARG_SKIP = /^(?:fetch|axios|request|url|href|import|require|open|push|t|__openalgoT|json|post|put|patch|delete|get|set|emit|on|off|addEventListener|removeEventListener|log|warn|info|debug|error|write|read|exec|spawn|execFile|parse|stringify|match|matches|closest|test|replace|replaceAll|split|join|includes|startsWith|endsWith|indexOf|querySelector|querySelectorAll|getElementById|setAttribute|add|remove|toggle|contains|navigate|redirect|assign|openWindow|toast|alert|confirm|setError|setMessage|setSuccess|setInfo|Error)$/;
+const CALL_ARG_SKIP = /^(?:cn|clsx|twMerge|cva|cx|classNames|Set|Map|fetch|axios|request|url|href|import|require|open|push|t|__openalgoT|json|post|put|patch|delete|get|set|emit|on|off|addEventListener|removeEventListener|log|warn|info|debug|error|write|read|exec|spawn|execFile|parse|stringify|match|matches|closest|test|replace|replaceAll|split|join|includes|startsWith|endsWith|indexOf|querySelector|querySelectorAll|getElementById|setAttribute|add|remove|toggle|contains|navigate|redirect|assign|openWindow|toast|alert|confirm|setError|setMessage|setSuccess|setInfo|Error)$/;
 const TOAST_CALLEES = ['toast', 'message', 'notification', 'showToast'];
 const DIRECT_CALLEES = ['alert', 'confirm'];
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
@@ -180,7 +183,7 @@ const isReadRef = (node, parent, key) => {
 
 function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new Map()) {
   const edits = [];
-  const wrap = (s) => `globalThis.__openalgoT(${JSON.stringify(norm(s))})`;
+  const wrap = (s) => norm(s) ? `globalThis.__openalgoT(${JSON.stringify(norm(s))})` : `""`;
   const src = (n) => code.slice(n.start, n.end);
   const staticTpl = (n) => n?.type === 'TemplateLiteral' && n.expressions.length === 0 && n.quasis.length === 1
     ? (n.quasis[0].value.cooked ?? n.quasis[0].value.raw)
@@ -243,11 +246,20 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     }
     return null;
   };
+  const isBackendMember = (raw) => {
+    const u = unwrapTs(raw);
+    if (!u || (u.type !== 'MemberExpression' && u.type !== 'OptionalMemberExpression') || u.computed) return false;
+    const pn = u.property?.name;
+    return BACKEND_DISPLAY_PROPS.has(pn) || pn === 'group' || (pn === 'name' && u.object?.type === 'Identifier' && u.object.name === 'group');
+  };
+  const wrapMember = (n) => 'globalThis.__openalgoT(' + src(n) + ')';
   const hasDisplay = (n) => literalText(n) !== null
     ? isDisplayText(literalText(n))
     : dynInfo(n) !== null
       ? true
-      : n?.type === 'Identifier' && g4Locals.has(n.name)
+      : isBackendMember(n)
+        ? true
+        : n?.type === 'Identifier' && g4Locals.has(n.name)
         ? true
         : n?.type === 'ConditionalExpression'
           ? (hasDisplay(n.consequent) || hasDisplay(n.alternate))
@@ -256,7 +268,11 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     ? wrap(literalText(n))
     : n?.type === 'Identifier' && g4Locals.has(n.name)
       ? wrap(g4Locals.get(n.name).key)
-      : dynInfo(n) !== null
+      : isBackendMember(n)
+        ? wrapMember(n)
+        : literalText(n) === ''
+          ? src(n)
+          : dynInfo(n) !== null
       ? dynInfo(n).text
       : n.type === 'ConditionalExpression'
         ? '(' + src(n.test) + ') ? ' + exprCode(n.consequent) + ' : ' + exprCode(n.alternate)
@@ -274,9 +290,16 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     : (n = unwrapTs(n), n?.type === 'Identifier' && g4Locals.has(n.name))
       ? wrap(g4Locals.get(n.name).key)
       : n?.type === 'ConditionalExpression'
-      ? (proseExpr(n.consequent) || proseExpr(n.alternate) ? '(' + src(n.test) + ') ? ' + (proseExpr(n.consequent) || src(n.consequent)) + ' : ' + (proseExpr(n.alternate) || src(n.alternate)) : null)
+      ? (() => {
+          const litB = (b) => { const lt = literalText(b); return lt !== null && isDisplayText(lt) ? wrap(lt) : (proseExpr(b) || null); };
+          const c = litB(n.consequent), a = litB(n.alternate);
+          return (c || a) ? '(' + src(n.test) + ') ? ' + (c || src(n.consequent)) + ' : ' + (a || src(n.alternate)) : null;
+        })()
       : n?.type === 'LogicalExpression'
-        ? (proseExpr(n.right) ? '(' + src(n.left) + ') ' + n.operator + ' ' + proseExpr(n.right) : null)
+        ? (() => {
+            const r = literalText(n.right) !== null && isDisplayText(literalText(n.right)) ? wrap(literalText(n.right)) : proseExpr(n.right);
+            return r ? '(' + src(n.left) + ') ' + n.operator + ' ' + r : null;
+          })()
         : dynInfo(n)?.text || null;
 
   const SKIP_WALK = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
@@ -445,16 +468,21 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
   };
 
   const lazyArrays = new Map();
+  const lazyArrNodes = new Set();
+  const isArrayDisplayEl = (v) => v !== null && isDisplayText(v) && !TRADE_ENUMS.has(v) && (labelWord(v) || isPropCopy(v));
   for (const stmt of ast.program.body) {
     const declNode = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
     if (declNode?.type !== 'VariableDeclaration') continue;
     for (const d of declNode.declarations) {
-      if (d.id?.type !== 'Identifier' || !/PHRASES?$/.test(d.id.name)) continue;
+      if (d.id?.type !== 'Identifier') continue;
+      const vn = d.id.name;
       const init = unwrapTs(d.init);
-      if (init?.type !== 'ArrayExpression' || init.elements.length < 2 || init.elements.length > 20) continue;
+      if (init?.type !== 'ArrayExpression' || init.elements.length < 2 || init.elements.length > 80) continue;
+      if (ARRAY_KEY_SKIP.has(vn.toLowerCase()) || ARRAY_EXTRA_SKIP.has(vn.toLowerCase()) || NON_VAR_NAME.test(vn) || /(?:CLASS|STYLE|COLOR|ICON|PATH|URL|ROUTE|EXCHANGE|SYMBOL|BROKER|TOKEN|INTERVAL|TIMEFRAME|COMMAND|LAUNCHER|EXTENSION|MIME|CODE|ID)S?$/.test(vn)) continue;
       const vals = init.elements.map((el) => literalText(el));
-      if (vals.some((v) => v === null || !isDisplayText(v) || !(labelWord(v) || isPropCopy(v)))) continue;
-      lazyArrays.set(d.id.name, vals.map((v) => wrap(v)).join(', '));
+      if (vals.some((v) => !isArrayDisplayEl(v))) continue;
+      lazyArrays.set(vn, vals.map((v) => wrap(v)).join(', '));
+      lazyArrNodes.add(init);
     }
   }
   if (lazyArrays.size > 0) {
@@ -552,6 +580,15 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     }
   });
 
+  walk(ast, (fn) => {
+    const fname = fn.id?.name;
+    if (!fname || fname !== 'formatConfigLabel') return;
+    walk(fn.body, (n) => {
+      if (n.type === 'ReturnStatement' && n.argument && literalText(n.argument) === null) {
+        edits.push({ start: n.argument.start, end: n.argument.end, text: wrapMember(n.argument) });
+      }
+    });
+  });
   walkParent(ast, (node) => {
     if (node.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(node.operator)) {
       const wrapSide = (translatedNode, litNode) => {
@@ -638,6 +675,8 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
           edits.push({ start: child.expression.start, end: child.expression.end, text: `${child.expression.name}()` });
         } else if (child.type === 'JSXExpressionContainer' && hasDisplay(child.expression)) {
           edits.push({ start: child.expression.start, end: child.expression.end, text: exprCode(child.expression) });
+        } else if (child.type === 'JSXExpressionContainer' && child.expression?.type === 'Identifier' && ['title', 'label', 'description'].includes(child.expression.name)) {
+          edits.push({ start: child.expression.start, end: child.expression.end, text: wrapMember(child.expression) });
         }
       }
       return;
@@ -647,7 +686,7 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
       const v = node.value;
       if (literalText(v) !== null && (isDisplayText(literalText(v)) || (name === 'sub' && isDisplayText(literalText(v))))) {
         edits.push({ start: node.start, end: node.end, text: `${name}={${wrap(literalText(v))}}` });
-      } else if (v?.type === 'JSXExpressionContainer' && (hasDisplay(v.expression) || dynInfo(v.expression))) {
+      } else if (v?.type === 'JSXExpressionContainer' && (hasDisplay(v.expression) || dynInfo(v.expression) || isBackendMember(v.expression))) {
         edits.push({ start: node.start, end: node.end, text: `${name}={${exprCode(v.expression)}}` });
       }
       return;
@@ -696,7 +735,15 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     }
     if (node.type === 'ArrayExpression') {
       const isRowTable = node.elements.some((el) => unwrapTs(el)?.type === 'ArrayExpression');
-      if (!isRowTable) return;
+      if (!isRowTable) {
+        if (inFn && node.elements.length >= 1 && node.elements.length <= 80 && !lazyArrNodes.has(node)) {
+          const vals = node.elements.map((el) => literalText(el));
+          if (vals.every((v) => isArrayDisplayEl(v))) {
+            for (const el of node.elements) edits.push({ start: el.start, end: el.end, text: wrap(literalText(el)) });
+          }
+        }
+        return;
+      }
       for (const row of node.elements || []) {
         const inner = unwrapTs(row);
         if (inner?.type !== 'ArrayExpression') continue;
@@ -713,6 +760,18 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
       const left = src(node.left);
       if (left === 'window.location.href' || left === 'location.href') {
         edits.push({ start: node.start, end: node.end, text: `globalThis.__openalgoNavigate(${src(node.right)})` });
+        return;
+      }
+      if (node.left?.type === 'MemberExpression' && !node.left.computed && node.left.property?.name === 'innerHTML') {
+        const rv = unwrapTs(node.right);
+        if (rv?.type === 'TemplateLiteral' && rv.expressions.length > 0) {
+          const tsrc = src(rv);
+          const replaced = tsrc.replace(/>([^<>$]+)</g, (m, t) => {
+            const clean = t.replace(/&amp;/g, '&').trim();
+            return clean && isDisplayText(clean) ? '>${' + wrap(clean) + '}<' : m;
+          });
+          if (replaced !== tsrc) edits.push({ start: rv.start, end: rv.end, text: replaced });
+        }
         return;
       }
       const lv = literalText(node.right);
@@ -770,7 +829,8 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
         return;
       }
       const keyName = propKey;
-      if (!keyName || NON_DISPLAY_KEYS.has(keyName)) return;
+      const nameCopy = keyName === 'name' && literalText(node.value) !== null && (isPropCopy(literalText(node.value)) || labelSingle(literalText(node.value)));
+      if (!keyName || (NON_DISPLAY_KEYS.has(keyName) && !nameCopy)) return;
       const v = node.value;
       const pv = literalText(v);
       if (keyName === 'badge') {
@@ -784,7 +844,7 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
         }
         return;
       }
-      const inObjKeys = OBJ_KEYS.includes(keyName);
+      const inObjKeys = OBJ_KEYS.includes(keyName) || (nameCopy || /(?:label|title|text|message|description|caption|heading)$/i.test(keyName));
       const dyn = dynInfo(v);
       if (dyn && (inObjKeys || isSkeletonDisplay(dyn.key, '')) && (keyName !== 'stops' || pv !== null)) {
         if (inFn) edits.push({ start: v.start, end: v.end, text: dyn.text });
@@ -804,8 +864,8 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     if (node.type === 'CallExpression') {
       const callee = node.callee;
       const isPushNotes = callee?.type === 'MemberExpression' && !callee.computed && callee.property?.name === 'push'
-        && ((callee.object?.type === 'Identifier' && ['problems', 'notes'].includes(callee.object.name))
-          || (callee.object?.type === 'MemberExpression' && !callee.object.computed && ['problems', 'notes'].includes(callee.object.property?.name)));
+        && ((callee.object?.type === 'Identifier' && ['problems', 'notes', 'parts'].includes(callee.object.name))
+          || (callee.object?.type === 'MemberExpression' && !callee.object.computed && ['problems', 'notes', 'parts'].includes(callee.object.property?.name)));
       const matched = isPushNotes || (callee?.type === 'MemberExpression' && !callee.computed
         && ((callee.object?.type === 'Identifier' && TOAST_CALLEES.includes(callee.object.name))
           || (callee.object?.type === 'ThisExpression' && callee.property?.name === 'toast')
@@ -828,7 +888,7 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
             if (!a || a.type === 'SpreadElement' || a.type === 'JSXNamespacedName') continue;
             const al = literalText(a);
             if (al !== null && !isProse(al) && !shortStatus(al)) {
-              if (LABEL_ARG_CALLEES.has(baseName) && labelWord(al)) edits.push({ start: a.start, end: a.end, text: wrap(al) });
+              if (labelWord(al)) edits.push({ start: a.start, end: a.end, text: wrap(al) });
               continue;
             }
             const t = proseExpr(a);
@@ -852,10 +912,10 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     }
     if (node.type === 'NewExpression') {
       const arg = node.arguments?.[0];
-      if (node.callee?.type === 'Identifier' && node.callee.name === 'Error' && arg) {
+      if (node.callee?.type === 'Identifier' && /Error$/.test(node.callee.name) && arg) {
         const text = literalText(arg) !== null
           ? (isDisplayText(literalText(arg)) ? wrap(literalText(arg)) : null)
-          : dynInfo(arg)?.text || null;
+          : dynInfo(arg)?.text || proseExpr(arg) || null;
         if (text) edits.push({ start: arg.start, end: arg.end, text });
       }
       return;
@@ -965,6 +1025,7 @@ function scanG4Exports(rootDir, parser) {
   const labelFnsByFile = new Map();
   const allFilesSet = new Set(files);
   for (const file of files) {
+    if (isPromptGuideFile(file)) continue;
     let ast;
     try {
       ast = parser.parse(readFileSync(file, 'utf8'), {
@@ -1100,7 +1161,7 @@ export function miniappI18nPlugin(frontendDir) {
       const file = resolve(id.split('?')[0]);
       const rel = relative(rootDir, file);
       if (file.includes('node_modules') || rel.startsWith('..') || isAbsolute(rel)) return null;
-      if (!/\.tsx?$/i.test(file) || /\.(test|spec|bench)\.(ts|tsx)$/i.test(file) || /\.d\.ts$/i.test(file)) return null;
+      if (!/\.tsx?$/i.test(file) || /\.(test|spec|bench)\.(ts|tsx)$/i.test(file) || /\.d\.ts$/i.test(file) || isPromptGuideFile(file)) return null;
       const isTsx = /\.tsx$/i.test(file);
       const ast = parser.parse(code, {
         sourceType: 'module',
@@ -1181,6 +1242,10 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     "      if (clean.endsWith('src/hooks/useSupportedExchanges.ts')) {",
     "        if (!code.includes(fnoFrom) || !code.includes(exFrom)) throw new Error('useSupportedExchanges anchor missing');",
     "        return code.replace(fnoFrom, fnoTo).replace(exFrom, exTo);",
+    "      }",
+    "      if (clean.endsWith('src/pages/Holdings.tsx')) {",
+    "        if (!code.includes('value.toFixed(2)')) throw new Error('Holdings formatPercent anchor missing');",
+    "        return code.replaceAll('value.toFixed(2)', 'Number(value ?? 0).toFixed(2)');",
     "      }",
     "      if (clean.endsWith('src/lib/trading/terminal.ts')) {",
     "        if (!code.includes(\"this.search('BHEL', 'NSE')\") || !code.includes(\"savedSymbol?.exchange ?? 'NSE'\")) throw new Error('terminal default symbol anchor missing');",

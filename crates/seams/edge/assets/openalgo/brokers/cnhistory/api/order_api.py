@@ -39,4 +39,5 @@ def _unsupported_book(auth_token):
 get_order_book = _unsupported_book
 get_positions = _unsupported_book
 get_trade_book = _unsupported_book
-get_holdings = _unsupported_book
+def get_holdings(auth_token):
+    return []

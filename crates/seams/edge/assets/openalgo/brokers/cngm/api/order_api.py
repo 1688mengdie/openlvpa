@@ -235,4 +235,4 @@ def get_holdings(auth):
     pos = get_positions(auth)
     if pos.get("status") != "success":
         return pos
-    return {"status": "success", "data": [p for p in pos["data"] if p.get("quantity", 0) > 0]}
+    return [p for p in pos.get("data", []) if p.get("quantity", 0) > 0]
