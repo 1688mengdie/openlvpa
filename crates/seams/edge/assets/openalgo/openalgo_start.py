@@ -156,6 +156,15 @@ def write_env(port):
     text, count = re.subn(r"(?m)^[ \t]*DATABASE_URL[ \t]*=.*$", db_line, text)
     if count == 0:
         text = text.rstrip("\r\n") + "\n" + db_line + "\n"
+    vm = re.search(r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['\"]?([^'\"\n]*)", text)
+    brokers = [b.strip().lower() for b in (vm.group(1) if vm else "").split(",") if b.strip()]
+    for name in ("cnhistory", "cnquotes"):
+        if name not in brokers:
+            brokers.append(name)
+    vb_line = f"VALID_BROKERS = '{','.join(brokers)}'"
+    text, count = re.subn(r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=.*$", vb_line, text)
+    if count == 0:
+        text = text.rstrip("\r\n") + "\n" + vb_line + "\n"
     env_file.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -377,6 +386,17 @@ def supervise(port, host_pid):
                 return 1
             if healthy(port):
                 mirror_env()
+                subprocess.run(
+                    [
+                        str(py_exe), "-X", "utf8", "-c",
+                        "import sys; sys.path.insert(0, '.'); "
+                        "from broker.cnhistory.api.cn_common import register_public_keys; "
+                        "register_public_keys(('cnhistory', 'cnquotes'))",
+                    ],
+                    cwd=str(app_dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=30, check=False,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
                 server = serve_proxy_in_thread(port)
                 write_runtime(
                     {

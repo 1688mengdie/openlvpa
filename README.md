@@ -238,3 +238,28 @@ Python 策略路线（适合复杂逻辑与定时调度）：
 OpenBitFun 部分另按 MIT 授权，全文见 `LICENSE-MIT`，其版权声明随每一份副本保留。
 
 两处上游的地址、分支与许可证归类见 `NOTICE`。
+
+## 国内自定义券商（`cnhistory` / `cnquotes` / `cntqsdk`）
+
+种子内置两个国内公开行情源券商与规划中的 TqSdk 柜台券商。在 OpenAlgo MiniApp 的 Select Broker 列表末尾选择对应券商即可登录，不改动原有 `.env` 的 `BROKER_API_KEY` 所属券商与 `REDIRECT_URL`。
+
+### `cnhistory`（本地历史 K 线回测券商）
+
+- 覆盖范围：A 股（`SH`/`SZ`/`BJ`）、指数、ETF 历史 K 线（日线/周线/月线取腾讯前复权，分钟线取东财，东财分钟不可用时回退腾讯分钟）；期货（`SHFE`/`DCE`/`CZCE`/`CFFEX`/`GFEX`）分钟与日线取新浪期货（主力连续代码如 `RB0`、`IF0`，具体合约代码自动转大写请求）。
+- 支持周期：`1m`、`2m`、`3m`、`5m`、`10m`、`15m`、`20m`、`30m`、`1h`、`2h`、`D`、`W`、`M`（其中 `2m`/`3m`/`10m`/`20m`/`2h` 由本地基础 K 线聚合）。
+- 本地缓存：SQLite 文件位于 MiniApp 运行目录下 `data/miniapps/openalgo/app/db/cnhistory_klines.db`（WAL 模式，`ranges` 表记录已拉区间；请求区间被本地覆盖时直接读库，不重复请求上游）。`app/db` 属持久保留目录，MiniApp 重释放后缓存不丢失。
+- 代码格式：股票/指数/ETF 直接用 6 位数字（如 `600000`、`000001`、`510300`，上证指数 `000001` 用 `SH`、平安银行 `000001` 用 `SZ`）；期货用品种代码（如 `RB0`、`M0`）。
+- 合约注册：执行 master contract 下载后，A 股全量（新浪公开列表 `hs_a`）、ETF（`etf_hq_fund`）、常用指数与各品种主力连续合约写入原生 `symtoken` 表，`validate_symbol_exchange` 与历史接口直接可用。
+- 行情推送：自带 WebSocket 适配器（LTP / QUOTE / DEPTH），默认 2 秒轮询快照（环境变量 `CN_QUOTES_POLL_INTERVAL` 可调），不伪造逐笔成交。
+
+### `cnquotes`（免费实时行情券商）
+
+- 历史 K 线：直接复用 `cnhistory` 的抓取与本地 SQLite 缓存，看盘与回测共用同一份历史数据。
+- 实时快照：A 股与 ETF 用腾讯 `qt.gtimg.cn`（支持单只与批量合并请求，五档盘口），期货用新浪 `hq.sinajs.cn`（商品期货四档盘口、第五档如实补 0；中金所按中金所子布局解析）。
+- 免凭据登录：`api/auth_api.py` 的 `authenticate_broker` 返回固定公开会话 token（二元组）；种子启动脚本在 OpenAlgo 健康检查后用内嵌 Python 调用 `register_public_keys`，仅为 `cnhistory`、`cnquotes` 各自在原生加密表 `broker_keys` 中预存 `api_key='public'`（已存在则保留），绝不写全局 `.env` 的 `BROKER_API_KEY`。
+- 会话保持：两者 `plugin.json` 的 `broker_type` 均为 `IN_stock`、`leverage_config` 为 `False`，不设置全局 `DISABLE_SESSION_EXPIRY`，也不借用 `crypto` 类型（避免改变日切时区、沙盒手续费与策略交易所过滤）。
+
+### `cntqsdk`（TqSdk 柜台券商，规划中）
+
+TqSdk 柜台券商，启用方式见后续补充（规划在 Broker Configuration 中按券商独立配置 `api_key` 与 `api_secret` 账户凭据，并安装 `tqsdk` SDK）。本批未实现 `cntqsdk` 下单与柜台连接，请勿将其当作已可用券商。
+
