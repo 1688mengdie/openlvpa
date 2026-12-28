@@ -71688,5 +71688,85 @@
     "en-US": "The stop is armed again",
     "zh-CN": "止损已重新布防",
     "zh-TW": "止損已重新佈防"
+  },
+  "TongDaXin (TDX)": {
+    "en-US": "TongDaXin (TDX)",
+    "zh-CN": "通达信 (TDX)",
+    "zh-TW": "通達信 (TDX)"
+  },
+  "Free A-share daily/intraday bars and five-level depth from TDX public servers": {
+    "en-US": "Free A-share daily/intraday bars and five-level depth from TDX public servers",
+    "zh-CN": "来自通达信公开服务器的免费 A 股日线/分钟线与五档深度",
+    "zh-TW": "來自通達信公開伺服器的免費 A 股日線/分鐘線與五檔深度"
+  },
+  "Tushare Pro A-share daily and minute bars (token required)": {
+    "en-US": "Tushare Pro A-share daily and minute bars (token required)",
+    "zh-CN": "Tushare Pro A 股日线与分钟线（需要 Token）",
+    "zh-TW": "Tushare Pro A 股日線與分鐘線（需要 Token）"
+  },
+  "Tushare Token": {
+    "en-US": "Tushare Token",
+    "zh-CN": "Tushare Token",
+    "zh-TW": "Tushare Token"
+  },
+  "Paste Tushare token": {
+    "en-US": "Paste Tushare token",
+    "zh-CN": "粘贴 Tushare Token",
+    "zh-TW": "貼上 Tushare Token"
+  },
+  "US stock quotes and candles from Finnhub (API token required)": {
+    "en-US": "US stock quotes and candles from Finnhub (API token required)",
+    "zh-CN": "来自 Finnhub 的美股行情与 K 线（需要 API Token）",
+    "zh-TW": "來自 Finnhub 的美股行情與 K 線（需要 API Token）"
+  },
+  "Finnhub API Token": {
+    "en-US": "Finnhub API Token",
+    "zh-CN": "Finnhub API Token",
+    "zh-TW": "Finnhub API Token"
+  },
+  "Paste Finnhub API token": {
+    "en-US": "Paste Finnhub API token",
+    "zh-CN": "粘贴 Finnhub API Token",
+    "zh-TW": "貼上 Finnhub API Token"
+  },
+  "Global stock and FX bars from Twelve Data (API key required)": {
+    "en-US": "Global stock and FX bars from Twelve Data (API key required)",
+    "zh-CN": "来自 Twelve Data 的全球股票与外汇 K 线（需要 API Key）",
+    "zh-TW": "來自 Twelve Data 的全球股票與外匯 K 線（需要 API Key）"
+  },
+  "Twelve Data API Key": {
+    "en-US": "Twelve Data API Key",
+    "zh-CN": "Twelve Data API Key",
+    "zh-TW": "Twelve Data API Key"
+  },
+  "Paste Twelve Data API key": {
+    "en-US": "Paste Twelve Data API key",
+    "zh-CN": "粘贴 Twelve Data API Key",
+    "zh-TW": "貼上 Twelve Data API Key"
+  },
+  "MOEX Russia": {
+    "en-US": "MOEX Russia",
+    "zh-CN": "莫斯科交易所 (MOEX)",
+    "zh-TW": "莫斯科交易所 (MOEX)"
+  },
+  "Free Russian stock quotes and candles from Moscow Exchange (no token)": {
+    "en-US": "Free Russian stock quotes and candles from Moscow Exchange (no token)",
+    "zh-CN": "来自莫斯科交易所的免费俄股行情与 K 线（无需 Token）",
+    "zh-TW": "來自莫斯科交易所的免費俄股行情與 K 線（無需 Token）"
+  },
+  "Tushare Pro": {
+    "en-US": "Tushare Pro",
+    "zh-CN": "Tushare Pro",
+    "zh-TW": "Tushare Pro"
+  },
+  "Finnhub US": {
+    "en-US": "Finnhub US",
+    "zh-CN": "Finnhub 美股",
+    "zh-TW": "Finnhub 美股"
+  },
+  "Twelve Data": {
+    "en-US": "Twelve Data",
+    "zh-CN": "Twelve Data",
+    "zh-TW": "Twelve Data"
   }
 }

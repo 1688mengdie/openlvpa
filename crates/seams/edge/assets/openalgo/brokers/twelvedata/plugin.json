@@ -1,0 +1,10 @@
+{
+  "Plugin Name": "Twelve Data",
+  "Description": "Twelve Data market data plugin for OpenLVPA",
+  "Version": "1.0.0",
+  "broker_type": "US_stock",
+  "leverage_config": false,
+  "supported_exchanges": [
+    "US"
+  ]
+}

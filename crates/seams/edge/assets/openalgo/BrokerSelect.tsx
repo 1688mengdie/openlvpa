@@ -121,6 +121,31 @@ const CUSTOM_BROKER_SPECS: Record<string, { name: string; note: string; fields: 
     note: 'Free A-share and index daily/intraday bars via BaoStock (no token)',
     fields: [],
   },
+  pytdx: {
+    name: 'TongDaXin (TDX)',
+    note: 'Free A-share daily/intraday bars and five-level depth from TDX public servers',
+    fields: [],
+  },
+  tushare: {
+    name: 'Tushare Pro',
+    note: 'Tushare Pro A-share daily and minute bars (token required)',
+    fields: [{ key: 'api_key', label: 'Tushare Token', secret: true, placeholder: 'Paste Tushare token' }],
+  },
+  finnhub: {
+    name: 'Finnhub US',
+    note: 'US stock quotes and candles from Finnhub (API token required)',
+    fields: [{ key: 'api_key', label: 'Finnhub API Token', secret: true, placeholder: 'Paste Finnhub API token' }],
+  },
+  twelvedata: {
+    name: 'Twelve Data',
+    note: 'Global stock and FX bars from Twelve Data (API key required)',
+    fields: [{ key: 'api_key', label: 'Twelve Data API Key', secret: true, placeholder: 'Paste Twelve Data API key' }],
+  },
+  moex: {
+    name: 'MOEX Russia',
+    note: 'Free Russian stock quotes and candles from Moscow Exchange (no token)',
+    fields: [],
+  },
 }
 const isCustomBroker = (id: string) => Object.prototype.hasOwnProperty.call(CUSTOM_BROKER_SPECS, id)
 const customBrokerName = (broker: BrokerEntry) =>

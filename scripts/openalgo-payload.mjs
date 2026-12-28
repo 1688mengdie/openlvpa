@@ -73,6 +73,8 @@ export function buildOpenAlgoRuntime(project, environment) {
   stripPythonCaches(join(app, 'gmdeps'));
   run('uv', ['pip', 'install', '--allow-insecure-host', 'pypi.org', '--allow-insecure-host', 'files.pythonhosted.org', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'bsdeps'), '--no-deps', 'baostock==0.9.4'], source, environment);
   stripPythonCaches(join(app, 'bsdeps'));
+  run('uv', ['pip', 'install', '--allow-insecure-host', 'pypi.org', '--allow-insecure-host', 'files.pythonhosted.org', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tdxdeps'), '--no-deps', 'pytdx==1.72'], source, environment);
+  stripPythonCaches(join(app, 'tdxdeps'));
   const frontend = join(app, 'frontend');
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
   try {

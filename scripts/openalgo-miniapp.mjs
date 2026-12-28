@@ -1224,7 +1224,7 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     `  const fnoFrom = "const FNO_CODES = new Set(['NFO', 'BFO', 'MCX', 'CDS', 'BCD', 'NCO', 'NCDEX', 'CRYPTO'])";`,
     `  const fnoTo = "const FNO_CODES = new Set(['NFO', 'BFO', 'MCX', 'CDS', 'BCD', 'NCO', 'NCDEX', 'CRYPTO', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE'])";`,
     `  const exFrom = "const FALLBACK_EXCHANGES = ['NSE', 'BSE', 'NFO', 'BFO', 'CDS', 'MCX', 'CRYPTO']";`,
-    `  const exTo = "const FALLBACK_EXCHANGES = ['SH', 'SZ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'INE', 'GFEX', 'HK', 'US', 'CRYPTO']";`,
+    `  const exTo = "const FALLBACK_EXCHANGES = ['SH', 'SZ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'INE', 'GFEX', 'HK', 'US', 'CRYPTO', 'MOEX']";`,
     '  const seedBrokerPlugin = {',
     "    name: 'openalgo-seed-broker-select',",
     "    enforce: 'pre',",
