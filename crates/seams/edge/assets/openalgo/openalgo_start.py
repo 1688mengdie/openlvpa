@@ -375,6 +375,10 @@ def supervise(port, host_pid):
             "from utils.constants import VALID_EXCHANGES; "
             "[VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') "
             "if x not in VALID_EXCHANGES]; "
+            "import utils.broker_keys as bk, utils.session as us; "
+            "_pub = ('cnhistory', 'cnquotes'); _ne = bk._never_expires; _sd = us.is_session_expiry_disabled; "
+            "bk._never_expires = lambda b: b in _pub or _ne(b); "
+            "us.is_session_expiry_disabled = lambda: bk.logged_in_broker() in _pub or _sd(); "
             "runpy.run_path('app.py', run_name='__main__')"
         )
         child = subprocess.Popen(

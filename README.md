@@ -257,9 +257,11 @@ OpenBitFun 部分另按 MIT 授权，全文见 `LICENSE-MIT`，其版权声明�
 - 历史 K 线：直接复用 `cnhistory` 的抓取与本地 SQLite 缓存，看盘与回测共用同一份历史数据。
 - 实时快照：A 股与 ETF 用腾讯 `qt.gtimg.cn`（支持单只与批量合并请求，五档盘口），期货用新浪 `hq.sinajs.cn`（商品期货四档盘口、第五档如实补 0；中金所按中金所子布局解析）。
 - 免凭据登录：`api/auth_api.py` 的 `authenticate_broker` 返回固定公开会话 token（二元组）；种子启动脚本在 OpenAlgo 健康检查后用内嵌 Python 调用 `register_public_keys`，仅为 `cnhistory`、`cnquotes` 各自在原生加密表 `broker_keys` 中预存 `api_key='public'`（已存在则保留），绝不写全局 `.env` 的 `BROKER_API_KEY`。
-- 会话保持：两者 `plugin.json` 的 `broker_type` 均为 `IN_stock`、`leverage_config` 为 `False`，不设置全局 `DISABLE_SESSION_EXPIRY`，也不借用 `crypto` 类型（避免改变日切时区、沙盒手续费与策略交易所过滤）。
+- 会话保持：两者为免凭据公共行情源，长期会话不随日切过期（启动脚本仅在当前登录券商为 `cnhistory`/`cnquotes` 时豁免日切校验，不设全局 `DISABLE_SESSION_EXPIRY`，也不借用 `crypto` 类型）。
 
 ### `cntqsdk`（TqSdk 期货柜台交易券商）
+
+- 会话日切：柜台会话按 OpenAlgo 原生日切语义处理，跨日需重新登录并重连 TqSdk。
 
 - 覆盖范围：国内六大期货交易所 `SHFE`、`DCE`、`CZCE`、`CFFEX`、`GFEX`、`INE` 的期货合约（交易所代码由启动脚本以 `python -X utf8 -c` 引导在加载 `app.py` 前原地追加到 `VALID_EXCHANGES`，不修改 OpenAlgo 任何 `.py` 源码、不往内嵌 Python 写 `sitecustomize.py`）。合约代码用天勤本地格式（如 `rb2610`、`m2605`、`MA701` 或 `MA2601`、`IF2603`、`sc2701`），内部自动映射为 `SHFE.rb2610`、`CZCE.MA701` 等 TqSdk `交易所.合约` 代码。
 - SDK 安装位置：种子合成阶段（`buildOpenAlgoRuntime`）用 `uv pip install --target <资源app>/tqdeps --no-deps` 只安装 `tqsdk`、`tqsdk_ctpse`、`tqsdk_sm`、`sgqlc`、`shinny_structlog` 五个包到 `app/tqdeps/`，复用 OpenAlgo 自带 `pandas`/`websockets`/`numpy` 等依赖、绝不改动内嵌 Python 的 `site-packages` 版本；`app/` 每次释放整树复制，`cntqsdk` 会话模块自动把 `app/tqdeps` 加入 `sys.path`。

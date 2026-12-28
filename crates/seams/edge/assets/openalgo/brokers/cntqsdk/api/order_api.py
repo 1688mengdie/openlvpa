@@ -131,7 +131,7 @@ def cancel_all_orders_api(order_data, auth_token):
     return cancelled, failed
 
 
-def close_all_positions(auth_token):
+def close_all_positions(api_key, auth_token):
     session = get_session(auth_token=auth_token)
     if session is None:
         return _err_pair("No active TqSdk session; please log in to CN TqSdk", 503)
