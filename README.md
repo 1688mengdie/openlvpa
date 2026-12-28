@@ -98,7 +98,7 @@ OpenBitFun 没有独立的用户级 `mcp.json`。原生读取的是用户配置�
 ### 填入真实 key 并启用
 
 1. 先打开 OpenAlgo MiniApp，确认后端已启动（MCP 调用要连后端），并完成 `/setup`。
-2. 浏览器或 MiniApp 内访问 `/apikey`（右上角头像菜单 Profile → API Key）复制明文 API key。
+2. 浏览器或 MiniApp 内访问 `/apikey`（文档菜单 Settings → API Keys）复制明文 API key。
 3. 在 OpenBitFun 按 `Ctrl+,` →「设置 → 设备 → MCP 服务器」（Settings → Device → MCP servers），切到 JSON 视图（顶层为 `{"mcpServers": {...}}`），编辑 `openalgo` 条目并保存：
 
 ```json
@@ -125,7 +125,7 @@ OpenBitFun 没有独立的用户级 `mcp.json`。原生读取的是用户配置�
 
 - 若你的 MiniApp 代理首选端口 18741 被占用顺延到了 18742 等，可打开用户配置目录运行时状态文件 `openalgo-runtime.json` 查看本次实际 `proxy_port` 填入 host（代理会原样转发 `X-API-KEY` 到后端）。也可填后端动态端口，但代理固定入口更稳，注意顺延占用时核对实际端口。
 - `OPENALGO_MCP_READ_ONLY: "1"` 表示只读模式，Agent 不能下单且模型无法自行关闭；新手建议保持，确认需要让 Agent 下单时再删除该 `env` 项（另可用 `OPENALGO_MCP_TOOLSETS` 限定工具集子集，如 `orders,account,marketdata`）。MCP 默认策略标签为 `python mcp`，产品类型默认 `MIS`。
-- 原生界面保存 JSON 使用 `save_json_config_and_reconcile`：会保留视图里其他服务器条目及条目内未知字段，但会把 `app.json` 的 `mcp_servers` 值整体替换为 JSON 视图内容（`replace_user_json_config`），因此保存时勿删视图里已有的其他服务器条目。外部直接改 `app.json` 也会被配置目录文件监听重载；改完到「设备 → MCP 服务器」看 `openalgo` 卡片状态为已连接，必要时点该服务器的重启按钮或重开会话。
+- 原生界面保存 JSON 使用 `save_json_config_and_reconcile`，会保留其他服务器与未知字段。外部直接改 `app.json` 也会被配置目录文件监听重载；改完到「设备 → MCP 服务器」看 `openalgo` 卡片状态为已连接，必要时点该服务器的重启按钮或重开会话。
 
 ### 验证 MCP 已接入会话
 
