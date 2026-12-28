@@ -262,16 +262,15 @@ def download_crypto(root, months=24, all_history=False, max_symbols=None, log=pr
                     if kind == "sym_start":
                         done_syms += 1
                         log(f"crypto symbols_completed={done_syms}/{len(syms)} zips={done_zips} new_bars={total_bars} rate={total_bars / max(time.time() - t0, 1):.0f}/s last={sym}")
-                        continue
-                    if rows:
+                    elif rows:
                         store.insert_bars(conn, rows)
                         total_bars += len(rows)
                         if kind == "month" and label != now_ym:
                             store.meta_set(conn, f"done:{sym}:{label}", "1")
                         done_zips += 1
-                    if idx < len(task_q):
-                        pending.add(pool.submit(fetch_one, task_q[idx]))
-                        idx += 1
+                while idx < len(task_q) and len(pending) < 48:
+                    pending.add(pool.submit(fetch_one, task_q[idx]))
+                    idx += 1
     finally:
         conn.close()
     log(f"crypto finished symbols={len(syms) if max_symbols else 'all'} zips={done_zips} processed_bars={total_bars} elapsed={time.time() - t0:.0f}s")
