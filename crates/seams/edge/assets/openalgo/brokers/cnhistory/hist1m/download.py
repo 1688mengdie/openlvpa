@@ -39,12 +39,14 @@ FUTURES_SYMBOLS = [
     "A0", "B0", "CF0", "SR0", "TA0", "MA0", "SA0", "FG0", "UR0", "SH0",
     "PF0", "PX0", "OI0", "RM0", "PK0", "CJ0", "AP0", "JD0", "LH0", "LC0",
     "SI0", "PS0", "IF0", "IC0", "IH0", "IM0", "T0", "TF0", "TS0", "TL0",
+    "PP0", "L0", "V0", "EG0", "EB0", "PG0", "RR0", "LG0", "NR0", "BC0",
+    "CY0", "AD0",
 ]
 _FUT_EX_MAP = {
-    "SHFE": "RB HC CU AL ZN PB NI SN AU AG BU RU FU SP SS AO BR",
-    "INE": "SC LU EC",
-    "DCE": "I J JM M Y P C CS A B JD LH",
-    "CZCE": "SF SM CF SR TA MA SA FG UR SH PF PX OI RM PK CJ AP",
+    "SHFE": "RB HC CU AL ZN PB NI SN AU AG BU RU FU SP SS AO BR AD",
+    "INE": "SC LU EC NR BC",
+    "DCE": "I J JM M Y P C CS A B JD LH PP L V EG EB PG RR LG",
+    "CZCE": "SF SM CF SR TA MA SA FG UR SH PF PX OI RM PK CJ AP CY",
     "GFEX": "LC SI PS",
     "CFFEX": "IF IC IH IM T TF TS TL",
 }
@@ -145,25 +147,126 @@ def parse_sina_futures(content, symbol):
     return out
 
 
+def _load_tqsdk(root):
+    candidates = [Path(__file__).resolve().parents[3] / "tqdeps"] + [
+        p / "app" / "tqdeps" for p in Path(root).resolve().parents
+    ]
+    for deps in candidates:
+        if (deps / "tqsdk" / "__init__.py").is_file():
+            if str(deps) not in sys.path:
+                sys.path.append(str(deps))
+            break
+    from tqsdk import TqApi, TqAuth, TqSim
+
+    class _FreeAuth(TqAuth):
+        def __init__(self):
+            super().__init__("free", "free")
+            self._grants = {"features": ["futr", "sec"], "accounts": []}
+
+        def init(self, mode="real"):
+            pass
+
+        def login(self):
+            self._access_token = ""
+
+        def _get_md_url(self, stock, backtest=False):
+            s = requests.Session()
+            s.trust_env = False
+            r = s.get(
+                "https://api.shinnytech.com/ns",
+                params={"stock": str(stock).lower(), "backtest": str(backtest).lower()},
+                timeout=8,
+            )
+            r.raise_for_status()
+            return r.json()["mdurl"]
+
+        def _has_feature(self, feature):
+            return feature in ("futr", "sec")
+
+        def _has_md_grants(self, symbol):
+            return True
+
+        def _has_account(self, account):
+            return True
+
+    return TqApi, TqSim, _FreeAuth
+
+
+def _tq_main_candidates(sym):
+    m = re.match(r"^([A-Z]+)0$", sym)
+    if not m or m.group(1) not in FUT_EXCHANGE:
+        return []
+    ex, base = FUT_EXCHANGE[m.group(1)], m.group(1)
+    first = base.upper() if ex in ("CZCE", "CFFEX") else base.lower()
+    other = base.lower() if first == base.upper() else base.upper()
+    return [f"KQ.m@{ex}.{first}", f"KQ.m@{ex}.{other}"]
+
+
+def _parse_tq_klines(df, sym):
+    ex = FUT_EXCHANGE[sym[:-1]]
+    out = {}
+    if df is None or "datetime" not in df.columns:
+        return []
+    for r in df.dropna(subset=["datetime"]).itertuples():
+        o, h, l, c = float(r.open), float(r.high), float(r.low), float(r.close)
+        if o != o or h != h or l != l or c != c:
+            continue
+        ts = int(r.datetime) // 1_000_000
+        oi = float(r.close_oi) if getattr(r, "close_oi", None) is not None and r.close_oi == r.close_oi else None
+        out[ts] = (sym, ex, ts, o, h, l, c, float(r.volume or 0), None, oi)
+    return [out[k] for k in sorted(out)]
+
+
+def _fetch_sina_fut1m(sym):
+    url = f"https://stock2.finance.sina.com.cn/futures/api/jsonp_v2.php/var%20_t=/InnerFuturesNewService.getFewMinLine?symbol={sym}&type=1"
+    for attempt in range(2):
+        try:
+            r = _session().get(url, headers={"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}, timeout=(5, 15))
+            r.raise_for_status()
+            return parse_sina_futures(r.content, sym)
+        except Exception:
+            if attempt == 1:
+                return []
+            time.sleep(0.5)
+    return []
+
+
 def fetch_futures_once(root, symbols=None, log=None):
+    syms = list(symbols or FUTURES_SYMBOLS)
     conn = store.open_db(root, "cn_futures")
     total_new, ok_syms = 0, 0
     try:
-        for sym in symbols or FUTURES_SYMBOLS:
-            url = f"https://stock2.finance.sina.com.cn/futures/api/jsonp_v2.php/var%20_t=/InnerFuturesNewService.getFewMinLine?symbol={sym}&type=1"
-            try:
-                raw = _session().get(url, headers={"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}, timeout=(8, 20))
-                raw.raise_for_status()
-                rows = parse_sina_futures(raw.content, sym)
-                n = store.insert_bars(conn, rows) if rows else 0
+        api = None
+        try:
+            TqApi, TqSim, FreeAuth = _load_tqsdk(root)
+            api = TqApi(account=TqSim(), auth=FreeAuth(), disable_print=True, debug=False)
+        except Exception:
+            api = None
+        try:
+            for sym in syms:
+                rows = _fetch_sina_fut1m(sym)
+                tq_rows = []
+                if api is not None:
+                    for tq_sym in _tq_main_candidates(sym):
+                        try:
+                            tq_rows = _parse_tq_klines(api.get_kline_serial(tq_sym, 60, data_length=10000), sym)
+                        except Exception:
+                            tq_rows = []
+                        if tq_rows:
+                            break
+                merged = {r[2]: r for r in tq_rows}
+                for r in rows:
+                    merged[r[2]] = r
+                all_rows = [merged[k] for k in sorted(merged)]
+                n = store.insert_bars(conn, all_rows) if all_rows else 0
                 total_new += max(n, 0)
-                if rows:
+                if all_rows:
                     ok_syms += 1
-            except Exception:
-                pass
-            if log:
-                log(f"futures {sym} total_new={total_new} ok_symbols={ok_syms}")
-            time.sleep(0.05)
+                if log:
+                    log(f"futures {sym} rows={len(all_rows)} tq={len(tq_rows)} new={n} total_new={total_new} ok_symbols={ok_syms}")
+        finally:
+            if api is not None:
+                api.close()
     finally:
         conn.close()
     return ok_syms, total_new
