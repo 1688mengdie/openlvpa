@@ -99,7 +99,11 @@ def write_env(port):
     env_mirror = data_dir / ".env"
     env_file = app_dir / ".env"
     if not env_file.exists():
-        if env_mirror.is_file() and target_db.is_file():
+        if (
+            env_mirror.is_file()
+            and target_db.is_file()
+            and "PLACEHOLDER" not in env_mirror.read_text(encoding="utf-8", errors="replace")
+        ):
             shutil.copyfile(env_mirror, env_file)
         else:
             shutil.copyfile(app_dir / ".sample.env", env_file)
@@ -139,9 +143,20 @@ def write_env(port):
     if count == 0:
         text = text.rstrip("\r\n") + "\n" + db_line + "\n"
     env_file.write_text(text, encoding="utf-8", newline="\n")
-    mirror_tmp = data_dir / ".env.tmp"
-    mirror_tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(mirror_tmp, env_mirror)
+
+
+def mirror_env():
+    data_dir = runtime_dir / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    env_mirror = data_dir / ".env"
+    for _ in range(3):
+        text = (app_dir / ".env").read_text(encoding="utf-8", errors="replace")
+        if "PLACEHOLDER" not in text:
+            mirror_tmp = data_dir / ".env.tmp"
+            mirror_tmp.write_text(text, encoding="utf-8", newline="\n")
+            os.replace(mirror_tmp, env_mirror)
+            return
+        time.sleep(0.5)
 
 
 def healthy(port):
@@ -347,6 +362,7 @@ def supervise(port, host_pid):
                 sys.stderr.write(f"OpenAlgo backend exited early with code {child.returncode}\n")
                 return 1
             if healthy(port):
+                mirror_env()
                 server = serve_proxy_in_thread(port)
                 write_runtime(
                     {

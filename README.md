@@ -38,7 +38,7 @@ pnpm run desktop:build
 - 用户配置目录：`%APPDATA%\openbitfun`（若设了 `OPENBITFUN_USER_ROOT` 则取该根目录），是所有 NSH 版本共享的运行时数据目录。OpenAlgo MiniApp 释放根在其下的 `data/miniapps/openalgo/`：
   - 内置 Python：`python/python.exe`；后端源码：`app/`；MCP 脚本：`app/mcp/mcpserver.py`。
   - 运行时状态文件：`openalgo-runtime.json`（含本次后端真实端口 `port` 与代理端口 `proxy_port`）。
-  - 环境配置与数据库：账号数据库稳定落点为 `data/openalgo.db`（即 `%APPDATA%\openbitfun\data\miniapps\openalgo\data\openalgo.db`），`.env` 配对镜像在 `data/.env`，并自动改写 `DATABASE_URL` 指向该库。
+  - 环境配置与数据库：账号数据库稳定落点为 `data/openalgo.db`（即 `%APPDATA%\openbitfun\data\miniapps\openalgo\data\openalgo.db`），`.env` 配对镜像在 `data/.env`（在首次后端健康检查通过且密钥非占位后写入、此后每次健康启动刷新），并自动改写 `DATABASE_URL` 指向该库。
 
 重释放保留规则：内置释放机制重新释放 OpenAlgo 时从旧 `app/` 保留 `.env`、`db` 与 `keys`，首次启动自动把旧 `app/db/openalgo.db` 迁移到 `data/openalgo.db`（不删原文件）并配对备份 `.env` 与库；`app/.env` 单独丢失时自动从 `data/.env` 恢复（账户、密码哈希、加密 API key 与数据库跨版本保留）。其余 `app/`（包括 `app/strategies/` 下的自写指标与脚本）与 `python/` 都会被新版替换，**升级或重新释放前请先备份 `app/strategies/` 下自己的文件**。只有删除整个 `data/miniapps/openalgo` 目录才会彻底重置账号。
 
