@@ -84,9 +84,9 @@ def _s3_list(prefix, delimiter=None):
             params += f"&delimiter={delimiter}"
         if token:
             params += f"&continuation-token={urllib.parse.quote(token, safe='')}"
-        raw = _get(f"{S3}?{params}")
-        if not raw:
-            break
+        raw = _get(f"{S3}?{params}", retries=8)
+        if raw is None:
+            raise RuntimeError(f"S3 list failed: {prefix}")
         root = ElementTree.fromstring(raw)
         for el in root.iter():
             tag = el.tag.split("}")[-1]
@@ -209,7 +209,7 @@ def download_crypto(root, months=24, all_history=False, max_symbols=None, log=pr
         syms = symbols or list_symbols()
         if max_symbols:
             syms = syms[:max_symbols]
-        with ThreadPoolExecutor(max_workers=16) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             all_keys = list(pool.map(lambda s: (s, _s3_list(f"{MONTH_PREFIX}{s}/1m/")[0]), syms))
         task_q = []
         now_ym = datetime.now(timezone.utc).strftime("%Y-%m")
