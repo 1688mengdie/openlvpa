@@ -27,6 +27,7 @@ job_name = "Local\\OpenLVPA.OpenAlgo." + hashlib.sha256(
     str(runtime_dir.resolve()).lower().encode("utf-8")
 ).hexdigest()[:16]
 PROXY_PORT = 18741
+CUSTOM_BROKERS = ("cnhistory", "cnquotes", "cntqsdk", "cngm", "yfinance", "okx", "binance", "bybit", "stooq", "baostock", "pytdx", "tushare", "finnhub", "twelvedata", "moex")
 
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JobObjectExtendedLimitInformation = 9
@@ -156,16 +157,29 @@ def write_env(port):
     text, count = re.subn(r"(?m)^[ \t]*DATABASE_URL[ \t]*=.*$", db_line, text)
     if count == 0:
         text = text.rstrip("\r\n") + "\n" + db_line + "\n"
-    vm = re.search(r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['\"]?([^'\"\n]*)", text)
-    brokers = [b.strip().lower() for b in (vm.group(1) if vm else "").split(",") if b.strip()]
-    for name in ("cnhistory", "cnquotes", "cntqsdk", "cngm", "yfinance", "okx", "binance", "bybit", "stooq", "baostock", "pytdx", "tushare", "finnhub", "twelvedata", "moex"):
+    text = merge_brokers_env(text)
+    env_file.write_text(text, encoding="utf-8", newline="\n")
+    if env_mirror.is_file():
+        merged_mirror = merge_brokers_env(env_mirror.read_text(encoding="utf-8", errors="replace"))
+        env_mirror.write_text(merged_mirror, encoding="utf-8", newline="\n")
+    os.environ["VALID_BROKERS"] = read_env_key(text, "VALID_BROKERS")
+
+
+def read_env_key(text, key):
+    m = re.search(rf"(?m)^[ \t]*(?:export[ \t]+)?{key}[ \t]*=[ \t]*['\"]?([^'\"\n]*)", text)
+    return m.group(1).strip() if m else ""
+
+
+def merge_brokers_env(text):
+    brokers = [b.strip().lower() for b in read_env_key(text, "VALID_BROKERS").split(",") if b.strip()]
+    for name in CUSTOM_BROKERS:
         if name not in brokers:
             brokers.append(name)
-    vb_line = f"VALID_BROKERS = '{','.join(brokers)}'"
-    text, count = re.subn(r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=.*$", vb_line, text)
-    if count == 0:
-        text = text.rstrip("\r\n") + "\n" + vb_line + "\n"
-    env_file.write_text(text, encoding="utf-8", newline="\n")
+    line = f"VALID_BROKERS = '{','.join(brokers)}'"
+    pattern = r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=.*$"
+    if re.search(pattern, text):
+        return re.sub(pattern, lambda _: line, text)
+    return text.rstrip("\r\n") + "\n" + line + "\n"
 
 
 def mirror_env():

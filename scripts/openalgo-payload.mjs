@@ -25,6 +25,17 @@ function stripPythonCaches(dir) {
   }
 }
 
+export const CUSTOM_BROKERS = ['cnhistory', 'cnquotes', 'cntqsdk', 'cngm', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'tushare', 'finnhub', 'twelvedata', 'moex'];
+
+export function mergeEnvText(text) {
+  const key = /^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=.*$/m;
+  const m = text.match(/^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['"]?([^'"\r\n]*)/m);
+  const brokers = (m ? m[1] : '').split(',').map((b) => b.trim().toLowerCase()).filter(Boolean);
+  for (const name of CUSTOM_BROKERS) if (!brokers.includes(name)) brokers.push(name);
+  const line = `VALID_BROKERS = '${brokers.join(',')}'`;
+  return key.test(text) ? text.replace(key, () => line) : text.trimEnd() + '\n' + line + '\n';
+}
+
 export function installOpenAlgoDependencies(project, environment) {
   const source = takeRoot(project);
   const root = join(productRoot(), 'resources', 'miniapps', 'openalgo');
@@ -63,6 +74,7 @@ export function buildOpenAlgoRuntime(project, environment) {
     recursive: true,
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
+  writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
   const seedBrokers = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/brokers', import.meta.url));
   for (const name of readdirSync(seedBrokers)) {
     cpSync(join(seedBrokers, name), join(app, 'broker', name), { recursive: true });
