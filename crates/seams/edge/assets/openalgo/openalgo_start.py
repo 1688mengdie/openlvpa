@@ -158,7 +158,7 @@ def write_env(port):
         text = text.rstrip("\r\n") + "\n" + db_line + "\n"
     vm = re.search(r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['\"]?([^'\"\n]*)", text)
     brokers = [b.strip().lower() for b in (vm.group(1) if vm else "").split(",") if b.strip()]
-    for name in ("cnhistory", "cnquotes"):
+    for name in ("cnhistory", "cnquotes", "cntqsdk"):
         if name not in brokers:
             brokers.append(name)
     vb_line = f"VALID_BROKERS = '{','.join(brokers)}'"
@@ -370,8 +370,15 @@ def supervise(port, host_pid):
     child = None
     server = None
     try:
+        bootstrap = (
+            "import os, sys, runpy; sys.path.insert(0, os.getcwd()); "
+            "from utils.constants import VALID_EXCHANGES; "
+            "[VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') "
+            "if x not in VALID_EXCHANGES]; "
+            "runpy.run_path('app.py', run_name='__main__')"
+        )
         child = subprocess.Popen(
-            [str(py_exe), "-X", "utf8", "app.py"],
+            [str(py_exe), "-X", "utf8", "-c", bootstrap],
             cwd=str(app_dir),
             stdin=subprocess.DEVNULL,
             stdout=log_fh,

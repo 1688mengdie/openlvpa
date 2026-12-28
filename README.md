@@ -241,7 +241,7 @@ OpenBitFun 部分另按 MIT 授权，全文见 `LICENSE-MIT`，其版权声明�
 
 ## 国内自定义券商（`cnhistory` / `cnquotes` / `cntqsdk`）
 
-种子内置两个国内公开行情源券商与规划中的 TqSdk 柜台券商。在 OpenAlgo MiniApp 的 Select Broker 列表末尾选择对应券商即可登录，不改动原有 `.env` 的 `BROKER_API_KEY` 所属券商与 `REDIRECT_URL`。
+种子内置两个国内公开行情源券商与一个 TqSdk 期货柜台券商。在 OpenAlgo MiniApp 的 Select Broker 列表末尾选择对应券商即可登录，不改动原有 `.env` 的 `BROKER_API_KEY` 所属券商与 `REDIRECT_URL`。
 
 ### `cnhistory`（本地历史 K 线回测券商）
 
@@ -259,7 +259,13 @@ OpenBitFun 部分另按 MIT 授权，全文见 `LICENSE-MIT`，其版权声明�
 - 免凭据登录：`api/auth_api.py` 的 `authenticate_broker` 返回固定公开会话 token（二元组）；种子启动脚本在 OpenAlgo 健康检查后用内嵌 Python 调用 `register_public_keys`，仅为 `cnhistory`、`cnquotes` 各自在原生加密表 `broker_keys` 中预存 `api_key='public'`（已存在则保留），绝不写全局 `.env` 的 `BROKER_API_KEY`。
 - 会话保持：两者 `plugin.json` 的 `broker_type` 均为 `IN_stock`、`leverage_config` 为 `False`，不设置全局 `DISABLE_SESSION_EXPIRY`，也不借用 `crypto` 类型（避免改变日切时区、沙盒手续费与策略交易所过滤）。
 
-### `cntqsdk`（TqSdk 柜台券商，规划中）
+### `cntqsdk`（TqSdk 期货柜台交易券商）
 
-TqSdk 柜台券商，启用方式见后续补充（规划在 Broker Configuration 中按券商独立配置 `api_key` 与 `api_secret` 账户凭据，并安装 `tqsdk` SDK）。本批未实现 `cntqsdk` 下单与柜台连接，请勿将其当作已可用券商。
+- 覆盖范围：国内六大期货交易所 `SHFE`、`DCE`、`CZCE`、`CFFEX`、`GFEX`、`INE` 的期货合约（交易所代码由启动脚本以 `python -X utf8 -c` 引导在加载 `app.py` 前原地追加到 `VALID_EXCHANGES`，不修改 OpenAlgo 任何 `.py` 源码、不往内嵌 Python 写 `sitecustomize.py`）。合约代码用天勤本地格式（如 `rb2610`、`m2605`、`MA701` 或 `MA2601`、`IF2603`、`sc2701`），内部自动映射为 `SHFE.rb2610`、`CZCE.MA701` 等 TqSdk `交易所.合约` 代码。
+- SDK 安装位置：种子合成阶段（`buildOpenAlgoRuntime`）用 `uv pip install --target <资源app>/tqdeps --no-deps` 只安装 `tqsdk`、`tqsdk_ctpse`、`tqsdk_sm`、`sgqlc`、`shinny_structlog` 五个包到 `app/tqdeps/`，复用 OpenAlgo 自带 `pandas`/`websockets`/`numpy` 等依赖、绝不改动内嵌 Python 的 `site-packages` 版本；`app/` 每次释放整树复制，`cntqsdk` 会话模块自动把 `app/tqdeps` 加入 `sys.path`。
+- 快期认证凭据：在 OpenAlgo 的 Broker Configuration 中为 `CN TqSdk`（`cntqsdk`）保存 `api_key`（快期账户用户名）与 `api_secret`（快期账户密码）；也可由环境变量 `TQ_USERNAME`/`TQ_PASSWORD` 兜底。`cntqsdk` 不会预置 `public` 密钥；未填凭据或 TqSdk 连接/鉴权失败时 `authenticate_broker` 如实返回失败原因，绝不伪造登录成功。
+- 交易账户模式（二选一）：在 `app/.env`（首次配置后镜像持久保留在运行目录 `data/.env`）配置 `TQ_BROKER_ID`、`TQ_ACCOUNT_ID`、`TQ_ACCOUNT_PASSWORD` 三个变量时，使用 `TqAccount` 直连期货公司实盘资金柜台；未配齐这三个变量时自动使用 `TqKq()` 快期远端模拟账户（真实快期模拟撮合服务器，可在快期客户端查看模拟账户，资金接口返回的 `account_mode` 会如实标明当前模式）。
+- 行情与接口：历史 K 线（`get_kline_serial`）、实时单/多行情、五档盘口与 WebSocket 推送（`CntqsdkWebSocketAdapter`）全部来自 TqSdk 会话（需先完成该券商登录建立会话）；合约主数据通过新浪公开期货行情快照核验在交易的具体月份期货合约写入 `symtoken` 表（避免直接下载 384MB 的 TqSdk 全量合约文件）。
+- 下单与改单：委托通过长驻 `TqApi` 会话 `insert_order` 真实发送至柜台，平仓按当前持仓自动选择 `CLOSE`/`CLOSETODAY`（无仓时 `OPEN`，也可显式传 `offset`）；中金所市价单用 `BEST`、郑商所与大商所市价单用 `limit_price=None`，上期所/能源中心市价若被柜台拒单会如实返回错单原因。`insert_order` 后等待报入确认（`is_online`/`is_error`），错单与超时均返回真实错误而不假报成功。TqSdk 不支持原地改单，`modify_order` 先真实下新单再撤原单并如实返回两步结果；`cancel_all_orders`、`close_all_positions`、订单簿/持仓簿/成交簿与资金查询均走真实 `TqApi` 接口。
+- 风险提示：`cntqsdk` 是真实交易接口，接入实盘资金账户后会向期货柜台发送真实委托。请务必先在 `TqKq` 快期模拟模式下小单验证合约代码、开平方向与价格类型，确认无误后再配置实盘柜台参数；真实下单成交结果取决于柜台回报，代码不预填任何模拟成交。
 
