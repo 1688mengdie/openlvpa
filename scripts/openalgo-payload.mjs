@@ -69,6 +69,8 @@ export function buildOpenAlgoRuntime(project, environment) {
   }
   run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tqdeps'), '--no-deps', 'tqsdk==3.10.6', 'tqsdk_ctpse==1.2.1', 'tqsdk_sm==1.0.5', 'sgqlc==19', 'shinny_structlog==0.0.4'], source, environment);
   stripPythonCaches(join(app, 'tqdeps'));
+  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'gmdeps'), '--no-deps', 'gm==3.0.185'], source, environment);
+  stripPythonCaches(join(app, 'gmdeps'));
   const frontend = join(app, 'frontend');
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
   try {

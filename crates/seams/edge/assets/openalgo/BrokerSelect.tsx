@@ -41,6 +41,7 @@ const CUSTOM_BROKER_NAMES: Record<string, string> = {
   cnhistory: 'China History Data',
   cnquotes: 'China Quotes Data',
   cntqsdk: 'TqSdk Futures',
+  cngm: 'CN GM (Goldminer)',
 }
 const isCustomBroker = (id: string) => Object.hasOwn(CUSTOM_BROKER_NAMES, id)
 const customBrokerName = (broker: BrokerEntry) =>
@@ -121,6 +122,7 @@ export default function BrokerSelect() {
   // list still marks it active.
   const [reloginBroker, setReloginBroker] = useState<string | null>(null)
   const [tqCredentials, setTqCredentials] = useState<{ api_key: string; api_secret: string }>({ api_key: '', api_secret: '' })
+  const [gmCredentials, setGmCredentials] = useState<{ api_key: string; api_secret: string }>({ api_key: '', api_secret: '' })
 
   const list = useQuery({
     queryKey: ['broker-list'],
@@ -187,6 +189,17 @@ export default function BrokerSelect() {
     setPageError(null)
     useBrokerStore.getState().clearCapabilities()
     try {
+      if (broker.id === 'cngm') {
+        if (!gmCredentials.api_key.trim() && !broker.configured) {
+          throw new Error(t('Enter the GM Token to log in to CN GM.'))
+        }
+        if (gmCredentials.api_key.trim()) {
+          await brokerConfigApi.save('cngm', {
+            api_key: gmCredentials.api_key.trim(),
+            api_secret: gmCredentials.api_secret.trim() || 'market-only',
+          }, Boolean(broker.active))
+        }
+      }
       if (broker.id === 'cntqsdk' && (tqCredentials.api_key.trim() || tqCredentials.api_secret.trim())) {
         await brokerConfigApi.save('cntqsdk', {
           api_key: tqCredentials.api_key.trim(),
@@ -440,6 +453,32 @@ export default function BrokerSelect() {
                         autoComplete="current-password"
                         value={tqCredentials.api_secret}
                         onChange={(e) => setTqCredentials((prev) => ({ ...prev, api_secret: e.target.value }))}
+                        disabled={starting !== null}
+                      />
+                      {broker.fields.find((f) => f.key === 'api_key')?.saved && (
+                        <p className="text-xs leading-4 text-text-2">
+                          {t('Saved')}: {broker.fields.find((f) => f.key === 'api_key')?.saved}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {custom && broker.id === 'cngm' && (
+                    <div className="flex flex-col gap-2">
+                      <Input
+                        type="password"
+                        aria-label={t('GM Token')}
+                        placeholder={t('GM Token')}
+                        autoComplete="off"
+                        value={gmCredentials.api_key}
+                        onChange={(e) => setGmCredentials((prev) => ({ ...prev, api_key: e.target.value }))}
+                        disabled={starting !== null}
+                      />
+                      <Input
+                        aria-label={t('Account ID (optional for market data only)')}
+                        placeholder={t('Account ID (optional for market data only)')}
+                        autoComplete="off"
+                        value={gmCredentials.api_secret}
+                        onChange={(e) => setGmCredentials((prev) => ({ ...prev, api_secret: e.target.value }))}
                         disabled={starting !== null}
                       />
                       {broker.fields.find((f) => f.key === 'api_key')?.saved && (

@@ -158,7 +158,7 @@ def write_env(port):
         text = text.rstrip("\r\n") + "\n" + db_line + "\n"
     vm = re.search(r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['\"]?([^'\"\n]*)", text)
     brokers = [b.strip().lower() for b in (vm.group(1) if vm else "").split(",") if b.strip()]
-    for name in ("cnhistory", "cnquotes", "cntqsdk"):
+    for name in ("cnhistory", "cnquotes", "cntqsdk", "cngm"):
         if name not in brokers:
             brokers.append(name)
     vb_line = f"VALID_BROKERS = '{','.join(brokers)}'"

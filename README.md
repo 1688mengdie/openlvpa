@@ -231,6 +231,13 @@ Python 策略路线（适合复杂逻辑与定时调度）：
 
 风险提示：AI 输出、指标信号与历史回测结果仅供研究参考，**不构成投资建议**，回测表现不代表未来收益。期货、期权及杠杆交易风险极高，实盘下单与部署策略前务必人工复核标的、方向、手数、产品类型与券商连接状态。
 
+### `cngm`（掘金 GM SDK 券商）
+
+- 运行前提：本机已安装并启动掘金终端且登录账户在线（掘金服务默认监听 `127.0.0.1:7001`）；合成阶段将 `gm==3.0.185` 安装到 `app/gmdeps/`，并由独立 sidecar 子进程（OpenAlgo 自带 Python 3.12）隔离加载 C SDK 与纯 Python protobuf，不污染主进程环境。
+- 登录方式：在 Select Broker（`/broker`）末尾选择 `CN GM (Goldminer)`（卡片 `data-testid="broker-card-cngm"`），填入掘金 **GM Token**；**Account ID** 交易与资金/持仓查询必填，纯行情可留空（后端按 `market-only` 处理）。已存库的旧密钥可直接点击 Login。
+- 覆盖范围：A 股（`SH`/`SZ`）与国内期货（`SHFE`/`DCE`/`CZCE`/`CFFEX`/`INE`/`GFEX`）行情、历史 K 线（`1m`/`5m`/`15m`/`30m`/`1h`/`D`）、资金、持仓、下单/撤单与 WebSocket 推送；不支持原地改单，`modify_order` 如实返回不支持。
+- 边界事实：掘金终端未启动、连接断开或 Token 无效时，登录如实返回 GM 真实错误（如无终端时 `GmError` 1001「无法连接到终端服务」），绝不伪造登录成功或假行情。
+
 ## 许可证
 
 本成品按 GNU Affero General Public License version 3 分发，全文见 `LICENSE`。
