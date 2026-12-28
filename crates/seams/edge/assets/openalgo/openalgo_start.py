@@ -92,6 +92,20 @@ def free_port():
         return sock.getsockname()[1]
 
 
+def keys_ready(text):
+    keys = {}
+    for line in text.splitlines():
+        s = line.strip()
+        if s and not s.startswith("#") and "=" in s:
+            k, v = s.split("=", 1)
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                v = v[1:-1]
+            keys[k.strip()] = v
+    names = ("APP_KEY", "API_KEY_PEPPER", "FERNET_SALT")
+    return all(keys.get(k) and "PLACEHOLDER" not in keys[k] for k in names)
+
+
 def write_env(port):
     data_dir = runtime_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -102,7 +116,7 @@ def write_env(port):
         if (
             env_mirror.is_file()
             and target_db.is_file()
-            and "PLACEHOLDER" not in env_mirror.read_text(encoding="utf-8", errors="replace")
+            and keys_ready(env_mirror.read_text(encoding="utf-8", errors="replace"))
         ):
             shutil.copyfile(env_mirror, env_file)
         else:
@@ -151,7 +165,7 @@ def mirror_env():
     env_mirror = data_dir / ".env"
     for _ in range(3):
         text = (app_dir / ".env").read_text(encoding="utf-8", errors="replace")
-        if "PLACEHOLDER" not in text:
+        if keys_ready(text):
             mirror_tmp = data_dir / ".env.tmp"
             mirror_tmp.write_text(text, encoding="utf-8", newline="\n")
             os.replace(mirror_tmp, env_mirror)
