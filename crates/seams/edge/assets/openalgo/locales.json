@@ -60670,9 +60670,9 @@
     "zh-TW": "Windows，適用於所有使用者或受控安裝（MSI）"
   },
   "macOS Apple Silicon (M1 and later)": {
+    "zh-TW": "macOS Apple Silicon（M1 及後續機型）",
     "en-US": "macOS Apple Silicon (M1 and later)",
-    "zh-CN": "macOS Apple Silicon (M1 and later)",
-    "zh-TW": "macOS Apple Silicon (M1 and later)"
+    "zh-CN": "macOS Apple Silicon（M1 及后续机型）"
   },
   "macOS Intel": {
     "en-US": "macOS Intel",
@@ -71768,5 +71768,150 @@
     "en-US": "Twelve Data",
     "zh-CN": "Twelve Data",
     "zh-TW": "Twelve Data"
+  },
+  "{0} call{s}": {
+    "zh-TW": "{0} 次呼叫",
+    "en-US": "{0} call{s}",
+    "zh-CN": "{0} 次调用"
+  },
+  "OpenAlgo's WhatsApp bot is stopped, so nothing arrives. Start it on the {0}.": {
+    "zh-TW": "OpenAlgo 的 WhatsApp 機器人已停止，因此不會收到任何訊息。請在{0}上啟動它。",
+    "en-US": "OpenAlgo's WhatsApp bot is stopped, so nothing arrives. Start it on the {0}.",
+    "zh-CN": "OpenAlgo 的 WhatsApp 机器人已停止，因此不会收到任何消息。请在{0}上启动它。"
+  },
+  "OpenAI's sign-in page opened in a new tab. Sign in there with the account your ChatGPT plan belongs to, and allow plan usage. If no tab opened, {0}.": {
+    "zh-TW": "OpenAI 登入頁已在新分頁中開啟。請使用你的 ChatGPT 方案所屬帳號登入，並允許方案用量。如果沒有開啟分頁，{0}。",
+    "en-US": "OpenAI's sign-in page opened in a new tab. Sign in there with the account your ChatGPT plan belongs to, and allow plan usage. If no tab opened, {0}.",
+    "zh-CN": "OpenAI 登录页已在新标签页中打开。请使用你的 ChatGPT 套餐所属账号登录，并允许套餐用量。如果没有打开标签页，{0}。"
+  },
+  "If no tab opened, {0}.": {
+    "zh-TW": "如果沒有開啟分頁，{0}。",
+    "en-US": "If no tab opened, {0}.",
+    "zh-CN": "如果没有打开标签页，{0}。"
+  },
+  "{0} bar{s}": {
+    "zh-TW": "{0} 根K線",
+    "en-US": "{0} bar{s}",
+    "zh-CN": "{0} 根K线"
+  },
+  "{0} session{s}": {
+    "zh-TW": "{0} 個工作階段",
+    "en-US": "{0} session{s}",
+    "zh-CN": "{0} 个会话"
+  },
+  "Option": {
+    "zh-TW": "期權",
+    "en-US": "Option",
+    "zh-CN": "期权"
+  },
+  "{0} template{s}": {
+    "zh-TW": "{0} 個範本",
+    "en-US": "{0} template{s}",
+    "zh-CN": "{0} 个模板"
+  },
+  "{0} leg{s}": {
+    "zh-TW": "{0} 條腿",
+    "en-US": "{0} leg{s}",
+    "zh-CN": "{0} 条腿"
+  },
+  "{0} drawing{s}": {
+    "zh-TW": "{0} 個繪圖",
+    "en-US": "{0} drawing{s}",
+    "zh-CN": "{0} 个绘图"
+  },
+  "1 error": {
+    "zh-TW": "1 個錯誤",
+    "en-US": "1 error",
+    "zh-CN": "1 个错误"
+  },
+  "{0} errors": {
+    "zh-TW": "{0} 個錯誤",
+    "en-US": "{0} errors",
+    "zh-CN": "{0} 个错误"
+  },
+  ", so it will not run yet": {
+    "zh-TW": "，因此尚不會運行",
+    "en-US": ", so it will not run yet",
+    "zh-CN": "，因此尚不会运行"
+  },
+  "Ready, with {0}": {
+    "zh-TW": "已就緒，但有 {0}",
+    "en-US": "Ready, with {0}",
+    "zh-CN": "就绪，但有 {0}"
+  },
+  ". A computed chart cannot be traded.": {
+    "zh-TW": "。指標圖不能用於交易。",
+    "en-US": ". A computed chart cannot be traded.",
+    "zh-CN": "。指标图不能用于交易。"
+  },
+  "The OpenAlgo mobile and TV apps sign in to this OpenAlgo with a short code instead of your API key. You approve each sign-in on this web, and see and sign out every device on {0}. Your API key keeps working exactly as before.": {
+    "zh-TW": "OpenAlgo 手機和 TV 應用使用短驗證碼（而非你的 API 金鑰）登入此 OpenAlgo。你在此網頁上批准每次登入，並在{0}查看和登出每台裝置。你的 API 金鑰照常使用，不受影響。",
+    "en-US": "The OpenAlgo mobile and TV apps sign in to this OpenAlgo with a short code instead of your API key. You approve each sign-in on this web, and see and sign out every device on {0}. Your API key keeps working exactly as before.",
+    "zh-CN": "OpenAlgo 手机和 TV 应用使用短验证码（而非你的 API 密钥）登录此 OpenAlgo。你在此网页上批准每次登录，并在{0}查看和登出每台设备。你的 API 密钥照常使用，不受影响。"
+  },
+  "channel through an incoming webhook. Choose which orders it hears about on the {0}.": {
+    "zh-TW": "頻道透過傳入 Webhook 推送。請在{0}上選擇它接收哪些訂單。",
+    "en-US": "channel through an incoming webhook. Choose which orders it hears about on the {0}.",
+    "zh-CN": "频道通过传入 Webhook 推送。请在{0}上选择它接收哪些订单。"
+  },
+  ", by": {
+    "zh-TW": "，操作者：",
+    "en-US": ", by",
+    "zh-CN": "，操作者："
+  },
+  "{0} Day{s}": {
+    "zh-TW": "{0} 天",
+    "en-US": "{0} Day{s}",
+    "zh-CN": "{0} 天"
+  },
+  "OpenAlgo is open source under the AGPL 3.0 license, and using it is free, including for commercial trading. What you may change, host, rebrand or charge for, what you must share, and when a commercial license applies are all answered on the licensing page: {0}.": {
+    "zh-TW": "OpenAlgo 基於 AGPL 3.0 許可證開源，使用免費（包括商業交易）。你可以修改、託管、換牌或收費的內容、必須共享的內容以及何時適用商業許可證，均在許可證頁面有解答：{0}。",
+    "en-US": "OpenAlgo is open source under the AGPL 3.0 license, and using it is free, including for commercial trading. What you may change, host, rebrand or charge for, what you must share, and when a commercial license applies are all answered on the licensing page: {0}.",
+    "zh-CN": "OpenAlgo 基于 AGPL 3.0 许可证开源，使用免费（包括商业交易）。你可以修改、托管、换牌或收费的内容、必须共享的内容以及何时适用商业许可证，均在许可证页面有解答：{0}。"
+  },
+  "Replace {symbol} with actual symbol like RELIANCE, INFY, etc.": {
+    "zh-TW": "將 {symbol} 替換為實際代碼，例如 RELIANCE、INFY 等",
+    "en-US": "Replace {symbol} with actual symbol like RELIANCE, INFY, etc.",
+    "zh-CN": "将 {symbol} 替换为实际代码，例如 RELIANCE、INFY 等"
+  },
+  "Download sample: {0} | {1}": {
+    "zh-TW": "下載範例：{0} | {1}",
+    "en-US": "Download sample: {0} | {1}",
+    "zh-CN": "下载示例：{0} | {1}"
+  },
+  "TA-Lib requires the underlying C library to be installed first. On Mac: {0} | On Ubuntu: {1}": {
+    "zh-TW": "TA-Lib 需先安裝底層 C 庫。Mac：{0} | Ubuntu：{1}",
+    "en-US": "TA-Lib requires the underlying C library to be installed first. On Mac: {0} | On Ubuntu: {1}",
+    "zh-CN": "TA-Lib 需先安装底层 C 库。Mac：{0} | Ubuntu：{1}"
+  },
+  "{0} trade{s}": {
+    "zh-TW": "{0} 筆交易",
+    "en-US": "{0} trade{s}",
+    "zh-CN": "{0} 笔交易"
+  },
+  "{0} lot{s}": {
+    "zh-TW": "{0} 手",
+    "en-US": "{0} lot{s}",
+    "zh-CN": "{0} 手"
+  },
+  "Opening": {
+    "zh-TW": "開啟中",
+    "en-US": "Opening",
+    "zh-CN": "打开中"
+  },
+  "Verifying": {
+    "zh-TW": "驗證中",
+    "en-US": "Verifying",
+    "zh-CN": "验证中"
+  },
+  "Resetting": {
+    "zh-TW": "重設中",
+    "en-US": "Resetting",
+    "zh-CN": "重置中"
+  },
+  "Receive alerts from Chartink screeners. Use these keywords in your alert name: {0}, {1}, {2}, {3}": {
+    "zh-TW": "???? Chartink ??????????????????????{0}?{1}?{2}?{3}",
+    "en-US": "Receive alerts from Chartink screeners. Use these keywords in your alert name: {0}, {1}, {2}, {3}",
+    "zh-CN": "???? Chartink ??????????????????????{0}?{1}?{2}?{3}"
   }
 }
