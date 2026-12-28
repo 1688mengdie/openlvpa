@@ -93,9 +93,26 @@ def free_port():
 
 
 def write_env(port):
+    data_dir = runtime_dir / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    target_db = data_dir / "openalgo.db"
+    env_mirror = data_dir / ".env"
     env_file = app_dir / ".env"
     if not env_file.exists():
-        shutil.copyfile(app_dir / ".sample.env", env_file)
+        if env_mirror.is_file() and target_db.is_file():
+            shutil.copyfile(env_mirror, env_file)
+        else:
+            shutil.copyfile(app_dir / ".sample.env", env_file)
+    old_db = app_dir / "db" / "openalgo.db"
+    if not target_db.exists() and old_db.is_file():
+        shutil.copyfile(old_db, target_db)
+        for suffix in ("-wal", "-shm"):
+            side = Path(str(old_db) + suffix)
+            if side.is_file():
+                try:
+                    shutil.copyfile(side, Path(str(target_db) + suffix))
+                except OSError:
+                    pass
     text = env_file.read_text(encoding="utf-8", errors="replace")
     origin = f"http://127.0.0.1:{port}"
     for key, value in (
@@ -117,7 +134,14 @@ def write_env(port):
     if count == 0:
         text = text.rstrip("\r\n") + "\n" + line + "\n"
     text = re.sub(r"(?m)^[ \t]*(?:export[ \t]+)?MCP_LOOPBACK_URL[ \t]*=[^\r\n]*(?:\r?\n|$)", "", text)
+    db_line = f"DATABASE_URL = 'sqlite:///{target_db.as_posix()}'"
+    text, count = re.subn(r"(?m)^[ \t]*DATABASE_URL[ \t]*=.*$", db_line, text)
+    if count == 0:
+        text = text.rstrip("\r\n") + "\n" + db_line + "\n"
     env_file.write_text(text, encoding="utf-8", newline="\n")
+    mirror_tmp = data_dir / ".env.tmp"
+    mirror_tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(mirror_tmp, env_mirror)
 
 
 def healthy(port):

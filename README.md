@@ -38,9 +38,9 @@ pnpm run desktop:build
 - 用户配置目录：`%APPDATA%\openbitfun`（若设了 `OPENBITFUN_USER_ROOT` 则取该根目录），是所有 NSH 版本共享的运行时数据目录。OpenAlgo MiniApp 释放根在其下的 `data/miniapps/openalgo/`：
   - 内置 Python：`python/python.exe`；后端源码：`app/`；MCP 脚本：`app/mcp/mcpserver.py`。
   - 运行时状态文件：`openalgo-runtime.json`（含本次后端真实端口 `port` 与代理端口 `proxy_port`）。
-  - 环境配置与数据库：`app/.env` 与 `app/db/`（SQLite 库在 `app/db/openalgo.db`）。
+  - 环境配置与数据库：账号数据库稳定落点为 `data/openalgo.db`（即 `%APPDATA%\openbitfun\data\miniapps\openalgo\data\openalgo.db`），`.env` 配对镜像在 `data/.env`，并自动改写 `DATABASE_URL` 指向该库。
 
-重释放保留规则：内置释放机制重新释放 OpenAlgo 时，只从旧 `app/` 保留 `.env` 与 `db`（账户、密码哈希、加密 API key 与数据库跨版本保留），其余 `app/`（包括 `app/strategies/` 下的自写指标与脚本）与 `python/` 都会被新版替换。**升级或重新释放前请先备份 `app/strategies/` 下自己的文件。** 若新版释放被旧目录残留干扰，可关闭 MiniApp 后只删除用户配置目录下 `data/miniapps/openalgo` 这一项（不动其他配置），再重新打开 MiniApp 触发干净释放。
+重释放保留规则：内置释放机制重新释放 OpenAlgo 时从旧 `app/` 保留 `.env`、`db` 与 `keys`，首次启动自动把旧 `app/db/openalgo.db` 迁移到 `data/openalgo.db`（不删原文件）并配对备份 `.env` 与库；`app/.env` 单独丢失时自动从 `data/.env` 恢复（账户、密码哈希、加密 API key 与数据库跨版本保留）。其余 `app/`（包括 `app/strategies/` 下的自写指标与脚本）与 `python/` 都会被新版替换，**升级或重新释放前请先备份 `app/strategies/` 下自己的文件**。只有删除整个 `data/miniapps/openalgo` 目录才会彻底重置账号。
 
 ## 二、OpenAlgo MiniApp 入口与三语切换
 
@@ -178,7 +178,7 @@ OpenAlgo 提供三条互补路线：内置指标、自定义 JavaScript 指标�
 ### 第一步：券商接入与账户准备
 
 1. 在 MiniApp 打开 `/setup` 完成管理员注册，然后在 `/broker` 或 `/broker/config` 选择券商，填入券商 API Key / API Secret 并保存，随后走页面引导完成券商登录与回调授权（回调地址 `REDIRECT_URL` 已在启动时按本次端口写好，到券商后台保持一致）。
-2. OpenAlgo 是单管理员实例，同一时刻只有一个活跃券商会话；换券商或重登会替换会话。账户、密码与 API key 存在 `app/db/openalgo.db`，由 `.env` 中的 `API_KEY_PEPPER` 与 `FERNET_SALT` 保护，**不要手工改动这两个密钥**，否则会令库中加密数据无法解密。
+2. OpenAlgo 是单管理员实例，同一时刻只有一个活跃券商会话；换券商或重登会替换会话。账户、密码与 API key 存在 `data/openalgo.db`，由 `.env` 中的 `API_KEY_PEPPER` 与 `FERNET_SALT` 保护，**不要手工改动这两个密钥**，否则会令库中加密数据无法解密。
 
 ### 第二步：行情、标的与期权链
 
