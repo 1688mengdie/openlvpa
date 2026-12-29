@@ -202,7 +202,7 @@
         {
           "file": "src/miniapp/builtin.rs",
           "head": "];\n\npub fn builtin_content_hash(app: &BuiltinMiniAppBundle) -> String {",
-          "replacement": "    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 17,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];\n\npub fn builtin_content_hash(app: &BuiltinMiniAppBundle) -> String {"
+          "replacement": "    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 18,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];\n\npub fn builtin_content_hash(app: &BuiltinMiniAppBundle) -> String {"
         },
         {
           "file": "src/miniapp/builtin.rs",
