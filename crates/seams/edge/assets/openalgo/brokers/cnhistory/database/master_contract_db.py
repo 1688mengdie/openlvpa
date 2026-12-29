@@ -1,7 +1,7 @@
 import re
 from concurrent.futures import ThreadPoolExecutor
 
-import requests
+from utils.httpx_client import get_httpx_client
 
 from broker.cnhistory.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
 from database.symbol import Base, SymToken, db_session, engine
@@ -59,7 +59,7 @@ def _fetch_sina_node(node, max_pages):
     url = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData"
 
     def fetch(pn):
-        r = requests.get(url, params={"page": pn, "num": 100, "sort": "symbol", "asc": 1, "node": node}, headers=headers, timeout=10)
+        r = get_httpx_client().get(url, params={"page": pn, "num": 100, "sort": "symbol", "asc": 1, "node": node}, headers=headers, timeout=10)
         r.raise_for_status()
         data = r.json()
         return data if isinstance(data, list) else []

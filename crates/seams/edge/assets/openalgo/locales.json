@@ -71910,9 +71910,9 @@
     "zh-CN": "重置中"
   },
   "Receive alerts from Chartink screeners. Use these keywords in your alert name: {0}, {1}, {2}, {3}": {
-    "zh-TW": "???? Chartink ??????????????????????{0}?{1}?{2}?{3}",
+    "zh-TW": "接收來自 Chartink 篩選器的提醒。請在提醒名稱中使用這些關鍵詞：{0}、{1}、{2}、{3}",
     "en-US": "Receive alerts from Chartink screeners. Use these keywords in your alert name: {0}, {1}, {2}, {3}",
-    "zh-CN": "???? Chartink ??????????????????????{0}?{1}?{2}?{3}"
+    "zh-CN": "接收来自 Chartink 筛选器的提醒。请在提醒名称中使用这些关键词：{0}、{1}、{2}、{3}"
   },
   "LVPA_DATA_UNAUTHORIZED": {
     "en-US": "Data service authorization failed.",
@@ -71968,5 +71968,35 @@
     "en-US": "Exchange is handled by the native OpenAlgo route.",
     "zh-CN": "该交易所由 OpenAlgo 原生链路处理",
     "zh-TW": "該交易所由 OpenAlgo 原生鏈路處理"
+  },
+  "OPENALGO_BACKEND_EXITED": {
+    "zh-TW": "OpenAlgo 後端提前退出，退出碼：",
+    "en-US": "OpenAlgo backend exited early. Exit code:",
+    "zh-CN": "OpenAlgo 后端提前退出，退出码："
+  },
+  "LVPA_DATA_EXITED": {
+    "zh-TW": "行情資料服務提前退出，退出碼：",
+    "en-US": "lvpa-data service exited early. Exit code:",
+    "zh-CN": "行情数据服务提前退出，退出码："
+  },
+  "OPENALGO_BACKEND_HEALTH_TIMEOUT": {
+    "zh-TW": "OpenAlgo 後端健康檢查超時",
+    "en-US": "OpenAlgo backend health check timed out.",
+    "zh-CN": "OpenAlgo 后端健康检查超时"
+  },
+  "OPENALGO_MUTEX_CREATE_FAILED": {
+    "zh-TW": "建立 OpenAlgo 啟動互斥鎖失敗",
+    "en-US": "Failed to create OpenAlgo startup mutex.",
+    "zh-CN": "创建 OpenAlgo 启动互斥锁失败"
+  },
+  "OPENALGO_STARTUP_LOCK_TIMEOUT": {
+    "zh-TW": "等待 OpenAlgo 啟動鎖超時",
+    "en-US": "OpenAlgo startup lock wait timed out.",
+    "zh-CN": "等待 OpenAlgo 启动锁超时"
+  },
+  "OPENALGO_BACKEND_START_FAILED": {
+    "zh-TW": "OpenAlgo 後端啟動失敗，請查看日誌文件",
+    "en-US": "OpenAlgo backend failed to start; see logs/server.log and logs/supervisor.log",
+    "zh-CN": "OpenAlgo 后端启动失败，请查看日志文件"
   }
 }

@@ -2,7 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import requests
+from utils.httpx_client import get_httpx_client
 
 BASE = "https://iss.moex.com/iss"
 TZ_MSK = ZoneInfo("Europe/Moscow")
@@ -14,7 +14,7 @@ _BOARD_CACHE = {}
 
 
 def http_json(path, params=None):
-    r = requests.get(f"{BASE}{path}" if path.startswith("/") else path, params=params, timeout=(5, 15))
+    r = get_httpx_client().get(f"{BASE}{path}" if path.startswith("/") else path, params=params, timeout=15)
     r.raise_for_status()
     return r.json()
 
@@ -40,7 +40,7 @@ def board_for(symbol):
 
 def board_json(suffix, params=None, symbol=None):
     url = f"{BASE}/engines/stock/markets/shares/boards/{board_for(symbol)}{suffix}" if symbol else f"{BASE}{suffix}"
-    r = requests.get(url, params=params, timeout=(5, 15))
+    r = get_httpx_client().get(url, params=params, timeout=15)
     r.raise_for_status()
     return r.json()
 

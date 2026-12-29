@@ -188,10 +188,10 @@ def supervise(port, host_pid):
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if child.poll() is not None:
-                sys.stderr.write(f"OpenAlgo backend exited early with code {child.returncode}\n")
+                sys.stderr.write(f"OPENALGO_BACKEND_EXITED {child.returncode}\n")
                 return 1
             if data_child.poll() is not None:
-                sys.stderr.write(f"lvpa-data service exited early with code {data_child.returncode}\n")
+                sys.stderr.write(f"LVPA_DATA_EXITED {data_child.returncode}\n")
                 return 1
             if healthy(port):
                 write_runtime(
@@ -210,7 +210,7 @@ def supervise(port, host_pid):
                 break
             time.sleep(0.5)
         if not ready:
-            sys.stderr.write("OpenAlgo backend health check timed out\n")
+            sys.stderr.write("OPENALGO_BACKEND_HEALTH_TIMEOUT\n")
             return 1
 
         handles = (ctypes.c_void_p * 2)(ctypes.c_void_p(hhost), ctypes.c_void_p(int(child._handle)))
@@ -268,13 +268,13 @@ def running_backend():
 def launch():
     hmutex = k32.CreateMutexW(None, False, job_name + ".StartupMutex")
     if not hmutex:
-        sys.stderr.write("Failed to create OpenAlgo startup mutex\n")
+        sys.stderr.write("OPENALGO_MUTEX_CREATE_FAILED\n")
         return 1
     acquired = False
     try:
         acquired = k32.WaitForSingleObject(hmutex, 30000) in (0, 0x80)
         if not acquired:
-            sys.stderr.write("OpenAlgo startup lock wait timed out\n")
+            sys.stderr.write("OPENALGO_STARTUP_LOCK_TIMEOUT\n")
             return 1
         existing = running_backend()
         if existing is not None:
@@ -311,7 +311,7 @@ def launch():
             time.sleep(0.25)
 
         run_stop(5)
-        msg = "OpenAlgo backend failed to become ready; see logs/server.log and logs/supervisor.log"
+        msg = "OPENALGO_BACKEND_START_FAILED"
         sys.stderr.write(msg + "\n")
         print(json.dumps({"error": msg}), flush=True)
         return 1

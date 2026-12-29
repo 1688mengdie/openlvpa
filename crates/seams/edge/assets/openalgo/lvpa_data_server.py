@@ -368,7 +368,7 @@ def market_request(kind, payload):
         return 200, {"status": "success", "data": handler.get_depth(symbol, exchange)}
     except Exception as exc:
         LOG.warning("market %s failed: %s", kind, exc)
-        return 500, {"status": "error", "message": str(exc) or "LVPA_DATA_INTERNAL_ERROR"}
+        return 500, {"status": "error", "message": "LVPA_DATA_INTERNAL_ERROR"}
 
 
 def _include_unclosed(q):

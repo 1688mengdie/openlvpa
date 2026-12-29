@@ -1,6 +1,6 @@
 import time
 
-import requests
+from utils.httpx_client import get_httpx_client
 
 from broker.cnquotes.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
 from broker._shared.contract_store import contract_row, upsert_contracts
@@ -12,7 +12,7 @@ def _fetch_all_a_shares():
     headers = {"User-Agent": "Mozilla/5.0"}
     for fs in ("m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048", "b:MK0021,b:MK0022,b:MK0023,b:MK0024"):
         for pn in range(1, 80):
-            r = requests.get(
+            r = get_httpx_client().get(
                 url,
                 params={"pn": pn, "pz": 100, "po": 1, "np": 1, "fltt": 2, "invt": 2, "fs": fs, "fields": "f12,f13,f14"},
                 headers=headers, timeout=12,

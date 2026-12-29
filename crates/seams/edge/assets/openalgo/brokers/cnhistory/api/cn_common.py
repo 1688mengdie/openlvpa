@@ -9,7 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import requests
+from utils.httpx_client import get_httpx_client
 
 FUT_EXCHANGES = {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"}
 STOCK_EXCHANGES = {"SH", "SZ", "BJ"}
@@ -208,7 +208,7 @@ def _fetch_em_klines(symbol, exchange, interval, start_ts, end_date_str):
         params["lmt"] = 1000000
     else:
         params.update({"beg": 0, "end": 20500101, "lmt": 10000})
-    r = requests.get(
+    r = get_httpx_client().get(
         "https://push2his.eastmoney.com/api/qt/stock/kline/get",
         params=params, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}, timeout=15,
     )
@@ -229,7 +229,7 @@ def _fetch_tx_day(symbol, exchange, interval, start_ts, end_date_str):
     rows = {}
     cursor_end = end_date_str
     for _ in range(12):
-        r = requests.get(
+        r = get_httpx_client().get(
             "https://ifzq.gtimg.cn/appstock/app/fqkline/get",
             params={"param": f"{code},{period},{beg},{cursor_end},640,qfq"},
             headers={"Referer": "https://qt.gtimg.cn/"}, timeout=12,
@@ -260,7 +260,7 @@ def _fetch_tx_min(symbol, exchange, interval):
     if interval not in periods:
         raise ValueError(f"Unsupported Tencent minute interval: {interval}")
     m_period = periods[interval]
-    r = requests.get(
+    r = get_httpx_client().get(
         "https://ifzq.gtimg.cn/appstock/app/kline/mkline",
         params={"param": f"{code},{m_period},,320"},
         headers={"Referer": "https://qt.gtimg.cn/"}, timeout=12,
@@ -284,7 +284,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
         if not ftype:
             return []
         url = f"https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_dev=/InnerFuturesNewService.getFewMinLine?symbol={sym}&type={ftype}"
-        r = requests.get(url, headers=headers, timeout=15)
+        r = get_httpx_client().get(url, headers=headers, timeout=15)
         r.raise_for_status()
         m = re.search(r"=\((.*)\);?\s*$", r.text, re.S)
         arr = json.loads(m.group(1)) if m else None
@@ -295,7 +295,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
     end_param = ""
     for _ in range(8):
         url = f"https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_dev=/InnerFuturesNewService.getDailyKLine?symbol={sym}{end_param}"
-        r = requests.get(url, headers=headers, timeout=15)
+        r = get_httpx_client().get(url, headers=headers, timeout=15)
         r.raise_for_status()
         m = re.search(r"=\((.*)\);?\s*$", r.text, re.S)
         arr = json.loads(m.group(1)) if m else None
@@ -427,7 +427,7 @@ def fetch_snapshots(pairs):
     for i in range(0, len(stock_pairs), 50):
         batch = stock_pairs[i:i + 50]
         codes = [tx_code(s, e) for s, e in batch]
-        r = requests.get("https://qt.gtimg.cn/q=" + ",".join(codes), headers=headers, timeout=10)
+        r = get_httpx_client().get("https://qt.gtimg.cn/q=" + ",".join(codes), headers=headers, timeout=10)
         r.raise_for_status()
         for line in r.content.decode("gbk", errors="replace").splitlines():
             if '="' not in line:
@@ -456,7 +456,7 @@ def fetch_snapshots(pairs):
     if fut_pairs:
         headers_s = {"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}
         codes = ["nf_" + str(s).strip().upper() for s, _ in fut_pairs]
-        r = requests.get("https://hq.sinajs.cn/list=" + ",".join(codes), headers=headers_s, timeout=10)
+        r = get_httpx_client().get("https://hq.sinajs.cn/list=" + ",".join(codes), headers=headers_s, timeout=10)
         r.raise_for_status()
         lines = r.content.decode("gbk", errors="replace").splitlines()
         by_sym = {}

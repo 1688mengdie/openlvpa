@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-import requests
+from utils.httpx_client import get_httpx_client
 
 from broker._shared.contract_store import contract_row, upsert_contracts
 from broker.cntqsdk.api.contract_map import to_tq_symbol
@@ -44,7 +44,7 @@ def _fetch_sina_batch(batch):
     headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
     url = "https://hq.sinajs.cn/list=" + ",".join("nf_" + item[4].upper() for item in batch)
     out = {}
-    r = requests.get(url, headers=headers, timeout=8)
+    r = get_httpx_client().get(url, headers=headers, timeout=8)
     r.raise_for_status()
     for line in r.content.decode("gbk", errors="replace").splitlines():
         if '="' not in line:

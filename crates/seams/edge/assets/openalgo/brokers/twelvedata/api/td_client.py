@@ -1,5 +1,5 @@
 import os
-import requests
+from utils.httpx_client import get_httpx_client
 
 BASE = "https://api.twelvedata.com"
 
@@ -9,7 +9,7 @@ def get_token(auth_token=None):
 
 
 def http_json(path, params):
-    r = requests.get(f"{BASE}{path}", params=params, timeout=(5, 15))
+    r = get_httpx_client().get(f"{BASE}{path}", params=params, timeout=15)
     j = r.json()
     if r.status_code >= 400 or j.get("status") != "ok" and "message" in j:
         raise RuntimeError(j.get("message") or f"TwelveData HTTP {r.status_code}")
