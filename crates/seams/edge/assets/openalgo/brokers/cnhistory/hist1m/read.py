@@ -30,10 +30,16 @@ def parse_ts_ms(value, is_end=False):
     if re.fullmatch(r"-?\d+(\.\d+)?", s):
         v = float(s)
         return int(v if abs(v) >= 1e11 else v * 1000)
-    s2 = s.replace("T", " ").replace("Z", "").strip()
-    n = 19 if len(s2) >= 19 else 16 if len(s2) >= 16 else 10
-    fmt = {19: "%Y-%m-%d %H:%M:%S", 16: "%Y-%m-%d %H:%M", 10: "%Y-%m-%d"}[n]
-    dt = datetime.strptime(s2[:n], fmt).replace(tzinfo=SH_TZ)
+    s2 = s.replace("T", " ").strip()
+    has_tz = len(s) >= 19 and (s.endswith("Z") or "+" in s[10:] or "-" in s[10:])
+    core = re.sub(r"(Z|[+-]\d{2}:?\d{2})$", "", s2).strip() if has_tz else s2
+    n = 19 if len(core) >= 19 else 16 if len(core) >= 16 else 10
+    if has_tz:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(SH_TZ).replace(tzinfo=None)
+    else:
+        fmt = {19: "%Y-%m-%d %H:%M:%S", 16: "%Y-%m-%d %H:%M", 10: "%Y-%m-%d"}[n]
+        dt = datetime.strptime(core[:n], fmt)
+    dt = dt.replace(tzinfo=SH_TZ)
     ms = int(dt.timestamp() * 1000)
     if is_end:
         ms += {19: 1_000, 16: 60_000, 10: 86_400_000}[n] - 1
@@ -85,7 +91,7 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
     eff_end_ms = end_ms
     if not include_unclosed:
         eff_end_ms = min(int(end_ms), int(time.time() * 1000)) if end_ms is not None else int(time.time() * 1000)
-    sql_end_ms = (eff_end_ms - period_ms) if (not include_unclosed and interval == "1m") else ((eff_end_ms - 1) if not include_unclosed else eff_end_ms)
+    sql_end_ms = (eff_end_ms - period_ms + 1) if (not include_unclosed and interval == "1m") else ((eff_end_ms - 1) if not include_unclosed else eff_end_ms)
     try:
         def run(ex_val):
             clauses, params = ["symbol=?", "exchange=?"], [sym, ex_val]
