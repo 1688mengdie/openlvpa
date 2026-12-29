@@ -1,11 +1,13 @@
 {
-  "Plugin Name": "Yahoo Finance",
+  "Plugin Name": "yfinance",
+  "Plugin URI": "https://finance.yahoo.com",
   "Description": "Yahoo Finance market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "IN_stock",
-  "leverage_config": false,
+  "Author": "Yahoo Finance",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
-    "US",
-    "HK"
-  ]
+    "US"
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }

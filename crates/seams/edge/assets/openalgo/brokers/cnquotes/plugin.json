@@ -1,9 +1,10 @@
 {
-  "Plugin Name": "CN Quotes",
+  "Plugin Name": "cnquotes",
+  "Plugin URI": "https://github.com/1688mengdie/openlvpa",
   "Description": "China A-share and futures free real-time quotes with historical klines",
   "Version": "1.0.0",
-  "broker_type": "IN_stock",
-  "leverage_config": false,
+  "Author": "OpenLVPA",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "SH",
     "SZ",
@@ -14,5 +15,7 @@
     "CFFEX",
     "GFEX",
     "INE"
-  ]
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }

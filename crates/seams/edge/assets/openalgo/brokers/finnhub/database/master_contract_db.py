@@ -1,6 +1,17 @@
 from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.finnhub.api.fh_client import get_token, http_json
 
-FALLBACK = ["AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AVGO","JPM","V","MA","UNH","XOM","JNJ","COST","WMT","PG","HD","NFLX","AMD","INTC","CRM","BAC","KO","PEP","TMO","CSCO","ACN","LIN","ORCL","ADBE","IBM","QCOM","TXN","AMGN","INTU","CAT","GE","GS","MRK","BLK","AXP","AMAT","BA","DIS","UBER","PLTR","PYPL","BKNG","LLY","VZ","T","CVX","WFC","C","MCD","SBUX"]
 
 def master_contract_download(*args, **kwargs):
-    return upsert_contracts([contract_row(s, 'US', s, s, 1, 'EQUITY') for s in FALLBACK])
+    tok = get_token()
+    if not tok:
+        raise RuntimeError("Finnhub API token is required to download master contracts")
+    items = http_json("/stock/symbol", {"exchange": "US", "token": tok})
+    rows = []
+    for it in items if isinstance(items, list) else []:
+        s = str(it.get("symbol") or "").strip()
+        if s and "." not in s and "/" not in s:
+            rows.append(contract_row(s, "US", it.get("description") or s, s, 1, "EQUITY", token=s))
+    if not rows:
+        raise RuntimeError("Finnhub /stock/symbol returned no US symbols")
+    return upsert_contracts(rows)

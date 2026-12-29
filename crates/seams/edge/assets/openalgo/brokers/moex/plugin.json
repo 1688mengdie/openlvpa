@@ -1,10 +1,13 @@
 {
-  "Plugin Name": "MOEX Russia",
+  "Plugin Name": "moex",
+  "Plugin URI": "https://www.moex.com",
   "Description": "MOEX Russia market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "IN_stock",
-  "leverage_config": false,
+  "Author": "MOEX",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "MOEX"
-  ]
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }

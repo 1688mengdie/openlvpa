@@ -1,11 +1,14 @@
 {
-  "Plugin Name": "BaoStock A-Shares",
+  "Plugin Name": "baostock",
+  "Plugin URI": "http://baostock.com",
   "Description": "BaoStock A-Shares market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "IN_stock",
-  "leverage_config": false,
+  "Author": "BaoStock",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "SH",
     "SZ"
-  ]
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }

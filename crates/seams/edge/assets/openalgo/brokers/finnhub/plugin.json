@@ -1,10 +1,13 @@
 {
-  "Plugin Name": "Finnhub US",
+  "Plugin Name": "finnhub",
+  "Plugin URI": "https://finnhub.io",
   "Description": "Finnhub US market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "US_stock",
-  "leverage_config": false,
+  "Author": "Finnhub",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "US"
-  ]
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }

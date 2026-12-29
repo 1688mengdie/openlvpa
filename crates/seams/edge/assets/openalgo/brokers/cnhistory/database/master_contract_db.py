@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-from broker.cnhistory.api.cn_common import EXTRA_ETFS, FUT_PRODUCT_EXCHANGE, INDICES
+from broker.cnhistory.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
 from database.symbol import Base, SymToken, db_session, engine
 
 
@@ -15,33 +15,33 @@ def norm_symbol(symbol, exchange):
 def contract_row(symbol, exchange, name, brsymbol, lotsize, itype, token=None):
     symbol = norm_symbol(symbol, exchange)
     return {
-        "symbol": symbol, "brsymbol": brsymbol, "name": name,
-        "exchange": exchange, "brexchange": exchange, "token": f"{exchange}:{symbol}",
+        "symbol": symbol, "brsymbol": str(brsymbol or symbol), "name": str(name or symbol),
+        "exchange": exchange, "brexchange": exchange, "token": str(token or brsymbol or symbol),
         "expiry": None, "strike": 0.0, "lotsize": lotsize,
         "instrumenttype": itype, "tick_size": 0.01, "contract_value": 1.0,
     }
 
 
 def upsert_contracts(rows):
+    dedup = {}
+    for row in rows or []:
+        row = dict(row)
+        row["symbol"] = norm_symbol(row["symbol"], row["exchange"])
+        row["token"] = str(row.get("token") or row.get("brsymbol") or row["symbol"])
+        dedup[(row["symbol"], row["exchange"])] = row
+    if not dedup:
+        raise RuntimeError("Master contract source returned no contracts")
     Base.metadata.create_all(bind=engine)
     sess = db_session()
+    added = 0
     try:
-        dedup = {}
-        for row in rows:
-            row = dict(row)
-            row["symbol"] = norm_symbol(row["symbol"], row["exchange"])
-            row["token"] = f"{row['exchange']}:{row['symbol']}"
-            dedup[(row["symbol"], row["exchange"])] = row
-        rows = list(dedup.values())
-        tokens = {r["token"] for r in rows}
-        exchanges = {r["exchange"] for r in rows}
-        for obj in sess.query(SymToken).filter(SymToken.exchange.in_(exchanges)).all():
-            nkey = (norm_symbol(obj.symbol, obj.exchange), obj.exchange)
-            ntok = f"{obj.exchange}:{nkey[0]}"
-            if nkey in dedup or ntok in tokens or (obj.symbol, obj.exchange) in dedup:
-                sess.delete(obj)
-        for row in rows:
+        existing = {(norm_symbol(s, e), e) for s, e in sess.query(SymToken.symbol, SymToken.exchange).all()}
+        for key, row in dedup.items():
+            if key in existing:
+                continue
             sess.add(SymToken(**row))
+            existing.add(key)
+            added += 1
         sess.commit()
     except Exception:
         sess.rollback()
@@ -50,7 +50,7 @@ def upsert_contracts(rows):
         sess.close()
     from database.token_db import clear_cache
     clear_cache()
-    return len(dedup)
+    return added
 
 
 def _fetch_sina_node(node, max_pages):
@@ -59,12 +59,10 @@ def _fetch_sina_node(node, max_pages):
     url = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData"
 
     def fetch(pn):
-        try:
-            r = requests.get(url, params={"page": pn, "num": 100, "sort": "symbol", "asc": 1, "node": node}, headers=headers, timeout=10)
-            data = r.json()
-            return data if isinstance(data, list) else []
-        except Exception:
-            return []
+        r = requests.get(url, params={"page": pn, "num": 100, "sort": "symbol", "asc": 1, "node": node}, headers=headers, timeout=10)
+        r.raise_for_status()
+        data = r.json()
+        return data if isinstance(data, list) else []
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         for page_rows in pool.map(fetch, range(1, max_pages + 1)):
@@ -87,12 +85,13 @@ def _fetch_all_a_shares():
 
 
 def master_contract_download(*args, **kwargs):
+    shares = list(_fetch_all_a_shares())
+    if not shares:
+        raise RuntimeError("Sina A-share contract list request returned no instruments")
     rows = {}
     for code, ex, name, _ in INDICES:
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "INDEX")
-    for code, ex in EXTRA_ETFS:
-        rows[(code, ex)] = contract_row(code, ex, code, code, 100, "EQUITY")
-    for code, ex, name in _fetch_all_a_shares():
+    for code, ex, name in shares:
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "EQUITY")
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
         sym = f"{str(prod).upper()}0"

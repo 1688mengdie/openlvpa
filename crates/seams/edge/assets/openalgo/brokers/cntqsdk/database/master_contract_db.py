@@ -4,6 +4,7 @@ from datetime import datetime
 import requests
 
 from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.cntqsdk.api.contract_map import to_tq_symbol
 
 PRODUCT_EXCHANGE = {
     "RB": "SHFE", "HC": "SHFE", "CU": "SHFE", "AL": "SHFE", "ZN": "SHFE",
@@ -79,7 +80,7 @@ def master_contract_download(*args, **kwargs):
 
     def add(ex, local, display_symbol, name):
         rows[(display_symbol, ex)] = contract_row(
-            display_symbol, ex, name or display_symbol, f"{ex}.{local}", 1, "FUT", token=f"{ex}:{local}"
+            display_symbol, ex, name or display_symbol, to_tq_symbol(local, ex), 1, "FUT", token=to_tq_symbol(local, ex)
         )
 
     candidates = _candidate_codes()
@@ -96,4 +97,6 @@ def master_contract_download(*args, **kwargs):
         for sym in aliases:
             add(ex, local, sym, f"{hit[0]} ({sym})")
 
+    if not rows:
+        raise RuntimeError("Sina futures quotes returned no active contracts")
     return upsert_contracts(rows.values())

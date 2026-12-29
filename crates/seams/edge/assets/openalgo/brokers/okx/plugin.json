@@ -1,10 +1,13 @@
 {
-  "Plugin Name": "OKX Crypto",
+  "Plugin Name": "okx",
+  "Plugin URI": "https://www.okx.com",
   "Description": "OKX Crypto market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "crypto",
-  "leverage_config": false,
+  "Author": "OKX",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "CRYPTO"
-  ]
+  ],
+  "broker_type": "crypto",
+  "leverage_config": false
 }

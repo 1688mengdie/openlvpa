@@ -2,7 +2,7 @@ import time
 
 import requests
 
-from broker.cnhistory.api.cn_common import EXTRA_ETFS, FUT_PRODUCT_EXCHANGE, INDICES
+from broker.cnhistory.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
 from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
 
 
@@ -12,16 +12,13 @@ def _fetch_all_a_shares():
     headers = {"User-Agent": "Mozilla/5.0"}
     for fs in ("m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048", "b:MK0021,b:MK0022,b:MK0023,b:MK0024"):
         for pn in range(1, 80):
-            try:
-                r = requests.get(
-                    url,
-                    params={"pn": pn, "pz": 100, "po": 1, "np": 1, "fltt": 2, "invt": 2, "fs": fs, "fields": "f12,f13,f14"},
-                    headers=headers, timeout=12,
-                )
-                r.raise_for_status()
-                data = r.json().get("data") or {}
-            except Exception:
-                break
+            r = requests.get(
+                url,
+                params={"pn": pn, "pz": 100, "po": 1, "np": 1, "fltt": 2, "invt": 2, "fs": fs, "fields": "f12,f13,f14"},
+                headers=headers, timeout=12,
+            )
+            r.raise_for_status()
+            data = r.json().get("data") or {}
             diff = data.get("diff") or []
             if not diff:
                 break
@@ -40,13 +37,15 @@ def _fetch_all_a_shares():
 
 
 def master_contract_download(*args, **kwargs):
+    shares = list(_fetch_all_a_shares())
+    if not shares:
+        raise RuntimeError("EastMoney A-share contract list request returned no instruments")
     rows = {}
     for code, ex, name, _ in INDICES:
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "INDEX")
-    for code, ex in EXTRA_ETFS:
-        rows[(code, ex)] = contract_row(code, ex, code, code, 100, "EQUITY")
-    for code, ex, name in _fetch_all_a_shares():
+    for code, ex, name in shares:
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "EQUITY")
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
-        rows[(f"{prod}0", ex)] = contract_row(f"{prod}0", ex, prod, f"{prod}0", 1, "FUT")
+        sym = f"{prod}0"
+        rows[(sym, ex)] = contract_row(sym, ex, prod, sym, 1, "FUT")
     return upsert_contracts(rows.values())

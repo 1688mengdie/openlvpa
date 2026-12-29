@@ -1,10 +1,13 @@
 {
-  "Plugin Name": "Stooq Daily",
+  "Plugin Name": "stooq",
+  "Plugin URI": "https://stooq.com",
   "Description": "Stooq Daily market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "IN_stock",
-  "leverage_config": false,
+  "Author": "Stooq",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "US"
-  ]
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }
