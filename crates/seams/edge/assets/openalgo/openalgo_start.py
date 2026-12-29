@@ -129,20 +129,9 @@ def write_runtime(payload):
 
 def run_child(port):
     import runpy
-    import dotenv
-    import dotenv.main as dm
     os.chdir(app_dir)
     sys.path.insert(0, str(app_dir))
     sys.argv = ["app.py"]
-    _load_dotenv = dm.load_dotenv
-
-    def _keep_port(*args, **kwargs):
-        result = _load_dotenv(*args, **kwargs)
-        os.environ["FLASK_PORT"] = str(port)
-        return result
-
-    dm.load_dotenv = _keep_port
-    dotenv.load_dotenv = _keep_port
     runpy.run_path("app.py", run_name="__main__")
 
 
@@ -277,7 +266,7 @@ def running_backend():
 
 
 def launch():
-    hmutex = k32.CreateMutexW(None, False, "Local\\OpenLVPA.OpenAlgo.Backend")
+    hmutex = k32.CreateMutexW(None, False, job_name + ".StartupMutex")
     if not hmutex:
         sys.stderr.write("Failed to create OpenAlgo startup mutex\n")
         return 1
