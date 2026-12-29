@@ -1,9 +1,9 @@
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
 
-const RUNTIME_FILE = path.join(process.cwd(), 'openalgo-runtime.json');
-const LOCALES_FILE = path.join(process.cwd(), 'locales.json');
+const ROOT_DIR = path.resolve(__dirname, '..');
+const RUNTIME_FILE = path.join(ROOT_DIR, 'openalgo-runtime.json');
+const LOCALES_FILE = path.join(ROOT_DIR, 'locales.json');
 const cookies = new Map();
 const controllers = new Map();
 let nextStream = 0;
@@ -127,28 +127,6 @@ async function http(params) {
   }
 }
 
-function shellExec(params) {
-  const args = Array.isArray(params.args) ? params.args.map(String) : [];
-  if (!args.length) return Promise.resolve({ stdout: '', stderr: 'shell.exec requires args array', exit_code: 1 });
-  const program = path.resolve(process.cwd(), args[0]);
-  const script = args[1] ? path.resolve(process.cwd(), args[1]) : '';
-  const pyOk = program.toLowerCase() === path.resolve(process.cwd(), 'python/python.exe').toLowerCase();
-  const scriptOk = [path.resolve(process.cwd(), 'openalgo_start.py'), path.resolve(process.cwd(), 'openalgo_stop.py')].map((p) => p.toLowerCase()).includes(script.toLowerCase());
-  if (!pyOk || !scriptOk) {
-    return Promise.resolve({ stdout: '', stderr: 'Command not in allowlist', exit_code: 1 });
-  }
-  return new Promise((resolve) => {
-    execFile(program, args.slice(1), {
-      cwd: process.cwd(),
-      timeout: Number(params.timeout) || 60000,
-      windowsHide: true,
-      env: { ...process.env, OPENLVPA_HOST_PID: String(process.ppid) },
-    }, (err, stdout, stderr) => {
-      resolve({ stdout: String(stdout || ''), stderr: String(stderr || (err ? err.message : '')), exit_code: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0) });
-    });
-  });
-}
-
 module.exports = {
   http,
   streamClose: ({ streamId } = {}) => {
@@ -159,5 +137,4 @@ module.exports = {
   locales: () => {
     try { return JSON.parse(fs.readFileSync(LOCALES_FILE, 'utf8')); } catch { return {}; }
   },
-  'shell.exec': shellExec,
 };
