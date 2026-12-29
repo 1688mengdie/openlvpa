@@ -84,7 +84,7 @@ def read_oi(symbol, exchange, interval, start_sec, end_sec):
             if 0 < float(oi):
                 out[int(bsec)] = float(oi)
     if not out and not is_crypto:
-        for db in (APP_DIR / "app" / "db" / "cnhistory_klines.db",):
+        for db in (APP_DIR / "db" / "cnhistory_klines.db",):
             if not db.is_file():
                 continue
             conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=10)

@@ -51,8 +51,8 @@
 
 ## 二、数据缺失诚实口径
 
-- `N` 只取真实 Delta：来自 `attach` 拉取 `/api/v1/orderflow` 写入 `store.qkDelta` 的 `delta`（键为 `ts/1000` UTC 秒），非有限数即 `null`，绝不补 `0`（同一 `time` 不存在重复键问题，`calc` 支持 `store` 或 `store.qkDelta` 缺省时 `N=null`）。
-- `OPI` 优先取 `bars[i].oi`（有限且非 0），否则回退 `store.qkOi` 中该 `time` 的非 0 有限 `oi`（`/api/v1/history` 可能把库中 NULL 补成 `0`，故写入与读取双重过滤 `oi !== 0`）；都拿不到则 `OPI=null`，进而 `P=null`。
+- `N` 只取真实 Delta：来自 `attach` 拉取 `/lvpa-data/orderflow`（经 MiniApp 桥同源转发）写入 `store.qkDelta` 的 `delta`（键为 `ts/1000` UTC 秒），非有限数即 `null`，绝不补 `0`（同一 `time` 不存在重复键问题，`calc` 支持 `store` 或 `store.qkDelta` 缺省时 `N=null`）。
+- `OPI` 优先取 `bars[i].oi`（有限且非 0），否则回退 `store.qkOi` 中该 `time` 的非 0 有限 `oi`（库中 `open_interest` 为 NULL 时读取侧过滤 `oi !== 0`）；都拿不到则 `OPI=null`，进而 `P=null`。
 - 当 `N` 或 `P` 为 `null` 时：八象限全 false，依赖 `N/P` 的象限色和环比空实一律不画（不伪造 `N=0` 凑色）；此时仍诚实判断纯价格平盘条件 `C===O || (前一根 close 有限且 C===prevClose)`，命中则画行 153 白 K 线（`EMPTY=1` 空心白），否则该根输出 `null`——`barColors` 返回 `null`（保留原生蜡烛原色），`draws` 不输出任何覆盖图形。
 - 未命中任何颜色的边界区（如 `P=N`、`N=-P` 且非平盘、环比前值缺失）同样输出 `null`，不强行着色。
 - `calc` 只返回 `{ qkState }` 一列（命中状态序号，未命中 `null`），所有返回数组长度严格 `=== bars.length`，只含有限 `number` 或 `null`；`barColors` 返回严格等长的颜色串或 `null` 数组。
@@ -88,8 +88,8 @@
 
 - 继承 `sixiang.js` 已验证桥接逻辑：`attach(ctx)` 初始化 `store.qkOi = new Map()`、`store.qkDelta = new Map()`，同源 `fetch`（`credentials: 'same-origin'`，带 `AbortController.signal`）。
 - `contextOf` 从 `symbol` input 或 `ctx.dataContext()`/`ctx.symbol()` 取标的与 exchange（加密后缀推断 `CRYPTO`），区间经 `ofInterval` 归一，时间窗为当前 bars 首尾各 ±3600 秒。
-- Delta：`GET /api/v1/orderflow?symbol=...&interval=...&start=...&end=...&limit=5000`（有 exchange 时附带），`body.status === 'success'` 时写入 `store.qkDelta`（`ts` 毫秒除 1000 作键，`delta` 非有限数存 `null`）。
-- OI：先 `GET /api/websocket/apikey` 取 apikey（回退 localStorage `openalgo-auth`），再 `POST /api/v1/history`（`HIS_INTERVALS` 支持集之外的周期回退 `1m`，日期取 UTC 日），仅把非 0 有限 `oi` 写入 `store.qkOi`。
+- Delta：`GET /lvpa-data/orderflow?symbol=...&interval=...&start=...&end=...&limit=5000`（有 exchange 时附带，经 MiniApp 桥同源转发，鉴权由桥注入，不写死端口），`body.status === 'success'` 时写入 `store.qkDelta`（`ts` 毫秒除 1000 作键，`delta` 非有限数存 `null`）。
+- OI：`GET /lvpa-data/oi?symbol=...&exchange=...&interval=...&start=...&end=...`（`HIS_INTERVALS` 支持集之外的周期回退 `1m`，经 MiniApp 桥同源转发，鉴权由桥注入，无需 apikey 或 `localStorage`），仅把非 0 有限 `oi` 写入 `store.qkOi`。
 - 立即执行一次 `refresh()` 并每 30 秒 `setInterval` 刷新，完成后若未 teardown 则 `ctx.requestRecompute?.()`；teardown 返回函数置 `stopped = true`、`clearInterval(timer)` 并 `ac.abort()`，无定时器或请求泄漏。
 
 ## 六、热重释放后重装命令

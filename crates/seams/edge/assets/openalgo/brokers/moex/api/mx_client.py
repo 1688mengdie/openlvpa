@@ -9,7 +9,7 @@ BOARD_BASE = f"{BASE}/engines/stock/markets/shares/boards/TQBR"
 TZ_MSK = ZoneInfo("Europe/Moscow")
 
 TIMEFRAME_MAP = {
-    "1m": 1, "2m": 2, "3m": 3, "10m": 10, "15m": 15,
+    "1m": 1, "2m": 2, "3m": 3, "5m": 5, "10m": 10, "15m": 15,
     "30m": 30, "1h": 60, "D": 24, "W": 7, "M": 31,
 }
 
