@@ -35,6 +35,10 @@ def _quote_dict(tick):
         "prev_close": clean_float(tick.get("pre_close")),
         "volume": int(clean_float(tick.get("cum_volume"))),
         "oi": int(clean_float(tick.get("cum_position"))),
+        "open_interest": int(clean_float(tick.get("cum_position"))),
+        "amount": clean_float(tick.get("cum_amount")),
+        "bid_price1": clean_float(q0.get("bid_p")),
+        "ask_price1": clean_float(q0.get("ask_p")),
         "upper_circuit": 0.0,
         "lower_circuit": 0.0,
     }
@@ -57,7 +61,7 @@ class BrokerData:
         return ticks[0]
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        cols = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
+        cols = ["timestamp", "open", "high", "low", "close", "volume", "oi", "open_interest", "amount"]
         if interval not in INTERVAL_MAP:
             return pd.DataFrame(columns=cols)
         s_dt = datetime.fromisoformat(str(start_date))
@@ -82,12 +86,14 @@ class BrokerData:
             o = clean_float(b.get("open"))
             if o <= 0 or ts < start_ts or ts > end_ts:
                 continue
+            oi_val = int(clean_float(b.get("position")))
             rows.append({
                 "timestamp": ts, "open": o, "high": clean_float(b.get("high")),
                 "low": clean_float(b.get("low")), "close": clean_float(b.get("close")),
-                "volume": int(clean_float(b.get("volume"))), "oi": int(clean_float(b.get("position"))),
+                "volume": int(clean_float(b.get("volume"))), "oi": oi_val,
+                "open_interest": oi_val, "amount": clean_float(b.get("amount")),
             })
-        return pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64", "volume": "int64", "oi": "int64"}) if rows else pd.DataFrame(columns=cols)
+        return pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64", "volume": "int64", "oi": "int64", "open_interest": "int64"}) if rows else pd.DataFrame(columns=cols)
 
     def get_quotes(self, symbol, exchange):
         return _quote_dict(self._tick(symbol, exchange))

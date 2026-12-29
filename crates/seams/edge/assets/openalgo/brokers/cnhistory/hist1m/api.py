@@ -4,7 +4,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import download, read, store
+from . import cn_delta, download, read, store
 from .store import default_dir
 
 _SH = download.LOCAL_TZ
@@ -35,32 +35,104 @@ def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=
     if interval not in read.BUCKET_MS:
         return None, f"unsupported interval: {interval}"
     base = Path(root) if root is not None else default_dir()
-    for kind in ("crypto", "cn_futures"):
+    for kind in ("cn_futures", "crypto"):
         rows, ex_used = read.query_bars(base / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, lim)
         if not rows:
             continue
-        has_tb = any(r[6] is not None for r in rows)
-        bars, cvd = [], 0.0
-        for ts, o, h, l, c, v, tb, _oi in rows:
-            buy = sell = delta = cd = None
-            if tb is not None and has_tb:
-                buy = float(tb)
-                sell = float(v or 0) - buy
-                delta = buy - sell
-                cvd += delta
-                cd = cvd
-            bars.append({
-                "ts": int(ts),
-                "time": datetime.fromtimestamp(ts / 1000, tz=timezone.utc).astimezone(_SH).isoformat(),
-                "open": o, "high": h, "low": l, "close": c, "volume": v,
-                "buy_volume": buy, "sell_volume": sell, "delta": delta, "cvd": cd,
-            })
-        return {
-            "status": "success", "symbol": str(symbol).upper(), "exchange": ex_used or exchange or "",
-            "interval": interval, "count": len(bars), "bars": bars,
-            "note": NOTE_CRYPTO if has_tb else NOTE_FUT,
-        }, None
-    return {"status": "success", "symbol": str(symbol).upper(), "exchange": exchange or "", "interval": interval, "count": 0, "bars": [], "note": NOTE_CRYPTO}, None
+        if kind == "cn_futures" or not cn_delta.is_futures_request(symbol, exchange):
+            has_tb = any(r[6] is not None for r in rows)
+            if not has_tb and kind == "cn_futures":
+                cn_delta.ensure_backfill(symbol, ex_used or exchange, timeout=8.0, root=base)
+            bars, cvd, sources = [], 0.0, set()
+            est_map = {} if has_tb else cn_delta.read_buckets(symbol, ex_used or exchange, start_ms, end_ms, interval, base)
+            for ts, o, h, l, c, v, tb, _oi in rows:
+                buy = sell = delta = cd = None
+                src = None
+                if tb is not None:
+                    buy = float(tb)
+                    sell = float(v or 0) - buy
+                    delta = buy - sell
+                    src = "taker_buy_volume"
+                elif int(ts) in est_map:
+                    eb, es = est_map[int(ts)]
+                    buy, sell, delta = eb, es, eb - es
+                    src = "quote_rule_estimated"
+                if src == "quote_rule_estimated":
+                    cvd += delta
+                    cd = cvd
+                elif src == "taker_buy_volume":
+                    cvd += delta
+                    cd = cvd
+                if src:
+                    sources.add(src)
+                bars.append({
+                    "ts": int(ts),
+                    "time": datetime.fromtimestamp(ts / 1000, tz=timezone.utc).astimezone(_SH).isoformat(),
+                    "open": o, "high": h, "low": l, "close": c, "volume": v,
+                    "buy_volume": buy, "sell_volume": sell, "delta": delta, "cvd": cd,
+                    "delta_source": src,
+                })
+            dsrc = next(iter(sources)) if len(sources) == 1 else ("mixed" if sources else "unavailable")
+            note = NOTE_CRYPTO if kind == "crypto" and has_tb else (NOTE_EST if "quote_rule_estimated" in sources else NOTE_FUT)
+            return {
+                "status": "success", "symbol": str(symbol).upper(), "exchange": ex_used or exchange or "",
+                "interval": interval, "count": len(bars), "bars": bars,
+                "delta_source": dsrc, "note": note,
+            }, None
+        if kind == "cn_futures":
+            fut_rows, fut_ex = rows, ex_used
+    if not cn_delta.is_futures_request(symbol, exchange):
+        return {"status": "success", "symbol": str(symbol).upper(), "exchange": exchange or "", "interval": interval, "count": 0, "bars": [], "note": NOTE_CRYPTO}, None
+    canon_sym, canon_ex = None, None
+    try:
+        tq_symbol, canon_sym, canon_ex = cn_delta.resolve_contract(symbol, exchange)
+    except Exception as exc:
+        return {"status": "success", "symbol": str(symbol).upper(), "exchange": exchange or "", "interval": interval, "count": 0, "bars": [], "delta_source": "unavailable", "note": str(exc)}, None
+    if start_ms is None and lim:
+        start_ms = end_ms - min(max(lim, 1), 6000) * 60_000
+    cn_delta.ensure_backfill(canon_sym, canon_ex, timeout=8.0, root=base)
+    k1m = cn_delta.fetch_klines_1m(tq_symbol, start_ms, end_ms, min(max(lim, 1), 6000))
+    step = read.BUCKET_MS[interval]
+    if step != 60_000:
+        grouped = {}
+        for ts, o, h, l, c, v, tb, oi in k1m:
+            b = (ts + read.SH_OFFSET_MS) // step * step - read.SH_OFFSET_MS
+            cur = grouped.get(b)
+            if cur is None:
+                grouped[b] = [b, o, h, l, c, v, None, oi]
+            else:
+                cur[2] = max(cur[2], h)
+                cur[3] = min(cur[3], l)
+                cur[4] = c
+                cur[5] += v
+        k_rows = [tuple(grouped[k]) for k in sorted(grouped)]
+    else:
+        k_rows = k1m
+    k_rows = k_rows[-lim:]
+    est_map = cn_delta.read_buckets(canon_sym, canon_ex, start_ms, end_ms, interval, base)
+    bars, cvd, sources = [], 0.0, set()
+    for ts, o, h, l, c, v, _tb, _oi in k_rows:
+        buy = sell = delta = cd = None
+        src = None
+        if int(ts) in est_map:
+            eb, es = est_map[int(ts)]
+            buy, sell, delta = eb, es, eb - es
+            cd = cvd + delta
+            cvd = cd
+            src = "quote_rule_estimated"
+            sources.add(src)
+        bars.append({
+            "ts": int(ts),
+            "time": datetime.fromtimestamp(ts / 1000, tz=timezone.utc).astimezone(_SH).isoformat(),
+            "open": o, "high": h, "low": l, "close": c, "volume": v,
+            "buy_volume": buy, "sell_volume": sell, "delta": delta, "cvd": cd,
+            "delta_source": src,
+        })
+    return {
+        "status": "success", "symbol": canon_sym or str(symbol).upper(), "exchange": canon_ex or exchange or "",
+        "interval": interval, "count": len(bars), "bars": bars,
+        "delta_source": "quote_rule_estimated" if sources else "unavailable", "note": NOTE_EST,
+    }, None
 
 
 def orderflow_view():

@@ -2,6 +2,7 @@ import atexit
 import json
 import os
 import queue
+import socket
 import subprocess
 import sys
 import threading
@@ -14,6 +15,25 @@ class GmSessionError(RuntimeError):
         self.code = code
 
 
+def _serv_addr():
+    addr = (os.getenv("GM_SERV_ADDR") or "").strip() or "127.0.0.1:7001"
+    return addr.replace("tcp://", "", 1)
+
+
+def _check_serv_addr(addr):
+    host, sep, port = addr.rpartition(":")
+    if not sep:
+        host, port = addr, "7001"
+    try:
+        with socket.create_connection((host.strip("[]"), int(port)), timeout=2.0):
+            return True
+    except (OSError, ValueError):
+        raise GmSessionError(
+            f"未检测到掘金终端服务（{addr}），请先启动掘金量化终端 goldminer3 并确认已登录，再点登录",
+            1001,
+        ) from None
+
+
 class _Bridge:
     def __init__(self):
         self._lock = threading.RLock()
@@ -21,6 +41,7 @@ class _Bridge:
         self._queue = None
         self._token = None
         self._account_id = None
+        self._serv_addr = None
 
     def _start(self):
         self._stop()
@@ -38,8 +59,6 @@ class _Bridge:
         )
         self._queue = queue.Queue()
         threading.Thread(target=self._read_loop, args=(self._proc, self._queue), daemon=True).start()
-        self._token = None
-        self._account_id = None
 
     @staticmethod
     def _read_loop(proc, q):
@@ -53,22 +72,33 @@ class _Bridge:
     def _stop(self):
         proc = self._proc
         self._proc = None
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.stdin.write('{"op":"_exit"}\n')
-                proc.stdin.flush()
-                proc.wait(timeout=3)
-            except Exception:
-                try:
-                    proc.kill()
-                    proc.wait(timeout=3)
-                except Exception:
-                    pass
+        self._queue = None
         self._token = None
         self._account_id = None
+        self._serv_addr = None
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except Exception:
+                    proc.kill()
+                    proc.wait(timeout=2)
+        except Exception:
+            pass
+        for stream in (proc.stdin, proc.stdout):
+            try:
+                if stream is not None:
+                    stream.close()
+            except Exception:
+                pass
 
     def _roundtrip(self, op, args, timeout):
         proc = self._proc
+        if proc is None or proc.poll() is not None:
+            raise RuntimeError("GM bridge process exited")
         try:
             proc.stdin.write(json.dumps({"op": op, "args": args}, ensure_ascii=False) + "\n")
             proc.stdin.flush()
@@ -84,21 +114,28 @@ class _Bridge:
 
     def call(self, op, args, token, account_id, timeout):
         with self._lock:
+            addr = _serv_addr()
             for attempt in (0, 1):
-                if self._proc is None or self._proc.poll() is not None:
-                    self._start()
                 try:
-                    if token != self._token or account_id != self._account_id:
-                        self._roundtrip("set_token", {"token": token, "account_id": account_id}, timeout)
+                    if self._proc is None or self._proc.poll() is not None:
+                        _check_serv_addr(addr)
+                        self._start()
+                    elif attempt == 0:
+                        _check_serv_addr(addr)
+                    if token != self._token or account_id != self._account_id or addr != self._serv_addr:
+                        self._roundtrip(
+                            "set_token",
+                            {"token": token, "account_id": account_id, "serv_addr": addr},
+                            min(timeout, 15),
+                        )
                         self._token = token
                         self._account_id = account_id
+                        self._serv_addr = addr
                     return self._roundtrip(op, args, timeout)
-                except (TimeoutError, BrokenPipeError, OSError, RuntimeError) as exc:
-                    if isinstance(exc, GmSessionError):
-                        raise
+                except Exception:
+                    self._stop()
                     if attempt == 1:
                         raise
-                    self._start()
         raise RuntimeError("GM bridge unavailable")
 
     def close(self):
