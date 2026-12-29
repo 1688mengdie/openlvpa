@@ -1,20 +1,20 @@
 {
-  "Plugin Name": "cngm",
-  "Plugin URI": "https://www.myquant.cn",
-  "Description": "?? Goldminer ??????1) ????????????GM_SERV_ADDR ??????????2) API Key ? GM Token?api_secret ??????? account_id???????????????????",
-  "Version": "1.0.0",
-  "Author": "Goldminer / OpenLVPA",
-  "Author URI": "https://github.com/1688mengdie/openlvpa",
-  "supported_exchanges": [
-    "SH",
-    "SZ",
-    "SHFE",
-    "DCE",
-    "CZCE",
-    "CFFEX",
-    "INE",
-    "GFEX"
-  ],
-  "broker_type": "IN_stock",
-  "leverage_config": false
+    "Plugin Name":  "cngm",
+    "Plugin URI":  "https://www.myquant.cn",
+    "Description":  "Goldminer GM market data and trading plugin (api_key = GM Token, api_secret = optional account_id)",
+    "Version":  "1.0.0",
+    "Author":  "Goldminer / OpenLVPA",
+    "Author URI":  "https://github.com/1688mengdie/openlvpa",
+    "supported_exchanges":  [
+                                "SH",
+                                "SZ",
+                                "SHFE",
+                                "DCE",
+                                "CZCE",
+                                "CFFEX",
+                                "INE",
+                                "GFEX"
+                            ],
+    "broker_type":  "IN_stock",
+    "leverage_config":  false
 }
