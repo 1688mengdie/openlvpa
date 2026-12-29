@@ -149,7 +149,7 @@ def parse_sina_futures(content, symbol):
 
 def _load_tqsdk(root):
     candidates = [Path(__file__).resolve().parents[3] / "tqdeps"] + [
-        p / "app" / "tqdeps" for p in Path(root).resolve().parents
+        p / "app" / "tqdeps" for p in list(Path(root).resolve().parents) + list(store.default_dir().resolve().parents)
     ]
     for deps in candidates:
         if (deps / "tqsdk" / "__init__.py").is_file():
@@ -231,6 +231,28 @@ def _fetch_sina_fut1m(sym):
     return []
 
 
+def _env_value(root, key):
+    val = (os.environ.get(key) or "").strip()
+    if val:
+        return val
+    p = Path(root).resolve()
+    d = store.default_dir().resolve()
+    candidates = [p / ".env", p.parent / ".env", p.parent.parent / "app" / ".env",
+                  d.parent / ".env", d.parent.parent / "app" / ".env"]
+    for env_file in candidates:
+        try:
+            for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                s = line.strip()
+                if s.startswith("export "):
+                    s = s[7:].strip()
+                k, sep, v = s.partition("=")
+                if sep and k.strip() == key:
+                    return v.strip().strip('"').strip("'")
+        except OSError:
+            continue
+    return ""
+
+
 def fetch_futures_once(root, symbols=None, log=None):
     syms = list(symbols or FUTURES_SYMBOLS)
     conn = store.open_db(root, "cn_futures")
@@ -239,7 +261,18 @@ def fetch_futures_once(root, symbols=None, log=None):
         api = None
         try:
             TqApi, TqSim, FreeAuth = _load_tqsdk(root)
-            api = TqApi(account=TqSim(), auth=FreeAuth(), disable_print=True, debug=False)
+            from tqsdk import TqAuth
+
+            user, pwd = _env_value(root, "TQ_USERNAME"), _env_value(root, "TQ_PASSWORD")
+            if user and pwd:
+                try:
+                    api = TqApi(account=TqSim(), auth=TqAuth(user, pwd), disable_print=True, debug=False)
+                    if log:
+                        log(f"tqsdk auth=TqAuth account_len={len(user)}")
+                except Exception:
+                    api = None
+            if api is None:
+                api = TqApi(account=TqSim(), auth=FreeAuth(), disable_print=True, debug=False)
         except Exception:
             api = None
         try:
@@ -256,6 +289,9 @@ def fetch_futures_once(root, symbols=None, log=None):
                             break
                 merged = {r[2]: r for r in tq_rows}
                 for r in rows:
+                    prev = merged.get(r[2])
+                    if prev is not None and r[9] is None and prev[9] is not None:
+                        r = r[:9] + (prev[9],)
                     merged[r[2]] = r
                 all_rows = [merged[k] for k in sorted(merged)]
                 n = store.insert_bars(conn, all_rows) if all_rows else 0
@@ -432,8 +468,10 @@ def _make_logger(log_path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", required=True)
-    ap.add_argument("--mode", choices=["crypto", "futures", "all"], default="all")
+    ap.add_argument("--root", default=str(store.default_dir()), help="history_1m directory")
+    ap.add_argument("--mode", choices=["crypto", "futures", "gm-futures", "all"], default="all")
+    ap.add_argument("--days", type=int, default=176)
+    ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--max-symbols", type=int)
     ap.add_argument("--months", type=int, default=24)
     ap.add_argument("--all-history", action="store_true")
@@ -442,6 +480,12 @@ def main():
     ap.add_argument("--log")
     args = ap.parse_args()
     log = _make_logger(args.log)
+    if args.mode == "gm-futures":
+        if __package__:
+            from . import gm_download
+        else:
+            import gm_download
+        gm_download.download_gm_futures(Path(args.root), days=args.days, workers=args.workers, log=log)
     if args.mode in ("futures", "all"):
         ok, new_rows = fetch_futures_once(args.root, log=lambda m: None)
         log(f"futures round done ok_symbols={ok} new_bars={new_rows}")
