@@ -12,6 +12,7 @@ const call = (m: string, p: any = {}) => w.app.call(m, p || {});
 const _origFetch = w.fetch.bind(w);
 const _OrigXHR = w.XMLHttpRequest;
 const _OrigWS = w.WebSocket;
+const _OrigEventSource = w.EventSource;
 const _origOpen = w.open ? w.open.bind(w) : null;
 let memRoute = { pathname: '/', search: '', hash: '' };
 try { memRoute = { pathname: w.location.pathname || '/', search: w.location.search || '', hash: w.location.hash || '' }; } catch {}
@@ -244,8 +245,9 @@ class BridgeEventSource {
   url: string; readyState = 0; onopen: any = null; onmessage: any = null; onerror: any = null;
   private _listeners: Record<string, Function[]> = {};
   private _closed = false; private _streamId = ''; private _retry = 3000; private _timer: any = null;
-  constructor(url: string) {
+  constructor(url: string, init?: EventSourceInit) {
     this.url = String(url);
+    if (_OrigEventSource && !useBridge(parseUrl(this.url), this.url)) return new _OrigEventSource(url, init) as any;
     void this._connect();
   }
   addEventListener(type: string, fn: Function) { (this._listeners[type] ||= []).push(fn); }
@@ -267,7 +269,7 @@ class BridgeEventSource {
     this.readyState = 0;
     try {
       const u = parseUrl(this.url);
-      const r = await call('openalgo.http', { method: 'GET', path: u.pathname + u.search, headers: { Accept: 'text/event-stream', 'Cache-Control': 'no-cache' }, stream: true });
+      const r = await call('openalgo.http', { method: 'GET', path: toPath(u, this.url), headers: { Accept: 'text/event-stream', 'Cache-Control': 'no-cache' }, stream: true });
       if (this._closed) { if (r.streamId) call('openalgo.streamClose', { streamId: r.streamId }); return; }
       if (!r.stream || !r.streamId) { this._fail(); return; }
       this._streamId = r.streamId;
@@ -328,14 +330,16 @@ class BridgeEventSource {
 
 class BridgeWebSocket {
   static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
-  readonly url: string; readyState = 0; binaryType = 'blob';
+  readonly url: string; readyState = 0; binaryType = 'arraybuffer';
   onopen: any = null; onmessage: any = null; onclose: any = null; onerror: any = null;
   private _listeners: Record<string, Function[]> = {};
   private _socketId = ''; private _stopped = false;
   constructor(url: string, protocols?: string | string[]) {
     let u: URL;
-    try { u = new URL(String(url), 'ws://127.0.0.1:8765/'); } catch { u = new URL('ws://127.0.0.1:8765/'); }
-    if (u.protocol === 'wss:' && !isLoopback(u.hostname)) return new _OrigWS(url, protocols as any) as any;
+    try { u = new URL(String(url), 'ws://127.0.0.1:8765/'); } catch { return new _OrigWS(url, protocols as any) as any; }
+    if ((u.protocol !== 'ws:' && u.protocol !== 'wss:') || (!isLoopback(u.hostname) && u.hostname !== 'openalgo.local')) {
+      return new _OrigWS(url, protocols as any) as any;
+    }
     this.url = String(url);
     const fixed = `ws://127.0.0.1:${u.port || '8765'}${u.pathname}${u.search}`;
     void call('openalgo.wsOpen', { url: fixed }).then((r) => {
@@ -360,7 +364,16 @@ class BridgeWebSocket {
     while (!this._stopped && this.readyState === 1 && this._socketId) {
       try {
         const r = await call('openalgo.wsPoll', { socketId: this._socketId });
-        for (const m of r?.messages || []) this._emit('message', new MessageEvent('message', { data: m }));
+        for (const m of r?.messages || []) {
+          let data: any;
+          if (m && typeof m === 'object' && m.type === 'binary') {
+            const u8 = b64ToU8(m.dataBase64 || '');
+            data = this.binaryType === 'blob' ? new Blob([u8]) : u8.buffer;
+          } else {
+            data = m && typeof m === 'object' ? (m.data ?? '') : String(m);
+          }
+          this._emit('message', new MessageEvent('message', { data }));
+        }
         if (r?.closed || r?.error) { this._finish(); return; }
       } catch { this._finish(); return; }
       await new Promise((resolve) => setTimeout(resolve, 150));
@@ -373,7 +386,21 @@ class BridgeWebSocket {
     this._emit('close', new CloseEvent('close', { code: 1000 }));
   }
   send(data: any) {
-    if (this.readyState === 1 && this._socketId) call('openalgo.wsSend', { socketId: this._socketId, data: typeof data === 'string' ? data : String(data) }).catch(() => {});
+    if (this.readyState !== 1 || !this._socketId) return;
+    const socketId = this._socketId;
+    if (typeof data === 'string') {
+      call('openalgo.wsSend', { socketId, data }).catch(() => {});
+    } else if (data instanceof ArrayBuffer) {
+      call('openalgo.wsSend', { socketId, dataBase64: u8ToB64(new Uint8Array(data)) }).catch(() => {});
+    } else if (ArrayBuffer.isView(data)) {
+      call('openalgo.wsSend', { socketId, dataBase64: u8ToB64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)) }).catch(() => {});
+    } else if (data instanceof Blob) {
+      void data.arrayBuffer().then((buf) => {
+        if (this.readyState === 1 && this._socketId) return call('openalgo.wsSend', { socketId: this._socketId, dataBase64: u8ToB64(new Uint8Array(buf)) });
+      }).catch(() => {});
+    } else {
+      call('openalgo.wsSend', { socketId, data: String(data) }).catch(() => {});
+    }
   }
   close(_code = 1000, _reason = '') {
     if (this.readyState === 3) return;
@@ -385,8 +412,8 @@ class BridgeWebSocket {
 
 w.open = (url?: string, target?: string, features?: string) => {
   const raw = String(url || '');
-  if (raw.startsWith('/') || raw.includes('127.0.0.1') || raw.includes('localhost') || raw.startsWith(BASE)) {
-    const u = parseUrl(raw);
+  const u = parseUrl(raw);
+  if ((u.protocol === 'http:' || u.protocol === 'https:') && useBridge(u, raw)) {
     void call('openalgo.http', { method: 'GET', path: u.pathname + u.search }).then((r) => {
       const bytes = r.bodyBase64 ? b64ToU8(r.bodyBase64) : new TextEncoder().encode(r.body ?? '');
       const cd = Object.entries(r.headers || {}).find(([k]) => k.toLowerCase() === 'content-disposition')?.[1] || '';

@@ -21,6 +21,7 @@ GATE_BASE = "https://api.gateio.ws/api/v4"
 GATE_INTERVAL_S = int(os.environ.get("OPENALGO_GATE_INTERVAL_S", "60"))
 OI_BACKFILL_DAYS = max(1, int(os.environ.get("OPENALGO_OI_BACKFILL_DAYS", "90")))
 TAIL_RETRY_S = 20 * 60
+OLD_RETRY_S = 6 * 3600
 OLDEST_METRICS_DATE = datetime(2020, 1, 1, tzinfo=timezone.utc).date()
 HEAD_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT"]
 UA = "Mozilla/5.0 (compatible; OpenAlgo-CNHistory/1.0)"
@@ -230,24 +231,27 @@ def backfill_oi_history(conn, symbol, log=None, days=None):
     today = datetime.now(timezone.utc).date()
     floor = OLDEST_METRICS_DATE
     candidates = []
-    tail_min_ds = (today - timedelta(days=6)).strftime("%Y-%m-%d")
-    for back in range(2, n_days + 2):
+    tail_min_ds = (today - timedelta(days=2)).strftime("%Y-%m-%d")
+    for back in range(0, n_days):
         d = today - timedelta(days=back)
         if d >= floor:
             candidates.append(d.strftime("%Y-%m-%d"))
     candidates.reverse()
     states = oi_db.date_statuses(conn, sym)
     now_s = time.time()
-    to_fetch = []
+    tail_fetch, old_fetch = [], []
     for ds in candidates:
         st = states.get(ds)
-        if st is None:
-            to_fetch.append(ds)
+        if st is not None and st[0] == "done":
             continue
-        status, updated = st
-        if ds >= tail_min_ds and status == "missing_404" and now_s - int(updated) >= TAIL_RETRY_S:
-            to_fetch.append(ds)
-    batch = to_fetch[:16]
+        age_s = now_s - int(st[1]) if st is not None else None
+        if ds >= tail_min_ds:
+            if age_s is None or age_s >= TAIL_RETRY_S:
+                tail_fetch.append(ds)
+        elif age_s is None or age_s >= OLD_RETRY_S:
+            old_fetch.append(ds)
+    old_fetch.sort(key=lambda ds: int(states[ds][1]) if states.get(ds) else 0)
+    batch = (tail_fetch + old_fetch)[:16]
     if not batch:
         _BACKFILL_STATE["last_check"][sym] = now_s
         return 0
@@ -256,10 +260,9 @@ def backfill_oi_history(conn, symbol, log=None, days=None):
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda d: _fetch_metrics_day(sym, d), batch))
     for ds, (status, rows) in zip(batch, results):
-        if status == "empty" and ds >= today.isoformat():
-            status = "missing_404"
-        if status in ("done", "empty"):
-            status = "done"
+        if status == "empty" and not rows:
+            status = "missing_404" if ds >= today.isoformat() else "empty"
+        if status == "done":
             if rows:
                 written += oi_db.upsert_points(conn, rows)
             oi_db.mark_date(conn, sym, ds, "done")

@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -16,38 +15,21 @@ _BG_LOCK = threading.Lock()
 _BG_STARTED = False
 
 
-def _parse_dt(value, is_end=False):
-    if value is None or str(value).strip() == "":
-        return None
-    s = str(value).strip()
-    if re.fullmatch(r"\d+(\.\d+)?", s):
-        v = float(s)
-        return int(v if v > 10 ** 11 else v * 1000)
-    s2 = s.replace("T", " ").replace("Z", "").strip()
-    fmt, n = ("%Y-%m-%d %H:%M:%S", 19) if len(s2) >= 19 else ("%Y-%m-%d %H:%M", 16) if len(s2) >= 16 else ("%Y-%m-%d", 10)
-    dt = datetime.strptime(s2[:n], fmt)
-    if is_end and n == 16:
-        return int(dt.replace(tzinfo=_SH).timestamp() * 1000) + 59999
-    if is_end and n == 10:
-        dt = dt.replace(hour=23, minute=59, second=59)
-        return int(dt.replace(tzinfo=_SH).timestamp() * 1000) + 999
-    return int(dt.replace(tzinfo=_SH).timestamp() * 1000)
-
-
-def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=None, limit=5000):
-    explicit_end = end is not None and str(end).strip() != ""
-    end_ms = _parse_dt(end, is_end=True) or int(time.time() * 1000)
-    start_ms = _parse_dt(start)
+def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=None, limit=5000, include_unclosed=False):
+    end_ms = read.parse_ts_ms(end, is_end=True)
+    if end_ms is None:
+        end_ms = int(time.time() * 1000)
+    start_ms = read.parse_ts_ms(start)
     lim = min(max(int(limit or 5000), 1), 50_000)
     interval = (interval or "1m").strip().lower()
     if interval not in read.BUCKET_MS:
         return None, f"unsupported interval: {interval}"
     base = Path(root) if root is not None else default_dir()
     for kind in ("crypto", "cn_futures"):
-        rows, ex_used, oi_source = read.query_bars(base / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, lim, return_meta=True)
-        if interval != "1m" and explicit_end:
-            step_ms = read.BUCKET_MS[interval]
-            rows = [r for r in rows if int(r[0]) + step_ms <= end_ms]
+        rows, ex_used, oi_source = read.query_bars(
+            base / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, lim,
+            return_meta=True, include_unclosed=include_unclosed,
+        )
         if not rows:
             continue
         has_tb = any(r[6] is not None for r in rows)
