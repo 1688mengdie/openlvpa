@@ -11,8 +11,6 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
 
-from utils.constants import VALID_EXCHANGES
-
 FUT_EXCHANGES = {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"}
 STOCK_EXCHANGES = {"SH", "SZ", "BJ"}
 
@@ -32,6 +30,7 @@ FUT_PRODUCT_EXCHANGE = {
     "IF": "CFFEX", "IH": "CFFEX", "IC": "CFFEX", "IM": "CFFEX",
     "T": "CFFEX", "TF": "CFFEX", "TS": "CFFEX", "TL": "CFFEX",
     "LC": "GFEX", "SI": "GFEX", "PS": "GFEX",
+    "SC": "INE", "LU": "INE", "NR": "INE", "BC": "INE", "EC": "INE",
 }
 
 INDICES = [
@@ -70,30 +69,6 @@ TZ_SH = ZoneInfo("Asia/Shanghai")
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
 DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnhistory_klines.db"
 _WRITE_LOCK = threading.Lock()
-
-
-def _ensure_exchanges():
-    for ex in ("SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"):
-        if ex not in VALID_EXCHANGES:
-            VALID_EXCHANGES.append(ex)
-
-
-_ensure_exchanges()
-
-
-def register_public_keys(brokers=("cnhistory", "cnquotes")):
-    try:
-        from database.broker_keys_db import get_broker_keys, save_broker_keys
-
-        for b in brokers:
-            stored = get_broker_keys(b)
-            if stored is None or not stored.api_key:
-                save_broker_keys(b, {"api_key": "public", "api_secret": "public"}, redirect_url="")
-    except Exception:
-        pass
-
-
-register_public_keys()
 
 
 def _db_conn():

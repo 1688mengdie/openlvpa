@@ -2,7 +2,6 @@ from broker.cnhistory.api.cn_common import (
     TIMEFRAME_MAP,
     fetch_snapshots,
     get_cached_history,
-    register_public_keys,
 )
 
 timeframe_map = TIMEFRAME_MAP

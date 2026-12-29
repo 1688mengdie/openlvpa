@@ -95,9 +95,24 @@ export function buildOpenAlgoRuntime(project, environment) {
   const mcpPath = join(app, 'mcp', 'mcpserver.py');
   writeFileSync(mcpPath, patchOpenAlgoMcpServer(readFileSync(mcpPath, 'utf8')), 'utf8');
   const seedBrokers = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/brokers', import.meta.url));
+  const exchanges = new Set();
   for (const name of readdirSync(seedBrokers)) {
     cpSync(join(seedBrokers, name), join(app, 'broker', name), { recursive: true });
+    const metaPath = join(seedBrokers, name, 'plugin.json');
+    if (existsSync(metaPath)) {
+      for (const ex of JSON.parse(readFileSync(metaPath, 'utf8')).supported_exchanges || []) exchanges.add(ex);
+    }
   }
+  const fno = ['SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE'].filter((ex) => exchanges.has(ex));
+  const pyTuple = (items) => `(${items.map((x) => `'${x}'`).join(', ')}${items.length === 1 ? ',' : ''})`;
+  const constantsPath = join(app, 'utils', 'constants.py');
+  writeFileSync(constantsPath, readFileSync(constantsPath, 'utf8').trimEnd() + `
+
+for _lvpa_ex in ${pyTuple([...exchanges])}:
+    if _lvpa_ex not in VALID_EXCHANGES:
+        VALID_EXCHANGES.append(_lvpa_ex)
+FNO_EXCHANGES.update(${pyTuple(fno)})
+`, 'utf8');
   run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tqdeps'), '--no-deps', 'tqsdk==3.10.6', 'tqsdk_ctpse==1.2.1', 'tqsdk_sm==1.0.5', 'sgqlc==19', 'shinny_structlog==0.0.4'], source, environment);
   stripPythonCaches(join(app, 'tqdeps'));
   run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'gmdeps'), '--no-deps', 'gm==3.0.185'], source, environment);

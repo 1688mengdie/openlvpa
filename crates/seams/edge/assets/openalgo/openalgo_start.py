@@ -115,55 +115,35 @@ def healthy(port):
 
 
 def write_runtime(payload):
+    try:
+        merged = json.loads(runtime_file.read_text(encoding="utf-8"))
+    except Exception:
+        merged = {}
+    if not isinstance(merged, dict):
+        merged = {}
+    merged.update(payload)
     tmp = runtime_file.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    tmp.write_text(json.dumps(merged), encoding="utf-8")
     os.replace(tmp, runtime_file)
 
 
-def _warm_cn_data():
-    time.sleep(3)
-    db_dir = app_dir / "db"
-    lock_path = db_dir / ".cnhistory_warm.lock"
-    try:
-        db_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.close(fd)
-        except FileExistsError:
-            if time.time() - lock_path.stat().st_mtime < 1800:
-                return
-            lock_path.unlink(missing_ok=True)
-            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.close(fd)
-        sys.path.insert(0, str(app_dir))
-        os.chdir(str(app_dir))
-        from database.symbol import SymToken, db_session
-        from database.token_db import clear_cache
-        sess = db_session()
-        try:
-            ready = (
-                sess.query(SymToken).filter_by(symbol="600519", exchange="SH").first() is not None
-                and sess.query(SymToken).filter_by(symbol="000001", exchange="SZ").first() is not None
-            )
-        finally:
-            sess.close()
-        if not ready:
-            from broker.cnhistory.database.master_contract_db import master_contract_download
-            master_contract_download()
-        clear_cache()
-        marker = db_dir / f".cnhistory_preload_{time.strftime('%Y-%m-%d')}"
-        if not marker.exists():
-            from broker.cnhistory.api.cn_common import preload_history
-            preload_history()
-            marker.write_text(str(time.time()), encoding="utf-8")
-        clear_cache()
-    except Exception as err:
-        print(f"[cnhistory] background warm failed: {err}", flush=True)
-    finally:
-        try:
-            lock_path.unlink(missing_ok=True)
-        except Exception:
-            pass
+def run_child(port):
+    import runpy
+    import dotenv
+    import dotenv.main as dm
+    os.chdir(app_dir)
+    sys.path.insert(0, str(app_dir))
+    sys.argv = ["app.py"]
+    _load_dotenv = dm.load_dotenv
+
+    def _keep_port(*args, **kwargs):
+        result = _load_dotenv(*args, **kwargs)
+        os.environ["FLASK_PORT"] = str(port)
+        return result
+
+    dm.load_dotenv = _keep_port
+    dotenv.load_dotenv = _keep_port
+    runpy.run_path("app.py", run_name="__main__")
 
 
 def supervise(port, host_pid):
@@ -192,23 +172,10 @@ def supervise(port, host_pid):
     child = None
     ready = False
     try:
-        bootstrap = (
-            f"import os, sys, runpy, dotenv, dotenv.main as _dm\n_ld = _dm.load_dotenv\ndef _keep(*a, **kw):\n    r = _ld(*a, **kw)\n    os.environ['FLASK_PORT'] = '{port}'\n    return r\n_dm.load_dotenv = _keep\ndotenv.load_dotenv = _keep\nsys.path.insert(0, os.getcwd())\n"
-            "import utils.constants as uc; "
-            "[uc.VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE', 'HK', 'US', 'CRYPTO', 'MOEX') "
-            "if x not in uc.VALID_EXCHANGES]; "
-            "uc.FNO_EXCHANGES.update(x for x in ('SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') if x not in uc.FNO_EXCHANGES); "
-            "import threading as _th, sys as _s; _s.path.insert(0, os.path.dirname(os.getcwd())); import openalgo_start as _oa; _th.Thread(target=_oa._warm_cn_data, daemon=True).start(); "
-            "import utils.broker_keys as bk, utils.session as us; "
-            "_pub = ('cnhistory', 'cnquotes', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'moex'); _ne = bk._never_expires; _sd = us.is_session_expiry_disabled; "
-            "bk._never_expires = lambda b: b in _pub or _ne(b); "
-            "us.is_session_expiry_disabled = lambda: bk.logged_in_broker() in _pub or _sd(); "
-            "from broker.cnhistory.hist1m import api as _hapi; import extensions as _ext; _hapi.register(_ext.socketio); "
-            "runpy.run_path('app.py', run_name='__main__')"
-        )
         child = subprocess.Popen(
-            [str(py_exe), "-X", "utf8", "-c", bootstrap],
+            [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--child", str(port)],
             cwd=str(app_dir),
+            env={**os.environ, "FLASK_PORT": str(port)},
             stdin=subprocess.DEVNULL,
             stdout=log_fh,
             stderr=subprocess.STDOUT,
@@ -221,17 +188,6 @@ def supervise(port, host_pid):
                 sys.stderr.write(f"OpenAlgo backend exited early with code {child.returncode}\n")
                 return 1
             if healthy(port):
-                subprocess.run(
-                    [
-                        str(py_exe), "-X", "utf8", "-c",
-                        "import sys; sys.path.insert(0, '.'); "
-                        "from broker.cnhistory.api.cn_common import register_public_keys; "
-                        "register_public_keys(('cnhistory', 'cnquotes', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'moex'))",
-                    ],
-                    cwd=str(app_dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL, timeout=30, check=False,
-                    creationflags=_CREATE_NO_WINDOW,
-                )
                 write_runtime(
                     {
                         "instance_id": f"{os.getpid()}-{child.pid}-{int(time.time())}",
@@ -351,6 +307,9 @@ def launch():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--child":
+        run_child(int(sys.argv[2]))
+        sys.exit(0)
     if len(sys.argv) >= 4 and sys.argv[1] == "--supervise":
         sys.exit(supervise(int(sys.argv[2]), int(sys.argv[3])))
     sys.exit(launch())
