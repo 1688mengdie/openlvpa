@@ -1,3 +1,4 @@
+import importlib
 import sqlite3
 import threading
 import time
@@ -68,15 +69,18 @@ def _covered(conn, ns, symbol, exchange, interval, start_ts, end_ts):
     rows = conn.execute(
         "SELECT start_ts, end_ts FROM feed_ranges WHERE ns=? AND symbol=? AND exchange=? AND interval=? "
         "AND start_ts<=? AND end_ts>=? ORDER BY start_ts",
-        (ns, symbol, exchange, interval, start_ts + 5 * 86400, end_ts - 5 * 86400),
+        (ns, symbol, exchange, interval, start_ts, end_ts),
     ).fetchall()
-    cur = start_ts - 5 * 86400
+    cur = start_ts
     for s, e in rows:
-        if s <= cur + 5 * 86400:
-            cur = max(cur, e)
-            if cur >= end_ts:
-                return True
-    return False
+        if e < cur:
+            continue
+        if s > cur:
+            return False
+        cur = max(cur, e + 1)
+        if cur > end_ts:
+            return True
+    return cur > end_ts
 
 
 def _normalize(bars):
@@ -108,6 +112,7 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
     try:
         bars = _normalize(fetch_fn(start_date, end_date))
         if not bars.empty:
+            lo, hi = int(bars["timestamp"].min()), int(bars["timestamp"].max())
             with _WRITE_LOCK:
                 conn = _conn()
                 try:
@@ -116,13 +121,23 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
                         "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                         [(ns, symbol, exchange, interval, *[float(v) if i > 0 else int(v) for i, v in enumerate(r)]) for r in bars.itertuples(index=False, name=None)],
                     )
+                    old_ranges = conn.execute(
+                        "SELECT start_ts, end_ts FROM feed_ranges WHERE ns=? AND symbol=? AND exchange=? AND interval=? ORDER BY start_ts",
+                        (ns, symbol, exchange, interval),
+                    ).fetchall()
+                    merged_ranges = []
+                    for s, e in sorted(old_ranges + [(lo, hi)]):
+                        if merged_ranges and s <= merged_ranges[-1][1] + 1:
+                            merged_ranges[-1][1] = max(merged_ranges[-1][1], e)
+                        else:
+                            merged_ranges.append([s, e])
                     conn.execute(
-                        "DELETE FROM feed_ranges WHERE ns=? AND symbol=? AND exchange=? AND interval=? AND start_ts>=? AND end_ts<=?",
-                        (ns, symbol, exchange, interval, int(bars["timestamp"].min()), int(bars["timestamp"].max())),
+                        "DELETE FROM feed_ranges WHERE ns=? AND symbol=? AND exchange=? AND interval=?",
+                        (ns, symbol, exchange, interval),
                     )
-                    conn.execute(
+                    conn.executemany(
                         "INSERT OR REPLACE INTO feed_ranges (ns,symbol,exchange,interval,start_ts,end_ts) VALUES (?,?,?,?,?,?)",
-                        (ns, symbol, exchange, interval, int(bars["timestamp"].min()), int(bars["timestamp"].max())),
+                        [(ns, symbol, exchange, interval, s, e) for s, e in merged_ranges],
                     )
                     conn.commit()
                 finally:
@@ -136,7 +151,7 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
         finally:
             conn.close()
     except Exception:
-        if not local.empty:
+        if covered and not local.empty:
             return local
         raise
 
@@ -281,16 +296,24 @@ def make_ws_adapter(broker_id, fetch_quote):
                     now_ms = int(time.time() * 1000)
                     data = {
                         "symbol": symbol, "exchange": exchange, "mode": mode, "timestamp": now_ms,
-                        "ltp": raw["ltp"], "ltt": now_ms, "volume": raw["volume"], "open": raw["open"],
+                        "ltp": raw["ltp"], "volume": raw["volume"], "open": raw["open"],
                         "high": raw["high"], "low": raw["low"], "close": raw["prev_close"],
-                        "last_trade_quantity": 0, "last_quantity": 0, "average_price": 0,
-                        "total_buy_quantity": 0, "total_sell_quantity": 0, "oi": raw.get("oi", 0),
                     }
+                    if raw.get("oi") is not None:
+                        data["oi"] = raw["oi"]
                     if mode == 3:
-                        data["depth"] = {
-                            "buy": [{"price": b.get("price", 0), "quantity": b.get("quantity", 0)} for b in (raw.get("bids") or [])[:5]],
-                            "sell": [{"price": a.get("price", 0), "quantity": a.get("quantity", 0)} for a in (raw.get("asks") or [])[:5]],
-                        }
+                        try:
+                            mod = importlib.import_module(f"broker.{broker_id}.api.data")
+                            d = mod.BrokerData(getattr(self, "auth_token", None)).get_depth(symbol, exchange)
+                            data["depth"] = {
+                                "buy": [{"price": b["price"], "quantity": b["quantity"]} for b in (d.get("bids") or [])[:5]],
+                                "sell": [{"price": a["price"], "quantity": a["quantity"]} for a in (d.get("asks") or [])[:5]],
+                            }
+                            if not data["depth"]["buy"] or not data["depth"]["sell"]:
+                                raise ValueError("empty depth")
+                        except Exception as exc:
+                            self.logger.warning(f"{broker_id} depth poll failed {symbol}:{exchange}: {exc}")
+                            continue
                     self.publish_market_data(f"{exchange}_{symbol}_{_MODE_NAMES[mode]}", data)
                 self._stop_event.wait(self._poll_interval)
 
