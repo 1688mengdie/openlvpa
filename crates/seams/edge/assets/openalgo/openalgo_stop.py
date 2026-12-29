@@ -2,9 +2,7 @@ import ctypes
 import hashlib
 import json
 import os
-import subprocess
 import sys
-import time
 from ctypes import wintypes
 from pathlib import Path
 
@@ -85,59 +83,6 @@ def stop():
         except OSError:
             pass
 
-    stop_mcp()
-
-
-def stop_mcp():
-    py_dir = os.path.normcase(os.path.normpath(str(runtime_dir.resolve() / "python")))
-    rt = os.path.normcase(os.path.normpath(str(runtime_dir.resolve()))).replace("/", "\\")
-    self_pids = {os.getpid(), os.getppid()}
-    try:
-        out = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-                "Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" "
-                "| Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress",
-            ],
-            capture_output=True,
-            encoding="utf-8",
-            errors="ignore",
-            timeout=15,
-        )
-        procs = json.loads(out.stdout or "[]")
-        if isinstance(procs, dict):
-            procs = [procs]
-    except Exception:
-        procs = []
-
-    handles = []
-    try:
-        for p in procs:
-            pid = p.get("ProcessId")
-            exe = p.get("ExecutablePath") or ""
-            cmd = (p.get("CommandLine") or "").replace("/", "\\").lower()
-            if not isinstance(pid, int) or pid in self_pids:
-                continue
-            exe_norm = os.path.normcase(os.path.normpath(exe))
-            if not exe_norm.startswith(py_dir + os.sep):
-                continue
-            if rt.lower() + "\\" not in cmd or "mcpserver.py" not in cmd:
-                continue
-            h = k32.OpenProcess(0x100001, False, pid)
-            if h:
-                k32.TerminateProcess(h, 1)
-                handles.append(h)
-        for h in handles:
-            k32.WaitForSingleObject(h, 5000)
-    except Exception:
-        pass
-    finally:
-        for h in handles:
-            k32.CloseHandle(h)
-    time.sleep(0.3)
 
 
 if __name__ == "__main__":

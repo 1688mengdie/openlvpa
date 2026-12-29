@@ -18,6 +18,8 @@ import urllib.request
 from ctypes import wintypes
 from pathlib import Path
 
+_CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
 os.environ["PYTHONUTF8"] = "1"
 runtime_dir = Path(__file__).resolve().parent
 app_dir = runtime_dir / "app"
@@ -451,7 +453,7 @@ def supervise(port, host_pid):
             stdout=log_fh,
             stderr=subprocess.STDOUT,
             close_fds=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=_CREATE_NO_WINDOW,
         )
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
@@ -469,7 +471,7 @@ def supervise(port, host_pid):
                     ],
                     cwd=str(app_dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, timeout=30, check=False,
-                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    creationflags=_CREATE_NO_WINDOW,
                 )
                 server = serve_proxy_in_thread(port)
                 write_runtime(
@@ -543,6 +545,7 @@ def run_stop(timeout_s):
             stderr=subprocess.DEVNULL,
             timeout=timeout_s,
             check=False,
+            creationflags=_CREATE_NO_WINDOW,
         )
     except Exception:
         pass
@@ -591,7 +594,7 @@ def launch():
                 stdout=sup_log,
                 stderr=sup_log,
                 close_fds=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=_CREATE_NO_WINDOW,
             )
         deadline = time.monotonic() + 50
         while time.monotonic() < deadline:

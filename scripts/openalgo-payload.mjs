@@ -66,6 +66,24 @@ export function installOpenAlgoDependencies(project, environment) {
   writeFileSync(join(root, 'python-path.txt'), 'python/python.exe', 'utf8');
 }
 
+const MCP_SERVER_PATCHES = [
+  ['api(api_key=api_key, host=host)', 'api(api_key=api_key, host=host, timeout=10.0)'],
+  ['mcp = FastMCP("openalgo")', 'mcp = FastMCP("openalgo", log_level="ERROR")'],
+  [
+    '            result = fn(*args, **kwargs)\n            if not TRUST_ENVELOPE_ENABLED:\n                return result\n            return _envelope(name, risk, result)',
+    '            try:\n                result = fn(*args, **kwargs)\n            except Exception as exc:\n                return _error(f"{name} failed: {exc}")\n            if not TRUST_ENVELOPE_ENABLED:\n                return result\n            return _envelope(name, risk, result)',
+  ],
+];
+
+export function patchOpenAlgoMcpServer(source) {
+  let out = source.replace(/\r\n/g, '\n');
+  for (const [from, to] of MCP_SERVER_PATCHES) {
+    if (out.split(from).length !== 2) throw new Error(`mcpserver.py anchor mismatch: ${from.slice(0, 60)}`);
+    out = out.replace(from, to);
+  }
+  return out;
+}
+
 export function buildOpenAlgoRuntime(project, environment) {
   const source = takeRoot(project);
   const root = join(productRoot(), 'resources', 'miniapps', 'openalgo');
@@ -75,6 +93,8 @@ export function buildOpenAlgoRuntime(project, environment) {
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
   writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
+  const mcpPath = join(app, 'mcp', 'mcpserver.py');
+  writeFileSync(mcpPath, patchOpenAlgoMcpServer(readFileSync(mcpPath, 'utf8')), 'utf8');
   const seedBrokers = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/brokers', import.meta.url));
   for (const name of readdirSync(seedBrokers)) {
     cpSync(join(seedBrokers, name), join(app, 'broker', name), { recursive: true });
