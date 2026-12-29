@@ -9,7 +9,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request, session
 
-from database.auth_db import Auth, decrypt_token, get_auth_token_broker, verify_api_key
+from database.auth_db import Auth, decrypt_token, verify_api_key
 from services.search_service import search_symbols
 from services.symbol_service import get_symbol_info
 from utils.constants import SUPPORTED_INTERVALS
@@ -218,9 +218,5 @@ def symbol():
     if not body.get("symbol") or not body.get("exchange"):
         return jsonify({"status": "error", "message": "Symbol and exchange are required"}), 400
     apikey = body.get("apikey")
-    if apikey and verify_api_key(apikey):
-        _, _, bname = get_auth_token_broker(apikey)
-        payload, code = get_symbol_info(symbol=str(body["symbol"]), exchange=str(body["exchange"]), auth_token="internal", broker=bname or "cn")
-    else:
-        payload, code = get_symbol_info(symbol=str(body["symbol"]), exchange=str(body["exchange"]))
+    _, payload, code = get_symbol_info(symbol=str(body["symbol"]), exchange=str(body["exchange"]), api_key=apikey)
     return jsonify(payload), code
