@@ -1,20 +1,37 @@
+import csv
+import hashlib
+import io
 import json
 import os
 import shutil
 import time
 import urllib.error
 import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import oi_db, store
 
 FAPI = "https://fapi.binance.com"
+SPOT_API = "https://data-api.binance.vision"
+METRICS_BASE = "https://data.binance.vision/data/futures/um/daily/metrics"
+GATE_BASE = "https://api.gateio.ws/api/v4"
+GATE_INTERVAL_S = int(os.environ.get("OPENALGO_GATE_INTERVAL_S", "60"))
+OI_BACKFILL_DAYS = max(1, int(os.environ.get("OPENALGO_OI_BACKFILL_DAYS", "90")))
+TAIL_RETRY_S = 20 * 60
+OLDEST_METRICS_DATE = datetime(2020, 1, 1, tzinfo=timezone.utc).date()
 HEAD_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT"]
 UA = "Mozilla/5.0 (compatible; OpenAlgo-CNHistory/1.0)"
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _SYMS_CACHE = {"ts": 0.0, "list": []}
-_RT_STATE = {"idx": 0}
-_OI_BF_STATE = {"idx": 0}
+_GATE_STATE = {
+    "last_success_ts": 0.0, "last_round_ts": 0.0, "last_attempt_ts": 0.0,
+    "written": 0, "skipped": 0, "mapped": 0, "contracts_total": 0, "error": None,
+}
+_BACKFILL_STATE = {"last_check": {}, "cursor_idx": 0, "days_written": 0, "dates_done": 0, "dates_404": 0, "last_error": None}
+_KLINE_STATE = {"kline_source": "fapi", "fapi_fails": 0, "last_success_ts": 0.0, "inserted": 0, "last_error": None}
 
 
 class RateLimitError(Exception):
@@ -84,65 +101,179 @@ def _json(url, timeout=15):
 
 def fetch_rt_oi(symbol, conn=None, root=None):
     sym = str(symbol).strip().upper()
+    contract = sym[:-4] + "_USDT" if sym.endswith("USDT") and len(sym) > 4 else None
+    if not contract:
+        return None, None
     now_ms = int(time.time() * 1000)
-    data = _json(f"{FAPI}/fapi/v1/openInterest?symbol={sym}")
-    oi = float(data["openInterest"])
-    ts_ms = int(data.get("time") or now_ms)
+    data = _json(f"{GATE_BASE}/futures/usdt/contracts/{contract}", timeout=10)
+    oi = float(data["position_size"]) * float(data["quanto_multiplier"])
     if oi > 0:
         own = conn is None
         c = oi_db.open_db(root or store.default_dir()) if own else conn
         try:
-            oi_db.upsert_points(c, [(sym, ts_ms, oi, "rt_snapshot")])
+            oi_db.upsert_points(c, [(sym, now_ms, oi, oi_db.GATE_SRC)])
         finally:
             if own:
                 c.close()
-    return ts_ms, oi
+    return now_ms, oi
 
 
-def backfill_oi_history(conn, symbol, log=None, max_windows=8):
-    sym = str(symbol).strip().upper()
-    row = conn.execute("SELECT last_ts_ms FROM oi_cursor WHERE symbol=?", (sym,)).fetchone()
+def rt_round(root, conn, rotate_size=30, target_symbols=None):
+    interval = max(60, min(120, GATE_INTERVAL_S))
+    now_s = time.time()
+    if _GATE_STATE["last_round_ts"] and now_s - _GATE_STATE["last_round_ts"] < interval:
+        return 0
+    _GATE_STATE["last_round_ts"] = now_s
+    _GATE_STATE["last_attempt_ts"] = now_s
+    try:
+        arr = _json(f"{GATE_BASE}/futures/usdt/contracts", timeout=15)
+    except RateLimitError as e:
+        _GATE_STATE["error"] = f"rate_limited_retry_after_{e.retry_after}s"
+        time.sleep(min(e.retry_after, 60.0))
+        return 0
+    except Exception as exc:
+        _GATE_STATE["error"] = str(exc)[:200]
+        raise
+    targets = target_symbols
+    if targets is None:
+        targets = get_symbols(root)
+    wanted = {s[:-4] + "_USDT": s for s in targets if isinstance(s, str) and s.endswith("USDT") and len(s) > 4}
     now_ms = int(time.time() * 1000)
-    cursor = int(row[0]) if row and row[0] else now_ms - 28 * 86_400_000
-    first = not (row and row[0])
-    for _ in range(max(1, int(max_windows))):
-        start_ms = cursor if first else cursor + 1
-        if start_ms >= now_ms - 60_000:
-            break
-        end_ms = min(start_ms + 500 * 300_000 - 1, now_ms)
-        url = f"{FAPI}/futures/data/openInterestHist?symbol={sym}&period=5m&limit=500&startTime={start_ms}&endTime={end_ms}"
+    rows, skipped, mapped = [], 0, 0
+    contracts_total = len(arr) if isinstance(arr, list) else 0
+    for c in arr if isinstance(arr, list) else []:
+        name = c.get("name") if isinstance(c, dict) else None
+        sym = wanted.get(name) if name else None
+        if sym is None:
+            skipped += 1
+            continue
+        mapped += 1
         try:
-            arr = _json(url)
+            oi = float(c["position_size"]) * float(c["quanto_multiplier"])
+            if oi > 0:
+                rows.append((sym, now_ms, oi, oi_db.GATE_SRC))
+            else:
+                skipped += 1
+        except Exception:
+            skipped += 1
+    written = oi_db.upsert_points(conn, rows) if rows else 0
+    _GATE_STATE.update({
+        "last_success_ts": now_s, "written": written, "skipped": skipped,
+        "mapped": mapped, "contracts_total": contracts_total, "error": None,
+    })
+    return written
+
+
+def _parse_metrics_ts_ms(text):
+    s = str(text).strip()
+    fmt = "%Y-%m-%d %H:%M:%S.%f" if "." in s else "%Y-%m-%d %H:%M:%S"
+    dt = datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+    return int(dt.timestamp() * 1000)
+
+
+def _fetch_metrics_day(sym, ds):
+    url = f"{METRICS_BASE}/{sym}/{sym}-metrics-{ds}.zip"
+    for attempt in range(3):
+        try:
+            expected = None
+            try:
+                txt = http_bytes(url + ".CHECKSUM", timeout=15).decode("utf-8", errors="replace")
+                parts = txt.split()
+                if parts and len(parts[0]) == 64 and all(ch in "0123456789abcdef" for ch in parts[0].lower()):
+                    expected = parts[0].lower()
+            except HttpError as e:
+                if e.code == 404:
+                    expected = None
+            raw = http_bytes(url, timeout=15, max_bytes=8 * 1024 * 1024)
+            if expected and hashlib.sha256(raw).hexdigest() != expected:
+                if attempt < 2:
+                    time.sleep(1.0)
+                    continue
+                raise RuntimeError(f"metrics checksum mismatch {sym} {ds}")
+            pts = {}
+            with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                names = [n for n in zf.namelist() if n.endswith(".csv")]
+                if not names:
+                    return "empty", []
+                with zf.open(names[0]) as fh:
+                    reader = csv.DictReader(io.TextIOWrapper(fh, encoding="utf-8"))
+                    for row in reader:
+                        try:
+                            ts_ms = _parse_metrics_ts_ms(row["create_time"])
+                            val = float(row["sum_open_interest"])
+                        except Exception:
+                            continue
+                        if val > 0:
+                            pts[ts_ms] = val
+            rows = [(sym, ts, pts[ts], oi_db.METRICS_SRC) for ts in sorted(pts)]
+            return "done", rows
+        except HttpError as e:
+            if e.code == 404:
+                return "missing_404", []
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
         except RateLimitError:
             raise
-        except HttpError as e:
-            if e.code in (400, 401):
-                if log:
-                    log(f"oi backfill skip {sym}: {e}")
-                oi_db.set_cursor(conn, sym, now_ms - 300_000)
-                break
-            raise
-        finally:
-            time.sleep(0.2)
-        if not isinstance(arr, list) or not arr:
-            break
-        rows = []
-        for it in arr:
-            try:
-                ts_ms = int(it["timestamp"])
-                val = float(it["sumOpenInterest"])
-            except Exception:
+        except Exception:
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
                 continue
-            if val > 0:
-                rows.append((sym, ts_ms, val, "oi_hist_5m"))
-        if rows:
-            oi_db.upsert_points(conn, rows)
-        mx = max(int(it["timestamp"]) for it in arr)
-        if mx <= cursor:
-            break
-        cursor = mx
-        first = False
-    return cursor
+            raise
+    return "done", []
+
+
+def backfill_oi_history(conn, symbol, log=None, days=None):
+    sym = str(symbol).strip().upper()
+    n_days = max(1, int(days or OI_BACKFILL_DAYS))
+    today = datetime.now(timezone.utc).date()
+    floor = OLDEST_METRICS_DATE
+    candidates = []
+    tail_min_ds = (today - timedelta(days=6)).strftime("%Y-%m-%d")
+    for back in range(2, n_days + 2):
+        d = today - timedelta(days=back)
+        if d >= floor:
+            candidates.append(d.strftime("%Y-%m-%d"))
+    candidates.reverse()
+    states = oi_db.date_statuses(conn, sym)
+    now_s = time.time()
+    to_fetch = []
+    for ds in candidates:
+        st = states.get(ds)
+        if st is None:
+            to_fetch.append(ds)
+            continue
+        status, updated = st
+        if ds >= tail_min_ds and status == "missing_404" and now_s - int(updated) >= TAIL_RETRY_S:
+            to_fetch.append(ds)
+    batch = to_fetch[:16]
+    if not batch:
+        _BACKFILL_STATE["last_check"][sym] = now_s
+        return 0
+    written = 0
+    done_n, miss_n = 0, 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda d: _fetch_metrics_day(sym, d), batch))
+    for ds, (status, rows) in zip(batch, results):
+        if status in ("done", "empty"):
+            status = "done"
+            if rows:
+                written += oi_db.upsert_points(conn, rows)
+            oi_db.mark_date(conn, sym, ds, "done")
+            done_n += 1
+        else:
+            oi_db.mark_date(conn, sym, ds, status)
+            miss_n += 1
+    _BACKFILL_STATE["days_written"] += done_n
+    _BACKFILL_STATE["dates_done"] += done_n
+    _BACKFILL_STATE["dates_404"] += miss_n
+    _BACKFILL_STATE["last_check"][sym] = now_s
+    _BACKFILL_STATE["last_error"] = None
+    row = conn.execute("SELECT MAX(ts_ms) FROM oi_points WHERE symbol=? AND src=?", (sym, oi_db.METRICS_SRC)).fetchone()
+    if row and row[0]:
+        oi_db.set_cursor(conn, sym, int(row[0]))
+    return written
 
 
 def get_symbols(root):
@@ -164,88 +295,134 @@ def get_symbols(root):
     return list(syms)
 
 
-def rt_round(root, conn, rotate_size=30):
-    all_syms = get_symbols(root)
-    rest = [s for s in all_syms if s not in HEAD_SYMBOLS]
-    slice_syms = []
-    if rest:
-        n = min(int(rotate_size), len(rest))
-        start = _RT_STATE["idx"] % len(rest)
-        slice_syms = [rest[(start + i) % len(rest)] for i in range(n)]
-        _RT_STATE["idx"] = (start + int(rotate_size)) % len(rest)
-    targets = list(dict.fromkeys(HEAD_SYMBOLS + slice_syms))
-    ok = 0
-    for sym in targets:
-        try:
-            fetch_rt_oi(sym, conn=conn, root=root)
-            ok += 1
-        except RateLimitError:
-            raise
-        except Exception:
-            pass
-        time.sleep(0.12)
-    return ok
-
-
-def pick_backfill_symbols(symbols, rest_n=4):
+def pick_backfill_symbols(symbols, rest_n=6):
     rest = [s for s in symbols if s not in HEAD_SYMBOLS]
     slice_syms = []
     if rest:
         n = min(int(rest_n), len(rest))
-        start = _OI_BF_STATE["idx"] % len(rest)
+        start = _BACKFILL_STATE["cursor_idx"] % len(rest)
         slice_syms = [rest[(start + i) % len(rest)] for i in range(n)]
-        _OI_BF_STATE["idx"] = (start + int(rest_n)) % len(rest)
-    return list(dict.fromkeys(HEAD_SYMBOLS[:2] + slice_syms))
+        _BACKFILL_STATE["cursor_idx"] = (start + int(rest_n)) % len(rest)
+    return list(dict.fromkeys(HEAD_SYMBOLS[:3] + slice_syms))
+
+
+def _fetch_klines(base_url, sym, start_ms, limit, timeout):
+    url = f"{base_url}/fapi/v1/klines" if base_url == FAPI else f"{base_url}/api/v3/klines"
+    return _json(f"{url}?symbol={sym}&interval=1m&limit={limit}&startTime={start_ms}", timeout=timeout)
+
+
+def _catchup_symbol(conn, sym, base_url, now_ms, max_pages, page_limit, timeout):
+    row = conn.execute(
+        "SELECT ts FROM bars WHERE symbol=? AND exchange='BINANCE' ORDER BY ts DESC LIMIT 1",
+        (sym,),
+    ).fetchone()
+    cur_ms = (int(row[0]) + 60_000) if row else (now_ms - 3 * 86_400_000)
+    ins = 0
+    pages = 0
+    while pages < max(1, int(max_pages)) and cur_ms < now_ms - 60_000:
+        raw = _fetch_klines(base_url, sym, cur_ms, page_limit, timeout)
+        time.sleep(0.12)
+        if not isinstance(raw, list) or not raw:
+            break
+        batch = []
+        last_open = cur_ms
+        for k in raw:
+            ts = int(k[0])
+            if ts > 10 ** 14:
+                ts //= 1000
+            if ts > last_open:
+                last_open = ts
+            if ts >= cur_ms and int(k[6]) < now_ms:
+                batch.append((
+                    sym, "BINANCE", ts, float(k[1]), float(k[2]), float(k[3]),
+                    float(k[4]), float(k[5]), float(k[9]), None,
+                ))
+        for i in range(0, len(batch), 4000):
+            ins += store.insert_bars_ignore(conn, batch[i:i + 4000])
+        new_cur = last_open + 60_000
+        if new_cur <= cur_ms:
+            break
+        cur_ms = new_cur
+        pages += 1
+        if len(raw) < page_limit:
+            break
+    return ins
 
 
 def catchup_crypto_1m(root, symbols, max_pages=4):
     root = Path(root)
     if not disk_ok(root):
-        return {"paused_low_disk": True, "free_gb": round(free_gb(root), 3), "inserted": 0}
+        return {"paused_low_disk": True, "free_gb": round(free_gb(root), 3), "inserted": 0, "kline_source": _KLINE_STATE["kline_source"]}
     conn = store.open_db(root, "crypto")
     now_ms = int(time.time() * 1000)
     total_ins = 0
     paused = False
+    source = FAPI
+    skipped_fapi = []
     try:
         for raw_sym in symbols:
             if not disk_ok(root):
                 paused = True
                 break
             sym = str(raw_sym).strip().upper()
-            row = conn.execute(
-                "SELECT ts FROM bars WHERE symbol=? AND exchange='BINANCE' ORDER BY ts DESC LIMIT 1",
-                (sym,),
-            ).fetchone()
-            cur_ms = (int(row[0]) + 60_000) if row else (now_ms - 3 * 86_400_000)
-            pages = 0
-            while pages < max(1, int(max_pages)) and cur_ms < now_ms - 60_000:
-                url = f"{FAPI}/fapi/v1/klines?symbol={sym}&interval=1m&limit=1500&startTime={cur_ms}"
-                raw = _json(url)
-                time.sleep(0.12)
-                if not isinstance(raw, list) or not raw:
+            if source == FAPI:
+                try:
+                    total_ins += _catchup_symbol(conn, sym, FAPI, now_ms, max_pages, 1500, 5)
+                    _KLINE_STATE["fapi_fails"] = 0
+                    _KLINE_STATE.update({
+                        "kline_source": "fapi", "last_success_ts": time.time(), "inserted": total_ins, "last_error": None,
+                    })
+                    continue
+                except RateLimitError:
+                    raise
+                except Exception as exc:
+                    _KLINE_STATE["fapi_fails"] += 1
+                    _KLINE_STATE["last_error"] = f"fapi {sym}: {str(exc)[:120]}"
+                    skipped_fapi.append(sym)
+                    if _KLINE_STATE["fapi_fails"] < 2:
+                        continue
+                    source = SPOT_API
+                    skipped_fapi.pop()
+            try:
+                total_ins += _catchup_symbol(conn, sym, SPOT_API, now_ms, max_pages, 1000, 10)
+                _KLINE_STATE.update({
+                    "kline_source": "binance_data_api_spot_fallback",
+                    "last_success_ts": time.time(), "inserted": total_ins,
+                })
+                if _KLINE_STATE["fapi_fails"] < 2:
+                    _KLINE_STATE["last_error"] = None
+            except RateLimitError:
+                raise
+            except Exception as exc:
+                _KLINE_STATE["last_error"] = f"spot {sym}: {str(exc)[:120]}"
+        if source == SPOT_API and skipped_fapi:
+            for sym in skipped_fapi:
+                if not disk_ok(root):
+                    paused = True
                     break
-                batch = []
-                last_open = cur_ms
-                for k in raw:
-                    ts = int(k[0])
-                    if ts > 10 ** 14:
-                        ts //= 1000
-                    if ts > last_open:
-                        last_open = ts
-                    if ts >= cur_ms and int(k[6]) < now_ms:
-                        batch.append((
-                            sym, "BINANCE", ts, float(k[1]), float(k[2]), float(k[3]),
-                            float(k[4]), float(k[5]), float(k[9]), None,
-                        ))
-                for i in range(0, len(batch), 4000):
-                    total_ins += store.insert_bars_ignore(conn, batch[i:i + 4000])
-                new_cur = last_open + 60_000
-                if new_cur <= cur_ms:
-                    break
-                cur_ms = new_cur
-                pages += 1
-                if len(raw) < 1500:
-                    break
+                try:
+                    total_ins += _catchup_symbol(conn, sym, SPOT_API, now_ms, max_pages, 1000, 10)
+                    _KLINE_STATE.update({
+                        "kline_source": "binance_data_api_spot_fallback", "last_success_ts": time.time(), "inserted": total_ins,
+                    })
+                except RateLimitError:
+                    raise
+                except Exception as exc:
+                    _KLINE_STATE["last_error"] = f"spot {sym}: {str(exc)[:120]}"
     finally:
         conn.close()
-    return {"paused_low_disk": paused, "free_gb": round(free_gb(root), 3), "inserted": total_ins}
+    return {
+        "paused_low_disk": paused, "free_gb": round(free_gb(root), 3), "inserted": total_ins,
+        "kline_source": _KLINE_STATE["kline_source"],
+    }
+
+
+def source_status():
+    gate = dict(_GATE_STATE)
+    gate["interval_s"] = max(60, min(120, GATE_INTERVAL_S))
+    gate["last_success_iso"] = datetime.fromtimestamp(gate["last_success_ts"], tz=timezone.utc).isoformat() if gate["last_success_ts"] else None
+    kline = dict(_KLINE_STATE)
+    kline["last_success_iso"] = datetime.fromtimestamp(kline["last_success_ts"], tz=timezone.utc).isoformat() if kline["last_success_ts"] else None
+    backfill = {k: v for k, v in _BACKFILL_STATE.items() if k != "last_check"}
+    backfill["backfill_days"] = OI_BACKFILL_DAYS
+    return {"gate": gate, "backfill": backfill, "kline": kline, "kline_source": kline["kline_source"]}

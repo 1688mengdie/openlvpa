@@ -42,10 +42,10 @@ def _select_sql(where, limit=None):
     return f"SELECT {COLS} FROM bars WHERE {where} ORDER BY ts {'DESC' if limit is not None else 'ASC'}" + (" LIMIT ?" if limit is not None else "")
 
 
-def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="1m", limit=None):
+def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="1m", limit=None, return_meta=False):
     p = Path(db_file)
     if not p.is_file():
-        return [], exchange or ""
+        return ([], exchange or "", None) if return_meta else ([], exchange or "")
     conn = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True, timeout=10)
     conn.execute("PRAGMA busy_timeout=30000")
     sym = str(symbol).strip().upper()
@@ -74,29 +74,34 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
         if lim is not None:
             rows.reverse()
     except sqlite3.Error:
-        return [], exchange or ""
+        return ([], exchange or "", None) if return_meta else ([], exchange or "")
     finally:
         conn.close()
     ex_used = rows[0][8] if rows else (exchange or "")
     is_crypto = p.name.startswith("crypto") or str(ex_used).upper() == "BINANCE" or str(exchange or "").upper() in ("CRYPTO", "BINANCE")
     base_rows = [r[:8] for r in rows]
+    oi_source = None
     if is_crypto and base_rows:
-        base_rows = oi_db.fill_bar_oi(sym, base_rows, root=p.parent)
+        base_rows, oi_source = oi_db.fill_bars_with_source(
+            sym, base_rows, root=p.parent, win_start_ms=start_ms, win_end_ms=end_ms,
+        )
     bars = aggregate(base_rows, interval, 0 if is_crypto else SH_OFFSET_MS)
+    if return_meta:
+        return bars, ex_used, (oi_source if is_crypto else None)
     return bars, ex_used
 
 
 def get_local_1m_bars(symbol, exchange, start_ms=None, end_ms=None, interval="1m", limit=None):
     if interval not in BUCKET_MS:
-        return pd.DataFrame(columns=COLUMNS)
+        return pd.DataFrame(columns=COLUMNS + ["oi_source"])
     root = store.default_dir()
     if limit is None and start_ms is None:
         limit = 500
     for kind in ("crypto", "cn_futures"):
-        res = query_bars(root / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, limit)
-        if res and res[0]:
-            bars, _ = res
+        bars, _ex, oi_source = query_bars(root / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, limit, return_meta=True)
+        if bars:
             oi_vals = [float(b[7]) if b[7] is not None and float(b[7]) > 0 else None for b in bars]
+            src_vals = [oi_source if v is not None else None for v in oi_vals]
             return pd.DataFrame({
                 "timestamp": [int(b[0] // 1000) for b in bars],
                 "open": [float(b[1]) for b in bars],
@@ -105,5 +110,6 @@ def get_local_1m_bars(symbol, exchange, start_ms=None, end_ms=None, interval="1m
                 "close": [float(b[4]) for b in bars],
                 "volume": [max(0.0, float(b[5] or 0)) for b in bars],
                 "oi": pd.Series(oi_vals, dtype=object),
-            })[COLUMNS]
-    return pd.DataFrame(columns=COLUMNS)
+                "oi_source": pd.Series(src_vals, dtype=object),
+            })
+    return pd.DataFrame(columns=COLUMNS + ["oi_source"])

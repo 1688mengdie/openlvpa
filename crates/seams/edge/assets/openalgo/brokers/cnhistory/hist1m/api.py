@@ -40,7 +40,7 @@ def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=
         return None, f"unsupported interval: {interval}"
     base = Path(root) if root is not None else default_dir()
     for kind in ("crypto", "cn_futures"):
-        rows, ex_used = read.query_bars(base / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, lim)
+        rows, ex_used, oi_source = read.query_bars(base / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, lim, return_meta=True)
         if not rows:
             continue
         has_tb = any(r[6] is not None for r in rows)
@@ -61,7 +61,7 @@ def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=
             })
         return {
             "status": "success", "symbol": str(symbol).upper(), "exchange": ex_used or exchange or "",
-            "interval": interval, "count": len(bars), "bars": bars,
+            "interval": interval, "count": len(bars), "bars": bars, "oi_source": oi_source,
             "note": NOTE_CRYPTO if has_tb else NOTE_FUT,
         }, None
     return {"status": "success", "symbol": str(symbol).upper(), "exchange": exchange or "", "interval": interval, "count": 0, "bars": [], "note": NOTE_CRYPTO}, None
@@ -137,19 +137,22 @@ def oi_status_view():
     from flask import jsonify, request
     sym = (request.args.get("symbol") or "").strip().upper()
     root = default_dir()
+    src_info = crypto_live.source_status()
     conn = oi_db.open_db(root, readonly=True)
     if conn is None:
-        return jsonify({"status": "success", "count": 0, "cursors": 0, "samples": {}, "disk_free_gb": round(crypto_live.free_gb(root), 3)})
+        return jsonify({"status": "success", "count": 0, "cursors": 0, "samples": {}, "disk_free_gb": round(crypto_live.free_gb(root), 3), **src_info})
     try:
         if sym:
             n, mn, mx = conn.execute("SELECT COUNT(*), MIN(ts_ms), MAX(ts_ms) FROM oi_points WHERE symbol=?", (sym,)).fetchone()
             last = conn.execute("SELECT ts_ms, open_interest, src FROM oi_points WHERE symbol=? ORDER BY ts_ms DESC LIMIT 1", (sym,)).fetchone()
             cur = conn.execute("SELECT last_ts_ms FROM oi_cursor WHERE symbol=?", (sym,)).fetchone()
+            by_src = {r[0]: r[1] for r in conn.execute("SELECT src, COUNT(*) FROM oi_points WHERE symbol=? GROUP BY src", (sym,)).fetchall()}
             return jsonify({
-                "status": "success", "symbol": sym, "count": n,
+                "status": "success", "symbol": sym, "count": n, "by_src": by_src,
                 "min_ts_ms": mn, "max_ts_ms": mx, "min_iso": _iso_sh(mn), "max_iso": _iso_sh(mx),
                 "cursor_ts_ms": cur[0] if cur else None,
                 "latest": {"ts_ms": last[0], "oi": last[1], "src": last[2], "iso": _iso_sh(last[0])} if last else None,
+                **src_info,
             })
         cursors = conn.execute("SELECT symbol, last_ts_ms, updated_at FROM oi_cursor ORDER BY symbol").fetchall()
         samples = {}
@@ -157,10 +160,12 @@ def oi_status_view():
             last = conn.execute("SELECT ts_ms, open_interest, src FROM oi_points WHERE symbol=? ORDER BY ts_ms DESC LIMIT 1", (h,)).fetchone()
             if last:
                 samples[h] = {"ts_ms": last[0], "oi": last[1], "src": last[2], "iso": _iso_sh(last[0])}
+        counts = {r[0]: r[1] for r in conn.execute("SELECT src, COUNT(*) FROM oi_points GROUP BY src").fetchall()}
         return jsonify({
-            "status": "success", "cursors": len(cursors),
+            "status": "success", "cursors": len(cursors), "by_src": counts,
             "cursor_symbols": [r[0] for r in cursors[:200]],
             "samples": samples, "disk_free_gb": round(crypto_live.free_gb(root), 3),
+            **src_info,
         })
     finally:
         conn.close()
@@ -240,19 +245,19 @@ def _oi_loop():
                     pass
             conn = oi_db.open_db(root)
             try:
-                crypto_live.rt_round(root, conn, rotate_size=30)
+                crypto_live.rt_round(root, conn, target_symbols=syms)
             except crypto_live.RateLimitError as e:
                 time.sleep(min(e.retry_after, 60))
             except Exception:
                 pass
-            for s in crypto_live.pick_backfill_symbols(syms, rest_n=4):
+            for s in crypto_live.pick_backfill_symbols(syms, rest_n=6):
                 try:
-                    crypto_live.backfill_oi_history(conn, s, max_windows=6)
+                    crypto_live.backfill_oi_history(conn, s)
                 except crypto_live.RateLimitError as e:
                     time.sleep(min(e.retry_after, 60))
                     break
-                except Exception:
-                    pass
+                except Exception as exc:
+                    crypto_live._BACKFILL_STATE["last_error"] = str(exc)[:200]
         except Exception:
             pass
         finally:
