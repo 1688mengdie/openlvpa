@@ -57,28 +57,28 @@ const NATIVE_EXCHANGES = new Set([
   'NSE_INDEX', 'BSE_INDEX', 'MCX_INDEX', 'GLOBAL_INDEX', 'CRYPTO',
 ]);
 const MARKET_ROUTES = {
-  '/api/v1/history': 'history',
-  '/api/v1/quotes': 'quotes',
-  '/api/v1/depth': 'depth',
-  '/api/v1/multiquotes': 'multiquotes',
+  '/api/v1/history': 'market/history',
+  '/api/v1/quotes': 'market/quotes',
+  '/api/v1/depth': 'market/depth',
+  '/api/v1/multiquotes': 'market/multiquotes',
 };
 
-function nonNativeMarketKind(rawPath, method, bodyBuf) {
+function internalRoute(rawPath, method, bodyBuf) {
   if (method !== 'POST') return null;
   const clean = rawPath.split('?')[0].replace(/\/+$/, '');
-  const kind = MARKET_ROUTES[clean];
-  if (!kind || !bodyBuf) return null;
+  const target = MARKET_ROUTES[clean];
+  if (!target || !bodyBuf) return null;
   let body;
   try { body = JSON.parse(bodyBuf.toString('utf8')); } catch { return null; }
   if (!body || typeof body !== 'object') return null;
-  if (kind === 'multiquotes') {
+  if (target === 'market/multiquotes') {
     const syms = Array.isArray(body.symbols) ? body.symbols : [];
     if (!syms.length) return null;
     const exs = syms.map((s) => String((s && s.exchange) || '').toUpperCase());
-    return exs.every((e) => !NATIVE_EXCHANGES.has(e)) ? kind : null;
+    return exs.every((e) => !NATIVE_EXCHANGES.has(e)) ? `/lvpa-internal/${target}` : null;
   }
   const ex = String(body.exchange || '').toUpperCase();
-  return ex && !NATIVE_EXCHANGES.has(ex) ? kind : null;
+  return ex && !NATIVE_EXCHANGES.has(ex) ? `/lvpa-internal/${target}` : null;
 }
 
 async function http(params) {
@@ -95,7 +95,7 @@ async function http(params) {
       const custom = parsed.symbols.filter((x) => !NATIVE_EXCHANGES.has(String((x && x.exchange) || '').toUpperCase()));
       if (native.length && custom.length) {
         const callPart = (symbols, path) => http({ ...params, path, body: JSON.stringify({ ...parsed, symbols }), bodyBase64: undefined, stream: false });
-        const [a, b] = await Promise.all([callPart(native, '/api/v1/multiquotes'), callPart(custom, '/lvpa-data/market/multiquotes')]);
+        const [a, b] = await Promise.all([callPart(native, '/api/v1/multiquotes'), callPart(custom, '/lvpa-internal/market/multiquotes')]);
         let ja = {}, jb = {};
         try { ja = JSON.parse(a.body || '{}'); jb = JSON.parse(b.body || '{}'); } catch {}
         if (a.status === 200 && b.status === 200 && Array.isArray(ja.results) && Array.isArray(jb.results)) {
@@ -105,10 +105,44 @@ async function http(params) {
       }
     }
   }
-  const marketKind = nonNativeMarketKind(rawPath, method, body);
-  if (marketKind) rawPath = `/lvpa-data/market/${marketKind}`;
-  const isData = rawPath.startsWith('/lvpa-data/');
+  const cleanPath = rawPath.split('?')[0].replace(/\/+$/, '');
+  let isInternal = rawPath.startsWith('/lvpa-internal/');
+  if (method === 'POST') {
+    let bodyObj = null;
+    try { bodyObj = body ? JSON.parse(body.toString('utf8')) : {}; } catch {}
+    const ex = String((bodyObj && bodyObj.exchange) || '').toUpperCase();
+    if (cleanPath === '/api/v1/search' && bodyObj && bodyObj.exchange && !NATIVE_EXCHANGES.has(ex)) {
+      rawPath = '/lvpa-internal/search';
+      isInternal = true;
+    } else if (cleanPath === '/api/v1/symbol' && bodyObj && ex && !NATIVE_EXCHANGES.has(ex)) {
+      rawPath = '/lvpa-internal/symbol';
+      isInternal = true;
+    }
+  }
+  const m = rawPath.match(/^\/api\/v1\/ticker\/([^:]+):(.+?)(\?.*)?$/);
+  if (method === 'GET' && m && !NATIVE_EXCHANGES.has(decodeURIComponent(m[1]).toUpperCase())) {
+    const q = new URLSearchParams(m[3] ? m[3].slice(1) : '');
+    const bodyObj = {
+      apikey: q.get('apikey') || '',
+      symbol: decodeURIComponent(m[2]),
+      exchange: decodeURIComponent(m[1]).toUpperCase(),
+      interval: q.get('interval') || 'D',
+      start_date: q.get('from') || q.get('start_date') || '',
+      end_date: q.get('to') || q.get('end_date') || '',
+    };
+    rawPath = '/lvpa-internal/market/history';
+    body = Buffer.from(JSON.stringify(bodyObj), 'utf8');
+    isInternal = true;
+  }
+  if (!isInternal) {
+    const route = internalRoute(rawPath, method, body);
+    if (route) {
+      rawPath = route;
+      isInternal = true;
+    }
+  }
   const info = runtimeInfo();
+  const isData = rawPath.startsWith('/lvpa-data/');
   const port = isData ? info.data_port : info.port;
   if (isData && (typeof port !== 'number' || port <= 0 || port > 65535)) {
     return jsonResult(503, { status: 'error', code: 'LVPA_DATA_NOT_READY', message: 'LVPA_DATA_NOT_READY' });
@@ -123,9 +157,9 @@ async function http(params) {
     if (['host', 'connection', 'content-length', 'transfer-encoding', 'origin', 'referer', 'cookie'].includes(lk)) continue;
     headers[k] = String(v);
   }
-  if (isData) headers['X-LVPA-Data-Token'] = String(info.data_token || '');
+  if (isData || isInternal) headers['X-LVPA-Data-Token'] = String(info.data_token || '');
   if (cookies.size) headers.Cookie = jarHeader();
-  if (!isData && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+  if (!isData && !isInternal && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     const token = await csrf(port);
     if (token && !Object.keys(headers).some((k) => k.toLowerCase() === 'x-csrftoken')) {
       headers['X-CSRFToken'] = token;

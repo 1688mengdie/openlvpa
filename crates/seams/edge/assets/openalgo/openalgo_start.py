@@ -87,23 +87,25 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def keys_ready(text):
-    keys = {}
-    for line in text.splitlines():
-        s = line.strip()
-        if s and not s.startswith("#") and "=" in s:
-            k, v = s.split("=", 1)
-            v = v.strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
-                v = v[1:-1]
-            keys[k.strip()] = v
-    names = ("APP_KEY", "API_KEY_PEPPER", "FERNET_SALT")
-    return all(keys.get(k) and "PLACEHOLDER" not in keys[k] for k in names)
+def ensure_keys():
+    from dotenv import dotenv_values, load_dotenv
+    from utils.env_check import _ensure_fernet_salt, _generate_keys_on_first_run
+    dotenv_path = str(app_dir / ".env")
+    load_dotenv(dotenv_path=dotenv_path, override=True)
+    _generate_keys_on_first_run(dotenv_path)
+    _ensure_fernet_salt(dotenv_path)
+    vals = dotenv_values(dotenv_path)
+    for key in ("APP_KEY", "API_KEY_PEPPER", "FERNET_SALT"):
+        if vals.get(key):
+            os.environ[key] = vals[key]
 
 
 def prepare_runtime():
-    if not (app_dir / ".env").is_file():
-        raise RuntimeError(f"OpenAlgo .env missing at {app_dir / '.env'}")
+    env_path = app_dir / ".env"
+    if not env_path.is_file():
+        raise RuntimeError(f"OpenAlgo .env missing at {env_path}")
+    sys.path.insert(0, str(app_dir))
+    ensure_keys()
 
 
 def healthy(port):
@@ -131,8 +133,18 @@ def run_child(port):
     import runpy
     os.chdir(app_dir)
     sys.path.insert(0, str(app_dir))
-    sys.argv = ["app.py"]
-    runpy.run_path("app.py", run_name="__main__")
+    os.environ["FLASK_PORT"] = str(port)
+    ensure_keys()
+    ns = runpy.run_path(str(app_dir / "app.py"), run_name="__openalgo__")
+    flask_app = ns["app"]
+    sio = ns["socketio"]
+    from broker._shared.market_api import bp
+    flask_app.register_blueprint(bp)
+    flask_app.csrf.exempt(bp)
+    host_ip = os.getenv("FLASK_HOST_IP", "127.0.0.1")
+    debug = os.getenv("FLASK_DEBUG", "False").lower() in ("true", "1", "t")
+    reloader_options = {"exclude_patterns": ["*/strategies/*", "*/log/*", "*.log", "*.bak"]}
+    sio.run(flask_app, host=host_ip, port=port, debug=debug, use_reloader=False, allow_unsafe_werkzeug=True, reloader_options=reloader_options)
 
 
 def supervise(port, host_pid):
@@ -155,6 +167,8 @@ def supervise(port, host_pid):
         k32.CloseHandle(hjob)
         return 1
 
+    sys.path.insert(0, str(app_dir))
+    ensure_keys()
     logs_dir = runtime_dir / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_fh = open(logs_dir / "server.log", "ab", buffering=0)
@@ -165,6 +179,7 @@ def supervise(port, host_pid):
     try:
         data_port = free_port()
         data_token = secrets.token_hex(16)
+        os.environ["LVPA_DATA_TOKEN"] = data_token
         data_child = subprocess.Popen(
             [str(py_exe), "-X", "utf8", str(runtime_dir / "lvpa_data_server.py"), "--port", str(data_port), "--token", data_token, "--app-dir", str(app_dir)],
             cwd=str(app_dir),
@@ -234,6 +249,7 @@ def supervise(port, host_pid):
                 pass
         log_fh.close()
         data_log_fh.close()
+        os.environ.pop("LVPA_DATA_TOKEN", None)
         if hhost:
             k32.CloseHandle(hhost)
         k32.CloseHandle(hjob)
