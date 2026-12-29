@@ -1,75 +1,103 @@
 const RUNTIME_DIR = __OPENALGO_RUNTIME_DIR__;
 const PAYLOAD_HASH = '__OPENALGO_PAYLOAD_HASH__';
+void PAYLOAD_HASH;
 
-const rawDict = await window.app.fs.readFile(RUNTIME_DIR + '/locales.json');
-globalThis.__OPENALGO_DICT = typeof rawDict === 'string' ? JSON.parse(rawDict) : JSON.parse(new TextDecoder().decode(rawDict));
+const call = (m, p) => window.app.call(m, p || {});
+const withTimeout = (p, ms, label) => Promise.race([
+  p,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(label + ' 超时')), ms)),
+]);
+const errText = (e) => String(e && (e.message || e) || e).slice(0, 240);
+
+try {
+  const rawDict = await window.app.fs.readFile(RUNTIME_DIR + '/locales.json');
+  globalThis.__OPENALGO_DICT = typeof rawDict === 'string' ? JSON.parse(rawDict) : JSON.parse(new TextDecoder().decode(rawDict));
+} catch {
+  globalThis.__OPENALGO_DICT = globalThis.__OPENALGO_DICT || {};
+}
 
 const statusEl = document.getElementById('status');
 let lastKey = 'Starting OpenAlgo backend...';
+let failedText = '';
 const renderStatus = () => {
-  if (statusEl) statusEl.textContent = window.app.t(globalThis.__OPENALGO_DICT[lastKey] || {}, lastKey);
+  if (statusEl) statusEl.textContent = failedText || window.app.t(globalThis.__OPENALGO_DICT[lastKey] || {}, lastKey);
 };
 const showFailure = (detail) => {
-  if (statusEl) statusEl.textContent = 'OpenAlgo start failed: ' + String(detail || lastKey).slice(0, 180);
+  failedText = String(detail || lastKey).slice(0, 300);
+  if (statusEl) {
+    statusEl.style.display = '';
+    statusEl.textContent = failedText;
+  }
 };
-window.app.onLocaleChange(() => {
-  if (statusEl && statusEl.style.display !== 'none') renderStatus();
-});
+const showBridgeFailure = (detail) => {
+  showFailure('宿主桥不可用/版本过旧，请更新并重启最新桌面端。原始错误：' + errText(detail));
+};
+if (window.app && typeof window.app.onLocaleChange === 'function') {
+  window.app.onLocaleChange(() => {
+    if (statusEl && statusEl.style.display !== 'none' && !failedText) renderStatus();
+  });
+}
 renderStatus();
 
-async function isUp() {
-  try {
-    const r = await fetch('/__openalgo_proxy_health', { signal: AbortSignal.timeout(1500) });
-    return r.ok;
-  } catch {
-    return false;
-  }
+async function health() {
+  const r = await withTimeout(call('openalgo.health', {}), 8000, 'openalgo.health');
+  return !!(r && r.ok === true);
 }
 
 async function main() {
-  if (!(await isUp())) {
+  if (!window.app || typeof window.app.call !== 'function') {
+    showBridgeFailure('window.app.call 不存在');
+    return;
+  }
+  let up = false;
+  try {
+    up = await health();
+  } catch (e) {
+    showBridgeFailure(e);
+    return;
+  }
+  if (!up) {
     lastKey = 'Starting OpenAlgo backend...';
     renderStatus();
-    const py = RUNTIME_DIR + '/python/python.exe';
-    let reply = {};
+    let lastErr = '';
     try {
-      const res = await window.app.shell.exec([py, RUNTIME_DIR + '/openalgo_start.py'], { cwd: RUNTIME_DIR, timeout: 120000 });
-      const lines = String(res.stdout || '').trim().split(/\r?\n/);
-      reply = JSON.parse(lines[lines.length - 1] || '{}');
-      if (!reply.origin) {
-        showFailure(reply.error || res.stderr || 'no proxy origin returned');
-        return;
-      }
+      await withTimeout(call('openalgo.ensureStarted', {}), 75000, 'openalgo.ensureStarted');
     } catch (e) {
-      showFailure(e && (e.message || e));
-      return;
+      lastErr = errText(e);
     }
-    if (reply.origin !== window.location.origin) {
-      window.location.replace(reply.origin + '/');
-      return;
+    for (let i = 0; i < 60; i++) {
+      try {
+        if (await health()) { up = true; break; }
+      } catch (e) {
+        lastErr = errText(e);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-    for (let i = 0; i < 10 && !(await isUp()); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    }
-    if (!(await isUp())) {
-      showFailure('proxy health check failed after launch');
+    if (!up) {
+      showFailure('OpenAlgo 后端启动超时，请查看后端日志。最后错误：' + (lastErr || 'health check failed'));
       return;
     }
   }
   lastKey = 'Starting OpenAlgo interface...';
   renderStatus();
   try {
-    if (!document.querySelector('link[data-openalgo-miniapp]')) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = '/__miniapp__/app.css';
-      link.setAttribute('data-openalgo-miniapp', '');
-      document.head.appendChild(link);
+    const css = await withTimeout(call('openalgo.resource', { path: 'app.css' }), 20000, 'app.css').catch(() => null);
+    if (css && css.text && !document.querySelector('style[data-openalgo-miniapp]')) {
+      const style = document.createElement('style');
+      style.setAttribute('data-openalgo-miniapp', '');
+      style.textContent = css.text;
+      document.head.appendChild(style);
     }
-    await import('/__miniapp__/entry.js');
+    const js = await withTimeout(call('openalgo.resource', { path: 'entry.js' }), 30000, 'entry.js');
+    const url = URL.createObjectURL(new Blob([js.text], { type: 'text/javascript' }));
+    try {
+      await import(/* @vite-ignore */ url);
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
     if (statusEl) statusEl.style.display = 'none';
   } catch (error) {
-    showFailure(error && (error.message || error));
+    showFailure('OpenAlgo 界面加载失败：' + errText(error));
   }
 }
 
