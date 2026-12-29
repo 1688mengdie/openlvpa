@@ -247,7 +247,7 @@ def make_proxy_handler(backend_port):
             candidates = []
             if raw_path.startswith("/__miniapp__/"):
                 candidates.append(raw_path[len("/__miniapp__/"):])
-            if raw_path.startswith("/chunks/") or raw_path.startswith("/assets/"):
+            if raw_path.startswith(("/chunks/", "/assets/", "/images/", "/sounds/")):
                 candidates.append(raw_path.lstrip("/"))
             if not candidates:
                 return False
@@ -585,7 +585,7 @@ def launch():
         logs_dir.mkdir(parents=True, exist_ok=True)
         with open(logs_dir / "supervisor.log", "ab") as sup_log:
             proc = subprocess.Popen(
-                [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), str(os.getppid())],
+                [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), os.environ.get("OPENALGO_HOST_PID") or str(os.getppid())],
                 cwd=str(runtime_dir),
                 stdin=subprocess.DEVNULL,
                 stdout=sup_log,
