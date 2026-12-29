@@ -3,6 +3,7 @@ import threading
 import time
 
 from broker.cngm.api.data import BrokerData
+from database.auth_db import get_auth_token
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 _MODE_NAMES = {1: "LTP", 2: "QUOTE", 3: "DEPTH"}
@@ -12,19 +13,23 @@ class CngmWebSocketAdapter(BaseBrokerWebSocketAdapter):
     def __init__(self, use_shared_zmq=False, shared_publisher=None):
         super().__init__(use_shared_zmq=use_shared_zmq, shared_publisher=shared_publisher)
         self.auth_token = None
+        self.user_id = None
         self.subscriptions = {}
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread = None
         self._poll_interval = float(os.getenv("CN_GM_POLL_INTERVAL", "2"))
 
-    def initialize(self, broker_name, user_id, auth_data=None):
+    def initialize(self, broker_name, user_id, auth_data=None, force=False, **kwargs):
         self.broker_name = broker_name
         self.user_id = user_id
-        self.auth_token = (auth_data or {}).get("auth_token")
+        self.auth_token = (auth_data or {}).get("auth_token") or get_auth_token(user_id, bypass_cache=bool(force))
         return self._create_success_response("Initialized")
 
     def connect(self):
+        self.auth_token = self.auth_token or get_auth_token(self.user_id, bypass_cache=True)
+        if not self.auth_token:
+            return self._create_error_response("NO_AUTH_TOKEN", "No valid auth token for user; log in to CN GM first")
         self._start_thread()
         return self._create_success_response("Connected")
 
@@ -64,13 +69,19 @@ class CngmWebSocketAdapter(BaseBrokerWebSocketAdapter):
         while not self._stop_event.is_set():
             with self._lock:
                 subs = list(self.subscriptions)
-            if subs and self.auth_token:
+            token = get_auth_token(self.user_id, bypass_cache=True) or self.auth_token
+            self.auth_token = token
+            if subs and token:
+                snaps = {}
                 try:
-                    data = BrokerData(self.auth_token)
-                    snaps = {(s, e): data.get_quotes(s, e) for s, e, _ in subs}
+                    data = BrokerData(token)
+                    for s, e, _ in subs:
+                        try:
+                            snaps[(s, e)] = data.get_quotes(s, e)
+                        except Exception as exc:
+                            self.logger.warning(f"CngmWebSocketAdapter quote poll failed for {s}.{e}: {exc}")
                 except Exception as exc:
-                    self.logger.warning(f"CngmWebSocketAdapter quote poll failed: {exc}")
-                    snaps = {}
+                    self.logger.warning(f"CngmWebSocketAdapter poll init failed: {exc}")
                 now_ms = int(time.time() * 1000)
                 for symbol, exchange, mode in subs:
                     raw = snaps.get((symbol, exchange))
