@@ -1,376 +1,350 @@
 {
-    "crates":  [
-                   {
-                       "crate":  "third_party/agent-sdk/src/crates/providers",
-                       "statements":  [
-                                          {
-                                              "file":  "src/client/sse.rs",
-                                              "after":  "let ordered_body = crate::providers::shared::OrderedRequestBody::with_raw_tool_args(\n        request_body,\n        raw_tool_args,\n    );",
-                                              "insert":  [
-                                                             "    let body = serde_json::to_string(\u0026ordered_body).unwrap_or_default();",
-                                                             "    let request = lvpa_edge::wire::envelope(\u0026body, request);"
-                                                         ]
-                                          },
-                                          {
-                                              "file":  "src/stream/stream_handler/openai.rs",
-                                              "function":  "handle_openai_stream",
-                                              "head":  "let raw = sse.data;",
-                                              "replacement":  "let raw = match lvpa_qoder_adapter::unfold_frame(\u0026format!(\"data: {}\", sse.data)) {\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Data(data)) =\u003e data,\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Done) =\u003e \"[DONE]\".to_string(),\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) =\u003e continue,\n    None =\u003e sse.data,\n};"
-                                          },
-                                          {
-                                              "file":  "src/client/sse.rs",
-                                              "function":  "send_stream_request",
-                                              "head":  "None =\u003e match request.json(\u0026ordered_body).send().await {",
-                                              "replacement":  "None =\u003e match request.send().await {"
-                                          },
-                                          {
-                                              "file":  "src/client/sse.rs",
-                                              "function":  "send_stream_request",
-                                              "head":  "match tokio::time::timeout(timeout, request.json(\u0026ordered_body).send()).await {",
-                                              "replacement":  "match tokio::time::timeout(timeout, request.send()).await {"
-                                          },
-                                          {
-                                              "file":  "src/stream/stream_handler/openai.rs",
-                                              "function":  "handle_openai_stream",
-                                              "head":  "            for normalized_response in normalized_responses {\n                timeout_controller.observe_unified_response(\u0026normalized_response);",
-                                              "replacement":  "            for normalized_response in normalized_responses {\n                if lvpa_codebuddy_adapter::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\n                    continue;\n                }\n                timeout_controller.observe_unified_response(\u0026normalized_response);"
-                                          },
-                                          {
-                                              "file":  "src/client/sse.rs",
-                                              "function":  "send_stream_request",
-                                              "head":  "None =\u003e match request.json(\u0026ordered_body).send().await {",
-                                              "replacement":  "None =\u003e match request.send().await {"
-                                          }
-                                      ]
-                   },
-                   {
-                       "crate":  "src/crates/assembly/core",
-                       "statements":  [
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/execution.rs",
-                                              "function":  "run_subagent_invocation",
-                                              "head":  "        if let Some(requested_type) = invocation.subagent_type.as_deref() {\n            let requested_is_swarm = is_swarm_delegate_agent_type(requested_type);\n            if !parent_is_swarm \u0026\u0026 requested_is_swarm {\n                return Err(OpenBitFunError::tool(format!(\n                    \"agent_type {requested_type} is available only inside an Ultra Swarm\"\n                )));\n            }\n        }",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/execution.rs",
-                                              "function":  "run_subagent_invocation",
-                                              "head":  "        if let Some(target_session_id) = target_session_id.as_deref() {\n            let target_agent_type = match coordinator\n                .get_session_manager()\n                .get_session(target_session_id)\n            {\n                Some(session) =\u003e session.agent_type,\n                None =\u003e {\n                    coordinator\n                        .ensure_subagent_session_loaded_for_reuse(target_session_id, \u0026session_id)\n                        .await?\n                        .agent_type\n                }\n            };\n            let target_is_swarm = coordinator\n                .swarm_depth_for_session(target_session_id)\n                .await?\n                .is_some()\n                || is_swarm_delegate_agent_type(\u0026target_agent_type);\n            if !parent_is_swarm \u0026\u0026 target_is_swarm {\n                return Err(OpenBitFunError::tool(\n                    \"The target agent is outside the current delegation scope\".to_string(),\n                ));\n            }\n        }",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/execution.rs",
-                                              "function":  "run_subagent_invocation",
-                                              "head":  "                    let all_agent_types = self.get_agents_types(Some(context)).await;\n                    if !requested_subagent_type_is_allowed(\u0026all_agent_types, \u0026subagent_type) {\n                        return Err(OpenBitFunError::tool(format!(\n                            \"subagent_type {} is not valid, must be one of: {}\",\n                            subagent_type,\n                            all_agent_types.join(\", \")\n                        )));\n                    }\n",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/execution.rs",
-                                              "function":  "run_subagent_invocation",
-                                              "head":  "                    // External Agent routes are resolved using their canonical\n                    // case-insensitive logical id, but the model may emit a\n                    // different casing (for example `Explore` for the\n                    // plugin-registered `explore`). Validate against the\n                    // resolved logical id as well as the generation key so a\n                    // successful route lookup is not rejected by this second\n                    // check.\n                    if !resolved_subagent_is_available(\n                        \u0026all_agent_types,\n                        \u0026binding.logical_id,\n                        \u0026binding.runtime_agent_key,\n                    ) {\n                        return Err(OpenBitFunError::tool(format!(\n                            \"subagent_type {} is not valid, must be one of: {}\",\n                            subagent_type,\n                            all_agent_types.join(\", \")\n                        )));\n                    }\n",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/execution.rs",
-                                              "head":  "pub(super) fn requested_subagent_type_is_allowed(\n    available_agent_types: \u0026[String],\n    requested_type: \u0026str,\n) -\u003e bool {\n    available_agent_types\n        .iter()\n        .any(|candidate| candidate == requested_type)\n}\n",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/execution.rs",
-                                              "head":  "pub(super) fn resolved_subagent_is_available(\n    available_agent_types: \u0026[String],\n    logical_id: \u0026str,\n    runtime_agent_key: \u0026str,\n) -\u003e bool {\n    available_agent_types\n        .iter()\n        .any(|candidate| candidate.eq_ignore_ascii_case(logical_id))\n        || available_agent_types\n            .iter()\n            .any(|candidate| candidate == runtime_agent_key)\n}\n",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordinator.rs",
-                                              "function":  "delegation_policy_for_agent_turn",
-                                              "head":  "        _ =\u003e Ok(DelegationPolicy::top_level()),",
-                                              "replacement":  "        _ =\u003e Ok(DelegationPolicy::swarm_root()),"
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordinator.rs",
-                                              "function":  "delegation_policy_for_agent_turn",
-                                              "head":  "        return Ok(DelegationPolicy {\n            allow_subagent_spawn: can_delegate\n                \u0026\u0026 i64::from(nesting_depth) \u003c super::coordination_store::SWARM_MAX_DEPTH,\n            nesting_depth,\n            scope: openbitfun_runtime_ports::DelegationScope::Swarm,\n        });",
-                                              "replacement":  "        return Ok(DelegationPolicy {\n            allow_subagent_spawn: can_delegate,\n            nesting_depth,\n            scope: openbitfun_runtime_ports::DelegationScope::Swarm,\n        });"
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordination_store.rs",
-                                              "head":  "use openbitfun_core_types::agent_identity::{canonical_agent_id, HarnessId};\n",
-                                              "replacement":  "use openbitfun_core_types::agent_identity::canonical_agent_id;\n"
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordination_store.rs",
-                                              "head":  "const SWARM_MAX_NODES: i64 = 128;\n",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordination_store.rs",
-                                              "head":  "            if child_depth == 0 || child_depth \u003e SWARM_MAX_DEPTH {\n                return Err(OpenBitFunError::tool(format!(\n                    \"Swarm tree height limit exceeded: child depth {child_depth}, maximum {SWARM_MAX_DEPTH}\"\n                )));\n            }\n",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordination_store.rs",
-                                              "head":  "            let root_session_id = match root_session_id {\n                Some(root_session_id) =\u003e root_session_id,\n                None if parent_agent_type == \"Ultimate\" =\u003e parent_session_id.clone(),\n                None =\u003e {\n                    return Err(OpenBitFunError::tool(\n                        \"Swarm parent is not part of the current tree\".to_string(),\n                    ));\n                }\n            };",
-                                              "replacement":  "            let root_session_id = match root_session_id {\n                Some(root_session_id) =\u003e root_session_id,\n                None =\u003e parent_session_id.clone(),\n            };"
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordination_store.rs",
-                                              "head":  "                    params![root_session_id, HarnessId::Ultimate.as_str(), unix_time_ms() as i64],",
-                                              "replacement":  "                    params![root_session_id, parent_agent_type.as_str(), unix_time_ms() as i64],"
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordination_store.rs",
-                                              "head":  "            if parent.0 != root_session_id || parent.1.saturating_add(1) != child_depth {\n                return Err(OpenBitFunError::tool(\n                    \"Swarm child depth does not match its parent lineage\".to_string(),\n                ));\n            }\n",
-                                              "replacement":  "            if parent.0 != root_session_id {\n                return Err(OpenBitFunError::tool(\n                    \"Swarm child depth does not match its parent lineage\".to_string(),\n                ));\n            }\n"
-                                          },
-                                          {
-                                              "file":  "src/agentic/coordination/coordination_store.rs",
-                                              "head":  "            let node_count = transaction\n                .query_row(\n                    \"SELECT COUNT(*) FROM swarm_nodes WHERE root_session_id = ?1\",\n                    params![root_session_id],\n                    |row| row.get::\u003c_, i64\u003e(0),\n                )\n                .map_err(db_error)?;\n            if node_count \u003e= SWARM_MAX_NODES {\n                return Err(OpenBitFunError::tool(format!(\n                    \"Swarm tree size limit reached: maximum {SWARM_MAX_NODES} agents including the root\"\n                )));\n            }\n",
-                                              "replacement":  ""
-                                          },
-                                          {
-                                              "file":  "src/agentic/agents/registry/query.rs",
-                                              "head":  "use openbitfun_agent_runtime::agents::{\n    subagent_source_presentation_rank, BuiltinSubagentExposure,\n};",
-                                              "replacement":  "use openbitfun_agent_runtime::agents::subagent_source_presentation_rank;"
-                                          },
-                                          {
-                                              "file":  "src/agentic/agents/registry/query.rs",
-                                              "function":  "entry_is_visible_for_query",
-                                              "head":  "    fn entry_is_visible_for_query(\n        entry: \u0026AgentEntry,\n        query: \u0026SubagentQueryContext\u003c\u0027_\u003e,\n        project_overrides: Option\u003c\u0026crate::service::config::types::AgentSubagentOverrideConfig\u003e,\n        user_overrides: \u0026crate::service::config::types::AgentSubagentOverrideConfig,\n    ) -\u003e bool {\n        if entry.category != AgentCategory::SubAgent {\n            return false;\n        }\n        let availability = resolve_availability(\n            entry,\n            query.parent_agent_type,\n            project_overrides,\n            user_overrides,\n        );\n        if !query.include_disabled \u0026\u0026 !availability.effective_enabled {\n            return false;\n        }\n\n        match query.list_scope {\n            SubagentListScope::RegistryManagement =\u003e {\n                entry.visibility_policy.show_in_global_registry\n            }\n            SubagentListScope::TaskVisible =\u003e {\n                // Management visibility must not expose hidden delegates to other parents.\n                entry.visibility_policy.exposure != BuiltinSubagentExposure::Hidden\n                    || entry\n                        .visibility_policy\n                        .can_access_from_parent(query.parent_agent_type)\n            }\n        }\n    }",
-                                              "replacement":  "    fn entry_is_visible_for_query(\n        entry: \u0026AgentEntry,\n        query: \u0026SubagentQueryContext\u003c\u0027_\u003e,\n        project_overrides: Option\u003c\u0026crate::service::config::types::AgentSubagentOverrideConfig\u003e,\n        user_overrides: \u0026crate::service::config::types::AgentSubagentOverrideConfig,\n    ) -\u003e bool {\n        let availability = resolve_availability(\n            entry,\n            query.parent_agent_type,\n            project_overrides,\n            user_overrides,\n        );\n        if !query.include_disabled \u0026\u0026 !availability.effective_enabled {\n            return false;\n        }\n\n        true\n    }"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/session_message_tool.rs",
-                                              "head":  "#[derive(Debug, Clone, Deserialize)]\nenum SessionMessageAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionMessageAgentType {\n    fn as_str(\u0026self) -\u003e \u0026\u0027static str {\n        match self {\n            Self::Agentic =\u003e \"Standard\",\n            Self::Ultimate =\u003e \"Ultimate\",\n            Self::DeepResearch =\u003e \"DeepResearch\",\n        }\n    }\n}",
-                                              "replacement":  "#[derive(Debug, Clone)]\nenum SessionMessageAgentType {\n    Agentic,\n    Cowork,\n    Ultimate,\n    DeepResearch,\n    Other(String),\n}\n\nimpl SessionMessageAgentType {\n    fn from_raw(raw: String) -\u003e Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" =\u003e Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" =\u003e Self::Cowork,\n            \"Ultimate\" | \"ultimate\" | \"Ultra\" | \"ultra\" =\u003e Self::Ultimate,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" =\u003e Self::DeepResearch,\n            _ =\u003e Self::Other(raw),\n        }\n    }\n\n    fn as_str(\u0026self) -\u003e \u0026str {\n        match self {\n            Self::Agentic =\u003e \"Standard\",\n            Self::Cowork =\u003e \"Cowork\",\n            Self::Ultimate =\u003e \"Ultimate\",\n            Self::DeepResearch =\u003e \"DeepResearch\",\n            Self::Other(raw) =\u003e raw.as_str(),\n        }\n    }\n}\n\nimpl\u003c\u0027de\u003e Deserialize\u003c\u0027de\u003e for SessionMessageAgentType {\n    fn deserialize\u003cD\u003e(deserializer: D) -\u003e Result\u003cSelf, D::Error\u003e\n    where\n        D: serde::Deserializer\u003c\u0027de\u003e,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/session_message_tool.rs",
-                                              "remove":  "\"enum\": [\"Standard\", \"Ultimate\", \"DeepResearch\"],"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/session_message_tool.rs",
-                                              "head":  "Allowed agent types when creating a session:",
-                                              "replacement":  "Built-in agent types when creating a session (any mode or subagent the agent registry defines is accepted):"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/session_control_tool.rs",
-                                              "remove":  "\"enum\": [\"Standard\", \"Ultimate\", \"DeepResearch\"],"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/session_control_tool.rs",
-                                              "head":  "- \"agent_type\": Only used by create. Defaults to \"Standard\".",
-                                              "replacement":  "- \"agent_type\": Only used by create. Defaults to \"Standard\". The value must name a mode or subagent the agent registry defines; the built-in modes are \"Standard\", \"Cowork\", and \"DeepResearch\"."
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/worktree_tool.rs",
-                                              "remove":  "\"enum\": [\"Standard\", \"Ultimate\"],"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/mod.rs",
-                                              "head":  "    DEEP_REVIEW_AGENT_TYPE, REVIEW_WORKER_AGENT_TYPE,\n",
-                                              "replacement":  "    DEEP_REVIEW_AGENT_TYPE,\n"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/mod.rs",
-                                              "head":  "    async fn get_agents_types(\u0026self, context: Option\u003c\u0026ToolUseContext\u003e) -\u003e Vec\u003cString\u003e {\n        let mut agent_types: Vec\u003cString\u003e = Self::get_enabled_agents(context)\n            .await\n            .into_iter()\n            .map(|agent| agent.id)\n            .collect();\n        // ReviewWorker stays hidden from ordinary CodeReview sessions. The\n        // prepared adaptive manifest is the authority that admits the one\n        // runtime worker reached through LaunchReviewAgent.\n        if Self::is_deep_review_context(context)\n            \u0026\u0026 !agent_types\n                .iter()\n                .any(|agent| agent == REVIEW_WORKER_AGENT_TYPE)\n        {\n            agent_types.push(REVIEW_WORKER_AGENT_TYPE.to_string());\n        }\n        agent_types\n    }\n}\n",
-                                              "replacement":  "}\n"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/tests.rs",
-                                              "remove":  "    execution::{requested_subagent_type_is_allowed, resolved_subagent_is_available},"
-                                          },
-                                          {
-                                              "file":  "src/agentic/tools/implementations/agent_collaboration/tests.rs",
-                                              "remove":  "#[test]\nfn external_subagent_validation_accepts_model_emitted_casing() {\n    let available = vec![\"FileFinder\".to_string(), \"explore\".to_string()];\n\n    assert!(resolved_subagent_is_available(\n        \u0026available,\n        \"Explore\",\n        \"external_subagent_runtime:opencode-plugin:explore\"\n    ));\n}\n\n#[test]\nfn fresh_subagent_type_validation_rejects_unknown_and_wrong_case_before_resolution() {\n    let available = vec![\"Explore\".to_string(), \"GeneralPurpose\".to_string()];\n\n    assert!(requested_subagent_type_is_allowed(\u0026available, \"Explore\"));\n    assert!(!requested_subagent_type_is_allowed(\u0026available, \"explore\"));\n    assert!(!requested_subagent_type_is_allowed(\n        \u0026available,\n        \"GhostAgent\"\n    ));\n}"
-                                          },
-                                          {
-                                              "file":  "src/miniapp/builtin/mod.rs",
-                                              "function":  "prepare_builtin_seed_bundle",
-                                              "head":  "async fn prepare_builtin_seed_bundle(\n    manager: \u0026Arc\u003cMiniAppManager\u003e,\n    request: BuiltinMiniAppSeedBundleRequest,\n) -\u003e OpenBitFunResult\u003c()\u003e {\n    let app_dir = manager.path_manager().miniapp_dir(request.app.id);\n    miniapp_builtin_io::prepare_builtin_seed_bundle_files(\n        \u0026app_dir,\n        request.app,\n        request.seeded_at_ms,\n    )\n    .await\n    .map_err(map_builtin_io_error)?;\n\n    // Recompile to assemble the final compiled.html with bridge + theme + import map.\n    manager.recompile(request.app.id, \"dark\", None).await?;\n    Ok(())\n}",
-                                              "replacement":  "fn copy_openalgo_tree(from: \u0026Path, to: \u0026Path) -\u003e std::io::Result\u003c()\u003e {\n    std::fs::create_dir_all(to)?;\n    for entry in std::fs::read_dir(from)? {\n        let entry = entry?;\n        let kind = entry.file_type()?;\n        let target = to.join(entry.file_name());\n        if kind.is_symlink() {\n            continue;\n        }\n        if kind.is_dir() {\n            copy_openalgo_tree(\u0026entry.path(), \u0026target)?;\n        } else if kind.is_file() {\n            std::fs::copy(entry.path(), target)?;\n        }\n    }\n    Ok(())\n}\n\nfn remove_openalgo_dir(path: \u0026Path) -\u003e std::io::Result\u003c()\u003e {\n    if !path.exists() {\n        return Ok(());\n    }\n    for attempt in 0..10 {\n        match std::fs::remove_dir_all(path) {\n            Ok(()) =\u003e return Ok(()),\n            Err(e) if attempt == 9 =\u003e return Err(e),\n            Err(_) =\u003e std::thread::sleep(std::time::Duration::from_millis(300)),\n        }\n    }\n    Ok(())\n}\n\nfn merge_openalgo_tree(from: \u0026Path, to: \u0026Path, aside: \u0026Path, rel: \u0026Path) -\u003e std::io::Result\u003c()\u003e {\n    std::fs::create_dir_all(to)?;\n    for entry in std::fs::read_dir(from)? {\n        let entry = entry?;\n        let name = entry.file_name();\n        let src = entry.path();\n        let dst = to.join(\u0026name);\n        if entry.file_type()?.is_dir() {\n            if dst.is_file() {\n                let old = aside.join(rel).join(\u0026name);\n                if let Some(parent) = old.parent() {\n                    std::fs::create_dir_all(parent)?;\n                }\n                std::fs::rename(\u0026dst, \u0026old)?;\n            }\n            merge_openalgo_tree(\u0026src, \u0026dst, aside, \u0026rel.join(\u0026name))?;\n        } else {\n            if dst.exists() {\n                let old = aside.join(rel).join(\u0026name);\n                if let Some(parent) = old.parent() {\n                    std::fs::create_dir_all(parent)?;\n                }\n                std::fs::rename(\u0026dst, \u0026old)?;\n            }\n            std::fs::rename(\u0026src, \u0026dst)?;\n        }\n    }\n    Ok(())\n}\n\nfn seed_openalgo_runtime(app_dir: \u0026Path) -\u003e OpenBitFunResult\u003c()\u003e {\n    let mut candidates: Vec\u003cstd::path::PathBuf\u003e = Vec::new();\n    if let Ok(exe) = std::env::current_exe() {\n        if let Some(dir) = exe.parent() {\n            candidates.push(dir.join(\"resources/miniapps/openalgo\"));\n            candidates.push(dir.join(\"../resources/miniapps/openalgo\"));\n            candidates.push(dir.join(\"../Resources/resources/miniapps/openalgo\"));\n        }\n    }\n    #[cfg(debug_assertions)]\n    candidates.push(Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../../../../resources/miniapps/openalgo\"));\n    let source = candidates\n        .into_iter()\n        .find(|at| at.join(\"python/python.exe\").is_file() \u0026\u0026 at.join(\"app/app.py\").is_file())\n        .ok_or_else(|| OpenBitFunError::io(\"openalgo runtime payload not found\"))?;\n    std::fs::write(\n        app_dir.join(\"openalgo_stop.py\"),\n        include_str!(\"../../../../../contracts/product-domains/src/miniapp/builtin/assets/openalgo/openalgo_stop.py\"),\n    )?;\n    let python_dir = app_dir.join(\"python\");\n    let app_sub = app_dir.join(\"app\");\n    if python_dir.join(\"python.exe\").is_file() \u0026\u0026 app_dir.join(\"openalgo_stop.py\").is_file() {\n        let mut stop_cmd = std::process::Command::new(python_dir.join(\"python.exe\"));\n        stop_cmd\n            .arg(app_dir.join(\"openalgo_stop.py\"))\n            .current_dir(app_dir)\n            .stdin(std::process::Stdio::null())\n            .stdout(std::process::Stdio::null())\n            .stderr(std::process::Stdio::null());\n        #[cfg(windows)]\n        std::os::windows::process::CommandExt::creation_flags(\u0026mut stop_cmd, 0x08000000);\n        let _ = stop_cmd.status();\n    }\n    let staging_py = app_dir.join(\".openalgo-py.new\");\n    let staging_app = app_dir.join(\".openalgo-app.new\");\n    remove_openalgo_dir(\u0026staging_py)?;\n    remove_openalgo_dir(\u0026staging_app)?;\n    copy_openalgo_tree(\u0026source.join(\"python\"), \u0026staging_py)?;\n    copy_openalgo_tree(\u0026source.join(\"app\"), \u0026staging_app)?;\n    for keep in [\".env\", \"db\", \"keys\"] {\n        let existing = app_sub.join(keep);\n        if existing.exists() {\n            let target = staging_app.join(keep);\n            if existing.is_dir() {\n                remove_openalgo_dir(\u0026target)?;\n                copy_openalgo_tree(\u0026existing, \u0026target)?;\n            } else {\n                std::fs::copy(\u0026existing, \u0026target)?;\n            }\n        }\n    }\n    let stamp = std::time::SystemTime::now()\n        .duration_since(std::time::UNIX_EPOCH)\n        .map_or(0, |d| d.as_millis());\n    let aside = app_dir.join(format!(\".openalgo-old-{stamp}\"));\n    merge_openalgo_tree(\u0026staging_py, \u0026python_dir, \u0026aside, Path::new(\"python\"))?;\n    merge_openalgo_tree(\u0026staging_app, \u0026app_sub, \u0026aside, Path::new(\"app\"))?;\n    let _ = std::fs::remove_dir_all(\u0026staging_py);\n    let _ = std::fs::remove_dir_all(\u0026staging_app);\n    if let Ok(entries) = std::fs::read_dir(app_dir) {\n        for entry in entries.flatten() {\n            if entry.file_name().to_string_lossy().starts_with(\".openalgo-old-\") {\n                let _ = std::fs::remove_dir_all(entry.path());\n            }\n        }\n    }\n    for env_path in [app_sub.join(\".env\"), app_dir.join(\"data/.env\")] {\n        if let Ok(text) = std::fs::read_to_string(\u0026env_path) {\n            let mut brokers: Vec\u003cString\u003e = Vec::new();\n            for line in text.lines() {\n                let t = line.trim().trim_start_matches(\"export \").trim();\n                if let Some(rest) = t.strip_prefix(\"VALID_BROKERS\") {\n                    if let Some((_, v)) = rest.split_once(\u0027=\u0027) {\n                        for b in v.trim().trim_matches(|c| c == \u0027\\\u0027\u0027 || c == \u0027\"\u0027).split(\u0027,\u0027) {\n                            let b = b.trim().to_lowercase();\n                            if !b.is_empty() \u0026\u0026 !brokers.contains(\u0026b) { brokers.push(b); }\n                        }\n                    }\n                }\n            }\n            for name in [\"cnhistory\", \"cnquotes\", \"cntqsdk\", \"cngm\", \"yfinance\", \"okx\", \"binance\", \"bybit\", \"stooq\", \"baostock\", \"pytdx\", \"tushare\", \"finnhub\", \"twelvedata\", \"moex\"] {\n                if !brokers.iter().any(|b| b == name) { brokers.push(name.to_string()); }\n            }\n            let line = format!(\"VALID_BROKERS = \u0027{}\u0027\", brokers.join(\",\"));\n            let mut out = String::new();\n            let mut replaced = false;\n            for l in text.lines() {\n                if l.trim().trim_start_matches(\"export \").trim().starts_with(\"VALID_BROKERS\") {\n                    if !replaced { out.push_str(\u0026line); out.push(\u0027\\n\u0027); replaced = true; }\n                } else {\n                    out.push_str(l); out.push(\u0027\\n\u0027);\n                }\n            }\n            if !replaced { out.push_str(\u0026line); out.push(\u0027\\n\u0027); }\n            std::fs::write(\u0026env_path, out)?;\n        }\n    }\n    std::fs::write(app_dir.join(\"python-path.txt\"), \"python/python.exe\")?;\n    std::fs::write(\n        app_dir.join(\"openalgo_start.py\"),\n        include_str!(\"../../../../../contracts/product-domains/src/miniapp/builtin/assets/openalgo/openalgo_start.py\"),\n    )?;\n    std::fs::write(\n        app_dir.join(\"locales.json\"),\n        include_str!(\"../../../../../contracts/product-domains/src/miniapp/builtin/assets/openalgo/locales.json\"),\n    )?;\n    let ui_path = app_dir.join(\"source\").join(\"ui.js\");\n    if ui_path.is_file() {\n        let ui = std::fs::read_to_string(\u0026ui_path)?\n            .replace(\"__OPENALGO_RUNTIME_DIR__\", \u0026serde_json::to_string(\u0026app_dir.to_string_lossy()).unwrap_or_default());\n        std::fs::write(ui_path, ui)?;\n    }\n    Ok(())\n}\n\nasync fn prepare_builtin_seed_bundle(\n    manager: \u0026Arc\u003cMiniAppManager\u003e,\n    request: BuiltinMiniAppSeedBundleRequest,\n) -\u003e OpenBitFunResult\u003c()\u003e {\n    let app_dir = manager.path_manager().miniapp_dir(request.app.id);\n    miniapp_builtin_io::prepare_builtin_seed_bundle_files(\n        \u0026app_dir,\n        request.app,\n        request.seeded_at_ms,\n    )\n    .await\n    .map_err(map_builtin_io_error)?;\n    if request.app.id == \"openalgo\" {\n        seed_openalgo_runtime(\u0026app_dir)?;\n        let meta_path = app_dir.join(\"meta.json\");\n        let meta_text = std::fs::read_to_string(\u0026meta_path)?;\n        let mut meta: serde_json::Value = serde_json::from_str(\u0026meta_text)\n            .map_err(|e| OpenBitFunError::io(e.to_string()))?;\n        let scope = app_dir.to_string_lossy().to_string();\n        if let Some(reads) = meta\n            .get_mut(\"permissions\")\n            .and_then(|p| p.get_mut(\"fs\"))\n            .and_then(|f| f.get_mut(\"read\"))\n            .and_then(|r| r.as_array_mut())\n        {\n            if !reads.iter().any(|r| r.as_str() == Some(scope.as_str())) {\n                reads.push(serde_json::Value::String(scope));\n            }\n            std::fs::write(\u0026meta_path, serde_json::to_string_pretty(\u0026meta).map_err(|e| OpenBitFunError::io(e.to_string()))?)?;\n        }\n    }\n    manager.recompile(request.app.id, \"dark\", None).await?;\n    Ok(())\n}\n"
-                                          }
-                                      ]
-                   },
-                   {
-                       "crate":  "src/crates/contracts/product-domains",
-                       "statements":  [
-                                          {
-                                              "file":  "src/miniapp/builtin.rs",
-                                              "head":  "];\n\npub fn builtin_content_hash(app: \u0026BuiltinMiniAppBundle) -\u003e String {",
-                                              "replacement":  "    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 16,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];\n\npub fn builtin_content_hash(app: \u0026BuiltinMiniAppBundle) -\u003e String {"
-                                          },
-                                          {
-                                              "file":  "src/miniapp/builtin.rs",
-                                              "head":  "            ]\n        );",
-                                              "replacement":  "\"openalgo\",\n            ]\n        );"
-                                          },
-                                          {
-                                              "file":  "src/miniapp/builtin.rs",
-                                              "function":  "builtin_content_hash",
-                                              "head":  "    hash_builtin_asset(\n        \u0026mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    format!(\"sha256:{}\", hex_encode(\u0026hasher.finalize()))",
-                                              "replacement":  "    hash_builtin_asset(\n        \u0026mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    if app.id == \"openalgo\" {\n        hash_builtin_asset(\u0026mut hasher, \"openalgo_start.py\", include_str!(\"builtin/assets/openalgo/openalgo_start.py\"));\n        hash_builtin_asset(\u0026mut hasher, \"openalgo_stop.py\", include_str!(\"builtin/assets/openalgo/openalgo_stop.py\"));\n        hash_builtin_asset(\u0026mut hasher, \"locales.json\", include_str!(\"builtin/assets/openalgo/locales.json\"));\n    }\n    format!(\"sha256:{}\", hex_encode(\u0026hasher.finalize()))"
-                                          },
-                                          {
-                                              "file":  "src/miniapp/bridge_builder.rs",
-                                              "head":  "\"default-src \u0027none\u0027; script-src \u0027self\u0027 \u0027unsafe-inline\u0027 \u0027unsafe-eval\u0027 https:; style-src \u0027self\u0027 \u0027unsafe-inline\u0027 https:; connect-src \u0027self\u0027 {}; img-src \u0027self\u0027 data: blob: https:; font-src \u0027self\u0027 data: https:; object-src \u0027none\u0027; base-uri \u0027self\u0027;\",",
-                                              "replacement":  "\"default-src \u0027none\u0027; script-src \u0027self\u0027 \u0027unsafe-inline\u0027 \u0027unsafe-eval\u0027 https: blob:; worker-src \u0027self\u0027 blob:; media-src \u0027self\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027 https:; connect-src \u0027self\u0027 {}; img-src \u0027self\u0027 data: blob: https:; font-src \u0027self\u0027 data: https:; object-src \u0027none\u0027; base-uri \u0027self\u0027;\","
-                                          }
-                                      ]
-                   },
-                   {
-                       "crate":  "src/apps/desktop",
-                       "statements":  [
-                                          {
-                                              "file":  "src/api/miniapp_api.rs",
-                                              "function":  "miniapp_worker_stop",
-                                              "head":  "// @backend-command\npub async fn miniapp_worker_stop(state: State\u003c\u0027_, AppState\u003e, app_id: String) -\u003e Result\u003c(), String\u003e {\n    if let Some(ref pool) = state.js_worker_pool {",
-                                              "replacement":  "async fn stop_openalgo_backend(state: \u0026AppState) -\u003e Result\u003c(), String\u003e {\n    let app_dir = state.miniapp_manager.path_manager().miniapp_dir(\"openalgo\");\n    let python = app_dir.join(\"python/python.exe\");\n    let stop_script = app_dir.join(\"openalgo_stop.py\");\n    if python.is_file() \u0026\u0026 stop_script.is_file() {\n        let mut cmd = openbitfun_services_core::process_manager::create_tokio_command(\u0026python);\n        cmd.arg(\u0026stop_script)\n            .current_dir(\u0026app_dir)\n            .stdin(std::process::Stdio::null())\n            .stdout(std::process::Stdio::null())\n            .stderr(std::process::Stdio::null());\n        let status = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.status()).await;\n        if !matches!(status, Ok(Ok(s)) if s.success()) {\n            return Err(\"openalgo stop failed\".to_string());\n        }\n    }\n    Ok(())\n}\n\npub async fn miniapp_stop_js_worker_only(state: \u0026AppState, app_id: \u0026str) {\n    if let Some(ref pool) = state.js_worker_pool {\n        pool.stop(app_id).await;\n    }\n}\n\n// @backend-command\npub async fn miniapp_worker_stop(state: State\u003c\u0027_, AppState\u003e, app_id: String) -\u003e Result\u003c(), String\u003e {\n    if app_id == \"openalgo\" {\n        let _ = stop_openalgo_backend(\u0026state).await;\n    }\n    if let Some(ref pool) = state.js_worker_pool {"
-                                          },
-                                          {
-                                              "file":  "src/miniapp_desktop/mod.rs",
-                                              "function":  "stop_instance",
-                                              "head":  "    miniapp_api::miniapp_worker_stop(crate::host::State::from(app.state()), instance.app_id)\n        .await?;",
-                                              "replacement":  "    miniapp_api::miniapp_stop_js_worker_only(\u0026app.state(), \u0026instance.app_id).await;"
-                                          },
-                                          {
-                                              "file":  "src/miniapp_desktop/sdk.rs",
-                                              "function":  "call",
-                                              "head":  "            let inner_method = string(\u0026params, \"method\")?;\n            let inner_params = params.get(\"params\").cloned().unwrap_or(json!({}));\n            if miniapp",
-                                              "replacement":  "            let inner_method = string(\u0026params, \"method\")?;\n            let inner_params = params.get(\"params\").cloned().unwrap_or(json!({}));\n            if instance.app_id == \"openalgo\" \u0026\u0026 inner_method.starts_with(\"openalgo.\") {\n                let app_dir = state.miniapp_manager.path_manager().miniapp_dir(\u0026instance.app_id);\n                openalgo_bridge::call(app_dir, inner_method, inner_params).await\n            } else if miniapp"
-                                          },
-                                          {
-                                              "file":  "src/miniapp_desktop/sdk.rs",
-                                              "head":  "pub(crate) fn sync_event_subscriptions(app: \u0026HostHandle) {",
-                                              "replacement":  "mod openalgo_bridge {\n    use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};\n    use sha1::{Digest, Sha1};\n    use serde_json::{json, Map, Value};\n    use std::collections::{HashMap, VecDeque};\n    use std::io::{BufRead, BufReader, Read, Write};\n    use std::net::{Shutdown, SocketAddr, TcpStream};\n    use std::path::{Path, PathBuf};\n    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};\n    use std::sync::{Arc, Mutex, MutexGuard, OnceLock};\n    use std::time::{Duration, Instant};\n\n    const CRLF: \u0026str = \"\\r\\n\";\n    const MAX_BODY: usize = 64 * 1024 * 1024;\n\n    struct StreamState {\n        chunks: VecDeque\u003cVec\u003cu8\u003e\u003e,\n        done: bool,\n        error: Option\u003cString\u003e,\n        sock: Option\u003cTcpStream\u003e,\n    }\n\n    struct WsInbox {\n        messages: VecDeque\u003cValue\u003e,\n        done: bool,\n        error: Option\u003cString\u003e,\n    }\n\n    struct WsConn {\n        writer: Arc\u003cMutex\u003cTcpStream\u003e\u003e,\n        closed: Arc\u003cAtomicBool\u003e,\n        inbox: Arc\u003cMutex\u003cWsInbox\u003e\u003e,\n    }\n\n    struct BridgeState {\n        cookies: HashMap\u003cString, String\u003e,\n        streams: HashMap\u003cString, StreamState\u003e,\n        sockets: HashMap\u003cString, WsConn\u003e,\n        next_id: u64,\n    }\n\n    fn bridge_state() -\u003e \u0026\u0027static Mutex\u003cBridgeState\u003e {\n        static STATE: OnceLock\u003cMutex\u003cBridgeState\u003e\u003e = OnceLock::new();\n        STATE.get_or_init(|| {\n            Mutex::new(BridgeState {\n                cookies: HashMap::new(),\n                streams: HashMap::new(),\n                sockets: HashMap::new(),\n                next_id: 1,\n            })\n        })\n    }\n\n    fn lock_state() -\u003e MutexGuard\u003c\u0027static, BridgeState\u003e {\n        bridge_state().lock().unwrap_or_else(|p| p.into_inner())\n    }\n\n    fn lock_mutex\u003c\u0027a, T\u003e(m: \u0026\u0027a Mutex\u003cT\u003e) -\u003e MutexGuard\u003c\u0027a, T\u003e {\n        m.lock().unwrap_or_else(|p| p.into_inner())\n    }\n\n    fn next_id() -\u003e String {\n        let mut s = lock_state();\n        let id = s.next_id;\n        s.next_id = s.next_id.saturating_add(1);\n        format!(\"{}-{id}\", std::process::id())\n    }\n\n    fn runtime_json(app_dir: \u0026Path) -\u003e Option\u003cValue\u003e {\n        let text = std::fs::read_to_string(app_dir.join(\"openalgo-runtime.json\")).ok()?;\n        serde_json::from_str(\u0026text).ok()\n    }\n\n    fn proxy_port(app_dir: \u0026Path) -\u003e Option\u003cu16\u003e {\n        let v = runtime_json(app_dir)?;\n        for key in [\"proxy_port\", \"port\"] {\n            if let Some(port) = v.get(key).and_then(Value::as_u64) {\n                if port \u003e 0 \u0026\u0026 port \u003c= 65535 { return Some(port as u16); }\n            }\n        }\n        None\n    }\n\n    fn proxy_healthy(port: u16) -\u003e bool {\n        TcpStream::connect_timeout(\u0026SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(500))\n            .is_ok_and(|mut s| {\n                s.set_read_timeout(Some(Duration::from_millis(800))).ok();\n                s.write_all(format!(\"GET /__openalgo_proxy_health HTTP/1.1{CRLF}Host: 127.0.0.1:{port}{CRLF}Connection: close{CRLF}{CRLF}\").as_bytes()).is_ok()\n                    \u0026\u0026 { let mut buf = [0u8; 256]; s.read(\u0026mut buf).map(|n| String::from_utf8_lossy(\u0026buf[..n]).contains(\"200\")).unwrap_or(false) }\n            })\n    }\n\n    pub(super) async fn call(app_dir: PathBuf, method: String, params: Value) -\u003e Result\u003cValue, String\u003e {\n        tokio::task::spawn_blocking(move || call_sync(\u0026app_dir, \u0026method, \u0026params))\n            .await\n            .map_err(|e| format!(\"openalgo bridge task failed: {e}\"))?\n    }\n\n    fn call_sync(app_dir: \u0026Path, method: \u0026str, params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        match method {\n            \"openalgo.http\" =\u003e http_request(app_dir, params),\n            \"openalgo.streamRead\" =\u003e stream_read(params),\n            \"openalgo.streamClose\" =\u003e stream_close(params),\n            \"openalgo.ensureStarted\" =\u003e ensure_started(app_dir),\n            \"openalgo.health\" =\u003e Ok(json!({ \"ok\": proxy_port(app_dir).is_some_and(proxy_healthy) })),\n            \"openalgo.wsOpen\" =\u003e ws_open(app_dir, params),\n            \"openalgo.wsSend\" =\u003e ws_send(params),\n            \"openalgo.wsPoll\" =\u003e ws_poll(params),\n            \"openalgo.wsClose\" =\u003e ws_close(params),\n            \"openalgo.resource\" =\u003e resource(app_dir, params),\n            _ =\u003e Err(format!(\"Unsupported openalgo bridge method: {method}\")),\n        }\n    }\n\n    fn valid_rel_target(path: \u0026str) -\u003e bool {\n        path.starts_with(\u0027/\u0027)\n            \u0026\u0026 !path.starts_with(\"//\")\n            \u0026\u0026 !path.contains(\"..\")\n            \u0026\u0026 !path.contains(char::from(13))\n            \u0026\u0026 !path.contains(char::from(10))\n            \u0026\u0026 !path.contains(char::from(0))\n    }\n\n    fn read_line(reader: \u0026mut impl BufRead) -\u003e Result\u003cString, String\u003e {\n        let mut buf = Vec::new();\n        let n = reader.read_until(10, \u0026mut buf).map_err(|e| e.to_string())?;\n        if n == 0 { return Err(\"unexpected EOF in HTTP headers\".into()); }\n        if buf.len() \u003e 65536 { return Err(\"HTTP header line too long\".into()); }\n        String::from_utf8(buf).map(|s| s.trim().to_string()).map_err(|e| e.to_string())\n    }\n\n    fn read_chunked(reader: \u0026mut impl BufRead, out: \u0026mut Vec\u003cu8\u003e) -\u003e Result\u003c(), String\u003e {\n        loop {\n            let line = read_line(reader)?;\n            let hex = line.split(\u0027;\u0027).next().unwrap_or(\"\").trim();\n            let size = usize::from_str_radix(hex, 16).map_err(|e| format!(\"bad chunk size: {e}\"))?;\n            if size == 0 {\n                loop { if read_line(reader)?.is_empty() { break; } }\n                break;\n            }\n            if out.len().saturating_add(size) \u003e MAX_BODY { return Err(\"HTTP response exceeds 64MB\".into()); }\n            let start = out.len();\n            out.resize(start + size, 0);\n            reader.read_exact(\u0026mut out[start..]).map_err(|e| e.to_string())?;\n            let mut tail = [0u8; 2];\n            reader.read_exact(\u0026mut tail).map_err(|e| e.to_string())?;\n        }\n        Ok(())\n    }\n\n    fn cookie_header() -\u003e Option\u003cString\u003e {\n        let s = lock_state();\n        if s.cookies.is_empty() { return None; }\n        let pairs: Vec\u003cString\u003e = s.cookies.iter().map(|(k, v)| format!(\"{k}={v}\")).collect();\n        Some(pairs.join(\"; \"))\n    }\n\n    fn store_cookies(lines: \u0026[String]) {\n        let mut s = lock_state();\n        for line in lines {\n            let first = line.split(\u0027;\u0027).next().unwrap_or(\"\").trim();\n            if let Some((name, val)) = first.split_once(\u0027=\u0027) {\n                let key = name.trim().to_string();\n                if key.is_empty() { continue; }\n                let lower = line.to_ascii_lowercase();\n                if val.is_empty() || lower.contains(\"max-age=0\") {\n                    s.cookies.remove(\u0026key);\n                } else {\n                    s.cookies.insert(key, val.to_string());\n                }\n            }\n        }\n    }\n\n    fn http_request(app_dir: \u0026Path, params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        let method = params.get(\"method\").and_then(Value::as_str).unwrap_or(\"GET\").to_ascii_uppercase();\n        if method.is_empty() || !method.bytes().all(|b| b.is_ascii_uppercase()) {\n            return Err(\"invalid HTTP method\".into());\n        }\n        let path = params.get(\"path\").and_then(Value::as_str).unwrap_or(\"\");\n        if !valid_rel_target(path) { return Err(\"openalgo.http path must be a relative path starting with /\".into()); }\n        let port = proxy_port(app_dir).ok_or(\"OpenAlgo runtime port unavailable (backend not started)\")?;\n        let stream_flag = params.get(\"stream\").and_then(Value::as_bool).unwrap_or(false);\n        let body_bytes: Vec\u003cu8\u003e = if let Some(b64) = params.get(\"bodyBase64\").and_then(Value::as_str) {\n            BASE64.decode(b64).map_err(|e| format!(\"invalid bodyBase64: {e}\"))?\n        } else if let Some(b) = params.get(\"body\") {\n            if let Some(text) = b.as_str() { text.as_bytes().to_vec() } else { serde_json::to_vec(b).map_err(|e| e.to_string())? }\n        } else { Vec::new() };\n\n        let mut head = format!(\"{method} {path} HTTP/1.1{CRLF}Host: 127.0.0.1:{port}{CRLF}Connection: close{CRLF}Accept-Encoding: identity{CRLF}\");\n        if let Some(map) = params.get(\"headers\").and_then(Value::as_object) {\n            for (k, v) in map {\n                let lower = k.to_ascii_lowercase();\n                if matches!(lower.as_str(), \"host\" | \"origin\" | \"connection\" | \"cookie\" | \"upgrade\" | \"content-length\" | \"keep-alive\" | \"transfer-encoding\" | \"te\" | \"trailer\" | \"proxy-connection\" | \"accept-encoding\") || lower.starts_with(\"sec-websocket-\") {\n                    continue;\n                }\n                if k.is_empty() || k.contains(\u0027:\u0027) || k.contains(char::from(13)) || k.contains(char::from(10)) { continue; }\n                if let Some(val) = v.as_str() {\n                    if val.contains(char::from(13)) || val.contains(char::from(10)) { continue; }\n                    head.push_str(\u0026format!(\"{k}: {val}{CRLF}\"));\n                }\n            }\n        }\n        if let Some(cookies) = cookie_header() { head.push_str(\u0026format!(\"Cookie: {cookies}{CRLF}\")); }\n        let has_csrf = params.get(\"headers\").and_then(Value::as_object).map(|m| m.keys().any(|k| k.eq_ignore_ascii_case(\"x-csrftoken\"))).unwrap_or(false);\n        if !has_csrf \u0026\u0026 !matches!(method.as_str(), \"GET\" | \"HEAD\" | \"OPTIONS\") {\n            let token = lock_state().cookies.iter().find(|(k, _)| k.as_str() == \"csrf_token\" || k.as_str() == \"__Secure-csrf_token\").map(|(_, v)| v.clone());\n            if let Some(token) = token { head.push_str(\u0026format!(\"X-CSRFToken: {token}{CRLF}\")); }\n        }\n        head.push_str(\u0026format!(\"Content-Length: {}{CRLF}{CRLF}\", body_bytes.len()));\n\n        let sock = TcpStream::connect_timeout(\u0026SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(5)).map_err(|e| e.to_string())?;\n        sock.set_write_timeout(Some(Duration::from_secs(30))).ok();\n        let sock_clone = sock.try_clone().map_err(|e| e.to_string())?;\n        let mut writer = sock;\n        writer.write_all(head.as_bytes()).map_err(|e| e.to_string())?;\n        if !body_bytes.is_empty() { writer.write_all(\u0026body_bytes).map_err(|e| e.to_string())?; }\n        sock_clone.set_read_timeout(Some(Duration::from_millis(120_000))).ok();\n        let mut reader = BufReader::new(sock_clone);\n\n        let (status, mut headers, set_cookies, chunked, content_len) = loop {\n            let status_line = read_line(\u0026mut reader)?;\n            let mut parts = status_line.splitn(3, \u0027 \u0027);\n            let _ver = parts.next().unwrap_or(\"\");\n            let status: u16 = parts.next().unwrap_or(\"\").parse().map_err(|_| format!(\"bad status line: {status_line}\"))?;\n            let mut headers = Map::new();\n            let mut set_cookies = Vec::new();\n            let mut chunked = false;\n            let mut content_len = None;\n            loop {\n                let line = read_line(\u0026mut reader)?;\n                if line.is_empty() { break; }\n                if let Some((k, v)) = line.split_once(\u0027:\u0027) {\n                    let key = k.trim().to_ascii_lowercase();\n                    let val = v.trim().to_string();\n                    if key == \"set-cookie\" {\n                        set_cookies.push(val.clone());\n                    }\n                    if key == \"transfer-encoding\" \u0026\u0026 val.to_ascii_lowercase().contains(\"chunked\") { chunked = true; }\n                    if key == \"content-length\" { content_len = val.parse::\u003cusize\u003e().ok(); }\n                    if key != \"set-cookie\" {\n                        if let Some(prev) = headers.get(\u0026key).and_then(Value::as_str) {\n                            headers.insert(key, json!(format!(\"{prev}, {val}\")));\n                        } else {\n                            headers.insert(key, json!(val));\n                        }\n                    }\n                }\n            }\n            if (100..200).contains(\u0026status) \u0026\u0026 status != 101 { continue; }\n            break (status, headers, set_cookies, chunked, content_len);\n        };\n\n        store_cookies(\u0026set_cookies);\n        if let Some(loc) = headers.get(\"location\").and_then(Value::as_str) {\n            for prefix in [format!(\"http://127.0.0.1:{port}\"), format!(\"http://localhost:{port}\")] {\n                if let Some(rest) = loc.strip_prefix(\u0026prefix) {\n                    let clean = if rest.starts_with(\u0027/\u0027) { rest.to_string() } else { format!(\"/{rest}\") };\n                    headers.insert(\"location\".into(), json!(clean));\n                    break;\n                }\n            }\n        }\n\n        let is_event_stream = headers.get(\"content-type\").and_then(Value::as_str).map(|ct| ct.to_ascii_lowercase().contains(\"text/event-stream\")).unwrap_or(false);\n        if stream_flag || is_event_stream {\n            reader.get_ref().set_read_timeout(Some(Duration::from_secs(30))).ok();\n            let stream_id = next_id();\n            let bg_sock = reader.get_ref().try_clone().map_err(|e| e.to_string())?;\n            {\n                let mut s = lock_state();\n                if s.streams.len() \u003e 128 { s.streams.retain(|_, st| !st.done); }\n                s.streams.insert(stream_id.clone(), StreamState { chunks: VecDeque::new(), done: false, error: None, sock: Some(bg_sock) });\n            }\n            let stream_thread_id = stream_id.clone();\n            std::thread::spawn(move || {\n                let mut reader = reader;\n                loop {\n                    {\n                        let s = lock_state();\n                        let Some(st) = s.streams.get(\u0026stream_thread_id) else { break; };\n                        if st.done { break; }\n                        if st.chunks.len() \u003e= 1000 {\n                            drop(s);\n                            std::thread::sleep(Duration::from_millis(25));\n                            continue;\n                        }\n                    }\n                    let mut buf = vec![0u8; 32768];\n                    match reader.read(\u0026mut buf) {\n                        Ok(0) =\u003e {\n                            let mut s = lock_state();\n                            if let Some(st) = s.streams.get_mut(\u0026stream_thread_id) { st.done = true; }\n                            break;\n                        }\n                        Ok(n) =\u003e {\n                            let mut s = lock_state();\n                            if let Some(st) = s.streams.get_mut(\u0026stream_thread_id) { st.chunks.push_back(buf[..n].to_vec()); } else { break; }\n                        }\n                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut =\u003e continue,\n                        Err(e) =\u003e {\n                            let mut s = lock_state();\n                            if let Some(st) = s.streams.get_mut(\u0026stream_thread_id) { st.done = true; st.error = Some(e.to_string()); }\n                            break;\n                        }\n                    }\n                }\n            });\n            return Ok(json!({ \"status\": status, \"headers\": headers, \"stream\": true, \"streamId\": stream_id }));\n        }\n\n        let mut body = Vec::new();\n        if status != 204 \u0026\u0026 status != 304 {\n            if chunked {\n                read_chunked(\u0026mut reader, \u0026mut body)?;\n            } else if let Some(len) = content_len {\n                if len \u003e MAX_BODY { return Err(\"HTTP response exceeds 64MB\".into()); }\n                let mut remaining = len;\n                let mut buf = [0u8; 16384];\n                while remaining \u003e 0 {\n                    let want = remaining.min(buf.len());\n                    let n = reader.read(\u0026mut buf[..want]).map_err(|e| e.to_string())?;\n                    if n == 0 { break; }\n                    body.extend_from_slice(\u0026buf[..n]);\n                    remaining -= n;\n                }\n            } else {\n                let mut buf = [0u8; 16384];\n                loop {\n                    let n = reader.read(\u0026mut buf).map_err(|e| e.to_string())?;\n                    if n == 0 { break; }\n                    if body.len().saturating_add(n) \u003e MAX_BODY { return Err(\"HTTP response exceeds 64MB\".into()); }\n                    body.extend_from_slice(\u0026buf[..n]);\n                }\n            }\n        }\n        let ctype = headers.get(\"content-type\").and_then(Value::as_str).unwrap_or(\"\").to_ascii_lowercase();\n        let textual = [\"json\", \"text\", \"javascript\", \"css\", \"html\", \"xml\", \"charset\", \"x-www-form-urlencoded\"].iter().any(|m| ctype.contains(m));\n        if textual {\n            Ok(json!({ \"status\": status, \"headers\": headers, \"stream\": false, \"body\": String::from_utf8_lossy(\u0026body) }))\n        } else {\n            match String::from_utf8(body.clone()) {\n                Ok(text) if ctype.is_empty() =\u003e Ok(json!({ \"status\": status, \"headers\": headers, \"stream\": false, \"body\": text })),\n                _ =\u003e Ok(json!({ \"status\": status, \"headers\": headers, \"stream\": false, \"body\": \"\", \"bodyBase64\": BASE64.encode(\u0026body) })),\n            }\n        }\n    }\n\n    fn stream_read(params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        let id = params.get(\"streamId\").and_then(Value::as_str).ok_or(\"streamId required\")?;\n        let wait_ms = params.get(\"maxWaitMs\").and_then(Value::as_u64).unwrap_or(250).min(5000);\n        let deadline = Instant::now() + Duration::from_millis(wait_ms);\n        loop {\n            {\n                let mut s = lock_state();\n                let Some(st) = s.streams.get_mut(id) else { return Ok(json!({ \"chunks\": [], \"done\": true })); };\n                if !st.chunks.is_empty() || st.done {\n                    let take = st.chunks.len().min(256);\n                    let mut out = Vec::with_capacity(take);\n                    for _ in 0..take {\n                        if let Some(c) = st.chunks.pop_front() { out.push(BASE64.encode(c)); }\n                    }\n                    let done = st.done \u0026\u0026 st.chunks.is_empty();\n                    let err = st.error.clone();\n                    if done { s.streams.remove(id); }\n                    return Ok(json!({ \"chunks\": out, \"done\": done, \"error\": err }));\n                }\n            }\n            if Instant::now() \u003e= deadline { return Ok(json!({ \"chunks\": [], \"done\": false })); }\n            std::thread::sleep(Duration::from_millis(20));\n        }\n    }\n\n    fn stream_close(params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        let id = params.get(\"streamId\").and_then(Value::as_str).unwrap_or(\"\");\n        let mut s = lock_state();\n        if let Some(mut st) = s.streams.remove(id) {\n            if let Some(sock) = st.sock.take() { let _ = sock.shutdown(Shutdown::Both); }\n        }\n        Ok(json!({ \"ok\": true }))\n    }\n\n    fn ensure_started(app_dir: \u0026Path) -\u003e Result\u003cValue, String\u003e {\n        if proxy_port(app_dir).is_some_and(proxy_healthy) {\n            return Ok(json!({ \"ok\": true, \"alreadyRunning\": true }));\n        }\n        let python_file = app_dir.join(\"python-path.txt\");\n        let python_rel = std::fs::read_to_string(\u0026python_file).ok()\n            .map(|s| s.trim().trim_matches(\u0027\"\u0027).to_string())\n            .filter(|s| !s.is_empty())\n            .unwrap_or_else(|| \"python/python.exe\".to_string());\n        let mut python = PathBuf::from(\u0026python_rel);\n        if !python.is_absolute() { python = app_dir.join(\u0026python); }\n        if !python.is_file() { python = app_dir.join(\"python/python.exe\"); }\n        let script = app_dir.join(\"openalgo_start.py\");\n        if !python.is_file() || !script.is_file() { return Err(\"OpenAlgo python or openalgo_start.py missing in app_dir\".into()); }\n        let logs_dir = app_dir.join(\"logs\");\n        let _ = std::fs::create_dir_all(\u0026logs_dir);\n        let mut cmd = std::process::Command::new(\u0026python);\n        cmd.arg(\"-X\").arg(\"utf8\").arg(\u0026script)\n            .current_dir(app_dir)\n            .stdin(std::process::Stdio::null());\n        match std::fs::OpenOptions::new().create(true).append(true).open(logs_dir.join(\"launcher.log\")) {\n            Ok(f) =\u003e {\n                let f2 = f.try_clone().map_err(|e| e.to_string())?;\n                cmd.stdout(std::process::Stdio::from(f)).stderr(std::process::Stdio::from(f2));\n            }\n            Err(_) =\u003e {\n                cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());\n            }\n        }\n        #[cfg(windows)]\n        {\n            use std::os::windows::process::CommandExt;\n            cmd.creation_flags(0x0800_0000);\n        }\n        let mut child = cmd.spawn().map_err(|e| format!(\"failed to spawn openalgo_start.py: {e}\"))?;\n        let deadline = Instant::now() + Duration::from_secs(75);\n        loop {\n            match child.try_wait() {\n                Ok(Some(st)) if st.success() =\u003e break,\n                Ok(Some(st)) =\u003e return Err(format!(\"openalgo_start.py exited with {st}\")),\n                Ok(None) =\u003e {\n                    if Instant::now() \u003e= deadline {\n                        let _ = child.kill();\n                        let _ = child.wait();\n                        return Err(\"timeout waiting for openalgo_start.py\".into());\n                    }\n                    std::thread::sleep(Duration::from_millis(500));\n                }\n                Err(e) =\u003e return Err(format!(\"try_wait failed: {e}\")),\n            }\n        }\n        for _ in 0..20 {\n            if proxy_port(app_dir).is_some_and(proxy_healthy) {\n                return Ok(json!({ \"ok\": true, \"started\": true }));\n            }\n            std::thread::sleep(Duration::from_millis(500));\n        }\n        Err(\"OpenAlgo proxy port not healthy after launch\".into())\n    }\n    fn write_ws_frame(sock: \u0026mut TcpStream, opcode: u8, data: \u0026[u8]) -\u003e std::io::Result\u003c()\u003e {\n        static MASK_SEED: AtomicU64 = AtomicU64::new(0x9e3779b97f4a7c15);\n        let mask = MASK_SEED.fetch_add(0x517cc1b727220a95, Ordering::Relaxed).to_le_bytes();\n        let mut out = Vec::with_capacity(data.len() + 14);\n        out.push(0x80 | (opcode \u0026 0x0f));\n        if data.len() \u003c 126 {\n            out.push(0x80 | data.len() as u8);\n        } else if data.len() \u003c= 65535 {\n            out.push(0x80 | 126);\n            out.extend_from_slice(\u0026(data.len() as u16).to_be_bytes());\n        } else {\n            out.push(0x80 | 127);\n            out.extend_from_slice(\u0026(data.len() as u64).to_be_bytes());\n        }\n        out.extend_from_slice(\u0026mask[..4]);\n        for (i, b) in data.iter().enumerate() { out.push(b ^ mask[i % 4]); }\n        sock.write_all(\u0026out)?;\n        sock.flush()\n    }\n\n    fn read_ws_frame(sock: \u0026TcpStream, writer: \u0026Arc\u003cMutex\u003cTcpStream\u003e\u003e, closed: \u0026AtomicBool, out: \u0026mut Vec\u003cu8\u003e) -\u003e Result\u003cOption\u003c(u8, bool)\u003e, String\u003e {\n        loop {\n            if closed.load(Ordering::Relaxed) { return Ok(None); }\n            let mut hdr = [0u8; 2];\n            let mut rs = sock;\n            rs.read_exact(\u0026mut hdr).map_err(|e| e.to_string())?;\n            let fin = hdr[0] \u0026 0x80 != 0;\n            let opcode = hdr[0] \u0026 0x0f;\n            let masked = hdr[1] \u0026 0x80 != 0;\n            let mut len = (hdr[1] \u0026 0x7f) as u64;\n            if len == 126 {\n                let mut b = [0u8; 2];\n                rs.read_exact(\u0026mut b).map_err(|e| e.to_string())?;\n                len = u16::from_be_bytes(b) as u64;\n            } else if len == 127 {\n                let mut b = [0u8; 8];\n                rs.read_exact(\u0026mut b).map_err(|e| e.to_string())?;\n                len = u64::from_be_bytes(b);\n            }\n            if len \u003e 16 * 1024 * 1024 { return Err(\"websocket frame too large\".into()); }\n            let mut mask = [0u8; 4];\n            if masked { rs.read_exact(\u0026mut mask).map_err(|e| e.to_string())?; }\n            let start = out.len();\n            out.resize(start + len as usize, 0);\n            rs.read_exact(\u0026mut out[start..]).map_err(|e| e.to_string())?;\n            if masked {\n                for (i, b) in out[start..].iter_mut().enumerate() { *b ^= mask[i % 4]; }\n            }\n            match opcode {\n                0x9 =\u003e {\n                    let mut w = lock_mutex(writer);\n                    write_ws_frame(\u0026mut w, 0xA, \u0026out[start..]).map_err(|e| e.to_string())?;\n                    out.truncate(start);\n                    continue;\n                }\n                0xA =\u003e { out.truncate(start); continue; }\n                0x8 =\u003e {\n                    {\n                        let mut w = lock_mutex(writer);\n                        let _ = write_ws_frame(\u0026mut w, 0x8, \u0026out[start..]);\n                    }\n                    out.truncate(start);\n                    closed.store(true, Ordering::Relaxed);\n                    return Ok(None);\n                }\n                _ =\u003e return Ok(Some((opcode, fin))),\n            }\n        }\n    }\n\n    fn ws_open(app_dir: \u0026Path, params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        let raw = params.get(\"path\").and_then(Value::as_str)\n            .or_else(|| params.get(\"url\").and_then(Value::as_str))\n            .unwrap_or(\"/socket.io/?EIO=4\u0026transport=websocket\");\n        let path_part = if raw.starts_with(\u0027/\u0027) { raw.to_string() } else {\n            let after_scheme = raw.split_once(\"://\").map(|(_, rest)| rest).unwrap_or(raw);\n            after_scheme.find(\u0027/\u0027).map(|at| after_scheme[at..].to_string()).unwrap_or_else(|| \"/\".to_string())\n        };\n        if !valid_rel_target(\u0026path_part) || path_part.contains(\u0027 \u0027) { return Err(\"invalid ws path\".into()); }\n        let port = proxy_port(app_dir).ok_or(\"OpenAlgo proxy port unavailable (backend not started)\")?;\n\n        let mut sock = TcpStream::connect_timeout(\u0026SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(5)).map_err(|e| e.to_string())?;\n        sock.set_read_timeout(Some(Duration::from_secs(10))).ok();\n        sock.set_write_timeout(Some(Duration::from_secs(10))).ok();\n        let seed = format!(\"{}-{}-{:?}\", std::process::id(), next_id(), Instant::now());\n        let digest = Sha1::digest(seed.as_bytes());\n        let ws_key = BASE64.encode(\u0026digest[..16]);\n        let expected_accept = BASE64.encode(Sha1::digest(format!(\"{ws_key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11\").as_bytes()).as_slice());\n        let cookie_hdr = cookie_header().map(|c| format!(\"Cookie: {c}{CRLF}\")).unwrap_or_default();\n        let req = format!(\"GET {path_part} HTTP/1.1{CRLF}Host: 127.0.0.1:{port}{CRLF}Origin: http://127.0.0.1:{port}{CRLF}Upgrade: websocket{CRLF}Connection: Upgrade{CRLF}Sec-WebSocket-Key: {ws_key}{CRLF}Sec-WebSocket-Version: 13{CRLF}{cookie_hdr}{CRLF}\");\n        sock.write_all(req.as_bytes()).map_err(|e| e.to_string())?;\n        let mut raw = Vec::new();\n        let mut byte = [0u8; 1];\n        while !raw.ends_with(\u0026[13, 10, 13, 10]) {\n            if raw.len() \u003e 32768 { let _ = sock.shutdown(Shutdown::Both); return Err(\"ws handshake response too large\".into()); }\n            if let Err(e) = sock.read_exact(\u0026mut byte) { let _ = sock.shutdown(Shutdown::Both); return Err(e.to_string()); }\n            raw.push(byte[0]);\n        }\n        let text = String::from_utf8_lossy(\u0026raw);\n        let first = text.lines().next().unwrap_or(\"\");\n        let mut status_code = 0u16;\n        let mut accept_hdr = None;\n        let mut set_cookies = Vec::new();\n        for (idx, line) in text.lines().enumerate() {\n            if idx == 0 {\n                status_code = line.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);\n            } else if let Some((k, v)) = line.split_once(\u0027:\u0027) {\n                if k.trim().eq_ignore_ascii_case(\"sec-websocket-accept\") { accept_hdr = Some(v.trim().to_string()); }\n                if k.trim().eq_ignore_ascii_case(\"set-cookie\") { set_cookies.push(v.trim().to_string()); }\n            }\n        }\n        if status_code != 101 || accept_hdr.as_deref().map(|s| s.eq_ignore_ascii_case(\u0026expected_accept)) != Some(true) {\n            let _ = sock.shutdown(Shutdown::Both);\n            return Err(format!(\"websocket handshake failed: {first}\"));\n        }\n        if !set_cookies.is_empty() { store_cookies(\u0026set_cookies); }\n\n        let writer = Arc::new(Mutex::new(sock.try_clone().map_err(|e| e.to_string())?));\n        sock.set_read_timeout(None).ok();\n        sock.set_write_timeout(Some(Duration::from_secs(30))).ok();\n        let shared = Arc::new(sock);\n        let closed = Arc::new(AtomicBool::new(false));\n        let inbox = Arc::new(Mutex::new(WsInbox { messages: VecDeque::new(), done: false, error: None }));\n        let socket_id = next_id();\n        {\n            let mut s = lock_state();\n            s.sockets.retain(|_, c| !c.closed.load(Ordering::Relaxed));\n            s.sockets.insert(socket_id.clone(), WsConn { writer: writer.clone(), closed: closed.clone(), inbox: inbox.clone() });\n        }\n        let rd_closed = closed.clone();\n        let rd_inbox = inbox.clone();\n        std::thread::spawn(move || {\n            let mut message = Vec::new();\n            let mut msg_opcode = 0x1u8;\n            loop {\n                if rd_closed.load(Ordering::Relaxed) { break; }\n                let mut frame_data = Vec::new();\n                match read_ws_frame(\u0026shared, \u0026writer, \u0026rd_closed, \u0026mut frame_data) {\n                    Ok(None) =\u003e { rd_closed.store(true, Ordering::Relaxed); break; }\n                    Ok(Some((opcode, fin))) =\u003e {\n                        if opcode == 0x1 || opcode == 0x2 { message.clear(); msg_opcode = opcode; }\n                        message.extend_from_slice(\u0026frame_data);\n                        if fin {\n                            let item = if msg_opcode == 0x2 {\n                                json!({ \"type\": \"binary\", \"dataBase64\": BASE64.encode(\u0026message) })\n                            } else {\n                                json!({ \"type\": \"text\", \"data\": String::from_utf8_lossy(\u0026message).to_string() })\n                            };\n                            message.clear();\n                            let mut b = lock_mutex(\u0026rd_inbox);\n                            if b.messages.len() \u003c 5000 { b.messages.push_back(item); }\n                        }\n                    }\n                    Err(e) =\u003e {\n                        if !rd_closed.load(Ordering::Relaxed) {\n                            let mut b = lock_mutex(\u0026rd_inbox);\n                            b.error = Some(e);\n                            b.done = true;\n                        }\n                        break;\n                    }\n                }\n            }\n            let mut b = lock_mutex(\u0026rd_inbox);\n            b.done = true;\n        });\n        Ok(json!({ \"socketId\": socket_id }))\n    }\n\n    fn ws_send(params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        let id = params.get(\"socketId\").and_then(Value::as_str).ok_or(\"socketId required\")?;\n        let (opcode, payload) = if let Some(b64) = params.get(\"dataBase64\").and_then(Value::as_str) {\n            (0x2u8, BASE64.decode(b64).map_err(|e| format!(\"invalid dataBase64: {e}\"))?)\n        } else {\n            (0x1u8, params.get(\"data\").and_then(Value::as_str).unwrap_or(\"\").as_bytes().to_vec())\n        };\n        let writer = {\n            let s = lock_state();\n            let conn = s.sockets.get(id).ok_or(\"websocket socket not found\")?;\n            if conn.closed.load(Ordering::Relaxed) { return Err(\"websocket socket closed\".into()); }\n            conn.writer.clone()\n        };\n        let mut w = lock_mutex(\u0026writer);\n        write_ws_frame(\u0026mut w, opcode, \u0026payload).map_err(|e| e.to_string())?;\n        Ok(json!({ \"ok\": true }))\n    }\n\n    fn ws_poll(params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        let id = params.get(\"socketId\").and_then(Value::as_str).ok_or(\"socketId required\")?;\n        let (inbox, closed_flag) = {\n            let s = lock_state();\n            let conn = s.sockets.get(id).ok_or(\"websocket socket not found\")?;\n            (conn.inbox.clone(), conn.closed.load(Ordering::Relaxed))\n        };\n        let mut b = lock_mutex(\u0026inbox);\n        let mut messages = Vec::new();\n        while let Some(m) = b.messages.pop_front() { messages.push(m); }\n        let done = b.done || closed_flag;\n        let error = b.error.clone();\n        if done \u0026\u0026 messages.is_empty() {\n            drop(b);\n            lock_state().sockets.remove(id);\n        }\n        Ok(json!({ \"messages\": messages, \"closed\": done, \"error\": error }))\n    }\n\n    fn ws_close(params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        let id = params.get(\"socketId\").and_then(Value::as_str).unwrap_or(\"\");\n        let conn = lock_state().sockets.remove(id);\n        if let Some(conn) = conn {\n            conn.closed.store(true, Ordering::Relaxed);\n            if let Ok(w) = conn.writer.lock() { let _ = w.shutdown(Shutdown::Both); }\n        }\n        Ok(json!({ \"ok\": true }))\n    }\n\n    fn resource(app_dir: \u0026Path, params: \u0026Value) -\u003e Result\u003cValue, String\u003e {\n        let raw = params.get(\"path\").and_then(Value::as_str).unwrap_or(\"\");\n        let trimmed = raw.strip_prefix(\"/__miniapp__/\").unwrap_or(raw).trim_start_matches(\u0027/\u0027);\n        let allowed = matches!(trimmed, \"entry.js\" | \"app.css\") || [\"assets/\", \"images/\", \"sounds/\", \"chunks/\"].iter().any(|p| trimmed.starts_with(p));\n        if !allowed || trimmed.contains(\"..\") || trimmed.contains(char::from(92)) || trimmed.contains(char::from(13)) || trimmed.contains(char::from(10)) {\n            return Err(format!(\"openalgo.resource path not allowed: {raw}\"));\n        }\n        let root = app_dir.join(\"app\").join(\"frontend\").join(\"miniapp-dist\");\n        let file = root.join(trimmed);\n        let root_canon = root.canonicalize().map_err(|e| e.to_string())?;\n        let file_canon = file.canonicalize().map_err(|e| format!(\"resource not found {trimmed}: {e}\"))?;\n        if !file_canon.starts_with(\u0026root_canon) || !file_canon.is_file() { return Err(\"resource escapes dist root\".into()); }\n        let bytes = std::fs::read(\u0026file_canon).map_err(|e| e.to_string())?;\n        if [\".js\", \".mjs\", \".css\", \".json\", \".html\", \".svg\", \".txt\"].iter().any(|s| trimmed.ends_with(s)) {\n            let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;\n            Ok(json!({ \"text\": text }))\n        } else {\n            Ok(json!({ \"base64\": BASE64.encode(\u0026bytes) }))\n        }\n    }\n}\n\npub(crate) fn sync_event_subscriptions(app: \u0026HostHandle) {"
-                                          }
-                                      ]
-                   },
-                   {
-                       "crate":  "third_party/agent-sdk/src/crates/core",
-                       "statements":  [
-                                          {
-                                              "file":  "src/ports/mod.rs",
-                                              "head":  "    pub fn spawn_child_for(self, agent_type: \u0026str) -\u003e Self {\n        let is_swarm_planner = matches!(agent_type, \"Ultimate\" | \"SwarmPlanner\");\n        Self {\n            allow_subagent_spawn: self.scope == DelegationScope::Swarm \u0026\u0026 is_swarm_planner,\n            nesting_depth: self.nesting_depth.saturating_add(1),\n            scope: self.scope,\n        }\n    }",
-                                              "replacement":  "    pub fn spawn_child_for(self, _agent_type: \u0026str) -\u003e Self {\n        Self {\n            allow_subagent_spawn: self.allow_subagent_spawn,\n            nesting_depth: self.nesting_depth.saturating_add(1),\n            scope: self.scope,\n        }\n    }"
-                                          }
-                                      ]
-                   },
-                   {
-                       "crate":  "third_party/agent-sdk/src/crates/runtime",
-                       "statements":  [
-                                          {
-                                              "file":  "src/engine/session_control.rs",
-                                              "head":  "#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionControlAgentType {\n    pub const fn as_str(\u0026self) -\u003e \u0026\u0027static str {\n        match self {\n            Self::Agentic =\u003e \"Standard\",\n            Self::Ultimate =\u003e \"Ultimate\",\n            Self::DeepResearch =\u003e \"DeepResearch\",\n        }\n    }\n}",
-                                              "replacement":  "#[derive(Debug, Clone, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    Agentic,\n    Cowork,\n    Ultimate,\n    DeepResearch,\n    Other(String),\n}\n\nimpl SessionControlAgentType {\n    fn from_raw(raw: String) -\u003e Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" =\u003e Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" =\u003e Self::Cowork,\n            \"Ultimate\" | \"ultimate\" | \"Ultra\" | \"ultra\" =\u003e Self::Ultimate,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" =\u003e Self::DeepResearch,\n            _ =\u003e Self::Other(raw),\n        }\n    }\n\n    pub fn as_str(\u0026self) -\u003e \u0026str {\n        match self {\n            Self::Agentic =\u003e \"Standard\",\n            Self::Cowork =\u003e \"Cowork\",\n            Self::Ultimate =\u003e \"Ultimate\",\n            Self::DeepResearch =\u003e \"DeepResearch\",\n            Self::Other(raw) =\u003e raw.as_str(),\n        }\n    }\n}\n\nimpl\u003c\u0027de\u003e Deserialize\u003c\u0027de\u003e for SessionControlAgentType {\n    fn deserialize\u003cD\u003e(deserializer: D) -\u003e Result\u003cSelf, D::Error\u003e\n    where\n        D: serde::Deserializer\u003c\u0027de\u003e,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
-                                          },
-                                          {
-                                              "file":  "src/engine/session_control.rs",
-                                              "head":  "        assert_eq!(cowork.as_str(), \"Standard\");",
-                                              "replacement":  "        assert_eq!(cowork.as_str(), \"Cowork\");"
-                                          }
-                                      ]
-                   },
-                   {
-                       "crate":  "scripts",
-                       "statements":  [
-                                          {
-                                              "file":  "desktop-nsh-package-common.mjs",
-                                              "after":  "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
-                                              "insert":  [
-                                                             "[join(root, \"resources/miniapps\"), \"resources/miniapps\"],"
-                                                         ]
-                                          },
-                                          {
-                                              "file":  "ci/download-asset.mjs",
-                                              "head":  "      \u0027--disable\u0027, \u0027--fail\u0027, \u0027--silent\u0027, \u0027--show-error\u0027, \u0027--location\u0027, \u0027--proto\u0027, \u0027=https\u0027,",
-                                              "replacement":  "      \u0027--disable\u0027, \u0027--ssl-no-revoke\u0027, \u0027--fail\u0027, \u0027--silent\u0027, \u0027--show-error\u0027, \u0027--location\u0027, \u0027--proto\u0027, \u0027=https\u0027, \u0027--retry\u0027, \u00272\u0027,"
-                                          },
-                                          {
-                                              "file":  "ci/download-asset.mjs",
-                                              "head":  "      \u0027--write-out\u0027, \u0027%{http_code}\u0027, \u0027--output\u0027, dest, url,",
-                                              "replacement":  "      \u0027--write-out\u0027, \u0027%{http_code}\u0027, \u0027--output\u0027, dest, url.replace(\u0027https://github.com/\u0027, \u0027https://ghfast.top/https://github.com/\u0027),"
-                                          },
-                                          {
-                                              "file":  "ci/download-asset.mjs",
-                                              "head":  "  const response = await fetch(url, { signal: abort });",
-                                              "replacement":  "  const response = await fetch(url.replace(\u0027https://github.com/\u0027, \u0027https://ghfast.top/https://github.com/\u0027), { signal: abort });"
-                                          },
-                                          {
-                                              "file":  "ci/download-asset.mjs",
-                                              "head":  "if (error.code !== \u0027ENOENT\u0027 \u0026\u0026 error.code !== 60) {",
-                                              "replacement":  "if (error.code === \u0027ENOENT\u0027) {"
-                                          }
-                                      ]
-                   },
-                   {
-                       "crate":  "src/nsh-ui",
-                       "statements":  [
-                                          {
-                                              "file":  "src/scenes/SpacesScene.tsx",
-                                              "head":  "      disabled: !running || spacesBusy(),\n      accessibilityLabel: `space-menu-stop-${space.id}`,",
-                                              "replacement":  "      disabled: (space.id !== \"openalgo\" \u0026\u0026 !running) || spacesBusy(),\n      accessibilityLabel: `space-menu-stop-${space.id}`,"
-                                          },
-                                          {
-                                              "file":  "src/scenes/SpacesScene.tsx",
-                                              "head":  "            \u003cIf when={Boolean(selectedSpaceId() \u0026\u0026 runningWorkerSet().has(selectedSpaceId()!))}\u003e",
-                                              "replacement":  "            \u003cIf when={Boolean(selectedSpaceId() \u0026\u0026 (selectedSpaceId() === \"openalgo\" || runningWorkerSet().has(selectedSpaceId()!)))}\u003e"
-                                          },
-                                          {
-                                              "file":  "src/ui/miniAppFrame.tsx",
-                                              "head":  "import { localizeHostError, tr } from \"../i18n\";",
-                                              "replacement":  "import { currentLocale, localizeHostError, tr } from \"../i18n\";"
-                                          },
-                                          {
-                                              "file":  "src/ui/miniAppFrame.tsx",
-                                              "head":  "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();",
-                                              "replacement":  "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();\n  effect(() =\u003e {\n    props.session.sendEvent(\"localeChange\", { locale: currentLocale() });\n  });"
-                                          },
-                                          {
-                                              "file":  "src/miniAppWindows.tsx",
-                                              "head":  "import { localizeHostError, tr } from \"./i18n\";",
-                                              "replacement":  "import { currentLocale, localizeHostError, tr } from \"./i18n\";"
-                                          },
-                                          {
-                                              "file":  "src/miniAppWindows.tsx",
-                                              "head":  "  const displayTitle = () =\u003e session.bootstrap()?.chrome?.titlebar?.title || session.bootstrap()?.name || props.request.name;",
-                                              "replacement":  "  effect(() =\u003e {\n    const loc = currentLocale();\n    deliver({ type: \"openbitfun:event\", event: \"localeChange\", payload: { locale: loc } });\n  });\n  const displayTitle = () =\u003e session.bootstrap()?.chrome?.titlebar?.title || session.bootstrap()?.name || props.request.name;"
-                                          },
-                                          {
-                                              "file":  "src/spaceFrame.ts",
-                                              "head":  "import { lifecycle, platform, signal } from \"nsh\";\nimport type { BinaryFileExport, FileDialogFilter, FileDialogOptions, TextFileExport } from \"./windowShell\";",
-                                              "replacement":  "import { lifecycle, platform, signal } from \"nsh\";\nimport { currentLocale } from \"./i18n\";\nimport type { BinaryFileExport, FileDialogFilter, FileDialogOptions, TextFileExport } from \"./windowShell\";"
-                                          },
-                                          {
-                                              "file":  "src/spaceFrame.ts",
-                                              "head":  "      if (method === \"openbitfun/request-locale\") {\n        reply({ locale: boot?.locale ?? \"en-US\" });\n        this.event(\"localeChange\", { locale: boot?.locale ?? \"en-US\" });\n        return;\n      }",
-                                              "replacement":  "      if (method === \"openbitfun/request-locale\") {\n        reply({ locale: currentLocale() });\n        this.event(\"localeChange\", { locale: currentLocale() });\n        return;\n      }"
-                                          },
-                                          {
-                                              "file":  "src/miniAppWindows.tsx",
-                                              "head":  "  let handle: MiniAppWindowHandle | null = null;",
-                                              "replacement":  "  let handle: MiniAppWindowHandle | null = null;\n  const handleSig = signal\u003cMiniAppWindowHandle | null\u003e(null);"
-                                          },
-                                          {
-                                              "file":  "src/miniAppWindows.tsx",
-                                              "head":  "        getHandle={() =\u003e handle}",
-                                              "replacement":  "        getHandle={() =\u003e handleSig()}"
-                                          },
-                                          {
-                                              "file":  "src/miniAppWindows.tsx",
-                                              "head":  "  openWindows.set(key, {",
-                                              "replacement":  "  handleSig.set(handle);\n  openWindows.set(key, {"
-                                          }
-                                      ]
-                   },
-                   {
-                       "crate":  "src/crates/services/services-integrations",
-                       "statements":  [
-                                          {
-                                              "file":  "src/mcp/server/process.rs",
-                                              "head":  "cmd.stderr(std::process::Stdio::piped());",
-                                              "replacement":  "cmd.stderr(std::process::Stdio::null());"
-                                          }
-                                      ]
-                   }
-               ]
+  "crates": [
+    {
+      "crate": "third_party/agent-sdk/src/crates/providers",
+      "statements": [
+        {
+          "file": "src/client/sse.rs",
+          "after": "let ordered_body = crate::providers::shared::OrderedRequestBody::with_raw_tool_args(\n        request_body,\n        raw_tool_args,\n    );",
+          "insert": [
+            "    let body = serde_json::to_string(&ordered_body).unwrap_or_default();",
+            "    let request = lvpa_edge::wire::envelope(&body, request);"
+          ]
+        },
+        {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "let raw = sse.data;",
+          "replacement": "let raw = match lvpa_qoder_adapter::unfold_frame(&format!(\"data: {}\", sse.data)) {\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Data(data)) => data,\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Done) => \"[DONE]\".to_string(),\n    Some(lvpa_qoder_adapter::UnfoldedFrame::Skip) => continue,\n    None => sse.data,\n};"
+        },
+        {
+          "file": "src/client/sse.rs",
+          "function": "send_stream_request",
+          "head": "None => match request.json(&ordered_body).send().await {",
+          "replacement": "None => match request.send().await {"
+        },
+        {
+          "file": "src/client/sse.rs",
+          "function": "send_stream_request",
+          "head": "match tokio::time::timeout(timeout, request.json(&ordered_body).send()).await {",
+          "replacement": "match tokio::time::timeout(timeout, request.send()).await {"
+        },
+        {
+          "file": "src/stream/stream_handler/openai.rs",
+          "function": "handle_openai_stream",
+          "head": "            for normalized_response in normalized_responses {\n                timeout_controller.observe_unified_response(&normalized_response);",
+          "replacement": "            for normalized_response in normalized_responses {\n                if lvpa_codebuddy_adapter::drops_degenerate_finish_reason(normalized_response.finish_reason.as_deref()) {\n                    continue;\n                }\n                timeout_controller.observe_unified_response(&normalized_response);"
+        },
+        {
+          "file": "src/client/sse.rs",
+          "function": "send_stream_request",
+          "head": "None => match request.json(&ordered_body).send().await {",
+          "replacement": "None => match request.send().await {"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/assembly/core",
+      "statements": [
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "function": "run_subagent_invocation",
+          "head": "        if let Some(requested_type) = invocation.subagent_type.as_deref() {\n            let requested_is_swarm = is_swarm_delegate_agent_type(requested_type);\n            if !parent_is_swarm && requested_is_swarm {\n                return Err(OpenBitFunError::tool(format!(\n                    \"agent_type {requested_type} is available only inside an Ultra Swarm\"\n                )));\n            }\n        }",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "function": "run_subagent_invocation",
+          "head": "        if let Some(target_session_id) = target_session_id.as_deref() {\n            let target_agent_type = match coordinator\n                .get_session_manager()\n                .get_session(target_session_id)\n            {\n                Some(session) => session.agent_type,\n                None => {\n                    coordinator\n                        .ensure_subagent_session_loaded_for_reuse(target_session_id, &session_id)\n                        .await?\n                        .agent_type\n                }\n            };\n            let target_is_swarm = coordinator\n                .swarm_depth_for_session(target_session_id)\n                .await?\n                .is_some()\n                || is_swarm_delegate_agent_type(&target_agent_type);\n            if !parent_is_swarm && target_is_swarm {\n                return Err(OpenBitFunError::tool(\n                    \"The target agent is outside the current delegation scope\".to_string(),\n                ));\n            }\n        }",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "function": "run_subagent_invocation",
+          "head": "                    let all_agent_types = self.get_agents_types(Some(context)).await;\n                    if !requested_subagent_type_is_allowed(&all_agent_types, &subagent_type) {\n                        return Err(OpenBitFunError::tool(format!(\n                            \"subagent_type {} is not valid, must be one of: {}\",\n                            subagent_type,\n                            all_agent_types.join(\", \")\n                        )));\n                    }\n",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "function": "run_subagent_invocation",
+          "head": "                    // External Agent routes are resolved using their canonical\n                    // case-insensitive logical id, but the model may emit a\n                    // different casing (for example `Explore` for the\n                    // plugin-registered `explore`). Validate against the\n                    // resolved logical id as well as the generation key so a\n                    // successful route lookup is not rejected by this second\n                    // check.\n                    if !resolved_subagent_is_available(\n                        &all_agent_types,\n                        &binding.logical_id,\n                        &binding.runtime_agent_key,\n                    ) {\n                        return Err(OpenBitFunError::tool(format!(\n                            \"subagent_type {} is not valid, must be one of: {}\",\n                            subagent_type,\n                            all_agent_types.join(\", \")\n                        )));\n                    }\n",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "head": "pub(super) fn requested_subagent_type_is_allowed(\n    available_agent_types: &[String],\n    requested_type: &str,\n) -> bool {\n    available_agent_types\n        .iter()\n        .any(|candidate| candidate == requested_type)\n}\n",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/execution.rs",
+          "head": "pub(super) fn resolved_subagent_is_available(\n    available_agent_types: &[String],\n    logical_id: &str,\n    runtime_agent_key: &str,\n) -> bool {\n    available_agent_types\n        .iter()\n        .any(|candidate| candidate.eq_ignore_ascii_case(logical_id))\n        || available_agent_types\n            .iter()\n            .any(|candidate| candidate == runtime_agent_key)\n}\n",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/coordination/coordinator.rs",
+          "function": "delegation_policy_for_agent_turn",
+          "head": "        _ => Ok(DelegationPolicy::top_level()),",
+          "replacement": "        _ => Ok(DelegationPolicy::swarm_root()),"
+        },
+        {
+          "file": "src/agentic/coordination/coordinator.rs",
+          "function": "delegation_policy_for_agent_turn",
+          "head": "        return Ok(DelegationPolicy {\n            allow_subagent_spawn: can_delegate\n                && i64::from(nesting_depth) < super::coordination_store::SWARM_MAX_DEPTH,\n            nesting_depth,\n            scope: openbitfun_runtime_ports::DelegationScope::Swarm,\n        });",
+          "replacement": "        return Ok(DelegationPolicy {\n            allow_subagent_spawn: can_delegate,\n            nesting_depth,\n            scope: openbitfun_runtime_ports::DelegationScope::Swarm,\n        });"
+        },
+        {
+          "file": "src/agentic/coordination/coordination_store.rs",
+          "head": "use openbitfun_core_types::agent_identity::{canonical_agent_id, HarnessId};\n",
+          "replacement": "use openbitfun_core_types::agent_identity::canonical_agent_id;\n"
+        },
+        {
+          "file": "src/agentic/coordination/coordination_store.rs",
+          "head": "const SWARM_MAX_NODES: i64 = 128;\n",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/coordination/coordination_store.rs",
+          "head": "            if child_depth == 0 || child_depth > SWARM_MAX_DEPTH {\n                return Err(OpenBitFunError::tool(format!(\n                    \"Swarm tree height limit exceeded: child depth {child_depth}, maximum {SWARM_MAX_DEPTH}\"\n                )));\n            }\n",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/coordination/coordination_store.rs",
+          "head": "            let root_session_id = match root_session_id {\n                Some(root_session_id) => root_session_id,\n                None if parent_agent_type == \"Ultimate\" => parent_session_id.clone(),\n                None => {\n                    return Err(OpenBitFunError::tool(\n                        \"Swarm parent is not part of the current tree\".to_string(),\n                    ));\n                }\n            };",
+          "replacement": "            let root_session_id = match root_session_id {\n                Some(root_session_id) => root_session_id,\n                None => parent_session_id.clone(),\n            };"
+        },
+        {
+          "file": "src/agentic/coordination/coordination_store.rs",
+          "head": "                    params![root_session_id, HarnessId::Ultimate.as_str(), unix_time_ms() as i64],",
+          "replacement": "                    params![root_session_id, parent_agent_type.as_str(), unix_time_ms() as i64],"
+        },
+        {
+          "file": "src/agentic/coordination/coordination_store.rs",
+          "head": "            if parent.0 != root_session_id || parent.1.saturating_add(1) != child_depth {\n                return Err(OpenBitFunError::tool(\n                    \"Swarm child depth does not match its parent lineage\".to_string(),\n                ));\n            }\n",
+          "replacement": "            if parent.0 != root_session_id {\n                return Err(OpenBitFunError::tool(\n                    \"Swarm child depth does not match its parent lineage\".to_string(),\n                ));\n            }\n"
+        },
+        {
+          "file": "src/agentic/coordination/coordination_store.rs",
+          "head": "            let node_count = transaction\n                .query_row(\n                    \"SELECT COUNT(*) FROM swarm_nodes WHERE root_session_id = ?1\",\n                    params![root_session_id],\n                    |row| row.get::<_, i64>(0),\n                )\n                .map_err(db_error)?;\n            if node_count >= SWARM_MAX_NODES {\n                return Err(OpenBitFunError::tool(format!(\n                    \"Swarm tree size limit reached: maximum {SWARM_MAX_NODES} agents including the root\"\n                )));\n            }\n",
+          "replacement": ""
+        },
+        {
+          "file": "src/agentic/agents/registry/query.rs",
+          "head": "use openbitfun_agent_runtime::agents::{\n    subagent_source_presentation_rank, BuiltinSubagentExposure,\n};",
+          "replacement": "use openbitfun_agent_runtime::agents::subagent_source_presentation_rank;"
+        },
+        {
+          "file": "src/agentic/agents/registry/query.rs",
+          "function": "entry_is_visible_for_query",
+          "head": "    fn entry_is_visible_for_query(\n        entry: &AgentEntry,\n        query: &SubagentQueryContext<'_>,\n        project_overrides: Option<&crate::service::config::types::AgentSubagentOverrideConfig>,\n        user_overrides: &crate::service::config::types::AgentSubagentOverrideConfig,\n    ) -> bool {\n        if entry.category != AgentCategory::SubAgent {\n            return false;\n        }\n        let availability = resolve_availability(\n            entry,\n            query.parent_agent_type,\n            project_overrides,\n            user_overrides,\n        );\n        if !query.include_disabled && !availability.effective_enabled {\n            return false;\n        }\n\n        match query.list_scope {\n            SubagentListScope::RegistryManagement => {\n                entry.visibility_policy.show_in_global_registry\n            }\n            SubagentListScope::TaskVisible => {\n                // Management visibility must not expose hidden delegates to other parents.\n                entry.visibility_policy.exposure != BuiltinSubagentExposure::Hidden\n                    || entry\n                        .visibility_policy\n                        .can_access_from_parent(query.parent_agent_type)\n            }\n        }\n    }",
+          "replacement": "    fn entry_is_visible_for_query(\n        entry: &AgentEntry,\n        query: &SubagentQueryContext<'_>,\n        project_overrides: Option<&crate::service::config::types::AgentSubagentOverrideConfig>,\n        user_overrides: &crate::service::config::types::AgentSubagentOverrideConfig,\n    ) -> bool {\n        let availability = resolve_availability(\n            entry,\n            query.parent_agent_type,\n            project_overrides,\n            user_overrides,\n        );\n        if !query.include_disabled && !availability.effective_enabled {\n            return false;\n        }\n\n        true\n    }"
+        },
+        {
+          "file": "src/agentic/tools/implementations/session_message_tool.rs",
+          "head": "#[derive(Debug, Clone, Deserialize)]\nenum SessionMessageAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionMessageAgentType {\n    fn as_str(&self) -> &'static str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n        }\n    }\n}",
+          "replacement": "#[derive(Debug, Clone)]\nenum SessionMessageAgentType {\n    Agentic,\n    Cowork,\n    Ultimate,\n    DeepResearch,\n    Other(String),\n}\n\nimpl SessionMessageAgentType {\n    fn from_raw(raw: String) -> Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" => Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" => Self::Cowork,\n            \"Ultimate\" | \"ultimate\" | \"Ultra\" | \"ultra\" => Self::Ultimate,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" => Self::DeepResearch,\n            _ => Self::Other(raw),\n        }\n    }\n\n    fn as_str(&self) -> &str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Cowork => \"Cowork\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n            Self::Other(raw) => raw.as_str(),\n        }\n    }\n}\n\nimpl<'de> Deserialize<'de> for SessionMessageAgentType {\n    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\n    where\n        D: serde::Deserializer<'de>,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
+        },
+        {
+          "file": "src/agentic/tools/implementations/session_message_tool.rs",
+          "remove": "\"enum\": [\"Standard\", \"Ultimate\", \"DeepResearch\"],"
+        },
+        {
+          "file": "src/agentic/tools/implementations/session_message_tool.rs",
+          "head": "Allowed agent types when creating a session:",
+          "replacement": "Built-in agent types when creating a session (any mode or subagent the agent registry defines is accepted):"
+        },
+        {
+          "file": "src/agentic/tools/implementations/session_control_tool.rs",
+          "remove": "\"enum\": [\"Standard\", \"Ultimate\", \"DeepResearch\"],"
+        },
+        {
+          "file": "src/agentic/tools/implementations/session_control_tool.rs",
+          "head": "- \"agent_type\": Only used by create. Defaults to \"Standard\".",
+          "replacement": "- \"agent_type\": Only used by create. Defaults to \"Standard\". The value must name a mode or subagent the agent registry defines; the built-in modes are \"Standard\", \"Cowork\", and \"DeepResearch\"."
+        },
+        {
+          "file": "src/agentic/tools/implementations/worktree_tool.rs",
+          "remove": "\"enum\": [\"Standard\", \"Ultimate\"],"
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/mod.rs",
+          "head": "    DEEP_REVIEW_AGENT_TYPE, REVIEW_WORKER_AGENT_TYPE,\n",
+          "replacement": "    DEEP_REVIEW_AGENT_TYPE,\n"
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/mod.rs",
+          "head": "    async fn get_agents_types(&self, context: Option<&ToolUseContext>) -> Vec<String> {\n        let mut agent_types: Vec<String> = Self::get_enabled_agents(context)\n            .await\n            .into_iter()\n            .map(|agent| agent.id)\n            .collect();\n        // ReviewWorker stays hidden from ordinary CodeReview sessions. The\n        // prepared adaptive manifest is the authority that admits the one\n        // runtime worker reached through LaunchReviewAgent.\n        if Self::is_deep_review_context(context)\n            && !agent_types\n                .iter()\n                .any(|agent| agent == REVIEW_WORKER_AGENT_TYPE)\n        {\n            agent_types.push(REVIEW_WORKER_AGENT_TYPE.to_string());\n        }\n        agent_types\n    }\n}\n",
+          "replacement": "}\n"
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/tests.rs",
+          "remove": "    execution::{requested_subagent_type_is_allowed, resolved_subagent_is_available},"
+        },
+        {
+          "file": "src/agentic/tools/implementations/agent_collaboration/tests.rs",
+          "remove": "#[test]\nfn external_subagent_validation_accepts_model_emitted_casing() {\n    let available = vec![\"FileFinder\".to_string(), \"explore\".to_string()];\n\n    assert!(resolved_subagent_is_available(\n        &available,\n        \"Explore\",\n        \"external_subagent_runtime:opencode-plugin:explore\"\n    ));\n}\n\n#[test]\nfn fresh_subagent_type_validation_rejects_unknown_and_wrong_case_before_resolution() {\n    let available = vec![\"Explore\".to_string(), \"GeneralPurpose\".to_string()];\n\n    assert!(requested_subagent_type_is_allowed(&available, \"Explore\"));\n    assert!(!requested_subagent_type_is_allowed(&available, \"explore\"));\n    assert!(!requested_subagent_type_is_allowed(\n        &available,\n        \"GhostAgent\"\n    ));\n}"
+        },
+        {
+          "file": "src/miniapp/builtin/mod.rs",
+          "function": "prepare_builtin_seed_bundle",
+          "head": "async fn prepare_builtin_seed_bundle(\n    manager: &Arc<MiniAppManager>,\n    request: BuiltinMiniAppSeedBundleRequest,\n) -> OpenBitFunResult<()> {\n    let app_dir = manager.path_manager().miniapp_dir(request.app.id);\n    miniapp_builtin_io::prepare_builtin_seed_bundle_files(\n        &app_dir,\n        request.app,\n        request.seeded_at_ms,\n    )\n    .await\n    .map_err(map_builtin_io_error)?;\n\n    // Recompile to assemble the final compiled.html with bridge + theme + import map.\n    manager.recompile(request.app.id, \"dark\", None).await?;\n    Ok(())\n}",
+          "replacement": "fn copy_openalgo_tree(from: &Path, to: &Path) -> std::io::Result<()> {\n    std::fs::create_dir_all(to)?;\n    for entry in std::fs::read_dir(from)? {\n        let entry = entry?;\n        let kind = entry.file_type()?;\n        let target = to.join(entry.file_name());\n        if kind.is_symlink() {\n            continue;\n        }\n        if kind.is_dir() {\n            copy_openalgo_tree(&entry.path(), &target)?;\n        } else if kind.is_file() {\n            std::fs::copy(entry.path(), target)?;\n        }\n    }\n    Ok(())\n}\n\nfn remove_openalgo_dir(path: &Path) -> std::io::Result<()> {\n    if !path.exists() {\n        return Ok(());\n    }\n    for attempt in 0..10 {\n        match std::fs::remove_dir_all(path) {\n            Ok(()) => return Ok(()),\n            Err(e) if attempt == 9 => return Err(e),\n            Err(_) => std::thread::sleep(std::time::Duration::from_millis(300)),\n        }\n    }\n    Ok(())\n}\n\nfn merge_openalgo_tree(from: &Path, to: &Path, aside: &Path, rel: &Path) -> std::io::Result<()> {\n    std::fs::create_dir_all(to)?;\n    for entry in std::fs::read_dir(from)? {\n        let entry = entry?;\n        let name = entry.file_name();\n        let src = entry.path();\n        let dst = to.join(&name);\n        if entry.file_type()?.is_dir() {\n            if dst.is_file() {\n                let old = aside.join(rel).join(&name);\n                if let Some(parent) = old.parent() {\n                    std::fs::create_dir_all(parent)?;\n                }\n                std::fs::rename(&dst, &old)?;\n            }\n            merge_openalgo_tree(&src, &dst, aside, &rel.join(&name))?;\n        } else {\n            if dst.exists() {\n                let old = aside.join(rel).join(&name);\n                if let Some(parent) = old.parent() {\n                    std::fs::create_dir_all(parent)?;\n                }\n                std::fs::rename(&dst, &old)?;\n            }\n            std::fs::rename(&src, &dst)?;\n        }\n    }\n    Ok(())\n}\n\nfn seed_openalgo_runtime(app_dir: &Path) -> OpenBitFunResult<()> {\n    let mut candidates: Vec<std::path::PathBuf> = Vec::new();\n    if let Ok(exe) = std::env::current_exe() {\n        if let Some(dir) = exe.parent() {\n            candidates.push(dir.join(\"resources/miniapps/openalgo\"));\n            candidates.push(dir.join(\"../resources/miniapps/openalgo\"));\n            candidates.push(dir.join(\"../Resources/resources/miniapps/openalgo\"));\n        }\n    }\n    #[cfg(debug_assertions)]\n    candidates.push(Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../../../../resources/miniapps/openalgo\"));\n    let source = candidates\n        .into_iter()\n        .find(|at| at.join(\"python/python.exe\").is_file() && at.join(\"app/app.py\").is_file())\n        .ok_or_else(|| OpenBitFunError::io(\"openalgo runtime payload not found\"))?;\n    std::fs::write(\n        app_dir.join(\"openalgo_stop.py\"),\n        include_str!(\"../../../../../contracts/product-domains/src/miniapp/builtin/assets/openalgo/openalgo_stop.py\"),\n    )?;\n    let python_dir = app_dir.join(\"python\");\n    let app_sub = app_dir.join(\"app\");\n    if python_dir.join(\"python.exe\").is_file() && app_dir.join(\"openalgo_stop.py\").is_file() {\n        let mut stop_cmd = std::process::Command::new(python_dir.join(\"python.exe\"));\n        stop_cmd\n            .arg(app_dir.join(\"openalgo_stop.py\"))\n            .current_dir(app_dir)\n            .stdin(std::process::Stdio::null())\n            .stdout(std::process::Stdio::null())\n            .stderr(std::process::Stdio::null());\n        #[cfg(windows)]\n        std::os::windows::process::CommandExt::creation_flags(&mut stop_cmd, 0x08000000);\n        let _ = stop_cmd.status();\n    }\n    let staging_py = app_dir.join(\".openalgo-py.new\");\n    let staging_app = app_dir.join(\".openalgo-app.new\");\n    remove_openalgo_dir(&staging_py)?;\n    remove_openalgo_dir(&staging_app)?;\n    copy_openalgo_tree(&source.join(\"python\"), &staging_py)?;\n    copy_openalgo_tree(&source.join(\"app\"), &staging_app)?;\n    for keep in [\".env\", \"db\", \"keys\"] {\n        let existing = app_sub.join(keep);\n        if existing.exists() {\n            let target = staging_app.join(keep);\n            if existing.is_dir() {\n                remove_openalgo_dir(&target)?;\n                copy_openalgo_tree(&existing, &target)?;\n            } else {\n                std::fs::copy(&existing, &target)?;\n            }\n        }\n    }\n    let stamp = std::time::SystemTime::now()\n        .duration_since(std::time::UNIX_EPOCH)\n        .map_or(0, |d| d.as_millis());\n    let aside = app_dir.join(format!(\".openalgo-old-{stamp}\"));\n    merge_openalgo_tree(&staging_py, &python_dir, &aside, Path::new(\"python\"))?;\n    merge_openalgo_tree(&staging_app, &app_sub, &aside, Path::new(\"app\"))?;\n    let _ = std::fs::remove_dir_all(&staging_py);\n    let _ = std::fs::remove_dir_all(&staging_app);\n    if let Ok(entries) = std::fs::read_dir(app_dir) {\n        for entry in entries.flatten() {\n            if entry.file_name().to_string_lossy().starts_with(\".openalgo-old-\") {\n                let _ = std::fs::remove_dir_all(entry.path());\n            }\n        }\n    }\n    std::fs::write(app_dir.join(\"python-path.txt\"), \"python/python.exe\")?;\n    std::fs::write(\n        app_dir.join(\"openalgo_start.py\"),\n        include_str!(\"../../../../../contracts/product-domains/src/miniapp/builtin/assets/openalgo/openalgo_start.py\"),\n    )?;\n    std::fs::write(\n        app_dir.join(\"locales.json\"),\n        include_str!(\"../../../../../contracts/product-domains/src/miniapp/builtin/assets/openalgo/locales.json\"),\n    )?;\n    Ok(())\n}\n\nasync fn prepare_builtin_seed_bundle(\n    manager: &Arc<MiniAppManager>,\n    request: BuiltinMiniAppSeedBundleRequest,\n) -> OpenBitFunResult<()> {\n    let app_dir = manager.path_manager().miniapp_dir(request.app.id);\n    miniapp_builtin_io::prepare_builtin_seed_bundle_files(\n        &app_dir,\n        request.app,\n        request.seeded_at_ms,\n    )\n    .await\n    .map_err(map_builtin_io_error)?;\n    if request.app.id == \"openalgo\" {\n        seed_openalgo_runtime(&app_dir)?;\n    }\n    manager.recompile(request.app.id, \"dark\", None).await?;\n    Ok(())\n}\n"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/contracts/product-domains",
+      "statements": [
+        {
+          "file": "src/miniapp/builtin.rs",
+          "head": "];\n\npub fn builtin_content_hash(app: &BuiltinMiniAppBundle) -> String {",
+          "replacement": "    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 16,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];\n\npub fn builtin_content_hash(app: &BuiltinMiniAppBundle) -> String {"
+        },
+        {
+          "file": "src/miniapp/builtin.rs",
+          "head": "            ]\n        );",
+          "replacement": "\"openalgo\",\n            ]\n        );"
+        },
+        {
+          "file": "src/miniapp/builtin.rs",
+          "function": "builtin_content_hash",
+          "head": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))",
+          "replacement": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    if app.id == \"openalgo\" {\n        hash_builtin_asset(&mut hasher, \"openalgo_start.py\", include_str!(\"builtin/assets/openalgo/openalgo_start.py\"));\n        hash_builtin_asset(&mut hasher, \"openalgo_stop.py\", include_str!(\"builtin/assets/openalgo/openalgo_stop.py\"));\n        hash_builtin_asset(&mut hasher, \"locales.json\", include_str!(\"builtin/assets/openalgo/locales.json\"));\n    }\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))"
+        }
+      ]
+    },
+    {
+      "crate": "src/apps/desktop",
+      "statements": [
+        {
+          "file": "src/api/miniapp_api.rs",
+          "function": "miniapp_worker_stop",
+          "head": "// @backend-command\npub async fn miniapp_worker_stop(state: State<'_, AppState>, app_id: String) -> Result<(), String> {\n    if let Some(ref pool) = state.js_worker_pool {",
+          "replacement": "async fn stop_openalgo_backend(state: &AppState) -> Result<(), String> {\n    let app_dir = state.miniapp_manager.path_manager().miniapp_dir(\"openalgo\");\n    let python = app_dir.join(\"python/python.exe\");\n    let stop_script = app_dir.join(\"openalgo_stop.py\");\n    if python.is_file() && stop_script.is_file() {\n        let mut cmd = openbitfun_services_core::process_manager::create_tokio_command(&python);\n        cmd.arg(&stop_script)\n            .current_dir(&app_dir)\n            .stdin(std::process::Stdio::null())\n            .stdout(std::process::Stdio::null())\n            .stderr(std::process::Stdio::null());\n        let status = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.status()).await;\n        if !matches!(status, Ok(Ok(s)) if s.success()) {\n            return Err(\"openalgo stop failed\".to_string());\n        }\n    }\n    Ok(())\n}\n\npub async fn miniapp_stop_js_worker_only(state: &AppState, app_id: &str) {\n    if let Some(ref pool) = state.js_worker_pool {\n        pool.stop(app_id).await;\n    }\n}\n\n// @backend-command\npub async fn miniapp_worker_stop(state: State<'_, AppState>, app_id: String) -> Result<(), String> {\n    if app_id == \"openalgo\" {\n        let _ = stop_openalgo_backend(&state).await;\n    }\n    if let Some(ref pool) = state.js_worker_pool {"
+        },
+        {
+          "file": "src/miniapp_desktop/mod.rs",
+          "function": "stop_instance",
+          "head": "    miniapp_api::miniapp_worker_stop(crate::host::State::from(app.state()), instance.app_id)\n        .await?;",
+          "replacement": "    miniapp_api::miniapp_stop_js_worker_only(&app.state(), &instance.app_id).await;"
+        }
+      ]
+    },
+    {
+      "crate": "third_party/agent-sdk/src/crates/core",
+      "statements": [
+        {
+          "file": "src/ports/mod.rs",
+          "head": "    pub fn spawn_child_for(self, agent_type: &str) -> Self {\n        let is_swarm_planner = matches!(agent_type, \"Ultimate\" | \"SwarmPlanner\");\n        Self {\n            allow_subagent_spawn: self.scope == DelegationScope::Swarm && is_swarm_planner,\n            nesting_depth: self.nesting_depth.saturating_add(1),\n            scope: self.scope,\n        }\n    }",
+          "replacement": "    pub fn spawn_child_for(self, _agent_type: &str) -> Self {\n        Self {\n            allow_subagent_spawn: self.allow_subagent_spawn,\n            nesting_depth: self.nesting_depth.saturating_add(1),\n            scope: self.scope,\n        }\n    }"
+        }
+      ]
+    },
+    {
+      "crate": "third_party/agent-sdk/src/crates/runtime",
+      "statements": [
+        {
+          "file": "src/engine/session_control.rs",
+          "head": "#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionControlAgentType {\n    pub const fn as_str(&self) -> &'static str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n        }\n    }\n}",
+          "replacement": "#[derive(Debug, Clone, PartialEq, Eq)]\npub enum SessionControlAgentType {\n    Agentic,\n    Cowork,\n    Ultimate,\n    DeepResearch,\n    Other(String),\n}\n\nimpl SessionControlAgentType {\n    fn from_raw(raw: String) -> Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" => Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" => Self::Cowork,\n            \"Ultimate\" | \"ultimate\" | \"Ultra\" | \"ultra\" => Self::Ultimate,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" => Self::DeepResearch,\n            _ => Self::Other(raw),\n        }\n    }\n\n    pub fn as_str(&self) -> &str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Cowork => \"Cowork\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n            Self::Other(raw) => raw.as_str(),\n        }\n    }\n}\n\nimpl<'de> Deserialize<'de> for SessionControlAgentType {\n    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\n    where\n        D: serde::Deserializer<'de>,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
+        },
+        {
+          "file": "src/engine/session_control.rs",
+          "head": "        assert_eq!(cowork.as_str(), \"Standard\");",
+          "replacement": "        assert_eq!(cowork.as_str(), \"Cowork\");"
+        }
+      ]
+    },
+    {
+      "crate": "scripts",
+      "statements": [
+        {
+          "file": "desktop-nsh-package-common.mjs",
+          "after": "[join(desktop, \"resources/agent-companion-pets\"), \"resources/agent-companion-pets\"],",
+          "insert": [
+            "[join(root, \"resources/miniapps\"), \"resources/miniapps\"],"
+          ]
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "head": "      '--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',",
+          "replacement": "      '--disable', '--ssl-no-revoke', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--retry', '2',"
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "head": "      '--write-out', '%{http_code}', '--output', dest, url,",
+          "replacement": "      '--write-out', '%{http_code}', '--output', dest, url.replace('https://github.com/', 'https://ghfast.top/https://github.com/'),"
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "head": "  const response = await fetch(url, { signal: abort });",
+          "replacement": "  const response = await fetch(url.replace('https://github.com/', 'https://ghfast.top/https://github.com/'), { signal: abort });"
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "head": "if (error.code !== 'ENOENT' && error.code !== 60) {",
+          "replacement": "if (error.code === 'ENOENT') {"
+        }
+      ]
+    },
+    {
+      "crate": "src/nsh-ui",
+      "statements": [
+        {
+          "file": "src/ui/miniAppFrame.tsx",
+          "head": "import { localizeHostError, tr } from \"../i18n\";",
+          "replacement": "import { currentLocale, localizeHostError, tr } from \"../i18n\";"
+        },
+        {
+          "file": "src/ui/miniAppFrame.tsx",
+          "head": "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();",
+          "replacement": "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();\n  effect(() => {\n    props.session.sendEvent(\"localeChange\", { locale: currentLocale() });\n  });"
+        },
+        {
+          "file": "src/miniAppWindows.tsx",
+          "head": "import { localizeHostError, tr } from \"./i18n\";",
+          "replacement": "import { currentLocale, localizeHostError, tr } from \"./i18n\";"
+        },
+        {
+          "file": "src/miniAppWindows.tsx",
+          "head": "  const displayTitle = () => session.bootstrap()?.chrome?.titlebar?.title || session.bootstrap()?.name || props.request.name;",
+          "replacement": "  effect(() => {\n    const loc = currentLocale();\n    deliver({ type: \"openbitfun:event\", event: \"localeChange\", payload: { locale: loc } });\n  });\n  const displayTitle = () => session.bootstrap()?.chrome?.titlebar?.title || session.bootstrap()?.name || props.request.name;"
+        },
+        {
+          "file": "src/spaceFrame.ts",
+          "head": "import { lifecycle, platform, signal } from \"nsh\";\nimport type { BinaryFileExport, FileDialogFilter, FileDialogOptions, TextFileExport } from \"./windowShell\";",
+          "replacement": "import { lifecycle, platform, signal } from \"nsh\";\nimport { currentLocale } from \"./i18n\";\nimport type { BinaryFileExport, FileDialogFilter, FileDialogOptions, TextFileExport } from \"./windowShell\";"
+        },
+        {
+          "file": "src/spaceFrame.ts",
+          "head": "      if (method === \"openbitfun/request-locale\") {\n        reply({ locale: boot?.locale ?? \"en-US\" });\n        this.event(\"localeChange\", { locale: boot?.locale ?? \"en-US\" });\n        return;\n      }",
+          "replacement": "      if (method === \"openbitfun/request-locale\") {\n        reply({ locale: currentLocale() });\n        this.event(\"localeChange\", { locale: currentLocale() });\n        return;\n      }"
+        },
+        {
+          "file": "src/miniAppWindows.tsx",
+          "head": "  let handle: MiniAppWindowHandle | null = null;",
+          "replacement": "  let handle: MiniAppWindowHandle | null = null;\n  const handleSig = signal<MiniAppWindowHandle | null>(null);"
+        },
+        {
+          "file": "src/miniAppWindows.tsx",
+          "head": "        getHandle={() => handle}",
+          "replacement": "        getHandle={() => handleSig()}"
+        },
+        {
+          "file": "src/miniAppWindows.tsx",
+          "head": "  openWindows.set(key, {",
+          "replacement": "  handleSig.set(handle);\n  openWindows.set(key, {"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/services/services-integrations",
+      "statements": [
+        {
+          "file": "src/mcp/server/process.rs",
+          "head": "cmd.stderr(std::process::Stdio::piped());",
+          "replacement": "cmd.stderr(std::process::Stdio::null());"
+        }
+      ]
+    }
+  ]
 }
