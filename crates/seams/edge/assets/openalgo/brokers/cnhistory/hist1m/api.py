@@ -10,6 +10,7 @@ from .store import default_dir
 _SH = download.LOCAL_TZ
 NOTE_CRYPTO = "buy/sell from Binance taker_buy_volume; delta = 2*buy - volume"
 NOTE_FUT = "source has no taker buy volume; delta unavailable (never estimated)"
+NOTE_EST = "buy/sell estimated by quote-price rule on TqSdk ticks (not exchange taker)"
 
 
 def _parse_dt(value, is_end=False):

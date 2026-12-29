@@ -115,13 +115,14 @@ class _Bridge:
     def call(self, op, args, token, account_id, timeout):
         with self._lock:
             addr = _serv_addr()
+            _check_serv_addr(addr)
             for attempt in (0, 1):
                 try:
                     if self._proc is None or self._proc.poll() is not None:
-                        _check_serv_addr(addr)
                         self._start()
-                    elif attempt == 0:
-                        _check_serv_addr(addr)
+                    elif token != self._token or account_id != self._account_id or addr != self._serv_addr:
+                        self._stop()
+                        self._start()
                     if token != self._token or account_id != self._account_id or addr != self._serv_addr:
                         self._roundtrip(
                             "set_token",
