@@ -54,6 +54,16 @@ def insert_bars(conn, rows):
         return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
 
+def insert_bars_ignore(conn, rows):
+    with conn:
+        cur = conn.executemany(
+            "INSERT OR IGNORE INTO bars(symbol, exchange, ts, open, high, low, close, volume, taker_buy_volume, open_interest) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            rows,
+        )
+        return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+
+
 def meta_get(conn, key):
     row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
     return row[0] if row else None
