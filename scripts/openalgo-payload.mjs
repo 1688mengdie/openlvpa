@@ -65,6 +65,37 @@ export function installOpenAlgoDependencies(project, environment) {
   writeFileSync(join(root, 'python-path.txt'), 'python/python.exe', 'utf8');
 }
 
+export const PUBLIC_KEYLESS_BROKERS = ['baostock', 'binance', 'bybit', 'cnhistory', 'cnquotes', 'moex', 'okx', 'pytdx', 'stooq', 'yfinance'];
+
+export function patchOpenAlgoKeylessBrokers(app) {
+  const names = {
+    baostock: 'BaoStock A-Shares', binance: 'Binance Crypto', bybit: 'Bybit Crypto',
+    cnhistory: 'CN History', cnquotes: 'CN Quotes', moex: 'MOEX Russia',
+    okx: 'OKX Crypto', pytdx: 'TongDaXin (TDX)', stooq: 'Stooq Daily', yfinance: 'Yahoo Finance',
+  };
+  const keylessTuple = `(${PUBLIC_KEYLESS_BROKERS.map((b) => `'${b}'`).join(', ')})`;
+  const patch = (rel, from, to) => {
+    const path = join(app, rel);
+    const text = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+    if (text.split(from).length !== 2) throw new Error(`keyless anchor mismatch in ${rel}: ${from.slice(0, 60)}`);
+    writeFileSync(path, text.replace(from, () => to), 'utf8');
+  };
+  const guideEntries = PUBLIC_KEYLESS_BROKERS.map((b) =>
+    `    '${b}': {'name': '${names[b]}', 'sign_in': 'redirect', 'fields': (), 'banner': 'Public market-data source. Click Login to verify connectivity and open a session; no API key required.', 'redirect_hint': ''},`
+  ).join('\n');
+  patch('utils/broker_setup_guide.py', 'GUIDES = {', `GUIDES = {\n${guideEntries}`);
+  patch(
+    'utils/broker_keys.py',
+    '    stored = get_broker_keys(broker)\n    if stored is None or not stored.api_key:\n        return None',
+    `    stored = get_broker_keys(broker)\n    if stored is None or not stored.api_key:\n        if broker in ${keylessTuple}:\n            return BrokerKeys(broker=broker, source="saved", api_key="", api_secret="", api_key_market="", api_secret_market="", redirect_url=default_redirect_url(broker))\n        return None`,
+  );
+  patch(
+    'blueprints/broker_config.py',
+    '    configured = bool(values.get("api_key"))',
+    `    configured = bool(values.get("api_key")) or broker in ${keylessTuple}`,
+  );
+}
+
 const MCP_SERVER_PATCHES = [
   ['api(api_key=api_key, host=host)', 'api(api_key=api_key, host=host, timeout=10.0)'],
   ['mcp = FastMCP("openalgo")', 'mcp = FastMCP("openalgo", log_level="ERROR")'],
@@ -92,6 +123,7 @@ export function buildOpenAlgoRuntime(project, environment) {
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
   writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
+  patchOpenAlgoKeylessBrokers(app);
   const mcpPath = join(app, 'mcp', 'mcpserver.py');
   writeFileSync(mcpPath, patchOpenAlgoMcpServer(readFileSync(mcpPath, 'utf8')), 'utf8');
   const seedBrokers = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/brokers', import.meta.url));

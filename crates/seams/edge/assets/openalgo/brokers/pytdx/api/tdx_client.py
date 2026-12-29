@@ -89,6 +89,10 @@ def _get_client():
     return _CLIENT
 
 
+def server_address():
+    return _ADDR
+
+
 def call(fn):
     global _CLIENT, _ADDR
     with _LOCK:

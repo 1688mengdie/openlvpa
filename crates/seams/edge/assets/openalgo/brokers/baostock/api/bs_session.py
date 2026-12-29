@@ -20,6 +20,13 @@ def _login():
     _LOGGED_IN = True
 
 
+def ensure_login():
+    with _LOCK:
+        if not _LOGGED_IN:
+            _login()
+        return True
+
+
 def query(query_fn, **kwargs):
     global _LOGGED_IN
     with _LOCK:

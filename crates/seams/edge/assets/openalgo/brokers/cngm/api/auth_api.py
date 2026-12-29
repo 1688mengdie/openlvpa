@@ -67,7 +67,7 @@ def parse_auth_token(auth_token):
         data = json.loads(text)
         acct = str(data.get("account_id") or "").strip()
         return str(data.get("token") or "").strip(), (None if acct in ("", "market-only") else acct)
-    return text, None
+    return text, _credentials()[1] if text else None
 
 
 def authenticate_broker(code=None, *args, **kwargs):
@@ -75,11 +75,15 @@ def authenticate_broker(code=None, *args, **kwargs):
     if not token:
         return None, "Please enter GM Token for CN GM (Goldminer)"
     try:
-        gm_session.call("current", {"symbols": "SHSE.600000"}, token=token, account_id=account_id, timeout=30)
+        instruments = gm_session.call(
+            "get_instruments", {"exchanges": "SHSE,SZSE", "df": False},
+            token=token, account_id=account_id, timeout=30,
+        ) or []
+        if not instruments:
+            return None, "GM get_instruments returned no contract metadata for this token"
         if account_id:
             gm_session.call("get_cash", {"account_id": account_id}, token=token, account_id=account_id, timeout=30)
-        auth_token = json.dumps({"token": token, "auth_token": token, "account_id": account_id}, ensure_ascii=False, separators=(",", ":"))
-        return auth_token, None
+        return token, None
     except Exception as exc:
         return None, getattr(exc, "message", None) or str(exc)
 

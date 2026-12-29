@@ -4,12 +4,19 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-URL = "http://api.tushare.pro"
+URL = "https://api.tushare.pro"
 TZ_SH = ZoneInfo("Asia/Shanghai")
 
 
 def get_token(auth_token=None):
-    for cand in (os.getenv("BROKER_API_KEY"), auth_token):
+    stored_key = ""
+    try:
+        from database.broker_keys_db import get_broker_keys
+        stored = get_broker_keys("tushare")
+        stored_key = (stored.api_key or "") if stored else ""
+    except Exception:
+        pass
+    for cand in (os.getenv("BROKER_API_KEY"), auth_token, stored_key, os.getenv("TUSHARE_TOKEN")):
         s = (cand or "").strip()
         if s and s.lower() not in ("-", "public"):
             return s
