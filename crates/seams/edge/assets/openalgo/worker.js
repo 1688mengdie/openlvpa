@@ -8,6 +8,7 @@ const cookies = new Map();
 const controllers = new Map();
 let nextStream = 0;
 let csrfToken = '';
+let csrfPort = 0;
 
 function runtimeInfo() {
   try {
@@ -36,9 +37,10 @@ function storeCookies(res) {
   }
 }
 
-async function csrf() {
+async function csrf(port) {
+  if (port !== csrfPort) { cookies.clear(); csrfToken = ''; csrfPort = port; }
   if (csrfToken && cookies.size) return csrfToken;
-  const res = await fetch('http://127.0.0.1:' + runtimeInfo().port + '/auth/csrf-token', {
+  const res = await fetch('http://127.0.0.1:' + port + '/auth/csrf-token', {
     headers: { Cookie: jarHeader() },
   });
   storeCookies(res);
@@ -70,7 +72,7 @@ async function http(params) {
   }
   if (cookies.size) headers.Cookie = jarHeader();
   if (!isData && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    const token = await csrf();
+    const token = await csrf(port);
     if (token && !Object.keys(headers).some((k) => k.toLowerCase() === 'x-csrftoken')) {
       headers['X-CSRFToken'] = token;
     }

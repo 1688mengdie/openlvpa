@@ -71,7 +71,7 @@ const cleanHeaders = (h: any) => {
 const isLoopback = (host: string) => host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
 const parseUrl = (raw: any) => new URL(typeof raw === 'string' ? raw : String(raw), BASE);
 const useBridge = (u: URL, raw: string) => {
-  if (/^(blob|data):/i.test(raw)) return false;
+  if (/^(blob|data|ws|wss):/i.test(raw)) return false;
   return u.protocol === 'about:' || (raw.startsWith('/') && !raw.startsWith('//')) || isLoopback(u.hostname);
 };
 const toPath = (u: URL, raw: string) => {
