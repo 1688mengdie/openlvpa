@@ -18,14 +18,14 @@ SCHEMA = (
 )
 SH_OFFSET_MS = 8 * 3_600_000
 TICK_BACKFILL_LEN = 10000
-TICK_BACKFILL_TTL = 1800
 KLINE_CACHE_TTL = 15
 
 _LOCK = threading.RLock()
 _DB_INIT = set()
 _SUBSCRIBED = set()
 _TQ_TO_CANON = {}
-_BACKFILLED = {}
+_BACKFILLED = set()
+_BACKFILL_LOCK = threading.Lock()
 _KLINE_CACHE = {}
 _LAST_SIDE = {}
 _LIVE_PENDING = {}
@@ -122,6 +122,21 @@ def _upsert(rows, root=None):
         conn.close()
 
 
+def _upsert_backfill(rows, root=None):
+    if not rows:
+        return
+    conn = _conn(root, create=True)
+    try:
+        with conn:
+            conn.executemany(
+                "INSERT INTO bars(symbol, exchange, ts, buy, sell) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(symbol, exchange, ts) DO UPDATE SET buy = excluded.buy, sell = excluded.sell",
+                rows,
+            )
+    finally:
+        conn.close()
+
+
 def read_buckets(symbol, exchange, start_ms=None, end_ms=None, interval="1m", root=None):
     canon_sym, canon_ex = None, None
     try:
@@ -135,7 +150,7 @@ def read_buckets(symbol, exchange, start_ms=None, end_ms=None, interval="1m", ro
     params = [canon_sym, canon_ex]
     if start_ms is not None:
         clauses.append("ts>=?")
-        params.append(int(start_ms) - SH_OFFSET_MS * 2)
+        params.append(int(start_ms))
     if end_ms is not None:
         clauses.append("ts<=?")
         params.append(int(end_ms))
@@ -336,7 +351,6 @@ def backfill_ticks(tq_symbol, canon_sym, canon_ex, data_length=TICK_BACKFILL_LEN
         m.quotes.setdefault(tq_symbol, api.get_quote(tq_symbol))
     if df is None or df.empty or "datetime" not in df.columns:
         return False
-    cur_min_ms = int(time.time() * 1000) // 60_000 * 60_000
     buckets = {}
     prev_vol = prev_price = None
     last_vol = None
@@ -350,7 +364,7 @@ def backfill_ticks(tq_symbol, canon_sym, canon_ex, data_length=TICK_BACKFILL_LEN
         bid1 = _valid_num(getattr(row, "bid_price1", None)) or 0.0
         ask1 = _valid_num(getattr(row, "ask_price1", None)) or 0.0
         if vol is not None:
-            if prev_vol is not None and lp is not None and ts_ms < cur_min_ms:
+            if prev_vol is not None and lp is not None:
                 dv = vol - prev_vol
                 if dv > 0:
                     buy, sell = classify(dv, lp, prev_price, bid1, ask1)
@@ -361,7 +375,7 @@ def backfill_ticks(tq_symbol, canon_sym, canon_ex, data_length=TICK_BACKFILL_LEN
             last_vol = vol
         if lp is not None:
             prev_price = lp
-    _upsert([(canon_sym, canon_ex, bt, b, s) for bt, (b, s) in buckets.items()], root=root)
+    _upsert_backfill([(canon_sym, canon_ex, bt, b, s) for bt, (b, s) in buckets.items()], root=root)
     if last_vol is not None:
         m.last_vol[tq_symbol] = last_vol
         m.prev_price[tq_symbol] = prev_price
@@ -378,23 +392,24 @@ def ensure_backfill(symbol, exchange=None, timeout=8.0, root=None):
     if sub is None:
         return False
     tq_symbol, canon_sym, canon_ex = sub
-    now = time.time()
-    last_done = _BACKFILLED.get(tq_symbol, 0.0)
-    if now - last_done < TICK_BACKFILL_TTL:
-        return False
-    result = {}
+    with _BACKFILL_LOCK:
+        if tq_symbol in _BACKFILLED:
+            return False
+        result = {}
 
-    def _run():
-        try:
-            result["ok"] = backfill_ticks(tq_symbol, canon_sym, canon_ex, root=root)
-        except Exception:
-            result["ok"] = False
+        def _run():
+            try:
+                result["ok"] = backfill_ticks(tq_symbol, canon_sym, canon_ex, root=root)
+            except Exception:
+                result["ok"] = False
 
-    t = threading.Thread(target=_run, daemon=True)
-    t.start()
-    t.join(timeout=max(0.5, float(timeout)))
-    _BACKFILLED[tq_symbol] = time.time()
-    return bool(result.get("ok"))
+        t = threading.Thread(target=_run, daemon=True)
+        t.start()
+        t.join(timeout=max(0.5, float(timeout)))
+        ok = not t.is_alive() and bool(result.get("ok"))
+        if ok:
+            _BACKFILLED.add(tq_symbol)
+        return ok
 
 
 def fetch_klines_1m(tq_symbol, start_ms=None, end_ms=None, limit=5000):

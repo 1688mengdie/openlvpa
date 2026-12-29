@@ -58,10 +58,7 @@ def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=
                     eb, es = est_map[int(ts)]
                     buy, sell, delta = eb, es, eb - es
                     src = "quote_rule_estimated"
-                if src == "quote_rule_estimated":
-                    cvd += delta
-                    cd = cvd
-                elif src == "taker_buy_volume":
+                if src:
                     cvd += delta
                     cd = cvd
                 if src:
@@ -80,8 +77,6 @@ def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=
                 "interval": interval, "count": len(bars), "bars": bars,
                 "delta_source": dsrc, "note": note,
             }, None
-        if kind == "cn_futures":
-            fut_rows, fut_ex = rows, ex_used
     if not cn_delta.is_futures_request(symbol, exchange):
         return {"status": "success", "symbol": str(symbol).upper(), "exchange": exchange or "", "interval": interval, "count": 0, "bars": [], "note": NOTE_CRYPTO}, None
     canon_sym, canon_ex = None, None

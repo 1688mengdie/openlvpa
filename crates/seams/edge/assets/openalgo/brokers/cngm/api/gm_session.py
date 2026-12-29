@@ -133,7 +133,9 @@ class _Bridge:
                         self._account_id = account_id
                         self._serv_addr = addr
                     return self._roundtrip(op, args, timeout)
-                except Exception:
+                except Exception as exc:
+                    if isinstance(exc, GmSessionError):
+                        raise
                     self._stop()
                     if attempt == 1:
                         raise
