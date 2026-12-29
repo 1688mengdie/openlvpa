@@ -3,6 +3,7 @@ import threading
 import time
 
 from broker.cntqsdk.api.data import BrokerData
+from broker.cnhistory.hist1m import cn_delta
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 _MODE_NAMES = {1: "LTP", 2: "QUOTE", 3: "DEPTH"}
@@ -69,8 +70,12 @@ class CntqsdkWebSocketAdapter(BaseBrokerWebSocketAdapter):
                     data = BrokerData(self.auth_token)
                     snaps = {(s, e): data.get_quotes(s, e) for s, e, _ in subs}
                 except Exception as exc:
-                    self.logger.warning("CntqsdkWebSocketAdapter quote poll failed: $exc")
+                    self.logger.warning(f"CntqsdkWebSocketAdapter quote poll failed: {exc}")
                     snaps = {}
+                try:
+                    cn_delta.record_tq_quotes([(s, e, snaps[(s, e)]) for s, e, _ in subs if snaps.get((s, e))])
+                except Exception as exc:
+                    self.logger.warning(f"CntqsdkWebSocketAdapter delta estimate failed: {exc}")
                 now_ms = int(time.time() * 1000)
                 for symbol, exchange, mode in subs:
                     raw = snaps.get((symbol, exchange))
@@ -85,7 +90,7 @@ class CntqsdkWebSocketAdapter(BaseBrokerWebSocketAdapter):
                         try:
                             depth = data.get_depth(symbol, exchange)
                         except Exception as exc:
-                            self.logger.warning("CntqsdkWebSocketAdapter depth fetch failed for ${symbol}.: $exc")
+                            self.logger.warning(f"CntqsdkWebSocketAdapter depth fetch failed for {symbol}.{exchange}: {exc}")
                             continue
                         frame["oi"] = raw["oi"]
                         frame["upper_circuit"] = raw.get("upper_circuit", 0)

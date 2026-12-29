@@ -108,8 +108,6 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
             return conn.execute(_select_sql(" AND ".join(clauses), sql_lim), params).fetchall()
 
         rows = run(ex)
-        if not rows and ex:
-            rows = run(None)
         if lim is not None:
             rows.reverse()
     except sqlite3.Error:
