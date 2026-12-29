@@ -1,5 +1,5 @@
 from broker.cnhistory.api.http_feed import (
-    COLUMNS, TIMEFRAME_MAP as _BASE, depth_from_quote, http_get, make_quote, multiquotes,
+    COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
 )
 from datetime import datetime
 import pandas as pd

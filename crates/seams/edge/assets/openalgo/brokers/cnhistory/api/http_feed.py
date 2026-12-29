@@ -12,10 +12,6 @@ import requests
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
-TIMEFRAME_MAP = {
-    "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m",
-    "1h": "1h", "2h": "2h", "4h": "4h", "D": "1d", "W": "1w",
-}
 DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnhistory_klines.db"
 _WRITE_LOCK = threading.Lock()
 SESSION = requests.Session()
@@ -145,7 +141,7 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
         raise
 
 
-def make_quote(ltp, open_=0, high=0, low=0, prev_close=0, volume=0, oi=0, bid=0, ask=0, bid_qty=0, ask_qty=0):
+def make_quote(ltp, open_=0, high=0, low=0, prev_close=0, volume=0, oi=0, bid=0, ask=0):
     q = {
         "ltp": float(ltp or 0), "open": float(open_ or 0), "high": float(high or 0), "low": float(low or 0),
         "prev_close": float(prev_close or 0), "volume": float(volume or 0), "oi": float(oi or 0),
