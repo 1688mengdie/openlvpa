@@ -70,6 +70,7 @@ async function http(params) {
     if (['host', 'connection', 'content-length', 'transfer-encoding', 'origin', 'referer', 'cookie'].includes(lk)) continue;
     headers[k] = String(v);
   }
+  if (isData) headers['X-LVPA-Data-Token'] = String(info.data_token || '');
   if (cookies.size) headers.Cookie = jarHeader();
   if (!isData && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     const token = await csrf(port);

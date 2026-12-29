@@ -2,7 +2,7 @@ import ctypes
 import hashlib
 import json
 import os
-import shutil
+import secrets
 import socket
 import subprocess
 import sys
@@ -169,9 +169,23 @@ def supervise(port, host_pid):
     logs_dir = runtime_dir / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_fh = open(logs_dir / "server.log", "ab", buffering=0)
+    data_log_fh = open(logs_dir / "data-server.log", "ab", buffering=0)
     child = None
+    data_child = None
     ready = False
     try:
+        data_port = free_port()
+        data_token = secrets.token_hex(16)
+        data_child = subprocess.Popen(
+            [str(py_exe), "-X", "utf8", str(runtime_dir / "lvpa_data_server.py"), "--port", str(data_port), "--token", data_token, "--app-dir", str(app_dir)],
+            cwd=str(app_dir),
+            env={**os.environ, "PYTHONUTF8": "1"},
+            stdin=subprocess.DEVNULL,
+            stdout=data_log_fh,
+            stderr=subprocess.STDOUT,
+            close_fds=True,
+            creationflags=_CREATE_NO_WINDOW,
+        )
         child = subprocess.Popen(
             [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--child", str(port)],
             cwd=str(app_dir),
@@ -187,6 +201,9 @@ def supervise(port, host_pid):
             if child.poll() is not None:
                 sys.stderr.write(f"OpenAlgo backend exited early with code {child.returncode}\n")
                 return 1
+            if data_child.poll() is not None:
+                sys.stderr.write(f"lvpa-data service exited early with code {data_child.returncode}\n")
+                return 1
             if healthy(port):
                 write_runtime(
                     {
@@ -194,6 +211,9 @@ def supervise(port, host_pid):
                         "child_pid": child.pid,
                         "supervisor_pid": os.getpid(),
                         "port": port,
+                        "data_port": data_port,
+                        "data_token": data_token,
+                        "data_pid": data_child.pid,
                         "job_name": job_name,
                     }
                 )
@@ -218,7 +238,13 @@ def supervise(port, host_pid):
                 runtime_file.unlink(missing_ok=True)
         except Exception:
             pass
+        if data_child is not None and data_child.poll() is None:
+            try:
+                data_child.terminate()
+            except Exception:
+                pass
         log_fh.close()
+        data_log_fh.close()
         if hhost:
             k32.CloseHandle(hhost)
         k32.CloseHandle(hjob)
