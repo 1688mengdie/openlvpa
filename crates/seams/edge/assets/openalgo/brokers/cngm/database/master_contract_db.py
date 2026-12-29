@@ -1,6 +1,6 @@
 from datetime import date
 
-from broker.cngm.database.contract_store import contract_row, upsert_contracts
+from broker._shared.contract_store import contract_row, upsert_contracts
 from broker.cngm.api.auth_api import _credentials
 from broker.cngm.api.contract_map import from_gm_symbol
 

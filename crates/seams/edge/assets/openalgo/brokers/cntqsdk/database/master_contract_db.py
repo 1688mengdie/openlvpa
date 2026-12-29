@@ -3,7 +3,7 @@ from datetime import datetime
 
 import requests
 
-from broker.cntqsdk.database.contract_store import contract_row, upsert_contracts
+from broker._shared.contract_store import contract_row, upsert_contracts
 from broker.cntqsdk.api.contract_map import to_tq_symbol
 
 PRODUCT_EXCHANGE = {

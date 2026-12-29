@@ -1,4 +1,4 @@
-from broker.okx.database.contract_store import contract_row, upsert_contracts
+from broker._shared.contract_store import contract_row, upsert_contracts
 from broker.okx.api.http_feed import http_get
 
 

@@ -1,4 +1,4 @@
-from broker.baostock.database.contract_store import contract_row, upsert_contracts
+from broker._shared.contract_store import contract_row, upsert_contracts
 from broker.baostock.api.bs_session import query
 
 

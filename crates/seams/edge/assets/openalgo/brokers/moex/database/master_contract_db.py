@@ -1,5 +1,5 @@
 from broker.moex.api.mx_client import block_rows, http_json
-from broker.moex.database.contract_store import contract_row, upsert_contracts
+from broker._shared.contract_store import contract_row, upsert_contracts
 
 
 def master_contract_download(*args, **kwargs):
