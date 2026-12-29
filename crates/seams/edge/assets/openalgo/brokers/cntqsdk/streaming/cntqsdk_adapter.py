@@ -67,31 +67,32 @@ class CntqsdkWebSocketAdapter(BaseBrokerWebSocketAdapter):
             if subs and self.auth_token:
                 try:
                     data = BrokerData(self.auth_token)
-                    snaps = {f"{s}|{e}": data.get_quotes(s, e) for s, e, _ in subs}
+                    snaps = {(s, e): data.get_quotes(s, e) for s, e, _ in subs}
                 except Exception as exc:
-                    self.logger.warning(f"Cntqsdk quote poll failed: {exc}")
+                    self.logger.warning("CntqsdkWebSocketAdapter quote poll failed: $exc")
                     snaps = {}
                 now_ms = int(time.time() * 1000)
                 for symbol, exchange, mode in subs:
-                    raw = snaps.get(f"{symbol}|{exchange}")
+                    raw = snaps.get((symbol, exchange))
                     if not raw:
                         continue
                     frame = {
-                        "symbol": symbol, "exchange": exchange, "mode": mode,
-                        "timestamp": now_ms, "ltp": raw["ltp"], "ltt": now_ms,
-                        "volume": raw["volume"], "open": raw["open"], "high": raw["high"],
-                        "low": raw["low"], "close": raw["prev_close"],
-                        "last_trade_quantity": 0, "last_quantity": 0,
-                        "average_price": 0, "total_buy_quantity": 0, "total_sell_quantity": 0,
+                        "symbol": symbol, "exchange": exchange, "mode": mode, "timestamp": now_ms,
+                        "ltp": raw["ltp"], "volume": raw["volume"], "open": raw["open"],
+                        "high": raw["high"], "low": raw["low"], "close": raw["prev_close"],
                     }
                     if mode == 3:
+                        try:
+                            depth = data.get_depth(symbol, exchange)
+                        except Exception as exc:
+                            self.logger.warning("CntqsdkWebSocketAdapter depth fetch failed for ${symbol}.: $exc")
+                            continue
                         frame["oi"] = raw["oi"]
                         frame["upper_circuit"] = raw.get("upper_circuit", 0)
                         frame["lower_circuit"] = raw.get("lower_circuit", 0)
-                        try:
-                            frame["depth"] = data.get_depth(symbol, exchange)
-                        except Exception:
-                            pass
+                        frame["depth"] = {"buy": depth["bids"], "sell": depth["asks"]}
+                        frame["total_buy_quantity"] = depth.get("totalbuyqty", 0)
+                        frame["total_sell_quantity"] = depth.get("totalsellqty", 0)
                     topic = f"{exchange}_{symbol}_{_MODE_NAMES[mode]}"
                     self.publish_market_data(topic, frame)
             self._stop_event.wait(self._poll_interval)
