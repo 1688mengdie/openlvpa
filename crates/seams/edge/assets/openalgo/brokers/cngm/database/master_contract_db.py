@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from broker.cnhistory.api.cn_common import EXTRA_ETFS, INDICES
 from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
@@ -42,7 +42,14 @@ def _seed_rows():
             local = f"{prod}{yy % 10}{mm:02d}" if ex == "CZCE" else f"{prod}{str(yy)[-2:]}{mm:02d}"
             gm_sym = to_gm_symbol(local, ex)
             add(local, ex, f"{prod}{yy:02d}{mm:02d}", gm_sym, 1, "FUT")
+    for prod, ex in PRODUCT_EXCHANGE.items():
+        local = f"{prod}0"
+        add(local, ex, f"{prod} 主连", to_gm_symbol(local, ex), 1, "FUT")
     return list(rows.values())
+
+
+def _main_continuous_rows():
+    return [r for r in _seed_rows() if r["instrumenttype"] == "FUT" and r["symbol"].endswith("0")]
 
 
 def master_contract_download(*args, **kwargs):
@@ -51,15 +58,20 @@ def master_contract_download(*args, **kwargs):
         instruments = _fetch_online()
     except Exception:
         instruments = []
+    today = date.today().isoformat()
     for inst in instruments:
         try:
+            if str(inst.get("delisted_date") or "")[:10] < today:
+                continue
             local, ex = from_gm_symbol(inst.get("symbol", ""))
-            itype_code = int(inst.get("sec_type1", 0) or 0)
-            itype = {1: "EQUITY", 2: "EQUITY", 3: "INDEX", 4: "FUT"}.get(itype_code, "FUT")
-            lotsize = int(inst.get("trade_n") or 1) if itype == "FUT" else 100
+            itype_code = int(inst.get("sec_type") or inst.get("sec_type1") or 0)
+            itype = {1: "EQUITY", 2: "EQUITY", 3: "INDEX", 4: "FUT", 10: "FUT"}.get(itype_code, "FUT")
+            lotsize = max(1, int(inst.get("trade_n") or 1)) if itype == "FUT" else 100
             rows[(local, ex)] = contract_row(local, ex, inst.get("sec_name") or local, inst.get("symbol"), lotsize, itype, token=f"{ex}:{local}")
         except Exception:
             continue
     if not rows:
         return upsert_contracts(_seed_rows())
+    for r in _main_continuous_rows():
+        rows[(r["symbol"], r["exchange"])] = r
     return upsert_contracts(rows.values())
