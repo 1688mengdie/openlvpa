@@ -92,10 +92,10 @@ async function http(params) {
   const info = runtimeInfo();
   const port = isData ? info.data_port : info.port;
   if (isData && (typeof port !== 'number' || port <= 0 || port > 65535)) {
-    return jsonResult(503, { status: 'error', message: 'lvpa-data service not ready' });
+    return jsonResult(503, { status: 'error', code: 'LVPA_DATA_NOT_READY', message: 'LVPA_DATA_NOT_READY' });
   }
   if (typeof port !== 'number' || port <= 0 || port > 65535) {
-    return jsonResult(503, { status: 'error', message: 'OpenAlgo backend not ready' });
+    return jsonResult(503, { status: 'error', code: 'OPENALGO_BACKEND_NOT_READY', message: 'OPENALGO_BACKEND_NOT_READY' });
   }
 
   const headers = {};
