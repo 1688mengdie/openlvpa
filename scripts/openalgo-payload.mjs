@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { productRoot, takeRoot } from './absorbed-sources.mjs';
 import { run } from './target-dir.mjs';
@@ -106,5 +108,14 @@ export function inlineOpenAlgoMiniAppBundle() {
   const stylePath = join(assetsDir, 'style.css');
   writeFileSync(stylePath, readFileSync(stylePath, 'utf8') + '\n' + css + '\n', 'utf8');
   const uiPath = join(assetsDir, 'ui.js');
-  writeFileSync(uiPath, readFileSync(uiPath, 'utf8') + '\n;\n' + js + '\n', 'utf8');
+  const bundle = readFileSync(uiPath, 'utf8') + '\n;(() => {\n' + js + '\n})();\n';
+  const checkDir = mkdtempSync(join(tmpdir(), 'lvpa-check-'));
+  try {
+    const checkFile = join(checkDir, 'bundle.mjs');
+    writeFileSync(checkFile, bundle, 'utf8');
+    execFileSync(process.execPath, ['--check', checkFile], { stdio: 'pipe' });
+  } finally {
+    rmSync(checkDir, { recursive: true, force: true });
+  }
+  writeFileSync(uiPath, bundle, 'utf8');
 }

@@ -202,7 +202,7 @@
         {
           "file": "src/miniapp/builtin.rs",
           "head": "];\n\npub fn builtin_content_hash(app: &BuiltinMiniAppBundle) -> String {",
-          "replacement": "    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: 18,\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];\n\npub fn builtin_content_hash(app: &BuiltinMiniAppBundle) -> String {"
+          "replacement": "    BuiltinMiniAppBundle {\n        id: \"openalgo\",\n        version: {\n            const fn meta_version(b: &[u8]) -> u32 {\n                let key = b\"\\\"version\\\":\";\n                let mut i = 0;\n                while i + key.len() < b.len() {\n                    let mut matched = true;\n                    let mut j = 0;\n                    while j < key.len() {\n                        if b[i + j] != key[j] {\n                            matched = false;\n                            break;\n                        }\n                        j += 1;\n                    }\n                    if matched {\n                        let mut k = i + key.len();\n                        while k < b.len() && b[k] == b' ' {\n                            k += 1;\n                        }\n                        let mut v = 0u32;\n                        while k < b.len() && b[k].is_ascii_digit() {\n                            v = v * 10 + (b[k] - b'0') as u32;\n                            k += 1;\n                        }\n                        return v;\n                    }\n                    i += 1;\n                }\n                0\n            }\n            meta_version(include_bytes!(\"builtin/assets/openalgo/meta.json\"))\n        },\n        meta_json: include_str!(\"builtin/assets/openalgo/meta.json\"),\n        html: include_str!(\"builtin/assets/openalgo/index.html\"),\n        css: include_str!(\"builtin/assets/openalgo/style.css\"),\n        ui_js: include_str!(\"builtin/assets/openalgo/ui.js\"),\n        worker_js: include_str!(\"builtin/assets/openalgo/worker.js\"),\n        esm_dependencies_json: \"[]\",\n    },\n];\n\npub fn builtin_content_hash(app: &BuiltinMiniAppBundle) -> String {"
         },
         {
           "file": "src/miniapp/builtin.rs",
@@ -213,7 +213,7 @@
         {
           "file": "src/miniapp/bridge_builder.rs",
           "head": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\",",
-          "replacement": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\","
+          "replacement": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' ws://127.0.0.1:* ws://localhost:* {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\","
         }
       ]
     },
