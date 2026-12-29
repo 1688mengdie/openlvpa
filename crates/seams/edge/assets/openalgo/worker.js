@@ -51,9 +51,43 @@ async function csrf(port) {
   return csrfToken;
 }
 
+const NATIVE_EXCHANGES = new Set([
+  'NSE', 'NFO', 'CDS', 'BSE', 'BFO', 'BCD', 'MCX', 'NCDEX', 'NCO',
+  'NSE_INDEX', 'BSE_INDEX', 'MCX_INDEX', 'GLOBAL_INDEX', 'CRYPTO',
+]);
+const MARKET_ROUTES = {
+  '/api/v1/history': 'history',
+  '/api/v1/quotes': 'quotes',
+  '/api/v1/depth': 'depth',
+  '/api/v1/multiquotes': 'multiquotes',
+};
+
+function nonNativeMarketKind(rawPath, method, bodyBuf) {
+  if (method !== 'POST') return null;
+  const clean = rawPath.split('?')[0].replace(/\/+$/, '');
+  const kind = MARKET_ROUTES[clean];
+  if (!kind || !bodyBuf) return null;
+  let body;
+  try { body = JSON.parse(bodyBuf.toString('utf8')); } catch { return null; }
+  if (!body || typeof body !== 'object') return null;
+  if (kind === 'multiquotes') {
+    const syms = Array.isArray(body.symbols) ? body.symbols : [];
+    if (!syms.length) return null;
+    const exs = syms.map((s) => String((s && s.exchange) || '').toUpperCase());
+    return exs.some((e) => !NATIVE_EXCHANGES.has(e)) && exs.every((e) => !NATIVE_EXCHANGES.has(e)) ? kind : null;
+  }
+  const ex = String(body.exchange || '').toUpperCase();
+  return ex && !NATIVE_EXCHANGES.has(ex) ? kind : null;
+}
+
 async function http(params) {
   const method = String(params.method || 'GET').toUpperCase();
-  const rawPath = params.path || '/';
+  let rawPath = params.path || '/';
+  let body;
+  if (params.bodyBase64) body = Buffer.from(params.bodyBase64, 'base64');
+  else if (params.body !== undefined && params.body !== null) body = String(params.body);
+  const marketKind = nonNativeMarketKind(rawPath, method, body);
+  if (marketKind) rawPath = `/lvpa-data/market/${marketKind}`;
   const isData = rawPath.startsWith('/lvpa-data/');
   const info = runtimeInfo();
   const port = isData ? info.data_port : info.port;
@@ -78,10 +112,6 @@ async function http(params) {
       headers['X-CSRFToken'] = token;
     }
   }
-
-  let body;
-  if (params.bodyBase64) body = Buffer.from(params.bodyBase64, 'base64');
-  else if (params.body !== undefined && params.body !== null) body = String(params.body);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : 60000);
