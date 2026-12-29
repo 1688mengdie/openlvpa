@@ -4,6 +4,7 @@ const path = require('path');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RUNTIME_FILE = path.join(ROOT_DIR, 'openalgo-runtime.json');
 const LOCALES_FILE = path.join(ROOT_DIR, 'locales.json');
+const LOCALES = (() => { try { return JSON.parse(fs.readFileSync(LOCALES_FILE, 'utf8')); } catch { return {}; } })();
 const cookies = new Map();
 const controllers = new Map();
 let nextStream = 0;
@@ -182,7 +183,5 @@ module.exports = {
     if (c) { c.abort(); controllers.delete(streamId); }
     return { closed: true };
   },
-  locales: () => {
-    try { return JSON.parse(fs.readFileSync(LOCALES_FILE, 'utf8')); } catch { return {}; }
-  },
+  locales: () => LOCALES,
 };

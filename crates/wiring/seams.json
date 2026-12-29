@@ -214,6 +214,11 @@
           "file": "src/miniapp/bridge_builder.rs",
           "head": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\",",
           "replacement": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' ws://127.0.0.1:* ws://localhost:* {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\","
+        },
+        {
+          "file": "src/miniapp/runtime.rs",
+          "head": "    fn find_on_path(&self, name: &str) -> Option<PathBuf> {\n        which::which(name).ok()\n    }",
+          "replacement": "    fn find_on_path(&self, name: &str) -> Option<PathBuf> {\n        let is_bin = |p: &std::path::Path| {\n            !cfg!(windows)\n                || p.extension().is_some_and(|e| {\n                    e.eq_ignore_ascii_case(\"exe\") || e.eq_ignore_ascii_case(\"com\")\n                })\n        };\n        if let Ok(path) =\n            which::which(format!(\"{name}.exe\")).or_else(|_| which::which(name))\n        {\n            if is_bin(&path) {\n                return Some(path);\n            }\n        }\n        None\n    }"
         }
       ]
     },
@@ -369,6 +374,11 @@
           "file": "src/miniapp/host_dispatch.rs",
           "head": "    cmd.current_dir(&plan.cwd);",
           "replacement": "    cmd.current_dir(&plan.cwd);\n    if let Some(extra) = params.get(\"env\").and_then(Value::as_object) {\n        for (key, val) in extra {\n            if let Some(val) = val.as_str() {\n                cmd.env(key, val);\n            }\n        }\n    }"
+        },
+        {
+          "file": "src/miniapp/worker.rs",
+          "head": "            }\n        });\n\n        Ok(Self {",
+          "replacement": "            }\n            pending_clone.lock().await.clear();\n        });\n\n        Ok(Self {"
         }
       ]
     }
