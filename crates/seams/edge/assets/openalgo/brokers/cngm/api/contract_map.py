@@ -24,6 +24,9 @@ def to_gm_symbol(symbol, exchange):
         if not re.fullmatch(r"\d{6}", raw):
             raise ValueError(f"Invalid A-share symbol: {symbol}")
         return f"{GM_PREFIX[ex]}.{raw}"
+    cont = re.fullmatch(r"([A-Za-z]+)(0?)", raw)
+    if cont:
+        return f"{ex}.{cont.group(1).upper()}"
     m = re.fullmatch(r"([A-Za-z]+)(\d{3,6})", raw)
     if not m:
         raise ValueError(f"Invalid futures symbol: {symbol}")

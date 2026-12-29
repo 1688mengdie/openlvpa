@@ -42,7 +42,14 @@ def _seed_rows():
             local = f"{prod}{yy % 10}{mm:02d}" if ex == "CZCE" else f"{prod}{str(yy)[-2:]}{mm:02d}"
             gm_sym = to_gm_symbol(local, ex)
             add(local, ex, f"{prod}{yy:02d}{mm:02d}", gm_sym, 1, "FUT")
+    for prod, ex in PRODUCT_EXCHANGE.items():
+        local = f"{prod}0"
+        add(local, ex, f"{prod} 主连", to_gm_symbol(local, ex), 1, "FUT")
     return list(rows.values())
+
+
+def _main_continuous_rows():
+    return [r for r in _seed_rows() if r["instrumenttype"] == "FUT" and r["symbol"].endswith("0")]
 
 
 def master_contract_download(*args, **kwargs):
@@ -62,4 +69,6 @@ def master_contract_download(*args, **kwargs):
             continue
     if not rows:
         return upsert_contracts(_seed_rows())
+    for r in _main_continuous_rows():
+        rows[(r["symbol"], r["exchange"])] = r
     return upsert_contracts(rows.values())

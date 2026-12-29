@@ -47,7 +47,7 @@ class BrokerData:
         self.timeframe_map = INTERVAL_MAP
 
     def _call(self, op, **kwargs):
-        return gm_session.call(op, kwargs, token=self.token, account_id=self.account_id, timeout=30)
+        return gm_session.call(op, kwargs, token=self.token, account_id=self.account_id, timeout=60)
 
     def _tick(self, symbol, exchange):
         gm_symbol = to_gm_symbol(symbol, exchange)
@@ -60,14 +60,19 @@ class BrokerData:
         cols = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
         if interval not in INTERVAL_MAP:
             return pd.DataFrame(columns=cols)
-        start_ts = int(datetime.fromisoformat(str(start_date)[:10]).replace(tzinfo=BJ_TZ).timestamp())
-        end_ts = int(datetime.fromisoformat(str(end_date)[:10]).replace(tzinfo=BJ_TZ).timestamp()) + 86400 - 1
+        s_dt = datetime.fromisoformat(str(start_date))
+        e_raw = str(end_date)
+        e_dt = datetime.fromisoformat(e_raw)
+        if len(e_raw.strip()) <= 10:
+            e_dt = e_dt.replace(hour=23, minute=59, second=59)
+        start_ts = int((s_dt if s_dt.tzinfo else s_dt.replace(tzinfo=BJ_TZ)).timestamp())
+        end_ts = int((e_dt if e_dt.tzinfo else e_dt.replace(tzinfo=BJ_TZ)).timestamp())
         bars = self._call(
             "history",
             symbol=to_gm_symbol(symbol, exchange),
             frequency=INTERVAL_MAP[interval],
-            start_time=str(start_date)[:10],
-            end_time=f"{str(end_date)[:10]} 23:59:59",
+            start_time=s_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            end_time=e_dt.strftime("%Y-%m-%d %H:%M:%S"),
             adjust=0,
             df=False,
         ) or []
