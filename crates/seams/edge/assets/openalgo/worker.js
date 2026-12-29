@@ -86,6 +86,24 @@ async function http(params) {
   let body;
   if (params.bodyBase64) body = Buffer.from(params.bodyBase64, 'base64');
   else if (params.body !== undefined && params.body !== null) body = String(params.body);
+  if (method === 'POST' && rawPath.split('?')[0].replace(/\/+$/, '') === '/api/v1/multiquotes' && body) {
+    let parsed;
+    try { parsed = JSON.parse(body.toString('utf8')); } catch { parsed = null; }
+    if (parsed && Array.isArray(parsed.symbols)) {
+      const native = parsed.symbols.filter((x) => NATIVE_EXCHANGES.has(String((x && x.exchange) || '').toUpperCase()));
+      const custom = parsed.symbols.filter((x) => !NATIVE_EXCHANGES.has(String((x && x.exchange) || '').toUpperCase()));
+      if (native.length && custom.length) {
+        const callPart = (symbols, path) => http({ ...params, path, body: JSON.stringify({ ...parsed, symbols }), bodyBase64: undefined, stream: false });
+        const [a, b] = await Promise.all([callPart(native, '/api/v1/multiquotes'), callPart(custom, '/lvpa-data/market/multiquotes')]);
+        let ja = {}, jb = {};
+        try { ja = JSON.parse(a.body || '{}'); jb = JSON.parse(b.body || '{}'); } catch {}
+        if (a.status === 200 && b.status === 200 && Array.isArray(ja.results) && Array.isArray(jb.results)) {
+          return jsonResult(200, { ...ja, status: 'success', results: [...ja.results, ...jb.results] });
+        }
+        return a.status !== 200 ? a : b;
+      }
+    }
+  }
   const marketKind = nonNativeMarketKind(rawPath, method, body);
   if (marketKind) rawPath = `/lvpa-data/market/${marketKind}`;
   const isData = rawPath.startsWith('/lvpa-data/');
