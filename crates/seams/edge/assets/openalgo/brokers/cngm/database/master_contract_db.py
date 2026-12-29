@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from broker.cnhistory.api.cn_common import EXTRA_ETFS, INDICES
 from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
@@ -58,12 +58,15 @@ def master_contract_download(*args, **kwargs):
         instruments = _fetch_online()
     except Exception:
         instruments = []
+    today = date.today().isoformat()
     for inst in instruments:
         try:
+            if str(inst.get("delisted_date") or "")[:10] < today:
+                continue
             local, ex = from_gm_symbol(inst.get("symbol", ""))
-            itype_code = int(inst.get("sec_type1", 0) or 0)
-            itype = {1: "EQUITY", 2: "EQUITY", 3: "INDEX", 4: "FUT"}.get(itype_code, "FUT")
-            lotsize = int(inst.get("trade_n") or 1) if itype == "FUT" else 100
+            itype_code = int(inst.get("sec_type") or inst.get("sec_type1") or 0)
+            itype = {1: "EQUITY", 2: "EQUITY", 3: "INDEX", 4: "FUT", 10: "FUT"}.get(itype_code, "FUT")
+            lotsize = max(1, int(inst.get("trade_n") or 1)) if itype == "FUT" else 100
             rows[(local, ex)] = contract_row(local, ex, inst.get("sec_name") or local, inst.get("symbol"), lotsize, itype, token=f"{ex}:{local}")
         except Exception:
             continue

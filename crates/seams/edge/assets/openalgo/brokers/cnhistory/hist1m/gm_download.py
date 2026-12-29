@@ -69,14 +69,16 @@ def get_gm_token(root=None, u_root=None, force_service=False):
     return _service_token()
 
 
-def _load_gm():
+def _load_gm(root=None):
     os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
-    deps = Path(os.environ.get("CNGM_GM_DEPS") or Path(__file__).resolve().parents[3] / "gmdeps")
-    if not (deps / "gm" / "__init__.py").is_file():
-        for p in Path.cwd().parents:
-            if (p / "app" / "gmdeps" / "gm" / "__init__.py").is_file():
-                deps = p / "app" / "gmdeps"
-                break
+    deps = Path(os.environ["CNGM_GM_DEPS"]) if os.environ.get("CNGM_GM_DEPS") else Path(__file__).resolve().parents[3] / "gmdeps"
+    cands = [deps]
+    for base in ([Path(root).resolve()] if root else []) + [Path.cwd().resolve()]:
+        cands += [p / sub for p in (base, *base.parents) for sub in ("gmdeps", "app/gmdeps")]
+    for d in cands:
+        if (d / "gm").is_dir():
+            deps = d
+            break
     sys.path.insert(0, str(deps))
     for dll_dir in (deps / "gm" / "csdk", deps / "csdk"):
         if dll_dir.is_dir() and hasattr(os, "add_dll_directory"):
@@ -93,7 +95,7 @@ def _run_worker(root, syms, start_time, end_time):
     os.dup2(devnull, 1)
     os.dup2(devnull, 2)
     os.close(devnull)
-    gm, pd = _load_gm()
+    gm, pd = _load_gm(root)
     token = get_gm_token(root)
     if token:
         gm.set_token(token)
