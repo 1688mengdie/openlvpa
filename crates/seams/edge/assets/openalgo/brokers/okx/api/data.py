@@ -1,5 +1,5 @@
 import pandas as pd
-from broker.cnhistory.api.http_feed import (
+from broker.okx.api.http_feed import (
     COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
 )
 
@@ -59,7 +59,7 @@ def fetch_quote(symbol, exchange):
         raise ValueError(f"OKX ticker error: {payload.get('msg') or symbol}")
     r = rows[0]
     return make_quote(r.get("last"), r.get("open24h"), r.get("high24h"), r.get("low24h"),
-                      r.get("open24h"), r.get("vol24h"), 0, r.get("bidPx"), r.get("askPx"), r.get("bidSz"), r.get("askSz"))
+                      r.get("open24h"), r.get("vol24h"), 0, r.get("bidPx"), r.get("askPx"))
 
 
 class BrokerData:
@@ -68,7 +68,7 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        from broker.cnhistory.api.http_feed import cached_history
+        from broker.okx.api.http_feed import cached_history
         return cached_history("okx", symbol, exchange, interval, start_date, end_date,
                               lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
 

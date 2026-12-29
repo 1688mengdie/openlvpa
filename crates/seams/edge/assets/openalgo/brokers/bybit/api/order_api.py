@@ -1,3 +1,3 @@
-from broker.cnhistory.api.http_feed import make_order_api
+from broker.bybit.api.http_feed import make_order_api
 
 globals().update(make_order_api("bybit", "Bybit Crypto"))

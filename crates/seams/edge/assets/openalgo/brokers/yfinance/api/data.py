@@ -1,4 +1,4 @@
-from broker.cnhistory.api.http_feed import (
+from broker.yfinance.api.http_feed import (
     COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
 )
 from datetime import datetime
@@ -68,7 +68,7 @@ def fetch_quote(symbol, exchange):
         m.get("regularMarketPrice") or (q.get("close") or [0])[-1],
         m.get("regularMarketOpen") or 0, m.get("regularMarketDayHigh") or 0,
         m.get("regularMarketDayLow") or 0, prev_close, m.get("regularMarketVolume") or 0,
-        0, m.get("bid") or 0, m.get("ask") or 0, m.get("bidSize") or 0, m.get("askSize") or 0,
+        0, m.get("bid") or 0, m.get("ask") or 0,
     )
 
 
@@ -78,7 +78,7 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        from broker.cnhistory.api.http_feed import cached_history
+        from broker.yfinance.api.http_feed import cached_history
         return cached_history("yfinance", symbol, exchange, interval, start_date, end_date,
                               lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
 
