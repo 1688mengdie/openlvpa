@@ -74,7 +74,7 @@ function nonNativeMarketKind(rawPath, method, bodyBuf) {
     const syms = Array.isArray(body.symbols) ? body.symbols : [];
     if (!syms.length) return null;
     const exs = syms.map((s) => String((s && s.exchange) || '').toUpperCase());
-    return exs.some((e) => !NATIVE_EXCHANGES.has(e)) && exs.every((e) => !NATIVE_EXCHANGES.has(e)) ? kind : null;
+    return exs.every((e) => !NATIVE_EXCHANGES.has(e)) ? kind : null;
   }
   const ex = String(body.exchange || '').toUpperCase();
   return ex && !NATIVE_EXCHANGES.has(ex) ? kind : null;
