@@ -273,21 +273,21 @@ def _accumulate_quote(m, tq_symbol, quote):
 
 
 def _flush_live():
-    with _LIVE_LOCK:
-        items = list(_LIVE_PENDING.items())
-    if not items:
-        return
-    try:
-        _upsert([(k[0], k[1], k[2], v[0], v[1]) for k, v in items])
-    except Exception:
-        return
-    with _LIVE_LOCK:
-        for k, v in items:
-            cur = _LIVE_PENDING.get(k)
-            if cur is None or cur == v:
-                _LIVE_PENDING.pop(k, None)
-            else:
-                _LIVE_PENDING[k] = (cur[0] - v[0], cur[1] - v[1])
+    with _get_market().lock:
+        with _LIVE_LOCK:
+            items = list(_LIVE_PENDING.items())
+            if not items:
+                return
+            try:
+                _upsert([(k[0], k[1], k[2], v[0], v[1]) for k, v in items])
+            except Exception:
+                return
+            for k, v in items:
+                cur = _LIVE_PENDING.get(k)
+                if cur is None or cur == v:
+                    _LIVE_PENDING.pop(k, None)
+                else:
+                    _LIVE_PENDING[k] = (cur[0] - v[0], cur[1] - v[1])
 
 
 def _loop():
@@ -349,42 +349,41 @@ def backfill_ticks(tq_symbol, canon_sym, canon_ex, data_length=TICK_BACKFILL_LEN
             return False
         df = api.get_tick_serial(tq_symbol, data_length=int(data_length))
         m.quotes.setdefault(tq_symbol, api.get_quote(tq_symbol))
-    if df is None or df.empty or "datetime" not in df.columns:
-        return False
-    buckets = {}
-    prev_vol = prev_price = None
-    last_vol = None
-    for row in df.itertuples():
-        ts_ns = getattr(row, "datetime", None)
-        if ts_ns is None or ts_ns != ts_ns:
-            continue
-        ts_ms = int(ts_ns) // 1_000_000
-        vol = _valid_num(getattr(row, "volume", None))
-        lp = _valid_num(getattr(row, "last_price", None))
-        bid1 = _valid_num(getattr(row, "bid_price1", None)) or 0.0
-        ask1 = _valid_num(getattr(row, "ask_price1", None)) or 0.0
-        if vol is not None:
-            if prev_vol is not None and lp is not None:
-                dv = vol - prev_vol
-                if dv > 0:
-                    buy, sell = classify(dv, lp, prev_price, bid1, ask1)
-                    bt = (ts_ms + SH_OFFSET_MS) // 60_000 * 60_000 - SH_OFFSET_MS
-                    cur = buckets.get(bt)
-                    buckets[bt] = (buy + cur[0], sell + cur[1]) if cur else (buy, sell)
-            prev_vol = vol
-            last_vol = vol
-        if lp is not None:
-            prev_price = lp
-    _upsert_backfill([(canon_sym, canon_ex, bt, b, s) for bt, (b, s) in buckets.items()], root=root)
-    if last_vol is not None:
-        m.last_vol[tq_symbol] = last_vol
-        m.prev_price[tq_symbol] = prev_price
-        if tq_symbol not in m.quotes:
-            try:
-                m.quotes[tq_symbol] = api.get_quote(tq_symbol)
-            except Exception:
-                pass
-    return True
+        if df is None or df.empty or "datetime" not in df.columns:
+            return False
+        buckets = {}
+        prev_vol = prev_price = None
+        last_vol = None
+        for row in df.itertuples():
+            ts_ns = getattr(row, "datetime", None)
+            if ts_ns is None or ts_ns != ts_ns:
+                continue
+            ts_ms = int(ts_ns) // 1_000_000
+            vol = _valid_num(getattr(row, "volume", None))
+            lp = _valid_num(getattr(row, "last_price", None))
+            bid1 = _valid_num(getattr(row, "bid_price1", None)) or 0.0
+            ask1 = _valid_num(getattr(row, "ask_price1", None)) or 0.0
+            if vol is not None:
+                if prev_vol is not None and lp is not None:
+                    dv = vol - prev_vol
+                    if dv > 0:
+                        buy, sell = classify(dv, lp, prev_price, bid1, ask1)
+                        bt = (ts_ms + SH_OFFSET_MS) // 60_000 * 60_000 - SH_OFFSET_MS
+                        cur = buckets.get(bt)
+                        buckets[bt] = (buy + cur[0], sell + cur[1]) if cur else (buy, sell)
+                prev_vol = vol
+                last_vol = vol
+            if lp is not None:
+                prev_price = lp
+        with _LIVE_LOCK:
+            for k in list(_LIVE_PENDING):
+                if k[0] == canon_sym and k[1] == canon_ex:
+                    _LIVE_PENDING.pop(k, None)
+        if last_vol is not None:
+            m.last_vol[tq_symbol] = last_vol
+            m.prev_price[tq_symbol] = prev_price
+        _upsert_backfill([(canon_sym, canon_ex, bt, b, s) for bt, (b, s) in buckets.items()], root=root)
+        return True
 
 
 def ensure_backfill(symbol, exchange=None, timeout=8.0, root=None):
