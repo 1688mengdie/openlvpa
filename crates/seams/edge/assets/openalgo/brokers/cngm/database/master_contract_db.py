@@ -1,6 +1,6 @@
 from datetime import date
 
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.cngm.database.contract_store import contract_row, upsert_contracts
 from broker.cngm.api.auth_api import _credentials
 from broker.cngm.api.contract_map import from_gm_symbol
 
@@ -32,7 +32,9 @@ def master_contract_download(*args, **kwargs):
             continue
         local, ex = from_gm_symbol(gm_sym)
         itype_code = int(inst.get("sec_type") or inst.get("sec_type1") or 0)
-        itype = {1: "EQUITY", 2: "EQUITY", 3: "INDEX", 4: "FUT", 10: "FUT"}.get(itype_code, "FUT")
+        itype = {1: "EQUITY", 2: "EQUITY", 3: "INDEX", 4: "FUT", 10: "FUT"}.get(itype_code)
+        if itype is None:
+            continue
         lotsize = max(1, int(inst.get("trade_n") or 1)) if itype == "FUT" else 100
         rows[(local, ex)] = contract_row(local, ex, inst.get("sec_name") or local, gm_sym, lotsize, itype, token=gm_sym)
     if not rows:

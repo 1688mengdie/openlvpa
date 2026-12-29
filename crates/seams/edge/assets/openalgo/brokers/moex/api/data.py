@@ -1,4 +1,4 @@
-from broker.cnhistory.api.http_feed import cached_history, depth_from_quote, make_quote, multiquotes
+from broker.moex.api.http_feed import cached_history, depth_from_quote, make_quote, multiquotes
 from broker.moex.api.mx_client import TIMEFRAME_MAP, block_rows, board_json, candles_df
 
 timeframe_map = TIMEFRAME_MAP
@@ -11,7 +11,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
 
 def fetch_quote(symbol, exchange):
     sym = str(symbol).upper()
-    j = board_json(f"/securities/{sym}.json", {"iss.only": "marketdata,securities"})
+    j = board_json(f"/securities/{sym}.json", {"iss.only": "marketdata,securities"}, symbol=sym)
     rows = block_rows(j, "marketdata")
     if not rows:
         raise ValueError(f"MOEX returned no marketdata for {symbol}")
@@ -39,7 +39,7 @@ class BrokerData:
 
     def get_depth(self, symbol, exchange):
         q = fetch_quote(symbol, exchange)
-        j = board_json(f"/securities/{str(symbol).upper()}/orderbook.json", {"iss.only": "orderbook", "depth": 5})
+        j = board_json(f"/securities/{str(symbol).upper()}/orderbook.json", {"iss.only": "orderbook", "depth": 5}, symbol=symbol)
         rows = block_rows(j, "orderbook")
         bids = sorted((r for r in rows if str(r.get("BUYSELL")) == "B"), key=lambda r: float(r.get("PRICE") or 0), reverse=True)
         asks = sorted((r for r in rows if str(r.get("BUYSELL")) == "S"), key=lambda r: float(r.get("PRICE") or 0))

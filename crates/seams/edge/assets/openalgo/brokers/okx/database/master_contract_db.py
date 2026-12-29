@@ -1,5 +1,5 @@
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
-from broker.cnhistory.api.http_feed import http_get
+from broker.okx.database.contract_store import contract_row, upsert_contracts
+from broker.okx.api.http_feed import http_get
 
 
 def master_contract_download(*args, **kwargs):

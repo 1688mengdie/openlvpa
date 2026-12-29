@@ -1,11 +1,11 @@
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.pytdx.database.contract_store import contract_row, upsert_contracts
 from broker.pytdx.api.tdx_client import call
 
 
 def _wanted(ex, code):
     if ex == 'SH':
-        return code.startswith(('60', '68', '51', '58', '000'))
-    return code.startswith(('00', '30', '15'))
+        return code.startswith(('60', '68', '51', '56', '58', '000'))
+    return code.startswith(('00', '30', '15', '16', '399'))
 
 
 def master_contract_download(*args, **kwargs):
@@ -23,4 +23,4 @@ def master_contract_download(*args, **kwargs):
                 break
     if not rows:
         raise RuntimeError("TongDaXin get_security_list returned no securities")
-    return upsert_contracts([contract_row(sym, ex, name, sym, 100, 'INDEX' if (ex == 'SH' and sym.startswith('000')) else 'EQUITY', token=sym) for (sym, ex), name in rows.items()])
+    return upsert_contracts([contract_row(sym, ex, name, sym, 100, 'INDEX' if (ex == 'SH' and sym.startswith('000')) or (ex == 'SZ' and sym.startswith('399')) else 'EQUITY', token=sym) for (sym, ex), name in rows.items()])

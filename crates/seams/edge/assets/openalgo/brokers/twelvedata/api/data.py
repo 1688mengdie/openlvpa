@@ -2,7 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from broker.cnhistory.api.http_feed import COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes
+from broker.twelvedata.api.http_feed import COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes
 from broker.twelvedata.api.td_client import get_token, http_json
 
 TIMEFRAME_MAP = {"D": "1day", "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h"}

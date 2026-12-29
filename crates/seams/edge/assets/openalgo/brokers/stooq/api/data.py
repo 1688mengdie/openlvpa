@@ -4,7 +4,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from broker.cnhistory.api.http_feed import (
+from broker.stooq.api.http_feed import (
     COLUMNS, cached_history, depth_from_quote, http_get, make_quote, multiquotes,
 )
 

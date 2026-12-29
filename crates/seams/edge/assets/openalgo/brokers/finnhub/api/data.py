@@ -2,7 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from broker.cnhistory.api.http_feed import COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes
+from broker.finnhub.api.http_feed import COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes
 from broker.finnhub.api.fh_client import get_token, http_json
 
 TIMEFRAME_MAP = {"D": "D", "5m": "5", "15m": "15", "30m": "30", "1h": "60"}

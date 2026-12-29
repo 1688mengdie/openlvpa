@@ -3,7 +3,7 @@ from datetime import datetime
 
 import requests
 
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.cntqsdk.database.contract_store import contract_row, upsert_contracts
 from broker.cntqsdk.api.contract_map import to_tq_symbol
 
 PRODUCT_EXCHANGE = {
@@ -44,24 +44,22 @@ def _fetch_sina_batch(batch):
     headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
     url = "https://hq.sinajs.cn/list=" + ",".join("nf_" + item[4].upper() for item in batch)
     out = {}
-    try:
-        r = requests.get(url, headers=headers, timeout=8)
-        for line in r.content.decode("gbk", errors="replace").splitlines():
-            if '="' not in line:
-                continue
-            left, right = line.split('="', 1)
-            code = left.split("nf_")[-1].strip().upper()
-            fields = right.rsplit('"', 1)[0].split(",")
-            if not fields[0]:
-                continue
-            try:
-                price = float(fields[3] or 0)
-            except ValueError:
-                continue
-            if price > 0:
-                out[code] = (fields[0], price)
-    except Exception:
-        pass
+    r = requests.get(url, headers=headers, timeout=8)
+    r.raise_for_status()
+    for line in r.content.decode("gbk", errors="replace").splitlines():
+        if '="' not in line:
+            continue
+        left, right = line.split('="', 1)
+        code = left.split("nf_")[-1].strip().upper()
+        fields = right.rsplit('"', 1)[0].split(",")
+        if not fields[0]:
+            continue
+        try:
+            price = float(fields[3] or 0)
+        except ValueError:
+            continue
+        if price > 0:
+            out[code] = (fields[0], price)
     return out
 
 

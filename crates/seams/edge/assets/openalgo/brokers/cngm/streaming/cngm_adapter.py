@@ -69,7 +69,7 @@ class CngmWebSocketAdapter(BaseBrokerWebSocketAdapter):
                     data = BrokerData(self.auth_token)
                     snaps = {(s, e): data.get_quotes(s, e) for s, e, _ in subs}
                 except Exception as exc:
-                    self.logger.warning("CngmWebSocketAdapter quote poll failed: $exc")
+                    self.logger.warning(f"CngmWebSocketAdapter quote poll failed: {exc}")
                     snaps = {}
                 now_ms = int(time.time() * 1000)
                 for symbol, exchange, mode in subs:
@@ -85,7 +85,7 @@ class CngmWebSocketAdapter(BaseBrokerWebSocketAdapter):
                         try:
                             depth = data.get_depth(symbol, exchange)
                         except Exception as exc:
-                            self.logger.warning("CngmWebSocketAdapter depth fetch failed for ${symbol}.: $exc")
+                            self.logger.warning(f"CngmWebSocketAdapter depth fetch failed for {symbol}.{exchange}: {exc}")
                             continue
                         frame["oi"] = raw["oi"]
                         frame["upper_circuit"] = raw.get("upper_circuit", 0)

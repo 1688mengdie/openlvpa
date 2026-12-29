@@ -1,4 +1,4 @@
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.tushare.database.contract_store import contract_row, upsert_contracts
 from broker.tushare.api.ts_client import call, get_token
 
 

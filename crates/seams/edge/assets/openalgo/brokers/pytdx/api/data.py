@@ -2,10 +2,10 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from broker.cnhistory.api.http_feed import COLUMNS, QUOTE_KEYS, cached_history, depth_from_quote
+from broker.pytdx.api.http_feed import COLUMNS, QUOTE_KEYS, cached_history, depth_from_quote
 from broker.pytdx.api.tdx_client import call
 
-TIMEFRAME_MAP = {"D": 9, "1m": 7, "5m": 0, "15m": 1, "30m": 2, "1h": 3}
+TIMEFRAME_MAP = {"D": 4, "1m": 8, "5m": 0, "15m": 1, "30m": 2, "1h": 3}
 timeframe_map = TIMEFRAME_MAP
 TZ_SH = ZoneInfo("Asia/Shanghai")
 
@@ -28,13 +28,15 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     cat = TIMEFRAME_MAP.get(interval)
     if cat is None:
         raise ValueError(f"Unsupported pytdx interval: {interval}")
-    market = _market(exchange)
+    ex = str(exchange).upper()
+    market = _market(ex)
     sym = str(symbol).strip().split(".")[-1]
+    is_index = (ex == "SH" and sym.startswith("000")) or (ex == "SZ" and sym.startswith("399"))
 
     def load():
         out = {}
         for page in range(8):
-            chunk = call(lambda api, m=market, s=sym, st=page * 800: api.get_security_bars(cat, m, s, st, 800)) or []
+            chunk = call(lambda api, m=market, s=sym, st=page * 800: (api.get_index_bars if is_index else api.get_security_bars)(cat, m, s, st, 800)) or []
             if not chunk:
                 break
             for it in chunk:

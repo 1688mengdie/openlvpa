@@ -2,8 +2,8 @@ import time
 
 import requests
 
-from broker.cnhistory.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.cnquotes.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
+from broker.cnquotes.database.contract_store import contract_row, upsert_contracts
 
 
 def _fetch_all_a_shares():

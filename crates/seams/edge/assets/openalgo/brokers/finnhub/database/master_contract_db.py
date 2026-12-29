@@ -1,4 +1,4 @@
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.finnhub.database.contract_store import contract_row, upsert_contracts
 from broker.finnhub.api.fh_client import get_token, http_json
 
 
@@ -10,7 +10,7 @@ def master_contract_download(*args, **kwargs):
     rows = []
     for it in items if isinstance(items, list) else []:
         s = str(it.get("symbol") or "").strip()
-        if s and "." not in s and "/" not in s:
+        if s and "/" not in s:
             rows.append(contract_row(s, "US", it.get("description") or s, s, 1, "EQUITY", token=s))
     if not rows:
         raise RuntimeError("Finnhub /stock/symbol returned no US symbols")

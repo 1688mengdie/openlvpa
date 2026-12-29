@@ -2,7 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from broker.cnhistory.api.http_feed import (
+from broker.baostock.api.http_feed import (
     COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes,
 )
 from broker.baostock.api.bs_session import query
@@ -16,7 +16,7 @@ def bs_code(symbol, exchange):
     s = str(symbol).strip().lower()
     if "." in s and len(s) >= 8:
         return s
-    return f"{'sh' if exchange.upper() == 'SH' else 'sz'}.{s}"
+    return f"{exchange.lower()}.{s}"
 
 
 def fetch_bars(symbol, exchange, interval, start_date, end_date):

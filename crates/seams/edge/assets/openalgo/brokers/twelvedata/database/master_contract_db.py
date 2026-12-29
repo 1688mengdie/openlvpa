@@ -1,4 +1,4 @@
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker.twelvedata.database.contract_store import contract_row, upsert_contracts
 from broker.twelvedata.api.td_client import get_token, http_json
 
 
@@ -19,4 +19,4 @@ def master_contract_download(*args, **kwargs):
 
 
 def re_full_ticker(s):
-    return s.replace("-", "").isalnum() and "/" not in s and "." not in s
+    return s.replace("-", "").replace(".", "").isalnum() and "/" not in s

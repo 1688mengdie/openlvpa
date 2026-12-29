@@ -1,5 +1,5 @@
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
-from broker.cnhistory.api.http_feed import http_get
+from broker.bybit.database.contract_store import contract_row, upsert_contracts
+from broker.bybit.api.http_feed import http_get
 
 
 def master_contract_download(*args, **kwargs):
