@@ -1,9 +1,9 @@
 def transform_data(data, token=None):
-    return dict(data or {}), token
+    return dict(data or {})
 
 
 def transform_modify_order_data(data, token=None):
-    return dict(data or {}), token
+    return dict(data or {})
 
 
 def map_order_type(pricetype):

@@ -26,8 +26,6 @@ def _quote_dict(tick):
     return {
         "bid": clean_float(q0.get("bid_p")),
         "ask": clean_float(q0.get("ask_p")),
-        "bid_qty": int(q0.get("bid_v") or 0),
-        "ask_qty": int(q0.get("ask_v") or 0),
         "open": clean_float(tick.get("open")),
         "high": clean_float(tick.get("high")),
         "low": clean_float(tick.get("low")),
@@ -35,12 +33,6 @@ def _quote_dict(tick):
         "prev_close": clean_float(tick.get("pre_close")),
         "volume": int(clean_float(tick.get("cum_volume"))),
         "oi": int(clean_float(tick.get("cum_position"))),
-        "open_interest": int(clean_float(tick.get("cum_position"))),
-        "amount": clean_float(tick.get("cum_amount")),
-        "bid_price1": clean_float(q0.get("bid_p")),
-        "ask_price1": clean_float(q0.get("ask_p")),
-        "upper_circuit": 0.0,
-        "lower_circuit": 0.0,
     }
 
 
@@ -61,9 +53,9 @@ class BrokerData:
         return ticks[0]
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        cols = ["timestamp", "open", "high", "low", "close", "volume", "oi", "open_interest", "amount"]
+        cols = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
         if interval not in INTERVAL_MAP:
-            return pd.DataFrame(columns=cols)
+            raise ValueError(f"Unsupported cngm interval: {interval}")
         s_dt = datetime.fromisoformat(str(start_date))
         e_raw = str(end_date)
         e_dt = datetime.fromisoformat(e_raw)
@@ -91,9 +83,8 @@ class BrokerData:
                 "timestamp": ts, "open": o, "high": clean_float(b.get("high")),
                 "low": clean_float(b.get("low")), "close": clean_float(b.get("close")),
                 "volume": int(clean_float(b.get("volume"))), "oi": oi_val,
-                "open_interest": oi_val, "amount": clean_float(b.get("amount")),
             })
-        return pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64", "volume": "int64", "oi": "int64", "open_interest": "int64"}) if rows else pd.DataFrame(columns=cols)
+        return pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64", "volume": "int64", "oi": "int64"}) if rows else pd.DataFrame(columns=cols)
 
     def get_quotes(self, symbol, exchange):
         return _quote_dict(self._tick(symbol, exchange))
@@ -127,13 +118,13 @@ class BrokerData:
         asks = []
         for i in range(5):
             q = quotes[i] if i < len(quotes) else {}
-            bids.append({"price": clean_float(q.get("bid_p")), "quantity": int(q.get("bid_v") or 0), "orders": 0})
-            asks.append({"price": clean_float(q.get("ask_p")), "quantity": int(q.get("ask_v") or 0), "orders": 0})
+            bids.append({"price": clean_float(q.get("bid_p")), "quantity": int(q.get("bid_v") or 0)})
+            asks.append({"price": clean_float(q.get("ask_p")), "quantity": int(q.get("ask_v") or 0)})
         snap = _quote_dict(tick)
         return {
             "bids": bids, "asks": asks,
             "high": snap["high"], "low": snap["low"], "ltp": snap["ltp"],
-            "ltq": 0, "open": snap["open"], "prev_close": snap["prev_close"],
+            "open": snap["open"], "prev_close": snap["prev_close"],
             "volume": snap["volume"], "oi": snap["oi"],
             "totalbuyqty": sum(b["quantity"] for b in bids),
             "totalsellqty": sum(a["quantity"] for a in asks),

@@ -33,11 +33,13 @@ def close_all_positions(api_key, auth_token):
 
 
 def _unsupported_book(auth_token):
-    return {"status": "success", "data": []}
+    return {"status": "error", "message": _MESSAGE}
 
 
 get_order_book = _unsupported_book
 get_positions = _unsupported_book
 get_trade_book = _unsupported_book
+
+
 def get_holdings(auth_token):
-    return []
+    return {"status": "error", "message": _MESSAGE}

@@ -6,7 +6,8 @@ FUT_EXCHANGES = ("SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX")
 GM_PREFIX = {"SH": "SHSE", "SZ": "SZSE"}
 OA_PREFIX = {"SHSE": "SH", "SZSE": "SZ"}
 INTERVAL_MAP = {
-    "1m": "60s", "5m": "300s", "15m": "900s", "30m": "1800s", "1h": "3600s", "D": "1d",
+    "1m": "60s", "2m": "120s", "3m": "180s", "5m": "300s", "10m": "600s",
+    "15m": "900s", "30m": "1800s", "1h": "3600s", "2h": "7200s", "D": "1d",
 }
 
 

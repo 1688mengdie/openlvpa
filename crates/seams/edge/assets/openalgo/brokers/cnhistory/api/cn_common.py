@@ -256,7 +256,10 @@ def _fetch_tx_day(symbol, exchange, interval, start_ts, end_date_str):
 
 def _fetch_tx_min(symbol, exchange, interval):
     code = tx_code(symbol, exchange)
-    m_period = {"1m": "m1", "5m": "m5", "15m": "m15", "30m": "m30", "1h": "m60"}.get(interval, "m5")
+    periods = {"1m": "m1", "5m": "m5", "15m": "m15", "30m": "m30", "1h": "m60"}
+    if interval not in periods:
+        raise ValueError(f"Unsupported Tencent minute interval: {interval}")
+    m_period = periods[interval]
     r = requests.get(
         "https://ifzq.gtimg.cn/appstock/app/kline/mkline",
         params={"param": f"{code},{m_period},,320"},
@@ -320,6 +323,10 @@ def _fetch_sina_fut(symbol, interval, start_ts):
     return [(int(r.ts), float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume), float(r.oi)) for r in grouped.itertuples()]
 
 
+def periods_cn():
+    return ("1m", "5m", "15m", "30m", "1h")
+
+
 def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
     exchange = exchange.upper()
     if interval in ("D", "W", "M"):
@@ -335,7 +342,11 @@ def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
             rows = _fetch_tx_day(symbol, exchange, interval, start_ts, end_str)
         return rows
     if exchange in FUT_EXCHANGES:
+        if interval not in SINA_FUT_TYPE:
+            raise ValueError(f"Unsupported Sina futures minute interval: {interval}")
         return _fetch_sina_fut(symbol, interval, start_ts)
+    if interval not in EM_KLT and interval not in periods_cn():
+        raise ValueError(f"Unsupported stock minute interval: {interval}")
     rows = []
     try:
         rows = _fetch_em_klines(symbol, exchange, interval, start_ts, "")
@@ -374,8 +385,8 @@ def get_cached_history(symbol, exchange, interval, start_date, end_date):
         rows = [tuple(r) for r in base_df.itertuples(index=False, name=None)] if not base_df.empty else []
         agg = [r for r in _aggregate(rows, bucket) if start_ts <= r[0] <= end_ts]
         return pd.DataFrame(agg, columns=COLUMNS)
-    if interval not in ("1m", "5m", "15m", "30m", "1h", "D", "W", "M"):
-        return pd.DataFrame(columns=COLUMNS)
+    if interval not in TIMEFRAME_MAP:
+        raise ValueError(f"Unsupported cnhistory interval: {interval}")
     with _WRITE_LOCK:
         with _db_conn() as conn:
             if not _is_covered(conn, symbol, exchange, interval, start_ts, end_ts):
@@ -427,17 +438,15 @@ def fetch_snapshots(pairs):
             f = body.split("~")
             if len(f) < 35 or not f[3]:
                 continue
-            bids = [{"price": _float(f[9 + 2 * k]), "quantity": int(_float(f[10 + 2 * k]) * 100), "orders": 0} for k in range(5)]
-            asks = [{"price": _float(f[19 + 2 * k]), "quantity": int(_float(f[20 + 2 * k]) * 100), "orders": 0} for k in range(5)]
+            bids = [{"price": _float(f[9 + 2 * k]), "quantity": int(_float(f[10 + 2 * k]) * 100), } for k in range(5)]
+            asks = [{"price": _float(f[19 + 2 * k]), "quantity": int(_float(f[20 + 2 * k]) * 100), } for k in range(5)]
             item = {
                 "open": _float(f[5]), "high": _float(f[33]), "low": _float(f[34]),
                 "ltp": _float(f[3]), "prev_close": _float(f[4]), "volume": int(_float(f[6]) * 100),
                 "oi": 0, "bid": bids[0]["price"], "ask": asks[0]["price"],
-                "bid_qty": bids[0]["quantity"], "ask_qty": asks[0]["quantity"],
                 "bids": bids, "asks": asks,
                 "upper_circuit": _float(f[47]) if len(f) > 48 else 0,
                 "lower_circuit": _float(f[48]) if len(f) > 48 else 0,
-                "last_trade_quantity": int(_float(f[6]) * 100),
             }
             raw_code = f[2]
             for s, e in batch:
@@ -467,10 +476,10 @@ def fetch_snapshots(pairs):
             else:
                 op, hi, lo, ltp, prev, bid, ask, oi, vol = f[2], f[3], f[4], f[8], f[5], f[6], f[7], f[13], f[14]
                 b0, a0 = 28, 36
-            bids = [{"price": _float(f[b0 + 2 * k]), "quantity": int(_float(f[b0 + 2 * k + 1])), "orders": 0} for k in range(4)]
-            asks = [{"price": _float(f[a0 + 2 * k]), "quantity": int(_float(f[a0 + 2 * k + 1])), "orders": 0} for k in range(4)]
-            bids.append({"price": 0, "quantity": 0, "orders": 0})
-            asks.append({"price": 0, "quantity": 0, "orders": 0})
+            bids = [{"price": _float(f[b0 + 2 * k]), "quantity": int(_float(f[b0 + 2 * k + 1])), } for k in range(4)]
+            asks = [{"price": _float(f[a0 + 2 * k]), "quantity": int(_float(f[a0 + 2 * k + 1])), } for k in range(4)]
+            bids.append({"price": 0, "quantity": 0, })
+            asks.append({"price": 0, "quantity": 0, })
             op_v, hi_v, lo_v, ltp_v, prev_v = _float(op), _float(hi), _float(lo), _float(ltp), _float(prev)
             prev_v = prev_v or _float(f[10]) or op_v
             ltp_v = ltp_v or prev_v
@@ -483,7 +492,6 @@ def fetch_snapshots(pairs):
                 "open": op_v, "high": hi_v, "low": lo_v,
                 "ltp": ltp_v, "prev_close": prev_v, "volume": int(_float(vol)),
                 "oi": int(_float(oi)), "bid": bid_v, "ask": ask_v,
-                "bid_qty": bids[0]["quantity"], "ask_qty": asks[0]["quantity"],
                 "bids": bids, "asks": asks, "upper_circuit": 0, "lower_circuit": 0,
                 "last_trade_quantity": 0,
             }

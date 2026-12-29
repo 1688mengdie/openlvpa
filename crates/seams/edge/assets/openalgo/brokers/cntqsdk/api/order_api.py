@@ -256,4 +256,4 @@ def get_trade_book(auth):
 
 
 def get_holdings(auth):
-    return {"status": "success", "data": []}
+    return {"status": "error", "message": "CN TqSdk holdings are not available for this account; query positions instead"}

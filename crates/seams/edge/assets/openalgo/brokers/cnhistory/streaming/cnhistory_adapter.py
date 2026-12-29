@@ -21,7 +21,7 @@ class CnhistoryWebSocketAdapter(BaseBrokerWebSocketAdapter):
     def initialize(self, broker_name, user_id, auth_data=None):
         self.broker_name = broker_name
         self.user_id = user_id
-        self.auth_token = (auth_data or {}).get("auth_token", "cn-public-session")
+        self.auth_token = (auth_data or {}).get("auth_token") or ""
         return self._create_success_response("Initialized")
 
     def connect(self):
