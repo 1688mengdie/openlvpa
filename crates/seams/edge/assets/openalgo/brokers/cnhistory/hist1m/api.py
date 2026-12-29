@@ -261,7 +261,7 @@ def _oi_loop():
                     conn.close()
                 except Exception:
                     pass
-        time.sleep(20)
+        time.sleep(30)
 
 
 def _crypto_1m_loop():

@@ -38,8 +38,8 @@ def upsert_points(conn, rows):
     for i in range(0, len(clean), 1000):
         batch = clean[i:i + 1000]
         cur_map = {}
-        for sym, ts_ms, _oi, _src in batch:
-            if ts_ms > cur_map.get(sym, 0):
+        for sym, ts_ms, _oi, src in batch:
+            if src == "oi_hist_5m" and ts_ms > cur_map.get(sym, 0):
                 cur_map[sym] = ts_ms
         with conn:
             conn.executemany(
