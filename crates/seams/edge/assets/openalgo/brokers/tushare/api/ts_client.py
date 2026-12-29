@@ -18,7 +18,7 @@ def get_token(auth_token=None):
         pass
     for cand in (os.getenv("BROKER_API_KEY"), auth_token, stored_key, os.getenv("TUSHARE_TOKEN")):
         s = (cand or "").strip()
-        if s and s.lower() not in ("-", "public"):
+        if s:
             return s
     return ""
 

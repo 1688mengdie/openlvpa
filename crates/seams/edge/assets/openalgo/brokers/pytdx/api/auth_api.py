@@ -5,7 +5,7 @@ from broker.pytdx.api.tdx_client import call, server_address
 
 def authenticate_broker(code=None):
     try:
-        count = int(call(lambda api: api.get_security_count(1)) or 0)
+        count = int(call(lambda api: api.get_security_count(1), code) or 0)
         addr = server_address()
         if count <= 0 or not addr:
             return None, "TongDaXin market-data handshake returned no security count"

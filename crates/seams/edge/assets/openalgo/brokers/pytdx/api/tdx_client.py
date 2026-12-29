@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -50,7 +51,24 @@ def _connect_addr(addr):
     return api
 
 
-def _pick_server():
+def _configured_addr(value=None):
+    raw = str(value if value is not None else (os.getenv("BROKER_API_KEY") or "")).strip()
+    if ":" not in raw:
+        return None
+    host, _, port = raw.rpartition(":")
+    host = host.strip()
+    if not host or not port.strip().isdigit():
+        return None
+    port = int(port.strip())
+    return (host, port) if 1 <= port <= 65535 else None
+
+
+def _pick_server(preferred=None):
+    fixed = _configured_addr(preferred) or _configured_addr()
+    if fixed:
+        if _probe(fixed):
+            return fixed, _connect_addr(fixed)
+        raise RuntimeError(f"TongDaXin server {fixed[0]}:{fixed[1]} is unreachable")
     cached = None
     try:
         d = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
@@ -82,10 +100,17 @@ def _pick_server():
     raise RuntimeError("No reachable TongDaXin public market-data server from hq_hosts (tested 80 candidates)")
 
 
-def _get_client():
+def _get_client(preferred=None):
     global _CLIENT, _ADDR
+    fixed = _configured_addr(preferred) or _configured_addr()
+    if fixed and fixed != _ADDR and _CLIENT is not None:
+        try:
+            _CLIENT.disconnect()
+        except Exception:
+            pass
+        _CLIENT, _ADDR = None, None
     if _CLIENT is None or _ADDR is None:
-        _ADDR, _CLIENT = _pick_server()
+        _ADDR, _CLIENT = _pick_server(preferred)
     return _CLIENT
 
 
@@ -93,12 +118,12 @@ def server_address():
     return _ADDR
 
 
-def call(fn):
+def call(fn, code=None):
     global _CLIENT, _ADDR
     with _LOCK:
         for attempt in range(2):
             try:
-                api = _get_client()
+                api = _get_client(code)
                 return fn(api)
             except Exception:
                 try:
