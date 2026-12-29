@@ -102,22 +102,8 @@ def keys_ready(text):
 
 
 def prepare_runtime():
-    data_dir = runtime_dir / "data"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    target_db = data_dir / "openalgo.db"
-    old_db = app_dir / "db" / "openalgo.db"
-    if not target_db.exists() and old_db.is_file():
-        shutil.copyfile(old_db, target_db)
-        for suffix in ("-wal", "-shm"):
-            side = Path(str(old_db) + suffix)
-            if side.is_file():
-                try:
-                    shutil.copyfile(side, Path(str(target_db) + suffix))
-                except OSError:
-                    pass
-    env_file = app_dir / ".env"
-    if not env_file.is_file():
-        raise RuntimeError(f"OpenAlgo .env missing at {env_file}")
+    if not (app_dir / ".env").is_file():
+        raise RuntimeError(f"OpenAlgo .env missing at {app_dir / '.env'}")
 
 
 def healthy(port):
@@ -207,7 +193,7 @@ def supervise(port, host_pid):
     ready = False
     try:
         bootstrap = (
-            f"import os, sys, runpy; from dotenv import load_dotenv; load_dotenv(os.path.join(os.getcwd(), '.env'), override=True); os.environ['FLASK_PORT'] = '{port}'; sys.path.insert(0, os.getcwd()); "
+            f"import os, sys, runpy, dotenv, dotenv.main as _dm\n_ld = _dm.load_dotenv\ndef _keep(*a, **kw):\n    r = _ld(*a, **kw)\n    os.environ['FLASK_PORT'] = '{port}'\n    return r\n_dm.load_dotenv = _keep\ndotenv.load_dotenv = _keep\nsys.path.insert(0, os.getcwd())\n"
             "import utils.constants as uc; "
             "[uc.VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE', 'HK', 'US', 'CRYPTO', 'MOEX') "
             "if x not in uc.VALID_EXCHANGES]; "
