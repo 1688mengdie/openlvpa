@@ -8,21 +8,21 @@ try {
 }
 
 const statusEl = document.getElementById('status');
-let failedText = '';
+let failedDetail = '';
+const t = (key) => window.app.t(globalThis.__OPENALGO_DICT[key] || {}, key);
+const errI18n = (text) => String(text || '').replace(/LVPA_DATA_[A-Z_]+|OPENALGO_BACKEND_NOT_READY/g, (code) => t(code));
 const renderStatus = () => {
-  if (statusEl) statusEl.textContent = failedText || window.app.t(globalThis.__OPENALGO_DICT['Starting OpenAlgo backend...'] || {}, 'Starting OpenAlgo backend...');
+  if (statusEl) statusEl.textContent = failedDetail ? errI18n(failedDetail) : t('Starting OpenAlgo backend...');
 };
 const showFailure = (detail) => {
-  failedText = String(detail || '').slice(0, 300);
+  failedDetail = String(detail || '').slice(0, 300);
   if (statusEl) {
     statusEl.style.display = '';
-    statusEl.textContent = failedText;
+    statusEl.textContent = errI18n(failedDetail);
   }
 };
 if (window.app && typeof window.app.onLocaleChange === 'function') {
-  window.app.onLocaleChange(() => {
-    if (statusEl && statusEl.style.display !== 'none' && !failedText) renderStatus();
-  });
+  window.app.onLocaleChange(renderStatus);
 }
 renderStatus();
 
@@ -31,9 +31,5 @@ try {
   const r = await window.app.shell.exec(['python/python.exe', 'openalgo_start.py'], { timeout: 60000 });
   if (!r || r.exit_code !== 0) throw new Error(r?.stderr || r?.stdout || 'exit_code ' + (r && r.exit_code));
 } catch (e) {
-  failedText = window.app.t(globalThis.__OPENALGO_DICT['OpenAlgo backend failed to start.'] || {}, 'OpenAlgo backend failed to start.') + ': ' + errText(e);
-  if (statusEl) {
-    statusEl.style.display = '';
-    statusEl.textContent = failedText;
-  }
+  showFailure(t('OpenAlgo backend failed to start.') + ': ' + errI18n(errText(e)));
 }

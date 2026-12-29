@@ -70042,7 +70042,7 @@
   "Starting capital must be one of:": {
     "en-US": "Starting capital must be one of:",
     "zh-CN": "初始资金必须是以下之一：",
-    "zh-TW": "初始資金必须是以下之一："
+    "zh-TW": "初始資金必須是以下之一："
   },
   "The body of :func:": {
     "en-US": "The body of :func:",
@@ -70377,17 +70377,17 @@
   "Input: {0} tokens": {
     "en-US": "Input: {0} tokens",
     "zh-CN": "输入：{0} tokens",
-    "zh-TW": "输入：{0} tokens"
+    "zh-TW": "輸入：{0} tokens"
   },
   "Output: {0} tokens": {
     "en-US": "Output: {0} tokens",
     "zh-CN": "输出：{0} tokens",
-    "zh-TW": "输出：{0} tokens"
+    "zh-TW": "輸出：{0} tokens"
   },
   "Total: {0} tokens": {
     "en-US": "Total: {0} tokens",
     "zh-CN": "总计：{0} tokens",
-    "zh-TW": "總计：{0} tokens"
+    "zh-TW": "總計：{0} tokens"
   },
   "Cached: {0} tokens": {
     "en-US": "Cached: {0} tokens",
@@ -70407,7 +70407,7 @@
   "Billing: ChatGPT plan. {0}": {
     "en-US": "Billing: ChatGPT plan. {0}",
     "zh-CN": "计费：ChatGPT 套餐。{0}",
-    "zh-TW": "计費：ChatGPT 套餐。{0}"
+    "zh-TW": "計費：ChatGPT 套餐。{0}"
   },
   "Cost: {0}": {
     "en-US": "Cost: {0}",
@@ -70452,7 +70452,7 @@
   "{0}: no Greeks for a priced pair": {
     "en-US": "{0}: no Greeks for a priced pair",
     "zh-CN": "{0}：已定价组合缺少希腊值",
-    "zh-TW": "{0}：已定價組合缺少希腊值"
+    "zh-TW": "{0}：已定價組合缺少希臘值"
   },
   "{0}: no IV for a priced pair": {
     "en-US": "{0}: no IV for a priced pair",
@@ -70462,7 +70462,7 @@
   "{0}: no IV for a priced call": {
     "en-US": "{0}: no IV for a priced call",
     "zh-CN": "{0}：已定价看涨期权缺少 IV",
-    "zh-TW": "{0}：已定價看漲期权缺少 IV"
+    "zh-TW": "{0}：已定價看漲期權缺少 IV"
   },
   "{0}: no finite value": {
     "en-US": "{0}: no finite value",
@@ -70597,7 +70597,7 @@
   "resources/read needs {uri}.": {
     "en-US": "resources/read needs {uri}.",
     "zh-CN": "resources/read 需要 {uri} 参数。",
-    "zh-TW": "resources/read 需要 {uri} 参數。"
+    "zh-TW": "resources/read 需要 {uri} 參數。"
   },
   "'none'": {
     "en-US": "'none'",
@@ -70607,27 +70607,27 @@
   "{0} needs a symbol and an exchange.": {
     "en-US": "{0} needs a symbol and an exchange.",
     "zh-CN": "{0} 需要一个品种代码和交易所。",
-    "zh-TW": "{0} 需要一个品种代碼和交易所。"
+    "zh-TW": "{0} 需要一個品種代碼和交易所。"
   },
   "A view follows at most {0} instruments live.": {
     "en-US": "A view follows at most {0} instruments live.",
     "zh-CN": "一个视图最多实时关注 {0} 个品种。",
-    "zh-TW": "一个视圖最多實時關注 {0} 个品种。"
+    "zh-TW": "一個視圖最多實時關注 {0} 個品種。"
   },
   "A chat follows at most {0} instruments live across its views. Views scrolled out of sight let theirs go after a while.": {
     "en-US": "A chat follows at most {0} instruments live across its views. Views scrolled out of sight let theirs go after a while.",
     "zh-CN": "一个对话的全部视图最多同时实时关注 {0} 个品种。滚出视野的视图会在一段时间后释放其关注。",
-    "zh-TW": "一个對话的全部视圖最多同時實時關注 {0} 个品种。滾出视野的视圖会在一段時間后释放其關注。"
+    "zh-TW": "一個對話的全部視圖最多同時實時關注 {0} 個品種。滾出視野的視圖會在一段時間后釋放其關注。"
   },
   "No ticks for {0} on {1} yet. The market data feed may be off or the market closed.": {
     "en-US": "No ticks for {0} on {1} yet. The market data feed may be off or the market closed.",
     "zh-CN": "尚未收到 {1} 上 {0} 的行情跳动。行情源可能未开启或市场已休市。",
-    "zh-TW": "尚未收到 {1} 上 {0} 的行情跳動。行情源可能未開啟或市场已休市。"
+    "zh-TW": "尚未收到 {1} 上 {0} 的行情跳動。行情源可能未開啟或市場已休市。"
   },
   "This read failed in the browser.": {
     "en-US": "This read failed in the browser.",
     "zh-CN": "浏览器端读取失败。",
-    "zh-TW": "浏览器端读取失敗。"
+    "zh-TW": "瀏覽器端讀取失敗。"
   },
   "Format": {
     "en-US": "Format",
@@ -70647,12 +70647,12 @@
   "Cr": {
     "en-US": "Cr",
     "zh-CN": "亿卢比 (Cr)",
-    "zh-TW": "亿卢比 (Cr)"
+    "zh-TW": "億盧比 (Cr)"
   },
   "the run could not be started": {
     "en-US": "the run could not be started",
     "zh-CN": "无法启动该次运行",
-    "zh-TW": "無法啟動该次運行"
+    "zh-TW": "無法啟動該次運行"
   },
   "Ray": {
     "en-US": "Ray",
@@ -70802,12 +70802,12 @@
   "Saved indicator must be a record": {
     "en-US": "Saved indicator must be a record",
     "zh-CN": "已保存的指标必须是对象记录",
-    "zh-TW": "已保存的指標必须是對象記錄"
+    "zh-TW": "已保存的指標必須是對象記錄"
   },
   "Saved indicator accessors are not allowed": {
     "en-US": "Saved indicator accessors are not allowed",
     "zh-CN": "已保存的指标不允许包含访问器",
-    "zh-TW": "已保存的指標不允許包含访问器"
+    "zh-TW": "已保存的指標不允許包含訪問器"
   },
   "Unsupported saved indicator version": {
     "en-US": "Unsupported saved indicator version",
@@ -70822,12 +70822,12 @@
   "This script did not compile, and the compiler gave no reason. Please report it.": {
     "en-US": "This script did not compile, and the compiler gave no reason. Please report it.",
     "zh-CN": "此脚本编译失败，且编译器未给出原因。请报告此问题。",
-    "zh-TW": "此脚本编译失敗，且编译器未给出原因。请報告此问題。"
+    "zh-TW": "此腳本編譯失敗，且編譯器未給出原因。請報告此問題。"
   },
   "the script did not compile": {
     "en-US": "the script did not compile",
     "zh-CN": "脚本未能编译通过",
-    "zh-TW": "脚本未能编译通過"
+    "zh-TW": "腳本未能編譯通過"
   },
   "Display": {
     "en-US": "Display",
@@ -70842,12 +70842,12 @@
   "profiles.tpo.": {
     "en-US": "profiles.tpo.",
     "zh-CN": "profiles.tpo.（保持不变）",
-    "zh-TW": "profiles.tpo.（保持不变）"
+    "zh-TW": "profiles.tpo.（保持不變）"
   },
   "profiles.svp.": {
     "en-US": "profiles.svp.",
     "zh-CN": "profiles.svp.（保持不变）",
-    "zh-TW": "profiles.svp.（保持不变）"
+    "zh-TW": "profiles.svp.（保持不變）"
   },
   "{0} failed ({1})": {
     "en-US": "{0} failed ({1})",
@@ -70867,12 +70867,12 @@
   "{0} open": {
     "en-US": "{0} open",
     "zh-CN": "{0} 已打开",
-    "zh-TW": "{0} 已打开"
+    "zh-TW": "{0} 已打開"
   },
   "{0} idle": {
     "en-US": "{0} idle",
     "zh-CN": "{0} 空闲",
-    "zh-TW": "{0} 空闲"
+    "zh-TW": "{0} 空閑"
   },
   "up to {0}": {
     "en-US": "up to {0}",
@@ -70962,12 +70962,12 @@
   "Nifty Bank": {
     "en-US": "Nifty Bank",
     "zh-CN": "Nifty 银行指数",
-    "zh-TW": "Nifty 银行指數"
+    "zh-TW": "Nifty 銀行指數"
   },
   "Nifty Fin Service": {
     "en-US": "Nifty Fin Service",
     "zh-CN": "Nifty 金融服务指数",
-    "zh-TW": "Nifty 金融服务指數"
+    "zh-TW": "Nifty 金融服務指數"
   },
   "Nifty Midcap Select": {
     "en-US": "Nifty Midcap Select",
@@ -70977,17 +70977,17 @@
   "BSE Bankex": {
     "en-US": "BSE Bankex",
     "zh-CN": "BSE 银行指数",
-    "zh-TW": "BSE 银行指數"
+    "zh-TW": "BSE 銀行指數"
   },
   "Tata Consultancy Services": {
     "en-US": "Tata Consultancy Services",
     "zh-CN": "塔塔咨询服务公司",
-    "zh-TW": "塔塔咨詢服务公司"
+    "zh-TW": "塔塔咨詢服務公司"
   },
   "HDFC Bank": {
     "en-US": "HDFC Bank",
     "zh-CN": "HDFC 银行",
-    "zh-TW": "HDFC 银行"
+    "zh-TW": "HDFC 銀行"
   },
   "Infosys": {
     "en-US": "Infosys",
@@ -71047,22 +71047,22 @@
   "{0} sends no key of its own. Remove the {1} header, or choose API key to keep using it.": {
     "en-US": "{0} sends no key of its own. Remove the {1} header, or choose API key to keep using it.",
     "zh-CN": "{0} 不发送自己的密钥。请移除 {1} 请求头，或选择 API 密钥以继续使用。",
-    "zh-TW": "{0} 不發送自己的密鑰。请移除 {1} 请求頭，或選擇 API 密鑰以继續使用。"
+    "zh-TW": "{0} 不發送自己的密鑰。請移除 {1} 請求頭，或選擇 API 密鑰以繼續使用。"
   },
   "{0} refused the connection.": {
     "en-US": "{0} refused the connection.",
     "zh-CN": "{0} 拒绝了连接。",
-    "zh-TW": "{0} 拒绝了連接。"
+    "zh-TW": "{0} 拒絕了連接。"
   },
   "That connector is part of OpenAlgo.": {
     "en-US": "That connector is part of OpenAlgo.",
     "zh-CN": "该连接器属于 OpenAlgo 内置部分。",
-    "zh-TW": "该連接器属於 OpenAlgo 內置部分。"
+    "zh-TW": "該連接器屬於 OpenAlgo 內置部分。"
   },
   "The {0} header has no saved value to keep. Enter one.": {
     "en-US": "The {0} header has no saved value to keep. Enter one.",
     "zh-CN": "请求头 {0} 没有已保存的值可保留。请填写一个。",
-    "zh-TW": "请求頭 {0} 沒有已保存的值可保留。请填写一个。"
+    "zh-TW": "請求頭 {0} 沒有已保存的值可保留。請填寫一個。"
   },
   "{0} is not one of {1}'s tools.": {
     "en-US": "{0} is not one of {1}'s tools.",
@@ -71077,17 +71077,17 @@
   "Test {0} and see it pass before switching it on.": {
     "en-US": "Test {0} and see it pass before switching it on.",
     "zh-CN": "开启前请先测试 {0} 并确认通过。",
-    "zh-TW": "開啟前请先测試 {0} 并確認通過。"
+    "zh-TW": "開啟前請先測試 {0} 并確認通過。"
   },
   "{0} does not sign in from here.": {
     "en-US": "{0} does not sign in from here.",
     "zh-CN": "{0} 不在此处登录。",
-    "zh-TW": "{0} 不在此处登錄。"
+    "zh-TW": "{0} 不在此處登錄。"
   },
   "That sign-in is not there any more.": {
     "en-US": "That sign-in is not there any more.",
     "zh-CN": "该登录已不存在。",
-    "zh-TW": "该登錄已不存在。"
+    "zh-TW": "該登錄已不存在。"
   },
   "X (Twitter)": {
     "en-US": "X (Twitter)",
@@ -71913,5 +71913,60 @@
     "zh-TW": "???? Chartink ??????????????????????{0}?{1}?{2}?{3}",
     "en-US": "Receive alerts from Chartink screeners. Use these keywords in your alert name: {0}, {1}, {2}, {3}",
     "zh-CN": "???? Chartink ??????????????????????{0}?{1}?{2}?{3}"
+  },
+  "LVPA_DATA_UNAUTHORIZED": {
+    "en-US": "Data service authorization failed.",
+    "zh-CN": "数据服务鉴权失败",
+    "zh-TW": "資料服務驗證失敗"
+  },
+  "LVPA_DATA_SYMBOL_REQUIRED": {
+    "en-US": "Symbol is required.",
+    "zh-CN": "请提供标的代码",
+    "zh-TW": "請提供標的代碼"
+  },
+  "LVPA_DATA_BAD_REQUEST": {
+    "en-US": "Invalid data request.",
+    "zh-CN": "数据请求参数无效",
+    "zh-TW": "資料請求參數無效"
+  },
+  "LVPA_DATA_NOT_FOUND": {
+    "en-US": "Requested market data not found.",
+    "zh-CN": "未找到请求的行情数据",
+    "zh-TW": "找不到請求的行情資料"
+  },
+  "LVPA_DATA_INTERNAL_ERROR": {
+    "en-US": "Data service internal error.",
+    "zh-CN": "数据服务内部错误",
+    "zh-TW": "資料服務內部錯誤"
+  },
+  "LVPA_DATA_NOT_READY": {
+    "en-US": "Data service is not ready yet. Please try again later.",
+    "zh-CN": "数据服务尚未就绪，请稍后重试",
+    "zh-TW": "資料服務尚未就緒，請稍後重試"
+  },
+  "OPENALGO_BACKEND_NOT_READY": {
+    "en-US": "OpenAlgo backend is not ready yet. Please try again later.",
+    "zh-CN": "OpenAlgo 后端尚未就绪，请稍后重试",
+    "zh-TW": "OpenAlgo 後端尚未就緒，請稍後重試"
+  },
+  "LVPA_DATA_BAD_INTERVAL": {
+    "en-US": "Unsupported bar interval.",
+    "zh-CN": "不支持的K线周期",
+    "zh-TW": "不支援的K線週期"
+  },
+  "LVPA_DATA_EXCHANGE_UNSUPPORTED": {
+    "en-US": "No market data broker available for this exchange.",
+    "zh-CN": "该交易所暂无可用行情源",
+    "zh-TW": "該交易所暫無可用行情源"
+  },
+  "LVPA_DATA_INVALID_INCLUDE_UNCLOSED": {
+    "en-US": "Invalid include_unclosed parameter (must be true or false).",
+    "zh-CN": "include_unclosed 参数无效（须为 true 或 false）",
+    "zh-TW": "include_unclosed 參數無效（須為 true 或 false）"
+  },
+  "LVPA_DATA_NATIVE_EXCHANGE": {
+    "en-US": "Exchange is handled by the native OpenAlgo route.",
+    "zh-CN": "该交易所由 OpenAlgo 原生链路处理",
+    "zh-TW": "該交易所由 OpenAlgo 原生鏈路處理"
   }
 }
