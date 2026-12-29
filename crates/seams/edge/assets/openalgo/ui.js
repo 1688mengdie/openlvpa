@@ -13,7 +13,7 @@ const renderStatus = () => {
   if (statusEl) statusEl.textContent = failedText || window.app.t(globalThis.__OPENALGO_DICT['Starting OpenAlgo backend...'] || {}, 'Starting OpenAlgo backend...');
 };
 const showFailure = (detail) => {
-  failedText = String(detail || 'OpenAlgo ??????').slice(0, 300);
+  failedText = String(detail || '').slice(0, 300);
   if (statusEl) {
     statusEl.style.display = '';
     statusEl.textContent = failedText;
@@ -31,5 +31,9 @@ try {
   const r = await window.app.shell.exec(['python/python.exe', 'openalgo_start.py'], { timeout: 60000 });
   if (!r || r.exit_code !== 0) throw new Error(r?.stderr || r?.stdout || 'exit_code ' + (r && r.exit_code));
 } catch (e) {
-  showFailure('OpenAlgo ???????' + errText(e));
+  failedText = window.app.t(globalThis.__OPENALGO_DICT['OpenAlgo backend failed to start.'] || {}, 'OpenAlgo backend failed to start.') + ': ' + errText(e);
+  if (statusEl) {
+    statusEl.style.display = '';
+    statusEl.textContent = failedText;
+  }
 }
