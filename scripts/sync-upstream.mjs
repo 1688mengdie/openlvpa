@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -35,11 +35,6 @@ function take(projects, environment) {
   }
 }
 
-function ensureTrees(projects, environment) {
-  const absent = projects.filter((project) => !existsSync(takeRoot(project)));
-  if (absent.length > 0) take(absent, environment);
-}
-
 function landPayload(payload, environment) {
   installOpenAlgoDependencies(payload, environment);
   buildOpenAlgoRuntime(payload, environment);
@@ -52,7 +47,7 @@ function landSeams(environment) {
 }
 
 function expand(projects, environment, payload) {
-  ensureTrees(projects, environment);
+  take(projects, environment);
   rmSync(productRoot(), { recursive: true, force: true });
   landTreeCards();
   landPayload(payload, environment);
