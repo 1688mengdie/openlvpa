@@ -45,8 +45,10 @@ def open_db(root, kind, readonly=False):
 def insert_bars(conn, rows):
     with conn:
         cur = conn.executemany(
-            "INSERT OR IGNORE INTO bars(symbol, exchange, ts, open, high, low, close, volume, taker_buy_volume, open_interest) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO bars(symbol, exchange, ts, open, high, low, close, volume, taker_buy_volume, open_interest) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(symbol, exchange, ts) DO UPDATE SET open_interest = excluded.open_interest "
+            "WHERE bars.open_interest IS NULL AND excluded.open_interest IS NOT NULL",
             rows,
         )
         return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
