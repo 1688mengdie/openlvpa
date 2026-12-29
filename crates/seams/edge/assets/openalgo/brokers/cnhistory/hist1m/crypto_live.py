@@ -256,6 +256,8 @@ def backfill_oi_history(conn, symbol, log=None, days=None):
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda d: _fetch_metrics_day(sym, d), batch))
     for ds, (status, rows) in zip(batch, results):
+        if status == "empty" and ds >= today.isoformat():
+            status = "missing_404"
         if status in ("done", "empty"):
             status = "done"
             if rows:

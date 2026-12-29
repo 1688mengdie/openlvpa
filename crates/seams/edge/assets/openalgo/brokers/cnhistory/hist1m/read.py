@@ -53,6 +53,8 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
     if ex in ("CRYPTO", "FUTURES"):
         ex = None
     lim = max(1, int(limit)) if limit is not None else None
+    factor = BUCKET_MS.get(interval, 60_000) // 60_000 if interval != "1m" else 1
+    sql_lim = (lim * factor + factor) if lim is not None else None
     try:
         def run(ex_val):
             clauses, params = ["symbol=?", "exchange=?"], [sym, ex_val]
@@ -62,9 +64,9 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
             if end_ms is not None:
                 clauses.append("ts<=?")
                 params.append(int(end_ms))
-            if lim is not None:
-                params.append(lim)
-            return conn.execute(_select_sql(" AND ".join(clauses), lim), params).fetchall()
+            if sql_lim is not None:
+                params.append(sql_lim)
+            return conn.execute(_select_sql(" AND ".join(clauses), sql_lim), params).fetchall()
 
         rows = run(ex) if ex else []
         if not rows:
@@ -86,6 +88,8 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
             sym, base_rows, root=p.parent, win_start_ms=start_ms, win_end_ms=end_ms,
         )
     bars = aggregate(base_rows, interval, 0 if is_crypto else SH_OFFSET_MS)
+    if lim is not None:
+        bars = bars[-lim:]
     if return_meta:
         return bars, ex_used, (oi_source if is_crypto else None)
     return bars, ex_used
