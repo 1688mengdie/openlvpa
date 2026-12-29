@@ -1,15 +1,19 @@
+import json
 import os
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import download, read, store
+from . import crypto_live, download, oi_db, read, store, tick_archive
 from .store import default_dir
 
 _SH = download.LOCAL_TZ
 NOTE_CRYPTO = "buy/sell from Binance taker_buy_volume; delta = 2*buy - volume"
 NOTE_FUT = "source has no taker buy volume; delta unavailable (never estimated)"
+_BG_LOCK = threading.Lock()
+_BG_STARTED = False
 
 
 def _parse_dt(value, is_end=False):
@@ -41,7 +45,7 @@ def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=
             continue
         has_tb = any(r[6] is not None for r in rows)
         bars, cvd = [], 0.0
-        for ts, o, h, l, c, v, tb, _oi in rows:
+        for ts, o, h, l, c, v, tb, oi in rows:
             buy = sell = delta = cd = None
             if tb is not None and has_tb:
                 buy = float(tb)
@@ -53,7 +57,7 @@ def query_orderflow(root, symbol, exchange=None, interval="1m", start=None, end=
                 "ts": int(ts),
                 "time": datetime.fromtimestamp(ts / 1000, tz=timezone.utc).astimezone(_SH).isoformat(),
                 "open": o, "high": h, "low": l, "close": c, "volume": v,
-                "buy_volume": buy, "sell_volume": sell, "delta": delta, "cvd": cd,
+                "buy_volume": buy, "sell_volume": sell, "delta": delta, "cvd": cd, "oi": oi,
             })
         return {
             "status": "success", "symbol": str(symbol).upper(), "exchange": ex_used or exchange or "",
@@ -80,6 +84,86 @@ def orderflow_view():
     if err:
         return jsonify({"status": "error", "message": err}), 400
     return jsonify(payload)
+
+
+def _req_params():
+    from flask import request
+    body = request.get_json(silent=True) or {}
+    out = dict(request.args)
+    if isinstance(body, dict):
+        out.update(body)
+    return out
+
+
+def tick_archive_view():
+    from flask import jsonify
+    p = _req_params()
+    raw = p.get("symbols")
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw) if raw.strip().startswith("[") else raw.split(",")
+        except Exception:
+            parsed = raw.split(",")
+    else:
+        parsed = raw
+    if not isinstance(parsed, list) or not parsed:
+        return jsonify({"status": "error", "message": "symbols is required"}), 400
+    syms = [str(s).strip().upper() for s in parsed if str(s).strip()]
+    start_date, end_date = p.get("start_date"), p.get("end_date")
+    if not syms or not start_date or not end_date:
+        return jsonify({"status": "error", "message": "symbols, start_date and end_date are required"}), 400
+    mf = p.get("min_free_gb")
+    min_free = float(mf) if mf is not None and str(mf).strip() != "" else None
+    try:
+        info = tick_archive.submit(default_dir(), syms, str(start_date), str(end_date), min_free_gb=min_free)
+        return jsonify({"status": "success", **info})
+    except ValueError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+
+
+def tick_status_view():
+    from flask import jsonify, request
+    try:
+        return jsonify({"status": "success", **tick_archive.tick_status(default_dir(), request.args.get("symbol"))})
+    except Exception as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 500
+
+
+def _iso_sh(ms):
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).astimezone(_SH).isoformat() if ms else None
+
+
+def oi_status_view():
+    from flask import jsonify, request
+    sym = (request.args.get("symbol") or "").strip().upper()
+    root = default_dir()
+    conn = oi_db.open_db(root, readonly=True)
+    if conn is None:
+        return jsonify({"status": "success", "count": 0, "cursors": 0, "samples": {}, "disk_free_gb": round(crypto_live.free_gb(root), 3)})
+    try:
+        if sym:
+            n, mn, mx = conn.execute("SELECT COUNT(*), MIN(ts_ms), MAX(ts_ms) FROM oi_points WHERE symbol=?", (sym,)).fetchone()
+            last = conn.execute("SELECT ts_ms, open_interest, src FROM oi_points WHERE symbol=? ORDER BY ts_ms DESC LIMIT 1", (sym,)).fetchone()
+            cur = conn.execute("SELECT last_ts_ms FROM oi_cursor WHERE symbol=?", (sym,)).fetchone()
+            return jsonify({
+                "status": "success", "symbol": sym, "count": n,
+                "min_ts_ms": mn, "max_ts_ms": mx, "min_iso": _iso_sh(mn), "max_iso": _iso_sh(mx),
+                "cursor_ts_ms": cur[0] if cur else None,
+                "latest": {"ts_ms": last[0], "oi": last[1], "src": last[2], "iso": _iso_sh(last[0])} if last else None,
+            })
+        cursors = conn.execute("SELECT symbol, last_ts_ms, updated_at FROM oi_cursor ORDER BY symbol").fetchall()
+        samples = {}
+        for h in crypto_live.HEAD_SYMBOLS:
+            last = conn.execute("SELECT ts_ms, open_interest, src FROM oi_points WHERE symbol=? ORDER BY ts_ms DESC LIMIT 1", (h,)).fetchone()
+            if last:
+                samples[h] = {"ts_ms": last[0], "oi": last[1], "src": last[2], "iso": _iso_sh(last[0])}
+        return jsonify({
+            "status": "success", "cursors": len(cursors),
+            "cursor_symbols": [r[0] for r in cursors[:200]],
+            "samples": samples, "disk_free_gb": round(crypto_live.free_gb(root), 3),
+        })
+    finally:
+        conn.close()
 
 
 def _daemon_loop():
@@ -114,8 +198,98 @@ def _daemon_loop():
         time.sleep(60)
 
 
+def _ensure_crypto_contracts(symbols):
+    from database.symbol import SymToken, db_session
+    from database.token_db import clear_cache
+    sess = db_session()
+    try:
+        added = False
+        for sym in symbols:
+            if not sess.query(SymToken).filter_by(symbol=sym, exchange="CRYPTO").first():
+                sess.add(SymToken(
+                    symbol=sym, brsymbol=sym, name=sym, exchange="CRYPTO", brexchange="BINANCE",
+                    token=f"CRYPTO:{sym}", expiry=None, strike=0.0, lotsize=1.0,
+                    instrumenttype="FUT", tick_size=0.01, contract_value=1.0,
+                ))
+                added = True
+        if added:
+            sess.commit()
+    except Exception:
+        sess.rollback()
+    finally:
+        sess.close()
+    try:
+        clear_cache()
+    except Exception:
+        pass
+
+
+def _oi_loop():
+    time.sleep(30)
+    synced = False
+    while True:
+        root = default_dir()
+        conn = None
+        try:
+            syms = crypto_live.get_symbols(root)
+            if not synced and syms:
+                try:
+                    _ensure_crypto_contracts(syms)
+                    synced = True
+                except Exception:
+                    pass
+            conn = oi_db.open_db(root)
+            try:
+                crypto_live.rt_round(root, conn, rotate_size=30)
+            except crypto_live.RateLimitError as e:
+                time.sleep(min(e.retry_after, 60))
+            except Exception:
+                pass
+            for s in crypto_live.pick_backfill_symbols(syms, rest_n=4):
+                try:
+                    crypto_live.backfill_oi_history(conn, s, max_windows=6)
+                except crypto_live.RateLimitError as e:
+                    time.sleep(min(e.retry_after, 60))
+                    break
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        time.sleep(20)
+
+
+def _crypto_1m_loop():
+    time.sleep(45)
+    while True:
+        try:
+            root = default_dir()
+            syms = crypto_live.get_symbols(root)
+            crypto_live.catchup_crypto_1m(root, syms, max_pages=4)
+        except crypto_live.RateLimitError as e:
+            time.sleep(min(e.retry_after, 120))
+        except Exception:
+            pass
+        time.sleep(45)
+
+
+def _ensure_bg():
+    global _BG_STARTED
+    with _BG_LOCK:
+        if _BG_STARTED:
+            return
+        _BG_STARTED = True
+        threading.Thread(target=_daemon_loop, daemon=True).start()
+        threading.Thread(target=_oi_loop, daemon=True).start()
+        threading.Thread(target=_crypto_1m_loop, daemon=True).start()
+
+
 def register(socketio):
-    import threading
     if getattr(socketio, "_lvpa_orderflow_wrapped", False):
         return
     orig_run = socketio.run
@@ -124,7 +298,13 @@ def register(socketio):
         try:
             if "orderflow_api" not in app_arg.view_functions:
                 app_arg.add_url_rule("/api/v1/orderflow", endpoint="orderflow_api", view_func=orderflow_view, methods=["GET"])
-            threading.Thread(target=_daemon_loop, daemon=True).start()
+            if "cnhistory_tick_archive_api" not in app_arg.view_functions:
+                app_arg.add_url_rule("/cnhistory/api/tick/archive", endpoint="cnhistory_tick_archive_api", view_func=tick_archive_view, methods=["GET", "POST"])
+            if "cnhistory_tick_status_api" not in app_arg.view_functions:
+                app_arg.add_url_rule("/cnhistory/api/tick/status", endpoint="cnhistory_tick_status_api", view_func=tick_status_view, methods=["GET"])
+            if "cnhistory_oi_status_api" not in app_arg.view_functions:
+                app_arg.add_url_rule("/cnhistory/api/oi/status", endpoint="cnhistory_oi_status_api", view_func=oi_status_view, methods=["GET"])
+            _ensure_bg()
         except Exception:
             pass
         return orig_run(app_arg, *args, **kwargs)

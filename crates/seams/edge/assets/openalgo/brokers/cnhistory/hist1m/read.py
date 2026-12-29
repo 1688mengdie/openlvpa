@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import store
+from . import oi_db, store
 
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
 BUCKET_MS = {
@@ -14,13 +14,13 @@ BUCKET_MS = {
 SH_OFFSET_MS = 8 * 3_600_000
 
 
-def aggregate(rows, interval):
+def aggregate(rows, interval, day_offset_ms=SH_OFFSET_MS):
     step = BUCKET_MS.get(interval)
     if not step or step == 60_000:
         return rows
     buckets = {}
     for ts, o, h, l, c, v, tb, oi in rows:
-        b = (ts + SH_OFFSET_MS) // step * step - SH_OFFSET_MS
+        b = (ts + day_offset_ms) // step * step - day_offset_ms
         cur = buckets.get(b)
         if cur is None:
             buckets[b] = [b, o, h, l, c, v, tb, oi]
@@ -78,7 +78,11 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
     finally:
         conn.close()
     ex_used = rows[0][8] if rows else (exchange or "")
-    bars = aggregate([r[:8] for r in rows], interval)
+    is_crypto = p.name.startswith("crypto") or str(ex_used).upper() == "BINANCE" or str(exchange or "").upper() in ("CRYPTO", "BINANCE")
+    base_rows = [r[:8] for r in rows]
+    if is_crypto and base_rows:
+        base_rows = oi_db.fill_bar_oi(sym, base_rows, root=p.parent)
+    bars = aggregate(base_rows, interval, 0 if is_crypto else SH_OFFSET_MS)
     return bars, ex_used
 
 
@@ -92,8 +96,14 @@ def get_local_1m_bars(symbol, exchange, start_ms=None, end_ms=None, interval="1m
         res = query_bars(root / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, limit)
         if res and res[0]:
             bars, _ = res
-            return pd.DataFrame(
-                [(int(b[0] // 1000), float(b[1]), float(b[2]), float(b[3]), float(b[4]), max(0.0, float(b[5] or 0)), float(b[7] or 0)) for b in bars],
-                columns=COLUMNS,
-            )
+            oi_vals = [float(b[7]) if b[7] is not None and float(b[7]) > 0 else None for b in bars]
+            return pd.DataFrame({
+                "timestamp": [int(b[0] // 1000) for b in bars],
+                "open": [float(b[1]) for b in bars],
+                "high": [float(b[2]) for b in bars],
+                "low": [float(b[3]) for b in bars],
+                "close": [float(b[4]) for b in bars],
+                "volume": [max(0.0, float(b[5] or 0)) for b in bars],
+                "oi": pd.Series(oi_vals, dtype=object),
+            })[COLUMNS]
     return pd.DataFrame(columns=COLUMNS)
