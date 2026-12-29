@@ -1,0 +1,15 @@
+{
+  "Plugin Name": "CN TqSdk",
+  "Description": "TqSdk futures counter trading broker (TqAccount live or TqKq simulation) with TqSdk market data",
+  "Version": "1.0.0",
+  "broker_type": "IN_stock",
+  "leverage_config": false,
+  "supported_exchanges": [
+    "SHFE",
+    "DCE",
+    "CZCE",
+    "CFFEX",
+    "GFEX",
+    "INE"
+  ]
+}

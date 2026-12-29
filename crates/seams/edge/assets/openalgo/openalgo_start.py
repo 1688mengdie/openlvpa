@@ -27,6 +27,7 @@ job_name = "Local\\OpenLVPA.OpenAlgo." + hashlib.sha256(
     str(runtime_dir.resolve()).lower().encode("utf-8")
 ).hexdigest()[:16]
 PROXY_PORT = 18741
+CUSTOM_BROKERS = ("cnhistory", "cnquotes", "cntqsdk", "cngm", "yfinance", "okx", "binance", "bybit", "stooq", "baostock", "pytdx", "tushare", "finnhub", "twelvedata", "moex")
 
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JobObjectExtendedLimitInformation = 9
@@ -156,7 +157,29 @@ def write_env(port):
     text, count = re.subn(r"(?m)^[ \t]*DATABASE_URL[ \t]*=.*$", db_line, text)
     if count == 0:
         text = text.rstrip("\r\n") + "\n" + db_line + "\n"
+    text = merge_brokers_env(text)
     env_file.write_text(text, encoding="utf-8", newline="\n")
+    if env_mirror.is_file():
+        merged_mirror = merge_brokers_env(env_mirror.read_text(encoding="utf-8", errors="replace"))
+        env_mirror.write_text(merged_mirror, encoding="utf-8", newline="\n")
+    os.environ["VALID_BROKERS"] = read_env_key(text, "VALID_BROKERS")
+
+
+def read_env_key(text, key):
+    m = re.search(rf"(?m)^[ \t]*(?:export[ \t]+)?{key}[ \t]*=[ \t]*['\"]?([^'\"\n]*)", text)
+    return m.group(1).strip() if m else ""
+
+
+def merge_brokers_env(text):
+    brokers = [b.strip().lower() for b in read_env_key(text, "VALID_BROKERS").split(",") if b.strip()]
+    for name in CUSTOM_BROKERS:
+        if name not in brokers:
+            brokers.append(name)
+    line = f"VALID_BROKERS = '{','.join(brokers)}'"
+    pattern = r"(?m)^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=.*$"
+    if re.search(pattern, text):
+        return re.sub(pattern, lambda _: line, text)
+    return text.rstrip("\r\n") + "\n" + line + "\n"
 
 
 def mirror_env():
@@ -335,6 +358,52 @@ class ProxyServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
 
 
+def _warm_cn_data():
+    time.sleep(3)
+    db_dir = app_dir / "db"
+    lock_path = db_dir / ".cnhistory_warm.lock"
+    try:
+        db_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+        except FileExistsError:
+            if time.time() - lock_path.stat().st_mtime < 1800:
+                return
+            lock_path.unlink(missing_ok=True)
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+        sys.path.insert(0, str(app_dir))
+        os.chdir(str(app_dir))
+        from database.symbol import SymToken, db_session
+        from database.token_db import clear_cache
+        sess = db_session()
+        try:
+            ready = (
+                sess.query(SymToken).filter_by(symbol="600519", exchange="SH").first() is not None
+                and sess.query(SymToken).filter_by(symbol="000001", exchange="SZ").first() is not None
+            )
+        finally:
+            sess.close()
+        if not ready:
+            from broker.cnhistory.database.master_contract_db import master_contract_download
+            master_contract_download()
+        clear_cache()
+        marker = db_dir / f".cnhistory_preload_{time.strftime('%Y-%m-%d')}"
+        if not marker.exists():
+            from broker.cnhistory.api.cn_common import preload_history
+            preload_history()
+            marker.write_text(str(time.time()), encoding="utf-8")
+        clear_cache()
+    except Exception as err:
+        print(f"[cnhistory] background warm failed: {err}", flush=True)
+    finally:
+        try:
+            lock_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
 def supervise(port, host_pid):
     hjob = k32.CreateJobObjectW(None, job_name)
     if not hjob:
@@ -361,8 +430,22 @@ def supervise(port, host_pid):
     child = None
     server = None
     try:
+        bootstrap = (
+            "import os, sys, runpy; sys.path.insert(0, os.getcwd()); "
+            "import utils.constants as uc; "
+            "[uc.VALID_EXCHANGES.append(x) for x in ('SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE', 'HK', 'US', 'CRYPTO', 'MOEX') "
+            "if x not in uc.VALID_EXCHANGES]; "
+            "uc.FNO_EXCHANGES.update(x for x in ('SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE') if x not in uc.FNO_EXCHANGES); "
+            "import threading as _th, sys as _s; _s.path.insert(0, os.path.dirname(os.getcwd())); import openalgo_start as _oa; _th.Thread(target=_oa._warm_cn_data, daemon=True).start(); "
+            "import utils.broker_keys as bk, utils.session as us; "
+            "_pub = ('cnhistory', 'cnquotes', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'moex'); _ne = bk._never_expires; _sd = us.is_session_expiry_disabled; "
+            "bk._never_expires = lambda b: b in _pub or _ne(b); "
+            "us.is_session_expiry_disabled = lambda: bk.logged_in_broker() in _pub or _sd(); "
+            "from broker.cnhistory.hist1m import api as _hapi; import extensions as _ext; _hapi.register(_ext.socketio); "
+            "runpy.run_path('app.py', run_name='__main__')"
+        )
         child = subprocess.Popen(
-            [str(py_exe), "-X", "utf8", "app.py"],
+            [str(py_exe), "-X", "utf8", "-c", bootstrap],
             cwd=str(app_dir),
             stdin=subprocess.DEVNULL,
             stdout=log_fh,
@@ -377,6 +460,17 @@ def supervise(port, host_pid):
                 return 1
             if healthy(port):
                 mirror_env()
+                subprocess.run(
+                    [
+                        str(py_exe), "-X", "utf8", "-c",
+                        "import sys; sys.path.insert(0, '.'); "
+                        "from broker.cnhistory.api.cn_common import register_public_keys; "
+                        "register_public_keys(('cnhistory', 'cnquotes', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'moex'))",
+                    ],
+                    cwd=str(app_dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=30, check=False,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
                 server = serve_proxy_in_thread(port)
                 write_runtime(
                     {

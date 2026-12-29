@@ -231,6 +231,37 @@ Python 策略路线（适合复杂逻辑与定时调度）：
 
 风险提示：AI 输出、指标信号与历史回测结果仅供研究参考，**不构成投资建议**，回测表现不代表未来收益。期货、期权及杠杆交易风险极高，实盘下单与部署策略前务必人工复核标的、方向、手数、产品类型与券商连接状态。
 
+### `cngm`（掘金 GM SDK 券商）
+
+- 运行前提：本机已安装并启动掘金终端且登录账户在线（掘金服务默认监听 `127.0.0.1:7001`）；合成阶段将 `gm==3.0.185` 安装到 `app/gmdeps/`，并由独立 sidecar 子进程（OpenAlgo 自带 Python 3.12）隔离加载 C SDK 与纯 Python protobuf，不污染主进程环境。
+- 登录方式：在 Select Broker（`/broker`）末尾选择 `CN GM (Goldminer)`（卡片 `data-testid="broker-card-cngm"`），填入掘金 **GM Token**；**Account ID** 交易与资金/持仓查询必填，纯行情可留空（后端按 `market-only` 处理）。已存库的旧密钥可直接点击 Login。
+- 覆盖范围：A 股（`SH`/`SZ`）与国内期货（`SHFE`/`DCE`/`CZCE`/`CFFEX`/`INE`/`GFEX`）行情、历史 K 线（`1m`/`5m`/`15m`/`30m`/`1h`/`D`）、资金、持仓、下单/撤单与 WebSocket 推送；不支持原地改单，`modify_order` 如实返回不支持。
+- 边界事实：掘金终端未启动、连接断开或 Token 无效时，登录如实返回 GM 真实错误（如无终端时 `GmError` 1001「无法连接到终端服务」），绝不伪造登录成功或假行情。
+
+## 本地 1m 历史库与订单流 Delta 接口
+
+- 落点：MiniApp 用户目录 `data/miniapps/openalgo/data/history_1m/` 下 `crypto_1m.db`（Binance UM 永续 1m，含真实 `taker_buy_volume`）与 `cn_futures_1m.db`（国内期货主力连续 1m）。该目录位于 `data/` 根下，跨 MiniApp 重释放保留。两库均为 SQLite WAL，表 `bars(symbol, exchange, ts, open, high, low, close, volume, taker_buy_volume, open_interest)`，主键 `(symbol, exchange, ts)`，`ts` 为 **UTC 毫秒**。
+- 读取与聚合：`cnhistory` 的 `get_history` 对分钟周期（`1m`～`4h`）优先读本地 `history_1m`（1m 直读，其余按 UTC+8 桶边界聚合 OHLCV/OI），本地为空再回退原在线缓存链。聚合规则：`open` 首、`high` 最大、`low` 最小、`close` 尾、`volume`/`taker_buy_volume` 求和、`oi` 尾。
+- Delta 口径：Binance 原始 1m 自带主动买成交量 `taker_buy_volume`，`buy_volume = taker_buy_volume`、`sell_volume = volume - buy_volume`、`delta = buy_volume - sell_volume = 2*buy - volume`，`cvd` 从返回窗口首根累加 `delta`。国内期货新浪免费 1m（`getFewMinLine?type=1`）只有最近约 1023 根滚动窗口且无主动买量，`taker_buy_volume` 存 NULL，`buy_volume/sell_volume/delta/cvd` 一律显式为 `null`（绝不估算伪造）；期货深历史与主动买量需在掘金终端登录并配置 GM Token 后由 `cngm` 补充。
+- 接口：`GET /api/v1/orderflow`（代理默认 `http://127.0.0.1:18741` 转发后端）。参数 `symbol`（必填）、`exchange`（可选，默认自动匹配）、`interval`（`1m,5m,15m,30m,1h,4h,1d`）、`start`/`end`（支持 `YYYY-MM-DD`、ISO 时间、秒或毫秒时间戳，缺省最近 24 小时）。
+  ```
+  curl "http://127.0.0.1:18741/api/v1/orderflow?symbol=BTCUSDT&exchange=CRYPTO&interval=15m&start=2025-11-25&end=2025-11-26"
+  ```
+  Python 调用：
+  ```python
+  import requests
+  r = requests.get("http://127.0.0.1:18741/api/v1/orderflow",
+                   params={"symbol": "BTCUSDT", "exchange": "CRYPTO", "interval": "15m", "start": "2025-11-25"}, timeout=15).json()
+  bars = r["bars"]
+  ```
+- 独立下载器 CLI（支持后台独立运行与断点续跑，已完成历史月份在 `meta` 表记 `done:<sym>:<YYYY-MM>` 直接跳过，当月与日 zip 增量补齐）：
+  ```
+  python -m broker.cnhistory.hist1m.download --root "<miniapp>/data/history_1m" --mode futures
+  python -m broker.cnhistory.hist1m.download --root "<miniapp>/data/history_1m" --mode crypto --phase1 --log "<miniapp>/data/history_1m/download.log"
+  python -m broker.cnhistory.hist1m.download --root "<miniapp>/data/history_1m" --mode all --all-history --max-symbols 50
+  ```
+  后端启动时自动包装 `socketio.run` 注册路由并拉起轻量后台 daemon：延迟 120 秒启动，每分钟（文件锁防重入）拉一轮国内主力期货 1m 新浪增量，每 30 分钟为库内已有加密标的补最近 3 天日 zip，不在后端内跑重型月 zip 全量。
+
 ## 许可证
 
 本成品按 GNU Affero General Public License version 3 分发，全文见 `LICENSE`。
@@ -238,3 +269,39 @@ Python 策略路线（适合复杂逻辑与定时调度）：
 OpenBitFun 部分另按 MIT 授权，全文见 `LICENSE-MIT`，其版权声明随每一份副本保留。
 
 两处上游的地址、分支与许可证归类见 `NOTICE`。
+
+## 国内自定义券商（`cnhistory` / `cnquotes` / `cntqsdk`）
+
+种子内置两个国内公开行情源券商与一个 TqSdk 期货柜台券商。在 OpenAlgo MiniApp 的 Select Broker 列表末尾选择对应券商即可登录，不改动原有 `.env` 的 `BROKER_API_KEY` 所属券商与 `REDIRECT_URL`。
+
+### `cnhistory`（本地历史 K 线回测券商）
+
+- 覆盖范围：A 股（`SH`/`SZ`/`BJ`）、指数、ETF 历史 K 线（日线/周线/月线取腾讯前复权，分钟线取东财，东财分钟不可用时回退腾讯分钟）；期货（`SHFE`/`DCE`/`CZCE`/`CFFEX`/`GFEX`）分钟与日线取新浪期货（主力连续代码如 `RB0`、`IF0`，具体合约代码自动转大写请求）。
+- 支持周期：`1m`、`2m`、`3m`、`5m`、`10m`、`15m`、`20m`、`30m`、`1h`、`2h`、`D`、`W`、`M`（其中 `2m`/`3m`/`10m`/`20m`/`2h` 由本地基础 K 线聚合）。
+- 本地缓存：SQLite 文件位于 MiniApp 运行目录下 `data/miniapps/openalgo/app/db/cnhistory_klines.db`（WAL 模式，`ranges` 表记录已拉区间；请求区间被本地覆盖时直接读库，不重复请求上游）。`app/db` 属持久保留目录，MiniApp 重释放后缓存不丢失。
+- 覆盖判法：仅上游真实返回非空 K 线时按实际返回起点写入 `ranges` 覆盖区间；上游拉空或异常不记覆盖，请求区间内有本地缓存时直接返回本地行，断网可看已存历史。
+- 自动预下载：后端启动后后台线程自动补齐主合约（若本地 `SH`/`SZ` 主合约缺失），并每天一次预下载约 250 只主流指数/股票/期货的日 K（近 12 个月）与常用分钟 K（5m/15m/30m/1h，股票免费分钟源单窗口约 320 根，实际回溯范围以落库为准），完成标记写 `app/db/.cnhistory_preload_YYYY-MM-DD`；落库仍在 `app/db/cnhistory_klines.db`。
+- K 线页默认：前端默认交易所回退为 `SH`（下拉候选 `SH/SZ/SHFE/DCE/CZCE/CFFEX/INE/GFEX`），默认标的 `600519`（贵州茅台，`SH`，预下载池必含）。
+- 代码格式：股票/指数/ETF 直接用 6 位数字（如 `600000`、`000001`、`510300`，上证指数 `000001` 用 `SH`、平安银行 `000001` 用 `SZ`）；期货用品种代码（如 `RB0`、`M0`）。
+- 合约注册：执行 master contract 下载后，A 股全量（新浪公开列表 `hs_a`）、ETF（`etf_hq_fund`）、常用指数与各品种主力连续合约写入原生 `symtoken` 表，`validate_symbol_exchange` 与历史接口直接可用。
+- 行情推送：自带 WebSocket 适配器（LTP / QUOTE / DEPTH），默认 2 秒轮询快照（环境变量 `CN_QUOTES_POLL_INTERVAL` 可调），不伪造逐笔成交。
+
+### `cnquotes`（免费实时行情券商）
+
+- 历史 K 线：直接复用 `cnhistory` 的抓取与本地 SQLite 缓存，看盘与回测共用同一份历史数据。
+- 实时快照：A 股与 ETF 用腾讯 `qt.gtimg.cn`（支持单只与批量合并请求，五档盘口），期货用新浪 `hq.sinajs.cn`（商品期货四档盘口、第五档如实补 0；中金所按中金所子布局解析）。
+- 免凭据登录：`api/auth_api.py` 的 `authenticate_broker` 返回固定公开会话 token（二元组）；种子启动脚本在 OpenAlgo 健康检查后用内嵌 Python 调用 `register_public_keys`，仅为 `cnhistory`、`cnquotes` 各自在原生加密表 `broker_keys` 中预存 `api_key='public'`（已存在则保留），绝不写全局 `.env` 的 `BROKER_API_KEY`。
+- 会话保持：两者为免凭据公共行情源，长期会话不随日切过期（启动脚本仅在当前登录券商为 `cnhistory`/`cnquotes` 时豁免日切校验，不设全局 `DISABLE_SESSION_EXPIRY`，也不借用 `crypto` 类型）。
+
+### `cntqsdk`（TqSdk 期货柜台交易券商）
+
+- 会话日切：柜台会话按 OpenAlgo 原生日切语义处理，跨日需重新登录并重连 TqSdk。
+
+- 覆盖范围：国内六大期货交易所 `SHFE`、`DCE`、`CZCE`、`CFFEX`、`GFEX`、`INE` 的期货合约（交易所代码由启动脚本以 `python -X utf8 -c` 引导在加载 `app.py` 前原地追加到 `VALID_EXCHANGES`，不修改 OpenAlgo 任何 `.py` 源码、不往内嵌 Python 写 `sitecustomize.py`）。合约代码用天勤本地格式（如 `rb2610`、`m2605`、`MA701` 或 `MA2601`、`IF2603`、`sc2701`），内部自动映射为 `SHFE.rb2610`、`CZCE.MA701` 等 TqSdk `交易所.合约` 代码。
+- SDK 安装位置：种子合成阶段（`buildOpenAlgoRuntime`）用 `uv pip install --target <资源app>/tqdeps --no-deps` 只安装 `tqsdk`、`tqsdk_ctpse`、`tqsdk_sm`、`sgqlc`、`shinny_structlog` 五个包到 `app/tqdeps/`，复用 OpenAlgo 自带 `pandas`/`websockets`/`numpy` 等依赖、绝不改动内嵌 Python 的 `site-packages` 版本；`app/` 每次释放整树复制，`cntqsdk` 会话模块自动把 `app/tqdeps` 加入 `sys.path`。
+- 快期认证凭据：在 OpenAlgo 的 Broker Configuration 中为 `CN TqSdk`（`cntqsdk`）保存 `api_key`（快期账户用户名）与 `api_secret`（快期账户密码）；也可由环境变量 `TQ_USERNAME`/`TQ_PASSWORD` 兜底。`cntqsdk` 不会预置 `public` 密钥；未填凭据或 TqSdk 连接/鉴权失败时 `authenticate_broker` 如实返回失败原因，绝不伪造登录成功。
+- 交易账户模式（二选一）：在 `app/.env`（首次配置后镜像持久保留在运行目录 `data/.env`）配置 `TQ_BROKER_ID`、`TQ_ACCOUNT_ID`、`TQ_ACCOUNT_PASSWORD` 三个变量时，使用 `TqAccount` 直连期货公司实盘资金柜台；未配齐这三个变量时自动使用 `TqKq()` 快期远端模拟账户（真实快期模拟撮合服务器，可在快期客户端查看模拟账户，资金接口返回的 `account_mode` 会如实标明当前模式）。
+- 行情与接口：历史 K 线（`get_kline_serial`）、实时单/多行情、五档盘口与 WebSocket 推送（`CntqsdkWebSocketAdapter`）全部来自 TqSdk 会话（需先完成该券商登录建立会话）；合约主数据通过新浪公开期货行情快照核验在交易的具体月份期货合约写入 `symtoken` 表（避免直接下载 384MB 的 TqSdk 全量合约文件）。
+- 下单与改单：委托通过长驻 `TqApi` 会话 `insert_order` 真实发送至柜台，平仓按当前持仓自动选择 `CLOSE`/`CLOSETODAY`（无仓时 `OPEN`，也可显式传 `offset`）；中金所市价单用 `BEST`、郑商所与大商所市价单用 `limit_price=None`，上期所/能源中心市价若被柜台拒单会如实返回错单原因。`insert_order` 后等待报入确认（`is_online`/`is_error`），错单与超时均返回真实错误而不假报成功。TqSdk 不支持原地改单，`modify_order` 先真实下新单再撤原单并如实返回两步结果；`cancel_all_orders`、`close_all_positions`、订单簿/持仓簿/成交簿与资金查询均走真实 `TqApi` 接口。
+- 风险提示：`cntqsdk` 是真实交易接口，接入实盘资金账户后会向期货柜台发送真实委托。请务必先在 `TqKq` 快期模拟模式下小单验证合约代码、开平方向与价格类型，确认无误后再配置实盘柜台参数；真实下单成交结果取决于柜台回报，代码不预填任何模拟成交。
+

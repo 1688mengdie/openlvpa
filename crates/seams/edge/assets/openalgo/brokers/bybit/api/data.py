@@ -1,0 +1,64 @@
+import pandas as pd
+from broker.cnhistory.api.http_feed import (
+    COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
+)
+
+TIMEFRAME_MAP = {"1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "D": "D", "W": "W"}
+timeframe_map = TIMEFRAME_MAP
+BASE = "https://api.bybit.com"
+
+
+def _ms(d, end=False):
+    from datetime import datetime
+    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d")
+    return int(dt.timestamp() * 1000) + (86399999 if end else 0)
+
+
+def fetch_bars(symbol, exchange, interval, start_date, end_date):
+    iv = TIMEFRAME_MAP.get(interval)
+    if not iv:
+        raise ValueError(f"Unsupported bybit interval: {interval}")
+    payload = http_get(f"{BASE}/v5/market/kline", {
+        "category": "linear", "symbol": str(symbol).upper(), "interval": iv,
+        "start": _ms(start_date), "end": _ms(end_date, True), "limit": 1000,
+    }).json()
+    if payload.get("retCode") != 0:
+        raise ValueError(f"Bybit kline error {payload.get('retCode')}: {payload.get('retMsg')}")
+    rows = (payload.get("result") or {}).get("list") or []
+    out = [(int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), 0.0) for r in rows]
+    return pd.DataFrame(out, columns=COLUMNS)
+
+
+def fetch_quote(symbol, exchange):
+    payload = http_get(f"{BASE}/v5/market/tickers", {"category": "linear", "symbol": str(symbol).upper()}).json()
+    rows = (payload.get("result") or {}).get("list") or []
+    if payload.get("retCode") != 0 or not rows:
+        raise ValueError(f"Bybit ticker error: {payload.get('retMsg') or symbol}")
+    r = rows[0]
+    return make_quote(r.get("lastPrice"), r.get("prevPrice24h"), r.get("highPrice24h"), r.get("lowPrice24h"),
+                      r.get("prevPrice24h"), r.get("volume24h"), 0, r.get("bid1Price"), r.get("ask1Price"), r.get("bid1Size"), r.get("ask1Size"))
+
+
+class BrokerData:
+    def __init__(self, auth_token=None):
+        self.auth_token = auth_token
+        self.timeframe_map = TIMEFRAME_MAP
+
+    def get_history(self, symbol, exchange, interval, start_date, end_date):
+        from broker.cnhistory.api.http_feed import cached_history
+        return cached_history("bybit", symbol, exchange, interval, start_date, end_date,
+                              lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
+
+    def get_quotes(self, symbol, exchange):
+        return fetch_quote(symbol, exchange)
+
+    def get_multiquotes(self, symbols):
+        return multiquotes(fetch_quote, symbols)
+
+    def get_depth(self, symbol, exchange):
+        q = fetch_quote(symbol, exchange)
+        payload = http_get(f"{BASE}/v5/market/orderbook", {"category": "linear", "symbol": str(symbol).upper(), "limit": 5}).json()
+        res = payload.get("result") or {}
+        bids = [{"price": float(b[0]), "quantity": float(b[1])} for b in (res.get("b") or [])]
+        asks = [{"price": float(a[0]), "quantity": float(a[1])} for a in (res.get("a") or [])]
+        return depth_from_quote(q, bids, asks)

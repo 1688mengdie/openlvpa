@@ -3,6 +3,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { productRoot, takeRoot } from './absorbed-sources.mjs';
 import { run } from './target-dir.mjs';
 import { buildOpenAlgoMiniAppBundle } from './openalgo-miniapp.mjs';
@@ -22,6 +23,17 @@ function stripPythonCaches(dir) {
       rmSync(at, { force: true });
     }
   }
+}
+
+export const CUSTOM_BROKERS = ['cnhistory', 'cnquotes', 'cntqsdk', 'cngm', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'tushare', 'finnhub', 'twelvedata', 'moex'];
+
+export function mergeEnvText(text) {
+  const key = /^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=.*$/m;
+  const m = text.match(/^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['"]?([^'"\r\n]*)/m);
+  const brokers = (m ? m[1] : '').split(',').map((b) => b.trim().toLowerCase()).filter(Boolean);
+  for (const name of CUSTOM_BROKERS) if (!brokers.includes(name)) brokers.push(name);
+  const line = `VALID_BROKERS = '${brokers.join(',')}'`;
+  return key.test(text) ? text.replace(key, () => line) : text.trimEnd() + '\n' + line + '\n';
 }
 
 export function installOpenAlgoDependencies(project, environment) {
@@ -62,6 +74,19 @@ export function buildOpenAlgoRuntime(project, environment) {
     recursive: true,
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
+  writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
+  const seedBrokers = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/brokers', import.meta.url));
+  for (const name of readdirSync(seedBrokers)) {
+    cpSync(join(seedBrokers, name), join(app, 'broker', name), { recursive: true });
+  }
+  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tqdeps'), '--no-deps', 'tqsdk==3.10.6', 'tqsdk_ctpse==1.2.1', 'tqsdk_sm==1.0.5', 'sgqlc==19', 'shinny_structlog==0.0.4'], source, environment);
+  stripPythonCaches(join(app, 'tqdeps'));
+  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'gmdeps'), '--no-deps', 'gm==3.0.185'], source, environment);
+  stripPythonCaches(join(app, 'gmdeps'));
+  run('uv', ['pip', 'install', '--allow-insecure-host', 'pypi.org', '--allow-insecure-host', 'files.pythonhosted.org', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'bsdeps'), '--no-deps', 'baostock==0.9.4'], source, environment);
+  stripPythonCaches(join(app, 'bsdeps'));
+  run('uv', ['pip', 'install', '--allow-insecure-host', 'pypi.org', '--allow-insecure-host', 'files.pythonhosted.org', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tdxdeps'), '--no-deps', 'pytdx==1.72'], source, environment);
+  stripPythonCaches(join(app, 'tdxdeps'));
   const frontend = join(app, 'frontend');
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
   try {

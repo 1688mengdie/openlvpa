@@ -1,0 +1,49 @@
+import json
+import os
+
+from broker.cngm.api import gm_session
+
+
+def _credentials():
+    api_key = (os.getenv("BROKER_API_KEY") or "").strip()
+    api_secret = (os.getenv("BROKER_API_SECRET") or "").strip()
+    if not api_key or not api_secret:
+        try:
+            from database.broker_keys_db import get_broker_keys
+
+            stored = get_broker_keys("cngm")
+            if stored is not None:
+                api_key = api_key or (stored.api_key or "").strip()
+                api_secret = api_secret or (stored.api_secret or "").strip()
+        except Exception:
+            pass
+    api_key = api_key or (os.getenv("GM_TOKEN") or "").strip()
+    account_id = None if api_secret in ("", "market-only") else api_secret
+    return api_key, account_id
+
+
+def parse_auth_token(auth_token):
+    text = str(auth_token or "").strip()
+    if text.startswith("{"):
+        data = json.loads(text)
+        acct = str(data.get("account_id") or "").strip()
+        return str(data.get("token") or "").strip(), (None if acct in ("", "market-only") else acct)
+    return text, None
+
+
+def authenticate_broker(code=None):
+    token, account_id = _credentials()
+    if not token:
+        return None, "Please enter GM Token for CN GM (Goldminer)"
+    try:
+        gm_session.call("current", {"symbols": "SHSE.600000"}, token=token, account_id=account_id, timeout=30)
+        if account_id:
+            gm_session.call("get_cash", {"account_id": account_id}, token=token, account_id=account_id, timeout=30)
+        auth_token = json.dumps({"token": token, "account_id": account_id}, ensure_ascii=False, separators=(",", ":"))
+        return auth_token, None
+    except Exception as exc:
+        return None, getattr(exc, "message", None) or str(exc)
+
+
+def disconnect_broker(auth_token=None):
+    return True

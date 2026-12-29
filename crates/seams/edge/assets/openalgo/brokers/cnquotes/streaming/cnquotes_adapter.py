@@ -1,0 +1,1 @@
+from broker.cnhistory.streaming.cnhistory_adapter import CnhistoryWebSocketAdapter as CnquotesWebSocketAdapter

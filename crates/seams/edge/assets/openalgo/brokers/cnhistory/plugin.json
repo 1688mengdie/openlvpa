@@ -1,0 +1,18 @@
+{
+  "Plugin Name": "CN History",
+  "Description": "China A-share and futures historical klines with local SQLite cache",
+  "Version": "1.0.0",
+  "broker_type": "IN_stock",
+  "leverage_config": false,
+  "supported_exchanges": [
+    "SH",
+    "SZ",
+    "BJ",
+    "SHFE",
+    "DCE",
+    "CZCE",
+    "CFFEX",
+    "GFEX",
+    "INE"
+  ]
+}

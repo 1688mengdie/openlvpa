@@ -1,0 +1,10 @@
+{
+  "Plugin Name": "Stooq Daily",
+  "Description": "Stooq Daily market data plugin for OpenLVPA",
+  "Version": "1.0.0",
+  "broker_type": "IN_stock",
+  "leverage_config": false,
+  "supported_exchanges": [
+    "US"
+  ]
+}

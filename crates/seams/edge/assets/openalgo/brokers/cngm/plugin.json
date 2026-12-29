@@ -1,0 +1,17 @@
+{
+  "Plugin Name": "CN GM (Goldminer)",
+  "Description": "Goldminer GM SDK stock and futures trading broker with GM market data",
+  "Version": "1.0.0",
+  "broker_type": "IN_stock",
+  "leverage_config": false,
+  "supported_exchanges": [
+    "SH",
+    "SZ",
+    "SHFE",
+    "DCE",
+    "CZCE",
+    "CFFEX",
+    "INE",
+    "GFEX"
+  ]
+}
