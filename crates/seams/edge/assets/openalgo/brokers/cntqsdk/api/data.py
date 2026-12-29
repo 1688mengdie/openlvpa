@@ -22,6 +22,10 @@ def _quote_dict(quote):
         "prev_close": clean_float(getattr(quote, "pre_close", 0)) or clean_float(getattr(quote, "pre_settlement", 0)),
         "volume": int(clean_float(getattr(quote, "volume", 0))),
         "oi": int(clean_float(getattr(quote, "open_interest", 0))),
+        "open_interest": int(clean_float(getattr(quote, "open_interest", 0))),
+        "amount": clean_float(getattr(quote, "amount", 0)),
+        "bid_price1": clean_float(getattr(quote, "bid_price1", 0)),
+        "ask_price1": clean_float(getattr(quote, "ask_price1", 0)),
         "upper_circuit": clean_float(getattr(quote, "upper_limit", 0)),
         "lower_circuit": clean_float(getattr(quote, "lower_limit", 0)),
     }
@@ -49,8 +53,9 @@ class BrokerData:
         self.timeframe_map = INTERVAL_SECONDS
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
+        cols = ["timestamp", "open", "high", "low", "close", "volume", "oi", "open_interest", "amount"]
         if interval not in INTERVAL_SECONDS:
-            return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume", "oi"])
+            return pd.DataFrame(columns=cols)
         secs = INTERVAL_SECONDS[interval]
         start_ts = int(datetime.fromisoformat(str(start_date)[:10]).replace(tzinfo=timezone.utc).timestamp())
         end_ts = int(datetime.fromisoformat(str(end_date)[:10]).replace(tzinfo=timezone.utc).timestamp()) + 86400 - 1
@@ -67,19 +72,24 @@ class BrokerData:
 
         df = session.call(_fetch)
         if df is None or df.empty or "datetime" not in df.columns:
-            return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume", "oi"])
+            return pd.DataFrame(columns=cols)
+        oi_s = df["close_oi"].map(clean_float) if "close_oi" in df.columns else pd.Series(0.0, index=df.index)
+        vol_s = df["volume"].map(clean_float)
+        amount_s = df["amount"].map(clean_float) if "amount" in df.columns else vol_s * (df["high"].map(clean_float) + df["low"].map(clean_float) + df["close"].map(clean_float)) / 3
         out = pd.DataFrame({
             "timestamp": (df["datetime"].astype("int64") // 10**9).astype("int64"),
             "open": df["open"].map(clean_float),
             "high": df["high"].map(clean_float),
             "low": df["low"].map(clean_float),
             "close": df["close"].map(clean_float),
-            "volume": df["volume"].map(clean_float).astype("int64"),
-            "oi": df["close_oi"].map(clean_float).astype("int64") if "close_oi" in df.columns else 0,
+            "volume": vol_s.astype("int64"),
+            "oi": oi_s.astype("int64"),
+            "open_interest": oi_s.astype("int64"),
+            "amount": amount_s,
         })
         out = out[out["open"] > 0]
         out = out[(out["timestamp"] >= start_ts) & (out["timestamp"] <= end_ts)]
-        return out[["timestamp", "open", "high", "low", "close", "volume", "oi"]].reset_index(drop=True)
+        return out[cols].reset_index(drop=True)
 
     def get_quotes(self, symbol, exchange):
         return fetch_tq_quote(self.auth_token, symbol, exchange)

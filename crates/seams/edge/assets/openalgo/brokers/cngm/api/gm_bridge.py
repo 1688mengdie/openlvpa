@@ -50,6 +50,7 @@ def _dispatch(op, args):
     import json as _json
     args = dict(args or {})
     if op == "set_token":
+        gm.set_serv_addr(str(args.get("serv_addr") or os.environ.get("GM_SERV_ADDR") or "127.0.0.1:7001"))
         gm.set_token(str(args["token"]))
         acct = args.get("account_id")
         if acct and acct != "market-only":
