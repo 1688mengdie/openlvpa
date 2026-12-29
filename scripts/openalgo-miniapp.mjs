@@ -1334,7 +1334,7 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     "  };",
     '  const cfg = mergeConfig(base, {',
     "    base: './',",
-    "    define: { global: 'globalThis', 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },",
+    `    define: { global: 'globalThis', 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },`,
     '    build: {',
     "      outDir: 'miniapp-dist',",
     '      emptyOutDir: true,',
