@@ -3,7 +3,7 @@ import threading
 import time
 
 from broker.cntqsdk.api.data import BrokerData
-from broker.cnhistory.hist1m import cn_delta
+from broker._shared import delta_est
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 _MODE_NAMES = {1: "LTP", 2: "QUOTE", 3: "DEPTH"}
@@ -73,7 +73,7 @@ class CntqsdkWebSocketAdapter(BaseBrokerWebSocketAdapter):
                     self.logger.warning(f"CntqsdkWebSocketAdapter quote poll failed: {exc}")
                     snaps = {}
                 try:
-                    cn_delta.record_tq_quotes([(s, e, snaps[(s, e)]) for s, e, _ in subs if snaps.get((s, e))])
+                    delta_est.record_tq_quotes([(s, e, snaps[(s, e)]) for s, e, _ in subs if snaps.get((s, e))])
                 except Exception as exc:
                     self.logger.warning(f"CntqsdkWebSocketAdapter delta estimate failed: {exc}")
                 now_ms = int(time.time() * 1000)

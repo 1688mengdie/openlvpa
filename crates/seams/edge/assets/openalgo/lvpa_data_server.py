@@ -108,7 +108,8 @@ def read_oi(symbol, exchange, interval, start_sec, end_sec, include_unclosed=Fal
 
 
 def query_orderflow(symbol, exchange, interval, start, end, limit, include_unclosed=False):
-    from broker.cnhistory.hist1m import cn_delta, read
+    from broker._shared import delta_est
+    from broker.cnhistory.hist1m import read
     step_ms = read.BUCKET_MS.get(interval)
     if not step_ms:
         raise ValueError("LVPA_DATA_BAD_INTERVAL")
@@ -122,7 +123,7 @@ def query_orderflow(symbol, exchange, interval, start, end, limit, include_unclo
         if not rows:
             continue
         real_ex = exchange if exchange and str(exchange).upper() not in ("CRYPTO", "FUTURES") else ex_used
-        est_map = {} if kind == "crypto" else cn_delta.read_buckets(symbol, real_ex or exchange, start_ms, end_ms, interval, DATA_DIR)
+        est_map = {} if kind == "crypto" else delta_est.read_buckets(symbol, real_ex or exchange, start_ms, end_ms, interval, DATA_DIR)
         bars, sources = [], set()
         for ts, o, h, l, c, v, tb, _oi in rows:
             delta, src = None, None
