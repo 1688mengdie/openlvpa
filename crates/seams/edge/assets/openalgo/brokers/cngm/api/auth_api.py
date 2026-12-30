@@ -7,6 +7,17 @@ from broker.cngm.api import gm_session
 def _credentials():
     api_key = (os.getenv("BROKER_API_KEY") or "").strip()
     api_secret = (os.getenv("BROKER_API_SECRET") or "").strip()
+    if not api_key or not api_secret:
+        try:
+            from database.broker_keys_db import get_broker_keys
+            keys = get_broker_keys("cngm")
+            if keys is not None:
+                api_key = api_key or str(getattr(keys, "api_key", "") or "").strip()
+                api_secret = api_secret or str(getattr(keys, "api_secret", "") or "").strip()
+        except Exception:
+            pass
+    if not api_key:
+        api_key = str(gm_session.local_token() or "").strip()
     account_id = None if api_secret in ("", "market-only") else api_secret
     return api_key, account_id
 
@@ -23,7 +34,7 @@ def parse_auth_token(auth_token):
 def authenticate_broker(code=None, *args, **kwargs):
     token, account_id = _credentials()
     if not token:
-        return None, "Please enter GM Token as api_key in Broker Configuration for CN GM (Goldminer)"
+        return None, "请输入 GM Token（api_key）或启动并登录本机掘金终端后重试"
     try:
         instruments = gm_session.call(
             "get_instruments", {"exchanges": "SHSE,SZSE", "df": False},

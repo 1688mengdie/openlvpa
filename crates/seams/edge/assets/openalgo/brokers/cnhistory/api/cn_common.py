@@ -292,7 +292,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
         arr = json.loads(m.group(1)) if m else None
         for item in arr or []:
             ts = _to_ts(item["d"], False)
-            all_rows[ts] = (ts, float(item["o"]), float(item["h"]), float(item["l"]), float(item["c"]), float(item["v"]), float(item.get("p") or 0))
+            all_rows[ts] = (ts, float(item["o"]), float(item["h"]), float(item["l"]), float(item["c"]), float(item["v"]), float(item["p"]) if item.get("p") not in (None, "") else None)
         return [all_rows[k] for k in sorted(all_rows)]
     end_param = ""
     for _ in range(8):
@@ -305,7 +305,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
             break
         for item in arr:
             ts = _to_ts(item["d"], True)
-            all_rows[ts] = (ts, float(item["o"]), float(item["h"]), float(item["l"]), float(item["c"]), float(item["v"]), float(item.get("p") or 0))
+            all_rows[ts] = (ts, float(item["o"]), float(item["h"]), float(item["l"]), float(item["c"]), float(item["v"]), float(item["p"]) if item.get("p") not in (None, "") else None)
         oldest = min(_to_ts(x["d"], True) for x in arr)
         if oldest <= start_ts or len(arr) < 2000:
             break
@@ -322,7 +322,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
     grouped = df.set_index("dt").resample(rule, label="left", closed="left").agg(
         {"ts": "first", "open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum", "oi": "last"}
     ).dropna(subset=["open"])
-    return [(int(r.ts), float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume), float(r.oi)) for r in grouped.itertuples()]
+    return [(int(r.ts), float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume), float(r.oi) if pd.notna(r.oi) else None) for r in grouped.itertuples()]
 
 
 def periods_cn():

@@ -56,6 +56,12 @@ def _dispatch(op, args):
         if acct and acct != "market-only":
             gm.set_account_id(str(acct))
         return True
+    if op == "local_token":
+        gm.set_serv_addr(str(args.get("serv_addr") or os.environ.get("GM_SERV_ADDR") or "127.0.0.1:7001"))
+        raw = str(gm.get_encrypted_token() or "").strip()
+        if raw.lower().startswith("bearer "):
+            raw = raw[7:].strip()
+        return raw or None
     if op == "current":
         return gm.current(**args)
     if op == "history":

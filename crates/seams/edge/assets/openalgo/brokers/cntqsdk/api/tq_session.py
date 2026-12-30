@@ -1,3 +1,4 @@
+import logging
 import math
 import os
 import sys
@@ -19,6 +20,8 @@ except Exception as exc:
 
 _LOCK = threading.RLock()
 _SESSIONS = {}
+_WATCHED = set()
+logger = logging.getLogger(__name__)
 
 
 class Session:
@@ -27,6 +30,7 @@ class Session:
         self.mode = mode
         self.lock = threading.RLock()
         self.last_used = time.time()
+        self.daemon_started = False
 
     def call(self, fn, *args, **kwargs):
         with self.lock:
@@ -39,6 +43,56 @@ class Session:
             self.last_used = time.time()
             while time.time() < deadline:
                 self.api.wait_update(deadline=min(deadline, time.time() + 0.1))
+
+
+def watch(symbol, exchange):
+    _WATCHED.add((str(symbol or "").strip(), str(exchange or "").strip().upper()))
+
+
+def active_token():
+    with _LOCK:
+        return max(_SESSIONS, key=lambda k: _SESSIONS[k].last_used) if _SESSIONS else None
+
+
+def _sample_loop(sess, token):
+    from broker._shared import delta_est
+    from broker._shared.symbol_map import to_tq_symbol as _to_tq
+
+    def _tick():
+        sess.api.wait_update(deadline=time.time() + 1.0)
+        snaps = []
+        for s, e in list(_WATCHED):
+            if not s or not e:
+                continue
+            try:
+                q = sess.api.get_quote(_to_tq(s, e))
+            except Exception:
+                continue
+            snaps.append((s, e, {
+                "ltp": getattr(q, "last_price", None),
+                "bid": getattr(q, "bid_price1", None),
+                "ask": getattr(q, "ask_price1", None),
+                "volume": getattr(q, "volume", None),
+            }))
+        return snaps
+
+    while True:
+        with _LOCK:
+            if _SESSIONS.get(token) is not sess:
+                return
+        try:
+            snaps = sess.call(_tick)
+            delta_est.record_tq_quotes(snaps)
+        except Exception as exc:
+            logger.warning("tqsdk quote sample loop error: %s", exc)
+            time.sleep(2)
+
+
+def _start_sampler(sess, token):
+    if getattr(sess, "daemon_started", False):
+        return
+    sess.daemon_started = True
+    threading.Thread(target=_sample_loop, args=(sess, token), daemon=True, name=f"tq-sample-{token[-6:]}").start()
 
 
 def import_tqsdk():
@@ -85,7 +139,9 @@ def open_session(username, password, timeout=20):
             else:
                 raise TimeoutError("TqSdk connection or account data timed out (check TqAuth credentials and network)")
             token = f"tqsdk-{uuid.uuid4().hex}"
-            _SESSIONS[token] = Session(api, mode)
+            sess = Session(api, mode)
+            _SESSIONS[token] = sess
+            _start_sampler(sess, token)
             return token
     except Exception:
         if api is not None:

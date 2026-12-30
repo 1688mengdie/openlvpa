@@ -52,3 +52,30 @@ def upsert_contracts(rows):
     from database.token_db import clear_cache
     clear_cache()
     return len(dedup)
+
+
+def sync_crypto_perp_contracts(fetch_json):
+    data = None
+    last_err = None
+    for url in ("https://fapi.binance.com/fapi/v1/exchangeInfo", "https://www.binance.com/fapi/v1/exchangeInfo"):
+        try:
+            data = fetch_json(url)
+            if isinstance(data, dict) and data.get("symbols"):
+                break
+        except Exception as exc:
+            last_err = exc
+    if not isinstance(data, dict) or not data.get("symbols"):
+        raise RuntimeError(f"Binance UM exchangeInfo unavailable: {last_err}")
+    rows = []
+    for item in data["symbols"]:
+        if item.get("contractType") != "PERPETUAL" or item.get("quoteAsset") != "USDT" or item.get("status") != "TRADING":
+            continue
+        s = item["symbol"]
+        step = 1.0
+        for f in item.get("filters") or []:
+            if f.get("filterType") == "LOT_SIZE" and f.get("stepSize"):
+                step = float(f["stepSize"])
+                break
+        lotsize = max(1, int(step))
+        rows.append(contract_row(s, "CRYPTO", s, s, lotsize, "perpetual", token=s))
+    return upsert_contracts(rows)

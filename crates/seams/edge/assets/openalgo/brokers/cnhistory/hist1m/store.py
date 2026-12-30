@@ -9,6 +9,7 @@ SCHEMA = (
     "taker_buy_volume REAL, open_interest REAL, "
     "PRIMARY KEY(symbol, exchange, ts)) WITHOUT ROWID",
     "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)",
+    "CREATE TABLE IF NOT EXISTS agg_trades(symbol TEXT NOT NULL, trade_id INTEGER NOT NULL, ts INTEGER NOT NULL, price REAL, qty REAL, is_buyer_maker INTEGER, PRIMARY KEY(symbol, trade_id)) WITHOUT ROWID",
 )
 
 

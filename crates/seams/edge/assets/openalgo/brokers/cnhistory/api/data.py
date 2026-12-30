@@ -12,9 +12,15 @@ timeframe_map = TIMEFRAME_MAP
 
 
 def _normalize(df):
-    out = df.loc[:, COLUMNS].copy() if all(c in df.columns for c in COLUMNS) else pd.DataFrame(columns=COLUMNS)
-    if not out.empty:
-        out["timestamp"] = out["timestamp"].astype("int64")
+    cols = COLUMNS + ["delta", "delta_source"]
+    if df is None or df.empty or not all(c in df.columns for c in COLUMNS):
+        return pd.DataFrame(columns=cols)
+    out = df.reindex(columns=cols).copy()
+    out["timestamp"] = out["timestamp"].astype("int64")
+    out["oi"] = out["oi"].where(pd.notna(out["oi"]), None).astype(object)
+    out["oi"] = [None if pd.isna(v) else v for v in out["oi"]]
+    out["delta"] = out["delta"].astype(object).where(pd.notna(out["delta"]), None)
+    out["delta_source"] = out["delta_source"].astype(object).where(pd.notna(out["delta_source"]), None)
     return out.reset_index(drop=True)
 
 
@@ -24,14 +30,18 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        if interval not in TIMEFRAME_MAP:
-            raise ValueError(f"Unsupported cnhistory interval: {interval}")
         from broker.cnhistory.api.cn_common import _parse_window
         from broker.cnhistory.hist1m.read import BUCKET_MS, get_local_1m_bars
-        if interval in BUCKET_MS:
-            local = get_local_1m_bars(symbol, exchange, _parse_window(start_date) * 1000, _parse_window(end_date, end=True) * 1000 + 999, interval)
+        ex = str(exchange or "").strip().upper()
+        local_iv = "1d" if interval == "D" else interval
+        if local_iv in BUCKET_MS:
+            local = get_local_1m_bars(symbol, exchange, _parse_window(start_date) * 1000, _parse_window(end_date, end=True) * 1000 + 999, local_iv)
             if not local.empty:
                 return _normalize(local)
+        if ex in ("CRYPTO", "BINANCE"):
+            return _normalize(None)
+        if interval not in TIMEFRAME_MAP:
+            raise ValueError(f"Unsupported cnhistory interval: {interval}")
         return _normalize(get_cached_history(symbol, exchange, interval, start_date, end_date))
 
     def get_quotes(self, symbol, exchange):

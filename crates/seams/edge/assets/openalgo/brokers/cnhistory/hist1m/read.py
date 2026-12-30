@@ -82,7 +82,7 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
     conn.execute("PRAGMA busy_timeout=30000")
     sym = str(symbol).strip().upper()
     ex = str(exchange).strip().upper() if exchange else None
-    if ex in ("CRYPTO", "FUTURES"):
+    if ex == "FUTURES":
         ex = None
     lim = max(1, int(limit)) if limit is not None else None
     period_ms = BUCKET_MS.get(interval, 60_000)
@@ -125,8 +125,9 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
 
 
 def get_local_1m_bars(symbol, exchange, start_ms=None, end_ms=None, interval="1m", limit=None, include_unclosed=False):
+    out_cols = COLUMNS + ["delta", "delta_source"]
     if interval not in BUCKET_MS:
-        return pd.DataFrame(columns=COLUMNS)
+        return pd.DataFrame(columns=out_cols)
     root = store.default_dir()
     if limit is None and start_ms is None:
         limit = 500
@@ -134,7 +135,15 @@ def get_local_1m_bars(symbol, exchange, start_ms=None, end_ms=None, interval="1m
         bars, _ = query_bars(root / f"{kind}_1m.db", symbol, exchange, start_ms, end_ms, interval, limit, include_unclosed)
         if bars:
             return pd.DataFrame(
-                [(int(b[0] // 1000), float(b[1]), float(b[2]), float(b[3]), float(b[4]), max(0.0, float(b[5] or 0)), float(b[7] or 0)) for b in bars],
-                columns=COLUMNS,
+                [
+                    (
+                        int(b[0] // 1000), float(b[1]), float(b[2]), float(b[3]), float(b[4]), max(0.0, float(b[5] or 0)),
+                        float(b[7]) if b[7] is not None else None,
+                        2.0 * float(b[6]) - float(b[5] or 0) if b[6] is not None else None,
+                        "taker_buy_volume" if b[6] is not None else None,
+                    )
+                    for b in bars
+                ],
+                columns=out_cols,
             )
-    return pd.DataFrame(columns=COLUMNS)
+    return pd.DataFrame(columns=out_cols)

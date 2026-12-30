@@ -1,56 +1,9 @@
-import re
 from concurrent.futures import ThreadPoolExecutor
 
 from utils.httpx_client import get_httpx_client
 
+from broker._shared.contract_store import contract_row, upsert_contracts
 from broker.cnhistory.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
-from database.symbol import Base, SymToken, db_session, engine
-
-
-def norm_symbol(symbol, exchange):
-    m = re.fullmatch(r"([A-Za-z]+)(\d{4})", str(symbol)) if exchange == "CZCE" else None
-    return m.group(1).upper() + m.group(2)[-3:] if m else str(symbol)
-
-
-def contract_row(symbol, exchange, name, brsymbol, lotsize, itype, token=None):
-    symbol = norm_symbol(symbol, exchange)
-    return {
-        "symbol": symbol, "brsymbol": str(brsymbol or symbol), "name": str(name or symbol),
-        "exchange": exchange, "brexchange": exchange, "token": str(token or brsymbol or symbol),
-        "expiry": None, "strike": 0.0, "lotsize": lotsize,
-        "instrumenttype": itype, "tick_size": 0.01, "contract_value": 1.0,
-    }
-
-
-def upsert_contracts(rows):
-    dedup = {}
-    for row in rows or []:
-        row = dict(row)
-        row["symbol"] = norm_symbol(row["symbol"], row["exchange"])
-        row["token"] = str(row.get("token") or row.get("brsymbol") or row["symbol"])
-        dedup[(row["symbol"], row["exchange"])] = row
-    if not dedup:
-        raise RuntimeError("Master contract source returned no contracts")
-    Base.metadata.create_all(bind=engine)
-    sess = db_session()
-    added = 0
-    try:
-        existing = {(norm_symbol(s, e), e) for s, e in sess.query(SymToken.symbol, SymToken.exchange).all()}
-        for key, row in dedup.items():
-            if key in existing:
-                continue
-            sess.add(SymToken(**row))
-            existing.add(key)
-            added += 1
-        sess.commit()
-    except Exception:
-        sess.rollback()
-        raise
-    finally:
-        sess.close()
-    from database.token_db import clear_cache
-    clear_cache()
-    return added
 
 
 def _fetch_sina_node(node, max_pages):

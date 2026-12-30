@@ -78,13 +78,22 @@ class BrokerData:
             o = clean_float(b.get("open"))
             if o <= 0 or ts < start_ts or ts > end_ts:
                 continue
-            oi_val = int(clean_float(b.get("position")))
+            pos = b.get("position")
+            try:
+                oi_val = float(pos)
+                oi_val = None if oi_val != oi_val else oi_val
+            except (TypeError, ValueError):
+                oi_val = None
             rows.append({
                 "timestamp": ts, "open": o, "high": clean_float(b.get("high")),
                 "low": clean_float(b.get("low")), "close": clean_float(b.get("close")),
                 "volume": int(clean_float(b.get("volume"))), "oi": oi_val,
             })
-        return pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64", "volume": "int64", "oi": "int64"}) if rows else pd.DataFrame(columns=cols)
+        if not rows:
+            return pd.DataFrame(columns=cols)
+        out = pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64", "volume": "int64"})
+        out["oi"] = [None if v is None else v for v in out["oi"]]
+        return out
 
     def get_quotes(self, symbol, exchange):
         return _quote_dict(self._tick(symbol, exchange))

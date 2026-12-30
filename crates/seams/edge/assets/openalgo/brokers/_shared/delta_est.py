@@ -8,7 +8,7 @@ TQ_EXCHANGES = ("SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX")
 BUCKET_MS = {
     "1m": 60_000, "2m": 120_000, "3m": 180_000, "5m": 300_000, "10m": 600_000,
     "15m": 900_000, "20m": 1_200_000, "30m": 1_800_000, "1h": 3_600_000,
-    "2h": 7_200_000, "3h": 10_800_000, "4h": 14_400_000, "1d": 86_400_000,
+    "2h": 7_200_000, "3h": 10_800_000, "4h": 14_400_000, "1d": 86_400_000, "D": 86_400_000,
 }
 SH_OFFSET_MS = 8 * 3_600_000
 
@@ -32,7 +32,10 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS bars("
     "symbol TEXT NOT NULL, exchange TEXT NOT NULL, ts INTEGER NOT NULL, "
     "buy REAL NOT NULL, sell REAL NOT NULL, "
-    "PRIMARY KEY(symbol, exchange, ts)) WITHOUT ROWID"
+    "PRIMARY KEY(symbol, exchange, ts)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS snaps("
+    "symbol TEXT NOT NULL, exchange TEXT NOT NULL, ts_ms INTEGER NOT NULL, "
+    "PRIMARY KEY(symbol, exchange, ts_ms)) WITHOUT ROWID",
 )
 
 _STATE_LOCK = threading.Lock()
@@ -127,29 +130,40 @@ def record_quote(symbol, exchange, quote, root=None):
     except Exception:
         canon_sym, canon_ex = str(symbol).strip().upper(), str(exchange or "").strip().upper()
     key = (canon_sym, canon_ex)
-    with _STATE_LOCK:
-        prev_vol = _LAST_VOL.get(key)
-        prev_price = _LAST_PRICE.get(key)
-        _LAST_VOL[key] = vol
-        _LAST_PRICE[key] = ltp
-    dv = 0.0 if prev_vol is None else vol - prev_vol
-    if dv <= 0:
-        return False
-    buy, sell = classify(dv, ltp, prev_price, bid, ask)
+    ts_ms = _num(quote.get("timestamp") if isinstance(quote, dict) else None) or int(time.time() * 1000)
+    ts_ms = int(ts_ms)
     step = 60_000
-    bucket = (int(time.time() * 1000) + SH_OFFSET_MS) // step * step - SH_OFFSET_MS
+    bucket = (ts_ms + SH_OFFSET_MS) // step * step - SH_OFFSET_MS
     db_file = Path(root) if root is not None else _default_root()
+    db_file.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_file / "cn_delta_est.db"), timeout=10)
     try:
-        with _STATE_LOCK, conn:
+        with conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA busy_timeout=5000")
-            conn.execute(SCHEMA)
-            conn.execute(
-                "INSERT INTO bars(symbol, exchange, ts, buy, sell) VALUES (?,?,?,?,?) "
-                "ON CONFLICT(symbol, exchange, ts) DO UPDATE SET buy = buy + excluded.buy, sell = sell + excluded.sell",
-                (canon_sym, canon_ex, bucket, buy, sell),
+            for stmt in SCHEMA:
+                conn.execute(stmt)
+        with _STATE_LOCK:
+            prev_vol = _LAST_VOL.get(key)
+            prev_price = _LAST_PRICE.get(key)
+            dv = 0.0 if prev_vol is None else vol - prev_vol
+            if dv <= 0:
+                return False
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO snaps(symbol, exchange, ts_ms) VALUES (?,?,?)",
+                (canon_sym, canon_ex, ts_ms),
             )
+            if cur.rowcount == 0:
+                return False
+            _LAST_VOL[key] = vol
+            _LAST_PRICE[key] = ltp
+            buy, sell = classify(dv, ltp, prev_price, bid, ask)
+            with conn:
+                conn.execute(
+                    "INSERT INTO bars(symbol, exchange, ts, buy, sell) VALUES (?,?,?,?,?) "
+                    "ON CONFLICT(symbol, exchange, ts) DO UPDATE SET buy = buy + excluded.buy, sell = sell + excluded.sell",
+                    (canon_sym, canon_ex, bucket, buy, sell),
+                )
     finally:
         conn.close()
     return True

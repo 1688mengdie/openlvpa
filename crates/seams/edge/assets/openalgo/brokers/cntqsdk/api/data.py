@@ -1,10 +1,20 @@
+import math
 import time
 from datetime import datetime, timezone
 
 import pandas as pd
 
+from broker._shared import delta_est
 from broker.cntqsdk.api.contract_map import INTERVAL_SECONDS, clean_float, to_tq_symbol
-from broker.cntqsdk.api.tq_session import require_session
+from broker.cntqsdk.api.tq_session import require_session, watch
+
+
+def _oi_float(value):
+    try:
+        f = float(value)
+        return f if not math.isnan(f) and not math.isinf(f) else None
+    except (TypeError, ValueError):
+        return None
 
 timeframe_map = INTERVAL_SECONDS
 
@@ -24,6 +34,7 @@ def _quote_dict(quote):
 
 
 def fetch_tq_quote(auth_token, symbol, exchange):
+    watch(symbol, exchange)
     session = require_session(auth_token)
     tq_symbol = to_tq_symbol(symbol, exchange)
 
@@ -45,7 +56,8 @@ class BrokerData:
         self.timeframe_map = INTERVAL_SECONDS
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        cols = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
+        watch(symbol, exchange)
+        cols = ["timestamp", "open", "high", "low", "close", "volume", "oi", "delta", "delta_source"]
         if interval not in INTERVAL_SECONDS:
             raise ValueError(f"Unsupported cntqsdk interval: {interval}")
         secs = INTERVAL_SECONDS[interval]
@@ -65,7 +77,7 @@ class BrokerData:
         df = session.call(_fetch)
         if df is None or df.empty or "datetime" not in df.columns:
             return pd.DataFrame(columns=cols)
-        oi_s = df["close_oi"].map(clean_float) if "close_oi" in df.columns else pd.Series(0.0, index=df.index)
+        oi_s = df["close_oi"].map(_oi_float) if "close_oi" in df.columns else pd.Series([None] * len(df), index=df.index)
         vol_s = df["volume"].map(clean_float)
         out = pd.DataFrame({
             "timestamp": (df["datetime"].astype("int64") // 10**9).astype("int64"),
@@ -74,11 +86,22 @@ class BrokerData:
             "low": df["low"].map(clean_float),
             "close": df["close"].map(clean_float),
             "volume": vol_s.astype("int64"),
-            "oi": oi_s.astype("int64"),
+            "oi": oi_s,
         })
         out = out[out["open"] > 0]
-        out = out[(out["timestamp"] >= start_ts) & (out["timestamp"] <= end_ts)]
-        return out[cols].reset_index(drop=True)
+        out = out[(out["timestamp"] >= start_ts) & (out["timestamp"] <= end_ts)].reset_index(drop=True)
+        buckets = delta_est.read_buckets(symbol, exchange, start_ts * 1000, end_ts * 1000, interval)
+        step_ms = secs * 1000
+        deltas, sources = [], []
+        for ts in out["timestamp"]:
+            bt = (int(ts) * 1000 + delta_est.SH_OFFSET_MS) // step_ms * step_ms - delta_est.SH_OFFSET_MS
+            seg = buckets.get(bt)
+            deltas.append(float(seg[0] - seg[1]) if seg is not None else None)
+            sources.append("quote_rule_estimated" if seg is not None else None)
+        out["oi"] = [None if v is None or (isinstance(v, float) and math.isnan(v)) else v for v in out["oi"]]
+        out["delta"] = deltas
+        out["delta_source"] = sources
+        return out[cols]
 
     def get_quotes(self, symbol, exchange):
         return fetch_tq_quote(self.auth_token, symbol, exchange)

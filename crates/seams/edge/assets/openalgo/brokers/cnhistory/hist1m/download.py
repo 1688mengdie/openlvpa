@@ -158,38 +158,7 @@ def _load_tqsdk(root):
             break
     from tqsdk import TqApi, TqAuth, TqSim
 
-    class _FreeAuth(TqAuth):
-        def __init__(self):
-            super().__init__("free", "free")
-            self._grants = {"features": ["futr", "sec"], "accounts": []}
-
-        def init(self, mode="real"):
-            pass
-
-        def login(self):
-            self._access_token = ""
-
-        def _get_md_url(self, stock, backtest=False):
-            s = requests.Session()
-            s.trust_env = False
-            r = s.get(
-                "https://api.shinnytech.com/ns",
-                params={"stock": str(stock).lower(), "backtest": str(backtest).lower()},
-                timeout=8,
-            )
-            r.raise_for_status()
-            return r.json()["mdurl"]
-
-        def _has_feature(self, feature):
-            return feature in ("futr", "sec")
-
-        def _has_md_grants(self, symbol):
-            return True
-
-        def _has_account(self, account):
-            return True
-
-    return TqApi, TqSim, _FreeAuth
+    return TqApi, TqSim, TqAuth
 
 
 def _tq_main_candidates(sym):
@@ -260,21 +229,32 @@ def fetch_futures_once(root, symbols=None, log=None):
     try:
         api = None
         try:
-            TqApi, TqSim, FreeAuth = _load_tqsdk(root)
-            from tqsdk import TqAuth
-
+            TqApi, TqSim, TqAuthCls = _load_tqsdk(root)
             user, pwd = _env_value(root, "TQ_USERNAME"), _env_value(root, "TQ_PASSWORD")
+            if not user or not pwd:
+                try:
+                    from database.broker_keys_db import get_broker_keys
+                    keys = get_broker_keys("cntqsdk")
+                    if keys is not None:
+                        user = user or str(getattr(keys, "api_key", "") or "").strip()
+                        pwd = pwd or str(getattr(keys, "api_secret", "") or "").strip()
+                except Exception:
+                    pass
             if user and pwd:
                 try:
-                    api = TqApi(account=TqSim(), auth=TqAuth(user, pwd), disable_print=True, debug=False)
+                    api = TqApi(account=TqSim(), auth=TqAuthCls(user, pwd), disable_print=True, debug=False)
                     if log:
                         log(f"tqsdk auth=TqAuth account_len={len(user)}")
-                except Exception:
+                except Exception as exc:
                     api = None
-            if api is None:
-                api = TqApi(account=TqSim(), auth=FreeAuth(), disable_print=True, debug=False)
-        except Exception:
+                    if log:
+                        log(f"tqsdk login failed, fallback sina: {exc}")
+            elif log:
+                log("tqsdk credentials absent, using sina futures source")
+        except Exception as exc:
             api = None
+            if log:
+                log(f"tqsdk unavailable, using sina futures source: {exc}")
         try:
             for sym in syms:
                 rows = _fetch_sina_fut1m(sym)

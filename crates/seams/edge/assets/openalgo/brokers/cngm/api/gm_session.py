@@ -20,6 +20,13 @@ def _serv_addr():
     return addr.replace("tcp://", "", 1)
 
 
+def _is_conn_error(exc):
+    if str(getattr(exc, "code", "") or "") == "1001":
+        return True
+    msg = str(exc).lower()
+    return any(k in msg for k in ("bridge process exited", "serv_addr", "connection refused", "10061", "broken pipe", "无法连接到终端服务"))
+
+
 def _check_serv_addr(addr):
     host, sep, port = addr.rpartition(":")
     if not sep:
@@ -134,12 +141,24 @@ class _Bridge:
                         self._serv_addr = addr
                     return self._roundtrip(op, args, timeout)
                 except Exception as exc:
-                    if isinstance(exc, GmSessionError):
+                    if isinstance(exc, GmSessionError) and not _is_conn_error(exc):
                         raise
                     self._stop()
                     if attempt == 1:
                         raise
         raise RuntimeError("GM bridge unavailable")
+
+    def local_token(self):
+        with self._lock:
+            addr = _serv_addr()
+            try:
+                _check_serv_addr(addr)
+                if self._proc is None or self._proc.poll() is not None:
+                    self._start()
+                return self._roundtrip("local_token", {"serv_addr": addr}, 15)
+            except Exception:
+                self._stop()
+                return None
 
     def close(self):
         with self._lock:
@@ -148,6 +167,10 @@ class _Bridge:
 
 _bridge = _Bridge()
 atexit.register(_bridge.close)
+
+
+def local_token():
+    return _bridge.local_token()
 
 
 def call(op, args=None, token=None, account_id=None, timeout=30):
