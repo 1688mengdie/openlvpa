@@ -61,6 +61,15 @@ def _auth_context(body):
     return token, feed_token, active_broker
 
 
+def _subprocess_usable(broker, active_broker, token):
+    if broker in PUBLIC_BROKERS:
+        return True
+    # cntqsdk tokens are handles into Flask-process memory (_SESSIONS), not usable in this subprocess.
+    if broker == "cntqsdk":
+        return False
+    return bool(token) and active_broker == broker
+
+
 def _pick_broker(exchange, body):
     ex = str(exchange or "").strip().upper()
     ex_map = _plugin_exchanges()
@@ -69,23 +78,21 @@ def _pick_broker(exchange, body):
     if explicit:
         if ex not in ex_map.get(explicit, set()):
             raise ApiError(400, f"Exchange {ex} is not supported by broker {explicit}")
-        if explicit in PUBLIC_BROKERS:
-            return explicit, None, None
-        if active_broker != explicit or not token:
+        if not _subprocess_usable(explicit, active_broker, token):
+            if explicit == "cntqsdk":
+                raise ApiError(400, "Broker cntqsdk session lives in the OpenAlgo backend process; use another broker for data service queries")
             raise ApiError(401, f"Broker {explicit} is not the active session or token is unavailable")
-        return explicit, token, feed_token
+        return (explicit, None, None) if explicit in PUBLIC_BROKERS else (explicit, token, feed_token)
     candidates = sorted(
-        (b for b, exs in ex_map.items() if ex in exs and b in PUBLIC_BROKERS),
+        (b for b, exs in ex_map.items() if ex in exs and _subprocess_usable(b, active_broker, token)),
         key=lambda b: (0 if b == active_broker else 1, PRIORITY.get(b, 5), b),
     )
     if candidates:
-        return candidates[0], None, None
-    token_candidates = sorted(b for b, exs in ex_map.items() if ex in exs)
-    if token_candidates:
-        for b in token_candidates:
-            if b == active_broker and token:
-                return b, token, feed_token
-        raise ApiError(401, f"Broker {token_candidates[0]} is not the active session or token is unavailable")
+        b = candidates[0]
+        return (b, None, None) if b in PUBLIC_BROKERS else (b, token, feed_token)
+    supported = sorted(b for b, exs in ex_map.items() if ex in exs)
+    if supported:
+        raise ApiError(401, f"No usable session token in data service for brokers supporting {ex}: {', '.join(supported)}")
     raise ApiError(400, f"Exchange {ex} is not supported by any broker")
 
 
@@ -196,14 +203,20 @@ def query_history(body):
     if start_date > end_date:
         raise ValueError("start_date must not be after end_date")
     bname, token, feed_token = _pick_broker(exchange, body)
+    import importlib
     import pandas as pd
     handler = _handler(bname, token, feed_token)
+    tf_map = getattr(handler, "timeframe_map", None) or getattr(importlib.import_module(f"broker.{bname}.api.data"), "timeframe_map", None)
+    if tf_map and interval not in tf_map:
+        raise ValueError(f"Unsupported interval {interval} for broker {bname}")
     df = handler.get_history(symbol, exchange, interval, start_date, end_date)
     if not isinstance(df, pd.DataFrame):
-        raise RuntimeError("Invalid history data format")
+        raise ApiError(502, "Invalid history data format")
+    if df.empty:
+        raise ApiError(404, f"No history data for {symbol}:{exchange} interval {interval} from {bname}")
     if "oi" not in df.columns:
         df["oi"] = 0
-    if "timestamp" in df.columns and not df.empty:
+    if "timestamp" in df.columns:
         df["timestamp"] = df["timestamp"].astype("int64")
     return 200, {"status": "success", "data": _clean_records(df)}
 
