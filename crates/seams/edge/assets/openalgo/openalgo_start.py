@@ -99,6 +99,33 @@ def ensure_keys():
     for key in ("APP_KEY", "API_KEY_PEPPER", "FERNET_SALT"):
         if vals.get(key):
             os.environ[key] = vals[key]
+    from dotenv import set_key
+
+    def first(*names):
+        for name in names:
+            value = (os.environ.get(name) or vals.get(name) or "").strip()
+            if value and not value.startswith("YOUR_BROKER_"):
+                return value
+        return ""
+
+    redirect = first("REDIRECT_URL")
+    broker = redirect.rstrip("/").rsplit("/", 2)[-2] if redirect.endswith("/callback") else ""
+    if broker not in ("cngm", "cntqsdk"):
+        broker = "cngm" if first("GM_TOKEN") else ("cntqsdk" if first("TQ_USERNAME") else "")
+    if broker == "cngm":
+        api_key = first("BROKER_API_KEY") or first("GM_TOKEN")
+        api_secret = first("BROKER_API_SECRET")
+    elif broker == "cntqsdk":
+        api_key = first("BROKER_API_KEY") or first("TQ_USERNAME")
+        api_secret = first("BROKER_API_SECRET") or first("TQ_PASSWORD")
+    else:
+        api_key = api_secret = ""
+    if api_key:
+        base = redirect.rsplit("/", 2)[0] if redirect.endswith("/callback") else "http://127.0.0.1:5000"
+        for env_name, value in (("BROKER_API_KEY", api_key), ("BROKER_API_SECRET", api_secret), ("REDIRECT_URL", f"{base}/{broker}/callback")):
+            if vals.get(env_name) != value:
+                set_key(dotenv_path, env_name, value, quote_mode="always")
+            os.environ[env_name] = value
 
 
 def prepare_runtime():
