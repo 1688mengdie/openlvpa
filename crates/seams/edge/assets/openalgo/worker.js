@@ -8,8 +8,6 @@ const LOCALES = JSON.parse(fs.readFileSync(LOCALES_FILE, 'utf8'));
 const cookies = new Map();
 const controllers = new Map();
 let nextStream = 0;
-let csrfToken = '';
-let csrfPort = 0;
 let runtimeCache = { value: null, expiresAt: 0 };
 let flaskCache = { port: 0, expiresAt: 0 };
 
@@ -90,23 +88,23 @@ function storeCookies(res) {
   for (const line of raw) {
     const pair = String(line).split(';')[0];
     const eq = pair.indexOf('=');
-    if (eq > 0) cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+    if (eq > 0) {
+      const name = pair.slice(0, eq).trim();
+      const val = pair.slice(eq + 1).trim();
+      if (!val || /max-age=0/i.test(String(line))) cookies.delete(name);
+      else cookies.set(name, val);
+    }
   }
 }
 
 async function csrf(port) {
-  if (port !== csrfPort) { cookies.clear(); csrfToken = ''; csrfPort = port; }
-  if (csrfToken && cookies.size) return csrfToken;
-  const res = await fetch('http://127.0.0.1:' + port + '/auth/csrf-token', {
-    headers: { Cookie: jarHeader() },
-    signal: AbortSignal.timeout(5000),
-  });
-  storeCookies(res);
-  if (res.ok) {
-    const data = await res.json().catch(() => ({}));
-    csrfToken = data.csrf_token || '';
+  const res = await rawFetch(port, 'GET', '/auth/csrf-token', { Cookie: jarHeader() }, undefined, { stream: false }, (r) => storeCookies(r));
+  try {
+    const data = JSON.parse(res.body || '{}');
+    return (data && data.csrf_token) || '';
+  } catch {
+    return '';
   }
-  return csrfToken;
 }
 
 function parseBody(body) {
@@ -203,24 +201,44 @@ async function sendData(method, rawPath, bodyObj, baseHeaders = {}) {
 }
 
 async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, retried = false) {
-  const port = await flaskPort(retried);
+  let port = await flaskPort(retried);
   if (!port) return backendReadyError();
-  const headers = { ...baseHeaders };
-  if (cookies.size) headers.Cookie = jarHeader();
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    const token = await csrf(port);
-    if (token && !Object.keys(headers).some((k) => k.toLowerCase() === 'x-csrftoken')) {
-      headers['X-CSRFToken'] = token;
-    }
-  }
   try {
-    return await rawFetch(port, method, rawPath, headers, body, params, (res) => {
-      storeCookies(res);
-      if (res.status === 403) csrfToken = '';
-    });
+    let curMethod = method;
+    let curBody = body;
+    let curPath = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
+    let curBase = { ...baseHeaders };
+    for (let hop = 0; hop < 10; hop++) {
+      const headers = {};
+      for (const [k, v] of Object.entries(curBase)) {
+        const lk = k.toLowerCase();
+        if (lk !== 'cookie' && lk !== 'x-csrftoken') headers[k] = v;
+      }
+      if (cookies.size) headers.Cookie = jarHeader();
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(curMethod)) {
+        const token = await csrf(port);
+        if (token) headers['X-CSRFToken'] = token;
+      }
+      const res = await rawFetch(port, curMethod, curPath, headers, curBody, params, (r) => storeCookies(r));
+      const loc = res.headers.location;
+      if (!res.stream && [301, 302, 303, 307, 308].includes(res.status) && loc && hop < 9) {
+        const u = new URL(loc, 'http://127.0.0.1:' + port + curPath);
+        if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') {
+          if (res.status === 301 || res.status === 302 || res.status === 303) {
+            curMethod = 'GET';
+            curBody = undefined;
+            curBase = Object.fromEntries(Object.entries(curBase).filter(([k]) => !['content-type', 'x-csrftoken'].includes(k.toLowerCase())));
+          }
+          port = validPort(u.port) || port;
+          curPath = u.pathname + u.search;
+          continue;
+        }
+      }
+      res.headers['x-openalgo-final-path'] = curPath;
+      return res;
+    }
   } catch (e) {
     flaskCache = { port: 0, expiresAt: 0 };
-    csrfToken = '';
     if (!retried && !params.stream) return sendNative(method, rawPath, body, baseHeaders, params, true);
     return jsonResult(502, { status: 'error', message: String(e && e.message || e) });
   }
