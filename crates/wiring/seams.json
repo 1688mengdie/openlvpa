@@ -193,6 +193,39 @@
           "function": "prepare_builtin_seed_bundle",
           "head": "    manager.recompile(request.app.id, \"dark\", None).await?;",
           "replacement": "    if request.app.id == \"openalgo\" {\n        seed_openalgo_runtime(&app_dir)?;\n    }\n    manager.recompile(request.app.id, \"dark\", None).await?;"
+        },
+        {
+          "file": "src/agentic/tools/implementations/grep_tool.rs",
+          "head": "use tool_runtime::search::grep_search::{\n    apply_offset_and_limit, grep_search, grep_search_workspace, relativize_result_text,\n    GrepOptions, GrepSearchResult, OutputMode, ProgressCallback,\n};",
+          "replacement": "use tool_runtime::search::grep_search::{\n    apply_offset_and_limit, grep_search, grep_search_workspace, relativize_result_text,\n    CancelSearchOnDrop, GrepOptions, GrepSearchResult, OutputMode, ProgressCallback,\n    SearchCancellation,\n};"
+        },
+        {
+          "file": "src/agentic/tools/implementations/grep_tool.rs",
+          "function": "call_impl",
+          "head": "let search_result = tokio::task::spawn_blocking(move || {\n    grep_search(grep_options, Some(progress_callback), Some(500))\n})\n.await;",
+          "replacement": "let cancellation = SearchCancellation::new();\nlet _cancel_on_drop = CancelSearchOnDrop(cancellation.clone());\nlet search_result = tokio::task::spawn_blocking(move || {\n    grep_search(\n        grep_options.cancellation(cancellation),\n        Some(progress_callback),\n        Some(500),\n    )\n})\n.await;"
+        },
+        {
+          "file": "src/agentic/tools/implementations/glob_tool.rs",
+          "head": "use tool_runtime::search::glob_search::{\n    build_remote_rg_command, collect_remote_glob_result, collect_workspace_glob,\n    derive_remote_walk_root, derive_walk_root, execute_local_glob, extract_glob_base_directory,\n    extract_remote_glob_base_directory, normalize_path, validate_remote_glob_exit,\n    LocalGlobRequest,\n};",
+          "replacement": "use tool_runtime::search::glob_search::{\n    build_remote_rg_command, collect_remote_glob_result, collect_workspace_glob,\n    derive_remote_walk_root, derive_walk_root, execute_local_glob_with_cancellation,\n    extract_glob_base_directory, extract_remote_glob_base_directory, normalize_path,\n    validate_remote_glob_exit, LocalGlobRequest,\n};\nuse tool_runtime::search::grep_search::{CancelSearchOnDrop, SearchCancellation};"
+        },
+        {
+          "file": "src/agentic/tools/implementations/glob_tool.rs",
+          "function": "call_impl",
+          "head": "let local_search_path = effective_glob.search_path.clone();\nlet local_pattern = effective_glob.pattern.clone();\nlet glob_result = tokio::task::spawn_blocking(move || {\n    execute_local_glob(LocalGlobRequest {\n        search_path: PathBuf::from(local_search_path),\n        pattern: local_pattern,\n        limit,\n    })\n})\n.await\n.map_err(|err| OpenBitFunError::tool(format!(\"Glob tool task failed: {}\", err)))?\n.map_err(OpenBitFunError::tool)?;",
+          "replacement": "let local_search_path = effective_glob.search_path.clone();\nlet local_pattern = effective_glob.pattern.clone();\nlet cancellation = SearchCancellation::new();\nlet _cancel_on_drop = CancelSearchOnDrop(cancellation.clone());\nlet glob_result = tokio::task::spawn_blocking(move || {\n    execute_local_glob_with_cancellation(\n        LocalGlobRequest {\n            search_path: PathBuf::from(local_search_path),\n            pattern: local_pattern,\n            limit,\n        },\n        cancellation,\n    )\n})\n.await\n.map_err(|err| OpenBitFunError::tool(format!(\"Glob tool task failed: {}\", err)))?\n.map_err(OpenBitFunError::tool)?;"
+        },
+        {
+          "file": "src/agentic/tools/pipeline/tool_pipeline.rs",
+          "head": "let pipeline_timeout_secs = if execution_owner\n    .as_ref()\n    .is_some_and(|selected| selected.manages_own_execution_timeout())\n{\n    None\n} else {\n    task.options.timeout_secs\n};",
+          "replacement": "let pipeline_timeout_secs = if execution_owner\n    .as_ref()\n    .is_some_and(|selected| selected.manages_own_execution_timeout())\n{\n    None\n} else {\n    task.options\n        .timeout_secs\n        .or_else(|| matches!(task.effective_tool_name(), \"Grep\" | \"Glob\").then_some(120))\n};"
+        },
+        {
+          "file": "src/agentic/tools/pipeline/tool_pipeline.rs",
+          "function": "execute_single_tool",
+          "head": "                    let presentation = build_tool_execution_timeout_presentation(\n                        &tool_name,\n                        task.options.timeout_secs,\n                    );\n                    let timed_out_tool_id = tool_id.clone();\n                    let timed_out_tool_name = tool_name.clone();\n\n                    self.state_manager\n                        .update_state(\n                            &tool_id,\n                            ToolExecutionState::Cancelled {\n                                reason: presentation.result_for_assistant.clone(),\n                                duration_ms: Some(duration_ms),\n                                queue_wait_ms: Some(queue_wait_ms),\n                                preflight_ms: Some(preflight_ms),\n                                confirmation_wait_ms: Some(confirmation_wait_ms),\n                                execution_ms: Some(execution_ms),\n                            },\n                        )\n                        .await;\n\n                    warn!(\n                        \"Tool execution timed out: tool_name={}, duration_ms={}, queue_wait_ms={}, preflight_ms={}, confirmation_wait_ms={}, execution_ms={}\",\n                        tool_name,\n                        duration_ms,\n                        queue_wait_ms,\n                        preflight_ms,\n                        confirmation_wait_ms,\n                        execution_ms\n                    );\n\n                    return Ok(ToolExecutionResult {\n                        tool_id: timed_out_tool_id.clone(),\n                        tool_name: wire_tool_name.clone(),\n                        effective_tool_name: timed_out_tool_name.clone(),\n                        result: ModelToolResult {\n                            tool_id: timed_out_tool_id,\n                            effective_tool_name: persisted_effective_tool_name(\n                                &wire_tool_name,\n                                &timed_out_tool_name,\n                            ),\n                            tool_name: wire_tool_name,\n                            result: presentation.result_json,\n                            result_for_assistant: Some(presentation.result_for_assistant),\n                            is_error: false,",
+          "replacement": "                    let mut presentation = build_tool_execution_timeout_presentation(\n                        &tool_name,\n                        task.options.timeout_secs,\n                    );\n                    let is_search_timeout = matches!(tool_name.as_str(), \"Grep\" | \"Glob\");\n                    if is_search_timeout {\n                        let timeout_secs = task.options.timeout_secs.unwrap_or(120);\n                        let message = format!(\"搜索超过 {timeout_secs} 秒已强制中止，请缩小检索范围（指定更具体子目录、文件类型或更精确模式）后重试，禁止从根目录无边界盲搜\");\n                        presentation.result_json = serde_json::json!({\n                            \"status\": \"timeout\",\n                            \"category\": \"execution_timeout\",\n                            \"tool_name\": tool_name.as_str(),\n                            \"message\": &message,\n                            \"timeout_seconds\": timeout_secs,\n                        });\n                        presentation.result_for_assistant = message;\n                    }\n                    let timed_out_tool_id = tool_id.clone();\n                    let timed_out_tool_name = tool_name.clone();\n\n                    self.state_manager\n                        .update_state(\n                            &tool_id,\n                            ToolExecutionState::Cancelled {\n                                reason: presentation.result_for_assistant.clone(),\n                                duration_ms: Some(duration_ms),\n                                queue_wait_ms: Some(queue_wait_ms),\n                                preflight_ms: Some(preflight_ms),\n                                confirmation_wait_ms: Some(confirmation_wait_ms),\n                                execution_ms: Some(execution_ms),\n                            },\n                        )\n                        .await;\n\n                    warn!(\n                        \"Tool execution timed out: tool_name={}, duration_ms={}, queue_wait_ms={}, preflight_ms={}, confirmation_wait_ms={}, execution_ms={}\",\n                        tool_name,\n                        duration_ms,\n                        queue_wait_ms,\n                        preflight_ms,\n                        confirmation_wait_ms,\n                        execution_ms\n                    );\n\n                    return Ok(ToolExecutionResult {\n                        tool_id: timed_out_tool_id.clone(),\n                        tool_name: wire_tool_name.clone(),\n                        effective_tool_name: timed_out_tool_name.clone(),\n                        result: ModelToolResult {\n                            tool_id: timed_out_tool_id,\n                            effective_tool_name: persisted_effective_tool_name(\n                                &wire_tool_name,\n                                &timed_out_tool_name,\n                            ),\n                            tool_name: wire_tool_name,\n                            result: presentation.result_json,\n                            result_for_assistant: Some(presentation.result_for_assistant),\n                            is_error: is_search_timeout,"
         }
       ]
     },
@@ -409,6 +442,50 @@
           "file": "src/miniapp/worker.rs",
           "head": "            }\n        });\n\n        Ok(Self {",
           "replacement": "            }\n            pending_clone.lock().await.clear();\n        });\n\n        Ok(Self {"
+        }
+      ]
+    },
+    {
+      "crate": "src/crates/execution/tool-execution",
+      "statements": [
+        {
+          "file": "src/search/grep_search.rs",
+          "function": "CancelSearchOnDrop",
+          "head": "struct CancelSearchOnDrop(SearchCancellation);",
+          "replacement": "pub struct CancelSearchOnDrop(pub SearchCancellation);"
+        },
+        {
+          "file": "src/search/glob_search.rs",
+          "function": "collect_local_glob",
+          "head": "fn collect_local_glob(\n    walk_root: &Path,\n    relative_pattern: &str,\n    apply_gitignore: bool,\n    ignore_hidden_files: bool,\n    limit: usize,\n) -> Result<LocalGlobResult, String> {",
+          "replacement": "fn collect_local_glob(\n    walk_root: &Path,\n    relative_pattern: &str,\n    apply_gitignore: bool,\n    ignore_hidden_files: bool,\n    limit: usize,\n) -> Result<LocalGlobResult, String> {\n    collect_local_glob_cancellable(\n        walk_root,\n        relative_pattern,\n        apply_gitignore,\n        ignore_hidden_files,\n        limit,\n        None,\n    )\n}\n\nfn collect_local_glob_cancellable(\n    walk_root: &Path,\n    relative_pattern: &str,\n    apply_gitignore: bool,\n    ignore_hidden_files: bool,\n    limit: usize,\n    cancellation: Option<SearchCancellation>,\n) -> Result<LocalGlobResult, String> {"
+        },
+        {
+          "file": "src/search/glob_search.rs",
+          "head": "use super::workspace_walk::{add_directory_ignores, WorkspaceFileWalker};",
+          "replacement": "use super::grep_search::SearchCancellation;\nuse super::workspace_walk::{add_directory_ignores, WorkspaceFileWalker};"
+        },
+        {
+          "file": "src/search/glob_search.rs",
+          "head": "let matcher = matcher.clone();",
+          "replacement": "let matcher = matcher.clone();\nlet cancellation = cancellation.clone();"
+        },
+        {
+          "file": "src/search/glob_search.rs",
+          "head": "Box::new(move |entry| {\n    let entry = match entry {",
+          "replacement": "Box::new(move |entry| {\n    if cancellation\n        .as_ref()\n        .is_some_and(SearchCancellation::is_cancelled)\n    {\n        return WalkState::Quit;\n    }\n    let entry = match entry {"
+        },
+        {
+          "file": "src/search/glob_search.rs",
+          "function": "execute_local_glob",
+          "head": "pub fn execute_local_glob(request: LocalGlobRequest) -> Result<LocalGlobResult, String> {",
+          "replacement": "pub fn execute_local_glob(request: LocalGlobRequest) -> Result<LocalGlobResult, String> {\n    execute_local_glob_cancellable(request, None)\n}\n\npub fn execute_local_glob_with_cancellation(\n    request: LocalGlobRequest,\n    cancellation: SearchCancellation,\n) -> Result<LocalGlobResult, String> {\n    execute_local_glob_cancellable(request, Some(cancellation))\n}\n\nfn execute_local_glob_cancellable(\n    request: LocalGlobRequest,\n    cancellation: Option<SearchCancellation>,\n) -> Result<LocalGlobResult, String> {"
+        },
+        {
+          "file": "src/search/glob_search.rs",
+          "function": "execute_local_glob_cancellable",
+          "head": "    collect_local_glob(\n        &walk_root,\n        &relative_pattern,\n        apply_gitignore,\n        ignore_hidden_files,\n        request.limit,\n    )",
+          "replacement": "    collect_local_glob_cancellable(\n        &walk_root,\n        &relative_pattern,\n        apply_gitignore,\n        ignore_hidden_files,\n        request.limit,\n        cancellation,\n    )"
         }
       ]
     }
