@@ -8,6 +8,7 @@ const LOCALES = JSON.parse(fs.readFileSync(LOCALES_FILE, 'utf8'));
 const cookies = new Map();
 const controllers = new Map();
 let nextStream = 0;
+let csrfCache = { cookie: '', token: '' };
 let runtimeCache = { value: null, expiresAt: 0 };
 let flaskCache = { port: 0, expiresAt: 0 };
 
@@ -179,7 +180,18 @@ async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
   }
 }
 
+async function withSessionApiKey(bodyObj) {
+  if (!bodyObj || typeof bodyObj !== 'object' || bodyObj.apikey) return bodyObj;
+  try {
+    const res = await sendNative('GET', '/auth/session-status', undefined, { Accept: 'application/json' }, { stream: false });
+    const data = res && res.status === 200 ? parseJsonResult(res) : null;
+    if (data && data.status === 'success' && data.api_key) return { ...bodyObj, apikey: data.api_key };
+  } catch {}
+  return bodyObj;
+}
+
 async function sendData(method, rawPath, bodyObj, baseHeaders = {}) {
+  bodyObj = await withSessionApiKey(bodyObj);
   let info = runtimeInfo();
   const buildHeaders = () => {
     const headers = { ...baseHeaders, 'X-LVPA-Data-Token': String(info.data_token || '') };
@@ -200,7 +212,7 @@ async function sendData(method, rawPath, bodyObj, baseHeaders = {}) {
   return dataReadyError();
 }
 
-async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, retried = false) {
+async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, retried = false, csrfRetried = false) {
   let port = await flaskPort(retried);
   if (!port) return backendReadyError();
   try {
@@ -216,10 +228,18 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
       }
       if (cookies.size) headers.Cookie = jarHeader();
       if (!['GET', 'HEAD', 'OPTIONS'].includes(curMethod)) {
-        const token = await csrf(port);
+        let token = csrfCache.token && csrfCache.cookie === jarHeader() ? csrfCache.token : '';
+        if (!token) {
+          token = await csrf(port);
+          csrfCache = { cookie: jarHeader(), token };
+        }
         if (token) headers['X-CSRFToken'] = token;
       }
       const res = await rawFetch(port, curMethod, curPath, headers, curBody, params, (r) => storeCookies(r));
+      if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (res.status === 403 || (res.status === 400 && /csrf/i.test(res.body || '')))) {
+        csrfCache = { cookie: '', token: '' };
+        return sendNative(method, rawPath, body, baseHeaders, params, retried, true);
+      }
       const loc = res.headers.location;
       if (!res.stream && [301, 302, 303, 307, 308].includes(res.status) && loc && hop < 9) {
         const u = new URL(loc, 'http://127.0.0.1:' + port + curPath);
@@ -237,9 +257,10 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
       res.headers['x-openalgo-final-path'] = curPath;
       return res;
     }
+    return jsonResult(508, { status: 'error', message: 'Too many redirects' });
   } catch (e) {
     flaskCache = { port: 0, expiresAt: 0 };
-    if (!retried && !params.stream) return sendNative(method, rawPath, body, baseHeaders, params, true);
+    if (!retried && !params.stream) return sendNative(method, rawPath, body, baseHeaders, params, true, csrfRetried);
     return jsonResult(502, { status: 'error', message: String(e && e.message || e) });
   }
 }

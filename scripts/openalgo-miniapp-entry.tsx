@@ -136,7 +136,19 @@ w.fetch = async (input: any, init: any = {}) => {
   const method = init.method || input?.method || 'GET';
   const body = init.body !== undefined ? init.body : input && typeof input.arrayBuffer === 'function' && String(method).toUpperCase() !== 'GET' ? await input.clone().arrayBuffer() : undefined;
   const accept = String(Object.entries(headers).find(([k]) => k.toLowerCase() === 'accept')?.[1] || '');
-  const r = await call('http', await openParams(method, toPath(u, raw), headers, body, accept.includes('text/event-stream')));
+  const params = await openParams(method, toPath(u, raw), headers, body, accept.includes('text/event-stream'));
+  const signal = init.signal as AbortSignal | undefined;
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const r = await new Promise<any>((resolve, reject) => {
+    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
+    const timer = setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, 65000);
+    const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(call('http', params)).then(
+      (v) => { cleanup(); resolve(v); },
+      (e) => { cleanup(); reject(e); },
+    );
+  });
   const hdrs = cleanHeaders(r.headers);
   if (r.stream === true && r.streamId) {
     return new Response(streamBody(r.streamId), { status: r.status || 200, headers: hdrs });
