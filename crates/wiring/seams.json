@@ -309,6 +309,31 @@
           "file": "ci/download-asset.mjs",
           "head": "if (error.code !== 'ENOENT' && error.code !== 60) {",
           "replacement": "if (error.code === 'ENOENT') {"
+        },
+        {
+          "file": "desktop-nsh-dev.mjs",
+          "head": "import { spawn } from 'node:child_process';",
+          "replacement": "import { spawn, spawnSync } from 'node:child_process';"
+        },
+        {
+          "file": "desktop-nsh-dev.mjs",
+          "head": "  const start = (command, args, options) => {\n    const child = spawn(command, args, { cwd: ROOT, windowsHide: true, ...options });",
+          "replacement": "  const start = (command, args, options) => {\n    const child = spawn(command, args, { ...options, cwd: ROOT, windowsHide: true });"
+        },
+        {
+          "file": "desktop-nsh-dev.mjs",
+          "head": "  const stopChildren = (signal) => {\n    for (const child of children) {\n      if (!child.killed && child.exitCode === null && child.signalCode === null) child.kill(signal);\n    }\n  };",
+          "replacement": "  const stopChildren = (signal) => {\n    for (const child of children) {\n      if (child.killed || child.exitCode !== null || child.signalCode !== null) continue;\n      if (process.platform === 'win32' && child.pid) {\n        try {\n          spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });\n        } catch {}\n      } else {\n        child.kill(signal);\n      }\n    }\n  };"
+        },
+        {
+          "file": "desktop-nsh-dev.mjs",
+          "head": "    const runnerOptions = {\n      stdio: 'inherit',\n      env: { ...process.env, ...storage, NSH_APP_DIR: appDir, OPENBITFUN_NSH_DEV_SERVER: devUrl },\n    };",
+          "replacement": "    const runnerOptions = {\n      stdio: ['ignore', 'pipe', 'pipe'],\n      env: { ...process.env, ...storage, NSH_APP_DIR: appDir, OPENBITFUN_NSH_DEV_SERVER: devUrl },\n    };"
+        },
+        {
+          "file": "desktop-nsh-dev.mjs",
+          "head": "      const child = start(runner, [], runnerOptions);\n      runnerStarted = true;",
+          "replacement": "      const child = start(runner, [], runnerOptions);\n      child.stdout?.pipe(process.stdout, { end: false });\n      child.stderr?.pipe(process.stderr, { end: false });\n      runnerStarted = true;"
         }
       ]
     },
