@@ -659,3 +659,10 @@ specific requirements.
 if any, to sign a "copyright disclaimer" for the program, if necessary.
 For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
+
+-------------------------------------------------------------------------------
+OpenLVPA license note:
+The OpenLVPA main body inherits OpenBitFun under the MIT License (see LICENSE-MIT).
+The OpenAlgo-related customizations, MiniApp modifications and synthesis patches
+in OpenLVPA are licensed under GNU Affero General Public License v3.0 only
+(AGPL-3.0-only). The full license text is in LICENSE-AGPL-3.0.

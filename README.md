@@ -264,11 +264,13 @@ Python 策略路线（适合复杂逻辑与定时调度）：
 
 ## 许可证
 
-本成品按 GNU Affero General Public License version 3 分发，全文见 `LICENSE`。
+### 许可证与源码合规
 
-OpenBitFun 部分另按 MIT 授权，全文见 `LICENSE-MIT`，其版权声明随每一份副本保留。
+OpenLVPA 主体继承 OpenBitFun 的原许可（MIT，全文见 `LICENSE-MIT`，版权 `Copyright (c) 2026 CWing`）；其中与 OpenAlgo 相关的定制、MiniApp 改造与合成补丁部分遵循 GNU Affero General Public License v3.0 only（`AGPL-3.0-only`，全文见 `LICENSE-AGPL-3.0`）。
 
-两处上游的地址、分支与许可证归类见 `NOTICE`。
+OpenLVPA 在机制上不修改 OpenAlgo 本体源码；所有针对 OpenAlgo 的合成补丁与 MiniApp 定制源码全部公开在 https://github.com/1688mengdie/openlvpa （及对应发布 tag/commit）中。任何获取本软件二进制或通过网络使用本定制功能的用户，均可从该公开仓库免费获取完整对应源代码（Corresponding Source，含全部补丁源码与构建脚本）。
+
+所用 OpenAlgo 本体对应源码可从上游官方公开仓库 https://github.com/marketcalls/openalgo.git 获取，基线以本仓 `scripts/absorbed-sources.json` 声明的基线分支（`main`）最新 commit 为准（该文件声明 url 与 branch，未固定 commit 哈希）。上游版权与许可声明另见 `NOTICE`。
 
 ## 国内自定义券商（`cnhistory` / `cnquotes` / `cntqsdk`）
 
