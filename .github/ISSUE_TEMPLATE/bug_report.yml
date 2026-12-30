@@ -1,0 +1,76 @@
+name: Bug 报告 / Bug report
+description: 报告 OpenLVPA 安装、启动、MiniApp、数据、MCP 或构建链缺陷（请勿填写任何密钥）/ Report a reproducible defect
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请阅读：
+        1. **严禁在本表单中粘贴真实 API Key、Token、`.env` 内容、`app/db/openalgo.db` 文件、券商账号密码、TOTP 或完整账户号**。日志与配置截图请先脱敏（把密钥替换为 `<REDACTED>`）。
+        2. **安全漏洞请勿走公开 Issue**，请通过 [GitHub Security Advisories](https://github.com/1688mengdie/openlvpa/security/advisories/new) 私密上报。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 受影响模块 / Component
+      options:
+        - 安装包与首次启动 / Installer & first run
+        - OpenAlgo MiniApp 自启与界面 / MiniApp runtime & UI
+        - 券商或数据源登录（cngm/cntqsdk/cnhistory 等）/ Broker or data source
+        - 行情、OI、delta 或历史库 / Market data, OI, delta or history DB
+        - 四象或乾坤自定义指标 / Sixiang or Qiankun indicators
+        - MCP 工具与连接 / MCP tools & connection
+        - 多 Agent 会话或派发工具 / Multi-agent sessions & dispatch tools
+        - 远控、三语或外链桥 / Remote access, i18n or external links
+        - 策略托管（Python/OpenScript）/ Strategy hosting
+        - 种子展开与源码构建链 / Seed expansion & build chain
+        - 其他 / Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OpenLVPA 版本与获取方式 / Version and source
+      description: 例如：1.0.0（GitHub 安装包）或 main 源码 commit 短哈希；是否从 `.lvpa` 运行
+      placeholder: "1.0.0 / 安装包 或 commit abc1234"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统环境 / OS environment
+      description: 例如 Windows 11 23H2 x64；是否运行掘金终端 gmterm-serv（如相关）
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述与期望行为 / What happened vs expected
+      description: 请写清实际现象与期望结果；如涉及指标/行情，请说明标的代码、交易所、周期及界面是否提示无 oi/delta 数据
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤 / Minimal reproduction steps
+      description: 1. ... 2. ... 3. ...（券商登录问题请说明券商标识与报错步骤，不要贴密码）
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 已脱敏日志或错误信息 / Redacted logs or error messages
+      description: 粘贴前删除所有 API Key、Cookie、token、`.env` 密钥值与账户号；不要把整个数据库文件上传
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交确认 / Confirmation
+      options:
+        - label: 我已移除内容中的所有 API Key、密钥、`.env` 与敏感账户信息 / I removed all secrets and credentials
+          required: true
+        - label: 这不是未修复的安全漏洞公开披露（若是，我应改用 Security Advisory）/ Not a public security vulnerability disclosure
+          required: true

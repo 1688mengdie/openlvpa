@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞私密上报 / Report a security vulnerability privately
+    url: https://github.com/1688mengdie/openlvpa/security/advisories/new
+    about: 请勿在公开 Issue 报告漏洞或粘贴 API Key、.env、数据库等敏感信息 / Never disclose vulnerabilities or secrets publicly
+  - name: 免责声明与风险揭示 / Disclaimer and risk disclosure
+    url: https://github.com/1688mengdie/openlvpa/blob/main/DISCLAIMER.md
+    about: 本软件仅供研究参考，实盘风险自负 / Research use only; trading involves high risk

@@ -1,0 +1,48 @@
+name: 功能建议 / Feature request
+description: 为 OpenLVPA 提出新能力或体验改进建议 / Propose a new capability or improvement
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        建议在描述中说明希望补的是 OpenBitFun（NSH 会话/远控/多语）侧能力还是 OpenAlgo（券商/数据/策略/指标）侧能力，以及能否复用上游原生机制。
+        **请勿在建议中夹带任何真实 API Key、券商密码或账户隐私数据。**
+  - type: dropdown
+    id: category
+    attributes:
+      label: 建议类别 / Category
+      options:
+        - OpenBitFun 多 Agent / 会话编排 / Agent orchestration
+        - 远控与多端体验 / Remote access & multi-device
+        - 多语与界面交互 / i18n & UI
+        - 券商插件或行情/数据底座 / Broker, market data & OI/delta
+        - 自定义指标（含四象/乾坤之外的指标）/ Custom indicators
+        - Python / OpenScript 策略与回测 / Strategies & backtesting
+        - Analyzer 风控与模拟 / Analyzer risk & paper trading
+        - MCP 工具或 AGENT 工作流 / MCP tools or agent workflow
+        - 文档与开源治理 / Documentation & governance
+        - 其他 / Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 希望解决的问题或使用场景 / Problem or use case
+      description: 说明当前链路在哪一步不顺手、缺少什么原生能力，以及你的典型操作场景
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案与原生机制复用 / Proposed approach & native mechanism reuse
+      description: 优先说明如何继承 OpenBitFun / OpenAlgo 原生机制实现（不自建私有服务或旁路路由）；如涉及交易执行，请说明风控与模拟验证边界
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 已考虑的替代方案 / Alternatives considered
+    validations:
+      required: false
