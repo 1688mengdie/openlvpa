@@ -1,0 +1,142 @@
+# OpenLVPA 安装指南
+
+> [OpenLVPA 首页](README.md) · [English README](README.en.md) · [下载核验（详版）](docs/releasing/verify-downloads.zh-CN.md)
+
+OpenLVPA 桌面发行版是原生 NSH 应用（Windows Inno Setup 安装包），内置托管 Python 与 OpenAlgo MiniApp 运行时。**安装版日常使用不需要预装系统 Python、Node.js 或 Rust**；只有从源码构建才需要开发工具链（且源码链会自动补齐大部分工具）。
+
+## 一、系统要求
+
+| 项目 | 要求 | 说明 |
+|:--|:--|:--|
+| 操作系统 | Windows 10/11 x64（64 位） | 安装包标识 `windows-x64`，使用 Inno Setup 安装器 |
+| 桌面运行环境 | Windows WebView2 Runtime | Windows 10/11 现代系统一般已内置；NSH 原生桌面宿主经 WebView2 渲染界面 |
+| 外部行情终端（可选） | 掘金量化终端 `gmterm-serv` | 仅使用 `cngm` 掘金券商/行情源时需要在本机启动并登录；`cntqsdk` 天勤与其他公共源不需要 |
+| 磁盘空间 | 建议预留 ≥ 20 GB 空闲空间 | 安装包内含托管 Python 与依赖；本地 1m K 线/OI/逐笔归档会持续占用空间，内置 `disk_ok` 磁盘安全闸 |
+| 源码构建额外要求 | Git、PowerShell 5.1+、联网与 `winget` | Rust stable、`uv`、Node `22.24.0`、pnpm 与 Inno Setup 6 由 `scripts/run-chain.mjs` / `target-dir.mjs` 自动铺设或安装 |
+
+## 二、下载与 SHA256 核验
+
+1. 打开 <https://github.com/1688mengdie/openlvpa/releases>，下载对应版本的安装包与哈希文件：
+   - 安装包：`OpenLVPA-Desktop-1.0.0-windows-x64.exe`
+   - 校验文件：`SHA256SUMS` 或同名 `.sha256`（随发行上传的实际文件为准）
+2. 把安装包与校验文件放在同一目录，在该目录打开 **PowerShell**：
+
+```powershell
+# 计算安装包实际 SHA256
+(Get-FileHash -Algorithm SHA256 .\OpenLVPA-Desktop-1.0.0-windows-x64.exe).Hash.ToLowerInvariant()
+
+# 查看随包 SHA256SUMS 内容并人工/脚本对照
+Get-Content .\SHA256SUMS
+
+# 若发行附带同名 .sha256 文件，可一键比对：
+$exe = ".\OpenLVPA-Desktop-1.0.0-windows-x64.exe"
+$expected = (Get-Content "$exe.sha256" -Raw).Trim().Split()[0].ToLowerInvariant()
+$actual = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
+```
+
+哈希不一致时**不要运行安装包**，重新下载。
+
+### 代码签名与 SmartScreen 如实说明
+
+首版 `1.0.0` 默认发行构建**未配置 Authenticode 代码签名证书**（仅当打包显式传入 `signingShell` 时才执行签名脚本，默认本地构建不走签名）。因此：
+
+- 安装包属性里可能没有「数字签名」选项卡，Windows SmartScreen 可能弹出蓝色提示「Windows 已保护你的电脑 / 未知发布者」。
+- 在**确认 SHA256 与官方 Release 公布的哈希一致**后，点击 **「更多信息」（More info）→「仍要运行」（Run anyway）**。
+- 首版本地默认构建不配置 OpenLVPA 自有 updater 签名密钥，建议在 GitHub Releases 手动下载新版安装包覆盖安装升级（用户配置目录会被保留），不要依赖未配置的自动更新源。
+
+## 三、安装、首启与 OpenAlgo 初始化
+
+1. **运行安装器**：双击 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`，按向导选择安装目录（默认用户级目录下的 `OpenLVPA` 安装目录），完成安装。
+   - 安装目录内主程序保留原生二进制名 `openbitfun-desktop.exe`，并带 `resources\miniapps\openalgo` 内置运行时（含 `python\python.exe` 与 `app\app.py`）。
+2. **首次启动**：从开始菜单或安装目录启动桌面端。宿主内置 MiniApp 播种器会检查 `%APPDATA%\openbitfun\data\miniapps\openalgo` 下的 `.builtin-manifest.json`（`version` + `content_hash`），首次安装或哈希变化时自动释放新版 OpenAlgo MiniApp（释放后与种子源码完全解耦）。
+   - 若之前测过旧版 MiniApp 且看到旧界面，先关闭应用，**只删除** `%APPDATA%\openbitfun\data\miniapps\openalgo` 这一项（不要动 `%APPDATA%\openbitfun` 其他配置），再重启触发全新释放。
+3. **打开 OpenAlgo MiniApp**：在 NSH 主界面的 MiniApp 入口中点击 **OpenAlgo**。
+   - 释放后的 `ui.js` 引导壳会自动运行 `python/python.exe openalgo_start.py` 拉起 Flask-SocketIO 后端（`CREATE_NO_WINDOW` 无黑窗），监听 `127.0.0.1` 上的**操作系统分配动态空闲端口**（没有固定 18741 端口，也没有本地反向代理）。
+   - 实时运行信息写在 MiniApp 根目录 `openalgo-runtime.json`：`instance_id`、`child_pid`、`supervisor_pid`、`port`、`job_name`。取端口只读 `port`。
+   - 页面关闭/停止 worker 或宿主退出时，后端由 `miniapp_worker_stop` → `openalgo_stop.py` 与 Job Object 回收（只终止该 MiniApp 自己的托管 `python/python.exe` 进程树，不强杀 MCP 或其他 Python 进程）。
+4. **创建管理员与获取 API Key**：
+   - 在 OpenAlgo 界面路由中打开 **`/setup`**，设置管理员用户名与密码并登录（上游路由 `App.tsx` 中的 `/setup`）。
+   - 登录后打开 **`/apikey`** 创建/复制 API Key。此 Key 会用于 OpenAlgo 原生接口鉴权与 MCP 配置，**只保存在本地、勿泄露给他人**。
+   - 数据库文件：`<MiniApp根>\app\db\openalgo.db`（由 `app\.env` 的 `DATABASE_URL = 'sqlite:///db/openalgo.db'` 与后端 cwd `app/` 决定）。
+   - 密钥文件：`<MiniApp根>\app\.env`（首次启动自动生成 `APP_KEY`、`API_KEY_PEPPER`、`FERNET_SALT` 等）。**`app/.env` 与 `app/db/openalgo.db` 必须配对备份**，手工修改 `API_KEY_PEPPER` 或 `FERNET_SALT` 会导致库内加密的券商凭据与 API Key 无法解密。代码中不存在 `data/.env` 镜像或自动迁移到 `data/openalgo.db` 的机制。
+5. **切换三语**：在 NSH 原生「设置 → 语言」中切换 **简体中文（zh-CN）/ 繁体中文（zh-TW）/ English（en-US）**。宿主通过 `onLocaleChange` 把新语言实时推给 MiniApp 重挂载，词表来自随 MiniApp 释放的 `locales.json`（键为英文原文，含三语翻译）。界面使用原生窗口最小化/最大化按钮，无悬浮控制窗。
+
+## 四、选择券商与数据源接入
+
+在 OpenAlgo 内进入券商选择/配置界面（Select Broker → Configure）及登录页：
+
+| 标识 | 类型 | 接入步骤与边界 |
+|:--|:--|:--|
+| `cngm`（掘金） | 自建国内期货/行情插件 | **必须先在本机启动并登录掘金终端 `gmterm-serv`**，插件支持自动读取本地 token，修复死桥复用。主连与普通合约历史带真实 `oi`。未运行 `gmterm-serv` 时登录/行情会失败，不会伪造数据。 |
+| `cntqsdk`（天勤） | 自建期货/行情插件 | 使用天勤快期账号密码独立登录（支持 `TqAccount` 实盘账户 / `TqKq` 快期模拟账户配置，按插件配置页字段填写），**不需要掘金终端，也不依赖天勤免费版硬顶**。主动买卖 `delta` 由实时盘口价差法在独立 WAL 库估算累积（成交价≥卖一归主动买、≤买一归主动卖），界面与文档标明估算来源，不伪造启动前更早历史。 |
+| `cnhistory` | 公共历史数据源 | 提供国内期货历史/1m K 线与逐笔归档支持（含 `interval="aggTrades"` 原生历史路由），按数据源规则受外网/接口可达性约束。 |
+| `cnquotes` | 公共实时行情源 | 提供实时行情承接；与历史/OI 数据按同源连续原则供原生接口使用。 |
+| `binance` / `okx` / `bybit` | 加密官方公开源/券商源 | 1m 历史与最新 K 线、OI 历史与快照、按需 `aggTrades` 走原生接口；只拉公共行情不需要账户 API 密钥，查询私有账户/下单才需配置 API Key。某所外网不可达时数据路由切到可达的官方公开源承接，不生成假数据；历史与实时 OI 保持同源，不跨所差分。 |
+| 其他上游原生券商 | 上游 OpenAlgo 继承插件 | 插件地位与路由完全继承原生。**上游原生继承插件，以各券商官方接口与凭据可用性为准**（本发行未逐一用实盘凭据实测全部上游券商）。 |
+
+所有自建与继承券商均通过原生 `/api/v1/*` 接口提供服务（上游卡自建交易所的 `VALID_EXCHANGES`、schema `OneOf`、service 白名单与前端交易所下拉限制在合成阶段放开），**不存在 `/api/v1/orderflow` 私有旁路接口**。
+
+## 五、加载指标与 Analyzer 模拟验证
+
+1. 在 OpenAlgo 界面打开 **`/charts`**（`/trading` 只是上游旧地址重定向），搜索合约（如国内期货主力或加密交易对）加载 K 线。
+2. 打开右侧指标选择器（Indicator Picker）：
+   - **四象 `sixiang`**：副图指标（`placement: 'pane'`），固定常量 `SZ=0, DL=1`，展示 `JD=P+N`、`JK=P-N` 八象限结构。
+   - **乾坤 `qiankun`**：主图 K 线替换指标（`placement: 'onchart'`），固定周期常量 `T=1`（对应规格中乾坤固定周期参数口径），只画八色 K 线（增实心、减空心等源码惯例），剔除无关计算。
+   - 两者均走原生 `POST /api/v1/history`（约 30 秒刷新），缺真实 `oi`/`delta` 时返回 `null` 并在界面如实显示无数据，不补零。
+3. 打开 **Analyzer** 页面切换为模拟模式，在下单面板提交一笔模拟订单并到 Order Book / Positions 核对结果。未完成模拟验证前不要关闭只读保护去跑实盘 Agent。
+
+## 六、日常目录、备份与重释放边界
+
+MiniApp 释放根目录为 `%APPDATA%\openbitfun\data\miniapps\openalgo`（若设 `OPENBITFUN_USER_ROOT` 则为 `<该目录>\data\miniapps\openalgo`）：
+
+| 相对路径 | 用途 | 内置重释放时行为 |
+|:--|:--|:--|
+| `app/.env` | 数据库 URL、`API_KEY_PEPPER`、`FERNET_SALT`、券商配置 | **保留并合并**：删除 `FLASK_PORT`、更新 `VALID_BROKERS`，其余密钥行保留 |
+| `app/db/`（含 `openalgo.db` 与 `history_1m/`） | 主数据库与本地 1m/OI/逐笔库（`crypto_1m.db`、`cn_futures_1m.db`） | **整目录保留** |
+| `app/data/` | 用户持久数据目录 | **整目录保留（推荐放自写策略权威母本）** |
+| `app/keys/`、`app/storage.json`、根 `storage.json` | 密钥/状态文件 | **保留** |
+| `app/strategies/indicators/` | 自定义指标 `.js` | **目录豁免清理**，但同名 `sixiang.js`、`qiankun.js` 会被内置新版覆写 |
+| `app/strategies/scripts/` | Python 策略运行位（`/python` 页面读取处） | **会被清理不在新版源中的文件** |
+| `app/strategies/strategy_configs.json` | Python 策略配置 | **会被清理**（新版源不带此运行期文件时） |
+| `app/strategies/openscript/` | OpenScript 源码 `.oscript` | **会被清理** |
+
+**备份纪律**：自写 Python 策略、策略配置与 OpenScript 的权威母本放在 `<MiniApp根>\app\data\`（或仓库外的自有目录）并定期备份；重释放后从母本同步回 `app/strategies/` 运行位。`app/.env` 与 `app/db/openalgo.db` 始终成对备份。
+
+**1m 本地库补充说明**：默认位于 `<MiniApp根>\app\db\history_1m\`（由 `DATABASE_URL` 推导 `db/history_1m` 加 cwd `app/`；若需自定义可用环境变量 `OPENALGO_1M_DIR` 指定）。`openalgo_start.py` 启动后端时直接调用 `broker.cnhistory.hist1m.sync_1m.start_background()` 启动后台同步守护线程：首轮延迟约 5 秒，之后每轮间隔约 60 秒，带磁盘安全闸 `disk_ok`。手动补历史需在 `<MiniApp根>\app` 目录作为工作目录运行 `python\python.exe -m broker.cnhistory.hist1m.download`（且 `--root` 若显式传入须与上述默认目录一致）。
+
+## 七、开发者：冷启动源码构建与分叉命令
+
+种子仓库：<https://github.com/1688mengdie/openlvpa>。吸收树声明在 `scripts/absorbed-sources.json`：从 `https://github.com/GCWing/BitFun.git`（`main`）与 `https://github.com/marketcalls/openalgo.git`（`main`）浅克隆最新提交（不依赖本机固定的 `E:/lvpa-baselines` 目录）。
+
+```powershell
+git clone https://github.com/1688mengdie/openlvpa.git
+cd openlvpa
+
+# 前置展开命令：前五步一条跑到终点，产出可直接构建与开发的 .lvpa/ 成品
+pnpm run expand
+
+# 分叉 1：第六步构建安装包（在 .lvpa 内执行上游 pnpm run desktop:build）
+pnpm run desktop:build
+
+# 分叉 2：第六步开发运行（在 .lvpa 内执行上游 pnpm run desktop:dev）
+pnpm run desktop:dev
+```
+
+| 命令 | 对应脚本 | 覆盖冷启动步骤 | 终点 |
+|:--|:--|:--|:--|
+| `pnpm run expand` | `node scripts/run-chain.mjs expand`（调 `sync-upstream.mjs` 的 `compose()`） | ① 种子展开（clone 声明分支到 `.work/`、删除并重建 `.lvpa/`、铺骨架与资产）→ ② `openalgo` 依赖安装 → ③ 构建 `openalgo` 原生运行时 → ④ 合成 `openbitfun`（wrapper 落地、`seams.json` 重写与 MiniApp bundle 内联）→ ⑤ `.lvpa` 内 `pnpm install --frozen-lockfile` 与 `pnpm run desktop-nsh:web` | 完整 `.lvpa/` 工作区，最后清理 `.work/` 临时取料目录 |
+| `pnpm run desktop:build` | `node scripts/run-chain.mjs desktop:build`（在 `.lvpa` 执行 `pnpm run desktop:build`） | ⑥ 构建 `openbitfun` 桌面发行版与 Windows Inno Setup 安装包（缺 Inno Setup 6 先自动 `winget install --id JRSoftware.InnoSetup -e --silent`） | 安装包 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`（位于 `.lvpa/target/desktop-nsh/` 输出目录下） |
+| `pnpm run desktop:dev` | `node scripts/run-chain.mjs desktop:dev`（在 `.lvpa` 执行 `pnpm run desktop:dev`） | ⑥ 构建开发配置并启动桌面开发实例 | 开发窗口正常启动、正常退出且回收子进程树 |
+
+**冷启动注意**：
+
+- 两处分叉互不包含：`desktop:build` / `desktop:dev` **不会重做前五步**。干净机器必须先跑 `pnpm run expand` 产出 `.lvpa/` 后再跑分叉命令。
+- 种子展开每次会 `rmSync(.lvpa)` 后重建，并**从 GitHub 拉取声明分支最新 commit**（不是固定 lock commit）。冷启动重展开后若上游 `main` 更新，成品也随之更新；上游变动导致合成锚点失效时应在种子合成脚本/接缝修复，**绝不直接改 `.lvpa` 当作持久改动**。
+- 开发者隔离调试：在 `.lvpa` 内运行 `pnpm run desktop:dev -- --isolated-data` 可把宿主测试数据落在 checkout 的 `.openbitfun/desktop-dev/`；或用进程级环境变量 `OPENBITFUN_USER_ROOT`（控制 `config/app.json`、`agents/`、`data/miniapps/`）搭配 `OPENBITFUN_HOME`（控制 product home，默认 `~/.openbitfun`）指向独立临时目录，避免触碰本机正在使用的 `%APPDATA%\openbitfun`。
+
+## 八、常见问题速查
+
+- **MCP 连不上或改了配置不生效**：stdio `args` 第三个参数是完整 base URL（如 `http://127.0.0.1:<实际port>`），端口读取当前释放目录 `openalgo-runtime.json` 的 `port`（重启后端端口会变）。外部改 `%APPDATA%\openbitfun\config\app.json` 不会自动拉起新 MCP 子进程，需在 NSH MCP 设置界面卡片点启动/重连或经界面 JSON 视图保存。详见 [docs/agent/openalgo-mcp.md](docs/agent/openalgo-mcp.md)。
+- **调度时间差 2.5 小时**：OpenAlgo 的 Python 策略与 OpenScript 调度硬编码使用 IST（`Asia/Kolkata`，UTC+5:30），比北京时间（UTC+8）晚 2.5 小时且不可配。例如北京时间 09:00 对应页面填写 `06:30`。
+- **升级后自写策略消失**：`scripts/`、`strategy_configs.json`、`openscript/` 不在重释放保留清单中。从 `app/data/` 的权威母本恢复。
